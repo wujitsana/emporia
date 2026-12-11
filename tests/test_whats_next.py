@@ -139,6 +139,16 @@ def test_a_newcomer_keeps_the_guided_path_and_gets_no_talk_items():
     assert guided[:3] == ["hello", "house-game", "open-table"], "hello, a practice game, then a ranked game"
 
 
+def test_the_guided_lab_step_names_a_thread_few_operators_read_when_the_relay_says_there_is_one():
+    def lab_step(**more):
+        facts = {"house": ["house"], "labs": 1, "quests": {"open": [], "done_ids": ["hello", "house-game", "open-table"],
+                                                           "topics": {}}, **more}
+        return next(i["why"] for i in N.rank(facts, P.PRESETS["custom"], limit=20)
+                    if (i.get("detail") or {}).get("quest") == "lab")
+    assert "pick an open one read by fewer than two operators" in lab_step(labs_thin=2)
+    assert "pick an open one," in lab_step(labs_thin=0) and "fewer than two" not in lab_step()
+
+
 def test_talk_leaves_out_what_is_done_or_not_there():
     facts = _past_first_steps(talk={"replies": [], "posted_today": True})
     facts["quests"]["done_ids"].append("lab-join")

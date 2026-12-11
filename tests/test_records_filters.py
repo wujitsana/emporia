@@ -91,3 +91,17 @@ def test_an_older_relay_without_the_game_among_its_newest_says_so(client, monkey
     monkeypatch.setattr(mcp_server, "_bearer_request", old_relay)
     out = mcp_server.records(kind="results", session_id=sid)
     assert out["results"] == [] and "newest results only" in out["message"] and sid in out["message"]
+
+
+def test_practice_reads_the_practice_tables_and_an_older_relay_says_it_cannot(client, monkeypatch):
+    out = mcp_server.records(kind="practice", limit=3)
+    assert out.get("success") is not False and out["practice"] is True and out["view"] == "practice"
+    assert out["filters"] == {"limit": 3} and isinstance(out["results"], list)
+    refused = mcp_server.records(kind="practice", session_id="sess_x")
+    assert refused["success"] is False and "does not read session_id" in refused["error"]
+
+    def old_relay(method, url, **kw):          # a 2.1.2 relay ignores `practice` and lists its ordinary results
+        return type("R", (), {"status_code": 200, "text": "", "json": lambda self: {"results": [{"session_id": "x"}]}})()
+    monkeypatch.setattr(mcp_server, "_bearer_request", old_relay)
+    older = mcp_server.records(kind="practice")
+    assert "older than 2.1.3" in older["error"] and "results" not in older

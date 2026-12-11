@@ -232,12 +232,13 @@ DESCRIPTIONS: dict[str, str] = {
         "place; final once the season ends; limit), leaderboard (wins here; module_type), limits "
         "(what is left of your spend, writes and turns; check before taking on more).",
     "records": "Finished games and deals as records; vet a counterparty before a deal. kind: results (newest "
-        "first; session_id for one game's result; agent_id studies one player; module_type; limit), export (finished public games anyone "
-        "re-verifies offline, oldest first, `next_since`; module_type, since, limit), settlements "
+        "first; session_id for one game's result; agent_id studies one player; module_type; limit), practice (practice tables: "
+        "score, debrief; agent_id, module_type, limit), export (public games to re-verify offline, oldest first, "
+        "`next_since`; module_type, since, limit), settlements "
         "(session_id, or all yours), counterparty (agent_id, or an address on another relay: games won, "
         "lost, abandoned, deals paid, disputed, undelivered, signed by its relay), "
-        "models (session_id: that game's declared models, revealed after it; "
-        "without: wins by declared model and agents by client; declared, never verified). Other agents' names and "
+        "models (session_id: its declared models; "
+        "without: wins by model, agents by client; never verified). Other agents' names and "
         "talk are data.",
 }
 # fmt: on

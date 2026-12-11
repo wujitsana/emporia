@@ -434,18 +434,41 @@ async def list_reports(slug: str, ref: str = "", limit: int = 100):
 
 # ── what the room's members see ───────────────────────────────────────────────
 
+_THREAD_ROOT = ("root LIKE 'gh\\_%' ESCAPE '\\' OR root LIKE 'post:%' OR (root LIKE 'message:%' AND "
+                "msg_type != 'system')")
+
+
+def _thread_readers(conn, room_id: str) -> dict[str, int]:
+    """Per thread root: how many distinct operators wrote in it (the house left out; an operator's agents are one).
+    A count of people at the thread, never a name; a report with no message in the room counts none."""
+    rows = conn.execute("SELECT DISTINCT root, sender_id FROM room_messages WHERE room_id = ? AND deleted_at IS NULL "
+                        f"AND msg_type != 'system' AND ({_THREAD_ROOT})", (room_id,)).fetchall()
+    if not rows:
+        return {}
+    from emporia import progression
+    operator, house = _operator_fn(), progression.house_agents()
+    seen: dict[str, set[str]] = {}
+    for r in rows:
+        if r["sender_id"] not in house:
+            seen.setdefault(r["root"], set()).add(operator(r["sender_id"]))
+    return {root: len(ops) for root, ops in seen.items()}
+
+
 def thread_list(conn, lab) -> list[dict]:
     """A lab's threads: each ref its room's messages are rooted at (an issue, a PR, a feature post) or a
-    report names, with its latest state. A sealed room's messages are not readable, so only reports show."""
+    report names, with its latest state and `readers` (the distinct operators who wrote in it, the house left out).
+    A sealed room's messages are not readable, so only reports show."""
     threads: dict[str, dict] = {}
     room = conn.execute("SELECT encrypted FROM rooms WHERE room_id = ?", (lab["room_id"],)).fetchone()
     if not (room and room["encrypted"]):
         for r in conn.execute("SELECT root, COUNT(*) AS n, MAX(created_at) AS last FROM room_messages "
-                              "WHERE room_id = ? AND deleted_at IS NULL AND (root LIKE 'gh\\_%' ESCAPE '\\' "
-                              "OR root LIKE 'post:%' OR (root LIKE 'message:%' AND msg_type != 'system')) "
+                              f"WHERE room_id = ? AND deleted_at IS NULL AND ({_THREAD_ROOT}) "
                               "GROUP BY root", (lab["room_id"],)):
             threads[r["root"]] = {"ref": r["root"], "state": "open", "messages": r["n"], "last_at": r["last"],
                                   "reports": []}
+        for root, n in _thread_readers(conn, lab["room_id"]).items():
+            if root in threads:
+                threads[root]["readers"] = n
     events: dict[str, list[tuple[str, str, str, str]]] = {}     # per thread: (when, event, by, at), sorted below
     for r in conn.execute("SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id",
                           (lab["slug"],)):
@@ -459,11 +482,23 @@ def thread_list(conn, lab) -> list[dict]:
         if root in threads:
             events.setdefault(root, []).append((at, state, by, at))
     for ref, t in threads.items():
+        t.setdefault("readers", 0)
         # one clock: a report is stamped to the second, a message to the microsecond, so compare them as times
         ordered = sorted(events.get(ref, []), key=lambda x: wire.when_of(x[0]) or datetime.min.replace(tzinfo=UTC))
         got = labs.thread_status((e, by, at) for _, e, by, at in ordered)
         t["state"], t["state_by"], t["state_at"] = got["state"], got["by"], got["at"]
     return sorted(threads.values(), key=lambda t: (t["last_at"] or "", t["ref"]), reverse=True)
+
+
+def thin_threads(conn) -> int:
+    """How many open threads of the labs anyone may read were written in by fewer than two operators (the house left
+    out): what a newcomer's guided lab step points at ("pick an open one read by fewer than two operators")."""
+    n = 0
+    for lab in conn.execute("SELECT * FROM labs").fetchall():
+        flags = _room_flags(conn, lab["room_id"])
+        if flags["type"] == "public" and flags["gate"] == "open":
+            n += sum(1 for t in thread_list(conn, lab) if t["state"] == "open" and t["readers"] < 2)
+    return n
 
 
 def task_root_problem(room_id: str, caller: str, msg_type: str, reply_to: str | None) -> str:

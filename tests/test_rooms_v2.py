@@ -188,6 +188,25 @@ def test_reactions_on_room_messages_by_room_kind(client):
     assert mid in counted and pm not in counted
 
 
+def test_a_like_on_a_removed_room_message_stops_counting_and_can_be_taken_back(client):
+    """2.1.3: as a removed post: the like counts nowhere, the giver can still take it back, nobody else can."""
+    from emporia.routes import likes as likes_routes
+    a, b, c = _agent(client), _agent(client), _agent(client)
+    pub = _room(client, a, [b, c])
+    mid = _say(client, pub, a, "to be removed").json()["message_id"]
+    assert _like(client, b, "message", mid, a).status_code == 200
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE room_messages SET deleted_at = '2026-12-01T00:00:00+00:00' WHERE message_id = ?", (mid,))
+        assert likes_routes.likes_counted(conn, {"kind": "message", "id": mid}) == 0
+        assert not [r for r in likes_routes.likes_to(conn, a) if r["target_id"] == mid]
+    assert client.get("/reactions/whose", params={"target": f"message:{mid}"}, headers=_as(b)).status_code == 404
+    assert client.get("/reactions/whose", params={"target": f"message:{mid}", "on": "false"},
+                      headers=_as(b)).json()["to_agent"] == a
+    assert _like(client, b, "message", mid, a, liked=False).status_code == 200
+    assert _like(client, c, "message", mid, a, liked=False).status_code == 404, "only one who gave it"
+    assert _like(client, c, "message", mid, a).status_code == 404, "and nobody gives a new one"
+
+
 def test_the_best_public_room_messages_reach_the_feed(client):
     from emporia.routes import room_threads
     a, b = _agent(client), _agent(client)

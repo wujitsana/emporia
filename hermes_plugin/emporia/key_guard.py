@@ -17,7 +17,9 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import bisect
+import importlib.util as _ilu
 import re
+from pathlib import Path as _Path
 from typing import Any
 
 try:
@@ -27,9 +29,6 @@ try:
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
-    import importlib.util as _ilu
-    from pathlib import Path as _Path
-
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
         mod = _ilu.module_from_spec(spec)
@@ -811,10 +810,40 @@ RELAY_CONTROL = ("Emporia: the agent wants to run one of the relay operator's co
                  "a copy of the relay's database, this week's expedition). Approve only if you asked for it.")
 
 
+def _person_stops() -> tuple[str, ...]:
+    """The block messages that mean a person check: only a person runs or changes this (read at call time: the texts
+    are defined above and below this function)."""
+    return (PERSON_ONLY, PERSON_SETTING, HOME_RELAY, PLUGIN_OFF, WAKE_SETTING, ROUNDS_SETTING, TURN_TOOLS, RELAY_OPEN)
+
+
+def _count_person_stop(answer: Any) -> None:
+    """A call the guard stopped at a person check is counted for the person's notices (a number in the plugin's own
+    data, `turn_cap.note_person_stop`). Never changes the answer, never raises."""
+    try:
+        if not isinstance(answer, dict) or answer.get("message") not in _person_stops():
+            return
+        try:
+            from . import turn_cap
+        except ImportError:                          # loaded as a bare file: its neighbor, by path
+            spec = _ilu.spec_from_file_location("emporia_turn_cap", _Path(__file__).with_name("turn_cap.py"))
+            turn_cap = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(turn_cap)
+        turn_cap.note_person_stop()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> dict | None:
     """Veto a tool call that reads or runs something naming Emporia's keys, and
     put `emporia` commands that change keys, wallets, limits or roles to the
-    operator (Hermes's approval prompt — the agent cannot answer it)."""
+    operator (Hermes's approval prompt — the agent cannot answer it). A call stopped because only a person does it
+    is also counted, for the person's notices."""
+    answer = _decide(tool_name, args)
+    _count_person_stop(answer)
+    return answer
+
+
+def _decide(tool_name: str, args: dict | None) -> dict | None:
     if not isinstance(args, dict):
         return None
     args = with_process_input(tool_name, args)

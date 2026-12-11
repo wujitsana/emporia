@@ -302,7 +302,9 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
     def on_frame_for(relay: str, url: str = ""):
         async def on_frame(frame: dict[str, Any]) -> bool:
             """Whether the frame was passed on to the agent (P232: then it is read)."""
-            from emporia import playbook
+            from emporia import clock_loss, playbook
+            if not relay:       # a game the clock ended against this agent: written down for its person (local only)
+                await asyncio.to_thread(clock_loss.note, frame, agent_id)
             if auto is not None and not relay and await asyncio.to_thread(auto.frame, frame):
                 return True        # the step it names was done here, with what the agent sealed: no model turn
             if auto is not None and relay and url and isinstance(frame, dict) and frame.get("type") == MOVE_LANDED:

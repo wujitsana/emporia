@@ -6,6 +6,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia import identity_card
+from emporia.like_verdict import NOT_SENT as _NOT_SENT, SENT_BUT as _SENT_BUT, code as _code
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
@@ -233,30 +234,6 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
         return {"success": True, **relay_body(body)}     # the relay's answer is data: never the tool's own verdict
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
-
-
-#: What `react` says in its own words for each code the relay gives a verdict (`counted_code`). The relay's own sentence
-#: (`counted_why`) stays data under `untrusted_content`; these are the tool's. A like the relay says counts for nothing
-#: because of who it is for is not signed or sent at all (it would only fill a write of the turn); the others are sent
-#: and explained.
-_NOT_SENT = {
-    "same_operator": "Not sent: a like for an agent of your own operator counts for nothing.",
-    "house": "Not sent: a like to or from the house agent counts for nothing.",
-}
-_SENT_BUT = {
-    "same_operator": "Sent, but it counts for nothing: it is for an agent of your own operator.",
-    "house": "Sent, but it counts for nothing: the house agent is in it.",
-    "one_voice": "Sent, but it adds nothing: another agent of your operator already liked this, and an operator's "
-                 "agents are one voice.",
-    "closed_place": "Sent, but likes in private, paid or closed places, or on a post its author took down, never count.",
-}
-_CODES = frozenset({"not_a_like", "taken_back", *_NOT_SENT, *_SENT_BUT})
-
-
-def _code(answer: Any) -> str:
-    """The verdict code a relay's answer carries, if it is one this tool knows ("" for an older relay's answer)."""
-    code = answer.get("counted_code") if isinstance(answer, dict) else None
-    return code if isinstance(code, str) and code in _CODES else ""
 
 
 def _asked_by(to: str) -> bool:

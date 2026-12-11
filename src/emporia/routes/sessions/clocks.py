@@ -9,6 +9,7 @@ from typing import Any
 from emporia import game_settings, rand
 from emporia import relay_server as rs
 from emporia.beacon_game import Draws, needed_round
+from emporia.frame_types import SIMULTANEOUS_TABLES
 from emporia.rand_game import ruled, session_data
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
@@ -303,6 +304,8 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
             # (left out when the game draws its first mover later: seat A is only the first seat then)
             **({} if module.first_to_move(state.data) is not None else {"current_agent": state.current_agent}),
             **({"opens_at": opens_at.isoformat()} if opens_at else {}),
+            # every seat moves at once: no one "moves first" (a 2.1.2 plugin ignores this and says what it did)
+            **({"simultaneous": True} if s["module_type"] in SIMULTANEOUS_TABLES else {}),
         })
     if opens_at:
         # 11-10 live test: a game that deals from a public draw (bargain, liar's dice) opens its first turn when
