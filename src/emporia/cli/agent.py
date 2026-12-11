@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 from emporia.cli.wake import this_profile_name
-from emporia.cli.common import _TTY, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
+from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
 
 
 def cmd_agent_secure(name: str) -> int:
@@ -369,6 +369,8 @@ def _settings_dir(args: argparse.Namespace) -> int:
         return [{**r, "number": i} for i, r in enumerate(shown, 1)]
 
     before, pending = table(held), {}
+    if getattr(args, "settings_set", None) and not _person_sets("agent settings", typed=f"agent settings --dir {key_dir} --set KEY=VALUE"):
+        return 1
     for item in getattr(args, "settings_set", None) or []:
         key, eq, value = item.partition("=")
         key = key.strip().lower().replace("-", "_")
@@ -460,6 +462,8 @@ def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
     rounds_to = None
     if sets:
         from emporia import autonomy
+        if not _person_sets("agent settings", typed=f"agent settings {name} --set KEY=VALUE"):
+            return 1
         if why := autonomy.unattended_live(profile / "plugin-data" / "emporia"):
             print(f"agent settings: a {why} turn is running for {name}: these limits are a person's to change, "
                   "not something an unattended turn does. Run it yourself, when no turn is live.")
@@ -504,8 +508,8 @@ def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
         return 0
     print(S.render(before, name))
     if not _persons_terminal():
-        print(f"\nRead-only here. To change one: emporia agent settings {name} --set KEY=VALUE "
-              f"(keys: {', '.join(S.EDITABLE)}), or run it without --set in your own terminal.")
+        print(f"\nRead-only here. A person changes one at their own terminal: emporia agent settings {name} --set "
+              f"KEY=VALUE (keys: {', '.join(S.EDITABLE)}), or run it without --set.")
         return 0
     changed_env = False
     while True:

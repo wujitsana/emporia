@@ -483,16 +483,21 @@ def _persons_terminal() -> bool:
 _PERSON_SETS = {"wake": "wake closed|direct|open", "rounds": "rounds on|off", "features": "features on|off NAME"}
 
 
-def _person_sets(command: str, home: Path | None) -> bool:
-    """A change to `command`'s setting (wake, rounds or features): allowed in a person's own terminal, or when the
-    person's chat started this run (its one-use ticket, `emporia.person.take_ticket`, for the profile at `home`). Any
-    other run, an agent's included, is refused with what does work, and changes nothing."""
+def _person_sets(command: str, home: Path | None = None, typed: str = "") -> bool:
+    """The one check for a change that is a person's: allowed in a person's own terminal, or (for wake, rounds and
+    features, whose `command` a `/emporia` chat command hands a one-use ticket, `emporia.person.take_ticket`, for the
+    profile at `home`) when the person's chat started this run. Any other run, an agent's included and a key-guard
+    yes with it, is refused with what does work, and changes nothing. `command` names the setting (`wake`, `rounds`,
+    `features`, or the verb being refused: `template`, `home`, `agent settings`, ...); `typed` is what the person
+    types when it is not the verb itself."""
     from emporia import person
     if _persons_terminal() or (home is not None and person.take_ticket(home, command)):
         return True
-    typed = _PERSON_SETS[command]
-    print(f"{command}: a person sets this: type /emporia {typed} in your chat, or run `emporia {typed}` at your own "
-          "terminal.")
+    if command in _PERSON_SETS:
+        print(f"{command}: a person sets this: type /emporia {_PERSON_SETS[command]} in your chat, or run "
+              f"`emporia {_PERSON_SETS[command]}` at your own terminal.")
+    else:
+        print(f"{command}: a person sets this: run `emporia {typed or command}` at your own terminal.")
     return False
 
 

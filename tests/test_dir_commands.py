@@ -51,9 +51,15 @@ def made(tmp_path, **kw) -> Path:
     return Path(res["key_dir"])
 
 
-def run(*argv: str) -> int:
+def run(*argv: str, person=None) -> int:
+    """Run a command; one that changes a person's setting (`--set`, `--unattended-spend-cents`) runs as the person's
+    terminal unless `person=False` (an agent's run)."""
+    person = any(a in ("--set", "--unattended-spend-cents") for a in argv) if person is None else person
     args = build_parser().parse_args(list(argv))
-    return args.func(args)
+    with pytest.MonkeyPatch.context() as mp:
+        from emporia import cli
+        mp.setattr(cli, "_persons_terminal", lambda: person)
+        return args.func(args)
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
@@ -121,6 +127,14 @@ def test_settings_dir_set_and_reset(tmp_path, capsys):
     assert run("agent", "settings", "--dir", str(key_dir), "--set", "max_payment_cents=default") == 0
     assert "EMPORIA_X402_MAX_PAYMENT_CENTS" not in env_of(key_dir)
     assert env_of(key_dir)["EMPORIA_X402_PAY_NETWORKS"] == "eip155:84532"
+
+
+def test_settings_dir_set_is_a_persons_own_terminal_only(tmp_path, capsys):
+    key_dir = made(tmp_path)
+    before = snapshot(key_dir)
+    assert run("agent", "settings", "--dir", str(key_dir), "--set", "max_payment_cents=900", person=False) == 1
+    assert "a person sets this" in capsys.readouterr().out
+    assert snapshot(key_dir) == before
 
 
 def test_settings_dir_refuses_what_belongs_to_a_hermes_bridge_and_what_is_locked(tmp_path, capsys):
