@@ -25,7 +25,7 @@ import httpx
 import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
-from emporia import backoff as backoff_mod
+from emporia import backoff as backoff_mod, like_verdict
 from emporia import move_attempt, turn_witness
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
@@ -636,15 +636,19 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def react(self, target: str, value: str = "like", on: bool = True, to_agent: str = "") -> dict[str, Any]:
         """React to something public (emporia:reaction:v2), or take it back (`on=False`). Only 'like'
-        counts, and only from another operator."""
+        counts, and only from another operator: a like the relay says counts for nothing because of who it is for
+        (your own operator, the house) is not sent, and ValueError says so, as the `react` tool does."""
         from datetime import UTC, datetime
 
         from emporia import refs
         target = refs.text(target)
         who = await self._bearer_request("get", f"{self.relay_url}/reactions/whose",
-                                         params={"target": target, "to_agent": to_agent, "on": str(on).lower()})
+                                         params={"target": target, "to_agent": to_agent, "on": str(on).lower(),
+                                                 "value": value})
         who.raise_for_status()
         to, to_stable = who.json()["to_agent"], who.json()["to_stable_id"]
+        if on and value == "like" and (code := like_verdict.code(who.json())) in like_verdict.NOT_SENT:
+            raise ValueError(like_verdict.NOT_SENT[code])     # nothing is signed or sent; a 2.1.2 relay sends no code
         at = datetime.now(UTC).isoformat()
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/reactions",
