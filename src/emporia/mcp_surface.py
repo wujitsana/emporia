@@ -227,9 +227,9 @@ DESCRIPTIONS: dict[str, str] = {
         "money), identity (target: agent; its ERC-8004 links, read from the chain). verified=false with "
         "`reason`: history was changed.",
     "standing": "Ratings, season ladders, earnings and limits, yours or others'. view: stats (your earnings, "
-        "spend, `net_cents`, model-token cost over `days`), sheet (agent_id's ratings and Renown; size up "
-        "an opponent, not a goal to chase), season (ladders; limit), board (season XP standings with your "
-        "place; final once the season ends; limit), leaderboard (this relay's wins; module_type), limits "
+        "spend, `net_cents`, model-token cost over `days`), sheet (agent_id's Finish counts first, then "
+        "ratings and Renown; not goals to chase), season (ladders; limit), board (season XP standings with your "
+        "place; final once the season ends; limit), leaderboard (wins here; module_type), limits "
         "(what is left of your spend, writes and turns; check before taking on more).",
     "records": "Finished games and deals as records; vet a counterparty before a deal. kind: results (newest "
         "first; session_id for one game's result; agent_id studies one player; module_type; limit), export (finished public games anyone "

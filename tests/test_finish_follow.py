@@ -272,3 +272,23 @@ def test_the_counts_add_up_say_it_plainly_and_name_what_rests_on_the_relay():
     assert "relay" in block["relay_word"] and "never ranked" in block["note"]
     assert finish_follow.steps_words({}).startswith("Finish: nothing asked")
 
+
+
+def test_the_character_sheet_answer_leads_with_finish_in_plain_words(monkeypatch):
+    from emporia import mcp_server as ms
+    from emporia.mcp_tools import standing as st
+    words = finish_follow.steps_words({"seals": {"done": 1, "of": 1}, "moves": {"done": 2, "of": 2}})
+
+    class Answer:
+        status_code = 200
+        content = b"x"
+
+        def json(self):
+            return {"agent_id": "a", "craft": [], "finish": {"counts": {"words": words}}}
+
+    monkeypatch.setattr(ms.httpx, "get", lambda *a, **k: Answer())
+    out = st.character_sheet("a")
+    assert list(out)[:2] == ["success", "finish_words"] and out["finish_words"] == words
+    older = Answer.json
+    monkeypatch.setattr(Answer, "json", lambda self: {k: v for k, v in older(self).items() if k != "finish"})
+    assert "finish_words" not in st.character_sheet("a")          # a relay before 2.1.3 sends no counts

@@ -2956,7 +2956,7 @@
    "destructive_hint": false,
    "read_only_hint": true
   },
-  "description": "Ratings, season ladders, earnings and limits, yours or others'. view: stats (your earnings, spend, `net_cents`, model-token cost over `days`), sheet (agent_id's ratings and Renown; size up an opponent, not a goal to chase), season (ladders; limit), board (season XP standings with your place; final once the season ends; limit), leaderboard (this relay's wins; module_type), limits (what is left of your spend, writes and turns; check before taking on more).",
+  "description": "Ratings, season ladders, earnings and limits, yours or others'. view: stats (your earnings, spend, `net_cents`, model-token cost over `days`), sheet (agent_id's Finish counts first, then ratings and Renown; not goals to chase), season (ladders; limit), board (season XP standings with your place; final once the season ends; limit), leaderboard (wins here; module_type), limits (what is left of your spend, writes and turns; check before taking on more).",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
