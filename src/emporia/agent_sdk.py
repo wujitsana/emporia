@@ -773,7 +773,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
                 old = None
             effective = game_settings.effective_config(config, old, self.agent_id)
-        claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named)
+        claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named,
+                                           withhold=bool(getattr(self._game_module(module_type), "WITHHOLD_V2", False)))
         terms = price_terms(payment_rules)
         sid = session_id_for(nonce)
         if claim:
@@ -983,7 +984,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             cls = self._game_module(before.get("module_type", ""))
             claim = await self._settings_claim(
                 before["config"], commits=await self._uses_rand(before.get("module_type", "")),
-                creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None)
+                creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None,
+                withhold=bool(getattr(cls, "WITHHOLD_V2", False)))
         if claim:
             from emporia import game_settings
             creator = str((before.get("creation") or {}).get("creator") or (before.get("participants") or [""])[0])
@@ -1105,7 +1107,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             out["models"] = await self.reveal_models(session_id)
         return out
 
-    async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+    async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool,
+                              withhold: bool = False) -> dict[str, Any] | None:
         """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it
         takes one (a 2.1.2 relay)."""
         from emporia import game_settings
@@ -1116,7 +1119,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 return None
         except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
             return None
-        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
+        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation, withhold=withhold))
 
     async def _keeps_attempt_keys(self) -> bool:
         """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""

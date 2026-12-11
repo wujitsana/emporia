@@ -103,8 +103,8 @@ CONFIRM = "rand_confirm"
 
 
 def is_confirm(entry: Any) -> bool:
-    return isinstance(entry, dict) and entry.get("action") == CONFIRM and "step_number" not in entry \
-        and isinstance(entry.get("payload"), dict) and entry["payload"].get("type") == "emporia:rand-confirm:v1"
+    return isinstance(entry, dict) and entry.get("action") == CONFIRM and entry.get("sender") == LEAVE_SENDER \
+        and "step_number" not in entry and isinstance(entry.get("payload"), dict) and entry["payload"].get("type") == "emporia:rand-confirm:v1"
 
 
 def is_not_a_move(entry: Any) -> bool:

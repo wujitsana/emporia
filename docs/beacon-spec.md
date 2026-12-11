@@ -578,9 +578,9 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `modules/liars_dice.py` (`_settle`, the refused-reveal branch).
 - **Status:** holds (L5 closed in 2.1.3: when only a third seat refuses, a bid the revealed dice already make true
   stands; otherwise nobody wins and the challenger and the bidder each score -1, so the refuser cannot turn a
-  partner's loss into an even rating). Bound to a start time (`WITHHOLD_RULE_FROM`, a placeholder until the release is
-  frozen): a table that started before it keeps the 2.1.2 scoring. A security break of N-1 for this case, explained
-  in `docs/protocol.md`)
+  partner's loss into an even rating). Bound to the signed settings: only when every player's claim carries the
+  `withhold-v2` marker (`game_settings.finding` fails a stored value that differs); otherwise the 2.1.2 scoring. A
+  security break of N-1 for this case, explained in `docs/protocol.md`)
 
 ### B-WITHHOLD-3
 - **Rule:** A forfeit is provable: it is declared only for a seat with no signed reveal in the signed log, and a

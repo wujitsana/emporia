@@ -46,15 +46,15 @@ def _reveals(refusers):
 
 # ── 1a, 1b: Liar's dice ──────────────────────────────────────────────────────────────────────────────────────
 
-#: When a table started: before and after the B-WITHHOLD-2 rule's start time (`liars_dice.WITHHOLD_RULE_FROM`, a
-#: placeholder far ahead until the release is frozen).
-OLD_TABLE = {"created_at": "2026-12-01T00:00:00+00:00"}
-NEW_TABLE = {"created_at": "2100-02-01T00:00:00+00:00"}
+#: A table whose players did not all sign the `withhold-v2` marker, and one whose players all did (the relay states it
+#: in the metadata, and a verifier fails a record whose stored value is not what the signed claims say).
+OLD_TABLE = {}
+NEW_TABLE = {"withhold_v2": True}
 
 
 def _dice_settled(refusers, challenger="a", bidder="b", metadata=OLD_TABLE):
     """Three seats; `bidder` bid, `challenger` called; everyone but `refusers` revealed. A table that started before
-    the B-WITHHOLD-2 rule's start time unless `metadata` says otherwise."""
+    the new-rule marker unless `metadata` says otherwise."""
     data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
             "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
             "bids": [{"n": 1, "by": bidder, "quantity": 2, "face": 3}],
@@ -255,12 +255,16 @@ def test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_
     assert sure["winner"] == "b" and sure["no_win"] is False and counted_winner(sure) == "b"
     assert sure["points"]["a"] == -1 and sure["points"]["c"] == -1 and sure["points"]["b"] == 1
     assert sure["rating_scores"]["b"] == 1.0 and sure["rating_scores"]["a"] == 0.0
-    # a table that started before the rule's start time keeps the 2.1.2 scoring (a 2.1.2 verifier recomputes it), and
-    # so does a record with no start time: the pair gets nothing from a third seat's silence, the winner is declared
-    # as before, and the table is no win
-    for metadata in (OLD_TABLE, {}, None):
+    # a table whose players did not all sign the marker keeps the 2.1.2 scoring (a 2.1.2 verifier recomputes it): the
+    # pair gets nothing from a third seat's silence, the winner is declared as before, and the table is no win
+    for metadata in (OLD_TABLE, {"withhold_v2": False}, None):
         old = _dice_with(["c"], quantity=0, face=3, metadata=metadata)
         assert old["points"] == {"a": 0, "b": 0, "c": -1} and old["no_win"] is True
-    assert LD.WITHHOLD_RULE_FROM > 4_000_000_000, "a placeholder until the release is frozen (release-protocol)"
+    # the marker is the players' own: every claim must carry it, the relay's stored value must equal that, and a record
+    # that says otherwise fails
+    from emporia import game_settings as GS
+    claims = {p: {"guards": ["commit", "seen", GS.GUARD_WITHHOLD]} for p in "abc"}
+    assert GS.marked(claims, list("abc")) and not GS.marked({**claims, "c": {"guards": ["commit"]}}, list("abc"))
+    assert not GS.marked({"a": claims["a"]}, list("abc")) and not GS.marked(None, list("abc"))
     # the refuser's own cost is unchanged, and a refusal by the challenger or the bidder is scored as before
     assert _dice_settled(["a"])["points"] == {"a": -1, "b": 1, "c": 0}

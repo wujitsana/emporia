@@ -63,7 +63,7 @@ def _rule(session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _entry(log: list[dict[str, Any]], agent: str) -> dict[str, Any]:
-    return next(e for e in log if e.get("action") == "rand_confirm" and e.get("sender") == agent)
+    return next(e for e in log if e.get("action") == "rand_confirm" and e["payload"].get("agent_id") == agent)
 
 
 def _check(played: F.Played, log_change=None, rule_change=None) -> tuple[str, str]:
@@ -241,7 +241,7 @@ def test_the_route_keeps_a_good_confirmation_once_and_refuses_each_wrong_one(rel
     assert _post(relay, t, a0, other).status_code == 409, "a different one is refused"
     in_log = [e for e in relay.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": a0}).json()["chain"]
               if e.get("action") == "rand_confirm"]
-    assert len(in_log) == 1 and in_log[0]["sender"] == a0 and in_log[0]["signature"] == good["signature"], \
+    assert len(in_log) == 1 and in_log[0]["sender"] == "table" and in_log[0]["payload"]["agent_id"] == a0 and in_log[0]["signature"] == good["signature"], \
         "the confirmation joins the public log once, as the signed payload"
     held = _rule(relay.raw(t.sid, a0))["confirms"][a0]
     assert held["closed"] == good["closed"] and held["latest"] == good["latest"] and "seen_at" in held

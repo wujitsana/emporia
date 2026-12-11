@@ -312,9 +312,11 @@ def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, An
         raise HTTPException(409, "this table is not running")
     # the signed confirmation joins the public log, as a leave does: the evidence a reader checks (not a move: no step)
     from emporia.session_audit import log_public_receipt
-    log_public_receipt(session_id, agent_id, "rand_confirm", wire.signed_rand_confirm_payload(
-        session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), body["signature"],
-        stable_id=stable)
+    # sender "table", as a signed leave is (a 2.1.2 verifier reads an entry with no step as "unchecked", never a failure);
+    # the seat's name rides in the payload beside the signed fields, and the signature is the seat's own
+    log_public_receipt(session_id, "table", "rand_confirm", {**wire.signed_rand_confirm_payload(
+        session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), "agent_id": agent_id},
+        body["signature"])
     return {"success": True, "confirmed": True, "session_id": session_id}
 
 

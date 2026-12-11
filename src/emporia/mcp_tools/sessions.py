@@ -169,7 +169,9 @@ def _create_session(
         except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
             old = None
         effective = game_settings.effective_config(effective, old, aid)
-    if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras):
+    from emporia import game_settings as _gs
+    if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras,
+                                withhold=_gs.withholds(_load_game_module(module_type))):
         from emporia.wire import price_terms
         body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
             aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
@@ -193,7 +195,8 @@ def _create_session(
         return fail(str(e))
 
 
-def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool,
+                    withhold: bool = False) -> dict[str, Any] | None:
     """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
     one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
     from emporia import game_settings
@@ -204,7 +207,7 @@ def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, c
             return None
     except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
         return None
-    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
+    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation, withhold=withhold))
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -483,7 +486,8 @@ def join_session(
     from emporia import beacon_game
     cls = _load_game_module(joining)
     if claim := _settings_claim(aid, (session or {}).get("config"), commits=ms._uses_rand(joining),
-                                creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None):
+                                creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None,
+                                withhold=bool(getattr(cls, "WITHHOLD_V2", False))):
         from emporia import game_settings
         made_by = str(((session or {}).get("creation") or {}).get("creator") or ((session or {}).get("participants") or [""])[0])
         if why := game_settings.creator_problem(session or {}, claim, ms._sender_public_key(aid, made_by)):

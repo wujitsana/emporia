@@ -38,7 +38,15 @@ EXCLUDED = ("rand", "chat", "challenge", "opponent", "invite", "open_seats")
 #: commitment carries the signed set of earlier ones; `creation`: the game names its round at creation
 #: (`weights_round`) and that round is the signed one.
 GUARD_COMMIT, GUARD_SEEN, GUARD_CREATION = "commit", "seen", "creation"
-GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN)
+#: A rule marker, not a guard on the record: a 2.1.3 client of a game that has a rule newer than 2.1.2's
+#: (`module.WITHHOLD_V2`, Liar's dice B-WITHHOLD-2) signs it. The table is scored by the new rule exactly when every
+#: player's signed claim carries it; otherwise as 2.1.2 scored. Never required of a player (a claim without it is
+#: not "unverified" for that alone).
+GUARD_WITHHOLD = "withhold-v2"
+GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN, GUARD_WITHHOLD)
+#: Where the relay states the outcome in the table's `state.metadata`; `finding` fails a record whose stored value is
+#: not what the players' signed claims say.
+WITHHOLD_KEY = "withhold_v2"
 
 
 def settings_of(config: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -55,16 +63,30 @@ def settings_sha256(config: Mapping[str, Any] | None) -> str:
     return hashlib.sha256(canonical(settings_of(config)).encode()).hexdigest()
 
 
-def guards_for(*, commits: bool, creation: bool) -> list[str]:
-    """The guards of a game that commits (`commit`, `seen`) and/or names a round at creation, sorted."""
-    return sorted(g for g, on in ((GUARD_COMMIT, commits), (GUARD_SEEN, commits), (GUARD_CREATION, creation)) if on)
+def guards_for(*, commits: bool, creation: bool, withhold: bool = False) -> list[str]:
+    """The guards of a game that commits (`commit`, `seen`) and/or names a round at creation, sorted, and the
+    `withhold-v2` marker of a game that has that rule."""
+    return sorted(g for g, on in ((GUARD_COMMIT, commits), (GUARD_SEEN, commits), (GUARD_CREATION, creation),
+                                  (GUARD_WITHHOLD, withhold)) if on)
+
+
+def withholds(module: Any) -> bool:
+    """Whether `module` (a class or an instance) has the B-WITHHOLD-2 rule that a claim marks (`WITHHOLD_V2`)."""
+    return bool(getattr(module, "WITHHOLD_V2", False))
+
+
+def marked(claims: Mapping[str, Any] | None, players: list[str]) -> bool:
+    """Whether every player's signed claim carries the `withhold-v2` marker: the table is then scored by the new rule."""
+    return bool(players) and all(
+        isinstance((claims or {}).get(p), Mapping) and GUARD_WITHHOLD in ((claims or {})[p].get("guards") or [])
+        for p in players)
 
 
 def guards_of(module: Any, config: Mapping[str, Any] | None) -> list[str]:
     """The guards `module` declares for a game made with `config` (what `beacon_game` treats as guards)."""
     from emporia.beacon_game import creation_key
     return guards_for(commits=bool(getattr(module, "USES_RAND", False)),
-                      creation=creation_key(module, dict(config or {})) is not None)
+                      creation=creation_key(module, dict(config or {})) is not None, withhold=withholds(module))
 
 
 def claim_of(config: Mapping[str, Any] | None, guards: list[str]) -> dict[str, Any]:
@@ -155,7 +177,7 @@ def creator_problem(session: Mapping[str, Any], mine: Mapping[str, Any], creator
     if claim["sha256"] != mine["sha256"]:
         return (f"the settings {creator} signed are not the ones this game shows ({session.get('session_id')}): the relay "
                 "states other rules than its creator agreed to, so nothing was joined")
-    if missing := sorted(set(mine["guards"]) - set(claim["guards"])):
+    if missing := sorted(set(mine["guards"]) - set(claim["guards"]) - {GUARD_WITHHOLD}):
         return f"{creator} did not sign the guard(s) {', '.join(missing)} this game carries: nothing was joined"
     at = str(entry.get("at") or "")
     if not creator_key:
@@ -180,7 +202,7 @@ def _present(guard: str, player: str, module: Any, session: Mapping[str, Any], b
         from emporia.beacon_game import creation_key
         key = creation_key(module, dict(cfg))
         return key is not None and cfg.get(key) is not None
-    return True          # a guard this release does not know: nothing to hold the record to
+    return True          # the withhold marker is a rule, not a thing to find in the record; and a guard this release does not know: nothing to hold the record to
 
 
 def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | None) -> tuple[str, str] | None:
@@ -198,7 +220,7 @@ def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | N
     creator = str(creation.get("creator") or (players[0] if players else ""))
     terms = (session.get("payment_rules") or {}).get("signed_terms")
     want = settings_sha256(session.get("config"))
-    expected = guards_of(module, session.get("config"))
+    expected = [g for g in guards_of(module, session.get("config")) if g != GUARD_WITHHOLD]
     by_player: dict[str, Any] = {}
     if any(isinstance((joins.get(p) or {}).get("settings"), Mapping) for p in players):
         found, _, problem = signed_commitments(dict(session))
@@ -236,6 +258,11 @@ def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | N
                 return FAIL, f"{p} signed that this game carries '{g}', and the record does not"
         if missing := sorted(set(expected) - set(claim["guards"])):
             said.append(f"{p} did not sign the guard(s) {', '.join(missing)} this game carries")
+    if withholds(module) and not unsigned:
+        stored = ((session.get("state") or {}).get("metadata") or {}).get(WITHHOLD_KEY) is True
+        if stored != marked({p: (joins.get(p) or {}).get("settings") for p in players}, players):
+            return FAIL, ("the table's scoring rule for a refused reveal is not the one its players signed: the new rule "
+                          "binds exactly when every player's signed settings carry '" + GUARD_WITHHOLD + "'")
     if unsigned:
         return UNCHECKED, (f"{', '.join(unsigned)} signed no settings (a 2.1.2 client, or a record that carries no "
                            "signed entries): the rules the record states are the relay's word for them")

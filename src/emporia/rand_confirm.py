@@ -12,8 +12,8 @@ the set: it never moves the round, so nobody who supplies one last can choose th
   before the signature), keeps it in the same block, and ends the table with no loser when an owed seat has none by
   `round_gate.confirm_by` (`missing`). Only seats that declared are owed, so a seat of an older client never causes
   an end.
-* Each kept confirmation also joins the public log (sender the player, action `rand_confirm`, the signed payload; no
-  step: `game_kit.leavers.is_confirm`, not a move to any reader). A reader of the record (`record_problem`: `verify`,
+* Each kept confirmation also joins the public log (sender "table" as a leave's, action `rand_confirm`, the signed payload with the
+  seat's `agent_id`; no step: `game_kit.leavers.is_confirm`, not a move to any reader). A reader of the record (`record_problem`: `verify`,
   the export check, the scripts, through `beacon_game._committed`) takes the log's confirmations as the evidence, each
   its seat's own word: its signature under the seat's key of its time, `closed` the hash of the record's commitments,
   the round the record's, the reading far enough before it, and signed by the cutoff. A confirmation over a different
@@ -131,12 +131,13 @@ def logged(log: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
     in the log because the relay put it there in the hash chain; whether it is the seat's is the signature's."""
     out: dict[str, dict[str, Any]] = {}
     for e in log or []:
-        if not (isinstance(e, dict) and e.get("action") == "rand_confirm" and "step_number" not in e):
+        if not (isinstance(e, dict) and e.get("action") == "rand_confirm" and e.get("sender") == "table"
+                and "step_number" not in e):
             continue
         pl = e.get("payload")
         if not isinstance(pl, dict) or pl.get("type") != "emporia:rand-confirm:v1":
             continue
-        name = str(e.get("sender") or "")
+        name = str(pl.get("agent_id") or "")
         out.setdefault(name, {"seat": pl.get("seat"), "stable_id": pl.get("stable_id"), "closed": pl.get("closed"),
                               "round": pl.get("round"), "latest": pl.get("latest"), "at": pl.get("at"),
                               "signature": e.get("signature", ""), "session_id": pl.get("session_id")})
