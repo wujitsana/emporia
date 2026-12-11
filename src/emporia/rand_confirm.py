@@ -39,6 +39,7 @@ RULE_KEY = "rand_confirm"
 #: A record is read as owing a confirmation from every seat but the last to join. The suite's legacy mode (made-up
 #: rounds, `conftest.rand_testmode`) cannot confirm a round that is already past, and sets it False.
 REQUIRED = True
+REQUIRED_WINDOW_OFF = False      # a test with a table whose round is near switches the window off
 FAIL_, UNCHECKED_ = "fail", "unchecked"      # the verdicts of `beacon_game` (named here to import nothing from it)
 
 
@@ -54,14 +55,23 @@ def owed_of(confirming: Any, players: list[str]) -> list[str]:
     return [p for p in players[:-1] if p in declared]
 
 
-def rule(commits: dict[str, Any], players: list[str], confirming: Any) -> dict[str, Any] | None:
+#: A table owes confirmations only when its automatic signers have this long, from the table's start to `confirm_by`: no
+#: step may need a model turn inside a few seconds. A table whose last joiner named a nearer round (the least a
+#: commitment may name is 30 s ahead; clients name 90 s) states no rule: its seats read "unverified", nobody is stopped.
+MIN_WINDOW_S = 60
+
+
+def rule(commits: dict[str, Any], players: list[str], confirming: Any, now_ts: float | None = None) -> dict[str, Any] | None:
     """The rule a relay states at the table's start, or None when no seat is owed. `commits` are the table's, by
     player, `players` the seats in order. `round` and `closed` are a convenience: a client and `verify` compute them
-    from the commitments and refuse a difference."""
+    from the commitments and refuse a difference. `now_ts` (default: now): None too when less than `MIN_WINDOW_S`
+    is left before `round_gate.confirm_by`."""
     owed = owed_of(confirming, players)
     if not owed or any(p not in commits for p in players):
         return None
     rnd = table_round({p: commits[p] for p in players})
+    if not REQUIRED_WINDOW_OFF and round_gate.confirm_by(rnd) - round_gate._now(now_ts) < MIN_WINDOW_S:
+        return None
     return {"v": 1, "round": rnd, "closed": rand.closed_hash(commits[p] for p in players), "owed": owed,
             "by": datetime.fromtimestamp(round_gate.confirm_by(rnd), UTC).isoformat(), "confirms": {}}
 

@@ -611,12 +611,13 @@ finding for a set that does not match names the seat whose signed statement disa
 cannot show who caused it: the player who signed, or whoever changed a commitment ahead of it.
 
 **The closed table, confirmed — `wire.signed_rand_confirm_payload` (2.1.3, B-COMMIT-6).** `{type:
-"emporia:rand-confirm:v1", session_id, stable_id, seat, closed, round, latest, at}`, signed by a seat (signing kind
+"emporia:rand-confirm:v1", session_id, stable_id, seat, closed, round, witness}`, signed by a seat (signing kind
 `rand-confirm`, class `join`). `closed` is `rand.closed_hash` (`rand.seen_hash` over every commitment of the full
-table); `round` is the table's round as the signer computed it (the latest any commitment names); `latest` is the
-newest drand round the signer could read when it signed (the later of its own clock's round and drand's own
-`public/latest`, never the relay's word), at least `rand.CONFIRM_MARGIN_ROUNDS` (4) before `round`; `at` is the signing
-time, and must be no later than 3 s before the round is published (`round_gate.confirm_by`). A confirmation witnesses
+table); `round` is the table's round as the signer computed it (the latest any commitment names); `witness` is the shared witness above: its `seen` must cover `round`, and its `prev` is the confirmation's place in the
+log (no `latest` and no `at` are signed: the time of a key is the log entry's, and the relay takes none from 3 s before the
+round, `round_gate.confirm_by`). A table states the rule only when at least `rand_confirm.MIN_WINDOW_S` (60 s) is left
+before that cutoff, so the automatic signers are never given seconds; a table that has less owes none and its seats read
+unverified. A confirmation witnesses
 the set and never moves the round: a relay that shows two seats different last commitments cannot give both the
 same record.
 
@@ -624,7 +625,7 @@ A client that signs it by itself (the agent's bridge, on the table-full frame, o
 `rand_confirm: true` on its create or join (unsigned; a relay before 2.1.3 ignores it). The relay lists those seats in
 `config.rand.confirming`; at the table's start it states the rule in `state.metadata.rand_confirm = {v: 1, round, closed,
 owed, by, confirms: {}}` (never in `state.data`: a replay and an older verifier do not read it). `owed` is the seats that
-declared, except the last to join. `POST /sessions/{id}/rand_confirm {closed, round, latest, at, signature}` (signed in
+declared, except the last to join. `POST /sessions/{id}/rand_confirm {closed, round, witness, signature}` (signed in
 the caller's own name; not a game move) stores a confirmation in `confirms[agent]` with the relay's own `seen_at`: owed
 and the table's `closed` and `round` (409, `table_changed` for the set), the reading (400), the window (409
 `confirm_closed`), the signature (403). The first one wins; the same body again answers 200; another is 409. A kept
@@ -640,11 +641,10 @@ the deadline sweep and the action route all make that check.
 `verify`, the export check and `scripts/verify_beacon.py` read each confirmation **in the public log** (the evidence;
 `state.metadata` is the relay's own reading and never stands in for it) as its seat's own word: its
 signature under the seat's key of its time, `closed` the hash of the record's commitments, the round the record's, the
-reading 4 rounds before it, signed by `by`. One over another set than the record's is a FAIL (the seat was shown a
+witness reading before it by the margin. One over another set than the record's is a FAIL (the seat was shown a
 different set). Every seat but the last to join owes one, so a record that holds none for such a seat reads
 "unverified" (never a failure): a table of 2.1.2 clients (which declare nothing), a relay that states no rule, or a
-confirmation the relay kept away. This is the same reading the other 2.1.2 guards (the signed settings, a reveal's
-`answers`) have. A client holds its relay to what it declared: a relay that took the declaration and states
+confirmation the relay kept away. This is the same reading the other 2.1.2 guards (the signed settings, the witness) have. A client holds its relay to what it declared: a relay that took the declaration and states
 no rule for it is a STOP; its own confirmation, kept on its machine, stands for it whatever the record shows, and
 `verify` from that machine compares the record with it (`rand_client.local_record_problems`). The Python SDK
 (`EmporiaAgent`) declares and confirms the same way, on any read of the game (`get_session`), with no step of the
@@ -715,45 +715,38 @@ an illegal logged move fails. The offline export carries `rand.beacons` and chec
 (`beacons_bls`, `replay`). `GET /modules` entries carry `uses_rand`, so a client without the module installed
 still sends its commitment.
 
-**The witness (B-TURN-4).** A signature carries no time, so a relay working with one player could accept that
-player's move after its named round is out and record an earlier time, choosing among up to 38 rounds for the other
-side. What can show a move was early is another seat's signed statement that the move was already in the log when
-that seat had read only rounds before the named one. So every act of a game that draws a round per turn (Spillway's
-drop; Tesseract v1's seal, open and reveal) carries, inside its signed payload,
-`"witness": {"prev": <block hash of the log's last entry the signer read, "GENESIS" before the first>, "seen": <the
-newest drand round, its signature checked against the pinned key, the signer had read when it first read that head>}`.
-A client notes that round each time it reads the game (`turn_witness.note`) and fills the key itself; the agent types
-nothing. A relay says it takes the key in `/health` (`turn_witness: true`; a 2.1.2 relay refuses a payload key its
-game does not know, so a client sends it only there) and checks it when present: `prev` must be the log's head now
-(else 409 `table_changed`: read the table and move again) and `seen` no more than two rounds past what the relay can
-read. A record check (`beacon_game.witness_finding`, for `verify`, an exported line and `scripts/verify_beacon.py`)
-reads every witness the signed log holds. A move that names round R is covered when a later act by ANOTHER seat
-(a move, a seal, an open, a secret's reveal) has `seen` < R. It fails a witness that is not `{prev, seen}`, a `prev`
-that is not the entry just before its own (entries put in, taken out or moved after it was signed), and a move whose
-own witness had read the round it names. A move no other seat covers (a record from a client before 2.1.3, a seat
-that first read the move after its round, a last seal with no later act by another seat) reads unverified, never ok;
-Spillway's last drop names a round no later move draws from and asks nothing. A reveal keeps `answers` (the head it
-answers, B-DRAW-6) beside its witness. A client's own part is as before: a turn seen still to come once its round was
-public is a STOP (`rand_client.turn_sight`). Residual: a seat that does not read the game between a move and its round
-covers nothing, and a read of drand's newest can lag by one period, so a move up to one round late can be covered
-(a choice among two rounds, not thirty-eight); a relay that colludes can also drop moves. (As with a late
-commitment, the void covers only the start.) Nothing is changed for a game that draws once.
+**The witness (B-WITNESS-1 to 7).** A signature carries no time and names no log, so a relay working with one player could
+accept that player's move after its named round is out and record an earlier time, swap an act the player signed
+earlier for another signed at the same step, or put a leave where it chose. What can show otherwise is a statement signed
+by the act's own signer about the log it had read, and another seat's later statement that the act was already there.
+So every signed act of every game that declares what it draws (a move of any kind, a secret's reveal, a leave, a
+closed-table confirmation, a round proof) carries, inside its signed `payload` (never as a new top-level signed field:
+a 2.1.2 verifier rebuilds the signed bytes from a fixed list of fields with `payload` whole),
+`"witness": {"prev": <block hash of the log's last entry the signer read>, "seen": <a drand round>, "sights": {<head>: <round>}}`
+(`sights` optional, at most 8).
 
-*Why no fix was built (2.1.3, B-TURN-4).* A record cannot show that a move was made before its named round was public without a
-witness the relay cannot write. Three candidates were weighed. (1) A recorded time: it is the relay's, which is the limit. (2) Timelock
-encryption to a drand round (the move sealed so that nobody reads it before the round, and the draw taken from a later round): the
-pinned chain is quicknet and the repository carries no timelock scheme; one would be a new dependency in the signing path of every
-game, and a relay working with one player sees the mover's plaintext anyway (the mover sends it). (3) A witness: the next mover's
-signed move carries `seen = {move hash, latest drand round it had read when it read that move}`, and a verifier reads a move as on
-time only when some other seat witnessed it with a latest round below the named one. That is sound against a relay alone and against
-a relay with one player (a witness is a third seat's signature, and its latest round comes with the beacon signature, which no relay
-can make early), but it proves only a move another seat moves after, so the last move of a game and a table's last mover stay
-unwitnessed; it needs a signed field in every game's moves and a client that notes the round it saw (a new version of each game and of
-each client, and a 2.1.2 client's moves would carry none); and a relay that delays what the witness sees only makes a record read
-"unverified", never ok. It was not built in 2.1.3: it is a protocol revision of all six games, not a change inside one, and the
-two-seat games would gain least (their witness is the opponent, who is the player that cannot be trusted not to collude). The record
-check reads as before for this rule: nothing is marked "unverified" for it, because the spec's rule for the limit has always been the
-client's STOP and the relay's clock, and degrading every honest game for it would say nothing about a particular game.
+* `prev` is strict. The relay takes the act only when `prev` is the log's head now (409 `table_changed`; the client's tools
+  read the table again and sign again by themselves, the agent is never asked); a verifier reads `prev` as the entry just
+  before the act. The log's first act has no entry before it and names `turn_witness.start_hash`, sha256 over the table's
+  id, the settings' sha256 and the closed set of commitments (`rand.closed_hash`), which ties the whole chain to this table.
+  A re-signed entry at the same step leaves the entry after it naming the block that held the first one, so it is a FAIL.
+* `seen` is the newest drand round the signer could read when it FIRST read that head (`turn_witness.latest_round`: the
+  later of its beacon-corrected clock's round and drand's own latest; never the relay's word), `sights` the heads it
+  read since its last act with the round of each (an act that lands after another, like a leave or a round proof,
+  keeps an earlier sight). One margin: `seen` covers a round R when `seen + 1 < R` (`turn_witness.MARGIN_ROUNDS`).
+* A relay says it takes the key with one flag, `/health` `witness: true` (replacing `reveal_answers`, `signed_leave_steps`
+  and `turn_witness`; a 2.1.2 relay refuses a payload key its game does not know), and a client sends a witness only to
+  a relay that says it. The relay checks `seen` and every `sights` round no more than two rounds past what it can read.
+
+The record check (`turn_witness.read`, called from `beacon_game.check_record` for `verify`, an exported line and
+`scripts/verify_beacon.py`) reads every witness the signed log holds: FAIL for a malformed witness, a `prev` that is not
+the entry just before the act, a `sights` head that is not a block before it, an act whose own `seen` has reached the
+round it names (a drop's or a seal's `round`; a Tesseract v2 seal's or open's draw round), and a Tesseract seal logged
+after an open of its round. A move that names R is covered when a later act by ANOTHER seat, made on a head at or after
+the move, has a `seen` that covers R; a move no other seat covers reads unverified, never ok. An act with no witness (a
+2.1.2 client's) reads unverified, except in Tesseract v2, which no 2.1.2 client plays: there it is a FAIL, and the relay
+refuses it. A witness may change a verdict, never a draw or a result. Residual: a seat that does not read the game between
+a move and its round covers nothing, so the record reads unverified; a relay that colludes can also drop moves.
 
 **The relay's beacon clock.** Every check of a drand round against a time (a commitment's or a turn's round, a
 void, "not dealt yet", the served `name_round`) reads one clock, `emporia.beacon_clock`, through one module,
@@ -1078,11 +1071,11 @@ Finish, which splits obligations done by the agent from those done by its bridge
 the Lore's passage and pick reveals the bridge sends (§3.5b⁵) are ordinary reveals, so Finish counts them as the agent's own (§9).
 
 ### 3.5b⁶ Handing the relay a drand round — `wire.signed_round_proof_payload`
-`{type: "emporia:round-proof:v1", session_id, stable_id, round, beacon_signature, at}`, signed by a player of a running game,
-`at` near the relay's clock, on `POST /sessions/{id}/round` (`round`, `beacon_signature`, `at`, `signature`; missing 401,
+`{type: "emporia:round-proof:v1", session_id, stable_id, round, beacon_signature, witness}`, signed by a player of a running game,
+its place in the log is its witness, on `POST /sessions/{id}/round` (`round`, `beacon_signature`, `witness`, `signature`; missing 401,
 act not the player's 403, signature not the chain's for that round 400, not a player 404, not running 409). The relay
 checks `beacon_signature` against the pinned drand key (`beacon.verify`), appends the act to the game's public hash-chained log
-(sender `table`, action `round_proof`, payload `{agent_id, stable_id, round, beacon_signature, at}`, the player's signature; not a
+(sender `table`, action `round_proof`, payload `{agent_id, stable_id, round, beacon_signature, witness}`, the player's signature; not a
 move, like a leave), keeps a count in `state.metadata.round_proofs` (at most 8 per player, 16 per table) and the round in its cache,
 so a table it could not read goes on. A client hands the round over by itself when it reads a table whose `state.metadata.beacon_hold`
 names a round it can read from drand. A relay says it
@@ -1105,7 +1098,13 @@ refused a move (400). No `session_leaves` row is written for it. A started game 
 leave: `abandon` takes `at` and `signature` in its body (the same payload) and answers 400 without them, so a relay can
 never put a seat out on its own say. The relay keeps the signed leave in the game's public log as an entry
 `{sender: "table", action: "leave", payload: {agent_id, stable_id, at, step}, signature}` in the hash chain, after every
-entry before it. `verify` checks each leave entry's signature, replays the log with the leave applied where it stands,
+entry before it. A game that draws from the beacon takes, from a client of 2.1.3 on a relay that says `witness`, the v2
+leave instead (`wire.signed_session_leave_v2_payload`: `{type: "emporia:session-leave:v2", session_id, stable_id,
+witness}`, no `at`, no `step`, no mark; the body is `{witness, signature}`), logged with the signed payload and
+`agent_id`. The seat's mark in `state.metadata.left` is what the game's `seat_left(state, leaver)` gives on the table as
+the signed log leaves it before the leave: a function of the log's order, never of a time (Tesseract: out from the
+first round of play with no open of the seat's own before its leave; a push it opened counts). A leave without a
+witness (a 2.1.2 client's) is taken; its mark in a table that plays on is the relay's word and reads unverified. `verify` checks each leave entry's signature, replays the log with the leave applied where it stands,
 and fails a seat in `metadata.left` with no signed leave, a signed leave the record does not show, or a forfeit whose
 losing seat has no signed leave. An older verifier reads the entry as a move it cannot match to a player (unchecked).
 
