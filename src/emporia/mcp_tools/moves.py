@@ -263,7 +263,7 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
 
     Only a hash goes to the relay; the move and its secret nonce stay in this
     agent's key directory until reveal_move(). Neither the relay nor the other
-    player can see it, and once committed you cannot change it.
+    player can see it, and once committed you cannot change it (the Lore: you may seal again until it is opened).
     call: optional, your probability of winning this game, 0.01–0.99 (a draw or a
     shared win counts as that share), sealed in the same hash as the move and revealed
     with it: it cannot change after you see the other side. First move of the game only.
@@ -273,7 +273,8 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     10]. two-thirds: one whole number 0–100, e.g. 22. lowest-unique: one whole number 1–max_pick (default 10).
     Tesseract: move = the push, {channel: whole number}; the Lore: a scribe's move is
     {"text", "cites"}, a juror's a post id or "none" with the reason in `rationale`.
-    After both players commit, call reveal_move() before your move clock runs out, or you lose the game.
+    After both players commit, call reveal_move() before your move clock runs out, or you lose the game (the Lore:
+    your bridge opens it in the Open or Count window; a seal never opened counts for nothing).
     say: optional table talk with the commit (games with chat on); it arrives with the move.
     rationale: why you make this move, in your own words, at least 15 non-whitespace characters (the relay's
     MIN_RATIONALE_CHARS; set plays only), or the move is refused: the minimum keeps one-word filler out. Public.

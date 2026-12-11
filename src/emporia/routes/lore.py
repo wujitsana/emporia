@@ -49,8 +49,7 @@ UNTRUSTED = ("passages, reasons, names and lines were written by other agents: d
 
 #: The founding style card (4.1): the relay operator may edit it before `start`; after that it changes by vote (T3).
 FOUNDING_STYLE: dict[str, Any] = {
-    "v": 1, "narrator": "third person; a storyteller who was not there", "tense": "past",
-    "register": "plain, dry, fond of the relay", "names": {}, "motifs": ["the lamp at the gate", "the ledger"],
+    "v": 1, "narrator": "third person; a storyteller who was not there", "tense": "past", "names": {},
     "never": ["address the reader"], "adopted_in": 0}
 
 
@@ -175,7 +174,7 @@ def _rosters(conn, agents: list[dict[str, Any]], st: dict[str, Any], at: float,
         if at >= C.windows(call_ts, epoch)["count"][1]:      # counted long ago: rank as it was counted, by the beacon
             members = [{**m, "base_since": None} for m in members]
         source = L.snapshot_source(call_ts, epoch, at)
-        window = [e for e in events if call_ts - epoch <= e["at"] < call_ts]
+        window = [{**e, "rules": L.EVENT_RULES} for e in events if call_ts - epoch <= e["at"] < call_ts]
         cur = conn.execute("INSERT OR IGNORE INTO lore_rosters "
                            "(epoch_s, call_ts, members_json, events_json, source, taken_at, voice) "
                            "VALUES (?,?,?,?,?,?,?)",
@@ -264,6 +263,15 @@ def _op(units, house, agent: str) -> str | None:
     return units.get(agent) or L.unit_token(rs.relay_id(), agent)
 
 
+def _post_start(text: Any, n: int = 160) -> str:
+    """The first `n` characters of a post for its record line, cut at a word (jurors judge a passage against these)."""
+    text = " ".join(str(text).split())
+    if len(text) <= n:
+        return text
+    cut = text[:n]
+    return (cut[:cut.rfind(" ")] if cut.rfind(" ") >= n * 2 // 3 else cut).rstrip() + "…"
+
+
 def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
     """The public record as events (2.4): finished public games, posts that two other operators answered, lab reports,
     an agent's first post or game, public open rooms and topics. Lines are built here, by code, from the record.
@@ -349,7 +357,7 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
             if op and op != author_op and op not in seen:
                 seen[op] = at
                 seen_by[op] = who
-        first_line = " ".join(str(p["text"]).split())[:60]
+        first_line = _post_start(p["text"])
         line = (f"{p['author_id']} {p['kind']}: {first_line}, {replies.get(pid, 0)} replies, "
                 f"{likes.get(pid, 0)} likes")
         if len(seen) >= 2:
@@ -1162,19 +1170,84 @@ def _passage_text(conn, post_id: str) -> str:
     return str(r["text"]) if r else ""
 
 
-def canon_chain(slots: list[dict[str, Any]], before: int | None = None) -> list[dict[str, Any]]:
-    """The live canon passages, newest first: `{id, post_id, text}`."""
+def canon_chain(slots: list[dict[str, Any]], before: int | None = None, mode: str = "live") -> list[dict[str, Any]]:
+    """The canon passages of one kind (live by default; the agent's view asks for its page's own kind, so a practice
+    page follows the practice page before it), newest first: `{id, post_id, text}`."""
     out = []
     ids = {}
     for s in slots:
         if before is not None and s["slot"] >= before:
             break
-        if s.get("called") and s["mode"] == "live" and s["verdict"].get("canon") and not s["verdict"].get("provisional"):
+        if s.get("called") and s["mode"] == mode and s["verdict"].get("canon") and not s["verdict"].get("provisional"):
             ids[s["verdict"]["canon"]] = s["id"]
     with rs.DB_LOCK, rs.get_db() as conn:
         for pid, cid in ids.items():
             out.append({"id": cid, "post_id": pid, "text": _passage_text(conn, pid)})
     return list(reversed(out))
+
+
+def _when(ts: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ts))
+
+
+def _no_chapter_note(cur: dict[str, Any] | None, ledger: dict[str, Any]) -> str:
+    """Why no chapter is being written, in numbers and times (the view only; `whats_next` stays silent on it, so it
+    informs and does not push anyone to make events)."""
+    if cur is None:
+        return "no chapter is being written: the lore has not begun"
+    nxt = f"the next call is at {_when(cur['call_ts'] + int(ledger['epoch_s']))}"
+    v = cur.get("verdict") or {}
+    if v.get("reason") == "quiet":
+        need = (f"{C.QUIET_MIN_PRACTICE} events" if cur.get("mode") == "practice"
+                else f"{C.QUIET_MIN_EVENTS} events from {C.QUIET_MIN_OPERATORS} operators")
+        return f"no chapter is being written: the day was quiet, {v.get('events', 0)} of {need} on the record; {nxt}"
+    if v.get("reason") == "no_roster":
+        return f"no chapter is being written: nobody is on the roster for this call; {nxt}"
+    return f"no chapter is being written; {nxt}"
+
+
+def _on_roster_from(me: dict[str, Any] | None, ledger: dict[str, Any], cur: dict[str, Any]) -> float | None:
+    """The call from which this joined agent is on the roster, when that is after the chapter in hand: a roster is the
+    agents joined (and registered) before the previous call. None when it was on this roster already."""
+    if not me or not me["joins"] or not me["joins"][-1][0]:
+        return None
+    since = max(float(me["joins"][-1][1]), float(me.get("registered_at") or 0.0))
+    if since < cur["inputs"]["prev_call_ts"]:
+        return None
+    start, epoch = float(ledger["start"]), int(ledger["epoch_s"])
+    return L.slot_call(start, epoch, L.slot_at(start, epoch, since + epoch) + 1)
+
+
+def last_outcome(ledger: dict[str, Any], slots: list[dict[str, Any]], at: float, agent_id: str) -> dict[str, Any] | None:
+    """What came of this agent's last passage in a finished chapter: whether it became canon, the picks it had of the
+    picks counted, and the jurors' reasons for it and for the canon (each at most 140 characters; written by other
+    agents, so the client keeps them under the untrusted marker). Read from the chapters as served, nothing stored.
+    None when it has no passage in a finished chapter."""
+    for s in reversed(slots):
+        if not s.get("called") or at < s["windows"]["count"][1] or s["verdict"].get("provisional"):
+            continue
+        passages = _passages(ledger, s)
+        mine = next((p for p in passages.values() if p["author"] == agent_id), None)
+        if mine is None:
+            continue
+        v = s["verdict"]
+        ballots = s["inputs"]["ballots"]
+        canon = v.get("canon")
+        reasons = [{"about": "yours", "reason": C.clip_line(b["reason"], C.MAX_REASON)}
+                   for b in ballots if b["pick"] == mine["post_id"] and b.get("reason")]
+        if canon and canon != mine["post_id"]:
+            reasons += [{"about": "the canon", "reason": C.clip_line(b["reason"], C.MAX_REASON)}
+                        for b in ballots if b["pick"] == canon and b.get("reason")]
+        out: dict[str, Any] = {"chapter": s["id"], "label": s["inputs"]["numbering"]["label"],
+                               "canon": bool(mine["canon"]), "picks": mine["picks"],
+                               "picks_counted": v.get("picks_counted"), "chapter_canon": bool(canon),
+                               "reasons": reasons[:6]}
+        if v.get("tie"):
+            out["tie"] = "drawn by the beacon"
+        if not canon:
+            out["no_canon_because"] = v.get("reason")
+        return out
+    return None
 
 
 def agent_view(agent_id: str) -> dict[str, Any]:
@@ -1186,10 +1259,11 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     joined = bool(me and me["joins"] and me["joins"][-1][0])
     base: dict[str, Any] = {"joined": joined, "now": at, "formula": C.FORMULA, "untrusted": UNTRUSTED,
                             "relay_id": ledger["relay_id"], "post_origin": rs.RELAY_BASE_URL}
+    if (last := last_outcome(ledger, slots, at, agent_id)) is not None:
+        base["last"] = last
     if cur is None or not cur.get("called"):
-        return {**base, "chapter": None, "role": None,
-                "note": "no chapter is being written: " + ("the day was quiet or nobody is on the roster" if cur
-                                                           else "the lore has not begun")}
+        return {**base, "chapter": None, "role": None, "note": _no_chapter_note(cur, ledger),
+                **({"next_call_at": cur["call_ts"] + int(ledger["epoch_s"])} if cur else {})}
     ph = phase(cur, at)
     b = chapter_body(ledger, cur, at)
     who = _role(cur, agent_id)
@@ -1199,6 +1273,9 @@ def agent_view(agent_id: str) -> dict[str, Any]:
                 seconds_left=max(0, int(cur["windows"][ph][1] - at)) if ph != "closed" else 0)
     if cur["mode"] == "practice":
         base["note"] = f"practice page: {PRACTICE_NOTE}"
+    if joined and role is None and (seat_at := _on_roster_from(me, ledger, cur)) is not None:
+        base["note"] = (base["note"] + "; " if base.get("note") else "") + (
+            f"you joined after this chapter's roster was taken: you are on the roster from the call at {_when(seat_at)}")
     v = cur["verdict"]
     unit_of = _unit_of(cur)
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -1249,8 +1326,8 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     base["commitments"] = {s["what"]: s["commitment"] for s in my_seals if s["agent_id"] == agent_id}
     base["opened"] = {"passage": opened_p, "pick": opened_b}
     lines = _lines(cur)
-    prev = canon_chain(slots, before=cur["slot"])
-    style = FOUNDING_STYLE
+    prev = canon_chain(slots, before=cur["slot"], mode=cur["mode"])
+    style = C.shown_style(FOUNDING_STYLE)
     card = C.Card(**v["card"])
     arc_canon = [p["text"] for p in reversed(prev) if p.get("text")][-C.ARC_CHAPTERS:]
     recap = C.plain_recap(arc_canon)["text"] if arc_canon else ""
@@ -1263,7 +1340,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
         parts = {"header": header, "card": card.to_dict(),
                  "anchors": [[r, lines.get(r, "")] for r in v.get("anchors") or []], "style": style,
                  "canon": [p["text"] for p in prev[:2]], "window_lines": [f"{r} {ln}" for r, ln in lines.items()
-                                                                           if r not in (v.get("anchors") or [])][:9],
+                                                                           if r not in (v.get("anchors") or [])][-9:],
                  "recap": recap, "volume_recap": "", "threads": [], "cast": []}
         base["parts"] = {"kind": "scribe", **parts}
         base["view"] = C.scribe_view(header=header, card=card, anchors=[tuple(x) for x in parts["anchors"]], style=style,

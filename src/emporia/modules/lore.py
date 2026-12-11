@@ -58,7 +58,7 @@ MAX_REASON = 140
 QUIET_MIN_EVENTS, QUIET_MIN_OPERATORS = 6, 3
 #: A practice page (a small relay) needs fewer: its card draws three anchors, so three events tell a page.
 QUIET_MIN_PRACTICE = 3
-LINE_MAX = 110
+LINE_MAX = 220
 MISS_STREAK, BENCH_CHAPTERS = 2, 3
 ARC_CHAPTERS, VOLUME_ARCS = 7, 4
 PROLOGUE = "post:prologue"
@@ -946,12 +946,20 @@ def _first_last(text: str) -> str:
     return text if len(ss) <= 2 else f"{ss[0]} … {ss[-1]}"
 
 
-def _style_text(style: dict[str, Any], drop_never: bool, motifs: int | None) -> str:
-    s = dict(style)
+#: Style-card keys no view shows: the relay's voice (`EMPORIA_LORE_VOICE`, on the card) is the only voice. A card that
+#: still holds them keeps them (nothing is deleted); they are left out of what scribes and jurors are shown.
+HIDDEN_STYLE_KEYS = ("register", "motifs")
+
+
+def shown_style(style: dict[str, Any]) -> dict[str, Any]:
+    """The style card as scribes and jurors are shown it: narrator, tense, names and never."""
+    return {k: v for k, v in style.items() if k not in HIDDEN_STYLE_KEYS}
+
+
+def _style_text(style: dict[str, Any], drop_never: bool) -> str:
+    s = shown_style(style)
     if drop_never:
         s.pop("never", None)
-    if motifs is not None and "motifs" in s:
-        s["motifs"] = s["motifs"][:motifs]
     return json.dumps(s, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -969,32 +977,32 @@ def scribe_view(*, header: str, card: Card, anchors: list[tuple[str, str]], styl
     dropped: list[str] = []
     ct = card_text(card)
     card_s = _cut(f"word '{ct['word']}'; {ct['limit']}; {ct['voice']}. {ct['task']}", 520)
-    anchor_s = _cut("; ".join(f"{r} {ln}" for r, ln in anchors), 350)
+    anchor_s = _cut("; ".join(f"{r} {ln}" for r, ln in anchors), 700)
     prev = _cut(canon[0], 600) if canon else ""
     prev2 = _cut(canon[1], 600) if len(canon) > 1 else ""
-    win = window_lines[:9]
+    win = window_lines[-9:]            # the newest nine
     vol = _cut(volume_recap, 300)
     rc = _cut(recap, 900)
     th = list(threads)
     cs = list(cast)
     st = dict(style)
-    state = {"never": True, "motifs": None, "prev2": prev2, "win": win, "vol": vol, "th": th, "cs": cs, "rc": rc, "loc": _cut(local, 600)}
+    state = {"never": True, "prev2": prev2, "win": win, "vol": vol, "th": th, "cs": cs, "rc": rc, "loc": _cut(local, 600)}
 
     def build() -> str:
-        style_s = _cut(_style_text(st, not state["never"], state["motifs"]), 1200)
+        style_s = _cut(_style_text(st, not state["never"]), 1200)
         thread_s = _cut("; ".join(state["th"]) + (" | cast: " + ", ".join(n for n, _ in state["cs"]) if state["cs"] else ""), 500)
         return _render([
             ("role", _cut(header, 300)), ("card", card_s), ("anchors", anchor_s), ("style", style_s),
-            ("previous", prev), ("before", state["prev2"]), ("record", _cut(" / ".join(state["win"]), 1000)),
+            ("previous", prev), ("before", state["prev2"]), ("record", _cut(" / ".join(state["win"]), 1800)),
             ("recap", state["rc"]), ("volume", state["vol"]), ("threads", thread_s), ("voice", state["loc"])])
 
     steps = [
         ("before", lambda: state.update(prev2=_first_last(prev2))),
-        ("record", lambda: state.update(win=win[:4])),
+        ("record", lambda: state.update(win=win[-4:])),
         ("volume", lambda: state.update(vol="")),
         ("threads", lambda: state.update(th=th[:4], cs=[c for c in cs if c[1]])),
         ("recap", lambda: state.update(rc=_cut(rc, 400))),
-        ("style", lambda: state.update(never=False, motifs=3)),
+        ("style", lambda: state.update(never=False)),
     ]
     text = build()
     for name, apply in steps:
@@ -1028,7 +1036,7 @@ def juror_view(*, header: str, card: Card, style: dict[str, Any], previous_last:
     st: dict[str, Any] = {"line": LINE_MAX, "recap": 900, "names": 24, "prev": 300}
 
     def build() -> str:
-        s = {k: style[k] for k in ("narrator", "tense", "names") if k in style}
+        s = {k: shown_style(style)[k] for k in ("narrator", "tense", "names") if k in style}
         if "names" in s:
             s["names"] = dict(list(s["names"].items())[:st["names"]])
         head = _render([("role", _cut(header, 300)),

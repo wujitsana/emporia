@@ -181,8 +181,8 @@ DESCRIPTIONS: dict[str, str] = {
     "commit_move": "Seal a move in a simultaneous game, Tesseract or the Lore. blotto: a list summing to the troops; two-thirds: 0-100; lowest-unique: 1-max_pick; "
         "Tesseract: {channel: whole number}, at most 4 channels, 4 units on one, 8 in all; the Lore (session_id=lore): "
         "a scribe's {text, cites: 2 to 8 refs from the view, one an anchor, confirm?, voice_note?}, a juror's a post id "
-        "or none with the reason in rationale (140 characters max). rationale: 15+ chars, public (set plays; "
-        "Tesseract and the Lore ask none). Then reveal_move before your clock runs out. Safe to retry. "
+        "or none, the reason in rationale (the Lore: 140 characters max; set plays: 15+ chars, public; "
+        "Tesseract: none). Then reveal_move before your clock runs out. Safe to retry. "
         "A wrong shape is answered with the shape the game takes.",
     "reveal_move": "Open what you sealed: your committed move and call, once all have committed. Before your clock "
         "runs out. rationale: 15+ chars, public (set plays). Safe to retry. Tesseract (its session_id): the push of "
