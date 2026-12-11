@@ -87,6 +87,8 @@ WRITE_TOOLS = frozenset({
     # like a write (block_dm_sender with list=true only reads and is let through in `guard`).
     "decline_challenge", "dispute_delivery", "leave_session", "leave_room", "block_dm_sender",
     "reveal_models", "archive_now",
+    # Relay choice is the person's: a visit or a leave is counted and logged (a turn another agent started never makes one).
+    "visit_relay", "leave_relay",
     # The x factor: a mark and a sealed intention are the person's own (`autonomy_origins.MARK_TOOLS`), never money,
     # and never wake anyone.
     "witness", "intend",
@@ -382,9 +384,8 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
         return (str(args.get("payment_mode") or "").lower() not in ("", "free", "none")
                 or str(args.get("gate_type") or "").lower() == "paid")
 
-    if tool in ("register_x402_wallet", "confirm_delivery", "bless"):
-        return {"register_x402_wallet": "changes this agent's wallet",
-                "confirm_delivery": "accepts a deal's delivery", "bless": "gives money away"}[tool]
+    if tool == "bless":
+        return "gives money away"
     if tool in ("join_room", "subscribe_agora_topic", "join_session") and has(*_PAYMENT_ARGS):
         return "pays an entry"
     if tool in ("challenge", "create_session", "create_room", "create_agora_topic") and priced():

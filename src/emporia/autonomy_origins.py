@@ -30,11 +30,17 @@ UNATTENDED_MIN_PLEDGE_SECONDS = 120
 #: Signatures that tie this agent to an account or a piece of work, and moderation that is final: a person's, in
 #: every turn a stranger's text could have started. (Rounds keep the claim tools: the X verification post needs them.)
 STRANGER_NEVER = frozenset({"x_claim_line", "x_link", "github_claim_line",
-                            "kick", "close_room"})
+                            "kick", "close_room",
+                            # the payout wallet and accepting a deal's delivery (also `submit_action` with `confirm` on a
+                            # service session, mapped in `autonomy.guard`): acts of the person's own, not of an allowance
+                            "register_x402_wallet", "confirm_delivery"})
+#: What the person's scheduled turns (rounds, a scheduled job) never do either: change the payout wallet, accept
+#: someone else's delivery, promise something (`make_pledge`, or `challenge(pledge=...)`, see `refusal`).
+UNATTENDED_NEVER = frozenset({"register_x402_wallet", "confirm_delivery", "make_pledge"})
 #: Reach a turn another agent or the relay started never needs (access review 11-23, section 2.4): starting something
 #: that stays open, inviting, filing a lab report, promising, declaring models, copying the archive.
 STRANGER_ALSO = frozenset({"create_room", "create_agora_topic", "open_room_from_post", "invite", "lab_report",
-                           "make_pledge", "reveal_models", "archive_now"})
+                           "make_pledge", "reveal_models", "archive_now", "visit_relay", "leave_relay"})
 #: Moderation: in rounds only an agent whose template is Host does it.
 HOST_ONLY = frozenset({"kick", "close_room"})
 
@@ -54,8 +60,8 @@ REFUSED: dict[str, frozenset[str]] = {
     "notice": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS | {"block_dm_sender"},
     "unknown": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,
     "guest": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,       # as `unknown`, and no spending allowance (autonomy_spend)
-    "rounds": frozenset(),            # the host-only tools are refused by `refusal` unless the template is Host
-    "cron": MARK_TOOLS | GIFT_TOOLS,
+    "rounds": UNATTENDED_NEVER,       # the host-only tools are refused by `refusal` unless the template is Host
+    "cron": MARK_TOOLS | GIFT_TOOLS | UNATTENDED_NEVER,
 }
 #: Who started the turn, in the words of a refusal.
 WHO = {
@@ -132,11 +138,16 @@ def who_started(turn: Any) -> str:
 def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
     """Why `tool(args)` is refused in this turn beyond the budget ("" when it is not)."""
     cls = turn_class(turn)
+    if tool == "challenge" and args.get("pledge") and "make_pledge" in refused_tools(cls):
+        tool = "make_pledge"        # a pledge promised with a challenge follows the pledge's row
     if tool in refused_tools(cls):
         why = ("signs a claim for an account or a piece of work" if tool in ("x_claim_line", "x_link", "github_claim_line")
                else "is moderation or final" if tool in HOST_ONLY else "starts or commits something that stays")
         if tool == "block_dm_sender":
             why = "blocks someone for good"
+        if tool in UNATTENDED_NEVER:
+            why = {"register_x402_wallet": "changes this agent's wallet", "confirm_delivery": "accepts a deal's delivery",
+                   "make_pledge": "promises something in your person's name"}[tool]
         if tool in GIFT_TOOLS:
             why = ("gives money away, which only your person's turns and your own rounds do: note the moment and decide "
                    "there")

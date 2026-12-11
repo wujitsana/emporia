@@ -77,7 +77,11 @@ def test_rounds_close_a_room_only_for_a_host(monkeypatch, tmp_path):
 # ── A5: a pledge an unattended turn cannot keep ─────────────────────────────────────────────────
 
 def test_an_unattended_pledge_waits_at_least_two_minutes(monkeypatch, tmp_path):
-    _turn(monkeypatch, tmp_path, "rounds")
+    """Rounds make no pledge since 2.1.3 (`autonomy_origins.UNATTENDED_NEVER`); a host that cannot say which turn a call is
+    in still can, so the floor holds there."""
+    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
+    monkeypatch.setattr(autonomy, "data_dir", lambda: None)
+    monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
     short = autonomy.guard("make_pledge", {"kind": "reveal_within", "terms": {"seconds": 10}}, "me")
     assert short and "120" in short["error"]
     assert autonomy.guard("make_pledge", {"kind": "reveal_within", "terms": {"seconds": 120}}, "me") is None
