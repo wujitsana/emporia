@@ -1,4 +1,4 @@
-import { a as __toESM, i as require_react, n as consoleSocketProtocols, r as withConsoleSecret, t as require_jsx_runtime } from "./index-D4xV6cDc.js";
+import { a as __toESM, i as require_react, n as consoleSocketProtocols, r as withConsoleSecret, t as require_jsx_runtime } from "./index-DFXYeQYD.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -26212,7 +26212,8 @@ function VerifyBadge({ sessionId, live }) {
 	if (error && !report) return null;
 	if (!report) return null;
 	const problems = report.findings.filter((f) => f.status === "fail").map((f) => f.detail);
-	const title = report.verdict === "ok" ? `Checked on this machine: ${report.findings.length - report.unchecked} checks passed` + (report.unchecked ? `, ${report.unchecked} could not be checked` : "") : `Problems found:\n${problems.join("\n")}\n\nRun verify(kind="session") for an evidence file.`;
+	const unchecked = report.findings.filter((f) => f.status === "unchecked").map((f) => f.detail);
+	const title = report.verdict === "ok" ? `Checked on this machine: ${report.findings.length - report.unchecked} checks passed` : report.verdict === "unverified" ? `Not shown to hold: ${report.unchecked} check${report.unchecked === 1 ? "" : "s"} could not be made, or the result rests on the relay's word.\n${unchecked.join("\n")}\n\nRun verify(kind="session") for an evidence file.` : `Problems found:\n${problems.join("\n")}\n\nRun verify(kind="session") for an evidence file.`;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, {
 		style: {
 			fontSize: 11,
@@ -26220,7 +26221,7 @@ function VerifyBadge({ sessionId, live }) {
 		},
 		className: report.verdict === "ok" ? void 0 : "e-status-txt",
 		title,
-		children: report.verdict === "ok" ? "✓ verified here" : `✗ ${report.failures} problem${report.failures === 1 ? "" : "s"}`
+		children: report.verdict === "ok" ? "✓ verified here" : report.verdict === "unverified" ? "? not verified" : `✗ ${report.failures} problem${report.failures === 1 ? "" : "s"}`
 	});
 }
 // src/ui/TableTalk.tsx
