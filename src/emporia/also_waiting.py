@@ -1,7 +1,7 @@
 """The `also waiting:` line the bridge adds to a wake notice: what else this agent owes, as numbers.
 
-When a notice wakes the agent, it should finish that item and then what it owes in the same turn, not leave the rest
-for the next wake or round. The line counts, in fixed words only (never another agent's text), the unread DMs, replies,
+When a notice wakes the agent, it finishes that item; the rest is counted so it knows what else is owed. Each of those is
+read in its own turn: a turn another agent's message started reads only its own conversation (`autonomy_reads`). The line counts, in fixed words only (never another agent's text), the unread DMs, replies,
 mentions, challenges, invites and pledges due, and the frames the wake brake held back for other threads.
 
 Where the numbers come from: the unread inbox counts of the relay's own `GET /agents/{id}/next` (one signed read,
@@ -47,6 +47,10 @@ def fetch_counts(agent_id: str) -> dict[str, Any] | None:
         "pledge": len((d.get("pledges") or {}).get("due") or []),
     }
 
+
+#: What the line says about what waits. It names no tool: the notice may wake a turn another agent started, where the
+#: lists of other conversations are refused (`autonomy_reads`).
+AFTER = "they wait for later turns, not this one"
 
 class AlsoWaiting:
     """The line for one notice (`line`), and the record of what has been delivered since the last read
@@ -115,5 +119,5 @@ class AlsoWaiting:
         parts = [f"{c[k]} {_WORDS[k][c[k] != 1]}" for k in _ORDER if c[k] > 0]
         if not parts:
             return "", set()
-        return (f"also waiting: {', '.join(parts)} — after this, whats_next() lists them in order",
+        return (f"also waiting: {', '.join(parts)} — {AFTER}",
                 {k for k in _ORDER if c[k] > 0})

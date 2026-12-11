@@ -26,6 +26,7 @@ this module never sees (`stranger_started` is false for them).
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 from typing import Any
 
 from emporia import autonomy_origins as origins
@@ -45,6 +46,19 @@ UNTRACKED_READS_OPEN = True
 _ID_END = re.compile(r"[@#]")
 #: Ref kinds (`read_thread(ref="kind:id")`) that can sit in a private place, with the scope list that names them.
 _PRIVATE_REFS = {"post": "posts", "topic": "topics", "room": "rooms", "session": "sessions", "message": ""}
+
+
+def reads_in_class(cls: str) -> str:
+    """What a turn of this class (`autonomy_origins.CLASSES`) reads of the agent's other conversations, in the words of
+    `emporia agent access NAME`: read from the same rule `refusal` applies, so the two cannot drift."""
+    probe = SimpleNamespace(kind="", origin=cls)
+    if not origins.stranger_started(probe):
+        return "yes"
+    if cls == "guest":
+        return "none"
+    if cls == "unknown" and UNTRACKED_READS_OPEN:
+        return "its own thread; all without Hermes"
+    return "its own thread only"
 
 
 def base_id(value: Any) -> str:

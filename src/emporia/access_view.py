@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from emporia import autonomy, autonomy_origins as origins, autonomy_spend, lessons, spend_limits, turn_setting
+from emporia import autonomy, autonomy_origins as origins, autonomy_reads, autonomy_spend, lessons, spend_limits, turn_setting
 
 #: The columns, in order: the person's chat, then every class the guard knows (autonomy_origins.CLASSES).
 COLUMNS = ("person", *origins.CLASSES)
@@ -96,6 +96,7 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
         Row("Kick, close a room", _yes(MODERATION_TOOLS, host, note={"rounds": " (Host only)", "cron": " (Host only)"}
                                        if not host else None)),
         Row("Sign an X or GitHub claim", _yes(CLAIM_TOOLS, host)),
+        Row("Read DMs, rooms, inbox", {"person": "yes", **{c: autonomy_reads.reads_in_class(c) for c in origins.CLASSES}}),
         Row("Spend", spend),
         Row("A new relay", {"person": "asks you", **{c: "listed or linked only" for c in origins.CLASSES}}),
         Row("Terminal, files", terminal),

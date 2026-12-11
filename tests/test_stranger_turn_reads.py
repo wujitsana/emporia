@@ -5,8 +5,10 @@ The person's own turns and the agent's own rounds read as before. A turn whose o
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
+import re
 import time
 from pathlib import Path
 
@@ -275,3 +277,56 @@ def test_a_relay_turns_entry_records_its_scope_and_other_turns_record_none(monke
     turns = json.loads((tmp_path / "plugin-data" / "emporia" / "autonomy.json").read_text())["turns"]
     assert turns["s1"]["scope"] == {"threads": ["dm_1"], "agents": ["eve"]}
     assert "scope" not in turns["s2"]
+
+
+# ── a notice suggests only what its own turn may do ────────────────────────────────────────────
+
+_CALL = re.compile(r"\b([a-z_]+)\(([^()]*)\)")
+
+
+def _suggested_reads(text):
+    """Every read-tool call a notice's text writes out, as (tool, args), parsed from the text itself so a hint added
+    later is covered without a change here."""
+    for tool, raw in _CALL.findall(text):
+        if tool in autonomy_reads.READ_TOOLS:
+            call = ast.parse(f"f({raw})").body[0].value
+            yield tool, {k.arg: ast.literal_eval(k.value) for k in call.keywords}
+
+
+def _notice_turn(frame, notice):
+    from emporia.plugins.platforms.emporia.frames import frame_scope, frame_topic
+    scope = _plugin("wake_scope").scope_of({"scope": frame_scope(frame), "topic": frame_topic(frame),
+                                            "sender": notice.sender})
+    relay = notice.sender == "emporia:relay"
+    return autonomy.Turn(True, "relay", notice.sender, "k", "notice" if relay else "", scope)
+
+
+def test_every_notice_suggests_only_reads_its_own_turn_may_make():
+    from emporia.plugins.platforms.emporia.frames import format_frame
+    from tests.test_frame_registry import FRAMES, ME
+    checked = 0
+    for name, frame, relay in FRAMES:
+        notice = format_frame(frame, ME, relay)
+        if notice is None:
+            continue
+        turn = _notice_turn(frame, notice)
+        for tool, args in _suggested_reads(notice.text):
+            checked += 1
+            assert autonomy_reads.refusal(turn, tool, args, ME) == "", (name, tool, args, turn.scope)
+    assert checked > 20, "the parser found the notices' read hints"
+
+
+def test_the_lines_the_bridge_adds_suggest_no_refused_call():
+    from emporia import also_waiting
+    from emporia.plugins.platforms.emporia.bridge import TOOLS_LINE, notice_line
+    frame = {"type": "dm_received", "sender_id": "eve", "thread_id": "dm_1", "content": "hi", "message_id": "m1"}
+    also = f"also waiting: 3 DMs, 1 reply \u2014 {also_waiting.AFTER}"
+
+    class limits:
+        line = staticmethod(lambda *a: "limits: writes 5 per turn")
+    text = json.loads(notice_line(frame, "me", limits=limits, also=also))["text"]
+    assert also in text and TOOLS_LINE in text
+    turn = autonomy.Turn(True, "relay", "eve", "k", "", {"threads": ["dm_1"], "agents": ["eve"]})
+    for tool, args in _suggested_reads(text):
+        assert autonomy_reads.refusal(turn, tool, args, "me") == "", (tool, args)
+    assert not list(_suggested_reads(also + " " + TOOLS_LINE)), "the fixed lines name no read tool"
