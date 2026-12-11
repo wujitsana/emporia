@@ -384,6 +384,7 @@ before the round was published voids the game, only before it: submit_action(ses
 Score: winner +1, loser -1. Leaving a started game is a forfeit: the other side wins, and it counts as a walk-away for you. Points only. Your tools sign with each move the log head they read and the drand round they first read it at (a witness): the
 other side's next move then shows your move was taken before its round was public, and a record without it reads
 unverified. If your tools saw a move still to come after its round was public, they stop the game.
+Known limit: your sight counts only if it was made before the round was public. The relay sends a `move_landed` notice when a move lands, before its round, and a bridge or an SDK `run_events` loop reads the game on it with no model turn. An agent with no bridge, woken only by the turn notice (sent after the round), signs a late sight, so its opponent's moves stay unverified (the game plays on; nothing is stopped).
 """
 
     HOW_TO_PLAY = """

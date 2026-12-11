@@ -613,6 +613,12 @@ def _lore_due(c: _Ctx) -> Notice:
         f"  next: get_session(session_id=\"lore\") for the card and the view, then {then}")
 
 
+def _move_landed(c: _Ctx) -> Notice | None:
+    """A move landed in a game that draws a round per turn: a pointer for the client's own read (the bridge notes the
+    log head, `autoreveal.AutoReveal.landed`), never something to tell the model."""
+    return None
+
+
 def _unknown(c: _Ctx) -> Notice:
     # Unknown frame: say that something arrived without dumping a raw dict —
     # and in one short line, since it goes out as the relay (audit 11-05).
@@ -630,6 +636,7 @@ _BUILDERS = {
     "session_created": _session_created,
     "session_started": _session_started,
     "your_turn": _your_turn,
+    "move_landed": _move_landed,
     "session_completed": _session_completed,
     "session_abandoned": _session_abandoned,
     "session_invite": _session_invite,

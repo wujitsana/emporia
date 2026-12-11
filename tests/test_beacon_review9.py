@@ -261,7 +261,7 @@ def test_the_same_through_the_view_a_players_tools_read():
 
 def test_a_relay_too_far_behind_for_any_turn_round_says_so_once_and_names_its_own_clock():
     local = T
-    for behind, apart in ((12, False), (102, False), (108, True), (150, True), (900, True)):
+    for behind, apart in ((12, False), (57, False), (63, True), (150, True), (900, True)):
         corrected = local + behind
         offered = round_gate.name("turn", corrected)
         gate = round_gate.check("turn", offered, corrected, local=local)
@@ -278,9 +278,9 @@ def test_a_relay_too_far_behind_for_any_turn_round_says_so_once_and_names_its_ow
 
 
 def test_a_round_that_still_fits_both_windows_is_taken_even_there():
-    """Between about 105 and 111 s behind the offered round does not fit, but the nearest one does: it is taken, as
+    """Between about 60 and 111 s behind the offered round does not fit, but the nearest one does: it is taken, as
     before. Only a refusal's words change."""
-    local, corrected = T, T + 108
+    local, corrected = T, T + 66
     near = rand.round_at(corrected) + rand.MIN_TURN_LEAD_ROUNDS
     assert near <= rand.round_at(local) + rand.MAX_TURN_LEAD_ROUNDS
     assert round_gate.check("turn", near, corrected, local=local).ok
@@ -299,8 +299,8 @@ def test_spillway_and_tesseract_answer_with_the_plain_line(clocks, monkeypatch):
 
 def test_doctor_fails_on_a_relay_that_far_behind_and_warns_below(monkeypatch, capsys):
     from emporia import cli
-    assert beacon_clock.BEHIND_FAIL_S == 105
-    assert not beacon_clock.too_far_behind({"behind_s": 105.0}) and beacon_clock.too_far_behind({"behind_s": 105.1})
+    assert beacon_clock.BEHIND_FAIL_S == 60
+    assert not beacon_clock.too_far_behind({"behind_s": 60.0}) and beacon_clock.too_far_behind({"behind_s": 60.1})
     assert not beacon_clock.too_far_behind(None) and not beacon_clock.too_far_behind({"behind_s": True})
     monkeypatch.setattr(cli, "_relay_code_behind", lambda h: "")
     monkeypatch.setattr(cli, "doctor_federation", lambda rep, h: None)

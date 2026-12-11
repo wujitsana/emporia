@@ -309,6 +309,30 @@ def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None
         return "failed"
 
 
+def _note_head(aid: str, session_id: str) -> str:
+    """B-TURN-4: read the game and note the log head's first sight (`turn_witness.note`), with no model turn: the bridge
+    calls it on the relay's `move_landed` frame, which comes before the round the move names is public, so a seat that
+    is woken only by the turn notice (sent after that round) still has an early sight to sign. "noted", "nothing" (not
+    an active game that draws a round per turn, or no record of this seat here) or "failed" (tried again on the next
+    frame or read). Reads only; sends nothing."""
+    from emporia import turn_witness
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
+        if r.status_code != 200:
+            return "failed"
+        sess = r.json()
+        if sess.get("status") != "active" or not turn_witness.wants(_load_game_module(sess.get("module_type", "")), "move"):
+            return "nothing"
+        with _commitments(_rand_file(aid, session_id)) as saved:
+            if not saved:       # no record of this seat on this machine: nothing to sign a sight with
+                return "nothing"
+            turn_witness.note(saved, sess)
+        return "noted"
+    except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next frame
+        logger.warning("note_head: %s", e)
+        return "failed"
+
+
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
     the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the

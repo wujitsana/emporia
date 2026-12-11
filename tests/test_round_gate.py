@@ -164,12 +164,14 @@ def test_published_lost_and_older_than_read_the_time_they_are_given():
 
 def test_the_round_a_client_names():
     assert round_gate.name("commit", T) == CUR + rand.CLIENT_LEAD_ROUNDS == round_gate.name("weights", T)
-    assert round_gate.name("turn", T) == CUR + 5 == rand.client_turn_round(T)
-    assert round_gate.name("turn", T, after=CUR + 9) == CUR + 10, "later than the round named before"
-    assert round_gate.name("turn", T, after=CUR + 2, served=CUR + 8) == CUR + 8, "no earlier than the relay's offer"
-    assert round_gate.name("turn", T, served=CUR + 1) == CUR + 5, "a relay only pushes the round later"
+    lead = rand.CLIENT_TURN_LEAD_ROUNDS
+    assert lead == 20 and lead * rand.PERIOD_S == 60, "a turn's round is a minute out: time for the other seat to be told"
+    assert round_gate.name("turn", T) == CUR + lead == rand.client_turn_round(T)
+    assert round_gate.name("turn", T, after=CUR + lead + 4) == CUR + lead + 5, "later than the round named before"
+    assert round_gate.name("turn", T, after=CUR + 2, served=CUR + lead + 3) == CUR + lead + 3, "no earlier than the relay's offer"
+    assert round_gate.name("turn", T, served=CUR + 1) == CUR + lead, "a relay only pushes the round later"
     for junk in (None, "x", True, -3, 1.5):
-        assert round_gate.name("turn", T, after=junk, served=junk) == CUR + 5
+        assert round_gate.name("turn", T, after=junk, served=junk) == CUR + lead
 
 
 def test_a_sight_of_the_set_is_void_then_stop_or_advice():

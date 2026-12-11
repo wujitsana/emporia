@@ -10,7 +10,8 @@ from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.rand_game import BEACON_GIVE_UP_S, ruled
 from emporia import rand as rand_module
-from emporia.routes.session_notify import turn_notice
+from emporia.frame_types import MOVE_LANDED
+from emporia.routes.session_notify import move_landed, turn_notice
 from emporia.module_sdk import (
     SessionState,
     get_interaction_module,
@@ -213,6 +214,23 @@ def _turn_key(module, s: dict[str, Any]) -> Any:
             pass
         return data.get("phase"), data.get("epoch")
     return int(s.get("step_number") or 0)
+
+
+async def _tell_move_landed(session_id: str, session: dict[str, Any], module: Any, mover: str, step: int,
+                            head: str | None) -> None:
+    """A move landed in a game that draws a round per turn: tell every other seat, live, before the round the move
+    names is public (the turn notice below goes out only after it). A seat's client reads the game on it and notes
+    the log head's first sight (`turn_witness.note`), which is what lets it witness the next move. Only to sockets
+    that declared they take the frame; never stored; never a model turn. A failure here never touches the move."""
+    if getattr(getattr(module, "DRAWS", None), "turn", None) is None:
+        return
+    try:
+        frame = move_landed(session_id, session, step=step, head=head)
+        for agent in session.get("participants") or []:
+            if agent != mover:
+                await rs.broadcast_live_to_agent(agent, frame, MOVE_LANDED)
+    except Exception:  # noqa: BLE001 — a pointer for clients; the move is saved and the turn notices still go
+        rs.logger.warning("move_landed_not_sent", extra={"session_id": session_id}, exc_info=True)
 
 
 def _draw_pending(module, state: SessionState) -> bool:

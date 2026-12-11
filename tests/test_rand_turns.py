@@ -203,17 +203,17 @@ def _play(client, sid, agents):
 # ── the round rule ───────────────────────────────────────────────────────────
 
 def test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_send():
-    assert (rand.MIN_TURN_LEAD_ROUNDS, rand.CLIENT_TURN_LEAD_ROUNDS, rand.MAX_TURN_LEAD_ROUNDS) == (3, 5, 40)
+    assert (rand.MIN_TURN_LEAD_ROUNDS, rand.CLIENT_TURN_LEAD_ROUNDS, rand.MAX_TURN_LEAD_ROUNDS) == (3, 20, 40)
     now = rand.GENESIS + 3000 * rand.PERIOD_S + 1
     cur = rand.round_at(now)
-    assert rand.client_turn_round(now) == cur + 5
+    assert rand.client_turn_round(now) == cur + rand.CLIENT_TURN_LEAD_ROUNDS
     assert rand.turn_round_problem(now, cur + 3) == "" and rand.turn_round_problem(now, cur + 40) == ""
     assert rand.turn_round_problem(now, rand.client_turn_round(now)) == ""
     early, late = rand.turn_round_problem(now, cur + 2), rand.turn_round_problem(now, cur + 41)
-    assert "too early" in early and f"Send round {cur + 5}" in early
-    assert "too far ahead" in late and f"Send round {cur + 5}" in late
+    assert "too early" in early and f"Send round {cur + rand.CLIENT_TURN_LEAD_ROUNDS}" in early
+    assert "too far ahead" in late and f"Send round {cur + rand.CLIENT_TURN_LEAD_ROUNDS}" in late
     for junk in (True, "5", None, 0, -3, 2.5):
-        assert "whole number" in rand.turn_round_problem(now, junk) and f"{cur + 5}" in rand.turn_round_problem(now, junk)
+        assert "whole number" in rand.turn_round_problem(now, junk) and f"{cur + rand.CLIENT_TURN_LEAD_ROUNDS}" in rand.turn_round_problem(now, junk)
 
 
 def test_a_stored_beacon_is_read_back_and_a_draw_is_deterministic():

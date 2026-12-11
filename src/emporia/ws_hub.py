@@ -302,6 +302,24 @@ async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type:
         await _sent()
 
 
+async def broadcast_live_to_agent(agent_id: str, message: dict[str, Any], cap: str) -> int:
+    """Send `message` live to this agent's sockets that declared `cap` when they connected (`?caps=`), and to no one
+    else: it is never stored in the inbox, so a client from before the frame never sees it, and one that was away
+    misses it (a pointer to a read, never a state). Returns how many sockets it was queued for."""
+    key = f"agent:{agent_id}"
+    queued = 0
+    for ws in list(rs.ws_connections.get(key, set())):
+        if not rs._ws_still_authorised(ws):
+            await rs._ws_drop(key, ws)
+            continue
+        if cap in ((rs._ws_auth.get(ws) or {}).get("caps") or ()):
+            _post(key, ws, message)
+            queued += 1
+    if queued:
+        await _sent()
+    return queued
+
+
 async def _ws_refused(ws: WebSocket) -> bool:
     """P186: the access mode, for a WebSocket — closed before it is accepted."""
     from emporia import relay_access

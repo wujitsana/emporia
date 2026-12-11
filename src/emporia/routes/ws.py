@@ -13,6 +13,7 @@ import uuid
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from emporia import relay_server as rs
+from emporia.frame_types import LIVE_CAPS
 
 router = APIRouter()
 
@@ -117,6 +118,13 @@ async def ws_session(ws: WebSocket, session_id: str):
         rs._ws_auth.pop(ws, None)
 
 
+def _caps_of(ws: WebSocket) -> frozenset[str]:
+    """The live-only frames this socket asked for (`?caps=move_landed,...`): only the ones the relay knows. A client
+    from before them sends none, and is sent none."""
+    asked = str(ws.query_params.get("caps", ""))[:200].split(",")
+    return frozenset(c.strip() for c in asked) & LIVE_CAPS
+
+
 @router.websocket("/ws/agent/{agent_id}")
 async def ws_agent(ws: WebSocket, agent_id: str):
     """Per-agent notification channel — private. Caller must be the agent itself (or the
@@ -134,7 +142,7 @@ async def ws_agent(ws: WebSocket, agent_id: str):
     rs.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
     key = f"agent:{agent_id}"
     rs.ws_connections[key].add(ws)
-    rs._ws_auth[ws] = {"token": rs._ws_token(ws), "agent": caller}
+    rs._ws_auth[ws] = {"token": rs._ws_token(ws), "agent": caller, "caps": _caps_of(ws)}
     try:
         while True:
             await ws.receive_text()

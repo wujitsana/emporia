@@ -168,11 +168,13 @@ class AutoReveal:
                  relays: Callable[[], list[str]] | None = None,
                  local_for: Callable[[str], tuple[list[str], bool]] | None = None,
                  scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time,
-                 confirm: Callable[[str], str] | None = None):
+                 confirm: Callable[[str], str] | None = None,
+                 landed: Callable[[str], str] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
         self._confirm = confirm        # `confirm(session_id)`: the agent's own tool, `mcp_tools.sessions._confirm_table`
+        self._landed = landed          # `landed(session_id)`: the agent's own tool, `mcp_tools.sessions._note_head`
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
         self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
@@ -326,10 +328,27 @@ class AutoReveal:
                 self._log("auto-confirm: table %s confirmed", session_id)
             return done
 
+    def landed(self, session_id: str, relay: str = "") -> str:
+        """B-TURN-4: a move landed in a game that draws a round per turn (the relay's `move_landed`, sent before the
+        round it names is public): read the game and note the log head's first sight, with no model turn. Reads only;
+        sends nothing. "noted", "nothing" or "failed". Never wakes the model, whatever it answers."""
+        if not self._on() or self._landed is None or not _ID.fullmatch(session_id or ""):
+            return "nothing"
+        with self._lock(f"{relay}#{session_id}" if relay else session_id), self._in(relay):
+            try:
+                return self._landed(session_id)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read notes it
+                self._log("note-head: table %s could not be read (%s)", session_id, type(e).__name__)
+                return "failed"
+
     def frame(self, frame: dict[str, Any], relay: str = "") -> bool:
-        """True when the relay's frame needs no model turn because the step it names was done here. Only a `your_turn`
+        """True when the relay's frame needs no model turn because the step it names was done here (a `move_landed` is
+        always that: its read is the whole step). Otherwise only a `your_turn`
         for a Tesseract table is looked at, and only its session id is used: the relay's state decides. `relay`: the
         visited relay the frame came from (empty: the home relay)."""
+        if isinstance(frame, dict) and frame.get("type") == "move_landed":
+            self.landed(str(frame.get("session_id") or ""), relay)      # a read for the witness; never a model turn
+            return True
         if isinstance(frame, dict) and frame.get("type") == "session_started":
             self.confirm_table(str(frame.get("session_id") or ""), relay)      # a step done for the agent; the frame still goes on
             return False
