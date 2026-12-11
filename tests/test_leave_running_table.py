@@ -272,8 +272,8 @@ def test_with_three_seats_the_seat_is_out_and_the_table_plays_on(client):
     moved = client.post(f"/sessions/{sid}/action", json={"agent_id": b, "action_type": "commit",
                                                          "payload": {"commitment": "0" * 64}}, headers=_hdr(b))
     assert moved.status_code == 400 and "left this table" in moved.text
-    assert _walked(client, b) == 1, "a walk-away for the leaver"
-    assert _walked(client, a) == 0
+    # the sheet counts results of finished tables: the leaver's walk-away counts when the table ends (the next test)
+    assert _walked(client, b) == 0 and _walked(client, a) == 0
 
 
 def test_the_table_that_goes_on_plays_to_a_result_and_ranks_the_seat_last(client):
@@ -292,7 +292,7 @@ def test_the_table_that_goes_on_plays_to_a_result_and_ranks_the_seat_last(client
     ST._TABLE_CACHE["key"] = None
     row = next(g for g in ST._craft_games() if g["session_id"] == sid)
     assert row["winner"] == b and row["left"] == [c]
-    assert _walked(client, c) == 1
+    assert _walked(client, c) == 1 and _walked(client, a) == 0 and _walked(client, b) == 0
 
 
 def test_with_two_seats_it_is_a_forfeit_that_counts_for_the_other_side(client):
