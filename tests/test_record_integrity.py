@@ -410,6 +410,72 @@ def test_the_script_checks_the_commitment_signatures_or_says_it_takes_the_relays
     assert code == 1 and "FAIL" in out, out
 
 
+def _served_script(relay, monkeypatch, capsys, module_type=DICE):
+    """(script module, a runner of it on a session document, the played table): the relay serves the honest log and the
+    players' documents, the session is whatever the test passes."""
+    t, record = _played(relay, module_type)
+    agents = {a: relay.client.get(f"/agents/{a}", headers={"x-emporia-agent-id": t.agents[0]}).json() for a in t.agents}
+    mod = _script()
+
+    def run(session_doc):
+        def get_json(url: str) -> dict[str, Any]:
+            if url.endswith("/audit"):
+                return {"chain": record["log"]}
+            if "/agents/" in url:
+                return agents[url.rsplit("/", 1)[1]]
+            return copy.deepcopy(session_doc)
+        monkeypatch.setattr(mod, "get_json", get_json)
+        capsys.readouterr()
+        code = mod.main([t.sid, "--relay", "http://relay.invalid", "--offline"])
+        return code, capsys.readouterr().out
+    return mod, run, t, record
+
+
+def test_the_script_reads_a_changed_stored_result_as_fail_though_the_beacon_parts_hold(relay, monkeypatch, capsys):
+    """B-VERIFY-2 (review note): the beacon parts of an honest record hold, the stored result names another winner than
+    the signed moves give: the script runs `verify_game` and reads FAIL, saying the whole-game check decided."""
+    _, run, t, record = _served_script(relay, monkeypatch, capsys)
+    session = record["session"]
+    code, out = run(session)
+    assert code == 0 and "verify_game: the log" in out, out
+    changed = copy.deepcopy(session)
+    outcome = changed["outcome"]
+    outcome["winner"] = next(a for a in t.agents if a != outcome.get("winner"))
+    outcome["outcome_type"] = "won"
+    code, out = run(changed)
+    assert code == 1 and "FAIL verify_game decided: verdict:" in out and "replaying the moves gives" in out, out
+    assert "all checks hold" not in out
+
+
+def test_the_script_never_reads_ok_what_verify_game_reads_unverified(relay, monkeypatch, capsys):
+    """B-VERIFY-2: a record the game check reads "unverified" (here: the game declares no result, so there is nothing to
+    compare the replay with) is never ok from the script, and a stubbed game check that reads "unverified" gives exit 3
+    and one that reads "fail" gives exit 1; the line
+    printed names the check that decided."""
+    from emporia import verify
+    _, run, t, record = _served_script(relay, monkeypatch, capsys)
+    session = copy.deepcopy(record["session"])
+    session["outcome"] = None
+    assert verify_game(**{**record, "session": session, "relay_verdict": None})["verdict"] != "ok"
+    code, out = run(session)
+    assert code in (1, 3), out                      # never 0: check_record may itself fail a record with no result
+    assert "all checks hold" not in out and "verify_game decided" in out, out
+    # with the beacon parts honest, a game check that reads unverified or fail alone decides the script's verdict
+    for verdict, want in (("unverified", 3), ("fail", 1)):
+        report = {"verdict": verdict, "findings": [{"check": "verdict", "status": verdict, "detail": "stub"}]}
+        monkeypatch.setattr(verify, "verify_game", lambda report=report, **kw: report)
+        code, out = run(record["session"])
+        assert code == want and f"{verdict.upper()} verify_game decided: verdict: stub" in out, (verdict, out)
+
+
+def test_the_script_without_the_signed_log_is_unverified_not_ok(relay, monkeypatch, capsys):
+    """B-VERIFY-2: the relay serves no log, so the whole-game check cannot run: the script says so and is not a pass."""
+    mod, run, t, record = _served_script(relay, monkeypatch, capsys)
+    monkeypatch.setattr(mod, "read_log", lambda relay_url, sid: None)
+    code, out = run(record["session"])
+    assert code == 3 and "served no signed log" in out and "all checks hold" not in out, out
+
+
 # ── a signed secret is never deleted ────────────────────────────────────────────────────────────────────────
 
 

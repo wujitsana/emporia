@@ -110,7 +110,7 @@ def _run_bridge(monkeypatch, frames, env):
     monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
     got = []
 
-    async def fake_tunnel(url, agent_id, on_frame, profile_id=None):
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
         got.extend([await on_frame(f) for f in frames])
 
     monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
@@ -401,7 +401,7 @@ def _bridge_with_clock(monkeypatch, script):
     async def fake_mark(url, agent_id, profile_id, inbox_id):
         marked.append(inbox_id)
 
-    async def fake_tunnel(url, agent_id, on_frame, profile_id=None):
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
         await script(on_frame, now, marked)
         await asyncio.sleep(0.6)         # real time: the timer and the delivery thread
 

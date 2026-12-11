@@ -16,6 +16,12 @@ signature is checked against the player's key only when that key is tied to the 
 carries (the stable id is the hash of the player's first key, and a key log links the later ones); when it cannot
 be, the script says so plainly: the commitments are then the relay's word, and that is not a pass.
 
+Last it runs the whole-game check `verify` runs (`emporia.verify.verify_game`) on the same record: the log's hash chain,
+every move's signature, the replay of the moves through the game's rules, and the winner and result the relay stored
+against what that replay gives. Its verdict is folded into this one, the worst of the two (FAIL, then UNVERIFIED, then
+ok), and the line printed says which check decided. Without the relay's signed log (it did not serve one) that check
+cannot run, and the game is UNVERIFIED.
+
 Verdicts: ok, UNVERIFIED (nothing failed, but something could not be checked, or part of the record is the relay's
 word: a round it says it could not read, a silent seal round, an unsigned set of earlier commitments) or FAIL.
 
@@ -67,6 +73,48 @@ def pinned_keys(relay: str, session: dict) -> dict | None:
     return keys if len(keys) == len(by_player) else None
 
 
+def declared_result(session: dict) -> dict | None:
+    """The result the record itself stores for the game (`outcome`), the one `verify_game` compares with the replay of
+    the moves; None while the record has none (the game is then UNVERIFIED there, never ok)."""
+    outcome = session.get("outcome")
+    return outcome if isinstance(outcome, dict) else None
+
+
+def game_check(session: dict, keys: dict | None, log: list | None) -> tuple[str, str]:
+    """The whole-game check `verify` and the export check run (`emporia.verify.verify_game`) on this record, as
+    (verdict, the line that decided): the first failing finding, else the first unverified one, else "ok". It reads the
+    winner/result against a replay of the signed log and reads the leaves, which the beacon parts above do not. With no
+    log it cannot run: unverified, and the line says so."""
+    from emporia import verify
+    if log is None:
+        return "unverified", "the relay served no signed log, so the whole-game check (verify_game) was not run"
+    try:
+        report = verify.verify_game(session=session, log=log, public_keys=dict(keys or {}), receipts=[],
+                                    relay_key=None, relay_verdict=declared_result(session))
+    except Exception as e:  # noqa: BLE001 - a record the check cannot read is an answer, never a crash of the script
+        return "fail", f"verify_game could not read the record ({type(e).__name__}: {e})"
+    findings = report.get("findings") or []
+    for status in ("fail", "unverified"):
+        for f in findings:
+            if f.get("status") == status:
+                return status, f"{f.get('check')}: {f.get('detail')}"
+    return str(report.get("verdict") or "unverified"), "verify_game"
+
+
+def fold_game_check(session: dict, keys: dict | None, log: list | None, failed: int, unverified: int) -> tuple[int, int]:
+    """Prints the whole-game check's line and folds its verdict into the counts (worst of the two: fail, unverified, ok)."""
+    verdict, why = game_check(session, keys, log)
+    if verdict == "fail":
+        failed += 1
+        print(f"  FAIL verify_game decided: {why}")
+    elif verdict == "ok":
+        print("  ok   verify_game: the log, the moves' signatures, the replay and the stored result hold")
+    else:
+        unverified += 1
+        print(f"  UNVERIFIED verify_game decided: {why}")
+    return failed, unverified
+
+
 def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, offline: bool, failed: int,
                        unverified: int) -> int:
     """A game that ended as a void because the relay "could not read" a drand round (`beacon_lost`, B-LOST-3, B-VERIFY-4):
@@ -114,6 +162,7 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
             print(f"  UNVERIFIED {why}")
         else:
             print(f"  ok   {why}")
+    failed, unverified = fold_game_check(session, keys, log, failed, unverified)
     if failed:
         print(f"{failed} check(s) failed" + (f", {unverified} unverified" if unverified else ""))
         return 1
@@ -199,8 +248,8 @@ def main(argv: list[str] | None = None) -> int:
             report(False, f"drand did not serve a valid round {rnd} (network, or the round is not out yet)")
         else:
             report(served == sig, f"the relay stored exactly the signature drand serves for round {rnd}")
+    log = read_log(args.relay, args.session_id)
     if module is not None:
-        log = read_log(args.relay, args.session_id)
         status, why = beacon_game.check_record(module, session, keys, None, log) or (beacon_game.OK, "")
         if status == beacon_game.FAIL:
             report(False, why)
@@ -212,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
         unsure(f"the record check was not run: this install has no module for {session.get('module_type')!r}, so the "
                "commitments' signatures, the reveals, the stored moves and the draws were not checked (B-VERIFY-1)")
     print(f"  randomness of round {rnd}: {beacon.randomness(sig)}")
+    failed, unverified = fold_game_check(session, keys, log, failed, unverified)
     if failed:
         print(f"{failed} check(s) failed" + (f", {unverified} unverified" if unverified else ""))
         return 1
