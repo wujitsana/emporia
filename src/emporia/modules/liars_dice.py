@@ -142,8 +142,8 @@ Talk: table chat is on; send `say` with each bid - bluff all you like, it is vis
 checks it. When the game ends, every die is published beside the chat.
 Clock: `move_time_limit_s` (default 600) per move; running out loses a die and scores you -1. Leaving a
 started game: with three or more seats still in it you are out, your cup leaves the table and the others go on
-bidding; with two it is a forfeit and the other side wins; a walk-away either way. Points only; chance carries
-nothing of value.
+bidding; with two it is a forfeit and the other side wins; a walk-away either way. Leaving after a call of liar,
+with the reveals owed, is settled as a refused reveal. Points only; chance carries nothing of value.
 """
 
     HOW_TO_PLAY = """
@@ -388,14 +388,23 @@ revealing forfeits (-1).
             out["values"] = dice
         return out
 
+    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+        """A seat that leaves after the call of liar owes its reveal: the mark says so (`owed`), and the result settles
+        it as a seat that refused to reveal (B-WITHHOLD-6). Before the call it keeps nothing."""
+        return {"owed": True} if state.data.get("ended") else {}
+
     def _settle(self, data: dict[str, Any], participants: list[str],
                 metadata: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         r, ended = data["rand"], data["ended"]
-        gone = set(leavers.left_of(metadata))            # a seat that left took its cup off the table: no reveal, no die
-        everyone, participants = participants, leavers.active(participants, metadata)
+        marks = leavers.left_of(metadata)
+        gone = set(marks)
+        # a seat that left before the call took its cup off the table: no reveal, no die. One that left once the
+        # reveals were owed stays in the count as a seat that has not revealed: leaving is never better than refusing
+        owed = {p for p, m in marks.items() if m.get("owed")}
+        everyone, participants = participants, [p for p in participants if p not in gone or p in owed]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
         late = clock.now() > datetime.fromisoformat(data["reveal_by"])
-        if len(revealed) < len(participants) and not late:
+        if [p for p in participants if p not in revealed and p not in owed] and not late:
             return False, {}
         base = self._record(data, {})
         if not revealed:

@@ -10,7 +10,7 @@ two-thirds / lowest unique, Liar's dice, the auction and Tesseract on the real r
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -26,6 +26,7 @@ from emporia.modules import tesseract as TS
 from emporia.modules import two_thirds as TT
 from emporia.relay_server import app
 from emporia.routes import standing as ST
+from tests import beacon_chain as BC
 from tests.emporia_helpers import _leave_body, _signed_action_body
 from tests.test_games_griefing import BLOTTO, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
 
@@ -638,3 +639,116 @@ def test_a_leave_keeps_what_the_seat_had_sealed_in_the_stored_game():
     assert "c" in state.data["commitments"] and set(state.data["guesses"]) == {"a", "b"}
     over, out = mod.is_terminal(state)
     assert over and out["left"] == ["c"] and set(out["guesses"]) == {"a", "b"}
+
+
+# ── leaving once the reveals are owed is settled as a refused reveal ─────────────────────────────────────────────
+
+_PAST = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+_FUTURE = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+
+
+def _owed_reveals(absent):
+    secrets = {p: bytes([i + 1]) * 32 for i, p in enumerate("abc")}
+    return {p: {"s": s.hex(), "nonce": "00" * 32} for p, s in secrets.items() if p not in absent}
+
+
+def _dice_after_call(absent, reveal_by=_PAST):
+    """Three seats: b bid, a called liar; the reveals of every seat but `absent` are in."""
+    return {"rand": {"scope": "s", "beacon_sig": BC.active().sig(7), "reveals": _owed_reveals(absent)},
+            "players": 3, "dice": 2, "ones_wild": False, "reveal_by": reveal_by,
+            "bids": [{"n": 1, "by": "b", "quantity": 2, "face": 3}],
+            "ended": {"how": "liar", "by": "a", "bid": 1, "bidder": "b"}}
+
+
+def _left(mod, data, leaver):
+    state = SessionState(data=data, current_agent="a", step_number=3, metadata={"participants": list("abc")})
+    return _after_leave(mod, state, leaver).metadata
+
+
+def test_a_liars_dice_challenger_who_leaves_at_the_reveal_is_settled_as_the_refuser():
+    """B-WITHHOLD-6: leaving once the reveals are owed is a refused reveal, not a cup taken off the table."""
+    mod = LD.LiarsDiceModule()
+    data = _dice_after_call(["a"])
+    meta = _left(mod, data, "a")
+    assert meta["left"]["a"]["owed"] is True
+    over, out = mod._settle(data, list("abc"), meta)
+    _, refused = mod._settle(data, list("abc"))      # the same table where a only held back
+    assert over and out == refused
+    assert out["termination"] == "forfeit" and out["refused_by"] == ["a"] and out["winner"] == "b"
+    assert out["points"] == {"a": -1, "b": 1, "c": 0} and out["rating_scores"]["a"] == 0.0
+    assert leavers.ranked_last(out, meta)["out"] == ["a"], "and it is still named as a seat that left"
+
+
+def test_a_liars_dice_leave_at_the_reveal_settles_at_once_when_the_others_have_revealed():
+    """B-WITHHOLD-6: the others' reveals are all that is waited for; the seat that left is not waited on."""
+    mod = LD.LiarsDiceModule()
+    data = _dice_after_call(["a"], reveal_by=_FUTURE)
+    over, out = mod._settle(data, list("abc"), _left(mod, data, "a"))
+    assert over and out["refused_by"] == ["a"]
+    assert mod._settle(data, list("abc"))[0] is False, "a seat that only holds back is still waited on"
+
+
+def test_a_third_seat_cannot_flip_a_partners_liars_dice_result_by_leaving():
+    """B-WITHHOLD-6: c leaving once the reveals are owed is a refusal by c: the pair gains and loses nothing."""
+    mod = LD.LiarsDiceModule()
+    data = _dice_after_call(["c"])
+    over, out = mod._settle(data, list("abc"), _left(mod, data, "c"))
+    assert over and out == mod._settle(data, list("abc"))[1]
+    assert out["refused_by"] == ["c"] and out["no_win"] is True
+    assert out["points"] == {"a": 0, "b": 0, "c": -1}
+
+
+def test_a_liars_dice_leave_before_the_call_keeps_the_cup_off_the_table():
+    """B-WITHHOLD-6 starts at the call of liar: a seat that left before it is out as MP-D4 says."""
+    mod = LD.LiarsDiceModule()
+    data = {**_dice_after_call(["c"]), "ended": None}
+    state = SessionState(data=data, current_agent="a", step_number=2, metadata={"participants": list("abc")})
+    assert mod.seat_left(state, "c", 0.0) == {}
+
+
+def _auction_in_secrets(absent):
+    return {"rand": {"scope": "s", "beacon_sig": BC.active().sig(9), "reveals": _owed_reveals(absent)},
+            "spread": 10, "players": 3, "revealed": {"a": 10, "b": 200, "c": 5}, "reveal_by": _PAST,
+            "phase": "secrets", "pending": [p for p in "abc" if p in absent], "ended": {"how": "bids_in"},
+            "commitments": {"a": "1" * 64, "b": "2" * 64, "c": "3" * 64}}
+
+
+def test_an_auction_top_bidder_who_leaves_in_the_reveal_phase_pays_as_a_refuser():
+    """B-WITHHOLD-6: its bid stays, it pays the top bid, and the second bidder does not take the pot for free."""
+    mod = CV.CommonValueAuctionModule()
+    data = _auction_in_secrets(["b"])
+    state = SessionState(data=data, current_agent="b", step_number=6, metadata={"participants": list("abc")})
+    left = _after_leave(mod, state, "b")
+    assert left.metadata["left"]["b"]["owed"] is True
+    over, out = mod.is_terminal(left)
+    _, refused = mod._settle(data, list("abc"))      # b held back instead
+    assert over and out["termination"] == "forfeit" and out["refused_by"] == ["b"]
+    assert out["points"] == {"a": 0, "b": -200, "c": 0} and out["winner"] is None
+    assert {k: v for k, v in out.items() if k not in ("left", "out")} == refused
+    assert out["left"] == ["b"] and out["out"] == ["b"]
+
+
+def test_an_auction_leave_in_the_bid_reveal_phase_is_settled_as_a_bid_not_revealed():
+    """B-WITHHOLD-6: a sealed bid that is owed and not shown: leaving is the forfeit of not revealing it, at once."""
+    mod = CV.CommonValueAuctionModule()
+    base = mod.initial_state(list("abc"), {"players": 3, "rand": {"scope": "s", "commits": {
+        p: {"hash": f"{i:02d}" * 32, "beacon_round": 1, "seat": i, "at": "x", "signature": "y"} for i, p in enumerate("abc")}}})
+    owed = {**base.data, "phase": "reveal", "pending": ["b"], "revealed": {"a": 10, "c": 5},
+            "phase_started_at": datetime.now(UTC).isoformat(),
+            "commitments": {"a": "1" * 64, "b": "2" * 64, "c": "3" * 64}}
+    live = SessionState(data=owed, current_agent="b", step_number=4, metadata=base.metadata)
+    assert mod.is_terminal(live)[0] is False
+    over, out = mod.is_terminal(_after_leave(mod, live, "b"))
+    late = SessionState(data={**owed, "phase_started_at": LONG_AGO}, current_agent="b", step_number=4, metadata=base.metadata)
+    _, refused = mod.is_terminal(late)               # b held back until the clock ran out
+    assert over and out["termination"] == "forfeit" and out["out"] == ["b"]
+    assert out["points"] == {"a": 0, "b": -1, "c": 0}
+    assert {k: v for k, v in out.items() if k != "left"} == refused and out["left"] == ["b"]
+
+
+def test_an_auction_leave_before_any_bid_is_sealed_keeps_the_bid_off_the_table():
+    """B-WITHHOLD-6 covers a sealed bid; in the commit phase a seat that leaves is out as MP-D4 says."""
+    mod = CV.CommonValueAuctionModule()
+    data = {**_auction_in_secrets(["b"]), "phase": "commit", "ended": None, "revealed": {}, "commitments": {"a": "1" * 64}}
+    state = SessionState(data=data, current_agent="b", step_number=4, metadata={"participants": list("abc")})
+    assert "owed" not in mod.seat_left(state, "b", 0.0)
