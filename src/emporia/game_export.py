@@ -71,10 +71,14 @@ def _seats_readable(seats: Any) -> bool:
     return len({s["seat"] for s in seats}) == len(seats) == len({s["agent_id"] for s in seats})
 
 
-def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str, Any]:
+def verify_line(line: dict[str, Any], relay_key: str | None = None,
+                receipts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Re-check one exported game: {session_id, verdict ("ok"|"unverified"|"fail"), failures, unchecked, findings, joins_coverage}.
     `relay_key` pins the relay's signing key for the referee check; without it the key the line carries
-    is used and the finding says so (a relay can sign anything under a key of its own)."""
+    is used and the finding says so (a relay can sign anything under a key of its own).
+    `receipts`: the relay's signed move receipts a player holds for this game (B-REPLAY-4: a move the relay accepted and the
+    exported log does not hold is a FAIL). They are read under the pinned `relay_key`, else under the key the line's referee
+    names (the key that signed this line's result); without receipts the check reads as before."""
     from emporia import beacon, identity
     from emporia.beacon_game import drand_signed
     from emporia.verify import FAIL, OK, UNCHECKED, verify_game
@@ -117,8 +121,10 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     except (TypeError, ValueError, AttributeError, KeyError):
         note("seats", FAIL, "a seat's key log cannot be read: the line's seats are not ones this check can pin")
         return _report(sid, findings)
-    report = verify_game(session=session, log=line.get("moves") or [], public_keys=keys, receipts=[],
-                         relay_key=None, relay_verdict=result)
+    receipt_key = relay_key or str((line.get("referee") or {}).get("relay_public_key") or "") or None
+    report = verify_game(session=session, log=line.get("moves") or [], public_keys=keys,
+                         receipts=[r for r in receipts or [] if isinstance(r, dict) and r.get("session_id") == sid],
+                         relay_key=receipt_key if receipts else None, relay_verdict=result)
     findings.extend(report["findings"])
     if (rand_part and (rand_part.get("beacon_sig") or rand_part.get("beacons"))) and not beacon.bls_available():
         note("beacon_bls", UNCHECKED, beacon.BLS_MISSING)      # not a forged signature: the check cannot run

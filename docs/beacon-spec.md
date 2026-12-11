@@ -861,9 +861,16 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-REPLAY-4
 - **Rule:** A receipt a player holds is the relay's signature, and its move is in the log with the same content: a
-  move the relay accepted and dropped fails.
+  move the relay accepted and dropped fails. EVERY reader can be handed the receipts, and reads them the same way
+  (`beacon_game.receipt_findings`): `verify_game`, `beacon_game.check_record` (`receipts`, `relay_key`), the export check
+  (`game_export.verify_line(line, relay_key, receipts)`, read under the pinned key, else the key the line's referee names)
+  and `scripts/verify_beacon.py --receipts FILE` (under `--relay-key`, else the key and the handed-over keys the relay's
+  /health names). A receipt only ever adds an ok or a FAIL; a reader given none reads as it always did, so nothing
+  that read ok before reads FAIL for the lack of one. Receipts are kept by the tools, one JSON per line
+  (`mcp_tools/turns.py`, `verify.receipts_from_text` reads the file).
 - **Enforced by:** verifier.
-- **Code:** `verify.py:87-110`.
+- **Code:** `beacon_game.py` (`receipt_findings`, `check_record`), `verify.py` (`verify_game`, `receipts_from_text`),
+  `game_export.py` (`verify_line`), `scripts/verify_beacon.py`, `scripts/verify_export.py`.
 - **Status:** holds
 
 ### B-REPLAY-5
@@ -1184,7 +1191,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-REPLAY-1 | `tests/test_verify.py::test_a_rewritten_move_is_caught_by_its_signature` | |
 | B-REPLAY-2 | `tests/test_record_integrity.py::test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked` | |
 | B-REPLAY-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |
-| B-REPLAY-4 | `tests/test_verify.py::test_a_dropped_move_is_caught_by_the_receipt` | |
+| B-REPLAY-4 | `tests/test_receipts_everywhere.py::test_a_relay_that_hid_a_move_is_caught_by_the_movers_receipt_in_every_reader` | `tests/test_verify.py::test_a_dropped_move_is_caught_by_the_receipt` |
 | B-REPLAY-5 | `tests/test_rand_turns.py::test_fill_move_adds_the_round_and_the_state_is_what_replay_starts_from` | |
 | B-N1-1 | `tests/test_turn_witness.py::test_a_client_sends_no_witness_to_a_relay_that_does_not_take_one` | `tests/test_beacon_contract.py::test_8_the_previous_release_plays_and_verifies_the_same_game`; the 2.1.2 verifier on 2.1.3 records: `tests/test_n1_matrix.py::test_a_spillway_game_whose_drops_carry_a_witness_verifies_under_the_previous_release` |
 | B-N1-2 | `tests/test_beacon_review9.py::test_a_game_recorded_from_the_previous_release_is_read_with_no_stop` | |

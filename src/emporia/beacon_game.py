@@ -596,6 +596,49 @@ def step_problem(log: list[dict[str, Any]] | None) -> str:
     return ""
 
 
+def _payload_sha(payload: Any) -> str:
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def receipt_findings(session_id: str, entries: list[dict[str, Any]], receipts: Iterable[Any] | None,
+                     relay_key: str | list[str] | None = None) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """`(check, status, detail, evidence)` for every receipt held of this game (B-REPLAY-4): the relay's signed word that it
+    accepted a move at a step, naming the block it logged it in. THE one reading, called by `verify_game`, `check_record`, the
+    export check and `scripts/verify_beacon.py`, so that every reader that is handed receipts reads them the same way. A
+    receipt is a FAIL when the relay's signature on it does not hold (under the pinned `relay_key`, or the key it names when
+    none is pinned), when it is signed by another key than the pinned one, when its block is not in the signed log (the relay
+    accepted the move and then hid it: from the other seat, or from the record), or when the block holds another payload. A
+    receipt of another game is skipped. Receipts only ever add a FAIL or an ok: a reader that holds none reads as before."""
+    from emporia import identity
+    by_hash = {e.get("block_hash"): e for e in entries if isinstance(e, dict) and not e.get("genesis")}
+    trusted = [relay_key] if isinstance(relay_key, str) else list(relay_key or [])
+    out: list[tuple[str, str, str, dict[str, Any]]] = []
+    for r in receipts or []:
+        if not isinstance(r, dict) or r.get("session_id") != session_id:
+            continue
+        # P191: a relay that rotated its key signed older receipts with an older key in the chain the agent trusts;
+        # each receipt checks against its own.
+        named = r.get("relay_public_key")
+        if not identity.verify_action_receipt(r, named if named in trusted or not trusted else trusted[-1]):
+            out.append(("receipt", FAIL, f"receipt for step {r.get('step_number')} is not signed by the relay key",
+                        {"receipt": r}))
+            continue
+        if trusted and named not in trusted:
+            out.append(("receipt", FAIL, "receipt signed by a different relay key than the one pinned", {"receipt": r}))
+            continue
+        logged = by_hash.get(r.get("block_hash"))
+        if logged is None:
+            out.append(("receipt", FAIL, (f"the relay accepted {r.get('agent_id')}'s {r.get('action_type')} at "
+                                          f"{r.get('accepted_at')} and its public log does not contain it"), {"receipt": r}))
+        elif _payload_sha(logged.get("payload", {})) != r.get("payload_sha256"):
+            out.append(("receipt", FAIL, "the logged move differs from the move the relay accepted", {"receipt": r}))
+        else:
+            out.append(("receipt", OK, f"{r.get('action_type')} accepted at {r.get('accepted_at')} is in the log", {}))
+    return out
+
+
 def _seat_of(e: dict[str, Any], players: set[str], named: Mapping[str, str]) -> str:
     """Whose act a log entry is: its sender, or the seat its stable id names (a player renamed since). A leave is its
     seat's by the payload's `agent_id`."""
@@ -706,7 +749,8 @@ def unbound_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]
 
 def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
                  published: dict[str, Any] | None = None,
-                 log: list[dict[str, Any]] | None = None) -> tuple[str, str] | None:
+                 log: list[dict[str, Any]] | None = None, receipts: list[dict[str, Any]] | None = None,
+                 relay_key: str | list[str] | None = None) -> tuple[str, str] | None:
     """`(status, why)` for the draws of the game `session` records, or None for a game that draws from no round.
     `keys`: the players' signing keys (one that knows its key log checks each signature against the key of its time);
     None checks no signature (a reader with no keys: the record is then the relay's word, "unchecked", however well
@@ -716,7 +760,11 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
 
     Never raises: a record this cannot read is a FAIL that says so. An OK is withheld ("unchecked") where a part of
     the record is the relay's word: a round it says it could not read (`beacon_lost`), or what the game itself names
-    (`relay_word_problem`)."""
+    (`relay_word_problem`).
+
+    `receipts`: the relay's signed receipts of moves the caller holds (the tools keep them, `mcp_tools/turns.py`), and
+    `relay_key` the key (or keys) pinned for the relay: a receipt whose move the signed `log` does not hold is a FAIL, as in
+    `verify_game` (`receipt_findings`: a relay that took a move and hid it). Given none, the check reads as it always did."""
     from emporia.game_kit import leavers
     log = leavers.with_side_acts(session, log)       # a leave or round proof kept beside the chain, in its place
     try:
@@ -727,6 +775,11 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         return FAIL, why
     if found is None:
         return found
+    if receipts and log is not None:
+        bad = next((f for f in receipt_findings(str(session.get("session_id") or ""), log, receipts, relay_key)
+                    if f[1] == FAIL), None)
+        if bad:
+            return FAIL, bad[2]
     # a leave the relay took on its own word (a 2.1.2 client's bare abandon): a failure when it names a seat that signs its
     # leaves, else the record is the relay's word for it and never "ok" (`leavers.unsigned_status`, B-LEAVE-6)
     try:

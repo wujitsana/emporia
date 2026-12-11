@@ -56,9 +56,9 @@ UNMARKED = frozenset({
     "B-GAME-7", "B-GAME-8", "B-TURN-1", "B-TURN-2", "B-TURN-3", "B-TURN-7", "B-HOLD-1", "B-HOLD-4", "B-HOLD-6",
     "B-LOST-1", "B-LOST-6", "B-WITHHOLD-1", "B-WITHHOLD-5", "B-CLIENT-1", "B-CLIENT-2",
     "B-CLIENT-4", "B-CLIENT-5", "B-CLIENT-7", "B-VERIFY-6", "B-VERIFY-7", "B-VERIFY-10",
-    "B-REPLAY-1", "B-REPLAY-4", "B-REPLAY-5", "B-N1-2", "B-N1-3",
+    "B-REPLAY-1", "B-REPLAY-5", "B-N1-2", "B-N1-3",
 })
-UNMARKED_AT_MOST = 57
+UNMARKED_AT_MOST = 56
 
 #: Rules whose test is in a file that plays with the round rules off. Shrink-only: move the test to the real rules
 #: (`beacon_chain`, `@pytest.mark.real_beacon`) or name one that is, and take the id off.
