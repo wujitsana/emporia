@@ -334,7 +334,7 @@ def _replay_rand(module, session: dict[str, Any], entries: list[dict[str, Any]])
         try:
             state = module.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                              action_type=e.get("action", ""),
-                                                             payload=turn_witness.without(e.get("payload", {})))).new_state
+                                                             payload=turn_witness.as_played(e.get("payload", {})))).new_state
         except Exception as exc:  # noqa: BLE001
             return "replay", FAIL, f"the log's move {i} is not legal under the rules: {exc}"
     stored = (session.get("state") or {}).get("data") or {}
@@ -411,7 +411,7 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
         try:
             res = module.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                            action_type=e.get("action", ""),
-                                                           payload=turn_witness.without(e.get("payload", {}))))
+                                                           payload=turn_witness.as_played(e.get("payload", {}))))
         except Exception as exc:  # noqa: BLE001 — any rule failure is a verdict of FAIL, not a raise
             return "verdict", FAIL, f"the log's move {i} is not legal under the rules: {exc}"
         state = res.new_state

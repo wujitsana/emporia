@@ -63,6 +63,20 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `verdict_words.py`.
 - **Status:** holds
 
+### B-ZERO-3
+- **Rule:** Every game takes a `box` key in the payload of a move and ignores it: a later release seals a value in a
+  timelock box, and a 2.1.3 relay must not refuse the key (Tesseract refuses a payload key it does not know). The key is a
+  text of 1 to `turn_witness.BOX_MAX` (4096) characters, else the relay answers 400; the relay and every reader that applies
+  a logged move give the game the payload without it, as without the witness (`turn_witness.as_played`). It cannot be
+  abused to decide a draw, a result or a clock (B-ZERO-1): no game reads it (a test plays three games with a box on every
+  act and finds none in any state), it sits inside the signer's own signed payload (a relay can neither add, change nor strip
+  one: the move's signature fails), and its size is bounded so that it cannot bloat the public log. Nothing in 2.1.3 makes a
+  box: this only keeps the door open. A 2.1.2 relay refuses a game's unknown key, so no client sends one there.
+- **Enforced by:** relay, verifier.
+- **Code:** `turn_witness.py` (`BOX_KEY`, `BOX_MAX`, `box_problem`, `as_played`), `routes/sessions/action.py`, `verify.py`,
+  `game_kit/leavers.py`.
+- **Status:** holds
+
 ## Chain and signature
 
 ### B-CHAIN-1
@@ -1113,6 +1127,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 |---|---|---|
 | B-ZERO-1 | `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` | 22 fields x 6 games (the five `config_*` fields forge the settings: `practice`, a rule of the game, Liar's dice's dice count, the signed hash, an added guard; dealt Blotto's `weights_round` fails with them, B-ROUND-4); the script reads draws and the log tie only (`SCRIPT_BLIND`); a silent Tesseract seat's relay times: `tests/test_beacon_properties.py::test_a_seat_that_seals_nothing_reads_unverified_for_the_relays_clock_and_a_moved_clock_is_never_ok` |
 | B-ZERO-2 | `tests/test_unknown_acts.py::test_an_act_of_a_newer_version_reads_unverified_in_every_reader_of_every_game` | the closed list: `tests/test_unknown_acts.py::test_what_an_unknown_act_is_and_what_is_never_one`; the witness reading and its cover: `tests/test_unknown_acts.py::test_an_unknown_act_is_skipped_by_the_witness_reading_and_covers_nothing`; the client: `tests/test_unknown_acts.py::test_a_client_reading_the_log_takes_nothing_from_an_unknown_act` |
+| B-ZERO-3 | `tests/test_box_key.py::test_a_game_whose_every_move_carries_a_box_plays_and_reads_ok_and_no_game_stored_it` | `tests/test_box_key.py::test_a_box_that_is_not_bounded_text_is_refused_and_a_relay_cannot_change_one` |
 | B-CHAIN-1 | `tests/test_rand.py::test_the_pinned_chain_is_quicknet` | |
 | B-CHAIN-2 | `tests/test_rand.py::test_real_beacons_verify_in_pure_python_and_a_wrong_round_or_signature_does_not` | |
 | B-CHAIN-3 | `tests/test_rand.py::test_a_cache_that_lies_is_caught_by_the_client_and_bypassed` | |

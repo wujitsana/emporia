@@ -434,7 +434,7 @@ def _state_before(module: Any, session: dict[str, Any], prefix: list[dict[str, A
         try:
             state = player.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                              action_type=e.get("action", ""),
-                                                             payload=turn_witness.without(e.get("payload", {})))).new_state
+                                                             payload=turn_witness.as_played(e.get("payload", {})))).new_state
         except Exception:  # noqa: BLE001 - a log that cannot be replayed gives no state to recompute a mark on
             return None
     return state

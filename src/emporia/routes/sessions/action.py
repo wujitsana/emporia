@@ -274,10 +274,12 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     state = await _with_beacon(module, session_id, state)    # emporia:rand:v1: the round, once published
     # B-WITNESS-1: the witness is the record's, not the game's: checked here, left out of what the game reads
     check_witness(module, s, (req.payload or {}).get(turn_witness.KEY), present=turn_witness.KEY in (req.payload or {}))
+    if why := turn_witness.box_problem(req.payload):       # B-ZERO-3: a box is bounded text, and no game reads it
+        raise HTTPException(400, why)
     action = SessionAction(
         agent_id=req.agent_id,
         action_type=req.action_type,
-        payload=turn_witness.without(req.payload),
+        payload=turn_witness.as_played(req.payload),
     )
     valid, err = module.validate_action(state, action)
     if not valid:
