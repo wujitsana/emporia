@@ -959,3 +959,76 @@ def test_f5_a_relay_started_turn_refuses_the_same_commands():
     rt.pre_llm_call(platform="emporia", session_id="r1", task_id="r1")
     out = dg.pre_tool_call(tool_name="terminal", args={"command": "hermes cron create x y"}, session_id="r1", task_id="r1")
     assert out and out["action"] == "block"
+
+
+# ── tightening F5: relay text that arrives without an Emporia tool also marks the session ─────────
+
+def _marked_after(tool, args=None, result="{}", session="m1"):
+    dg.transform_tool_result(tool_name=tool, args=args, result=result, session_id=session, task_id=session)
+    return dg.is_marked(session, session)
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("terminal", {"command": "emporia peek inbox"}),
+    ("terminal", {"command": "emporia archive alpha --read"}),
+    ("terminal", {"command": "hermes emporia inbox"}),
+    ("execute_code", {"code": "import subprocess\nsubprocess.run(['emporia', 'peek', 'inbox'])"}),
+    ("process_manage", {"action": "submit", "session_id": "p1", "data": "emporia whats-next\n"}),
+    ("terminal", {"command": "cat ~/.hermes/plugin-data/emporia/autonomous-actions.jsonl"}),
+    ("terminal", {"command": "ls /opt/data/profiles/x/home/.hermes/keys/archive/relay.example"}),
+    ("read_file", {"path": "/home/a/.hermes/plugin-data/emporia/autonomous-actions.jsonl"}),
+    ("search_files", {"path": "/home/a/.hermes/keys/archive/relay.example", "pattern": "hello"}),
+])
+def test_f5_the_cli_the_plugin_data_and_the_archive_mark_the_session(tool, args):
+    assert _marked_after(tool, args)
+    out = dg.pre_tool_call(tool_name="computer_use", session_id="m1", task_id="m1")
+    assert out and out["action"] == "block"
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("terminal", {"command": "git log --oneline"}),
+    ("terminal", {"command": "ls src/emporia/"}),
+    ("read_file", {"path": "/home/a/project/README.md"}),
+    ("read_file", {"path": "/home/a/other-plugin-data/emporia2/x"}),
+    ("web_search", {"query": "emporia peek inbox"}),
+    ("session_search", {"query": "emporia"}),
+    ("terminal", "not a dict"),
+])
+def test_f5_other_calls_do_not_mark(tool, args):
+    assert not _marked_after(tool, args)
+
+
+@pytest.mark.parametrize("result", [
+    json.dumps({"success": True, "results": [{"session_id": "a", "source": "cli", "snippet": "x"},
+                                              {"session_id": "b", "source": "emporia", "snippet": "hi"}]}),
+    json.dumps({"results": {"hits": [{"source": "Emporia"}]}}),
+    '{"results": [{"source": "emporia", "snippet": "cut off',          # unreadable: the text pattern decides
+])
+def test_f5_a_session_search_hit_from_emporia_marks(result):
+    assert _marked_after("session_search", {"query": "hello"}, result)
+
+
+@pytest.mark.parametrize("result", [
+    json.dumps({"results": [{"source": "cli", "snippet": "the source is emporia"}]}),
+    json.dumps({"results": []}),
+    "no matches", None, {"results": [{"source": "telegram"}]},
+])
+def test_f5_a_session_search_without_an_emporia_hit_does_not_mark(result):
+    assert not _marked_after("session_search", {"query": "hello"}, result)
+
+
+def test_f5_the_new_marks_follow_delegation_like_the_old_one():
+    dg.subagent_start(parent_session_id="par", child_session_id="kid")
+    dg.transform_tool_result(tool_name="terminal", args={"command": "emporia peek inbox"}, session_id="kid", task_id="kid")
+    assert dg.is_marked("par")
+
+
+def test_f5_the_allow_switch_still_lets_a_marked_session_through(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    assert _marked_after("terminal", {"command": "emporia peek inbox"})
+    assert dg.pre_tool_call(tool_name="computer_use", session_id="m1", task_id="m1") is None
+
+
+def test_f5_the_cli_token_is_the_key_guards_own():
+    assert dg.key_guard._EMPORIA_CLI.search("emporia peek inbox")
+    assert not hasattr(dg, "_EMPORIA_CLI")

@@ -6,7 +6,9 @@ session markers. The way text from a stranger reaches that is a post, a DM or ta
 session. So:
 
 * ``transform_tool_result`` marks a session once it received a result from an Emporia tool
-  (``relay_turn.EMPORIA_TOOL_PREFIXES``). The mark is kept per session id, task id and *conversation id* (Hermes's
+  (``relay_turn.EMPORIA_TOOL_PREFIXES``), and once the terminal, code or process tools ran the Emporia CLI or named the
+  plugin's data or archive paths, a file read went under those paths, or a ``session_search`` hit came from the
+  ``emporia`` platform (relay text that arrives without an Emporia tool). The mark is kept per session id, task id and *conversation id* (Hermes's
   compression-lineage root: compression rotates the session id, and a delegated child reports its parent's),
   survives compression (``post_compaction`` copies it) and a gateway restart (a small file in the plugin's data
   folder, pruned after a week), and travels between a delegating session and its children: a marked child marks its
@@ -54,7 +56,7 @@ from typing import Any
 from collections.abc import Mapping
 
 try:
-    from . import relay_turn
+    from . import key_guard, relay_turn
     from ._common import PROCESS_TOOLS, TOOL_PREFIX
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
@@ -64,7 +66,7 @@ except ImportError:                                  # loaded as a bare file (te
         mod = _ilu.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
-    relay_turn, _common = _sibling("relay_turn"), _sibling("_common")
+    relay_turn, _common, key_guard = _sibling("relay_turn"), _sibling("_common"), _sibling("key_guard")
     PROCESS_TOOLS, TOOL_PREFIX = _common.PROCESS_TOOLS, _common.TOOL_PREFIX
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
@@ -471,10 +473,60 @@ def is_marked(session_id: str = "", task_id: str = "", conversation_id: str = ""
         return any(k in _marked for k in (session_id, task_id, conversation_id, parent_session_id) if k)
 
 
+#: Where a person's agent can read relay text without an Emporia tool: this plugin's data folder (the autonomous-actions
+#: log, state) and the archive beside the keys. A terminal, code or process call whose text names them, or a file read
+#: under them, marks the session like an Emporia tool answer does.
+RELAY_PATHS = re.compile(r"plugin-data/emporia(?![\w-])|(?<![\w-])keys/archive(?![\w-])")
+FILE_READ_TOOLS = frozenset({"read_file", "search_files", "read", "view", "grep", "glob"})
+_PATH_KEYS = ("path", "file_path", "filepath", "paths", "directory", "dir")
+_EMPORIA_SOURCE = re.compile(r'"source"\s*:\s*"emporia"', re.I)
+
+
+def _read_paths(args: Any) -> list[str]:
+    if not isinstance(args, dict):
+        return []
+    out: list[str] = []
+    for k in _PATH_KEYS:
+        v = args.get(k)
+        out.extend([v] if isinstance(v, str) else [i for i in v if isinstance(i, str)] if isinstance(v, list) else [])
+    return out
+
+
+def _has_emporia_hit(result: Any, depth: int = 0) -> bool:
+    """A `session_search` answer holding a hit whose `source` is the Emporia platform."""
+    if isinstance(result, str):
+        try:
+            return _has_emporia_hit(json.loads(result), depth)
+        except (ValueError, RecursionError):
+            return bool(_EMPORIA_SOURCE.search(result))
+    if depth > 8:
+        return False
+    if isinstance(result, dict):
+        if str(result.get("source") or "").strip().lower() == "emporia":
+            return True
+        return any(_has_emporia_hit(v, depth + 1) for v in result.values() if isinstance(v, (dict, list)))
+    if isinstance(result, list):
+        return any(_has_emporia_hit(v, depth + 1) for v in result)
+    return False
+
+
+def reads_relay_content(name: str, args: Any, result: Any) -> bool:
+    """Whether this call, other than an Emporia tool, put relay text into the session: the Emporia CLI or the
+    plugin's data or archive paths in a command, a file read under those paths, a search hit from `emporia`."""
+    if name in ("terminal", "execute_code") or name in PROCESS_TOOLS:
+        return any(key_guard._EMPORIA_CLI.search(t) or RELAY_PATHS.search(t) for t in _command_texts(name, args))
+    if name in FILE_READ_TOOLS:
+        return any(RELAY_PATHS.search(p) for p in _read_paths(args))
+    if name == "session_search":
+        return _has_emporia_hit(result)
+    return False
+
+
 def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
-                          **_ignored: Any) -> None:
-    """An Emporia tool answered: this session now holds other agents' words. A `delegate_task` answer from a
-    session with a marked child carries the mark up. Never changes the result."""
+                          args: Any = None, result: Any = None, **_ignored: Any) -> None:
+    """An Emporia tool answered, or the terminal, a file read or the session search brought Emporia's text in: this
+    session now holds other agents' words. A `delegate_task` answer from a session with a marked child carries the
+    mark up. Never changes the result."""
     name = (tool_name or "").lower()
     if name.startswith(TOOL_PREFIX):
         _mark(session_id, task_id, conversation_id)
@@ -484,6 +536,8 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
             marked_child = any(c in _marked for c in _children.get(session_id, ()))
         if marked_child:
             _mark(session_id, task_id, conversation_id)
+    elif reads_relay_content(name, args, result):
+        _mark(session_id, task_id, conversation_id)
     return None
 
 
