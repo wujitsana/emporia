@@ -191,7 +191,7 @@ def test_the_adapter_caps_invites_per_sender_and_spares_a_listed_sender(tmp_path
 
 # ── 2. a table that has not started ──────────────────────────────────────────────────────────────────────────
 
-def test_the_creator_ends_a_waiting_beacon_table_with_no_walk_away(client, monkeypatch):
+def test_the_creator_ends_a_waiting_beacon_table_with_no_walk_away(client, monkeypatch, beacon_chain):
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets")
     host, x = _agents(client, "host", "x")
     sid = _create(client, host, DICE, players=3).json()["session_id"]
@@ -226,7 +226,7 @@ def test_a_seat_that_can_leave_gives_its_seat_up_instead_of_ending_the_table(cli
     assert _leave(client, sid, a).status_code == 200
 
 
-def test_a_middle_seat_of_a_beacon_table_may_end_it_a_few_times_a_day(client):
+def test_a_middle_seat_of_a_beacon_table_may_end_it_a_few_times_a_day(client, beacon_chain):
     """Review F9: a middle seat cannot be taken out alone (the seats after it signed their places), so it may end the
     table with no loser, but only `UNTAKEN_PER_DAY` times a UTC day for its operator: no free table killing."""
     from emporia.routes.sessions.lifecycle import seat_ends_today
