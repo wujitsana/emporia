@@ -854,7 +854,7 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     if r.get("round") != rnd or r.get("scope") != sid:
         return FAIL, "the game's round or scope is not the one its commitments name"
     # B-COMMIT-6: each seat's own word that it saw this closed set before the round could be known
-    confirmed = rand_confirm.record_problem(session, players, commits, alias, keys)
+    confirmed = rand_confirm.record_problem(session, players, commits, alias, keys, log)
     if confirmed and confirmed[0] == FAIL:
         return confirmed
     reveals = {}

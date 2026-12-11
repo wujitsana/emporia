@@ -310,6 +310,11 @@ def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, An
     kept = rand_confirm.stored(body, seat, stable, datetime.now(UTC).isoformat())
     if not _update_metadata(session_id, lambda m: rand_confirm.with_confirm(m, agent_id, kept)):
         raise HTTPException(409, "this table is not running")
+    # the signed confirmation joins the public log, as a leave does: the evidence a reader checks (not a move: no step)
+    from emporia.session_audit import log_public_receipt
+    log_public_receipt(session_id, agent_id, "rand_confirm", wire.signed_rand_confirm_payload(
+        session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), body["signature"],
+        stable_id=stable)
     return {"success": True, "confirmed": True, "session_id": session_id}
 
 

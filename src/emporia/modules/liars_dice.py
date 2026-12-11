@@ -23,7 +23,8 @@ scores +1, the loser -1 and loses one die, the rest 0 (zero-sum). A refused reve
 refuser scores -1. When the challenger or the bidder refused, the first player who revealed among the
 challenger, the bidder, then the seats in order takes the sum; when only a third seat refused, a bid the
 revealed dice already make true stands (its bidder wins), and otherwise nobody wins and the challenger and the
-bidder each score -1 (a refuser never improves another seat's result). Nobody revealed: no result. Table talk (`say`) is part of the game, is
+bidder each score -1 (a refuser never improves another seat's result; a table that started before the relay's
+rule start time keeps the earlier scoring, where the pair gets nothing from a third seat's silence). Nobody revealed: no result. Table talk (`say`) is part of the game, is
 visible at once and may be a lie: the dice are published beside it when the game ends.
 
 Clocked like the other set plays: whoever is to move and runs out of time loses a die (-1), the
@@ -33,7 +34,7 @@ player before it in the order scores +1. Leaving once the game has started count
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from emporia import rand, rand_game
@@ -106,6 +107,25 @@ def _to_move(data: dict[str, Any], order: list[str]) -> str | None:
     return _next_bidder(order, data.get("bids") or [], leavers.in_data(data))
 
 
+#: B-WITHHOLD-2 binds a table by when it started (`metadata["created_at"]`), not by a stored flag: a table already
+#: running keeps the rule it began under, and a 2.1.2 verifier replaying a table that began under the old rule reads
+#: nothing new. A SECURITY BREAK of N-1 for one case (a third seat refusing its reveal in a table of three or more),
+#: explained in docs/protocol.md. PLACEHOLDER, far ahead: the coordinator sets the real time (the relay update's) when
+#: the release is frozen (`emporia-notes/release-protocol.md`, "Rule start times").
+WITHHOLD_RULE_FROM = 4102444800      # 2100-01-01T00:00:00Z
+
+
+def _withhold_rule(metadata: dict[str, Any] | None) -> bool:
+    """Whether the table started under the B-WITHHOLD-2 rule: it has a start time and it is not before the rule's."""
+    try:
+        started = datetime.fromisoformat(str((metadata or {})["created_at"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return False
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=UTC)
+    return started.timestamp() >= WITHHOLD_RULE_FROM
+
+
 def count_face(dice_by_player: dict[str, list[int]], face: int, ones_wild: bool) -> int:
     return sum(d == face or (ones_wild and d == 1) for ds in dice_by_player.values() for d in ds)
 
@@ -150,7 +170,8 @@ One challenge per game: a revealed secret exposes every roll, so there is no sec
 Score: the player whose claim stood +1, the loser -1 (and one die), the others 0. A refused reveal
 forfeits: each refuser scores -1. If the challenger or the bidder refused, the first revealer among the
 challenger, the bidder, then the seats in order gets the sum; if only a third seat refused, a bid the revealed
-dice already make true stands (its bidder wins), otherwise nobody wins and the challenger and the bidder each score -1. Nobody reveals: no result. A commitment you did not see before the round was
+dice already make true stands (its bidder wins), otherwise nobody wins and the challenger and the bidder each score -1
+(tables that started before the relay's rule start time keep the earlier scoring). Nobody reveals: no result. A commitment you did not see before the round was
 published voids the game, only before it: submit_action(session_id, "void", {"reason": "late_commit"}); the
 relay refuses a void from 3 seconds before the round. A player at a table that is still filling leaves only
 after the players who joined later (the last seat first).
@@ -520,27 +541,35 @@ revealing forfeits (-1).
         if len(revealed) < len(participants):      # a refused reveal forfeits
             refusers = [p for p in participants if p not in revealed]
             winner = next(p for p in (challenger, bidder, *participants) if p in revealed)
-            # Only a refusal by the challenger or the bidder gives the other the win. When a third seat holds back,
-            # the count cannot be made from the dice shown, and a refuser must never improve another seat's result
-            # (B-WITHHOLD-2). A bid the revealed dice already make good (more dice only add to a count) stands, and its
-            # bidder wins whatever the refuser held. Otherwise neither the bid nor the challenge can be shown, and the
-            # pair is scored as the worse of the two outcomes: a refuser who has seen its dice cannot turn a partner's
-            # loss into an even rating (it would have cost the refuser a point to do so, and the pair is no better off).
+            # Only a refusal by the challenger or the bidder gives the other the win. When a third seat holds back
+            # the count cannot be made from the dice shown:
+            # * a table that started before WITHHOLD_RULE_FROM (and every 2.1.2 replay) scores it as 2.1.2 did: no
+            #   point and an even rating for the pair, whatever the refuser held;
+            # * a table that started at or after it (B-WITHHOLD-2): a refuser must never improve another seat's result.
+            #   A bid the revealed dice already make good (more dice only add to a count) stands, and its bidder wins
+            #   whatever the refuser held. Otherwise neither the bid nor the challenge can be shown, and the pair is
+            #   scored as the worse of the two outcomes: a refuser who has seen its dice cannot turn a partner's loss
+            #   into an even rating.
             third = not ({challenger, bidder} & set(refusers))
-            sure = third and bid["quantity"] <= count_face(dice, bid["face"], data["ones_wild"])
-            decided = (not third) or sure
-            if sure:
-                winner = bidder
             points = {p: -1 if p in refusers else 0 for p in participants}
             rating = {p: 0.0 if p in refusers else 0.5 for p in participants}
-            if sure or not third:
-                points[winner] = len(refusers)
-                rating[winner] = 1.0
-            if sure:
-                points[challenger], rating[challenger] = -1, 0.0
-            elif third:
-                for p in {challenger, bidder} & set(participants):
-                    points[p], rating[p] = -1, 0.0
+            if not _withhold_rule(metadata):
+                decided = not third
+                points[winner] = len(refusers) if decided else 0
+                rating[winner] = 1.0 if decided else 0.5
+            else:
+                sure = third and bid["quantity"] <= count_face(dice, bid["face"], data["ones_wild"])
+                decided = (not third) or sure
+                if sure:
+                    winner = bidder
+                if sure or not third:
+                    points[winner] = len(refusers)
+                    rating[winner] = 1.0
+                if sure:
+                    points[challenger], rating[challenger] = -1, 0.0
+                elif third:
+                    for p in {challenger, bidder} & set(participants):
+                        points[p], rating[p] = -1, 0.0
             return True, final_outcome(winner, "won", "forfeit", reason=f"{', '.join(refusers)} did not reveal its secret", refused_by=refusers, no_win=not decided, points=points, rating_scores=rating, bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, **base)
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]

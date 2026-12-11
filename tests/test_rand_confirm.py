@@ -2,7 +2,8 @@
 
 Each seat that declared it, except the last to join, signs "I saw this closed set; the newest drand round I could read was
 L, at least 4 rounds before the table's round" once the table is full (`wire.signed_rand_confirm_payload`). The relay
-states the rule in `state.metadata["rand_confirm"]` and keeps the confirmations there; `verify`, the export check and
+states the rule in `state.metadata["rand_confirm"]`, keeps the confirmations there and in the public log (the evidence);
+`verify`, the export check and
 `scripts/verify_beacon.py` read them through `beacon_game._committed`. Nothing here moves a round: a confirmation
 witnesses the set.
 
@@ -19,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from emporia import beacon_clock, rand, rand_client, rand_confirm, rand_moves, signing
+from emporia import beacon_clock, beacon_game, rand, rand_client, rand_confirm, rand_moves, signing
 from tests import beacon_chain as BC
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -61,13 +62,21 @@ def _rule(session: dict[str, Any]) -> dict[str, Any]:
     return session["state"]["metadata"][rand_confirm.RULE_KEY]
 
 
-def _edit(played: F.Played, change) -> F.Played:
-    """A copy of the played game whose record, exported line and session read `change(rule)` of the closed-table rule."""
-    out = played.fresh()
-    change(_rule(out.record["session"]))
-    if out.line is not None:
-        change(out.line["final_state"]["metadata"][rand_confirm.RULE_KEY])
-    return out
+def _entry(log: list[dict[str, Any]], agent: str) -> dict[str, Any]:
+    return next(e for e in log if e.get("action") == "rand_confirm" and e.get("sender") == agent)
+
+
+def _check(played: F.Played, log_change=None, rule_change=None) -> tuple[str, str]:
+    """`beacon_game.check_record` on the played game's record after `log_change(log)` and `rule_change(rule)`: the
+    confirmations are read from the signed log (the metadata is only the relay's own reading)."""
+    from emporia.module_sdk import get_interaction_module
+    rec = copy.deepcopy(played.record)
+    if log_change:
+        log_change(rec["log"])
+    if rule_change:
+        rule_change(_rule(rec["session"]))
+    return beacon_game.check_record(get_interaction_module(played.module_type), rec["session"], rec["public_keys"],
+                                    rec["relay_verdict"], rec["log"])
 
 
 def _readings(p: F.Played, monkeypatch, capsys) -> dict[str, str]:
@@ -104,6 +113,9 @@ def test_an_honest_table_with_a_confirming_seat_reads_ok_in_all_three_readers(re
     t, played = _played(relay, monkeypatch)
     rule = _rule(played.record["session"])
     assert rule["owed"] == [t.agents[0]] and list(rule["confirms"]) == [t.agents[0]]
+    entry = _entry(played.record["log"], t.agents[0])    # the same confirmation is in the signed public log, no move
+    assert "step_number" not in entry and entry["payload"]["type"] == "emporia:rand-confirm:v1"
+    assert entry["payload"]["closed"] == rule["closed"] and entry["signature"] == rule["confirms"][t.agents[0]]["signature"]
     assert rule["round"] == t.round() and rule["closed"] == rand.closed_hash(
         played.record["session"]["config"]["rand"]["commits"].values())
     assert _readings(played, monkeypatch, capsys) == {"game": F.OK, "line": F.OK, "script": F.OK}
@@ -118,19 +130,33 @@ def test_a_confirmation_changes_nothing_a_replay_or_an_older_verifier_reads(rela
     assert after["data"] == before and t.agents[0] in _rule({"state": after})["confirms"]
 
 
-def test_a_2_1_2_client_plays_on_this_relay_and_a_table_of_old_clients_states_no_rule(relay, monkeypatch, capsys):  # noqa: F811
-    """B-COMMIT-6, N-1: a client that declares nothing (as 2.1.2's does) creates, joins, plays and verifies here, and
-    the table states no rule; a new first seat with an old last seat is covered, and an old first seat with a new last
-    seat owes nothing (the last to join has seen every commitment)."""
+def test_a_2_1_2_client_plays_on_this_relay_and_its_table_reads_unverified(relay, monkeypatch, capsys):  # noqa: F811
+    """B-COMMIT-6, N-1: a client that declares nothing (as 2.1.2's does) creates, joins, plays and verifies here; the
+    table states no rule and the record holds no confirmation of a seat that owed one: unverified, never a failure
+    and never ok. An old first seat with a new last seat is the same (the first seat owes one); a new first seat with
+    an old last seat is covered (the last to join owes none)."""
     t, played = _played(relay, monkeypatch, declares=(False, False))
     assert rand_confirm.RULE_KEY not in played.record["session"]["state"]["metadata"]
-    assert _readings(played, monkeypatch, capsys) == {"game": F.OK, "line": F.OK, "script": F.OK}
+    assert not any(e.get("action") == "rand_confirm" for e in played.record["log"])
+    assert _readings(played, monkeypatch, capsys) == {"game": F.UNVERIFIED, "line": F.UNVERIFIED, "script": F.UNVERIFIED}
+    assert "owed a confirmation" in F.read_game(played.record).why
     t, mixed = _played(relay, monkeypatch, declares=(True, False))
     assert _rule(mixed.record["session"])["owed"] == [t.agents[0]]
     assert _readings(mixed, monkeypatch, capsys) == {"game": F.OK, "line": F.OK, "script": F.OK}
     t, last = _played(relay, monkeypatch, declares=(False, True))
     assert rand_confirm.RULE_KEY not in last.record["session"]["state"]["metadata"]
-    assert F.read_game(last.record).verdict == F.OK
+    assert F.read_game(last.record).verdict == F.UNVERIFIED
+
+
+def test_a_confirmation_in_the_log_is_not_a_move_to_any_reader(relay, monkeypatch):  # noqa: F811
+    """B-COMMIT-6: the entry has no step; the steps of the moves stay 0, 1, 2, ...; the stored moves, the unsigned-move
+    check and the replay do not see it."""
+    from emporia.game_kit import leavers
+    t, played = _played(relay, monkeypatch)
+    log = played.record["log"]
+    assert beacon_game.step_problem(log) == ""
+    assert leavers.is_confirm(_entry(log, t.agents[0])) and leavers.is_not_a_move(_entry(log, t.agents[0]))
+    assert F.read_game(played.record).verdict == F.OK
 
 
 # ── the record ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -144,21 +170,25 @@ def test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader(r
     commits = copy.deepcopy(sess["config"]["rand"]["commits"])
     commits[t.agents[1]]["hash"] = "ab" * 32            # the last commitment, as seat 0 was shown it
     other = rand.closed_hash(commits.values())
-    rule = _rule(sess)
-    at = rule["confirms"][t.agents[0]]["at"]
-    forged = {**rule["confirms"][t.agents[0]], "closed": other,
-              "signature": _sign(t.agents[0], t.sid, 0, other, rule["round"], rule["confirms"][t.agents[0]]["latest"], at)}
-    bad = _edit(played, lambda r: r["confirms"].update({t.agents[0]: forged}))
-    got = _readings(bad, monkeypatch, capsys)
-    assert got == {"game": F.FAIL, "line": F.FAIL, "script": F.FAIL}, got
-    assert "different set" in F.read_game(bad.record).why
+    mine = _entry(played.record["log"], t.agents[0])["payload"]
+    sig = _sign(t.agents[0], t.sid, 0, other, mine["round"], mine["latest"], mine["at"])
+
+    def shown_another(log):
+        e = _entry(log, t.agents[0])
+        e["payload"] = {**e["payload"], "closed": other}
+        e["signature"] = sig
+    status, why = _check(played, shown_another)
+    assert status == beacon_game.FAIL and "different set" in why, (status, why)
 
 
 def test_a_confirmation_the_relay_kept_away_reads_unverified(relay, monkeypatch, capsys):  # noqa: F811
-    """B-COMMIT-6: an owed seat with no confirmation in the record is not shown to have seen the closed set."""
+    """B-COMMIT-6: an owed seat with no confirmation in the log is not shown to have seen the closed set (the table's
+    own metadata does not stand in for the log)."""
     t, played = _played(relay, monkeypatch)
-    bad = _edit(played, lambda r: r["confirms"].clear())
-    assert _readings(bad, monkeypatch, capsys) == {"game": F.UNVERIFIED, "line": F.UNVERIFIED, "script": F.UNVERIFIED}
+    status, why = _check(played, lambda log: log.__setitem__(slice(None), [e for e in log if e.get("action") != "rand_confirm"]))
+    assert status == beacon_game.UNCHECKED and "owed a confirmation" in why
+    status, why = _check(played, rule_change=lambda r: r["confirms"].clear())
+    assert status == beacon_game.OK, "the log, not the table's metadata, is the evidence"
 
 
 def test_a_confirmation_that_is_not_its_seats_own_signature_or_too_late_or_about_another_round_fails(relay, monkeypatch):  # noqa: F811
@@ -166,27 +196,27 @@ def test_a_confirmation_that_is_not_its_seats_own_signature_or_too_late_or_about
     known) and the round are each checked."""
     t, played = _played(relay, monkeypatch)
     a0 = t.agents[0]
-    rule = _rule(played.record["session"])
-    mine = rule["confirms"][a0]
+    mine = _entry(played.record["log"], a0)["payload"]
     cases = {
         "signature": {"signature": "00" * 64},
-        "reading": {"latest": rule["round"] - 3},
-        "late": {"at": datetime.fromtimestamp(rand.round_time(rule["round"]), UTC).isoformat()},
-        "round": {"round": rule["round"] + 1},
+        "reading": {"latest": mine["round"] - 3},
+        "late": {"at": datetime.fromtimestamp(rand.round_time(mine["round"]), UTC).isoformat()},
+        "round": {"round": mine["round"] + 1},
     }
     for name, change in cases.items():
-        bad = _edit(played, lambda r, change=change: r["confirms"].update({a0: {**mine, **change}}))
-        got = F.read_game(bad.record)
-        assert got.verdict == F.FAIL, (name, got.why)
+        def edit(log, change=change):
+            e = _entry(log, a0)
+            e["payload"] = {**e["payload"], **{k: v for k, v in change.items() if k != "signature"}}
+            e["signature"] = change.get("signature", e["signature"])
+        status, why = _check(played, edit)
+        assert status == beacon_game.FAIL, (name, why)
 
 
 def test_a_rule_over_another_set_than_the_records_fails(relay, monkeypatch):  # noqa: F811
     """B-COMMIT-6: the rule the relay states must be over the closed set and the round the record's commitments give."""
     t, played = _played(relay, monkeypatch)
-    bad = _edit(played, lambda r: r.update({"closed": "cd" * 32}))
-    assert F.read_game(bad.record).verdict == F.FAIL
-    bad = _edit(played, lambda r: r.update({"round": r["round"] + 1}))
-    assert F.read_game(bad.record).verdict == F.FAIL
+    assert _check(played, rule_change=lambda r: r.update({"closed": "cd" * 32}))[0] == beacon_game.FAIL
+    assert _check(played, rule_change=lambda r: r.update({"round": r["round"] + 1}))[0] == beacon_game.FAIL
 
 
 # ── the relay's route ────────────────────────────────────────────────────────────────────────────────────────
@@ -209,6 +239,10 @@ def test_the_route_keeps_a_good_confirmation_once_and_refuses_each_wrong_one(rel
     assert _post(relay, t, a0, good).status_code == 200, "the same body again answers the same"
     other = _body(relay, t, a0, latest=rand.round_at(beacon_clock.now()) - 1)
     assert _post(relay, t, a0, other).status_code == 409, "a different one is refused"
+    in_log = [e for e in relay.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": a0}).json()["chain"]
+              if e.get("action") == "rand_confirm"]
+    assert len(in_log) == 1 and in_log[0]["sender"] == a0 and in_log[0]["signature"] == good["signature"], \
+        "the confirmation joins the public log once, as the signed payload"
     held = _rule(relay.raw(t.sid, a0))["confirms"][a0]
     assert held["closed"] == good["closed"] and held["latest"] == good["latest"] and "seen_at" in held
 

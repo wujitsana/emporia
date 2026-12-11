@@ -221,9 +221,9 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   (`private_view`).
 - **Status:** holds (2.1.3, WP-B1: every seat that declared it, except the last to join, signs a confirmation of the
   closed set before the round can be known; the relay states the rule in `metadata` and ends the table with no loser
-  when an owed seat has none 3 s before the round; `verify` FAILs a confirmation over another set and reads an owed
-  seat's missing one as "unverified". A table that states no rule (an older relay, or no seat declared) reads as
-  before: the missing statement is advice while 2.1.2 is supported)
+  when an owed seat has none 3 s before the round; each confirmation is also in the public log, where `verify` reads
+  it as the evidence; `verify` FAILs a confirmation over another set and reads a missing one of a seat that owed it
+  (every seat but the last to join) as "unverified", also for a table of 2.1.2 clients or a relay that states no rule)
 
 ### B-COMMIT-7
 - **Rule:** Once every commitment is in, none changes: a client pins every other player's commitment the first time
@@ -578,7 +578,9 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `modules/liars_dice.py` (`_settle`, the refused-reveal branch).
 - **Status:** holds (L5 closed in 2.1.3: when only a third seat refuses, a bid the revealed dice already make true
   stands; otherwise nobody wins and the challenger and the bidder each score -1, so the refuser cannot turn a
-  partner's loss into an even rating)
+  partner's loss into an even rating). Bound to a start time (`WITHHOLD_RULE_FROM`, a placeholder until the release is
+  frozen): a table that started before it keeps the 2.1.2 scoring. A security break of N-1 for this case, explained
+  in `docs/protocol.md`)
 
 ### B-WITHHOLD-3
 - **Rule:** A forfeit is provable: it is declared only for a seat with no signed reveal in the signed log, and a

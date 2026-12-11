@@ -119,7 +119,7 @@ def leave_entries(log: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def moves_only(log: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
     """`log` without its leave entries (what the moves' own checks read)."""
-    return None if log is None else [e for e in log if not is_not_a_move(e)]
+    return None if log is None else [e for e in log if not is_leave(e)]
 
 
 def leave_payload(agent_id: str, stable_id: str, at: str, step: int, running: bool = False,

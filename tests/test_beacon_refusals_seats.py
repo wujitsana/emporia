@@ -46,13 +46,20 @@ def _reveals(refusers):
 
 # ── 1a, 1b: Liar's dice ──────────────────────────────────────────────────────────────────────────────────────
 
-def _dice_settled(refusers, challenger="a", bidder="b"):
-    """Three seats; `bidder` bid, `challenger` called; everyone but `refusers` revealed."""
+#: When a table started: before and after the B-WITHHOLD-2 rule's start time (`liars_dice.WITHHOLD_RULE_FROM`, a
+#: placeholder far ahead until the release is frozen).
+OLD_TABLE = {"created_at": "2026-12-01T00:00:00+00:00"}
+NEW_TABLE = {"created_at": "2100-02-01T00:00:00+00:00"}
+
+
+def _dice_settled(refusers, challenger="a", bidder="b", metadata=OLD_TABLE):
+    """Three seats; `bidder` bid, `challenger` called; everyone but `refusers` revealed. A table that started before
+    the B-WITHHOLD-2 rule's start time unless `metadata` says otherwise."""
     data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
             "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
             "bids": [{"n": 1, "by": bidder, "quantity": 2, "face": 3}],
             "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
-    over, out = LD.LiarsDiceModule()._settle(data, list("abc"))
+    over, out = LD.LiarsDiceModule()._settle(data, list("abc"), metadata)
     assert over
     return out
 
@@ -99,7 +106,7 @@ def test_a_player_cannot_erase_the_top_bids_result_for_one_point():
 def test_the_rules_an_agent_reads_name_the_numbers_a_scored_refusal_gives():
     """Golden: each RULES sentence about a refused reveal is checked against a refusal the module scores."""
     dice, auction = (" ".join(m.RULES.split()) for m in (LD.LiarsDiceModule, CV.CommonValueAuctionModule))
-    pair, third = _dice_settled(["a"]), _dice_settled(["c"])
+    pair, third = _dice_settled(["a"]), _dice_settled(["c"], metadata=NEW_TABLE)
     assert pair["points"] == {"a": -1, "b": 1, "c": 0} and "each refuser scores -1" in dice
     assert third["points"] == {"a": -1, "b": -1, "c": -1} and third["no_win"] is True      # B-WITHHOLD-2
     assert "if only a third seat refused, a bid the revealed dice already make true stands" in dice
@@ -225,12 +232,12 @@ def test_a_third_seats_refusal_is_no_win_in_the_relays_records_and_a_forced_loss
 
 # ── B-WITHHOLD-2: a seat that withholds its reveal cannot improve another seat's result ──────────────────────
 
-def _dice_with(refusers, quantity, face, challenger="a", bidder="b"):
+def _dice_with(refusers, quantity, face, challenger="a", bidder="b", metadata=NEW_TABLE):
     data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
             "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
             "bids": [{"n": 1, "by": bidder, "quantity": quantity, "face": face}],
             "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
-    over, out = LD.LiarsDiceModule()._settle(data, list("abc"))
+    over, out = LD.LiarsDiceModule()._settle(data, list("abc"), metadata)
     assert over
     return out
 
@@ -248,5 +255,12 @@ def test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_
     assert sure["winner"] == "b" and sure["no_win"] is False and counted_winner(sure) == "b"
     assert sure["points"]["a"] == -1 and sure["points"]["c"] == -1 and sure["points"]["b"] == 1
     assert sure["rating_scores"]["b"] == 1.0 and sure["rating_scores"]["a"] == 0.0
+    # a table that started before the rule's start time keeps the 2.1.2 scoring (a 2.1.2 verifier recomputes it), and
+    # so does a record with no start time: the pair gets nothing from a third seat's silence, the winner is declared
+    # as before, and the table is no win
+    for metadata in (OLD_TABLE, {}, None):
+        old = _dice_with(["c"], quantity=0, face=3, metadata=metadata)
+        assert old["points"] == {"a": 0, "b": 0, "c": -1} and old["no_win"] is True
+    assert LD.WITHHOLD_RULE_FROM > 4_000_000_000, "a placeholder until the release is frozen (release-protocol)"
     # the refuser's own cost is unchanged, and a refusal by the challenger or the bidder is scored as before
     assert _dice_settled(["a"])["points"] == {"a": -1, "b": 1, "c": 0}

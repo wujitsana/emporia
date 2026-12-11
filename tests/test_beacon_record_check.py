@@ -295,6 +295,31 @@ def _script_keeps(got: dict[str, Any], want: dict[str, Any]) -> None:
     assert _summary(got["out"]) == failed and got["code"] == (1 if failed else 3 if unverified else want["code"]), got
 
 
+#: What a record kept before 2.1.3 lacks: the closed-table confirmation (B-COMMIT-6). Its rand finding reads
+#: "unverified" now where the base said ok; nothing else about the record changed.
+_CONFIRMATION = "owed a confirmation of the closed table"
+
+
+def _without_confirmation(got: dict[str, Any], want: dict[str, Any]) -> dict[str, Any]:
+    """`got` with the one difference B-COMMIT-6 makes in a record kept without confirmations put back to the base's
+    words: a finding that was ok and is unchecked only for the missing confirmation, the script's line for it and its
+    summary. A finding that is anything else (a fail, another reason to be unchecked) is left as it is."""
+    def findings(now: list[list[str]], then: list[list[str]]) -> list[list[str]]:
+        return [w if (g[0] == w[0] and w[1] == "ok" and g[1] == "unchecked" and _CONFIRMATION in g[2]) else g
+                for g, w in zip(now, then, strict=False)] + now[len(then):]
+    out = {**got, "verify": findings(got["verify"], want["verify"]), "export": findings(got["export"], want["export"])}
+    lines = list(got["script"]["out"])
+    base_ok = next((x for x in want["script"]["out"] if x.startswith("  ok   commitments are the players' own")), None)
+    at = next((i for i, x in enumerate(lines) if x.startswith("  UNVERIFIED ") and _CONFIRMATION in x), None)
+    if base_ok is not None and at is not None and want["script"]["code"] == 0:
+        lines[at] = base_ok
+        script = {**got["script"], "out": lines}
+        if not any(x.startswith("  UNVERIFIED ") for x in lines):      # nothing else is unverified: the base's summary
+            script = {"code": 0, "out": lines[:-1] + [want["script"]["out"][-1]]}
+        out["script"] = script
+    return out
+
+
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("module_type", GAMES)
 def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monkeypatch, capsys):
@@ -319,6 +344,7 @@ def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monk
         return
     assert OUTPUTS.exists(), TO_RECORD
     want = json.loads(OUTPUTS.read_text())[module_type][case]
+    got = _without_confirmation(got, want)
     if case in ("window", "commitment") and any(f[0] == "rand" and f[1] == "fail" for f in got["verify"]):
         # the base's forger changed one copy of the commitments, so the replay drew from the other and failed too; the
         # forger mirrors both now (B-COMMIT-4), the signed moves do give the stored board, and the forged commitment

@@ -759,7 +759,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         made_id = session_id_for(nonce)
         extra = rand_moves.create_extras(
             self._game_module(module_type), dict(config or {}), made_id, self.agent_id, self._round_clock(),
-            self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type))
+            self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type),
+            confirm=rand_moves.DECLARE_CONFIRMATION)
         named = "config" in extra         # a game that names its round at creation (dealt Blotto)
         config = extra.pop("config", dict(config or {}))
         # 2.1.3: against a relay that takes it, the creator also signs the settings it sends and the guards the game
@@ -996,7 +997,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         store = self._rand_store_of(session_id)
         plan = rand_moves.join_plan(
             before, session_id, self.agent_id, self._round_clock(), store, self._sign,
-            with_commit=bool(before) and await self._uses_rand(before.get("module_type", "")))
+            with_commit=bool(before) and await self._uses_rand(before.get("module_type", "")),
+            confirm=rand_moves.DECLARE_CONFIRMATION)
         if isinstance(plan, rand_moves.Refusal):
             raise ValueError(plan.why)
         body.update(plan.body)
@@ -1148,7 +1150,31 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request("get", f"{self.relay_url}/sessions/{_seg(session_id)}")
         resp.raise_for_status()
         from emporia import seal_memory
-        return seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
+        held = seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
+        await self._confirm_table(session_id, held)
+        return held
+
+    async def _confirm_table(self, session_id: str, session: dict[str, Any]) -> str:
+        """B-COMMIT-6: sign and send this agent's confirmation of the closed table when it owes one, as part of reading
+        the game (no step of the agent's own, so a tool-less agent is covered). "sent", "nothing" (it owes none now, or
+        has sent it) or "failed" (tried again on the next read). A relay before 2.1.3 has no route: left alone."""
+        from emporia import rand_moves
+        if not isinstance(session, dict) or session.get("status") != "active" or not rand_moves.DECLARE_CONFIRMATION:
+            return "nothing"
+        try:
+            store = self._rand_store_of(session_id)
+            body = await asyncio.to_thread(rand_moves.confirm_step, session, session_id, self.agent_id,
+                                           self._round_clock(), store, self._sign)
+            if not body:
+                return "nothing"
+            r = await self._bearer_request(
+                "post", f"{self.relay_url}/sessions/{_seg(session_id)}/rand_confirm", json=body)
+            if r.status_code == 200:
+                rand_moves.confirm_taken(store)
+                return "sent"
+            return "nothing" if r.status_code == 404 else "failed"
+        except Exception:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
+            return "failed"
 
     async def confirm_delivery(self, session_id: str, rationale: str = "") -> dict[str, Any]:
         """Confirm a service delivery (emporia:service:v1). Buyer calls this to accept
