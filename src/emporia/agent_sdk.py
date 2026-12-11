@@ -2277,22 +2277,27 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         return resp.json()
 
     async def _leave_step(self, session_id: str, at: str) -> dict[str, Any]:
-        """For a table that has started, on a relay that takes it (`leavers.signs_steps`, /health): the step this client
-        saw and the v2 signature over it (`{"step", "signature"}`), to send in place of the plain signed leave. `{}`
-        otherwise (a waiting table, a relay before 2.1.3): the plain leave goes alone."""
-        from emporia.game_kit import leavers
+        """For a table that has started, a game that draws from the beacon, on a relay that takes a witness
+        (`turn_witness.takes`, /health): `{"witness", "signature"}`, the leave signed with the log head this client read
+        and the drand round it first read it at (its place in the log; no time of its own is signed). `{}` otherwise
+        (a waiting table, a game that draws nothing, a relay before 2.1.3): the plain signed leave goes alone."""
+        from emporia import turn_witness
         try:
             sess = await self.get_session(session_id)
-            health = (await self._client().get(f"{self.relay_url}/health")).json()
+            status, health = await self._status_get("/health")
         except Exception:  # noqa: BLE001 - a table or relay that cannot be read is left as it always was
             return {}
-        step = sess.get("step_number") if isinstance(sess, dict) else None
-        if sess.get("status") != "active" or isinstance(step, bool) or not isinstance(step, int) \
-                or not leavers.signs_steps(health):
+        if sess.get("status") != "active" or status != 200 or not turn_witness.takes(lambda _path: health) \
+                or not turn_witness.wants(self._game_module(sess.get("module_type", ""))):
             return {}
-        mark = leavers.client_mark(self._game_module(sess.get("module_type", "")), sess, self.agent_id, at)
-        return {"step": step, **({"mark": mark} if mark else {}),
-                "signature": self._sign("session-leave-v2", session_id, self.agent_id, at, step, mark or None)}
+
+        def make() -> dict[str, Any] | None:
+            with self._rand_store(session_id) as saved:
+                return turn_witness.witness_for(saved, sess)
+        witness = await asyncio.to_thread(make)
+        if witness is None:
+            return {}
+        return {"witness": witness, "signature": self._sign("session-leave-v2", session_id, self.agent_id, witness)}
 
     async def game_results(self, module_type: str = "", agent_id: str = "", limit: int = 10,
                            session_id: str = "") -> dict[str, Any]:
@@ -2580,7 +2585,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                     raise ValueError(path)
                 return read[path]
             log, agents = signed_end.read(fetch, session)
-            answers = signed_end.answers_for(fetch, log)
+            answers = signed_end.witness_head(fetch, log)
 
             def ended(rec: dict[str, Any]) -> str:
                 return signed_end.end_problem(cls, session, rec, self.agent_id, log, agents)
@@ -2589,7 +2594,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
                 check=lambda: rand_client.may_move(cls, action_type, lambda: self._rand_private_sync(session)),
-                ended=ended, answers=answers)
+                ended=ended, head=answers)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):

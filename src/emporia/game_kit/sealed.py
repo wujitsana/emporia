@@ -20,12 +20,14 @@ def commitment_problem(value: Any, tool: str = "commit_move()") -> str:
     return "" if commit_reveal.is_commitment(value) else f"commitment must be a sha256 hex digest (use {tool})"
 
 
-def reveal_mark(data: dict[str, Any], gone: Any, now_ts: float) -> dict[str, Any]:
+def reveal_mark(data: dict[str, Any], gone: Any) -> dict[str, Any]:
     """The mark a seat that leaves a running table keeps (`InteractionModule.seat_left`) when the commit phase waited
-    only on seats that left: the time the reveal phase opened, so every reader opens it at the same moment (a game
-    reads it back in its `_in_play`). Empty when the phase waits on others still."""
+    only on seats that left: that the reveal phase opened (`reveal_opened`). A function of the table, never of a time:
+    the relay writes WHEN beside it (`leavers.stamped`, `reveal_opened_at`: its own clock, never compared), so every
+    reader opens the phase at the same moment (a game reads it back in its `in_play`). Empty when the phase waits on
+    others still."""
     if data.get("phase") == "commit" and all(p in gone for p in data.get("pending") or []):
-        return {"reveal_opened_at": clock.iso(now_ts)}
+        return {"reveal_opened": True}
     return {}
 
 

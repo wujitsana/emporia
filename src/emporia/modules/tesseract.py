@@ -117,6 +117,20 @@ def _ref(data: dict[str, Any], now_ts: float) -> float:
     return rand_game.beacon_now(now_ts) if is_v2(data) else now_ts
 
 
+def leave_epoch(data: dict[str, Any], who: str) -> int:
+    """The round of play a seat that leaves is out from (v1 and v2): the first round (1..5) in which `data`, the table
+    as the signed log shows it before the leave, holds no open of the seat's own and that no act of any seat for a
+    later round has closed; 6 (the secrets phase) when the seat opened every round and every round has closed. The
+    one rule of the leave mark: it reads the log's order, never a time."""
+    opens, seals = data.get("opens") or {}, data.get("seals") or {}
+    latest = max((int(e) for e in {**seals, **opens} if (seals.get(e) or opens.get(e))), default=0)
+    for e in range(1, EPOCHS + 1):
+        if who in (opens.get(str(e)) or {}) or e < latest:
+            continue
+        return e
+    return EPOCHS + 1
+
+
 def seats(config: dict[str, Any]) -> int:
     return int(config.get("players", DEFAULTS["players"]))
 
@@ -474,14 +488,29 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         ts = game.get("tesseract") if isinstance(game.get("tesseract"), Mapping) else {}
         return {"finished": agent_id in (ts.get("finished") or ()), "seats": int(ts.get("seats") or 0)}
 
-    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
-        """A seat that leaves is out from the round the table is in (an unopened seal of that round is not opened, an
-        empty push) and owes no secret: `{"epoch": n}`, the round of the phase it left in (the secrets phase: 6)."""
-        fl = flow(rand_game.ruled(state.data, state.metadata), now_ts)
-        return {"epoch": int(fl["epoch"])}
+    def witness_order_problem(self, chain: list[dict[str, Any]]) -> str:
+        """A seal logged after an open of its own round was not made when the round's seal phase was open: the phase
+        closes before the first open (B-WITNESS-4). A function of the log's order alone."""
+        opened: set[Any] = set()
+        for entry in chain:
+            pl = entry.get("payload") if isinstance(entry, dict) else None
+            ep = pl.get("epoch") if isinstance(pl, dict) else None
+            if entry.get("action") == "open":
+                opened.add(ep)
+            elif entry.get("action") == "seal" and ep in opened:
+                return f"round {ep}: a seal is logged after an open of the same round"
+        return ""
 
-    def state_at_leave(self, data: dict[str, Any], metadata: dict[str, Any], entries: list[dict[str, Any]],
-                       marks: dict[str, dict[str, Any]], step: int) -> SessionState:
+    def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
+        """A seat that leaves is out from the first round of play that is still open as the signed log shows it and in
+        which the log holds no open of the seat's own before its leave (an unopened seal of that round is not opened,
+        an empty push), and owes no secret: `{"epoch": n}`, the round it was in (the secrets phase: 6). A push it opened
+        counts: a signed open is binding. A round the log shows closed (a later round has an act) is no round the seat
+        was in. A function of the log before the leave and nothing else: no clock reads where a seat was (B-WITNESS-5)."""
+        return {"epoch": leave_epoch(state.data, leaver)}
+
+    def state_from_log(self, data: dict[str, Any], metadata: dict[str, Any], entries: list[dict[str, Any]],
+                       marks: dict[str, dict[str, Any]]) -> SessionState:
         """The table as the signed log leaves it before a leave (`leavers._mark_findings`): the stored board with only
         the seals and opens the log holds before it (each carries its own recorded time, which a replay would not
         reproduce), and the marks of the seats that left earlier. `seat_left` reads the round it was in from this."""
@@ -491,7 +520,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         for key, action in (("seals", "seal"), ("opens", "open")):
             thin[key] = {ep: {p: rec for p, rec in (by or {}).items() if (action, str(ep), p) in kept}
                          for ep, by in (data.get(key) or {}).items()}
-        return SessionState(data=thin, current_agent="", step_number=step,
+        return SessionState(data=thin, current_agent="", step_number=len(entries),
                             metadata={**metadata, leavers.KEY: dict(marks)})
 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
@@ -1091,3 +1120,26 @@ class TesseractModuleV2(TesseractModule):
     DRAWS = Draws(table=[Public("opening"), Hidden("target")], words={"last_round": "the round before"})
     RULES = _v2_rules(TesseractModule.RULES)
     HOW_TO_PLAY = TesseractModule.HOW_TO_PLAY
+    #: no 2.1.2 client plays v2, so an act with no witness is not an older client's: the relay refuses it and a record
+    #: that holds one FAILs (B-WITNESS-7)
+    WITNESS_REQUIRED = True
+
+    def witness_named(self, data: dict[str, Any], chain: list[dict[str, Any]]) -> dict[int, int]:
+        """v2 (B-WITNESS-3, B-TURN-6): a seal and an open of round `e` name the round `e`'s pulses are drawn from
+        (`round_deadlines`, from the round before it and the move limit: signed data alone), so an act that says it
+        had read that round is no honest act. Nothing the relay wrote is read."""
+        try:
+            last, limit = int((data.get("rand") or {}).get("round") or 0), int(data["move_time_limit_s"])
+        except (KeyError, TypeError, ValueError):
+            return {}
+        draw: dict[int, int] = {}
+        for e in range(1, EPOCHS + 1):
+            last = round_deadlines(last, limit)[2]
+            draw[e] = last
+        out: dict[int, int] = {}
+        for i, entry in enumerate(chain):
+            pl = entry.get("payload") if isinstance(entry, dict) else None
+            ep = pl.get("epoch") if isinstance(pl, dict) else None
+            if entry.get("action") in ("seal", "open") and isinstance(ep, int) and not isinstance(ep, bool) and ep in draw:
+                out[i] = draw[ep]
+        return out

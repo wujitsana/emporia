@@ -262,28 +262,35 @@ class RandConfirmRequest(BaseModel):
     """`wire.signed_rand_confirm_payload`'s fields, as a seat sends them (the session and the seat are the route's)."""
     closed: str
     round: int
-    latest: int
-    at: str
+    witness: dict
     signature: str
 
 
 @router.post("/sessions/{session_id}/rand_confirm")
 async def post_rand_confirm(session_id: str, req: RandConfirmRequest, request: Request):
-    """B-COMMIT-6: an owed seat's confirmation of the closed table. Not a game move (no step, no module action)."""
+    """B-COMMIT-6: an owed seat's confirmation of the closed table. Not a game move (no step, no module action); an act
+    of the log like any other, so it is taken under the table's move lock and its witness's `prev` must be the head."""
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     rs._enforce_agent_rate_limit(caller)
-    return take_confirmation(session_id, caller, req.model_dump())
+    from emporia.routes.sessions.action import _one_move_at_a_time
+
+    async def locked(sid: str) -> dict[str, Any]:
+        return take_confirmation(sid, caller, req.model_dump())
+    return await _one_move_at_a_time(locked)(session_id)
 
 
 def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, Any]:
     """`POST /sessions/{id}/rand_confirm`: keep an owed seat's confirmation in the table's metadata. The relay's checks
-    come first (`rand_confirm.payload_problem`: owed, the table's closed set and round, the reading, the window), then
-    the signature over `wire.signed_rand_confirm_payload` and the signed time. The first one wins; the same body again
-    answers the same, a different one is refused (409). Never a game move: `data` and the step do not change."""
+    come first (`rand_confirm.payload_problem`: owed, the table's closed set and round, the witness's reading), then the
+    witness's place (`check_witness`: its `prev` is the log's head, or 409 `table_changed` and the seat signs again), the
+    signature over `wire.signed_rand_confirm_payload` and the signed time. The first one wins; the same body again
+    answers the same, another body for the same set is answered as taken (the first stands), a different set is refused
+    (409). Never a game move: `data` and the step do not change."""
     from emporia import wire
-    from emporia.routes.agents import _signed_at
+    from emporia.module_sdk import get_interaction_module
+    from emporia.routes.sessions.action import check_witness
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
@@ -293,30 +300,28 @@ def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, An
     r = rand_confirm.rule_of(meta)
     held = ((r or {}).get("confirms") or {}).get(agent_id)
     if held is not None:
-        same = isinstance(body, dict) and all(held.get(k) == body.get(k) for k in
-                                              ("closed", "round", "latest", "at", "signature"))
-        if same:
+        if isinstance(body, dict) and held.get("closed") == body.get("closed") and held.get("round") == body.get("round"):
             return {"success": True, "confirmed": True, "session_id": session_id}
         raise HTTPException(409, "you confirmed this table already, with other words")
     code, why = rand_confirm.payload_problem(r, agent_id, body, beacon_clock.now())
     if code:
         raise HTTPException(code, why)
-    _signed_at(body["at"])
+    check_witness(get_interaction_module(s["module_type"]), s, body["witness"])
     stable = rs.AGENT_REGISTRY.get_stable_id(agent_id) or ""
     seat = int((((s.get("config") or {}).get("rand") or {}).get("commits") or {}).get(agent_id, {}).get("seat", -1))
-    if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_confirm_payload(
-            session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), body["signature"]):
+    signed = wire.signed_rand_confirm_payload(session_id, stable, seat, body["closed"], body["round"], body["witness"])
+    if not rs.AGENT_REGISTRY.verify_signature(agent_id, signed, body["signature"]):
         raise HTTPException(403, "the confirmation's signature does not verify over this game, seat and your key")
     kept = rand_confirm.stored(body, seat, stable, datetime.now(UTC).isoformat())
     if not _update_metadata(session_id, lambda m: rand_confirm.with_confirm(m, agent_id, kept)):
         raise HTTPException(409, "this table is not running")
     # the signed confirmation joins the public log, as a leave does: the evidence a reader checks (not a move: no step)
+    from emporia.game_kit import leavers
     from emporia.session_audit import log_public_receipt
     # sender "table", as a signed leave is (a 2.1.2 verifier reads an entry with no step as "unchecked", never a failure);
     # the seat's name rides in the payload beside the signed fields, and the signature is the seat's own
-    log_public_receipt(session_id, "table", "rand_confirm", {**wire.signed_rand_confirm_payload(
-        session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), "agent_id": agent_id},
-        body["signature"])
+    log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.CONFIRM, leavers.logged_act(signed, agent_id),
+                       body["signature"])
     return {"success": True, "confirmed": True, "session_id": session_id}
 
 

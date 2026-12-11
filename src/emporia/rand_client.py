@@ -743,22 +743,7 @@ def stop_message(why: str) -> dict[str, str]:
 
 # ── the closed-table confirmation (B-COMMIT-6): this player's own word that it saw the table closed ──────────────
 
-def latest_round(now: float, get: Callable[[str], dict | None] | None = None) -> int:
-    """The newest drand round this machine can read at `now`: the later of the round its own (beacon-corrected) clock
-    is in and the round drand itself answers as its latest. Asked of drand, never of the relay. Every source can only
-    raise the answer, and a higher reading is the safe direction (the player then declines to confirm, and the relay
-    ends the table with no loser), so nothing here needs a signature check; drand unreadable leaves the clock's."""
-    latest = rand.round_at(now)
-    get = get or beacon.http_get
-    for base in beacon.DRAND_URLS:
-        try:
-            d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")
-        except Exception:  # noqa: BLE001 - an unreadable host is the next one, or the clock's own reading
-            continue
-        got = d.get("round") if isinstance(d, dict) else None
-        if isinstance(got, int) and not isinstance(got, bool) and got > 0:
-            return max(latest, got)
-    return latest
+latest_round = turn_witness.latest_round          # the one reading of "the newest drand round this machine can read"
 
 
 def _confirm_ready(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: float) -> tuple[int, str, int] | None:
@@ -781,28 +766,33 @@ def _confirm_ready(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now
     return rnd, closed, int(commits[agent_id]["seat"])
 
 
-def confirm_plan(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: float, latest: int,
-                 sign: Callable[..., str]) -> dict[str, Any] | None:
-    """The body of this player's confirmation of the closed table (`{closed, round, latest, at, signature}`), signed
+def confirm_plan(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: float,
+                 sign: Callable[..., str], newest: Callable[[], int] | None = None) -> dict[str, Any] | None:
+    """The body of this player's confirmation of the closed table (`{closed, round, witness, signature}`), signed
     and kept in `rec["confirm"]` (this machine's own proof, read by `private_view`), or None when it owes none now, or
-    cannot give one: its reading `latest` is less than `rand.CONFIRM_MARGIN_ROUNDS` before the table's round, so it
-    signs nothing and the relay ends the table with no loser at the cutoff. A confirmation already made is returned as
-    it was (the relay answers the same body the same) until `confirm_sent` says it was taken. `sign(kind, ...)`
-    signs `wire.signed_rand_confirm_payload` for this agent. Never moves the round: nothing here names one."""
+    cannot give one: the newest round it read (the witness's `seen`, `turn_witness.latest_round`) is less than
+    `turn_witness.MARGIN_ROUNDS` before the table's round, so it signs nothing and the relay ends the table with no
+    loser at the cutoff. A confirmation made for the head it still reads is returned as it was (the relay answers the
+    same body the same); when the log moved (409 `table_changed`) it is signed again on the head read now, by this
+    client itself. `sign(kind, ...)` signs `wire.signed_rand_confirm_payload` for this agent. Never moves the round:
+    nothing here names one."""
     if rec.get("confirm_sent"):
         return None
     ready = _confirm_ready(sess, rec, agent_id, now)
     if ready is None:
         return None
     rnd, closed, seat = ready
-    kept = rec.get("confirm")
-    if isinstance(kept, dict) and kept.get("closed") == closed and kept.get("round") == rnd:
-        return dict(kept)
-    if latest + rand.CONFIRM_MARGIN_ROUNDS > rnd or not round_gate.confirm_in_time(now, rnd):
+    witness = turn_witness.witness_for(rec, sess, (lambda: turn_witness.latest_round(now)) if newest is None else newest)
+    if witness is None:
         return None
-    at = datetime.fromtimestamp(now, UTC).isoformat()
-    body = {"closed": closed, "round": rnd, "latest": latest, "at": at,
-            "signature": sign("rand-confirm", sess.get("session_id", ""), agent_id, seat, closed, rnd, latest, at)}
+    kept = rec.get("confirm")
+    if isinstance(kept, dict) and kept.get("closed") == closed and kept.get("round") == rnd \
+            and (kept.get("witness") or {}).get("prev") == witness["prev"]:
+        return dict(kept)
+    if not turn_witness.covers(witness["seen"], rnd) or not round_gate.confirm_in_time(now, rnd):
+        return kept if isinstance(kept, dict) and kept.get("closed") == closed and kept.get("round") == rnd else None
+    body = {"closed": closed, "round": rnd, "witness": witness,
+            "signature": sign("rand-confirm", sess.get("session_id", ""), agent_id, seat, closed, rnd, witness)}
     rec["confirm"] = body
     return body
 
@@ -833,7 +823,7 @@ def _confirm_view(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, comm
                         "the ones it shows"}
     kept = rec.get("confirm")
     if isinstance(kept, dict) and kept.get("closed") == r["closed"] and kept.get("round") == rnd \
-            and isinstance(kept.get("latest"), int) and kept["latest"] + rand.CONFIRM_MARGIN_ROUNDS <= rnd:
+            and turn_witness.covers((kept.get("witness") or {}).get("seen"), rnd):
         return {"confirmed": True}
     if not round_gate.confirm_in_time(now, rnd):
         return {"stop": "you owed a confirmation of the closed table and none was signed before the round could be "

@@ -180,9 +180,9 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
     else:
         module = cls()
         replayer = leavers.replaying.of(module, session, log)     # the module itself when nobody left
-        if drawn := _rand_check(module, session, public_keys, relay_verdict, leavers.moves_only(log)):
+        if drawn := _rand_check(module, session, public_keys, relay_verdict, log):
             note(*drawn)
-        tied = beacon_game.stored_moves(module, session, leavers.moves_only(log))
+        tied = beacon_game.stored_moves(module, session, log)
         if tied and tied[0] and not any(f["detail"] == tied[0] for f in findings):
             note("stored_moves", FAIL, tied[0])         # a game not over yet: the record check has not run
         # a log with a move whose signature was not checked is not replayed at all: that move is the relay's word, and

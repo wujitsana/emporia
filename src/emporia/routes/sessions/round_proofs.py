@@ -1,8 +1,10 @@
 """A player hands the relay a drand round's signature (B-LOST-4). (Part of the `emporia.routes.sessions` package.)
 
 A relay that says it cannot read a round has only its word for it. A player who holds the round's signature (from
-drand itself) signs a `emporia:round-proof:v1` act (`wire.signed_round_proof_payload`) and sends it here. The relay
-checks the drand signature against the chain's pinned key and the player's signature against its key, then:
+drand itself) signs a `emporia:round-proof:v1` act (`wire.signed_round_proof_payload`, with the shared witness: its
+place in the log) and sends it here. The relay checks the witness (`check_witness`: `prev` is the head, or 409
+`table_changed` and the player signs again), the drand signature against the chain's pinned key and the player's
+signature against its key, then:
 
 * keeps the round in its cache, so the table reads it and goes on (the hold ends, no void follows); and
 * logs the act in the game's public hash chain (`leavers.ROUND_PROOF`), the evidence: a lost-round void for a round at or
@@ -23,7 +25,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import attempt_store, beacon, wire
+from emporia import attempt_store, beacon, turn_witness, wire
 from emporia import relay_server as rs
 from emporia.session_audit import log_public_receipt
 from emporia.game_kit import leavers
@@ -31,7 +33,7 @@ from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions._router import router
 
 #: Where the proofs of a table are kept (`state.metadata`): a list of `{agent_id, stable_id, round, beacon_signature,
-#: at, signature}`, the player's own signed act as it was handed over.
+#: witness, signature}`, the player's own signed act as it was handed over.
 PROOFS_KEY = "round_proofs"
 #: At most this many proofs a table keeps, and this many from one player.
 MAX_PROOFS = 16
@@ -41,13 +43,13 @@ MAX_PROOFS_PER_PLAYER = 8
 class RoundProofRequest(BaseModel):
     round: int
     beacon_signature: str      # the drand signature of `round` (96 hex characters)
-    at: str
+    witness: dict              # the log head the player read and the round it first read it at (`turn_witness`)
     signature: str             # Ed25519 over wire.signed_round_proof_payload()
 
 
 def proof_entry(agent_id: str, stable_id: str, req: RoundProofRequest) -> dict[str, Any]:
     return {"agent_id": agent_id, "stable_id": stable_id, "round": req.round,
-            "beacon_signature": req.beacon_signature, "at": req.at, "signature": req.signature}
+            "beacon_signature": req.beacon_signature, "witness": req.witness, "signature": req.signature}
 
 
 def _keep(session_id: str, entry: dict[str, Any]) -> str:
@@ -75,12 +77,26 @@ def _keep(session_id: str, entry: dict[str, Any]) -> str:
     return "stored"
 
 
-async def _keep_one_at_a_time(session_id: str, entry: dict[str, Any]) -> str:
-    """`_keep` under the table's move lock: a move saving its state meanwhile cannot write the proofs away."""
-    from emporia.routes.sessions.action import _one_move_at_a_time
+async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: RoundProofRequest) -> str:
+    """The act under the table's move lock (a move saving its state meanwhile cannot write the proofs away, and the log
+    head the witness names is the head the proof is logged after): its witness, then `_keep`, then the log. `"stored"`,
+    `"known"`, or the reason it is refused; a witness that is not the table's now is the 409 `table_changed`."""
+    from emporia.module_sdk import get_interaction_module
+    from emporia.routes.sessions.action import _one_move_at_a_time, check_witness
 
     async def run(sid: str) -> str:
-        return _keep(sid, entry)
+        s = rs.load_session(sid)
+        if not s or s["status"] != "active":
+            return "this game is not running"
+        check_witness(get_interaction_module(s["module_type"]), s, req.witness)
+        done = _keep(sid, proof_entry(caller, stable, req))
+        if done == "stored":
+            # the player's own signed act joins the game's public log, in the hash chain, like a signed leave: the relay
+            # cannot drop it without breaking the chain or the player's receipts (`leavers.check_round_proofs`)
+            log_public_receipt(sid, leavers.LEAVE_SENDER, leavers.ROUND_PROOF,
+                               leavers.logged_act(wire.signed_round_proof_payload(
+                                   sid, stable, req.round, req.beacon_signature, req.witness), caller), req.signature)
+        return done
     return await _one_move_at_a_time(run)(session_id)
 
 
@@ -100,25 +116,20 @@ async def hand_over_round(session_id: str, req: RoundProofRequest, request: Requ
         raise HTTPException(409, f"This game is {s['status']}: a round is handed over to a running one")
     if req.round < 1:
         raise HTTPException(400, "a drand round is a whole number from 1")
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
     stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    if why := turn_witness.shape_problem(req.witness):
+        raise HTTPException(400, why)
     if not rs.AGENT_REGISTRY.verify_signature(
-            caller, wire.signed_round_proof_payload(session_id, stable, req.round, req.beacon_signature, req.at),
+            caller, wire.signed_round_proof_payload(session_id, stable, req.round, req.beacon_signature, req.witness),
             req.signature):
         raise HTTPException(403, "the proof's signature does not verify against this agent's key")
     if not await run_in_threadpool(beacon.verify, req.round, req.beacon_signature):
         raise HTTPException(400, "that is not drand's signature of that round (checked against the chain's key)")
-    done = await _keep_one_at_a_time(session_id, proof_entry(caller, stable, req))
+    done = await _take_one_at_a_time(session_id, caller, stable, req)
     if done not in ("stored", "known"):
         raise HTTPException(409, done)
     beacon_route._MISS.pop(req.round, None)
     if done == "stored":
-        # the player's own signed act joins the game's public log, in the hash chain, like a signed leave: the relay
-        # cannot drop it without breaking the chain or the player's receipts (`leavers.check_round_proofs`)
-        log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.ROUND_PROOF,
-                           leavers.round_proof_payload(caller, stable, req.round, req.beacon_signature, req.at),
-                           req.signature)
         from emporia.routes.sessions.clocks import _watch_round
         _watch_round(session_id)       # a table waiting on this round goes on at once
     return {"status": done, "session_id": session_id, "round": req.round}

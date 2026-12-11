@@ -1,37 +1,59 @@
-"""What a signed act says its signer had seen: the witness (B-TURN-4).
+"""What a signed act says its signer had seen: the witness (B-WITNESS-1 to B-WITNESS-7).
 
-A move that names a drand round (a draw per turn: Spillway's drop, Tesseract's seal) must be taken before that round
-is public. A signature carries no time, so a relay working with one player could take that player's move late and
-record an earlier time. The only statement that can show a move was early is another seat's, signed when that seat
-had read only rounds before the named one, saying the move was already in the log.
+A signature carries no time and does not name the log it was made on. So a relay working with one player could take
+that player's act late and record it early, swap an act the player signed earlier for another signed at the same
+step, or put a leave where it chose. The only statement that can show otherwise is another seat's, signed when that
+seat had read only rounds before the one in question, saying the act was already in the log.
 
-So every act of a game that draws per turn carries, inside its signed payload,
+So every signed act of every game that draws from the beacon (a move of any kind, a secret's reveal, a seat's leave,
+a closed-table confirmation, a round proof) carries, INSIDE its signed payload (never as a new top-level signed field:
+a 2.1.2 verifier rebuilds the signed bytes from a fixed list of fields with `payload` whole),
 
-    "witness": {"prev": <block hash of the log's last entry the signer read>, "seen": <a drand round>}
+    "witness": {"prev": <block hash of the log head the signer read>, "seen": <a drand round>,
+                "sights": {<head>: <round>, ...}}          # sights: optional
 
-`prev` is the head of the public log the signer read (`"GENESIS"` before the first entry). `seen` is the newest drand
-round (its signature checked against the pinned key) that the signer had read **when it first read that head**: a
-client notes it each time it reads the game (`note`), so a seat that waited for the other's move and looked while it
-waited signs the round of its first sight, not the round of the moment it moves. The record check
-(`beacon_game.witness_finding`) reads every witness the log holds, from whatever act carries one.
+* `prev`: strict. The relay takes the act only when `prev` is the head of the log now (409 `table_changed`
+  otherwise: the client reads again and signs again by itself); a verifier reads `prev` as the entry just before the
+  act. The log's first act names none of the log's entries (there is none): it names `start_hash`, a hash of the
+  table (its id, its settings and its closed set of commitments), so the whole chain is tied to this table.
+* `seen`: the newest drand round the signer had read when it FIRST read that head (`latest_round`, the one definition;
+  `MARGIN_ROUNDS`, the one margin: an act's `seen` covers a round R when `seen + MARGIN_ROUNDS < R`).
+* `sights`: the heads the signer noted since its last act, each with the round it first read it at, so an act that
+  lands after a move (a round proof, a leave) does not throw an early sight away.
 
-One helper puts it on an act (`fill`), one function checks it at the relay (`relay_problem`), one reads it in a record
-(`beacon_game`). A relay takes the key only where `/health` says `turn_witness` (a 2.1.2 relay refuses a payload key
-its game does not know), so a client asks first (`takes`).
+Four rules read it (the spec rows B-WITNESS-1 to 7):
+* a malformed witness, a `prev` that is not the entry just before, a `sights` head that is not a block before the act,
+  and an act that names a round its own `seen` has already reached, are FAIL;
+* a move that names a round R (a drop's, a Tesseract v2 open's draw round) is covered when another seat acted after
+  it with a head (its `prev` or one of its `sights`) at or after the move and a `seen` that covers R: without that cover
+  the record reads unverified, never ok; and an act with no witness (a 2.1.2 client) reads unverified, except in a game
+  that takes none from older clients (`WITNESS_REQUIRED`: Tesseract v2), where it is a FAIL;
+* a witness may change a verdict, never a draw or a result.
 
-Pure apart from the drand read `newest_round`, which is asked only when a client notes a head.
+One module does all of it: `fill` (a client puts it on), `relay_problem` (a relay checks it, one function for every
+route that takes a signed act, `routes.sessions.action.check_witness`), `read` (a verifier reads a log; one function,
+called from `beacon_game.check_record`). A relay takes the key only where `/health` says `witness` (a 2.1.2 relay
+refuses a payload key its game does not know), so a client asks first (`takes`).
+
+Pure apart from the drand read of `latest_round`, which is asked when a client notes a head.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import hashlib
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from emporia import rand, round_gate
 
 KEY = "witness"
-HEALTH = "turn_witness"
-GENESIS = "GENESIS"          # the block hash of the log's first entry, before any act
+HEALTH = "witness"
+GENESIS = "GENESIS"          # the block hash of the log's genesis entry, before any act
+LABEL_START = "emporia:witness-start:v1"
+#: An act's `seen` covers a named round R when `seen + MARGIN_ROUNDS < R`: the one margin (a drand read of the newest
+#: round can lag the round the beacon has published by one).
+MARGIN_ROUNDS = 1
+SIGHTS_MAX = 8               # heads a witness may list besides `prev`
 _KEPT = 64                   # heads a client keeps a first sight of
 
 
@@ -43,11 +65,22 @@ def is_round(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
+def covers(seen: Any, rnd: Any) -> bool:
+    """Whether a reading of the newest round `seen` shows its signer had not yet read round `rnd` (the one margin)."""
+    return is_round(seen) and is_round(rnd) and seen + MARGIN_ROUNDS < rnd
+
+
 def shape_problem(witness: Any) -> str:
-    """Why `witness` is not `{"prev": <block hash>, "seen": <round>}`, or ""."""
-    if not isinstance(witness, dict) or set(witness) != {"prev", "seen"} or not is_head(witness["prev"]) \
-            or not is_round(witness["seen"]):
-        return 'a witness is {"prev": <the block hash of the log\'s last entry you read, 64 hex>, "seen": <a drand round>}'
+    """Why `witness` is not `{"prev": <block hash>, "seen": <round>[, "sights": {<block hash>: <round>}]}`, or ""."""
+    ok = isinstance(witness, dict) and {"prev", "seen"} <= set(witness) <= {"prev", "seen", "sights"} \
+        and rand.is_hex(witness["prev"], 32) and is_round(witness["seen"])
+    if ok and "sights" in witness:
+        sights = witness["sights"]
+        ok = isinstance(sights, dict) and len(sights) <= SIGHTS_MAX and all(
+            rand.is_hex(h, 32) and is_round(r) for h, r in sights.items())
+    if not ok:
+        return ('a witness is {"prev": <the block hash of the log head you read, 64 hex>, "seen": <the newest drand '
+                'round you had read when you first read it>, optionally "sights": {<head>: <round>}}')
     return ""
 
 
@@ -64,18 +97,63 @@ def without(payload: Any) -> Any:
     return payload
 
 
+def readings(witness: Mapping[str, Any]) -> list[tuple[str, int]]:
+    """Every `(head, round first read)` a (well-formed) witness states: its `prev` and its `sights`."""
+    return [(witness["prev"], witness["seen"]), *dict(witness.get("sights") or {}).items()]
+
+
+# ── the table's start: what the log's first act names as its `prev` ─────────────────────────────────────────────
+
+def start_hash(session_id: str, settings_sha256: str, closed: str) -> str:
+    """The `prev` of a log's first act: sha256 over the table's id, the settings' sha256 (`game_settings`, the hash the
+    players' signed claims carry) and the closed set of commitments (`rand.closed_hash`; of no commitments for a game
+    that has none). Defined here, used by clients, the relay and every verifier."""
+    return hashlib.sha256(rand._f(LABEL_START, session_id, settings_sha256, closed)).hexdigest()
+
+
+def start_of(session: Mapping[str, Any]) -> str:
+    """`start_hash` of the table as `session` (served, or a record) shows it; "" when the record cannot be read."""
+    from emporia import game_settings
+    try:
+        commits = (((session.get("config") or {}).get("rand") or {}).get("commits")) or {}
+        closed = rand.closed_hash([c for c in commits.values() if isinstance(c, dict)])
+        return start_hash(str(session.get("session_id") or ""), game_settings.settings_sha256(session.get("config")),
+                          closed)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return ""
+
+
+def prev_for(head: Any, session: Mapping[str, Any]) -> str:
+    """The `prev` an act names for a log whose last block is `head` ("GENESIS": no act yet, so the table's start)."""
+    if head == GENESIS:
+        return start_of(session)
+    return head if rand.is_hex(head, 32) else ""
+
+
+def expected_before(chain: list[dict[str, Any]], i: int, start: str) -> str:
+    """The `prev` the act at `chain[i]` must name: the block hash of the entry just before it, or the table's start when
+    only the genesis entry (or nothing) is."""
+    if i == 0 or chain[i - 1].get("genesis"):
+        return start
+    return str(chain[i - 1].get("block_hash") or "")
+
+
+# ── the relay ───────────────────────────────────────────────────────────────────────────────────────────────────
+
 def relay_problem(witness: Any, head: str, now: float | None = None) -> tuple[str, str]:
-    """`(kind, why)` for a witness the relay is asked to take: `("", "")` when it holds. `kind` is `shape` (400),
-    `changed` (409: the log moved since the signer read it: read again and sign again) or `ahead` (400: it names a
-    round beyond what this relay can read, plus `round_gate.WITNESS_SLACK_ROUNDS`)."""
+    """`(kind, why)` for a witness the relay is asked to take, `head` being the `prev` it must name now (`prev_for`
+    over the log's last block): `("", "")` when it holds. `kind` is `shape` (400), `changed` (409: the log moved since
+    the signer read it: read again and sign again) or `ahead` (400: a round beyond what this relay can read, plus
+    `round_gate.WITNESS_SLACK_ROUNDS`)."""
     if why := shape_problem(witness):
         return "shape", why
-    if witness["prev"] != head:
+    if not head or witness["prev"] != head:
         return "changed", ("the log moved since you read it (your witness names another last entry than the table's "
-                           "now): read the table and move again")
-    if round_gate.read_ahead(witness["seen"], now):
-        return "ahead", (f"your witness says you had read drand round {witness['seen']}, which this relay cannot read "
-                         "yet: your clock or your read of drand is ahead")
+                           "now): read the table and sign again")
+    for rnd in (witness["seen"], *dict(witness.get("sights") or {}).values()):
+        if round_gate.read_ahead(rnd, now):
+            return "ahead", (f"your witness says you had read drand round {rnd}, which this relay cannot read yet: "
+                             "your clock or your read of drand is ahead")
     return "", ""
 
 
@@ -88,72 +166,162 @@ def takes(get: Callable[[str], Any]) -> bool:
     return isinstance(health, dict) and health.get(HEALTH) is True
 
 
-def newest_round(get: Callable[[str], dict | None] | None = None) -> int | None:
-    """The newest drand round this machine reads now, its signature checked against the pinned key; None when no
-    host answers with one that verifies (or `py_ecc` is missing). Asked of drand itself, never of the relay."""
+# ── a client ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def latest_round(now: float, get: Callable[[str], dict | None] | None = None) -> int:
+    """THE reading a witness's `seen` (and the closed-table confirmation's) is made of: the newest drand round this
+    machine can read at `now`: the later of the round its own (beacon-corrected) clock is in and the round drand itself
+    answers as its latest. Asked of drand, never of the relay. Every source can only raise the answer, and a higher
+    reading is the safe direction (it covers less), so nothing here needs a signature check; drand unreadable leaves
+    the clock's."""
     from emporia import beacon
-    if not beacon.bls_available():
-        return None
+    latest = rand.round_at(now)
     get = get or beacon.http_get
     for base in beacon.DRAND_URLS:
         try:
             d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")
-        except Exception:  # noqa: BLE001 - the next host
+        except Exception:  # noqa: BLE001 - an unreadable host is the next one, or the clock's own reading
             continue
-        rnd = d.get("round") if isinstance(d, dict) else None
-        if is_round(rnd) and beacon.verify(rnd, str(d.get("signature") or "")):
-            return int(rnd)
-    return None
+        got = d.get("round") if isinstance(d, dict) else None
+        if isinstance(got, int) and not isinstance(got, bool) and got > 0:
+            return max(latest, got)
+    return latest
 
 
-def note(rec: dict[str, Any] | None, sess: dict[str, Any], newest: Callable[[], int | None] | None = None) -> None:
-    """Keep, in this machine's record of the game, the newest drand round read when the log's head (`log_head`, as
-    the relay serves it for a game that draws per turn) was first read. Called on every read of the game; a head
-    already noted is left alone: the first sight is the one that binds. Best effort: nothing is refused here."""
-    head = sess.get("log_head") if isinstance(sess, dict) else None
-    if rec is None or not is_head(head):
-        return
+def newest() -> int:
+    """`latest_round` now, by this machine's beacon-corrected clock."""
+    from emporia import beacon_clock
+    return latest_round(beacon_clock.now())
+
+
+def head_of_session(sess: Mapping[str, Any] | None) -> str:
+    """The `prev` a client names for the table it just read (`log_head` as the relay serves it), "" when the table
+    shows none."""
+    return prev_for(sess.get("log_head"), sess) if isinstance(sess, Mapping) else ""
+
+
+def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int] | None = None) -> int | None:
+    """Keep, in this machine's record of the game, the newest drand round read when `head` was first read, and return it
+    (the first sight is the one that binds: a head already noted is left alone). Best effort."""
+    if rec is None or not rand.is_hex(head, 32):
+        return None
     kept = rec.get("head_seen")
     if not isinstance(kept, dict):
         kept = rec["head_seen"] = {}
-    if head in kept:
-        return
-    rnd = (newest or newest_round)()
-    if rnd is None:
-        return
-    kept[head] = rnd
-    while len(kept) > _KEPT:
-        kept.pop(next(iter(kept)))
+    if head not in kept:
+        kept[head] = int((now_round or newest)())
+        while len(kept) > _KEPT:
+            kept.pop(next(iter(kept)))
+    return kept[head]
 
 
-def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any],
-                newest: Callable[[], int | None] | None = None) -> dict[str, Any] | None:
-    """`{"prev", "seen"}` for an act made on `sess` (the head just read, and the round it was first read at), or None
-    when this machine cannot say (no head served, no verified drand read)."""
+def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None) -> None:
+    """Called on every read of the game: note the head the table shows."""
+    note_head(rec, head_of_session(sess), now_round)
+
+
+def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,
+                head: str = "") -> dict[str, Any] | None:
+    """`{"prev", "seen"[, "sights"]}` for an act made on `sess` (the head just read, or `head`: the head of a log this
+    client checked, which a reveal names), or None when this machine cannot say (no head shown)."""
     if rec is None:
         return None
-    note(rec, sess, newest)
-    head = sess.get("log_head") if isinstance(sess, dict) else None
-    seen = (rec.get("head_seen") or {}).get(head) if is_head(head) else None
-    return {"prev": head, "seen": seen} if is_round(seen) else None
+    if head:
+        note_head(rec, head, now_round)
+    else:
+        note(rec, sess, now_round)
+        head = head_of_session(sess)
+    kept = rec.get("head_seen") or {}
+    seen = kept.get(head) if rand.is_hex(head, 32) else None
+    if not is_round(seen):
+        return None
+    sights = {h: r for h, r in list(kept.items())[-(SIGHTS_MAX + 1):] if h != head and is_round(r)}
+    sights = dict(list(sights.items())[-SIGHTS_MAX:])
+    return {"prev": head, "seen": seen, **({"sights": sights} if sights else {})}
 
 
-def wants(cls: Any, action: str) -> bool:
-    """Whether an act of this game carries a witness: any act but a void, of a game that draws per turn."""
+def wants(cls: Any, action: str = "") -> bool:
+    """Whether an act of this game carries a witness: any act of a game that declares what it draws from the beacon."""
+    from emporia.beacon_game import Draws
     draws = getattr(cls, "DRAWS", None)
-    return getattr(draws, "turn", None) is not None and action != "void"
+    return isinstance(draws, Draws) and bool(draws.table or draws.turn or draws.creation)
 
 
 def fill(cls: Any, action: str, payload: Any, sess: dict[str, Any], store: Callable[[], Any],
-         relay_takes: Callable[[], bool], newest: Callable[[], int | None] | None = None) -> Any:
+         relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "") -> Any:
     """`payload` with the witness added, for the act `action` of the game whose module is `cls`: the one place a
-    client puts it on, for every act (a move, a seal, an open, a secret's reveal). Left as it is when the game draws
-    no round per turn, the payload names a witness already, the relay does not take it (`relay_takes()`, asked only
-    for a game that wants one: `takes` over its /health), or this machine cannot say what it saw. `store` opens this
-    player's record of the game (the kept secret's file). Call it last, on the payload that is signed: the game's own
-    checks of a move do not know the key."""
+    client puts it on a move. Left as it is when the game draws nothing, the payload names a witness already, or the
+    relay does not take it (`relay_takes()`, asked only for a game that wants one: `takes` over its /health). `store`
+    opens this player's record of the game (the kept secret's file). Call it last, on the payload that is signed: the
+    game's own checks of a move do not know the key."""
     if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload or not relay_takes():
         return payload
     with store() as saved:
-        w = witness_for(saved, sess, newest)
+        w = witness_for(saved, sess, now_round, head)
     return {**payload, KEY: w} if w else payload
+
+
+# ── a verifier ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mapping[int, int], *,
+         required: bool = False, unused: frozenset[int] | set[int] = frozenset()) -> tuple[str, str]:
+    """`(status, why)` for every witness the signed log holds: the one reading, from whatever act carries one.
+    `chain`: the whole log (genesis entry included) whose signatures the caller checked; `seat[i]`: whose act entry
+    `i` is; `start`: `start_of` the table; `named`: `{entry index: the drand round the act names}` (the game says which
+    acts name one); `required`: an act with no witness is a FAIL (a game no 2.1.2 client plays); `unused`: acts whose
+    round no later turn draws from.
+
+    FAIL: a malformed witness; a `prev` that is not the entry just before (entries were put in, taken out, moved or
+    swapped after the signer read the log: with a strict `prev` every later act of another seat pins the earlier
+    entries); a `sights` head that is not a block before the act; an act whose own `seen` has reached the round it
+    names; with `required`, an act with no witness. "unchecked": acts with no witness (a 2.1.2 client), and a named
+    round no other seat's act covers (`covers`). OK otherwise."""
+    from emporia.beacon_game import FAIL, OK, UNCHECKED
+    block_at = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
+    bare: list[int] = []
+    for i, e in enumerate(chain):
+        if not isinstance(e, dict) or e.get("genesis"):
+            continue
+        w = of(e)
+        what = f"entry {i} ({seat[i]} {e.get('action')})"
+        if w is None:
+            bare.append(i)
+            continue
+        if why := shape_problem(w):
+            return FAIL, f"{what}: {why}"
+        if w["prev"] != expected_before(chain, i, start):
+            return FAIL, (f"{what} says the last entry its signer read was another than the one just before it in the "
+                          "log: entries were put in, taken out, moved or swapped after it was signed")
+        for head in dict(w.get("sights") or {}):
+            if head != start and block_at.get(head, i) >= i:
+                return FAIL, f"{what} lists a sight of a block that is not in the log before it"
+    if required and bare:
+        i = bare[0]
+        return FAIL, (f"entry {i} ({seat[i]} {chain[i].get('action')}) carries no witness: this game takes none from an "
+                      "older client, so its place in the log is not shown")
+    uncovered: list[str] = []
+    for i, rnd in sorted(named.items()):
+        own = of(chain[i])
+        if isinstance(own, dict) and is_round(own.get("seen")) and own["seen"] >= rnd:
+            return FAIL, (f"entry {i} ({seat[i]}'s {chain[i].get('action')}) names drand round {rnd}, and its own witness "
+                          f"says its signer had read round {own['seen']} by then: the round was named after it could "
+                          "be known")
+        if i in unused:
+            continue
+        if any(seat[j] != seat[i] and isinstance(w := of(chain[j]), dict) and not shape_problem(w)
+               and any(block_at.get(h, -1) >= i and covers(s, rnd) for h, s in readings(w))
+               for j in range(i + 1, len(chain)) if not chain[j].get("genesis")):
+            continue
+        uncovered.append(f"{seat[i]}'s {chain[i].get('action')} (entry {i}, round {rnd})")
+    said: list[str] = []
+    if bare:
+        said.append(f"{len(bare)} act(s) carry no witness (a client before 2.1.3), so their place in the log, and when "
+                    "they were taken, rests on the relay")
+    if uncovered:
+        said.append(f"{len(uncovered)} act(s) name a drand round that no other seat's signed witness shows was named in "
+                    f"time ({uncovered[0]}{', ...' if len(uncovered) > 1 else ''}): a seat that first read the move only "
+                    "after its round was public, or no later act by another seat. A relay working with that act's player "
+                    "could have taken it late")
+    if said:
+        return UNCHECKED, "; ".join(said)
+    return OK, "every act is witnessed in the log's order, and every round an act names is covered by another seat's read"

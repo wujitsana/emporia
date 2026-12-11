@@ -80,10 +80,11 @@ class PickGame(InteractionModule):
             return f"a pick must be a whole number {lo}–{hi}"
         return ""
 
-    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
-        """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens
-        at that moment: the time is kept in its mark (`reveal_opened_at`), so every reader opens it at the same time."""
-        return sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+    def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
+        """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens:
+        the mark says so (`reveal_opened`), and the relay writes beside it when (`reveal_opened_at`, its own clock, never
+        compared), so every reader opens it at the same time."""
+        return sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver})
 
     def in_play(self, state: SessionState) -> SessionState:
         """`state` as the rules read it without the seats that left (`metadata["left"]`): they are waited on no more,

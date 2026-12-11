@@ -134,13 +134,25 @@ def _artifacts_of(session_id: str, req: rs.SubmitActionRequest) -> Any:
     return json.loads(row["result_json"]).get("artifacts")
 
 
-def _check_witness(module: Any, session_id: str, witness: Any) -> None:
-    """A move's `witness` {prev, seen} (B-TURN-4): only a game that draws a round per turn takes one; `prev` must be
-    the log's head now (409 `table_changed` when the log moved since the signer read it); `seen` no round beyond the
-    newest this relay can read, with a round or two of slack. Refused before the game reads the move."""
-    if getattr(getattr(module, "DRAWS", None), "turn", None) is None:
-        raise HTTPException(400, "this game takes no witness: it draws no round per turn")
-    kind, why = turn_witness.relay_problem(witness, head_of(session_id))
+def check_witness(module: Any, session: dict[str, Any], witness: Any, *, present: bool = True) -> None:
+    """THE relay check of a witness (B-WITNESS-1): every route that takes a signed act of a game that draws calls it,
+    under the table's move lock (the move, a seat's secret reveal, a leave, a closed-table confirmation, a round proof),
+    so what it reads of the log's head is the head the act is logged after. Only a game that declares what it draws
+    takes a witness (400 otherwise). `prev` must be the head now (the table's start for a log with no act yet): 409
+    `table_changed` when the log moved since the signer read it (its client reads again and signs again by itself);
+    `seen` no round beyond the newest this relay can read, with a round or two of slack. An act with no witness (a 2.1.2
+    client's) is taken, except in a game that takes none from an older client (`WITNESS_REQUIRED`). `present` False: the
+    act carries none."""
+    drawing = turn_witness.wants(module)
+    if not present:
+        if drawing and getattr(module, "WITNESS_REQUIRED", False):
+            raise HTTPException(400, "this game takes only witnessed acts: your tools sign with each act the log head "
+                                     "they read and the drand round they first read it at (a witness)")
+        return
+    if not drawing:
+        raise HTTPException(400, "this game takes no witness: it draws nothing from the beacon")
+    prev = turn_witness.prev_for(head_of(session["session_id"]), session)
+    kind, why = turn_witness.relay_problem(witness, prev)
     if kind == "changed":
         raise HTTPException(409, {"code": _wire.ERR_TABLE_CHANGED, "message": why})
     if kind:
@@ -257,9 +269,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     module = get_interaction_module(s["module_type"])
     state = SessionState.from_dict(s["state"])
     state = await _with_beacon(module, session_id, state)    # emporia:rand:v1: the round, once published
-    # B-TURN-4: the witness is the record's, not the game's: checked here, left out of what the game reads
-    if turn_witness.KEY in req.payload:
-        _check_witness(module, session_id, req.payload[turn_witness.KEY])
+    # B-WITNESS-1: the witness is the record's, not the game's: checked here, left out of what the game reads
+    check_witness(module, s, (req.payload or {}).get(turn_witness.KEY), present=turn_witness.KEY in (req.payload or {}))
     action = SessionAction(
         agent_id=req.agent_id,
         action_type=req.action_type,

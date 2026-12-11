@@ -151,14 +151,14 @@ def submit_action(
         def relay_get(path: str) -> Any:
             return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
         log, agents = signed_end.read(relay_get, sess)
-        answers = signed_end.answers_for(relay_get, log)
+        answers = signed_end.witness_head(relay_get, log)
 
         def ended(rec: dict[str, Any]) -> str:
             return signed_end.end_problem(cls, sess, rec, aid, log, agents)
     plan = rand_moves.move_plan(
         sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
         check=lambda: rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)), ended=ended,
-        answers=answers)
+        head=answers)
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     payload = plan.payload
