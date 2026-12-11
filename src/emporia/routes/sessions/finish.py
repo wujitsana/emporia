@@ -197,8 +197,8 @@ def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) ->
     new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                        metadata={**state.metadata, "no_commit": seats}).to_dict()
     with rs.DB_LOCK, rs.get_db() as conn:
-        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
-                     (json.dumps(attempt_store.carried(conn, session_id, new)), session_id))
+        conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ?",   # moves the standing cache
+                     (json.dumps(attempt_store.carried(conn, session_id, new)), datetime.now(UTC).isoformat(), session_id))
 
 
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
