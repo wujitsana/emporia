@@ -609,7 +609,8 @@ def gamify_parts() -> set[str]:
 # v3 (2.1, review proposal A): Trust's time term counts only beside counted cross-operator evidence, and a
 # class needs a lead that evidence earned. An idle agent no longer ages into a level or a class. Scores
 # move, so the version does (testnet, no backcompat owed).
-SHEET_FORMULA = "progression:v3"
+# v4 (2.1.3): Tesseract's rating stays out of the Craft level, as Bargain's does; Follow is off the sheet.
+SHEET_FORMULA = "progression:v4"
 
 
 def non_zero_sum() -> frozenset[str]:

@@ -115,7 +115,7 @@ def test_trust_counts_time_and_distinct_others_and_falls_for_a_game_left_on_its_
 
 def test_idle_agents_earn_no_trust_and_no_class_from_time_alone():
     """progression:v3 (proposal A): four idle weeks used to give Trust 2 and the class Warden."""
-    assert pg.SHEET_FORMULA == "progression:v3"
+    assert pg.SHEET_FORMULA == "progression:v4"
     for weeks in (4, 52):
         idle = sheet_for("a", weeks=weeks)
         assert idle["trust"]["score"] == 0 and idle["levels"]["trust"] == 1 and idle["class"] is None
