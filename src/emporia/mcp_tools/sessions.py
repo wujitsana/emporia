@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from emporia import beacon_clock, rand_moves
+from emporia import beacon_clock, rand_moves, turn_witness
 from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
@@ -172,7 +172,8 @@ def _create_session(
         effective = game_settings.effective_config(effective, old, aid)
     from emporia import game_settings as _gs
     if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras,
-                                withhold=_gs.withholds(_load_game_module(module_type))):
+                                withhold=_gs.withholds(_load_game_module(module_type)),
+                                witness=turn_witness.wants(_load_game_module(module_type))):
         from emporia.wire import price_terms
         body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
             aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
@@ -197,18 +198,22 @@ def _create_session(
 
 
 def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool,
-                    withhold: bool = False) -> dict[str, Any] | None:
+                    withhold: bool = False, witness: bool = False) -> dict[str, Any] | None:
     """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
     one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
     from emporia import game_settings
     if config is None:
         return None
     try:
-        if not game_settings.kept_by(ms._bearer_request("get", f"{ms._base()}/health", agent_id=aid, timeout=10).json()):
+        health = ms._bearer_request("get", f"{ms._base()}/health", agent_id=aid, timeout=10).json()
+        if not game_settings.kept_by(health):
             return None
     except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
         return None
-    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation, withhold=withhold))
+    # the `witness` guard (B-WITNESS-8): signed only where this client will sign a witness with every act (the relay takes one)
+    return game_settings.claim_of(config, game_settings.guards_for(
+        commits=commits, creation=creation, withhold=withhold,
+        witness=witness and turn_witness.takes(lambda _path: health)))
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -573,7 +578,7 @@ def join_session(
     cls = _load_game_module(joining)
     if claim := _settings_claim(aid, (session or {}).get("config"), commits=ms._uses_rand(joining),
                                 creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None,
-                                withhold=bool(getattr(cls, "WITHHOLD_V2", False))):
+                                withhold=bool(getattr(cls, "WITHHOLD_V2", False)), witness=turn_witness.wants(cls)):
         from emporia import game_settings
         made_by = str(((session or {}).get("creation") or {}).get("creator") or ((session or {}).get("participants") or [""])[0])
         if why := game_settings.creator_problem(session or {}, claim, ms._sender_public_key(aid, made_by)):

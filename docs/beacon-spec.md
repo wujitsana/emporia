@@ -1038,9 +1038,23 @@ change a verdict, never a draw or a result.
 ### B-WITNESS-7
 - **Rule:** An act with no witness (a 2.1.2 client's) reads "unverified"; in a game no 2.1.2 client plays (Tesseract v2) it
   is a FAIL, and the relay refuses it. `rand_confirm.unconfirmed` (the relay's note that a seat did not confirm the
-  closed table) is a FAIL for a game that was played.
+  closed table) is a FAIL for a game that was played. A seat that signed the `witness` guard is held to a witness on every act (B-WITNESS-8).
 - **Enforced by:** relay, verifier.
 - **Code:** `turn_witness.py` (`read`), `beacon_game.py` (`WITNESS_REQUIRED`), `rand_confirm.py` (`record_problem`).
+- **Status:** holds
+
+### B-WITNESS-8
+- **Rule:** A 2.1.3 client of a game that draws signs the guard `witness` in its settings claim ("every act of mine in this
+  game carries a witness"), and only where the game draws and the relay's `/health` says `witness` (B-WITNESS-6). A verifier
+  then reads an act of that seat with no witness as a FAIL (the witness was taken off, or the act is not its client's: the
+  claim and the act are both the seat's signatures, so a relay cannot make either), where for a seat without the guard it
+  stays "unverified" (B-WITNESS-7). Exception, read as "unverified": a v1 leave (a client that cannot name a head signs
+  one). The guard is never required of a player: a claim made before it, or none, is
+  not a failure; it is a marker like `withhold-v2`, not a thing to find in the record (`game_settings.guards_of` leaves it
+  out), and a 2.1.2 relay never meets it (it takes no claim: no `settings_signing`).
+- **Enforced by:** client, verifier.
+- **Code:** `game_settings.py` (`GUARD_WITNESS`, `guards_for`, `signs_witness`), `turn_witness.py` (`read`, `guarded`),
+  `beacon_game.py` (`witness_finding`), `mcp_tools/sessions.py` and `agent_sdk.py` (`_settings_claim`).
 - **Status:** holds
 
 ## Coverage
@@ -1166,3 +1180,4 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITNESS-5 | `tests/test_signed_bindings.py::test_a_back_dated_leave_cannot_move_a_mark` | `tests/test_leave_running_table.py::test_a_tesseract_mark_is_read_from_the_log_order_and_never_from_a_time`; the forged and the older records: `tests/test_beacon_forger.py::test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged` |
 | B-WITNESS-6 | `tests/test_turn_witness.py::test_the_one_health_flag_replaces_three` | the forged and the older records: `tests/test_beacon_contract.py::test_9_a_client_names_a_witness_only_to_a_relay_that_says_it_takes_one`; `tests/test_beacon_contract.py::test_10_the_previous_releases_module_refuses_or_ignores_one_extra_payload_key` |
 | B-WITNESS-7 | `tests/test_turn_witness.py::test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail` | `tests/test_turn_witness.py::test_a_game_no_2_1_2_client_plays_fails_without_a_witness`; the forged and the older records: `tests/test_beacon_metamorphic.py::test_taking_every_witness_out_turns_ok_into_unverified_and_never_into_a_failure`; `tests/test_beacon_contract.py::test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken_elsewhere`; `tests/test_beacon_forger.py::test_a_played_game_the_relay_marks_unconfirmed_fails_with_the_reason_the_spec_gives`; `tests/test_beacon_forger.py::test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged` |
+| B-WITNESS-8 | `tests/test_witness_guard.py::test_acts_stripped_of_their_witness_under_the_signed_guard_fail_in_every_reader` | the guard signed: `tests/test_witness_guard.py::test_a_client_signs_the_witness_guard_only_where_it_will_sign_a_witness`; the honest game: `tests/test_witness_guard.py::test_an_honest_game_of_2_1_3_clients_signs_the_guard_and_reads_ok`; each seat: `tests/test_witness_guard.py::test_a_witness_less_act_of_a_seat_that_signed_the_guard_is_a_failure_and_for_any_other_seat_unverified`; the 2.1.2 relay: `tests/test_n1_matrix.py::test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previous_relay` |

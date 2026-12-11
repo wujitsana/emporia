@@ -205,7 +205,8 @@ def test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_
     session = played.record["session"]
     joins = session["creation"]["joins"]
     assert set(joins) == set(played.agents) and all(j.get("settings") for j in joins.values()), joins
-    want = game_settings.claim_of(session["config"], game_settings.guards_of(F.module_of(module_type), session["config"]))
+    want = game_settings.claim_of(session["config"], [*game_settings.guards_of(F.module_of(module_type), session["config"]),
+                                                      game_settings.GUARD_WITNESS])       # B-WITNESS-8: every game here draws
     for j in joins.values():
         assert {k: j["settings"][k] for k in ("sha256", "guards")} == want
     assert F.read_game(played.record).verdict == F.OK, F.read_game(played.record).why

@@ -267,12 +267,14 @@ def fill(cls: Any, action: str, payload: Any, sess: dict[str, Any], store: Calla
 # ── a verifier ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mapping[int, int], *,
-         required: bool = False, unused: frozenset[int] | set[int] = frozenset()) -> tuple[str, str]:
+         required: bool = False, unused: frozenset[int] | set[int] = frozenset(),
+         guarded: frozenset[str] | set[str] = frozenset()) -> tuple[str, str]:
     """`(status, why)` for every witness the signed log holds: the one reading, from whatever act carries one.
     `chain`: the whole log (genesis entry included) whose signatures the caller checked; `seat[i]`: whose act entry
     `i` is; `start`: `start_of` the table; `named`: `{entry index: the drand round the act names}` (the game says which
     acts name one); `required`: an act with no witness is a FAIL (a game no 2.1.2 client plays); `unused`: acts whose
-    round no later turn draws from.
+    round no later turn draws from; `guarded`: the seats whose signed settings carry the `witness` guard
+    (`game_settings.signs_witness`): an act of one of them with no witness is a FAIL (B-WITNESS-8), except a v1 leave.
 
     FAIL: a malformed witness; a `prev` that is not the entry just before (entries were put in, taken out, moved or
     swapped after the signer read the log: with a strict `prev` every later act of another seat pins the earlier
@@ -284,6 +286,7 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
     from emporia.game_kit import leavers
     block_at = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
     bare: list[int] = []
+    guarded_bare: list[int] = []      # an act with no witness by a seat that signed it takes one on every act
     relayed: list[int] = []      # a leave the relay took on its own word (a 2.1.2 client's bare abandon): no seat signed it
     for i, e in enumerate(chain):
         if not isinstance(e, dict) or e.get("genesis"):
@@ -295,6 +298,8 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
             continue
         if w is None:
             bare.append(i)
+            if seat[i] in guarded and not (leavers.is_leave(e) and not leavers.v2_leave(e)):
+                guarded_bare.append(i)
             continue
         if why := shape_problem(w):
             return FAIL, f"{what}: {why}"
@@ -304,6 +309,10 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
         for head in dict(w.get("sights") or {}):
             if head != start and block_at.get(head, i) >= i:
                 return FAIL, f"{what} lists a sight of a block that is not in the log before it"
+    if guarded_bare:
+        i = guarded_bare[0]
+        return FAIL, (f"entry {i} ({seat[i]} {chain[i].get('action')}) carries no witness, and {seat[i]} signed that its "
+                      "acts in this game do: the witness was taken off the act, or the act is not its client's")
     if required and bare:
         i = bare[0]
         return FAIL, (f"entry {i} ({seat[i]} {chain[i].get('action')}) carries no witness: this game takes none from an "

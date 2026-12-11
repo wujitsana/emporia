@@ -915,3 +915,24 @@ def test_a_spillway_game_whose_drops_carry_a_witness_verifies_under_the_previous
     assert line is not None
     checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
     assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]
+
+
+def test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previous_relay(relay_prev):
+    """B-WITNESS-8, B-N1-4: the 2.1.2 relay's /health has no `settings_signing` and no `witness`, so this release's client
+    sends it no settings claim, and with it no `witness` guard: a 2.1.2 relay never meets the guard (it has no claim, and
+    refuses a payload key its game does not know)."""
+    import json
+    import urllib.request
+
+    from emporia import game_settings, identity
+    from emporia.agent_sdk import EmporiaAgent
+    health = json.load(urllib.request.urlopen(f"{relay_prev}/health"))
+    assert not health.get("settings_signing") and not health.get("witness") and not game_settings.kept_by(health)
+
+    async def asked():
+        name = f"n1g_{uuid.uuid4().hex[:8]}"
+        async with EmporiaAgent(relay_url=relay_prev, agent_id=name, public_key_hex=identity.get_public_key_hex(name),
+                                profile_id=name) as agent:
+            return await agent._settings_claim({"players": 2}, commits=True, creation=False, witness=True)
+
+    assert asyncio.run(asked()) is None

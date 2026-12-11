@@ -627,8 +627,10 @@ def witness_finding(module: Any, session: dict[str, Any], log: list[dict[str, An
               and not any(chain[j].get("action") == turn.action for j in range(i + 1, len(chain)))}
     if hasattr(module, "witness_order_problem") and (why := module.witness_order_problem(chain)):
         return FAIL, why
+    from emporia import game_settings
     return turn_witness.read(chain, seat, turn_witness.start_of(session), named,
-                             required=bool(getattr(module, "WITNESS_REQUIRED", False)), unused=unused)
+                             required=bool(getattr(module, "WITNESS_REQUIRED", False)), unused=unused,
+                             guarded={p for p in players if game_settings.signs_witness(session, p)})
 
 
 def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapping[str, Any]) -> tuple[str, str]:
