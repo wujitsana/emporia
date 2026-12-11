@@ -275,6 +275,8 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
     acts name one); `required`: an act with no witness is a FAIL (a game no 2.1.2 client plays); `unused`: acts whose
     round no later turn draws from; `guarded`: the seats whose signed settings carry the `witness` guard
     (`game_settings.signs_witness`): an act of one of them with no witness is a FAIL (B-WITNESS-8), except a v1 leave.
+    An act of a kind this release does not know (`leavers.is_unknown_act`) is skipped: no witness of it is read or
+    counted as a cover (a relay could have made one), and the reading says "unchecked" for it (B-ZERO-2).
 
     FAIL: a malformed witness; a `prev` that is not the entry just before (entries were put in, taken out, moved or
     swapped after the signer read the log: with a strict `prev` every later act of another seat pins the earlier
@@ -287,6 +289,7 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
     block_at = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
     bare: list[int] = []
     guarded_bare: list[int] = []      # an act with no witness by a seat that signed it takes one on every act
+    unknown = {i for i, e in enumerate(chain) if leavers.is_unknown_act(e)}
     relayed: list[int] = []      # a leave the relay took on its own word (a 2.1.2 client's bare abandon): no seat signed it
     for i, e in enumerate(chain):
         if not isinstance(e, dict) or e.get("genesis"):
@@ -296,6 +299,8 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
         if leavers.is_unsigned_leave(e):
             relayed.append(i)       # never a FAIL for a missing witness (`required`): no seat signed one to leave out
             continue
+        if i in unknown:
+            continue                # an act of a newer version: its witness is not read, and covers nothing
         if w is None:
             bare.append(i)
             if seat[i] in guarded and not (leavers.is_leave(e) and not leavers.v2_leave(e)):
@@ -326,12 +331,14 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
                           "be known")
         if i in unused:
             continue
-        if any(seat[j] != seat[i] and isinstance(w := of(chain[j]), dict) and not shape_problem(w)
+        if any(j not in unknown and seat[j] != seat[i] and isinstance(w := of(chain[j]), dict) and not shape_problem(w)
                and any(block_at.get(h, -1) >= i and covers(s, rnd) for h, s in readings(w))
                for j in range(i + 1, len(chain)) if not chain[j].get("genesis")):
             continue
         uncovered.append(f"{seat[i]}'s {chain[i].get('action')} (entry {i}, round {rnd})")
     said: list[str] = []
+    if unknown:
+        said.append(f"{len(unknown)} act(s) were not read here: each is {leavers.UNKNOWN_NOTE}")
     if relayed:
         said.append(f"{len(relayed)} unsigned leave(s) were taken from a 2.1.2 client on the relay's word (nothing signed them), so "
                     "that the seat left, and its place in the log, rest on the relay")

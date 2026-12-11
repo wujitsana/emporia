@@ -138,6 +138,8 @@ def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any
     for e in log:
         if not isinstance(e, dict) or e.get("genesis"):
             continue
+        if leavers.is_unknown_act(e):        # an act of a newer version settles nothing and releases no secret (B-ZERO-1, B-ZERO-2)
+            continue
         try:
             if leavers.is_leave(e):
                 pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}

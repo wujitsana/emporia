@@ -96,6 +96,9 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
     for i, e in enumerate(entries):
         if leavers.is_round_proof(e) or leavers.is_confirm(e):  # a round proof (B-LOST-4) or a closed-table confirmation (B-COMMIT-6): checked apart, not a move
             continue
+        if leavers.is_unknown_act(e):    # a signed table act of a newer version (B-ZERO-2): no move, no draw; "unchecked", never a fail
+            note("unknown_act", UNCHECKED, f"entry {i} ({e.get('action')}) is {leavers.UNKNOWN_NOTE}", block_hash=e.get("block_hash"))
+            continue
         if leavers.is_any_leave(e):   # a seat's leave (MP-D4), signed or the relay's word for a 2.1.2 client's: checked apart (`leavers.check_leaves`), replayed in place
             played.append(e)
             continue

@@ -131,6 +131,9 @@ ALLOWED_UNVERIFIED: dict[str, tuple[str, str]] = {
         ("B-LOST-2", "tests/test_record_integrity.py::test_a_beacon_lost_void_reads_unverified_for_hidden_draws_and_dealt_blotto"),
     "an act with no witness (an older client's: its place in the log rests on the relay; Tesseract v2 fails it instead)":
         ("B-WITNESS-7", "tests/test_turn_witness.py::test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail"),
+    "an act of a newer version this release cannot read (no honest 2.1.3 game holds one; a future lapse or box reads unverified here)":
+        ("B-ZERO-2", "tests/test_unknown_acts.py::"
+                     "test_an_act_of_a_newer_version_reads_unverified_in_every_reader_of_every_game"),
     "a move whose named round no other seat's witness covers (a seat that first read it after the round was public)":
         ("B-WITNESS-3", "tests/test_turn_witness.py::test_the_margin_is_one_round_and_defined_once"),
     "a game whose players signed no set of earlier commitments and no settings (a 2.1.2 client's)":

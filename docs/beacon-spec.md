@@ -47,6 +47,22 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 | 9 | whether `seen`, `beacon_sig`, `creation.joins` or a participant is present at all | which checks run | `beacon_game.py:428,446,470,523` | M1 (closed: a missing guard reads "unverified", moves with no signature fail; the signed list of guards is B-VERIFY-11) | B-VERIFY-2 |
 | 10 | a move's recorded `at` in a turn log | whether a turn's round reads as named in time | `beacon_game.py:375-389` | M1 (closed where another seat witnessed the move, else read as unverified: B-TURN-4) | B-TURN-4 |
 
+### B-ZERO-2
+- **Rule:** An act of a newer version reads "unverified", never "fail". A signed table act whose action is not in
+  `leavers.TABLE_ACTIONS` (the one closed list: `leave`, `leave_unsigned`, `rand_confirm`, `round_proof`), with no step and a
+  payload whose `type` is `emporia:<name>:v<n>`, sent by the table or by a seat (a future `lapse` or `box`), is skipped by
+  every move check, every replay and every draw, and its witness is read by nobody (a relay could have made one, so it is
+  no other seat's cover). Every reader says "unchecked" for it (`verify_game`: check `unknown_act`; `check_record`;
+  `turn_witness.read`; the export check and `scripts/verify_beacon.py` through those), with the plain reason
+  `verdict_words.REASONS["unknown_act"]`. An entry shaped like a known act (a known action) or like a move (a step, or no
+  `type`) is not unknown: the rules for those apply, and a forged one still fails. A client never reveals a secret, ends a
+  phase or counts a leave because of one (B-ZERO-1): `signed_end.signed_entries` takes only moves and leaves it can check.
+- **Enforced by:** verifier, client.
+- **Code:** `game_kit/leavers.py` (`TABLE_ACTIONS`, `is_unknown_act`, `unknown_note`, `not_a_move`), `turn_witness.py`
+  (`read`), `beacon_game.py` (`check_record`), `verify.py` (`_verify_game`), `signed_end.py` (`signed_entries`),
+  `verdict_words.py`.
+- **Status:** holds
+
 ## Chain and signature
 
 ### B-CHAIN-1
@@ -809,8 +825,8 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `beacon_game.check_record`, the witness reader `turn_witness.read`, `scripts/verify_beacon.py` and the `verify` tool)
   with nothing unchecked, for every game the relay offers (`game_kit.offered`, the opt-in `tesseract-v1` and
   `spillway-v1` too). No feature may add a step of a normal game that rests on the relay's word. The endings that may
-  read "unverified" are a closed list (the clock end, a silent seat, a lost round, an act with no witness, a game of
-  2.1.2 clients), each tied to its rule in `tests/test_honest_games_read_ok.py`.
+  read "unverified" are a closed list (the clock end, a silent seat, a lost round, an act with no witness, an act of a
+  newer version (B-ZERO-2), a game of 2.1.2 clients), each tied to its rule in `tests/test_honest_games_read_ok.py`.
 - **Enforced by:** verifier.
 - **Code:** `verify.py` (`verify_game`), `beacon_game.py` (`check_record`, `witness_finding`), `turn_witness.py` (`read`),
   `scripts/verify_beacon.py`, `mcp_tools/audit.py` (`verify_session`).
@@ -1048,8 +1064,8 @@ change a verdict, never a draw or a result.
   game carries a witness"), and only where the game draws and the relay's `/health` says `witness` (B-WITNESS-6). A verifier
   then reads an act of that seat with no witness as a FAIL (the witness was taken off, or the act is not its client's: the
   claim and the act are both the seat's signatures, so a relay cannot make either), where for a seat without the guard it
-  stays "unverified" (B-WITNESS-7). Exception, read as "unverified": a v1 leave (a client that cannot name a head signs
-  one). The guard is never required of a player: a claim made before it, or none, is
+  stays "unverified" (B-WITNESS-7). Exceptions, read as "unverified": a v1 leave (a client that cannot name a head signs
+  one), and an act of a newer version (B-ZERO-2). The guard is never required of a player: a claim made before it, or none, is
   not a failure; it is a marker like `withhold-v2`, not a thing to find in the record (`game_settings.guards_of` leaves it
   out), and a 2.1.2 relay never meets it (it takes no claim: no `settings_signing`).
 - **Enforced by:** client, verifier.
@@ -1066,6 +1082,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | Rule | Test | Covers part of it today |
 |---|---|---|
 | B-ZERO-1 | `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` | 22 fields x 6 games (the five `config_*` fields forge the settings: `practice`, a rule of the game, Liar's dice's dice count, the signed hash, an added guard; dealt Blotto's `weights_round` fails with them, B-ROUND-4); the script reads draws and the log tie only (`SCRIPT_BLIND`); a silent Tesseract seat's relay times: `tests/test_beacon_properties.py::test_a_seat_that_seals_nothing_reads_unverified_for_the_relays_clock_and_a_moved_clock_is_never_ok` |
+| B-ZERO-2 | `tests/test_unknown_acts.py::test_an_act_of_a_newer_version_reads_unverified_in_every_reader_of_every_game` | the closed list: `tests/test_unknown_acts.py::test_what_an_unknown_act_is_and_what_is_never_one`; the witness reading and its cover: `tests/test_unknown_acts.py::test_an_unknown_act_is_skipped_by_the_witness_reading_and_covers_nothing`; the client: `tests/test_unknown_acts.py::test_a_client_reading_the_log_takes_nothing_from_an_unknown_act` |
 | B-CHAIN-1 | `tests/test_rand.py::test_the_pinned_chain_is_quicknet` | |
 | B-CHAIN-2 | `tests/test_rand.py::test_real_beacons_verify_in_pure_python_and_a_wrong_round_or_signature_does_not` | |
 | B-CHAIN-3 | `tests/test_rand.py::test_a_cache_that_lies_is_caught_by_the_client_and_bypassed` | |

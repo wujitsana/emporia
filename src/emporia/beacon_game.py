@@ -746,6 +746,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         return found
     if unsigned is not None:
         return unsigned
+    if why := leavers.unknown_note(log):         # an act of a newer version: read by nobody here (B-ZERO-2)
+        return UNCHECKED, why
     if lost_round_end_declared(session, published):
         return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
                            "the relay's word, and nothing here shows the round was out of its reach")
