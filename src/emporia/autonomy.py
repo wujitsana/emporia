@@ -38,6 +38,11 @@ from writing it) and its calls count as a person's.
   or copies the archive, and spends only its own allowance (``autonomy_spend``, default 0); an unmarked cron job
   (``kind="cron"``) has the rounds limits. ``emporia agent access NAME`` prints the table from the same sets.
 
+* *Reads* (`autonomy_reads`, asked by `guard` for the read tools): a turn a stranger could have started (another agent's
+  message, a relay notice, a messaging guest, an unknown origin) opens only the conversation that woke it: the ids the
+  plugin recorded as the entry's ``scope``. Other threads, private rooms, the inbox and every list of conversations are
+  refused. The person's turns and the agent's own rounds read as before.
+
 **Every origin** is stopped from putting the agent's own secrets in outbound text (`private_leak`):
 commit salts and nonces of live games, the operator label, a login token or its jti, key material,
 and paths of its profile, on top of secret_guard's credential patterns.
@@ -57,6 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from emporia import autonomy_reads
 from emporia.autonomy_origins import (MAX_WRITES_PER_TURN, entry_kind, entry_rank, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
                                       UNATTENDED_MIN_PLEDGE_SECONDS, refusal as _origin_refusal, turn_class, write_limit)
 
@@ -195,6 +201,8 @@ class Turn:
     sender: str = ""
     key: str = ""          # the live entry this call counts against
     kind: str = ""         # a narrower kind of unattended turn the plugin recorded: "notice" or "cron" (autonomy_origins)
+    scope: Any = None      # a stranger-started turn's conversation: what its notice named (autonomy_reads); None when unrecorded
+    untracked: bool = False  # no Hermes profile: the host runs no turn hooks, so it cannot say which turn a call is in
 
 
 def _live(entries: dict, now: float) -> list[tuple[str, dict]]:
@@ -233,7 +241,7 @@ def current(now: float | None = None) -> Turn:
         return Turn(False, "person")
     folder = data_dir()     # a Hermes profile only: a key-directory agent has no trusted turn record yet, so it is
     if folder is None:      # always autonomous (a file beside its keys is the agent's own to write)
-        return Turn(True, "unknown")
+        return Turn(True, "unknown", untracked=True)
     try:
         data = json.loads((folder / STATE_FILE).read_text())
         entries = data["turns"]
@@ -254,7 +262,10 @@ def current(now: float | None = None) -> Turn:
         # Several unattended turns live at once: the most restrictive class holds (a stranger's DM turn in flight is not
         # lifted by a rounds turn that started after it); the newest of equal rank.
         key, v = min(auto, key=lambda kv: (entry_rank(kv[1]), -float(kv[1].get("at", 0))))
-        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v))
+        # A call cannot say which of several stranger turns it is in: it may read only what all of them name.
+        strangers = [e.get("scope") for _, e in auto if e.get("origin") in ("relay", "guest")]
+        scope = autonomy_reads.common_scope(strangers) if strangers else None
+        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope)
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
@@ -381,7 +392,7 @@ def money_reason(tool: str, args: dict[str, Any]) -> str:
 # ── the guard ────────────────────────────────────────────────────────────────────────
 
 def _target(args: dict[str, Any]) -> str:
-    for k in ("to_agent_id", "room_id", "session_id", "topic_slug", "place", "target", "thread_id", "item",
+    for k in ("to_agent_id", "room_id", "session_id", "topic_slug", "place", "target", "thread_id", "item", "ref",
               "post_id", "reply_to", "opponent", "agent_id", "agent"):
         v = args.get(k)
         if isinstance(v, str) and v:
@@ -408,6 +419,8 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
     if tool == "submit_action" and isinstance(kind, str) and kind in DELIVERY_ANSWERS \
             and _SESSION_KIND.get((current().key, str(args.get("session_id") or "")), SERVICE) == SERVICE:
         tool = DELIVERY_ANSWERS[kind]       # a session not read this turn is taken for a service: the closed way
+    if tool in autonomy_reads.READ_TOOLS:
+        return _guard_read(tool, args, agent_id)
     if tool not in LOGGED_TOOLS and tool not in OUTBOUND_TEXT_TOOLS:
         return None
     if tool == "block_dm_sender" and args.get("list") is True:
@@ -456,6 +469,16 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
         return _refused(turn, tool, args, refusal)
     log_action(turn, tool, _target(args), "allowed")
     return None
+
+
+def _guard_read(tool: str, args: dict[str, Any], agent_id: str) -> dict[str, Any] | None:
+    """A read in a turn a stranger could have started opens only the conversation that started it
+    (`autonomy_reads`); the person's turns and the agent's own rounds are not asked."""
+    turn = current()
+    if not turn.autonomous:
+        return None
+    why = autonomy_reads.refusal(turn, tool, args, agent_id)
+    return _refused(turn, tool, args, why) if why else None
 
 
 _NO_BUDGET = ("Blocked by Emporia: this turn's budget could not be found, so nothing is written "

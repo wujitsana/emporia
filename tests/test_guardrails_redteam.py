@@ -119,11 +119,16 @@ def test_session_search_of_another_profile_is_refused(fresh, kind, args):
     assert out and out["action"] == "block" and "another profile" in out["message"]
 
 
-@pytest.mark.parametrize("kind", ["relay", "rounds"])
-def test_session_search_of_its_own_history_still_runs(fresh, kind):
-    _start(kind)
+def test_session_search_of_its_own_history_still_runs_in_rounds(fresh):
+    _start("rounds")
     for args in ({"query": "what did bob say"}, {"query": "x", "profile": ""}, {}):
         assert rt.pre_tool_call(tool_name="session_search", args=args, session_id="s1", task_id="s1") is None
+
+
+def test_session_search_is_refused_in_a_turn_another_agent_started(fresh):
+    _start("relay")
+    out = rt.pre_tool_call(tool_name="session_search", args={"query": "what did bob say"}, session_id="s1", task_id="s1")
+    assert out and out["action"] == "block" and "other conversations" in out["message"]
 
 
 def test_table_talk_has_a_ceiling_whatever_the_games_creator_asked_for():
