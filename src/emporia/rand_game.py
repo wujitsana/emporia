@@ -238,9 +238,12 @@ _RULE_KEY = "_seal_round"         # a transient key on a read copy of the data: 
 
 def ruled(data: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, Any]:
     """A read copy of `data` that carries the table's stated round rule (from `state.metadata`, never from the
-    replayed `data`), for `deadline_round`. A table whose metadata states none reads as before."""
+    replayed `data`), for `deadline_round`, and the seats that left it (`_left`, `game_kit.leavers.in_data`). A table
+    whose metadata states neither reads as before."""
     rule = (metadata or {}).get("seal_round")
-    return {**data, _RULE_KEY: rule} if rule else data
+    gone = dict((metadata or {}).get("left") or {})      # seats that left a running table (`game_kit.leavers`, with their marks), in the order they left
+    extra = {**({_RULE_KEY: rule} if rule else {}), **({"_left": gone} if gone else {})}
+    return {**data, **extra} if extra else data
 
 
 _ROW_KEY = "_row"                 # a transient key on a read copy of the data, like `_RULE_KEY`: never stored, never replayed

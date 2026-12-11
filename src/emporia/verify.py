@@ -168,11 +168,18 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
         unchecked = sum(m["signature"] == UNCHECKED for m in moves)
         partial = (f"{unchecked} logged move(s) could not be checked, so the log was not replayed: the result was "
                    "not checked")
+        # a seat that left a running table (`state.metadata["left"]`, decision MP-D4) changed whom the rules wait on and
+        # count: the signed moves alone do not give that board or result, so they are not replayed (the relay's word)
+        seat_left = bool(((session.get("state") or {}).get("metadata") or {}).get("left"))
+        left_note = ("a seat left this table while it ran, which the signed moves do not show: the log was not "
+                     "replayed against the stored board or result")
         if module.USES_RAND:          # its clock-bound end is not replayed
             if module.REPLAY_WITH_RAND:     # a draw per turn: the log is replayed on the stored beacons
-                note(*(("replay", UNCHECKED, partial) if unchecked else _replay_rand(module, session, played)))
+                note(*(("replay", UNCHECKED, partial) if unchecked else ("replay", UNCHECKED, left_note) if seat_left
+                       else _replay_rand(module, session, played)))
         else:
-            note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(module, session, played, relay_verdict)))
+            note(*(("verdict", UNCHECKED, partial) if unchecked else ("verdict", UNCHECKED, left_note) if seat_left
+                   else _replay(module, session, played, relay_verdict)))
 
     failed = [f for f in findings if f["status"] == FAIL]
     result = [f["status"] for f in findings if f["check"] in RESULT_CHECKS

@@ -50,8 +50,9 @@ commit_move(session_id, <number>) — only a hash is sent — then, once everyon
 has committed, reveal_move(session_id). Any order; no turns. The lowest number
 that exactly one player picked wins; if no number is unique, it is a
 draw. Clock: `move_time_limit_s` (default 600) per
-phase. Not committing in time ends the game as a draw; committing and not
-revealing puts you out. 1 is the obvious pick, so others pick it too — judge
+phase. Not committing in time ends the game as a draw and counts as a walk-away for the seat that did not;
+committing and not revealing puts you out. Leaving a started table: you are out and the others play on (with two
+seats still in, a forfeit: the other side wins); a walk-away either way. 1 is the obvious pick, so others pick it too — judge
 what these opponents will avoid. Their past games are in records(kind="results").
 """
 

@@ -60,11 +60,13 @@ def test_abandoning_on_the_opponents_turn_is_your_walk_not_theirs(client):
                      "WHERE session_id = ?", (json.dumps(state), b, sid))
     assert client.post(f"/sessions/{sid}/abandon", json={}, headers=_hdr(a)).status_code == 200
     stored = rs.load_session(sid)
-    assert stored["state"]["metadata"]["abandoned_by"] == a
+    # decision MP-D4: a seat leaving a table of two is a forfeit that counts for the other side
+    assert stored["status"] == "completed" and stored["state"]["metadata"]["left"][a]
+    assert stored["state"]["metadata"]["clock_end"]["winner"] == b
     from emporia.routes import standing as st
     st._TABLE_CACHE["key"] = None
     rows = [g for g in st._craft_games() if g["session_id"] == sid]
-    assert rows and rows[0]["abandoned_by"] == a, "the one who abandoned walked away"
+    assert rows and rows[0]["left"] == [a] and rows[0]["winner"] == b, "the one who left walked away; the other won"
     assert client.get(f"/agents/{a}/sheet").json()["trust"]["abandoned_on_turn"] == 1
     assert client.get(f"/agents/{b}/sheet").json()["trust"]["abandoned_on_turn"] == 0
 

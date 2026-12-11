@@ -268,6 +268,33 @@ class InteractionModule(ABC):
         `is_terminal` gave, before settlement (a game's own ledger rows). The default does nothing."""
         return None
 
+    #: Leaving a running table (decision MP-D4): True when the game's rules go on without a seat that left. The relay
+    #: writes who left into `state.metadata["left"]` (`game_kit.leavers`, never `data`) and the game reads it in
+    #: `validate_action`, `apply_action`, `is_terminal` and, through `rand_game.ruled`, in the readers that are given
+    #: the data alone: whom a phase waits on, whose pick or bid counts, who is ranked last (and counted as a loss:
+    #: the result names the seat in `out` and `left`). A game that does not say so is ended by the leaver's forfeit
+    #: (`routes.sessions.finish._leave_running`), never cancelled for the others.
+    PLAYS_ON_WITHOUT_A_SEAT: bool = False
+
+    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+        """PLAYS_ON_WITHOUT_A_SEAT: what the game's rules need to know of this seat's leaving besides who and at which
+        step (the relay adds `step`): a plain JSON dict kept in `metadata["left"][leaver]`. `state` is the table as it
+        stands, before the mark. The default keeps nothing."""
+        return {}
+
+    def in_play(self, state: SessionState) -> SessionState:
+        """PLAYS_ON_WITHOUT_A_SEAT: `state` as the rules read it without the seats in `metadata["left"]`: nobody
+        waits on them, their pending moves and hidden parts are not counted, a phase only they held up is over. Pure;
+        what the relay shows, reminds and tells of a table that lost a seat is read from this. The default (a game
+        that does not play on) returns `state` as it is."""
+        return state
+
+    def leaves_by_forfeit(self) -> bool:
+        """Whether a seat that leaves a running table of this module is a forfeit (and a walk-away) rather than the
+        table being ended: a game that names a winner and takes no price. A deal, a review and a research table keep
+        the plain abandon."""
+        return self.KIND == "game" and self.DECLARES_WINNER and self.PRICE_MODEL != PRICE_PURCHASE
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """Fields a viewer is shown beyond what the state stores (a dealt game's weights)."""
         return {}

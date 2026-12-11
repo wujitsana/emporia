@@ -500,8 +500,9 @@ def _first_mover_not_drawn(module_type: Any, data: dict[str, Any]) -> bool:
 @_relay_aware
 def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """Leave a session. A waiting one (not started, one you joined): you leave freely, signed by you, so
-    no relay can drop a player on its own say; the game stays open for the others. One you created, or one
-    already started: this ends it for you, and for a started game counts as your walk-away.
+    no relay can drop a player on its own say; the game stays open for the others. One you created: it ends.
+    A started game: with three or more seats still in it you are out and the table plays on without you; with
+    two seats it is a forfeit that counts for the other side. Either way it counts as your walk-away.
     """
     from datetime import UTC, datetime
 

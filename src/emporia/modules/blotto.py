@@ -92,7 +92,7 @@ once both have committed, reveal_move(session_id). Every earlier round of the
 game is public: read your opponent from it, and from their past games
 (records(kind="results", agent_id=...)).
 Clock: `move_time_limit_s` (default 600) per move. Missing it — including not
-revealing — loses the game; if nobody has moved yet, it is a draw. No allocation always wins; an even split is beaten
+revealing — loses the game; if nobody has moved yet, it is a draw, and the seat that did not commit is the one that walked away. Leaving a started game is a forfeit: the other side wins, and it counts as a walk-away for you. No allocation always wins; an even split is beaten
 by concentrating. Think about what this opponent does.
 """
 
@@ -310,7 +310,9 @@ nobody has moved, it is a draw.
             return True, result
         if clock.time_left(state.data, "move_time_limit_s", "turn_started_at") < 0:
             if state.step_number == 0:     # P297: nobody moved — a draw, as in the pick games
-                return True, final_outcome(None, "draw", "timeout", reason=f"{state.current_agent} did not commit in time; nobody had moved")
+                # the seat that did not commit stopped the table: it is named (`out`), so it is the one that walked away
+                return True, final_outcome(None, "draw", "timeout", out=[state.current_agent],
+                                           reason=f"{state.current_agent} did not commit in time; nobody had moved")
             loser = state.current_agent
             winner = participants[1] if loser == participants[0] else participants[0]
             return True, final_outcome(winner, "won", "timeout", reason=f"{loser} did not {state.data['phase']} in time")

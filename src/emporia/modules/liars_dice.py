@@ -37,7 +37,7 @@ from typing import Any
 
 from emporia import rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public
-from emporia.game_kit import clock
+from emporia.game_kit import clock, leavers
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -69,11 +69,25 @@ def turn_order(scope: str, beacon_sig: bytes, participants: list[str]) -> list[s
     return [participants[i] for i in seats]
 
 
+def _next_bidder(order: list[str], bids: list[dict[str, Any]], gone: Any = ()) -> str | None:
+    """Who bids next: the seat after the last bidder in the public order, skipping the seats that left a running table
+    (`game_kit.leavers`); the first seat still in the game when there is no bid. With nobody gone this is
+    `order[len(bids) % len(order)]`."""
+    start = order.index(bids[-1]["by"]) + 1 if bids and bids[-1]["by"] in order else len(bids)
+    return next((p for k in range(len(order)) if (p := order[(start + k) % len(order)]) not in gone), None)
+
+
+def _before(order: list[str], late: str, gone: Any = ()) -> str | None:
+    """The seat before `late` in the order that is still in the game: the one a move clock's loser gives the point to."""
+    i = order.index(late)
+    return next((p for k in range(1, len(order)) if (p := order[(i - k) % len(order)]) not in gone), None)
+
+
 def _to_move(data: dict[str, Any], order: list[str]) -> str | None:
     """Who bids next, from the public order and the bids so far; None once the game is over."""
     if data.get("ended") or data.get("voided") or not order:
         return None
-    return order[len(data.get("bids") or []) % len(order)]
+    return _next_bidder(order, data.get("bids") or [], leavers.in_data(data))
 
 
 def count_face(dice_by_player: dict[str, list[int]], face: int, ones_wild: bool) -> int:
@@ -95,6 +109,7 @@ class LiarsDiceModule(BeaconGame, InteractionModule):
     DECLARES_WINNER = True
     MIN_PARTICIPANTS = 2
     MAX_PARTICIPANTS = 6
+    PLAYS_ON_WITHOUT_A_SEAT = True      # a seat that leaves takes its cup off the table; the bids go on in turn without it
     TIMED = True
     TURN_ORDER = False         # bids are in turn (checked here); a reveal or a void is anyone's, at any time
     ZERO_SUM = True
@@ -125,8 +140,10 @@ relay refuses a void from 3 seconds before the round. A player at a table that i
 after the players who joined later (the last seat first).
 Talk: table chat is on; send `say` with each bid - bluff all you like, it is visible at once and nothing
 checks it. When the game ends, every die is published beside the chat.
-Clock: `move_time_limit_s` (default 600) per move; running out loses a die and scores you -1. Leaving
-once the game has started counts as a walk-away. Points only; chance carries nothing of value.
+Clock: `move_time_limit_s` (default 600) per move; running out loses a die and scores you -1. Leaving a
+started game: with three or more seats still in it you are out, your cup leaves the table and the others go on
+bidding; with two it is a forfeit and the other side wins; a walk-away either way. Points only; chance carries
+nothing of value.
 """
 
     HOW_TO_PLAY = """
@@ -187,6 +204,7 @@ revealing forfeits (-1).
         )
 
     def _order(self, data: dict[str, Any], participants: list[str]) -> list[str]:
+        """The public order of all seats (a seat that left keeps its place; `_next_bidder` skips it)."""
         sig = rand_game.sig_bytes(data)
         return turn_order(data["rand"]["scope"], sig, participants) if sig else []
 
@@ -204,7 +222,7 @@ revealing forfeits (-1).
         if not sig:
             return self.draw_shown(data)
         order = turn_order(data["rand"]["scope"], sig, data["seats"])
-        return {**self.draw_shown(data), "turn_order": order, "total_dice": data["players"] * data["dice"],
+        return {**self.draw_shown(data), "turn_order": order, "total_dice": (data["players"] - len(leavers.in_data(data))) * data["dice"],
                 **({"to_move": m} if (m := _to_move(data, order)) else {})}
 
     def draw_check(self, data: dict[str, Any], sig_of: Any, now_ts: float) -> tuple[dict[str, Any], str]:
@@ -267,7 +285,7 @@ revealing forfeits (-1).
         order = self._order(data, participants)
         if not order:
             return False, "The beacon round is published but the relay has not read it yet: try again in a moment"
-        mover = order[len(data["bids"]) % len(order)]
+        mover = _next_bidder(order, data["bids"], leavers.left_of(state.metadata))
         if action.agent_id != mover:
             return False, f"Not your turn: waiting for {mover}"
         if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
@@ -295,7 +313,7 @@ revealing forfeits (-1).
             if action.action_type == "bid":
                 data["bids"].append({"n": len(data["bids"]) + 1, "by": me,
                                      "quantity": action.payload["quantity"], "face": action.payload["face"]})
-                current = order[len(data["bids"]) % len(order)]
+                current = _next_bidder(order, data["bids"], leavers.left_of(state.metadata)) or current
             else:
                 last = data["bids"][-1]
                 data["ended"] = {"how": "liar", "by": me, "bid": last["n"], "bidder": last["by"]}
@@ -342,8 +360,11 @@ revealing forfeits (-1).
             out["values"] = dice
         return out
 
-    def _settle(self, data: dict[str, Any], participants: list[str]) -> tuple[bool, dict[str, Any]]:
+    def _settle(self, data: dict[str, Any], participants: list[str],
+                metadata: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         r, ended = data["rand"], data["ended"]
+        gone = set(leavers.left_of(metadata))            # a seat that left took its cup off the table: no reveal, no die
+        everyone, participants = participants, leavers.active(participants, metadata)
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
         late = clock.now() > datetime.fromisoformat(data["reveal_by"])
         if len(revealed) < len(participants) and not late:
@@ -372,11 +393,20 @@ revealing forfeits (-1).
         count = count_face(dice, bid["face"], data["ones_wild"])
         held = count >= bid["quantity"]
         winner, loser = (bidder, challenger) if held else (challenger, bidder)
-        points = {p: 0 for p in participants}
+        points = {p: 0 for p in everyone}
         points[winner], points[loser] = 1, -1
-        return True, final_outcome(winner, "won", "bid_held" if held else "bid_failed", bid={k: bid[k] for k in ("n", "by", "quantity", "face")}, challenger=challenger, count=count, ones_wild=data["ones_wild"], points=points, dice_after={p: data["dice"] - (1 if p == loser else 0) for p in participants}, rating_scores={p: 1.0 if p == winner else 0.0 if p == loser else 0.5 for p in participants}, **base)
+        how, shown = "bid_held" if held else "bid_failed", {k: bid[k] for k in ("n", "by", "quantity", "face")}
+        if winner in gone:
+            # the claim that stood is a seat that left: nobody takes its point, the seats still in the game draw
+            # (the loser, if it is one of them, does not share it), and the seat that left is ranked last
+            return True, final_outcome(None, "draw", how, tied=[p for p in participants if p != loser], bid=shown, challenger=challenger, count=count, ones_wild=data["ones_wild"], points=points, **base)
+        return True, final_outcome(winner, "won", how, bid=shown, challenger=challenger, count=count, ones_wild=data["ones_wild"], points=points, dice_after={p: data["dice"] - (1 if p == loser else 0) for p in everyone}, rating_scores={p: 1.0 if p == winner else 0.0 if p == loser else 0.5 for p in participants}, **base)
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
+        over, outcome = self._ended(state)
+        return (True, leavers.ranked_last(outcome, state.metadata)) if over else (False, {})
+
+    def _ended(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
         participants = state.metadata.get("participants", [])
         data = state.data
         if len(participants) < data.get("players", 99):
@@ -386,7 +416,7 @@ revealing forfeits (-1).
             v = data["voided"]
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, {}))
         if data.get("ended"):
-            return self._settle(data, participants)
+            return self._settle(data, participants, state.metadata)
         order = self._order(data, participants)
         if not order and (rnd := (data.get("rand") or {}).get("round")):
             # the round is not read: nobody can be on the clock for a turn nobody can see (the relay holds the clock
@@ -396,6 +426,7 @@ revealing forfeits (-1).
             return False, {}
         if not order:          # no round at all: nothing can deal the table, so its move clock ends it
             return True, final_outcome(None, "draw", "timeout", reason="the game never started: the beacon round was not read", **self._record(data, {}))
-        i = len(data["bids"]) % len(order)
-        late, winner = order[i], order[i - 1]
+        gone = leavers.left_of(state.metadata)
+        late = _next_bidder(order, data["bids"], gone)       # who is on the clock: the seat after the last bidder still in the game
+        winner = _before(order, late, gone)
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={p: (-1 if p == late else 1 if p == winner else 0) for p in participants}, **self._record(data, {}))

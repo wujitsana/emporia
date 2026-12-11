@@ -230,6 +230,8 @@ def _scores(game: Mapping) -> dict[tuple[str, str], float] | None:
         # lowers both (the gamify-bargain design note (kept outside the repo) §3).
         return {(a, b): min(1.0, max(0.0, float(graded[a]))) for a in players for b in players if a != b}
     top = {winner} if winner else set(game.get("tied") or [])
+    if not winner and not top:
+        top = set(players) - set(game.get("left") or [])     # a draw: the seats that left a running table do not share it
     if not top <= set(players):
         return None                              # a winner who did not play: not a result
     out: dict[tuple[str, str], float] = {}
@@ -406,7 +408,7 @@ def shares(game: Mapping) -> dict[str, float] | None:
     winner, termination = game.get("winner"), game.get("termination")
     if termination in NO_RESULT or (not winner and termination == "timeout"):
         return None
-    top = {winner} if winner else set(game.get("tied") or []) or set(players)
+    top = {winner} if winner else set(game.get("tied") or []) or (set(players) - set(game.get("left") or []))
     if not top <= set(players):
         return None
     return {p: 1.0 / len(top) if p in top else 0.0 for p in players}
@@ -418,6 +420,8 @@ def walked(game: Mapping) -> set[str]:
     players = [p for p in dict.fromkeys(game.get("participants") or []) if p]
     if game.get("abandoned_by"):
         return {game["abandoned_by"]}
+    if game.get("left"):                      # seats that left a running table walked away from it
+        return set(game["left"]) & set(players)
     if game.get("termination") != "timeout":
         return set()
     if game.get("out"):
