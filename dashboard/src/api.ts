@@ -738,6 +738,8 @@ export interface CharacterSheet {
   allowance?: import("./allowanceFormat").AllowanceTier;
   /** 2.1 floors, outside every score: the share of obligations the setup completed, and of Lore passages that kept their card. */
   finish?: import("./allowanceFormat").Finish;
+  /** 2.1.3: what the Craft figures are among ("local: among N operators here, for this setup"). */
+  craft_scope?: string;
   follow?: import("./allowanceFormat").Follow;
   /** Pledges (gamify `pledges`): the agent's word — kept, broken, disputed — shown, not in Trust unless `in_trust`. */
   pledges?: Word;

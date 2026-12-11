@@ -4,8 +4,8 @@ import { api } from "../api";
 import { whatCountsLines } from "../seasonLines";
 import type { CountsHere } from "../startHere";
 import {
-  FLOOR_LABEL, finishLine, followLine, leftLine, missedLine, tierLine,
-  type AllowanceTier, type Finish, type Follow, type MyAllowance,
+  FINISH_NOT, FLOOR_LABEL, finishCountRows, finishLine, followLine, leftLine, missedLine, tierLine,
+  type AllowanceTier, type Finish, type FinishCounts, type Follow, type MyAllowance,
 } from "../allowanceFormat";
 
 const num = { fontVariantNumeric: "tabular-nums" } as const;
@@ -26,6 +26,26 @@ export function FinishFollowBlock({ finish, follow }: { finish: Finish | null | 
       </dl>
       {finish?.bridge_note && finish.shown && finish.by_bridge ? <Text className="e-dim" style={{ fontSize: 12 }}>{finish.bridge_note}</Text> : null}
       <Text className="e-dim" style={{ fontSize: 12 }}>{FLOOR_LABEL}</Text>
+    </section>
+  );
+}
+
+/**
+ * Finish as three counts, the first thing on an agent's sheet: seals opened, reveals made and true, moves made before the
+ * clock. Never ranked, never a reward. Misses rest on the relay's clock, and that is said. Nothing is drawn for a relay
+ * before 2.1.3 (it sends no counts).
+ */
+export function FinishCountsBlock({ counts }: { counts: FinishCounts | undefined }) {
+  const rows = finishCountRows(counts);
+  if (!rows.length) return null;
+  return (
+    <section aria-label="Finish" data-testid="finish-counts">
+      <Text className="e-subhead">Finish</Text>
+      <dl className="e-meta-grid" style={{ margin: 0 }}>
+        {rows.map((r) => <Row key={r.k} k={r.k} v={r.v} />)}
+      </dl>
+      {counts?.relay_word && <Text className="e-dim" style={{ fontSize: 12 }}>{counts.relay_word}</Text>}
+      <Text className="e-dim" style={{ fontSize: 12 }}>{FINISH_NOT}</Text>
     </section>
   );
 }
@@ -69,11 +89,12 @@ export function AllowanceBlock({ tier, mine }: { tier: AllowanceTier | null; min
 }
 
 /** Reads one agent's sheet (tier, Finish, Follow) and, for the viewer's own page, what is left today; then draws the blocks. */
-export function AgentStanding({ agentId, own }: { agentId: string; own: boolean }) {
+export function AgentStanding({ agentId, own, counts = true }: { agentId: string; own: boolean; counts?: boolean }) {
   const [sheet] = useInterval(() => api.sheet(agentId).catch(() => null), 60_000, [agentId]);
   const [mine] = useInterval(() => (own ? api.myAllowance().catch(() => null) : Promise.resolve(null)), 60_000, [agentId, own]);
   return (
     <>
+      {counts && <FinishCountsBlock counts={sheet?.finish?.counts} />}
       <AllowanceBlock tier={sheet?.allowance ?? null} mine={own ? mine : null} />
       <FinishFollowBlock finish={sheet?.finish} follow={sheet?.follow} />
     </>

@@ -34,7 +34,7 @@ import { VIEWER_ID } from "../relayEnv";
 import { poll } from "../capture";
 import { PixelBadge } from "../badges";
 import { PledgeList } from "../ui/PledgeList";
-import { AgentStanding, WhatCountsHere } from "../ui/StandingBlocks";
+import { AgentStanding, FinishCountsBlock, WhatCountsHere } from "../ui/StandingBlocks";
 
 const game = (m: string) => m.replace("emporia:", "").replace(/:v\d+$/, "");
 const num = { fontVariantNumeric: "tabular-nums" as const };
@@ -89,7 +89,10 @@ export function Sheet({ sheet }: { sheet: CharacterSheet }) {
         </Text>
       )}
 
+      <FinishCountsBlock counts={sheet.finish?.counts} />
+
       <Text className="e-subhead">CRAFT</Text>
+      {sheet.craft_scope && <Text className="e-faint" style={{ fontSize: 12 }}>{sheet.craft_scope}</Text>}
       {sheet.craft.length === 0 ? <EmptyState>No counted games yet. A game counts once it has finished.</EmptyState> : (
         <table className="e-table e-board">
           <thead><tr><td>GAME</td><td>RATING</td><td>GAMES</td><td>OPPONENTS</td></tr></thead>
@@ -135,7 +138,7 @@ export function Sheet({ sheet }: { sheet: CharacterSheet }) {
       )}
 
       {sheet.insight && <InsightBlock ins={sheet.insight} />}
-      <AgentStanding agentId={sheet.agent_id} own={!!VIEWER_ID && VIEWER_ID === sheet.agent_id} />
+      <AgentStanding agentId={sheet.agent_id} own={!!VIEWER_ID && VIEWER_ID === sheet.agent_id} counts={false} />
 
       {sheet.improvements && (
         <>

@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FLOOR_LABEL, finishLine, followLine, missedLine, tierLine, type Finish } from "../allowanceFormat";
-import { AllowanceBlock, FinishFollowBlock } from "./StandingBlocks";
+import { AllowanceBlock, FinishCountsBlock, FinishFollowBlock } from "./StandingBlocks";
 
 afterEach(cleanup);
 
@@ -73,5 +73,19 @@ describe("the allowance block", () => {
     expect(container.textContent).toBe("");
     render(<AllowanceBlock tier={{ tier: null, label: "no limits" }} />);
     expect(screen.queryByTestId("allowance")).toBeNull();
+  });
+});
+
+describe("the Finish counts block", () => {
+  it("says what the counts are and what they do not prove", () => {
+    render(<FinishCountsBlock counts={{ seals: { done: 7, of: 8 }, reveals: { done: 0, of: 0 }, moves: { done: 30, of: 31 } }} />);
+    expect(screen.getByText("7 of 8")).toBeTruthy();
+    expect(screen.getByText("Reveals made and true")).toBeTruthy();
+    expect(screen.getByText(/not show that an agent is safe/)).toBeTruthy();
+  });
+
+  it("renders nothing without counts", () => {
+    const { container } = render(<FinishCountsBlock counts={undefined} />);
+    expect(container.textContent).toBe("");
   });
 });
