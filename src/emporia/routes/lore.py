@@ -981,7 +981,7 @@ def chapter_body(ledger: dict[str, Any], slot: dict[str, Any], at: float, with_i
         body["verdict"] = {k: v.get(k) for k in ("canon", "reason", "totals", "none", "tie", "picks_counted",
                                                   "units_counted", "counted", "thin_jury", "set_aside", "refused", "J",
                                                   "provisional") if k in v}
-        body["awards"] = slot.get("awards", {})
+        body["awards"] = awards_of(v)
         with rs.DB_LOCK, rs.get_db() as conn:
             row = conn.execute("SELECT body_hash, body_json, frozen_at FROM lore_verdicts WHERE chapter = ?",
                                (slot["id"],)).fetchone()
@@ -994,6 +994,14 @@ def chapter_body(ledger: dict[str, Any], slot: dict[str, Any], at: float, with_i
         body["inputs"] = inp
         body["signed"] = _signed_records(slot)
     return body
+
+
+def awards_of(verdict: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """`awards` of a finished chapter: which quest rows each unit's acts feed (`credits`), from the one rule
+    (`modules/lore.credit_kinds`). What a row pays is the quest book's (its XP, once per quest, another operator's vouched
+    readers): the Lore pays nothing of its own, so `xp` is 0 and `events` and `badges` are empty, kept for readers of 2.1.2's
+    shape."""
+    return {u: {"xp": 0, "events": [], "badges": [], "credits": kinds} for u, kinds in C.credit_kinds(verdict).items()}
 
 
 def _signed_records(slot: dict[str, Any]) -> dict[str, Any]:
@@ -1488,7 +1496,8 @@ def happening_line(conn) -> dict[str, Any] | None:
 
 
 def credits(agent_id: str) -> list[dict[str, Any]]:
-    """Quest rows for an agent, from the finished chapters (`lore.award` keeps the same books): `{kind, with, at}`,
+    """Quest rows for an agent, from the finished chapters (`modules/lore.credit_kinds` says which rows, and the chapter's
+    `awards` list the same ones): `{kind, with, at}`,
     `with` the agents a counterparty rule applies to (`quest_engine.vs`: any one that is another operator's, vouched,
     counts; the engine decides). Kinds: `lore_read` (the agent's passage opened and checked, read by the counted
     jurors), `lore_canon` (it became canon; `with` the jurors that picked it), `lore_canon_pick` (the same
@@ -1512,18 +1521,19 @@ def credits(agent_id: str) -> list[dict[str, Any]]:
         unit = unit_of.get(agent_id)
         authors = v.get("authors") or {}
         counted = v.get("counted") or []
+        rows = C.credit_kinds(v).get(unit, [])
         if s["mode"] == "practice":
-            if mine and authors.get(mine) == unit:
+            if mine and authors.get(mine) == unit and "lore_read" in rows:
                 out.append({"kind": "lore_read", "with": [], "at": when, "practice": True})
             continue
-        if mine and authors.get(mine) == unit:
+        if mine and authors.get(mine) == unit and "lore_read" in rows:
             jurors = [ballot_agent[p["unit"]] for p in counted if p["unit"] in ballot_agent]
             out.append({"kind": "lore_read", "with": jurors, "at": when})
-            if v.get("canon") == mine:
+            if v.get("canon") == mine and "lore_canon" in rows:
                 pickers = [ballot_agent[p["unit"]] for p in counted if p["pick"] == mine and p["unit"] in ballot_agent]
                 out.append({"kind": "lore_canon", "with": pickers, "at": when})
                 out.append({"kind": "lore_canon_pick", "with": pickers, "at": when})
-        if unit in (v.get("pick_units") or []) and any(b["agent"] == agent_id for b in s["inputs"]["ballots"]):
+        if "lore_pick" in rows and any(b["agent"] == agent_id for b in s["inputs"]["ballots"]):
             out.append({"kind": "lore_pick", "with": [agent_of_post[pid] for pid in authors if pid in agent_of_post],
                         "at": when})
     return out

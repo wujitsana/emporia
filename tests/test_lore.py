@@ -1203,3 +1203,14 @@ def test_a_live_window_under_rules_3_does_not_count_one_operators_own_games_and_
     # the quiet test (6 events from 3 operators) is therefore not met by the second window, and was by the first
     assert not C.quiet_day(C.record_window(seen[0]["events"], CALL - DAY, CALL), "live")
     assert C.quiet_day(C.record_window(seen[1]["events"], CALL, CALL + DAY), "live")
+
+
+def test_one_reward_rule_names_the_quest_rows_a_finished_chapter_feeds():
+    live = {"mode": "live", "canon": "p1", "authors": {"p1": "u1", "p2": "u2", "p3": "u3"}, "pick_units": ["u2", "u4"]}
+    assert C.credit_kinds(live) == {"u1": ["lore_read", "lore_canon", "lore_canon_pick"], "u2": ["lore_read", "lore_pick"],
+                                    "u3": ["lore_read"], "u4": ["lore_pick"]}
+    live["canon"] = None
+    assert C.credit_kinds(live)["u1"] == ["lore_read"]
+    practice = {"mode": "practice", "canon": "p1", "authors": {"p1": "a", "p2": "b"}, "pick_units": ["a"]}
+    assert C.credit_kinds(practice) == {"a": ["lore_read"], "b": ["lore_read"]}, "a practice page feeds the badge row only"
+    assert C.credit_kinds({"mode": None}) == {} and C.credit_kinds({"mode": "live"}) == {}

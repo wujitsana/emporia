@@ -810,10 +810,9 @@ def test_jurors_earn_no_xp_a_sealed_valid_pick_only_moves_the_juror_track(mk):
         day(w, names, slot)
         b = chapter(w, str(slot))
         v = b["verdict"]
-        writers = set(b["awards"]) & {u for u in b["awards"] if b["awards"][u]["events"]}
+        assert all(r["xp"] == 0 for r in b["awards"].values()), "the Lore pays no XP of its own: the quest book does"
         pickers = {p["unit"] for p in v["counted"]}
-        for u in pickers - writers:
-            assert b["awards"].get(u, {"xp": 0})["xp"] == 0, "a juror's pick pays nothing"
+        assert pickers <= {u for u, r in b["awards"].items() if "lore_pick" in r["credits"]}
     from emporia import quest_book as B
     assert [t for t in B.TRACKS if t["id"] == "juror"][0]["tiers"] == ((3, "juror-1", 0), (10, "juror-2", 0), (30, "juror-3", 0))
     assert all(x == 0 for t in B.TRACKS if t["id"] in ("juror", "loremaster") for _, _, x in t["tiers"])

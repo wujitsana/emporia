@@ -240,7 +240,6 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     history: list[dict[str, Any]] = []         # called pages: {"mode", "canon"}
     live_outcomes: list[dict[str, str]] = []
-    state = C.new_state()
     recents = {"live": C.new_recent(), "practice": C.new_recent()}   # the cards the next draw must avoid, per kind
     arc_voice: dict[str, str] = {}      # the voice recorded at the first called chapter of each kind's current arc
     carry: list[dict[str, Any]] = []
@@ -314,11 +313,6 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
             history.append({"mode": v["mode"], "canon": ("post:" + canon) if canon else None})
             if v["mode"] == "live":
                 live_outcomes.append(v.get("outcome") or {})
-            if not v["provisional"]:
-                awards, state = C.award(v, state)
-                slot["awards"] = awards
-            else:
-                slot["awards"] = {}
         # what the next slot carries
         window = C.record_window(evs, prev_call, call_ts, carry)
         if not called or v.get("reason") in CARRIES:

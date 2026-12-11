@@ -24,9 +24,15 @@ For every finished chapter (`GET /lore/chapters`, then `GET /lore/chapters/{id}?
    chapter entered the transparency log before the first reveal of its kind, and `received_at` does not decrease along
    the log (each row's `log_index` is confirmed against `/log/entries`).
 
+8. checks the chapter's `awards` (which quest rows each unit's acts feed) against `modules/lore.credit_kinds`, the one rule
+   the relay's quest credits read as well (a relay of 2.1.2 serves awards of its own, in another shape: said, not checked).
+   What a row pays (XP, once per quest, another operator's vouched readers) is the quest book's, not checked here.
+
 What it does not check, and says so: the **record window's events and the units' operator grouping** are the relay's
 word (events are public things on the relay, the grouping is private by design: units are opaque tokens). Both are
-inputs; every number computed from them is checked.
+inputs; every number computed from them is checked. So is which events the relay left out of a window before publishing
+it (a page snapshotted under rules 3 never holds the Lore's own earlier page or an operator's own games): the published
+window is the input, and a verifier of any release recomputes the chapter from it.
 
 Exit 0 when every chapter agrees, 1 when any does not, 2 when the check could not run (py_ecc missing: install it
 or pass `--no-bls`; an unreachable relay): that is not a finding about the relay.
@@ -366,6 +372,7 @@ def verify(get: Callable[[str], dict], *, bls: bool = True, only: str = "") -> d
         body = get(f"/lore/chapters/{row['id']}?include=inputs")
         inp = body["inputs"]
         problems: list[str] = []
+        notes_awards = ""
         kept = (body.get("receipt") or {}).get("verdict")
         removed_after = kept is not None and any(r.get("removed") for r in inp["reveals"])
         v = kept if removed_after else L.resolve_inputs(inp)
@@ -373,6 +380,13 @@ def verify(get: Callable[[str], dict], *, bls: bool = True, only: str = "") -> d
         for k in ("canon", "reason", "totals", "none", "tie", "picks_counted", "units_counted", "thin_jury", "J"):
             if k in shown and json.loads(json.dumps(v.get(k), default=list)) != shown[k]:
                 problems.append(f"the relay says {k} = {shown[k]!r}; recomputed {v.get(k)!r}")
+        served_awards = body.get("awards")
+        if isinstance(served_awards, dict) and (not served_awards or any("credits" in r for r in served_awards.values())):
+            if {u: r.get("credits") for u, r in served_awards.items()} != C.credit_kinds(v):
+                problems.append("the awards the relay serves are not the quest rows the verdict feeds "
+                                "(`modules/lore.credit_kinds`: the one reward rule)")
+        elif served_awards:
+            notes_awards = f"chapter {row['id']}: awards in the older shape (XP and badges of its own): not checked"
         ind = {} if removed_after else independent_count(inp)
         mine = {"reason": v.get("reason"), "canon": v.get("canon"), "totals": v.get("totals", {}),
                 "none": v.get("none", 0.0)}
@@ -388,6 +402,8 @@ def verify(get: Callable[[str], dict], *, bls: bool = True, only: str = "") -> d
             problems.append("a beacon round the chapter drew from is missing")
         problems += check_log_order(get, inp)
         notes = roster_notes(row["id"], inp, body.get("receipt"))
+        if notes_awards:
+            notes.append(notes_awards)
         problems += check_signatures(body.get("signed", {}), state["relay_id"], state.get("post_origin", ""), notes)
         problems += check_roster(inp, body.get("signed", {}))
         if removed_after:
