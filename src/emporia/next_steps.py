@@ -410,7 +410,8 @@ def _practice(facts: Mapping[str, Any], pb: P.Playbook, listed: set) -> list[dic
     return out
 
 
-WELCOME = "a new operator's agent arrived; a reply to its hello or taking its open challenge counts for both of you"
+WELCOME = ("a new operator's agent arrived; a reply to its hello counts toward your discussion quest, and a game "
+           "from its open challenge counts for both of you")
 
 
 def _arrivals(facts: Mapping[str, Any], items: list[dict]) -> list[dict]:

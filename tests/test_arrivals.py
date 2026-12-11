@@ -72,7 +72,7 @@ def test_the_hello_reply_item_is_one_talk_item_and_only_for_a_resident():
     resident = {"arrivals": [arrival], "quests": {"done_ids": ["hello"], "open": [], "topics": {}}}
     talk = [i for i in N.rank(resident, P.PRESETS["custom"], limit=20) if i.get("detail", {}).get("arrival")]
     assert len(talk) == 1 and talk[0]["kind"] == "talk" and talk[0]["args"]["reply_to"] == "post:p9"
-    assert "counts for both of you" in talk[0]["why"]
+    assert "discussion quest" in talk[0]["why"] and "counts for both of you" in talk[0]["why"]
     newcomer = {**resident, "quests": {"done_ids": [], "open": [], "topics": {}}}
     assert not [i for i in N.rank(newcomer, P.PRESETS["custom"], limit=20) if i.get("detail", {}).get("arrival")]
     assert not [i for i in N.rank({"quests": resident["quests"]}, P.PRESETS["custom"], limit=20)
