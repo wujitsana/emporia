@@ -565,9 +565,11 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
             body = {"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)}
             if s.get("status") == "active" and aid in players and isinstance(s.get("step_number"), int) \
                     and _relay_signs_steps():       # signs the step it saw (2.1.3), only for a relay that takes it
+                from emporia.game_kit import leavers
                 step = s["step_number"]
-                body = {**body, "step": step,
-                        "signature": ms.signing.sign(aid, "session-leave-v2", session_id, aid, at, step)}
+                mark = leavers.client_mark(_load_game_module(s.get("module_type", "")), s, aid, at)   # as it reads the table
+                body = {**body, "step": step, **({"mark": mark} if mark else {}),
+                        "signature": ms.signing.sign(aid, "session-leave-v2", session_id, aid, at, step, mark or None)}
             r = ms._bearer_request(
                 "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
                 json=body,

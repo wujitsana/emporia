@@ -106,17 +106,41 @@ def moves_only(log: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
     return None if log is None else [e for e in log if not is_leave(e)]
 
 
-def leave_payload(agent_id: str, stable_id: str, at: str, step: int, running: bool = False) -> dict[str, Any]:
+def leave_payload(agent_id: str, stable_id: str, at: str, step: int, running: bool = False,
+                  mark: dict[str, Any] | None = None) -> dict[str, Any]:
     """The logged payload of a leave. `running` (with the step) marks a v2 leave: its signature covers the step and that
     the table was running (`wire.signed_session_leave_v2_payload`); without it the signature is the 2.1.2 one."""
     return {"agent_id": agent_id, "stable_id": stable_id, "at": at, "step": step,
-            **({"running": True} if running else {})}
+            **({"running": True} if running else {}), **({"mark": mark} if mark else {})}
 
 
-#: How far from a leave's signed `at` the relay's own clock may have been when it wrote the mark (a client signs, then
-#: sends): a mark that depends on the time (Tesseract's round) is accepted when it is the one any time within this
-#: many seconds of `at` gives.
+#: How far from the relay's own clock a v2 leave's signed `at` may be: the relay marks the leave as the rules read the
+#: table at that signed time (`seat_left(state, who, at)`), so the mark is the same for the relay, the player and every
+#: verifier, and a seat cannot back-date its leave by more than this.
 MARK_SKEW_S = 120
+
+
+def at_ts(at: Any) -> float | None:
+    """A leave's signed `at` as seconds, or None when it is not a time."""
+    from emporia import wire
+    when = wire.when_of(at)
+    return None if when is None else when.timestamp()
+
+
+def client_mark(module: Any, session: dict[str, Any], who: str, at: str) -> dict[str, Any]:
+    """What `who`'s leave marks besides its step, as a client reads it from the served `session` (`module`: the game's
+    class here, None when not installed): `seat_left` of a table that plays on without the seat, at the time it signs.
+    {} for a forfeit, a game that keeps nothing, or a table this client cannot read: the leave then signs no mark."""
+    from emporia.module_sdk import SessionState
+    ts = at_ts(at)
+    try:
+        state = SessionState.from_dict(session["state"])
+        if module is None or ts is None or not module.PLAYS_ON_WITHOUT_A_SEAT \
+                or len(active(list(session.get("participants") or []), state.metadata)) < 3:
+            return {}
+        return dict(module.seat_left(state, who, ts))
+    except Exception:  # noqa: BLE001 - a table this client cannot read is left with the plain v2 leave
+        return {}
 
 
 #: What a relay that takes a leave signed with the table's step says on /health (2.1.3).
@@ -141,8 +165,8 @@ def _signed_leave_ok(sid: str, stable: str, at: str, pl: dict[str, Any], signatu
     if not at_key:
         return False, False
     if pl.get("running") is True and _is_step(pl.get("step")):
-        return identity.verify(wire.signed_session_leave_v2_payload(sid, stable, at, pl["step"]), signature or "",
-                               at_key), True
+        return identity.verify(wire.signed_session_leave_v2_payload(sid, stable, at, pl["step"], pl.get("mark")),
+                               signature or "", at_key), True
     return identity.verify(wire.signed_session_leave_payload(sid, stable, at), signature or "", at_key), False
 
 
@@ -161,35 +185,6 @@ def _place_problem(log: list[dict[str, Any]], entry: dict[str, Any], step: int) 
     if after is not None and after["step_number"] != step:
         return f"it signs step {step}, and the move after it in the log was signed at step {after['step_number']}"
     return ""
-
-
-def _orderable(value: Any) -> float | None:
-    """A mark's value as a number to place between two others: a whole number or a time, else None."""
-    from emporia import wire
-    if _is_step(value) or isinstance(value, float):
-        return float(value)
-    when = wire.when_of(value) if isinstance(value, str) else None
-    return None if when is None else when.timestamp()
-
-
-def _mark_agrees(mark: dict[str, Any], seen: list[dict[str, Any]]) -> bool:
-    """Whether the stored `mark` is what the game's rules give for the leave, `seen` being what they give at the times
-    around its signed `at` (`MARK_SKEW_S`). A field the same at every time must match exactly; one that moves with the
-    time (the round a seat left in, the time a phase opened) must lie between what the earliest and the latest time
-    give."""
-    same = [m for m in seen if set(m) == set(mark)]
-    if not same:
-        return False
-    for key, value in mark.items():
-        values = [m[key] for m in same]
-        if all(v == values[0] for v in values):
-            if value != values[0]:
-                return False
-            continue
-        placed, mine = [_orderable(v) for v in values], _orderable(value)
-        if mine is None or None in placed or not min(placed) <= mine <= max(placed):  # type: ignore[type-var]
-            return False
-    return True
 
 
 def _renamed_log(session: dict[str, Any], entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -231,12 +226,11 @@ def _state_before(module: Any, session: dict[str, Any], prefix: list[dict[str, A
 def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], signed_v2: dict[str, dict[str, Any]],
                    v1: set[str]) -> list[tuple[str, str, str]]:
     """The findings about the marks `metadata.left` holds: each mark is the relay's word until the module's own
-    `seat_left` on the table as the signed log leaves it before the seat's leave, at the step and time the leave signed,
-    gives the same. A stored mark that differs FAILs; a seat of a game that plays on whose leave is not v2 (the step is
-    unsigned, so its place in the log is the relay's word) or whose state cannot be rebuilt is "unchecked": its mark
+    `seat_left` on the table as the signed log leaves it before the seat's leave, at the step and the time the leave
+    signed, gives the same, to the letter (no window: the rules read the signed time, so nothing is left to the relay's
+    clock). A mark the leave itself signs (`mark`) must be the same. A stored mark that differs FAILs; a seat of a game
+    that plays on whose leave is not v2 (the step is unsigned, so its place in the log is the relay's word) or whose state cannot be rebuilt is "unchecked": its mark
     decides the result. A forfeit's mark is the signed step alone."""
-    from datetime import datetime
-
     from emporia.module_sdk import MODULE_REGISTRY, InteractionModule, load_bundled_modules
     out: list[tuple[str, str, str]] = []
     stored = left_of((session.get("state") or {}).get("metadata"))
@@ -266,20 +260,22 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], signed_v2
         want = {"step": step}
         if plays_on:
             state = _state_before(module, session, entries[:i], gone, step)
-            if state is None:
+            ts = at_ts(pl.get("at"))
+            if state is None or ts is None:
                 out.append(("leave_mark", "unchecked", f"{who}'s mark cannot be rebuilt from the signed log"))
                 gone[who] = mark
                 continue
             try:
-                ts = datetime.fromisoformat(str(pl.get("at"))).timestamp()
-                seen = [{"step": step, **module.seat_left(state, who, ts + k * MARK_SKEW_S / 2)}
-                        for k in (-2, -1, 0, 1, 2)]
+                want = {"step": step, **module.seat_left(state, who, ts)}
             except Exception:  # noqa: BLE001 - a rule that cannot run on the rebuilt state gives no mark to compare
                 out.append(("leave_mark", "unchecked", f"{who}'s mark cannot be recomputed from the signed log"))
                 gone[who] = mark
                 continue
-            want = mark if _mark_agrees(mark, seen) else seen[2]
-        if mark != want:
+        if "mark" in pl and {"step": step, **pl["mark"]} != want:
+            out.append(("leave_mark", "fail", f"{who}'s leave signs the mark {pl['mark']}, and the rules give "
+                                              f"{ {k: v for k, v in want.items() if k != 'step'} } at the step and "
+                                              "time it signed"))
+        elif mark != want:
             out.append(("leave_mark", "fail", f"the record's mark for {who}'s leave is {mark}, and the signed leave "
                                               f"and the signed log give {want}"))
         else:

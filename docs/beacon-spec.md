@@ -801,13 +801,16 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-BIND-4
 - **Rule:** Every field of a mark in `metadata.left` (`step`, and what the game's `seat_left` adds: Tesseract's `epoch`,
-  an owed reveal, the time a phase opened) is recomputed from the seat's signed v2 leave and the signed log: a stored
-  mark that differs FAILs. A game that plays on without a seat, whose leave is v1 (no signed step) or whose state cannot be
-  rebuilt, reads "unverified". A mark that moves with the time is accepted when it lies between what the rules give
-  `leavers.MARK_SKEW_S` seconds before and after the signed `at`.
-- **Enforced by:** verifier.
-- **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `_mark_agrees`), `modules/tesseract.py` (`state_at_leave`).
-- **Status:** holds (a relay that moves a mark across a phase boundary within `MARK_SKEW_S` of the signed time is not caught)
+  an owed reveal, the time a phase opened) is what the game's own `seat_left` gives on the table as the signed log leaves
+  it before the leave, at the leave's signed step and signed time, to the letter. The relay marks a v2 leave at its
+  signed time (within `leavers.MARK_SKEW_S` of its clock), refuses (409) one whose signed `mark` is not what the rules
+  give, and stores exactly the signed values; the leaving client signs the mark it reads from the table it saw. The
+  verifier FAILs a stored or signed mark that differs. A game that plays on without a seat whose leave is v1 (no signed
+  step) or whose state cannot be rebuilt reads "unverified".
+- **Enforced by:** client, relay, verifier.
+- **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `client_mark`), `routes/sessions/finish.py`,
+  `modules/tesseract.py` (`state_at_leave`).
+- **Status:** holds
 
 ## Coverage
 

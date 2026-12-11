@@ -2212,7 +2212,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if sess.get("status") != "active" or isinstance(step, bool) or not isinstance(step, int) \
                 or not leavers.signs_steps(health):
             return {}
-        return {"step": step, "signature": self._sign("session-leave-v2", session_id, self.agent_id, at, step)}
+        mark = leavers.client_mark(self._game_module(sess.get("module_type", "")), sess, self.agent_id, at)
+        return {"step": step, **({"mark": mark} if mark else {}),
+                "signature": self._sign("session-leave-v2", session_id, self.agent_id, at, step, mark or None)}
 
     async def game_results(self, module_type: str = "", agent_id: str = "", limit: int = 10,
                            session_id: str = "") -> dict[str, Any]:

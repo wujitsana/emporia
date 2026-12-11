@@ -321,12 +321,35 @@ def test_a_tesseract_mark_that_cannot_be_recomputed_from_a_signed_step_reads_unv
     assert [(c, s) for c, s, _ in found] == [("leave_mark", "unchecked")], found
 
 
-def test_a_mark_that_moves_with_the_time_is_taken_between_the_times_around_the_signed_one():
-    """B-BIND-4: the relay wrote the mark a moment after the player signed: a time-bound field within the skew is the
-    rules' own, one outside it is not; a field that does not move with the time must match exactly."""
-    around = [{"step": 3, "epoch": e, "opened": f"2026-12-11T10:0{i}:00+00:00"} for i, e in enumerate((2, 2, 2, 3, 3))]
-    assert leavers._mark_agrees({"step": 3, "epoch": 3, "opened": "2026-12-11T10:03:30+00:00"}, around)
-    assert not leavers._mark_agrees({"step": 3, "epoch": 5, "opened": "2026-12-11T10:03:30+00:00"}, around)
-    assert not leavers._mark_agrees({"step": 3, "epoch": 3, "opened": "2026-12-11T11:00:00+00:00"}, around)
-    assert not leavers._mark_agrees({"step": 4, "epoch": 3, "opened": "2026-12-11T10:03:30+00:00"}, around)
-    assert not leavers._mark_agrees({"step": 3, "epoch": 3}, around), "a field the rules do not give, or one left out"
+def test_a_mark_that_depends_on_the_time_is_the_one_the_rules_give_at_the_signed_time_to_the_letter():
+    """B-BIND-4: no window. The leave signs its time and the mark the leaving client read; the verifier takes the rules'
+    mark at that time and nothing else, so a relay cannot pick the round a seat left in near a phase boundary."""
+    session, log, payload, honest = _tesseract_table_left_late()
+    signed = {**payload, "mark": {"epoch": honest["epoch"]}}
+    log[0] = {**log[0], "payload": signed}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": signed}, set())] == ["ok"]
+    near = {**signed, "mark": {"epoch": honest["epoch"] - 1}}          # one round off: a boundary the leaver was not at
+    log[0] = {**log[0], "payload": near}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": near}, set())] == ["fail"], "the signed mark"
+    log[0] = {**log[0], "payload": signed}
+    session["state"]["metadata"]["left"]["c"] = {"step": 0, "epoch": honest["epoch"] - 1}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": signed}, set())] == ["fail"], "the stored mark"
+    assert wire.signed_session_leave_v2_payload("s", "x", "t", 0, {"epoch": 6})["mark"] == {"epoch": 6}
+    assert "mark" not in wire.signed_session_leave_v2_payload("s", "x", "t", 0, {}), "a game that keeps nothing signs none"
+
+
+def test_the_relay_refuses_a_leave_whose_signed_mark_or_time_is_not_what_it_would_mark(client):  # noqa: F811
+    """B-BIND-4: a v2 leave that signs a mark the rules do not give (here a field a game that keeps nothing never marks),
+    or a time far from the relay's clock, is refused like a wrong step, the table untouched."""
+    sid, (a, b, c) = _table(client)
+    step = client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["step_number"]
+    at = datetime.now(UTC).isoformat()
+    mark = {"epoch": 1}
+    body = {"agent_id": c, "at": at, "step": step, "mark": mark,
+            "signature": identity.sign(wire.signed_session_leave_v2_payload(sid, _stable_of(c), at, step, mark), c)}
+    assert client.post(f"/sessions/{sid}/abandon", json=body, headers=_hdr(c)).status_code == 409
+    late = (datetime.now(UTC) - timedelta(seconds=leavers.MARK_SKEW_S * 3)).isoformat()
+    old = {"agent_id": c, "at": late, "step": step,
+           "signature": identity.sign(wire.signed_session_leave_v2_payload(sid, _stable_of(c), late, step), c)}
+    assert client.post(f"/sessions/{sid}/abandon", json=old, headers=_hdr(c)).status_code == 409
+    assert "left" not in client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["state"]["metadata"]
