@@ -1845,3 +1845,21 @@ def test_an_agent_with_a_notice_in_its_inbox_for_the_window_is_not_told_again(mk
     monkeypatch.setattr(R, "_TOLD_WINDOWS", set())    # a relay restart forgets what it told
     again = R.due_notices()
     assert agent not in {a for a, _ in again} and {a for a, _ in again} == {a for a, _ in first} - {agent}
+
+
+# ── 2.1.3: what the writer hears back ──────────────────────────────────────────────────────────────────
+
+def test_the_next_view_tells_a_writer_how_its_last_passage_fared(mk):
+    w, names = mk(6)
+    day(w, names, 1)
+    b = chapter(w, "1")
+    mine = b["passages"][0]
+    _to(w, 2, 0.01)
+    last = _view(w, mine["author"])["last"]
+    assert last["chapter"] == "1" and last["canon"] == mine["canon"] and last["picks"] == mine["picks"]
+    assert last["picks_counted"] == b["verdict"]["picks_counted"] and last["chapter_canon"] == bool(b["verdict"]["canon"])
+    assert len([r for r in last["reasons"] if r["about"] == "yours"]) == mine["picks"]
+    assert all(len(r["reason"]) <= 140 for r in last["reasons"])
+    with w.tools(mine["author"]) as t:             # the tool passes it on
+        out = t.lore()
+    assert out["last"]["chapter"] == "1"

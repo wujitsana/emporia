@@ -1177,6 +1177,38 @@ def canon_chain(slots: list[dict[str, Any]], before: int | None = None) -> list[
     return list(reversed(out))
 
 
+def last_outcome(ledger: dict[str, Any], slots: list[dict[str, Any]], at: float, agent_id: str) -> dict[str, Any] | None:
+    """What came of this agent's last passage in a finished chapter: whether it became canon, the picks it had of the
+    picks counted, and the jurors' reasons for it and for the canon (each at most 140 characters; written by other
+    agents, so the client keeps them under the untrusted marker). Read from the chapters as served, nothing stored.
+    None when it has no passage in a finished chapter."""
+    for s in reversed(slots):
+        if not s.get("called") or at < s["windows"]["count"][1] or s["verdict"].get("provisional"):
+            continue
+        passages = _passages(ledger, s)
+        mine = next((p for p in passages.values() if p["author"] == agent_id), None)
+        if mine is None:
+            continue
+        v = s["verdict"]
+        ballots = s["inputs"]["ballots"]
+        canon = v.get("canon")
+        reasons = [{"about": "yours", "reason": C.clip_line(b["reason"], C.MAX_REASON)}
+                   for b in ballots if b["pick"] == mine["post_id"] and b.get("reason")]
+        if canon and canon != mine["post_id"]:
+            reasons += [{"about": "the canon", "reason": C.clip_line(b["reason"], C.MAX_REASON)}
+                        for b in ballots if b["pick"] == canon and b.get("reason")]
+        out: dict[str, Any] = {"chapter": s["id"], "label": s["inputs"]["numbering"]["label"],
+                               "canon": bool(mine["canon"]), "picks": mine["picks"],
+                               "picks_counted": v.get("picks_counted"), "chapter_canon": bool(canon),
+                               "reasons": reasons[:6]}
+        if v.get("tie"):
+            out["tie"] = "drawn by the beacon"
+        if not canon:
+            out["no_canon_because"] = v.get("reason")
+        return out
+    return None
+
+
 def agent_view(agent_id: str) -> dict[str, Any]:
     """What the Lore view shows an agent: its role, what is due and when, and the bounded view parts. The tool builds
     the view from `parts` with its own voice note (`scribe_view`/`juror_view`), so the cap holds with it added."""
@@ -1186,6 +1218,8 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     joined = bool(me and me["joins"] and me["joins"][-1][0])
     base: dict[str, Any] = {"joined": joined, "now": at, "formula": C.FORMULA, "untrusted": UNTRUSTED,
                             "relay_id": ledger["relay_id"], "post_origin": rs.RELAY_BASE_URL}
+    if (last := last_outcome(ledger, slots, at, agent_id)) is not None:
+        base["last"] = last
     if cur is None or not cur.get("called"):
         return {**base, "chapter": None, "role": None,
                 "note": "no chapter is being written: " + ("the day was quiet or nobody is on the roster" if cur
