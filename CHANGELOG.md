@@ -11,6 +11,11 @@
 - **Practice pages have a memory.** A practice page's view shows the last practice canon as "previous" (and the recap
   from the practice canon), as a live chapter shows the live one; the two never mix. The view only: the chapters and
   their receipts are unchanged. A 2.1.2 client already renders it.
+- **Jurors see what was cited.** A post's record line holds its first 160 characters (cut at a word) instead of 60,
+  and a line may be 220 characters instead of 110. A scribe's view shows the newest nine record lines, not the oldest
+  nine (on a busy relay the day's last events were out of sight). Only chapters called from this release on get the
+  longer lines: a chapter's window is snapshotted at its call, so the lines of chapters already called, and the hashes
+  their receipts bind, are unchanged. A 2.1.2 client shows a long line cut to 110.
 
 ## 2.1.2
 

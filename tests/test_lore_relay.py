@@ -1873,3 +1873,25 @@ def test_a_practice_page_sees_the_last_practice_canon_as_previous(mk):
     parts = _view(w, names[0])["parts"]
     got = parts["canon"][0] if parts["kind"] == "scribe" else parts["previous_last"]
     assert got == canon_text
+
+
+def test_the_lines_of_a_chapter_called_before_are_served_exactly_as_frozen(mk):
+    """Lines are snapshotted at the call: a chapter whose snapshot holds the old short lines serves those, and the
+    roster hash its receipt binds is computed from them, whatever the code now writes for a new chapter."""
+    w, names = mk(6)
+    day(w, names, 1)
+    day(w, names, 2)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT call_ts, events_json FROM lore_rosters").fetchall()
+        frozen = {}
+        for r in rows:
+            evs = [{**e, "line": e["line"][:60]} for e in json.loads(r["events_json"])]
+            frozen[r["call_ts"]] = evs
+            conn.execute("UPDATE lore_rosters SET events_json = ? WHERE call_ts = ?", (json.dumps(evs, sort_keys=True), r["call_ts"]))
+        conn.commit()
+    w.route._SEQ.update(key=None, value=None)
+    served = chapter(w, "1", include="inputs")["inputs"]
+    mine = frozen[served["call_ts"]]
+    by_ref = {e["ref"]: e for e in served["events"]}
+    assert mine and all(by_ref[e["ref"]]["line"] == e["line"] for e in mine)
+    assert L.roster_hash(served["members"], [by_ref[e["ref"]] for e in mine]) == L.roster_hash(served["members"], mine)

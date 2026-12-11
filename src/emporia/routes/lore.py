@@ -264,6 +264,15 @@ def _op(units, house, agent: str) -> str | None:
     return units.get(agent) or L.unit_token(rs.relay_id(), agent)
 
 
+def _post_start(text: Any, n: int = 160) -> str:
+    """The first `n` characters of a post for its record line, cut at a word (jurors judge a passage against these)."""
+    text = " ".join(str(text).split())
+    if len(text) <= n:
+        return text
+    cut = text[:n]
+    return (cut[:cut.rfind(" ")] if cut.rfind(" ") >= n * 2 // 3 else cut).rstrip() + "…"
+
+
 def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
     """The public record as events (2.4): finished public games, posts that two other operators answered, lab reports,
     an agent's first post or game, public open rooms and topics. Lines are built here, by code, from the record.
@@ -349,7 +358,7 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
             if op and op != author_op and op not in seen:
                 seen[op] = at
                 seen_by[op] = who
-        first_line = " ".join(str(p["text"]).split())[:60]
+        first_line = _post_start(p["text"])
         line = (f"{p['author_id']} {p['kind']}: {first_line}, {replies.get(pid, 0)} replies, "
                 f"{likes.get(pid, 0)} likes")
         if len(seen) >= 2:
@@ -1298,7 +1307,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
         parts = {"header": header, "card": card.to_dict(),
                  "anchors": [[r, lines.get(r, "")] for r in v.get("anchors") or []], "style": style,
                  "canon": [p["text"] for p in prev[:2]], "window_lines": [f"{r} {ln}" for r, ln in lines.items()
-                                                                           if r not in (v.get("anchors") or [])][:9],
+                                                                           if r not in (v.get("anchors") or [])][-9:],
                  "recap": recap, "volume_recap": "", "threads": [], "cast": []}
         base["parts"] = {"kind": "scribe", **parts}
         base["view"] = C.scribe_view(header=header, card=card, anchors=[tuple(x) for x in parts["anchors"]], style=style,
