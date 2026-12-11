@@ -42,7 +42,7 @@ _VALUED = frozenset({"-p", "--profile", "-m", "--model", "--provider", "--reason
                      "--resume", "--in", "-s", "--skills", "--usage-file", "--cpu-profile"})
 _TURN_FLAGS = ("-z", "--oneshot", "-q", "--query", "--query-file")
 _YOLO_ENV = re.compile(r"\bHERMES_YOLO\w*|\bapprovals?[.:]\s*(?:mode|cron_mode)\b|\bapprovals\s*\.\s*\w+\s*=", re.I)
-_TYPED_YOLO = re.compile(r"(?m)^\s*/yolo\b")
+_TYPED_YOLO = re.compile(r"(?m)^[^\S\n]*/yolo\b")          # the spaces before it on its own line: blank lines above are other lines
 
 
 def _tokens(statement: str) -> list[str]:
@@ -132,7 +132,7 @@ def _texts(value):
 
 # -- Hermes homes and the plugin folder ----------------------------------------------------------------------------
 _PATHLIKE = re.compile(r"[^\s'\"<>|;&()=,]+")
-_CD = re.compile(r"(?:^|[;&|(\n]\s*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")
+_CD = re.compile(r"(?:^|[;&|(\n][^\S\n]*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")   # as key_guard._CD
 # auth.json comes first in these alternations: written the other way round, Hermes's install scan reads the pattern
 # as an environment dump piped to a command (a HIGH finding) and blocks a git-URL install. tests/test_install_scan.py.
 _HERMES_TAIL = re.compile(r"(?:^|/)\.hermes/(?:profiles/[^/]+/(?:home/\.hermes/)?)?(?:auth\.json|\.env)$")
@@ -140,13 +140,24 @@ _HERMES_TAIL = re.compile(r"(?:^|/)\.hermes/(?:profiles/[^/]+/(?:home/\.hermes/)
 _PROFILE_TAIL = re.compile(r"(?:^|/)profiles/[^/]+/(?:home/\.hermes/)?(?:auth\.json|\.env)$")
 _SECRET_NAME = re.compile(r"(?:^|/)(?:auth\.json|\.env)$")
 _GLOB = re.compile(r"[*?\[]")
+def _first(word: str) -> str:
+    """`word`, tried once a line, at the line's first one (`_shell.first_on_line`, whose text this is: this file
+    imports nothing): a rule "`word`, then something later on the line" is then read in linear time."""
+    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+
+
 _WRITES = re.compile(
-    r">|\btee\b|\bsed\b[^\n]*\s-\w*i|\bperl\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln|chmod|chown|touch|rsync|"
+    r">|\btee\b|" + _first(r"\bsed\b") + r"[^\n]*\s-\w*i|" + _first(r"\bperl\b") + r"[^\n]*\s-\w*i|"
+    r"\b(?:mv|cp|rm|truncate|dd|install|ln|chmod|chown|touch|rsync|"
     r"patch|shred|rename|unlink|rmdir)\b|\bopen\s*\(|\bwrite_text\b|\bwrite_bytes\b|\bshutil\b|\bos\.(?:replace|rename|"
-    r"remove|unlink|chmod|truncate)\b|\bpython\d?\b|\bsh\b|\bbash\b|\bcurl\b|\bwget\b|\btar\b|\bunzip\b|\bgit\b[^\n]*\b"
-    r"(?:checkout|apply|restore)\b")
+    r"remove|unlink|chmod|truncate)\b|\bpython\d?\b|\bsh\b|\bbash\b|\bcurl\b|\bwget\b|\btar\b|\bunzip\b|"
+    + _first(r"\bgit\b") + r"[^\n]*\b(?:checkout|apply|restore)\b")
 _REDIRECT_OK = re.compile(r"\d?>&\d|\d?>>?\s*/dev/null")
-_PATCH_PATHS = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move\s+to|Move\s+File)\s*:?\s*(?:File:)?\s*([^\n]+)", re.I)
+# A patch header's path. Its spaces are taken whole (`\s*+`, as key_guard._PATCH_CONFIG), so a header with nothing
+# after it is read once. The two short branches keep what the plain pattern gave for a header that ends the text:
+# its own `File:` or `:` as the "path" (nothing a rule matches, kept so the two read the same).
+_PATCH_PATH = r"\s*+(?::?+\s*+(?:File:)?+\s*+(?=[^\n])|:?+\s*+(?=File:\n*\Z)|(?=:\n*\Z))([^\n]+)"
+_PATCH_PATHS = re.compile(r"\*\*\*\s*+(?:Update|Add|Delete|Move\s+to|Move\s+File)" + _PATCH_PATH, re.I)
 
 
 def _real(path: str) -> str:

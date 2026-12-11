@@ -36,7 +36,9 @@ _INSTRUCTION_NAMES = frozenset({"agents.md", "agents.override.md", "claude.md", 
 #: What a prompt must not carry from the agent's text: control and escape sequences, direction and zero-width marks.
 _UNSAFE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b.?"
                      r"|[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
-_PATCH_PATHS = re.compile(r"\*\*\*\s*(?:Update|Add|Move\s+to|Move\s+File)\s*:?\s*(?:File:)?\s*([^\n]+)", re.I)
+# (Spaces taken whole, and the two short branches for a header that ends the text: as key_guard_hermes._PATCH_PATHS.)
+_PATCH_PATHS = re.compile(r"\*\*\*\s*+(?:Update|Add|Move\s+to|Move\s+File)"
+                          r"\s*+(?::?+\s*+(?:File:)?+\s*+(?=[^\n])|:?+\s*+(?=File:\n*\Z)|(?=:\n*\Z))([^\n]+)", re.I)
 _ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
 
 

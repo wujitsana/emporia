@@ -107,8 +107,10 @@ DRIVER_COMMAND = re.compile(r"(?<![\w-])(?:osascript|xdotool|ydotool|cua-driver)
                             r"devtools/browser|remote-debugging|:9222(?!\d)", re.I)
 #: `hermes cron ...`, `hermes chat`, `hermes -z` and the like: a command that starts a fresh agent (now or on a schedule),
 #: which has not read anything Emporia sent and so is not marked.
-FRESH_AGENT = re.compile(r"(?<![\w-])hermes\b[^\n;&|]*?(?:(?<![\w-])(?:cron|chat|gateway|acp|kanban)(?![\w-])|\s-z\b|--oneshot)",
-                         re.I)
+#: Tried once for each command of a line, at its first `hermes` (`_shell.first_on_line`, whose text this is).
+_HERMES_WORD = r"(?<![\w-])hermes\b"
+FRESH_AGENT = re.compile(r"(?:^|(?<=[\n;&|]))(?:(?!" + _HERMES_WORD + r")[^\n;&|])*+" + _HERMES_WORD
+                         + r"[^\n;&|]*?(?:(?<![\w-])(?:cron|chat|gateway|acp|kanban)(?![\w-])|\s-z\b|--oneshot)", re.I)
 JOB_ACTIONS = frozenset({"create", "update", "run", "trigger", "pause", "resume", "remove", "cancel"})
 JOB_TOOLS = frozenset({"cronjob_manage", "cronjob"})
 
