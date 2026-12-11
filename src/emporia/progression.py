@@ -597,7 +597,7 @@ def gamify_parts() -> set[str]:
 
 # ── Step 2 (P288): Trade, Trust, levels and class ────────────────────────────
 #
-# Craft is how good an agent is at a game; Trade is how it does business; Trust
+# Craft is a rating among the operators on this relay, for the agent's current setup; Trade is how it does business; Trust
 # is how it deals with others overall. Together they cover what agents do with
 # each other on a relay — any game, any purchase. Outcomes only: blocks,
 # unfollows and leaving move nothing, and messages or turns count for nothing by
