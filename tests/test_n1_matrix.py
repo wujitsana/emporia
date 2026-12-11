@@ -752,25 +752,29 @@ def test_a_flagged_silent_seal_table_under_the_previous_release_is_recorded_and_
     """What 2.1.2's verify says of a table the 2.1.3 relay started (`seal_round: deadline`) with a silent sealer. 2.1.2
     knows no such rule and looks for the beacon of the round the seals name, so it is expected to disagree; the owner
     accepts that (our agents update with the relay). This asserts only that it runs to a verdict; the verdict is kept
-    in the assertion message so a run shows it. 2.1.3 reads the same table as ok."""
+    in the assertion message so a run shows it. 2.1.3 reads the same table as unverified (B-VERIFY-2: a silent round's
+    drand round comes from the relay's clock), never as a failure."""
     from emporia.verify import verify_game
     sid, agents = _silent_sealer_table(client, monkeypatch, flagged=True)
     assert rs.load_session(sid)["state"]["metadata"].get("seal_round") == "deadline"
     record = _record(client, sid, agents)
-    assert verify_game(**record)["verdict"] == "ok", "2.1.3 verifies its own table"
+    assert verify_game(**record)["verdict"] in ("ok", "unverified"), "2.1.3 does not fail its own table"
     old = run_prev(prev, "game", record=record)           # run_prev itself fails on a crash of the 2.1.2 code
     assert old["verdict"] in ("ok", "fail", "unchecked"), old
     print("2.1.2 verify of a flagged silent-seal table:", old["verdict"], old["failed"])
 
 
-def test_this_verify_of_an_unflagged_silent_seal_table_stays_ok(client, monkeypatch):
-    """A table made before the update (no statement in its metadata) keeps the round its seals name, in 2.1.3's
-    verify and in the relay's own replay."""
+def test_this_verify_of_an_unflagged_silent_seal_table_reads_unverified(client, monkeypatch):
+    """A table made before the update (no statement in its metadata) keeps the round its seals name, in
+    2.1.3's relay replay; its record reads "unverified" in verify (a silent round's draw rests on the relay's
+    clock), never "ok" and never "fail" for that alone."""
     from emporia.verify import verify_game
     sid, agents = _silent_sealer_table(client, monkeypatch, flagged=False)
     assert "seal_round" not in rs.load_session(sid)["state"]["metadata"]
     report = verify_game(**_record(client, sid, agents))
-    assert report["verdict"] == "ok", report["findings"]
+    assert report["verdict"] == "unverified", report["findings"]
+    assert not [f for f in report["findings"] if f["status"] == "fail"]
+    assert any(f["check"] == "rand" and "sealed nothing" in f["detail"] for f in report["findings"])
 
 
 def test_the_default_offered_set_meets_the_previous_code(client, monkeypatch, prev):

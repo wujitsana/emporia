@@ -181,7 +181,9 @@ def test_verify_the_export_check_and_the_script_agree_on_every_case(module_type,
             assert report["verdict"] == "ok", [f for f in report["findings"] if f["status"] == "fail"]
             assert checked["verdict"] == "ok", [f for f in checked["findings"] if f["status"] == "fail"]
             assert _rand(report)["status"] == "ok" and _rand(checked)["status"] == "ok"
-            assert code == 0 and out.rstrip().endswith("all checks hold"), out
+            # the script reads no keys here (a relay serves them only to a signed-in caller): the commitments are the
+            # relay's word, which it says, and exits 3 (B-VERIFY-8); every other check holds
+            assert code == 3 and "UNVERIFIED commitment signatures: not checked" in out and "  FAIL" not in out, out
             continue
         mine, theirs = _rand(report), _rand(checked)
         assert report["verdict"] == "fail" and mine["status"] == "fail", f"verify passes a forged {case}: {mine}"
@@ -248,9 +250,9 @@ def _case_of(game: dict[str, Any], case: str) -> dict[str, Any]:
 def _summary(lines: list[str]) -> int | None:
     """The failures the script's last line counts; None when it ended before its summary."""
     last = lines[-1] if lines else ""
-    if last == "all checks hold":
+    if last == "all checks hold" or last.endswith("UNVERIFIED, not shown to hold"):
         return 0
-    if last.endswith(" check(s) failed"):
+    if " check(s) failed" in last:
         return int(last.split()[0])
     return None
 
@@ -267,9 +269,12 @@ def _script_keeps(got: dict[str, Any], want: dict[str, Any]) -> None:
     it = iter(lines)
     assert all(any(x == y for y in it) for x in before), f"a line the base printed is gone:\n{got['out']}\n{want['out']}"
     added = list((Counter(lines) - Counter(before)).elements())
+    new = [x for x in added if x.startswith(("  UNVERIFIED ", "  ok   ", "  the commitments' signatures"))]
+    added = [x for x in added if x not in new]          # what is new since the base: the verdict "unverified" lines
     assert all(x.startswith("  FAIL ") for x in added), added
     failed = _summary(want["out"]) + len(added)
-    assert _summary(got["out"]) == failed and got["code"] == (1 if failed else want["code"]), got
+    unverified = bool(new) and want["code"] == 0
+    assert _summary(got["out"]) == failed and got["code"] == (1 if failed else 3 if unverified else want["code"]), got
 
 
 @pytest.mark.parametrize("case", CASES)

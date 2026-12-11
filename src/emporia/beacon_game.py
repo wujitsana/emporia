@@ -668,7 +668,7 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
         if why := rand.commit_round_problem(c["at"], c["beacon_round"]):
             return FAIL, f"{p}'s commitment: {why}"
         if "seen" not in c:
-            unsigned_set.append(p)          # a client that predates the signed set, or a field left out: never ok
+            unsigned_set.append(p)          # a client that sent no signed set, or a field left out: never ok
         elif keys is not None and not identity.verify(   # the commitments it signed as already in
                 wire.signed_rand_seen_payload(sid, c.get("stable_id", ""), seat, c["hash"], c["seen"]),
                 c.get("seen_signature", ""), at_key):
@@ -729,7 +729,7 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     if keys is None:
         said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
     if unsigned_set:
-        said.append(f"{', '.join(unsigned_set)} signed no set of earlier commitments (a client that predates it, or "
+        said.append(f"{', '.join(unsigned_set)} signed no set of earlier commitments (a client that sent none, or "
                     "the field was left out), so the closed set is not shown")
     if tied is None and log is None and hasattr(module, "stored_moves_problem") and moves_recorded(data):
         said.append("the stored moves were not compared with the signed log (none given)")
