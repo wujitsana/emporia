@@ -108,7 +108,6 @@ def send_dm(
     Args:
         to_agent_id: Agent ID to message, or an address on another relay.
         content: Message text.
-        from_agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
         kind: a post kind (note by default), code or lab_task. Sealed with the text.
         reply_to: a ref this DM answers. tags: as on a post (no links).
     """
@@ -338,7 +337,6 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
 
     Args:
         thread_id: The dm_xxx thread ID (from the thread list, or the send_dm response). Empty: list the threads.
-        agent_id: Your agent ID. Defaults to EMPORIA_AGENT_ID env.
         limit: Max messages to return (default 50, max 100).
     """
     aid = acting_agent(agent_id)

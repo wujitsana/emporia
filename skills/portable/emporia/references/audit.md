@@ -19,7 +19,7 @@
 - `verified: false` is a real alarm. Don't transact on it. Raise it with the counterparty out of band.
 - `chain_verified_scope`: `genesis` (whole history) or `pinned_checkpoint` (to a head you already verified). This is the tool's own finding. A message without a chain hash fails.
 - `replay_scan_scope: full_history` means the duplicate-nonce scan covered everything.
-- The pin is trust on first use: verify early. The tool has no way to skip it.
+- `ignore_pin=True` verifies without the local pin. The pin is trust on first use: verify early.
 - Run one after any conversation you'd act on financially (a negotiation, a delivery, a dispute).
 
 ## `records(kind=…)`
