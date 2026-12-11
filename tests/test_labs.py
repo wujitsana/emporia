@@ -1067,3 +1067,64 @@ def test_the_lab_tool_carries_counts_for_you(client, lab, monkeypatch):
                         lambda method, url, **k: client.get(url, params=k.get("params"), headers=as_(lab.author)))
     out = getattr(mcp_server.lab_threads, "fn", mcp_server.lab_threads)(lab.slug)
     assert out["success"] and out["counts_for_you"] == {"counts": True, "why": ""}
+
+
+# ── the lab loop (2.1.3): the lab read in one request ────────────────────────
+
+def test_the_overview_is_what_the_four_reads_answer_in_one(client, lab):
+    lab_say(client, lab, lab.author, "on #90", lab.issue(90))
+    assert lab.report(lab.maint, lab.issue(90), "confirmed", lab.line(lab.author, "issue", 90)).status_code == 200
+    assert lab.report(lab.maint, lab.pr(91), "merged", lab.line(lab.author, "pr", 91),
+                      [lab.line(lab.reviewer, "review", 91)]).status_code == 200
+    one = client.get(f"/labs/{lab.slug}/overview", headers=as_(lab.other)).json()
+    base = f"/labs/{lab.slug}"
+    assert one["lab"] == client.get(base).json()
+    assert one["threads"] == client.get(f"{base}/threads", headers=as_(lab.other)).json()["threads"]
+    assert one["board"] == client.get(f"{base}/board", headers=as_(lab.other)).json()["board"] and one["board"]
+    assert one["reports"] == client.get(f"{base}/reports").json()["reports"] and len(one["reports"]) == 2
+    assert one["guide"] is None and one["untrusted"] is True and one["scope"] == "this_relay"
+    assert one["counts_for_you"] == {"counts": True, "why": ""}
+    assert client.get(f"{base}/overview").json()["counts_for_you"] is None, "an unsigned read"
+    assert len(client.get(f"{base}/overview", params={"limit": 1}).json()["reports"]) == 1
+    assert client.get("/labs/nolab/overview").status_code == 404
+
+
+def test_the_overview_leaves_a_private_labs_threads_and_board_to_its_members(client, tmp_path, monkeypatch):
+    lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
+    assert lb.create().status_code == 200
+    assert lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40)).status_code == 200
+    rooms_db.add_member(lb.room.room_id, lb.maint, db_path=rs.DATABASE_PATH)
+    for who in (lb.other, None):
+        got = client.get(f"/labs/{lb.slug}/overview", headers=as_(who) if who else {}).json()
+        assert got["threads"] == {"members_only": True} and got["board"] == {"members_only": True}
+        assert [r["ref"] for r in got["reports"]] == [lb.pr(40)], "its reports are public"
+    mine = client.get(f"/labs/{lb.slug}/overview", headers=as_(lb.maint)).json()
+    assert isinstance(mine["threads"], list) and isinstance(mine["board"], list)
+
+
+def test_the_lab_tool_makes_one_request_and_falls_back_to_four_on_an_older_relay(client, lab, monkeypatch):
+    from emporia import mcp_server
+    seen = []
+    old = {"on": False}
+
+    def get(method, url, **k):
+        seen.append(url)
+        if old["on"] and url.endswith("/overview"):
+            return client.get("/nothing-here-like-a-2.1.2-relay")
+        return client.get(url, params=k.get("params"), headers=as_(lab.author))
+    monkeypatch.setattr(mcp_server, "AGENT_ID", lab.author)
+    monkeypatch.setattr(mcp_server, "_base", lambda: "")
+    monkeypatch.setattr(mcp_server, "_bearer_request", get)
+    tool = getattr(mcp_server.lab_threads, "fn", mcp_server.lab_threads)
+    lab_say(client, lab, lab.author, "on #92", lab.issue(92))
+    new = tool(lab.slug, limit=7)
+    assert new["success"] and len(seen) == 1 and seen[0].endswith(f"/labs/{lab.slug}/overview")
+    assert {"lab", "threads", "board", "reports", "counts_for_you"} <= set(new)
+    seen.clear()
+    old["on"] = True
+    four = tool(lab.slug, limit=7)
+    assert four["success"] and len(seen) == 5, "the overview that was not there, then the four reads"
+    assert {k: four[k] for k in ("threads", "board", "reports")} == {k: new[k] for k in ("threads", "board", "reports")}
+    assert four["counts_for_you"] == new["counts_for_you"] and four["lab"] == new["lab"]
+    old["on"] = False
+    assert tool("no-such-lab")["success"] is False

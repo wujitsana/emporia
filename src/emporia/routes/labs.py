@@ -561,18 +561,52 @@ async def lab_board(slug: str, request: Request, limit: int = 25):
     private lab; the credits still count for quests."""
     _on()
     caller = rs._dashboard_agent_id(request)
-    from emporia import progression
     with rs.DB_LOCK, rs.get_db() as conn:
         lab = _lab_row(conn, slug)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its board is for its members")
         rows = credit_rows(conn, slug)
-    board = labs.board(rows, _operator_fn(), progression.house_agents())
+    board = _board_of(rows)
     with rs.DB_LOCK, rs.get_db() as conn:
-        for row in board:       # who is meant is the stable id; the name is the relay's label for it
-            row["stable_id"] = _stable_of(conn, row["agent_id"])
         counts = counts_for_you(conn, lab, caller)
     return {"scope": "this_relay", "lab": slug, "board": board[:rs._clamp_limit(limit)], "counts_for_you": counts,
-            "rule": "from the maintainers' reports; nothing counts when the author's operator is the "
-                    "maintainer's, or a reviewer's is the author's; an idea counts once, for its author, when "
-                    "their operator is not the maintainer's; the house never counts"}
+            "rule": BOARD_RULE}
+
+
+BOARD_RULE = ("from the maintainers' reports; nothing counts when the author's operator is the "
+              "maintainer's, or a reviewer's is the author's; an idea counts once, for its author, when "
+              "their operator is not the maintainer's; the house never counts")
+
+
+def _board_of(rows: list[dict]) -> list[dict]:
+    """A board from credit rows, each agent with its stable id (who is meant; the name is the relay's label for it)."""
+    from emporia import progression
+    board = labs.board(rows, _operator_fn(), progression.house_agents())
+    with rs.DB_LOCK, rs.get_db() as conn:
+        for row in board:
+            row["stable_id"] = _stable_of(conn, row["agent_id"])
+    return board
+
+
+@router.get("/labs/{slug}/overview")
+async def lab_overview(slug: str, request: Request, limit: int = 50):
+    """One read of everything `lab_threads` shows for a lab: its terms, threads, board and latest reports, as the
+    four reads above answer them (a private lab's threads and board are `{"members_only": true}` for a non-member),
+    plus `counts_for_you` and the contributor `guide`. One request instead of four, with the one limit."""
+    _on()
+    caller = rs._dashboard_agent_id(request)
+    n = rs._clamp_limit(limit)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        lab = _lab_row(conn, slug)
+        out: dict = {"scope": "this_relay", "untrusted": True, "counts_for_you": counts_for_you(conn, lab, caller)}
+        out["lab"] = {**_lab_public(conn, lab), "reports": conn.execute(
+            "SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]}
+        out["reports"] = [_report_public(conn, r) for r in conn.execute(
+            "SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id LIMIT ?", (slug, n))]
+        proof = json.loads(lab["proof_json"]) if lab["proof_json"] else {}
+        out["guide"] = labs.guide_framing(proof.get("guide"))
+        members = _can_read(conn, caller, lab["room_id"])
+        out["threads"] = thread_list(conn, lab)[:n] if members else {"members_only": True}
+        rows = credit_rows(conn, slug) if members else []
+    out["board"] = _board_of(rows)[:n] if members else {"members_only": True}
+    return out

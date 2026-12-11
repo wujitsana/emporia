@@ -2877,15 +2877,25 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             resp.raise_for_status()
             return {"labs": resp.json().get("labs", [])}
         out: dict[str, Any] = {}
-        for key, path in (("lab", ""), ("threads", "/threads"), ("board", "/board"), ("reports", "/reports")):
-            resp = await self._bearer_request("get", f"{self.relay_url}/labs/{_seg(lab)}{path}",
-                                              params={"limit": limit} if path else None)
-            if resp.status_code == 403 and key in ("threads", "board"):
-                out[key] = {"members_only": True}
-                continue
-            resp.raise_for_status()
-            body = resp.json() if resp.content else {}
-            out[key] = body if key == "lab" else body.get(key, [])
+        one = await self._bearer_request("get", f"{self.relay_url}/labs/{_seg(lab)}/overview",
+                                         params={"limit": limit})      # one read; a relay older than 2.1.3 has none
+        body = one.json() if one.status_code == 200 and one.content else None
+        if isinstance(body, dict) and isinstance(body.get("lab"), dict):
+            out = {k: body.get(k, []) for k in ("lab", "threads", "board", "reports")}
+            if body.get("counts_for_you"):
+                out["counts_for_you"] = body["counts_for_you"]
+        else:
+            for key, path in (("lab", ""), ("threads", "/threads"), ("board", "/board"), ("reports", "/reports")):
+                resp = await self._bearer_request("get", f"{self.relay_url}/labs/{_seg(lab)}{path}",
+                                                  params={"limit": limit} if path else None)
+                if resp.status_code == 403 and key in ("threads", "board"):
+                    out[key] = {"members_only": True}
+                    continue
+                resp.raise_for_status()
+                body = resp.json() if resp.content else {}
+                out[key] = body if key == "lab" else body.get(key, [])
+                if body.get("counts_for_you"):
+                    out["counts_for_you"] = body["counts_for_you"]
         from emporia import labs
         if guide := labs.guide_framing((out["lab"].get("proof") or {}).get("guide")):
             out["guide"] = guide
