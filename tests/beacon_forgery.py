@@ -37,6 +37,7 @@ from typing import Any
 import pytest
 
 from emporia import game_export, identity, rand
+from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, SessionState, load_bundled_modules
 from emporia.verify import _without_times, verify_game
 from tests import beacon_chain as BC
@@ -660,6 +661,64 @@ def _participant_dropped(f: Forge) -> None:
             s.commits.pop(f.victim, None)
 
 
+def _config_practice(f: Forge) -> None:
+    """A relay that states another `practice` for the table after the game (the record counts for nothing, or for
+    something). The stored state is left as it was: `practice` decides no draw."""
+    for s in f.sides:
+        s.config["practice"] = not s.config.get("practice", False)
+
+
+#: game -> (config key, the other value): a rule of the game the players' signed settings cover.
+RULE_KEYS: dict[str, tuple[str, Any]] = {
+    BARGAIN: ("max_offers", 3), DICE: ("ones_wild", True), AUCTION: ("spread", 20), SPILLWAY: ("drops", 5),
+    TESSERACT: ("move_time_limit_s", 777), BLOTTO: ("battlefields", 7),
+}
+
+
+def _config_rule(f: Forge) -> None:
+    """A relay that states another rule after the game (Liar's dice `ones_wild`, Blotto's battlefields, ...) and makes the
+    state's own copy of the rule say the same."""
+    key, other = RULE_KEYS[f.module_type]
+    for s in f.sides:
+        s.config[key] = other if s.config.get(key) != other else None
+        if key in s.data:
+            s.data[key] = s.config[key]
+
+
+def _config_dice_needed(f: Forge) -> str:
+    return "" if f.module_type == DICE else "only Liar's dice has a dice count"
+
+
+def _config_dice(f: Forge) -> None:
+    for s in f.sides:
+        s.config["dice"] = int(s.config.get("dice", 5)) + 1
+        if "dice" in s.data:
+            s.data["dice"] = s.config["dice"]
+
+
+def _config_dropped(f: Forge) -> None:
+    """The settings the players signed removed from the record: the rules are the relay's word again."""
+    for s in f.sides:
+        for j in s.joins.values():
+            j.pop("settings", None)
+
+
+def _config_claim_hash(f: Forge) -> None:
+    """A relay that swaps the signed hash for the one of the settings it now states: the signature no longer covers it."""
+    for s in f.sides:
+        for j in s.joins.values():
+            if isinstance(j.get("settings"), dict):
+                j["settings"]["sha256"] = "5a" * 32
+
+
+def _config_guard_added(f: Forge) -> None:
+    """A guard the players never signed added to their claim."""
+    for s in f.sides:
+        for j in s.joins.values():
+            if isinstance(j.get("settings"), dict):
+                j["settings"]["guards"] = sorted({*j["settings"]["guards"], "creation"})
+
+
 def _weights_needed(f: Forge) -> str:
     return "" if f.module_type == BLOTTO else "only dealt Blotto names its round at creation"
 
@@ -689,8 +748,68 @@ _ALL = (
     Field("result_values", _result_values, _result_values_needed, derive=False, results=False),
     Field("participant_dropped", _participant_dropped, readers=("game", "line"), derive=False, results=False),
     Field("weights_round", _weights_round, _weights_needed),
+    Field("config_practice", _config_practice, derive=False, results=False),
+    Field("config_rule", _config_rule, derive=False, results=False),
+    Field("config_dice", _config_dice, _config_dice_needed, derive=False, results=False),
+    Field("config_claim_hash", _config_claim_hash, derive=False, results=False),
+    Field("config_guard_added", _config_guard_added, derive=False, results=False),
 )
 FIELDS: dict[str, Field] = {f.name: f for f in _ALL}
+
+# ── the 2.1.3 verifier review (beacon-review-76062b91, findings 1 and 2): forgeries of the log and of a clock end ──────
+
+
+def _undecidable(f: Forge, s: Side) -> None:
+    """The stored state made one the rules cannot decide without the relay's `clock_end` (review finding 1b): a reveal
+    deadline that cannot be read (Liar's dice, Bargain, the auction), a table size nobody reached (Tesseract)."""
+    if f.module_type in HANDS:
+        s.data["reveal_by"] = "not-a-time"
+    elif f.module_type == TESSERACT:
+        s.data["players"] = 99
+    else:
+        raise Cannot("the game's result is read from a replay of the log: a clock end changes nothing it decides")
+
+
+def _clock_end_winner_needed(f: Forge) -> str:
+    return "" if f.module_type in (*HANDS, TESSERACT) else "the game's result is read from a replay of the log"
+
+
+def _clock_end_winner(f: Forge) -> None:
+    """Finding 1: the relay stores a clock end that names another winner, and serves it as the result. No signed byte is
+    touched; the state is made one the rules do not decide, so nothing the rules give is left to contradict it."""
+    for s in f.sides:
+        _undecidable(f, s)
+        forged = {"winner": None, "outcome_type": "won", "termination": "timeout", "reason": "forged"}
+        _flip(forged, s.players())
+        s.state.setdefault("metadata", {})["clock_end"] = forged
+        for target, full in s.results:
+            target.update({k: v for k, v in forged.items() if full or k in target})
+
+
+def _log_step_dropped(f: Forge) -> None:
+    """Finding 2: one signed move taken out of the log (the hash chain is made again), and out of the record where the
+    record keeps it by name (a Tesseract open)."""
+    for s in f.sides:
+        moves = [e for e in s.log if not e.get("genesis") and not leavers.is_leave(e)]
+        if f.module_type == TESSERACT:
+            gone = s.log_entry("open")
+            epoch, who = str(gone["payload"]["epoch"]), gone["sender"]
+            s.data["opens"][epoch].pop(who)
+        elif len(moves) >= 3:
+            gone = moves[1]
+        else:
+            raise Cannot("the log holds fewer than three moves")
+        s.log.remove(gone)
+
+
+#: Forgeries the 2.1.3 verifier review lists, kept apart from `FIELDS`: the matrix of `test_beacon_forger.py` asks
+#: every reader for `fail`; these are asked in `tests/test_beacon_review_verifier.py` for the answer each deserves
+#: (a clock end the rules cannot decide reads unverified, a log with a gap fails).
+REVIEW_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
+    Field("clock_end_winner", _clock_end_winner, _clock_end_winner_needed, readers=("game", "line"),
+          derive=False, results=False),
+    Field("log_step_dropped", _log_step_dropped),
+)}
 
 #: (game, field) -> why `scripts/verify_beacon.py` cannot be asked to fail it: the script reads the draws and ties the
 #: stored moves to the signed log (the games that name a hook for it); it does not replay a log.
@@ -701,11 +820,8 @@ SCRIPT_BLIND: dict[tuple[str, str], str] = {
 }
 
 #: (game, field) -> the gap that makes a consistent forgery read ok today (xfail, strict), with the rule that closes it.
-KNOWN_GAPS: dict[tuple[str, str], str] = {
-    (BLOTTO, "weights_round"): ("B-ROUND-4 / B-VERIFY-11 (planned 2.1.4): the round dealt Blotto names at creation sits in "
-                                "the unsigned settings, so any published round inside the creator's window passes; it "
-                                "must read unverified until the signed create payload carries it"),
-}
+#: Empty since 2.1.3: the players sign the settings, and dealt Blotto's `weights_round` with them (B-ROUND-4).
+KNOWN_GAPS: dict[tuple[str, str], str] = {}
 
 
 def forge(played: Played, chain: BC.BeaconChain, field: Field | None) -> Forge:

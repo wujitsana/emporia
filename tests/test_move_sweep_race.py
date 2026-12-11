@@ -46,4 +46,4 @@ def test_a_move_in_flight_when_the_sweep_ends_the_game_is_told_so_and_the_sweeps
     assert s["state"]["data"]["moves"] == before["moves"] and s["step_number"] == step_before
     assert _replayed_equals_stored(client, sid, agents)
     verdict, bad = _verdict(client, sid, agents)
-    assert verdict == "ok", bad
+    assert verdict == "unverified" and not bad, bad     # 2.1.3 (review finding 1): a clock end is the relay's word

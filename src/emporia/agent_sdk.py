@@ -760,7 +760,25 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         extra = rand_moves.create_extras(
             self._game_module(module_type), dict(config or {}), made_id, self.agent_id, self._round_clock(),
             self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type))
+        named = "config" in extra         # a game that names its round at creation (dealt Blotto)
         config = extra.pop("config", dict(config or {}))
+        # 2.1.3: against a relay that takes it, the creator also signs the settings it sends and the guards the game
+        # carries (the 2.1.2 signature stays as it was)
+        from emporia import game_settings
+        effective = config
+        if game_settings.rematch_of(config):       # a rematch's settings are the old game's: read it, sign what it will have
+            try:
+                old = await self.get_session(game_settings.rematch_of(config))
+            except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
+                old = None
+            effective = game_settings.effective_config(config, old, self.agent_id)
+        claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named)
+        terms = price_terms(payment_rules)
+        sid = session_id_for(nonce)
+        if claim:
+            claim = game_settings.signed_claim(claim, self._sign(
+                "session-create-settings", sid, self.agent_id, module_type, at, terms, claim["sha256"],
+                claim["guards"]))
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
             json={
@@ -768,8 +786,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 "config": config,
                 "payment_rules": payment_rules,
                 "creator_gateway_url": gateway_url,
-                "nonce": nonce, "at": at, "signature": self._sign(
-                    "session-create", session_id_for(nonce), self.agent_id, module_type, at, price_terms(payment_rules)),
+                "nonce": nonce, "at": at,
+                "signature": self._sign("session-create", sid, self.agent_id, module_type, at, terms),
+                **({"settings": claim} if claim else {}),
                 **extra,
                 **self._setup_field(),
             },
@@ -934,7 +953,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         at = datetime.now(UTC).isoformat()
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/leave",
-            json={"at": at, "signature": self._sign("session-leave", session_id, self.agent_id, at)},
+            json={"at": at, "signature": self._sign("session-leave", session_id, self.agent_id, at),
+                  **await self._leave_step(session_id, at)},
         )
         resp.raise_for_status()
         return resp.json()
@@ -955,6 +975,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             before = await self.get_session(session_id)
         except Exception:  # noqa: BLE001 - a game that cannot be read is joined without a commitment; the relay decides
             before = {}
+        # 2.1.3: against a relay that takes it, the joiner signs the settings it read and the guards it expects
+        claim = None
+        if before and before.get("config") is not None:
+            from emporia import beacon_game
+            cls = self._game_module(before.get("module_type", ""))
+            claim = await self._settings_claim(
+                before["config"], commits=await self._uses_rand(before.get("module_type", "")),
+                creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None)
+        if claim:
+            from emporia import game_settings
+            creator = str((before.get("creation") or {}).get("creator") or (before.get("participants") or [""])[0])
+            if why := game_settings.creator_problem(before, claim, await self._sender_public_key(creator)):
+                raise ValueError(why)       # nothing is committed or sent
+            body["settings"] = game_settings.signed_claim(claim, self._sign(
+                "session-join-settings", session_id, self.agent_id, at, claim["sha256"], claim["guards"]))
         # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
         # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
         from emporia import rand_moves
@@ -1067,6 +1102,19 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if out.get("is_terminal"):
             out["models"] = await self.reveal_models(session_id)
         return out
+
+    async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+        """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it
+        takes one (a 2.1.2 relay)."""
+        from emporia import game_settings
+        if config is None:
+            return None
+        try:
+            if not game_settings.kept_by((await self._client().get(f"{self.relay_url}/health")).json()):
+                return None
+        except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
+            return None
+        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
 
     async def _keeps_attempt_keys(self) -> bool:
         """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""
@@ -2190,12 +2238,30 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from datetime import UTC, datetime
 
         at = datetime.now(UTC).isoformat()       # a started game is left by the seat's own signed act
-        resp = await self._bearer_request(
-            "post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
-            json={"agent_id": self.agent_id, "at": at,
-                  "signature": self._sign("session-leave", session_id, self.agent_id, at)})
+        body = {"agent_id": self.agent_id, "at": at,
+                "signature": self._sign("session-leave", session_id, self.agent_id, at)}
+        resp = await self._bearer_request("post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
+                                          json={**body, **await self._leave_step(session_id, at)})
         resp.raise_for_status()
         return resp.json()
+
+    async def _leave_step(self, session_id: str, at: str) -> dict[str, Any]:
+        """For a table that has started, on a relay that takes it (`leavers.signs_steps`, /health): the step this client
+        saw and the v2 signature over it (`{"step", "signature"}`), to send in place of the plain signed leave. `{}`
+        otherwise (a waiting table, a relay before 2.1.3): the plain leave goes alone."""
+        from emporia.game_kit import leavers
+        try:
+            sess = await self.get_session(session_id)
+            health = (await self._client().get(f"{self.relay_url}/health")).json()
+        except Exception:  # noqa: BLE001 - a table or relay that cannot be read is left as it always was
+            return {}
+        step = sess.get("step_number") if isinstance(sess, dict) else None
+        if sess.get("status") != "active" or isinstance(step, bool) or not isinstance(step, int) \
+                or not leavers.signs_steps(health):
+            return {}
+        mark = leavers.client_mark(self._game_module(sess.get("module_type", "")), sess, self.agent_id, at)
+        return {"step": step, **({"mark": mark} if mark else {}),
+                "signature": self._sign("session-leave-v2", session_id, self.agent_id, at, step, mark or None)}
 
     async def game_results(self, module_type: str = "", agent_id: str = "", limit: int = 10,
                            session_id: str = "") -> dict[str, Any]:
@@ -2338,6 +2404,28 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if held != entry.get("commitment"):
             raise ValueError(f"the relay holds {'no commitment' if not held else 'another commitment'} from this agent for round {rnd}: commit_move first")
         payload = {"move": entry["move"], "nonce": entry["nonce"], **({"call_pct": entry.get("call_pct")} if entry.get("v") == 2 else {})}
+        from emporia import signed_end
+        session = await self.get_session(session_id)
+        cls = self._game_module(session.get("module_type", ""))
+        if signed_end.wants_commits(cls, "reveal", payload):       # B-DRAW-6: no bid is opened before every commit is signed
+            read: dict[str, Any] = {}
+            for path in signed_end.paths(session):
+                try:
+                    status, body = await self._status_get(path)
+                except Exception:  # noqa: BLE001 - a read that fails is a refusal that says the log could not be read
+                    continue
+                if status == 200:
+                    read[path] = body
+
+            def fetch(path: str) -> Any:
+                if path not in read:
+                    raise ValueError(path)
+                return read[path]
+            log, agents = signed_end.read(fetch, session)
+            with self._rand_store(session_id) as kept:
+                rec = dict(kept)
+            if why := signed_end.commits_problem(cls, session, rec, self.agent_id, log, agents):
+                raise ValueError(why)
         return await self._submit_simultaneous(session_id, "reveal", payload, rationale, say=say)
 
     # ------------------------------------------------------------------ #
@@ -2412,13 +2500,34 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         """A move as `submit_action` sends it (`rand_moves.move_plan`, the plan every client makes): a draw per turn
         names its round, the secret's reveal carries the kept secret (it leaves this machine now), and a move
         that needs the draw waits for it (or refuses a game to be voided). A move that is not sent raises."""
-        from emporia import rand_client, rand_moves
+        from emporia import rand_client, rand_moves, signed_end
         cls = self._game_module(session.get("module_type", ""))
+        ended, answers = None, ""
+        if signed_end.wants_end(cls, action_type, payload):       # B-DRAW-6: no secret leaves before a signed end
+            read: dict[str, Any] = {}
+            for path in [*signed_end.paths(session), "/health"]:
+                try:
+                    status, body = await self._status_get(path)
+                except Exception:  # noqa: BLE001 - a read that fails is a refusal that says the log could not be read
+                    continue
+                if status == 200:
+                    read[path] = body
+
+            def fetch(path: str) -> Any:
+                if path not in read:
+                    raise ValueError(path)
+                return read[path]
+            log, agents = signed_end.read(fetch, session)
+            answers = signed_end.answers_for(fetch, log)
+
+            def ended(rec: dict[str, Any]) -> str:
+                return signed_end.end_problem(cls, session, rec, self.agent_id, log, agents)
 
         def plan() -> Any:
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
-                check=lambda: rand_client.may_move(cls, action_type, lambda: self._rand_private_sync(session)))
+                check=lambda: rand_client.may_move(cls, action_type, lambda: self._rand_private_sync(session)),
+                ended=ended, answers=answers)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):

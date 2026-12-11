@@ -5,8 +5,9 @@ drand itself) signs a `emporia:round-proof:v1` act (`wire.signed_round_proof_pay
 checks the drand signature against the chain's pinned key and the player's signature against its key, then:
 
 * keeps the round in its cache, so the table reads it and goes on (the hold ends, no void follows); and
-* keeps the proof in `state.metadata.round_proofs`, with the player's signature, so a reader of the finished record
-  finds it: a lost-round void for a round at or below one a player held fails the check (`beacon_game.round_held`).
+* logs the act in the game's public hash chain (`leavers.ROUND_PROOF`), the evidence: a lost-round void for a round at or
+  below one a player held fails the check (`beacon_game.lost_round_disproof`); `state.metadata.round_proofs` only keeps
+  the caps and makes a second act of the same round a no-op.
 
 A relay that does not know this route answers 404/405 (a 2.1.2 relay); `/health` says `round_proofs: true` here, and a
 client sends the act only to a relay that says so.
@@ -24,6 +25,8 @@ from starlette.concurrency import run_in_threadpool
 
 from emporia import attempt_store, beacon, wire
 from emporia import relay_server as rs
+from emporia.session_audit import log_public_receipt
+from emporia.game_kit import leavers
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions._router import router
 
@@ -111,6 +114,11 @@ async def hand_over_round(session_id: str, req: RoundProofRequest, request: Requ
         raise HTTPException(409, done)
     beacon_route._MISS.pop(req.round, None)
     if done == "stored":
+        # the player's own signed act joins the game's public log, in the hash chain, like a signed leave: the relay
+        # cannot drop it without breaking the chain or the player's receipts (`leavers.check_round_proofs`)
+        log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.ROUND_PROOF,
+                           leavers.round_proof_payload(caller, stable, req.round, req.beacon_signature, req.at),
+                           req.signature)
         from emporia.routes.sessions.clocks import _watch_round
         _watch_round(session_id)       # a table waiting on this round goes on at once
     return {"status": done, "session_id": session_id, "round": req.round}

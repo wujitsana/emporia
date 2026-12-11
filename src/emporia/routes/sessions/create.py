@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import agreed
+from emporia import agreed, game_settings
 from emporia import beacon_clock
 from emporia.beacon_game import creation_key
 from emporia import notices
@@ -446,9 +446,15 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     session_id = session_id_for(req.nonce)
     from emporia.routes.rooms import _require_signed_by
     terms = price_terms(req.payment_rules)   # P280: the money terms it asked for, signed with it
-    _require_signed_by(caller, signed_session_create_payload(session_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "",
-                                                             req.module_type, req.at, terms),
+    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    _require_signed_by(caller, signed_session_create_payload(session_id, stable, req.module_type, req.at, terms),
                        req.at, req.signature, "the creating agent's")
+    if req.settings is not None:       # 2.1.3: the settings it plays under and the guards it carries, signed apart
+        if why := game_settings.claim_problem(req.settings):
+            raise HTTPException(400, why)
+        _require_signed_by(caller, game_settings.settings_payload(True, session_id, stable, req.module_type, req.at,
+                                                                  terms, req.settings),
+                           req.at, req.settings["signature"], "the creating agent's settings")
     if rs.load_session(session_id):
         raise HTTPException(409, {"code": ERR_DUPLICATE_NONCE, "message": "a game with this nonce exists"})
     if invited and (bad := await run_in_threadpool(_invite_seat_problem, session_id, req.module_type, module,
@@ -466,6 +472,13 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     if module.USES_RAND:     # emporia:rand:v1: the creator's signed commitment, seat 0
         req.config = {**(req.config or {}), "rand": {"scope": session_id, "commits": {
             caller: _take_rand_commit(session_id, caller, 0, req.rand_commit, req.rand_seen, {})}}}
+    if req.settings is not None and req.settings["sha256"] != game_settings.settings_sha256(req.config):
+        # what was signed is not the settings this relay would keep (it adds some, as a rematch does): nothing is made
+        raise HTTPException(400, {"code": game_settings.ERR_SETTINGS_DIFFER,
+                                  "message": "the settings hash you signed is not the settings of this game as the "
+                                             "relay would store it: sign the settings you send (or sign the 2.1.2 "
+                                             "entry, which carries none)",
+                                  "settings": game_settings.settings_of(req.config)})
     state = module.initial_state([caller], req.config)
 
     _refuse_stakes(module, req, payment_rules)
@@ -473,7 +486,8 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         session_id=session_id,
         module_type=req.module_type,
         config=req.config,
-        payment_rules={**payment_rules, "signed_terms": terms},   # P280: served to its players
+        payment_rules={**payment_rules, "signed_terms": terms,   # P280: served to its players
+                       **({"signed_settings": {caller: req.settings}} if req.settings is not None else {})},
         state=state,
         current_agent=state.current_agent,
         step_number=0,
@@ -484,7 +498,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     )
     rs.add_participant(session_id, caller, join_at=req.at, join_signature=req.signature)   # P279: its signed creation
     rs.set_agreed(session_id, agreed.record(submitted_config, req.config or {}, at=req.at, terms=terms,
-                                            signature=req.signature))
+                                            signature=req.signature, settings_signed=req.settings is not None))
     if module.USES_RAND:
         _record_rand_commits(session_id, req.config)
     if module.USES_RAND or module.creation_round(state.data) is not None:

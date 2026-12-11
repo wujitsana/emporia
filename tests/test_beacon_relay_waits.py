@@ -20,9 +20,10 @@ import json
 import time
 from datetime import UTC, datetime
 
-from emporia import beacon, beacon_game, rand_game, signing
+from emporia import beacon, beacon_game, identity, rand_game, signing
 from emporia import relay_server as rs
 from emporia.beacon_game import needed_round
+from emporia.game_kit import leavers
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes import beacon as beacon_route
 from emporia.routes import sessions
@@ -52,6 +53,13 @@ def _hand(relay, sid: str, agent: str, rnd: int, sig: str, *, sign_for: int | No
     signature = signing.sign(agent, "round-proof", sid, agent, sign_for or rnd, sig, at)
     body = {"round": rnd, "beacon_signature": sig, "at": at, "signature": signature[::-1] if flip else signature}
     return relay.client.post(f"/sessions/{sid}/round", json=body, headers={"x-emporia-agent-id": agent})
+
+
+def _log(relay, t) -> list[dict]:
+    """The game's public signed log as the relay serves it."""
+    r = relay.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": t.agents[0]})
+    assert r.status_code == 200, r.text
+    return r.json()["chain"]
 
 
 def _held_dice(relay):
@@ -157,6 +165,9 @@ def test_a_round_a_player_hands_the_relay_is_kept_with_its_signed_act_and_the_ta
     assert got.status_code == 200 and got.json()["status"] == "stored", got.text
     proofs = _stored(t.sid)["state"]["metadata"]["round_proofs"]
     assert [(p["agent_id"], p["round"], p["beacon_signature"]) for p in proofs] == [(t.agents[1], rnd, sig)]
+    logged = leavers.round_proof_entries(_log(relay, t))
+    assert len(logged) == 1 and logged[0]["payload"]["round"] == rnd and logged[0]["payload"]["agent_id"] == t.agents[1], \
+        "the act joins the hash-chained public log"
     assert _hand(relay, t.sid, t.agents[1], rnd, sig).json()["status"] == "known", "once"
     assert beacon_route.signature(rnd) == sig
     state = SessionState.from_dict(_stored(t.sid)["state"])
@@ -210,10 +221,13 @@ def test_a_void_for_a_round_the_record_or_a_signed_log_entry_carries_fails(relay
     why = beacon_game.lost_round_disproof(module, carried, None, [])
     assert f"drand round {rnd}" in why and "not out of reach" in why, why
     assert beacon_game.check_record(module, carried, None, None, [])[0] == beacon_game.FAIL
-    entry = {"sender": t.agents[0], "action": "note", "payload": {"round": rnd, "beacon_signature": sig}}
+    entry = {"sender": leavers.LEAVE_SENDER, "action": leavers.ROUND_PROOF, "payload": {
+        "agent_id": t.agents[0], "round": rnd, "beacon_signature": sig}}
     assert beacon_game.check_record(module, s, None, None, [entry])[0] == beacon_game.FAIL
-    forged = {**entry, "payload": {"round": rnd, "beacon_signature": relay.chain.sig(rnd + 1)}}
+    forged = {**entry, "payload": {**entry["payload"], "beacon_signature": relay.chain.sig(rnd + 1)}}
     assert beacon_game.lost_round_disproof(module, s, None, [forged]) == "", "not drand's signature of that round"
+    other = {**entry, "sender": t.agents[0], "action": "note"}
+    assert beacon_game.lost_round_disproof(module, s, None, [other]) == "", "only a round proof of the log counts"
 
 
 def test_a_void_while_a_players_signed_act_carried_a_newer_round_fails(relay):
@@ -221,11 +235,13 @@ def test_a_void_while_a_players_signed_act_carried_a_newer_round_fails(relay):
     R: the chain was being read, the relay's void is not an outage, and the record check FAILs."""
     t, rnd, s = _voided_dice(relay, hand=(1, 1))
     module = get_interaction_module(DICE)
-    proofs = (s["state"].get("metadata") or {}).get("round_proofs") or []
-    assert proofs and proofs[0]["round"] > rnd, proofs
-    why = beacon_game.lost_round_disproof(module, s, None, [])
+    proofs = leavers.round_proof_entries(_log(relay, t))
+    assert proofs and proofs[0]["payload"]["round"] > rnd, proofs
+    log = _log(relay, t)
+    assert beacon_game.lost_round_disproof(module, s, None, []) == "", "a proof only the relay's metadata holds is no evidence"
+    why = beacon_game.lost_round_disproof(module, s, None, log)
     assert f"newer than round {rnd}" in why and t.agents[1] in why, why
-    assert beacon_game.check_record(module, s, None, None, [])[0] == beacon_game.FAIL
+    assert beacon_game.check_record(module, s, None, None, log)[0] == beacon_game.FAIL
 
 
 def test_the_verify_script_asks_drand_for_a_round_the_relay_called_lost_and_says_when_it_serves_it(
@@ -244,3 +260,47 @@ def test_the_verify_script_asks_drand_for_a_round_the_relay_called_lost_and_says
     monkeypatch.setattr(beacon, "fetch", lambda r, get, *a, **k: None)
     assert script.lost_round_verdict(s, module, None, "http://relay.invalid", False, 0, 0) == 3
     assert "UNVERIFIED" in capsys.readouterr().out
+
+
+def test_a_round_proof_is_not_a_move_and_its_signature_is_checked_like_a_leaves(relay):
+    """B-LOST-4: the logged act is skipped by every move check (`leavers.not_a_move`: step numbers, signed moves, the stored
+    moves) and has its own: it must be its player's signature over the signed payload and carry drand's true signature.
+    Another player's name, a changed round or a signature that is not drand's FAILs."""
+    t, rnd = _held_dice(relay)
+    assert _hand(relay, t.sid, t.agents[1], rnd, relay.chain.sig(rnd)).status_code == 200
+    log, s = _log(relay, t), relay.raw(t.sid, t.agents[0])
+    entry = leavers.round_proof_entries(log)[0]
+    assert leavers.not_a_move(entry) and leavers.moves_only(log) == [e for e in log if e is not entry]
+    assert beacon_game.step_problem(log) == "", "no step of its own"
+    keys = {a: identity.get_public_key_hex(a) for a in t.agents}
+    seats = {signing.stable_of(a): a for a in t.agents}
+    assert [f[1] for f in leavers.check_round_proofs(s, log, keys, seats)] == ["ok"]
+
+    def changed(**fields):
+        return [{**e, "payload": {**e["payload"], **fields}} if e is entry else e for e in log]
+    assert [f[1] for f in leavers.check_round_proofs(s, changed(round=rnd + 1), keys, seats)] == ["fail"]
+    assert [f[1] for f in leavers.check_round_proofs(s, changed(agent_id=t.agents[0]), keys, seats)] == ["fail"]
+    assert [f[1] for f in leavers.check_round_proofs(s, changed(beacon_signature=relay.chain.sig(rnd + 1)), keys,
+                                                     seats)] == ["fail"]
+
+
+def test_a_client_that_can_read_the_round_hands_it_to_a_relay_that_cannot_with_no_agent_step(relay, monkeypatch):
+    """B-LOST-4: a player's read of a table the relay holds for a round it cannot read (`beacon_hold` in the served
+    state) while this machine reads that round from drand, signs and sends the round proof by itself, once, and only to
+    a relay whose /health says `round_proofs`."""
+    from emporia.mcp_tools import sessions as client
+    gate = _blind(monkeypatch, relay.chain)           # the relay alone cannot read; drand answers this machine
+    t = relay.table(BC.GAMES[DICE]).open()
+    rnd = _table_round(relay.raw(t.sid, t.agents[0]))
+    relay.chain.to_round(rnd, after=60.0)
+    relay.sweep()
+    assert gate["until"] and "beacon_hold" in _stored(t.sid)["state"]["metadata"]
+    monkeypatch.setattr(client, "_TAKES_ROUND_PROOFS", {rs_base: False for rs_base in [client.ms._base()]})
+    t.tool(t.agents[1], "get_session", t.sid)
+    assert not leavers.round_proof_entries(_log(relay, t)), "a relay that does not say it takes them is not sent one"
+    monkeypatch.setattr(client, "_TAKES_ROUND_PROOFS", {})
+    t.tool(t.agents[1], "get_session", t.sid)
+    t.tool(t.agents[1], "get_session", t.sid)
+    sent = leavers.round_proof_entries(_log(relay, t))
+    assert [(e["payload"]["agent_id"], e["payload"]["round"]) for e in sent] == [(t.agents[1], rnd)], \
+        "handed over by the read itself, once"

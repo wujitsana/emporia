@@ -155,9 +155,25 @@ def _create_session(
     # its signed set
     from emporia.wire import session_id_for
     made_id = session_id_for(body["nonce"])
-    body.update(rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
-                                         _rand_store(aid, made_id), _rand_sign(aid),
-                                         with_commit=ms._uses_rand(module_type)))
+    extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
+                                      _rand_store(aid, made_id), _rand_sign(aid),
+                                      with_commit=ms._uses_rand(module_type))
+    body.update(extras)
+    # 2.1.3: against a relay that takes it, the creator also signs the settings it sends (the round a dealt game names
+    # included) and the guards the game carries; the 2.1.2 signature made above stays as it was
+    from emporia import game_settings
+    effective = body["config"]
+    if rid := game_settings.rematch_of(effective):     # a rematch's settings are the old game's: read it, sign what it will have
+        try:
+            old = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(rid)}", agent_id=aid, timeout=10).json()
+        except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
+            old = None
+        effective = game_settings.effective_config(effective, old, aid)
+    if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras):
+        from emporia.wire import price_terms
+        body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
+            aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
+            claim["sha256"], claim["guards"]))
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
@@ -175,6 +191,20 @@ def _create_session(
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+
+
+def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+    """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
+    one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
+    from emporia import game_settings
+    if config is None:
+        return None
+    try:
+        if not game_settings.kept_by(ms._bearer_request("get", f"{ms._base()}/health", agent_id=aid, timeout=10).json()):
+            return None
+    except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
+        return None
+    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -214,11 +244,50 @@ def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
     return rand_moves.commit(session_id, aid, seat, beacon_clock.now(), _rand_store(aid, session_id), _rand_sign(aid))
 
 
+#: Rounds this process handed a relay (relay, session, round), and whether a relay takes them (`/health`): once each.
+_PROOFS_SENT: set[tuple[str, str, int]] = set()
+_TAKES_ROUND_PROOFS: dict[str, bool] = {}
+
+
+def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
+    """B-LOST-4, with no agent step: a table this player plays that the relay holds for a round it cannot read, while
+    this machine reads that round from drand itself (verified), gets the round's signature in a signed act, sent only
+    to a relay whose `/health` says `round_proofs`. True when it was sent. Never raises: a failed hand-over changes
+    nothing about the game."""
+    from datetime import UTC, datetime
+
+    from emporia import beacon, rand_client
+    try:
+        rnd = rand_client.round_proof_due(sess)
+        sid = str(sess.get("session_id") or "")
+        if rnd is None or aid not in (sess.get("participants") or []) or (ms._base(), sid, rnd) in _PROOFS_SENT:
+            return False
+        base = ms._base()
+        if base not in _TAKES_ROUND_PROOFS:
+            health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
+            _TAKES_ROUND_PROOFS[base] = health.get("round_proofs") is True
+        if not _TAKES_ROUND_PROOFS[base]:
+            return False
+        sig = beacon.fetch(rnd, beacon.http_get)          # drand's own servers, not the relay that cannot read it
+        if not sig or not beacon.verify(rnd, sig):
+            return False
+        _PROOFS_SENT.add((base, sid, rnd))
+        at = datetime.now(UTC).isoformat()
+        r = ms._bearer_request(
+            "post", f"{base}/sessions/{_seg(sid)}/round", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
+            json={"round": rnd, "beacon_signature": sig, "at": at,
+                  "signature": ms.signing.sign(aid, "round-proof", sid, aid, rnd, sig, at)})
+        return r.status_code == 200
+    except Exception:  # noqa: BLE001 — a hand-over that fails is not a game's failure
+        return False
+
+
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
     the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the
     signatures it checked (`rand_client.checked_beacons`): a tool that goes on to read `sess` reads those."""
     from emporia import rand_client
+    _hand_over_round(aid, sess)          # a round the relay cannot read and this machine can (B-LOST-4)
     checked: dict[str, Any] = {}
     with _commitments(_rand_file(aid, sess.get("session_id", ""))) as saved:
         rec = dict(saved) if saved else None
@@ -423,6 +492,17 @@ def join_session(
     body: dict[str, Any] = {"agent_id": aid, "at": at,
                             "signature": ms.signing.sign(aid, "session-join", session_id, aid, at)}
     body.update(_setup_field())
+    # 2.1.3: against a relay that takes it, the joiner signs the settings it read and the guards it expects
+    from emporia import beacon_game
+    cls = _load_game_module(joining)
+    if claim := _settings_claim(aid, (session or {}).get("config"), commits=ms._uses_rand(joining),
+                                creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None):
+        from emporia import game_settings
+        made_by = str(((session or {}).get("creation") or {}).get("creator") or ((session or {}).get("participants") or [""])[0])
+        if why := game_settings.creator_problem(session or {}, claim, ms._sender_public_key(aid, made_by)):
+            return fail("not joined: " + why)       # nothing is committed or sent
+        body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
+            aid, "session-join-settings", session_id, aid, at, claim["sha256"], claim["guards"]))
     # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
     # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
     plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),
@@ -498,6 +578,15 @@ def _first_mover_not_drawn(module_type: Any, data: dict[str, Any]) -> bool:
         return False
 
 
+def _relay_signs_steps() -> bool:
+    """Whether this relay takes a leave that signs the table's step (`leavers.signs_steps`, /health)."""
+    from emporia.game_kit import leavers
+    try:
+        return leavers.signs_steps(ms.httpx.get(f"{ms._base()}/health", timeout=10).json())
+    except Exception:  # noqa: BLE001 - a relay that cannot say so is sent the leave as it always took it
+        return False
+
+
 @_relay_aware
 def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     """Leave a session. A waiting one (not started, one you joined): you leave freely, signed by you, so
@@ -553,9 +642,17 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
             )
         else:
             at = datetime.now(UTC).isoformat()     # a started game is left by the seat's own signed act
+            body = {"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)}
+            if s.get("status") == "active" and aid in players and isinstance(s.get("step_number"), int) \
+                    and _relay_signs_steps():       # signs the step it saw (2.1.3), only for a relay that takes it
+                from emporia.game_kit import leavers
+                step = s["step_number"]
+                mark = leavers.client_mark(_load_game_module(s.get("module_type", "")), s, aid, at)   # as it reads the table
+                body = {**body, "step": step, **({"mark": mark} if mark else {}),
+                        "signature": ms.signing.sign(aid, "session-leave-v2", session_id, aid, at, step, mark or None)}
             r = ms._bearer_request(
                 "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
-                json={"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)},
+                json=body,
             )
         d = r.json()
         return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
