@@ -75,7 +75,8 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
 LEFT_REFUSED = "refused"
 
 
-async def _leave_running(session_id: str, leaver: str, at: str, signature: str) -> dict[str, Any] | None:
+async def _leave_running(session_id: str, leaver: str, at: str, signature: str,
+                         signed_step: int | None = None, signed_mark: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """One seat leaves a table that has started (decision MP-D4: one throwaway key can no longer cancel a table).
     One shared path; the part that differs per game is the module's (`PLAYS_ON_WITHOUT_A_SEAT`, `seat_left`).
 
@@ -100,8 +101,19 @@ async def _leave_running(session_id: str, leaver: str, at: str, signature: str) 
     in_play = leavers.active(s["participants"], state.metadata)
     now_ts = rand_game.now().timestamp()
     step = int(s["step_number"])
+    if signed_step is not None and signed_step != step:
+        return None          # the leave signed the table as it stood; a move landed since: load it again and sign anew
+    if signed_step is not None:
+        # a v2 leave is marked as the rules read the table at the time it signed, so the mark is the same for the player,
+        # the relay and a verifier and nothing is left to this clock; the time must be this clock's, near
+        signed_ts = leavers.at_ts(at)
+        if signed_ts is None or abs(signed_ts - now_ts) > leavers.MARK_SKEW_S:
+            return None
+        now_ts = signed_ts
     plays_on = len(in_play) >= 3 and module.PLAYS_ON_WITHOUT_A_SEAT
     mark = {"step": step, **(module.seat_left(state, leaver, now_ts) if plays_on else {})}
+    if signed_mark is not None and {"step": step, **signed_mark} != mark:
+        return None          # the mark the player signed is not what the rules make of its leave: sign it anew
     marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                           metadata=leavers.with_left(state.metadata, leaver, mark))
     over, outcome, result = False, {}, "out"
@@ -122,7 +134,8 @@ async def _leave_running(session_id: str, leaver: str, at: str, signature: str) 
     # the seat's own signed leave joins the game's public log, in the hash chain after every entry before it: what a
     # `verify` reads to know the relay did not put the seat out on its own say (`leavers.check_leaves`)
     log_public_receipt(session_id, leavers.LEAVE_SENDER, leavers.LEAVE,
-                       leavers.leave_payload(leaver, rs.AGENT_REGISTRY.get_stable_id(leaver) or "", at, step), signature)
+                       leavers.leave_payload(leaver, rs.AGENT_REGISTRY.get_stable_id(leaver) or "", at, step,
+                                             running=signed_step is not None, mark=signed_mark), signature)
     event = {"type": "participant_left", "session_id": session_id, "agent_id": leaver, "running": True,
              "table": "ended" if over else "goes_on", "result": result}
     if over and not rs.claim_session_status(session_id, "active", "completed"):

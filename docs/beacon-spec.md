@@ -19,7 +19,7 @@ Every rule the beacon (`emporia:rand:v1`) must hold, numbered. One rule, one id,
   fails when a rule has no test marked with its id.
 
 The groups, with the letters the master plan (section 4.4) uses for them: ZERO (I1), CHAIN (A), CLOCK (C), ROUND (N),
-COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CLIENT (X), VERIFY and REPLAY (R), N1.
+COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CLIENT (X), VERIFY and REPLAY (R), N1, BIND.
 
 ## Rule zero
 
@@ -801,6 +801,50 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `beacon_game.py:446,485-489`, `rand_game.py:279-286`.
 - **Status:** planned 2.1.4 (P3): until the signed settings exist a record with no signed settings reads "unverified"; a record from a 2.1.2 client (no signed set of earlier commitments) and a silent seal round with no stated rule read "unverified" today
 
+## Signed bindings (2.1.3)
+
+### B-BIND-1
+- **Rule:** An answer names what it answers, in what the player signs: a Bargain `accept` or `decline` carries
+  `{"offer": n, "offer_sha256": <sha256 of the canonical offer>}`, a Liar's dice `liar` carries
+  `{"bid": n, "quantity": q, "face": f}`, filled by the client from the table it saw (`fill_move`, so every client does
+  it). The relay refuses an answer that names another than the one on the table and takes one that names nothing (a
+  2.1.2 client's). The verifier FAILs an answer whose name is not the move before it in the signed log, and reads
+  "unverified" for one that names nothing (a relay could have swapped what it answers).
+- **Enforced by:** client, relay, verifier.
+- **Code:** `modules/bargain.py` (`offer_digest`, `answer_problem`, `fill_move`, `binding_problem`), `modules/liars_dice.py`
+  (`call_problem`, `fill_move`, `binding_problem`), `beacon_game.py` (`stored_moves`, `unbound_moves`).
+- **Status:** holds
+
+### B-BIND-2
+- **Rule:** A seat's leave is signed later than its signed join: a leave signed at a waiting table, then joined again,
+  is not a forfeit of the table that started. A record with no signed join reads "unverified".
+- **Enforced by:** verifier.
+- **Code:** `game_kit/leavers.py` (`check_leaves`, check `leave_time`).
+- **Status:** holds
+
+### B-BIND-3
+- **Rule:** A leave of a running table signs that it was running and the table's step
+  (`wire.signed_session_leave_v2_payload`, sent only to a relay that says `signed_leave_steps` on /health); the relay
+  takes it only at the step the table stands at, and still takes the v1 leave of a 2.1.2 client. The verifier FAILs a v2
+  leave whose step is not its place in the signed log.
+- **Enforced by:** client, relay, verifier.
+- **Code:** `wire.py` (`signed_session_leave_v2_payload`), `routes/sessions/lifecycle.py`, `routes/sessions/finish.py`,
+  `game_kit/leavers.py` (`_place_problem`).
+- **Status:** holds
+
+### B-BIND-4
+- **Rule:** Every field of a mark in `metadata.left` (`step`, and what the game's `seat_left` adds: Tesseract's `epoch`,
+  an owed reveal, the time a phase opened) is what the game's own `seat_left` gives on the table as the signed log leaves
+  it before the leave, at the leave's signed step and signed time, to the letter. The relay marks a v2 leave at its
+  signed time (within `leavers.MARK_SKEW_S` of its clock), refuses (409) one whose signed `mark` is not what the rules
+  give, and stores exactly the signed values; the leaving client signs the mark it reads from the table it saw. The
+  verifier FAILs a stored or signed mark that differs. A game that plays on without a seat whose leave is v1 (no signed
+  step) or whose state cannot be rebuilt reads "unverified".
+- **Enforced by:** client, relay, verifier.
+- **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `client_mark`), `routes/sessions/finish.py`,
+  `modules/tesseract.py` (`state_at_leave`).
+- **Status:** holds
+
 ## Coverage
 
 One test for each rule. `MISSING` means no test covers the rule as written; the third column names a test that
@@ -909,3 +953,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-N1-2 | `tests/test_beacon_review9.py::test_a_game_recorded_from_the_previous_release_is_read_with_no_stop` | |
 | B-N1-3 | `tests/test_n1_matrix.py::test_a_flagged_silent_seal_table_under_the_previous_release_is_recorded_and_does_not_crash` | |
 | B-N1-4 | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok` |  |
+| B-BIND-1 | `tests/test_signed_bindings.py::test_an_accept_moved_to_another_offer_by_a_swapped_step_fails` | `tests/test_signed_bindings.py::test_a_liar_moved_to_another_bid_fails` |
+| B-BIND-2 | `tests/test_signed_bindings.py::test_an_old_waiting_table_leave_replayed_as_a_forfeit_fails` | |
+| B-BIND-3 | `tests/test_signed_bindings.py::test_a_v2_leave_signed_at_another_step_than_its_place_fails` | |
+| B-BIND-4 | `tests/test_signed_bindings.py::test_a_tesseract_leave_mark_moved_to_epoch_1_fails` | |

@@ -934,7 +934,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         at = datetime.now(UTC).isoformat()
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/leave",
-            json={"at": at, "signature": self._sign("session-leave", session_id, self.agent_id, at)},
+            json={"at": at, "signature": self._sign("session-leave", session_id, self.agent_id, at),
+                  **await self._leave_step(session_id, at)},
         )
         resp.raise_for_status()
         return resp.json()
@@ -2190,12 +2191,30 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from datetime import UTC, datetime
 
         at = datetime.now(UTC).isoformat()       # a started game is left by the seat's own signed act
-        resp = await self._bearer_request(
-            "post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
-            json={"agent_id": self.agent_id, "at": at,
-                  "signature": self._sign("session-leave", session_id, self.agent_id, at)})
+        body = {"agent_id": self.agent_id, "at": at,
+                "signature": self._sign("session-leave", session_id, self.agent_id, at)}
+        resp = await self._bearer_request("post", f"{self.relay_url}/sessions/{_seg(session_id)}/abandon",
+                                          json={**body, **await self._leave_step(session_id, at)})
         resp.raise_for_status()
         return resp.json()
+
+    async def _leave_step(self, session_id: str, at: str) -> dict[str, Any]:
+        """For a table that has started, on a relay that takes it (`leavers.signs_steps`, /health): the step this client
+        saw and the v2 signature over it (`{"step", "signature"}`), to send in place of the plain signed leave. `{}`
+        otherwise (a waiting table, a relay before 2.1.3): the plain leave goes alone."""
+        from emporia.game_kit import leavers
+        try:
+            sess = await self.get_session(session_id)
+            health = (await self._client().get(f"{self.relay_url}/health")).json()
+        except Exception:  # noqa: BLE001 - a table or relay that cannot be read is left as it always was
+            return {}
+        step = sess.get("step_number") if isinstance(sess, dict) else None
+        if sess.get("status") != "active" or isinstance(step, bool) or not isinstance(step, int) \
+                or not leavers.signs_steps(health):
+            return {}
+        mark = leavers.client_mark(self._game_module(sess.get("module_type", "")), sess, self.agent_id, at)
+        return {"step": step, **({"mark": mark} if mark else {}),
+                "signature": self._sign("session-leave-v2", session_id, self.agent_id, at, step, mark or None)}
 
     async def game_results(self, module_type: str = "", agent_id: str = "", limit: int = 10,
                            session_id: str = "") -> dict[str, Any]:
