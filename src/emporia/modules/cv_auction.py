@@ -206,6 +206,10 @@ default 600). Every refuser scores minus the top bid, at least -1.
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
 
+    def did_not_commit(self, state: SessionState) -> list[str]:
+        d = self.in_play(state).data
+        return list(d["pending"]) if d.get("phase") == "commit" else []
+
     # ── moves ─────────────────────────────────────────────────────────────────
 
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
@@ -252,7 +256,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         return (False, f"Your committed bid is not legal: {why}") if why else (True, "")
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
-        state = self.in_play(state)
+        stored, state = state.data, self.in_play(state)
         participants = leavers.active(state.metadata["participants"], state.metadata)
         me, payload = action.agent_id, action.payload or {}
         data = {**state.data, "commitments": dict(state.data["commitments"]), "revealed": dict(state.data["revealed"]),
@@ -276,6 +280,14 @@ default 600). Every refuser scores minus the top bid, at least -1.
         new_state = SessionState(data=data, current_agent=(data["pending"] or participants)[0],
                                  step_number=state.step_number + 1, metadata=state.metadata)
         over, result = self.is_terminal(new_state)
+        # what a seat that left had sealed or shown stays in the stored game (the signed log and the record tie to it);
+        # the rules skip the seat (`in_play`, `is_terminal`)
+        for gone in leavers.left_of(state.metadata):
+            for key in ("commitments", "revealed"):
+                if gone in stored.get(key, {}):
+                    data[key][gone] = stored[key][gone]
+            if gone in (stored.get("rand") or {}).get("reveals", {}):
+                data["rand"]["reveals"][gone] = stored["rand"]["reveals"][gone]
         return SessionResult(success=True, new_state=new_state, artifacts={"result": result} if over else None)
 
     # ── the result ────────────────────────────────────────────────────────────
@@ -411,8 +423,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
             return False, {}
         if data["phase"] == "commit":
-            # a seat that did not commit stops the table: it is the one that walked away (`out`, as a seat that did not reveal)
-            return True, final_outcome(None, "draw", "timeout", out=list(data["pending"]), reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})
+            return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})
         out = list(data["pending"])
         active = leavers.active(participants, state.metadata)
         return True, final_outcome(None, "draw", "forfeit", out=out, reason=f"{', '.join(out)} did not reveal its bid in time", rating_scores={p: 0.0 if p in out else 0.5 for p in active}, points={p: -1 if p in out else 0 for p in active}, bids=dict(data["revealed"]))

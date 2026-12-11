@@ -289,6 +289,12 @@ class InteractionModule(ABC):
         that does not play on) returns `state` as it is."""
         return state
 
+    def did_not_commit(self, state: SessionState) -> list[str]:
+        """The seats whose missing commitment stopped this table when its clock ran out: what the relay writes in
+        `metadata["no_commit"]` (standing counts it as that seat's walk-away). The result itself is whatever the rules
+        give, as it always was. Default: none."""
+        return []
+
     def leaves_by_forfeit(self) -> bool:
         """Whether a seat that leaves a running table of this module is a forfeit (and a walk-away) rather than the
         table being ended: a game that names a winner and takes no price. A deal, a review and a research table keep

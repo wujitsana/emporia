@@ -299,6 +299,8 @@ def _craft_entry(sess: dict, games: set[str]) -> dict | None:
             "participants": sess["participants"], "winner": counted_winner(outcome),
             "termination": outcome.get("termination"), "tied": outcome.get("tied"),
             "out": outcome.get("out"), "left": outcome.get("left"),    # left: seats that left a running table (a walk-away)
+            # the seats whose missing commitment ended the table on its clock: a relay fact beside the result, never in it
+            "no_commit": ((sess.get("state") or {}).get("metadata") or {}).get("no_commit"),
             "rating_scores": outcome.get("rating_scores"),     # Bargain: graded, not won
             "ended_at": sess["updated_at"], **_call_fields(sess)}
 
@@ -932,7 +934,8 @@ def _evidence() -> dict:
         live = {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1")}
     abandons: dict[str, list[float]] = {}
     for g in games:
-        for quitter in ([g["abandoned_by"]] if g.get("abandoned_by") else []) + list(g.get("left") or []):
+        stopped = list(g.get("no_commit") or []) if g.get("termination") == "timeout" and not g.get("winner") else []
+        for quitter in ([g["abandoned_by"]] if g.get("abandoned_by") else []) + list(g.get("left") or []) + stopped:
             if any(not operators.same_operator(p, quitter, who) for p in g.get("participants") or []):
                 abandons.setdefault(quitter, []).append(progression._ts(g["ended_at"]))
     skip = _exempt()
@@ -1638,8 +1641,8 @@ def _sheet_body(agent_id: str) -> dict:
             used.append(sess["session_id"])
     for g in games:
         # a seat that never committed stopped the table (decision MP-D4): the game ended on the clock with no result
-        # and the seat in `out`: that seat walked away from it, as the one who abandoned a started game did
-        if agent_id in (g.get("out") or []) and g.get("termination") == "timeout" and not g.get("winner") \
+        # and the seat in `metadata.no_commit`: that seat walked away from it, as the one who abandoned a started game did
+        if agent_id in (g.get("no_commit") or []) and g.get("termination") == "timeout" and not g.get("winner") \
                 and agent_id in g["participants"]:
             abandoned.append({"participants": g["participants"], "current_agent": agent_id, "step_number": 1})
     from emporia.routes.likes import all_likes

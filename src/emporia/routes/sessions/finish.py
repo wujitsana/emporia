@@ -180,11 +180,33 @@ async def _tell_players(s: dict[str, Any], terminal_event: dict[str, Any]) -> No
         await rs.broadcast_to_agent(p, terminal_event)
 
 
+def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) -> None:
+    """A table the clock ended in its commit phase: the seats that had not committed are written in
+    `state.metadata["no_commit"]` (a relay fact: never the result, which stays what the rules give), and standing counts
+    each as that seat's walk-away. A seat is never named for a wait that was the relay's or drand's: the clock holds
+    for an unread round (`sweeps._hold_for_beacon`) before it can run out."""
+    if not isinstance(outcome, dict) or outcome.get("termination") != "timeout" or outcome.get("winner"):
+        return
+    try:
+        state = SessionState.from_dict((rs.load_session(session_id) or s)["state"])
+        seats = [p for p in module.did_not_commit(state) if p in s["participants"]]
+    except Exception:  # noqa: BLE001 - a table whose commit phase cannot be read names nobody
+        return
+    if not seats:
+        return
+    new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
+                       metadata={**state.metadata, "no_commit": seats}).to_dict()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
+                     (json.dumps(attempt_store.carried(conn, session_id, new)), session_id))
+
+
 async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -> dict[str, Any] | None:
     """Settle a session that just ended and tell everyone (P112: shared by the
     action that ended it and the sweep that ends a timed-out one)."""
     _cancel_reminders(session_id)
     _forget_clock(session_id)
+    _note_no_commit(session_id, s, module, outcome)
     if module.USES_RAND:     # the round the result came from stays with the game, and the result is logged
         await _persist_beacon(session_id, module)
     if module.USES_RAND or ((rs.load_session(session_id) or {}).get("state") or {}).get("data", {}).get("dealt"):
