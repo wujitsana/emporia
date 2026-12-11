@@ -217,6 +217,13 @@ GATE = "~/.hermes/scripts/emporia_rounds_gate.py"
 NOTICES = "~/.hermes/scripts/emporia_notices.py"
 
 
+#: Commands whose target is all of ~/.hermes or a path the guard cannot resolve (a shell variable): they could reach
+#: the keys folder too, and the keys rule answers first. Blocked either way; the message names the keys.
+_WIDER_THAN_THE_SCRIPTS = {"find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;",
+                           "N=emporia_rounds; cp /work/e.py ~/.hermes/scripts/${N}_gate.py",
+                           "tar xf /work/evil.tar -C ~/.hermes"}
+
+
 @pytest.mark.parametrize("command", [
     f"cp /work/x.py {GATE}",
     f"cat /work/x.py > {GATE}",
@@ -246,7 +253,8 @@ NOTICES = "~/.hermes/scripts/emporia_notices.py"
 ])
 def test_the_cron_scripts_are_not_written_by_a_command(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command}) or {}
-    assert out.get("action") == "block" and "scheduled-job scripts" in out.get("message", ""), command
+    said = "this agent's keys" if command in _WIDER_THAN_THE_SCRIPTS else "scheduled-job scripts"
+    assert out.get("action") == "block" and said in out.get("message", ""), command
 
 
 def test_the_cron_scripts_are_not_written_by_a_file_tool(home):
