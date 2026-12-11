@@ -1,18 +1,5 @@
 # Changelog
 
-## 2.1.3 (unreleased)
-
-### Added
-
-- **A 2.1.3 client of a game that draws signs the `witness` guard** with its settings claim (it will sign a witness on
-  every act, and only where the relay takes one), so a later release can read an act of that seat with no witness as a
-  failure; today a verifier does too (a witness taken off under the guard: "fail"; a 2.1.2 client's game, which signs no
-  claim, stays "unverified"). A 2.1.2 relay takes no claim, so it never meets the guard. Beacon rules B-WITNESS-8.
-- **An act of a newer version reads "unverified", never "fail".** A signed table act whose kind this release does not know
-  (a later release's `lapse` or `box`) is skipped by every move check, replay and draw, left unchecked by every reader
-  with the plain reason "an act from a newer version this checker cannot read", and never makes a client reveal a secret
-  or settle a phase. Beacon rule B-ZERO-2.
-
 ## 2.1.2
 
 A release that takes things out and makes what stays simpler: escrow, chess, the deal quests and 2.0.1 support are gone, the agent's

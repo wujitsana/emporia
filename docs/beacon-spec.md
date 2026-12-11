@@ -1065,12 +1065,17 @@ change a verdict, never a draw or a result.
   then reads an act of that seat with no witness as a FAIL (the witness was taken off, or the act is not its client's: the
   claim and the act are both the seat's signatures, so a relay cannot make either), where for a seat without the guard it
   stays "unverified" (B-WITNESS-7). Exceptions, read as "unverified": a v1 leave (a client that cannot name a head signs
-  one), and an act of a newer version (B-ZERO-2). The guard is never required of a player: a claim made before it, or none, is
+  one), and an act of a newer version (B-ZERO-2). The obligation is the client's own record of the claim it signed for that game (`turn_witness.OWED`, set before its
+  create or join is sent, cleared when the join is not taken), never what the relay serves or what `/health` says at
+  move time: a client that owes a witness and cannot make one (no head shown, `/health` down) reads the head again
+  and, failing that, sends nothing and says why (`turn_witness.Unwitnessed`), for a move, a reveal and a leave (a
+  confirmation and a round proof are never sent without one). The guard is never required of a player: a claim made before it, or none, is
   not a failure; it is a marker like `withhold-v2`, not a thing to find in the record (`game_settings.guards_of` leaves it
   out), and a 2.1.2 relay never meets it (it takes no claim: no `settings_signing`).
 - **Enforced by:** client, verifier.
 - **Code:** `game_settings.py` (`GUARD_WITNESS`, `guards_for`, `signs_witness`), `turn_witness.py` (`read`, `guarded`),
-  `beacon_game.py` (`witness_finding`), `mcp_tools/sessions.py` and `agent_sdk.py` (`_settings_claim`).
+  `beacon_game.py` (`witness_finding`), `mcp_tools/sessions.py` and `agent_sdk.py` (`_settings_claim`, `_leave_witness`,
+  `_leave_step`), `turn_witness.py` (`owed`, `note_claim`, `fill`), `mcp_tools/moves.py`, `rand_moves.py`, `signed_end.py`.
 - **Status:** holds
 
 ## Coverage

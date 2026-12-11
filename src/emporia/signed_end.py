@@ -42,14 +42,14 @@ def head_of(log: list[dict[str, Any]] | None) -> str:
     return head if len(head) == 64 else ""
 
 
-def witness_head(get: Any, log: list[dict[str, Any]] | None) -> str:
+def witness_head(get: Any, log: list[dict[str, Any]] | None, owed: bool = False) -> str:
     """The `prev` a reveal of the kept secret names (B-WITNESS-1), or "": the head of the log THIS client read and
     checked for the signed end (`head_of`; the table's start for a log with no entry), so the reveal's place in the log
     is after the end it was shown to follow (with a strict `prev`, a reveal can only follow what it read). Only for a
     relay whose /health says it takes a witness (`turn_witness.takes`; a 2.1.2 relay refuses a reveal with a key beyond
-    `s` and `nonce`)."""
+    `s` and `nonce`). A seat that signed the `witness` guard (`owed`, from its own record) names it whatever /health says."""
     from emporia import turn_witness
-    if not turn_witness.takes(get):
+    if not owed and not turn_witness.takes(get):
         return ""
     return head_of(log)
 

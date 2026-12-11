@@ -178,9 +178,12 @@ def _create_session(
         body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
             aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
             claim["sha256"], claim["guards"]))
+        turn_witness.note_claim(_rand_store(aid, made_id), claim)       # owed from here on (B-WITNESS-8)
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
         d = r.json()
+        if r.status_code not in (200, 201):
+            turn_witness.note_claim(_rand_store(aid, made_id), body.get("settings"), False)
         if r.status_code in (200, 201):
             if "rand_commit" in body:
                 rand_moves.join_done(d, aid, _rand_store(aid, str(d.get("session_id") or "")))
@@ -592,6 +595,7 @@ def join_session(
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     body.update(plan.body)
+    turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"))       # owed from here on (B-WITNESS-8)
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/join", agent_id=aid,
                             json=body, timeout=10)
@@ -604,6 +608,7 @@ def join_session(
                 rand_moves.join_done(d, aid, _rand_store(aid, session_id))
             return {"success": True, **_relay_ok(d), **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, plan.before)
+        turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), False)
         if why := rand_moves.join_refused(r.status_code, d):
             return fail(why)
         return fail(f"Relay {r.status_code}", detail=d)
@@ -665,15 +670,26 @@ def _leave_witness(aid: str, s: dict[str, Any]) -> dict[str, Any] | None:
     log head this machine read and the round it first read it at), or None: the plain signed leave goes alone (a game
     that draws nothing, a relay that does not say `witness` in /health)."""
     from emporia import turn_witness
+    store = _rand_store(aid, str(s.get("session_id") or ""))
+    owes = turn_witness.owes(store)      # this seat signed the `witness` guard (B-WITNESS-8): no leave without a witness
     try:
-        health = ms.httpx.get(f"{ms._base()}/health", timeout=10).json()
-        if not turn_witness.takes(lambda _path: health) \
-                or not turn_witness.wants(_load_game_module(s.get("module_type", ""))):
+        if not turn_witness.wants(_load_game_module(s.get("module_type", ""))):
             return None
-        with _rand_store(aid, str(s.get("session_id") or "")) as saved:
-            return turn_witness.witness_for(saved, s)
+        if not owes:
+            health = ms.httpx.get(f"{ms._base()}/health", timeout=10).json()
+            if not turn_witness.takes(lambda _path: health):
+                return None
+        for attempt in range(2):
+            with store() as saved:
+                if (w := turn_witness.witness_for(saved, s)) is not None or not owes:
+                    return w
+            if attempt == 0:      # read the head again, once
+                s = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(str(s.get('session_id') or ''))}", agent_id=aid,
+                                       timeout=10).json()
     except Exception:  # noqa: BLE001 - a relay that cannot say so is sent the leave as it always took it
-        return None
+        if not owes:
+            return None
+    raise turn_witness.Unwitnessed("the log head of the table could not be read")
 
 
 @_relay_aware

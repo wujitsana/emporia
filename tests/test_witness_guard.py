@@ -124,3 +124,84 @@ def test_acts_stripped_of_their_witness_under_the_signed_guard_fail_in_every_rea
     older = F.forge(played, relay.chain, F.WITNESS_FIELDS["witness_stripped"])
     got = F.read_all(older.rec, older.line, played, monkeypatch, capsys)
     assert all(v.verdict != F.OK for v in got.values()), {k: v.why for k, v in got.items()}
+
+
+# ── a seat that signed the guard never sends an act without a witness (B-WITNESS-8) ─────────────────────────────
+
+class _Store:
+    """This client's record of a game, as `turn_witness.fill` opens it."""
+
+    def __init__(self, **rec: Any) -> None:
+        self.rec = rec
+
+    def __call__(self):
+        from contextlib import nullcontext
+        return nullcontext(self.rec)
+
+
+def _cls():
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    return MODULE_REGISTRY["emporia:spillway:v1"]
+
+
+def test_a_seat_that_signed_the_guard_does_not_ask_health_and_sends_nothing_it_cannot_witness():
+    """B-WITNESS-8: the obligation is the seat's own record of its signed claim: a /health that fails (or says no) at move
+    time changes nothing for it, and with no head to name the act is not made, with a plain reason."""
+    head = block(7)
+    store = _Store(head_seen={head: 90}, **{turn_witness.OWED: True})
+
+    def down():
+        raise OSError("relay unreachable")
+    payload = {"channel": 2, "round": 120}
+    got = turn_witness.fill(_cls(), "drop", payload, {"log_head": head}, store, down, lambda: 96)
+    assert got["witness"]["prev"] == head and got["witness"]["seen"] == 90
+    with pytest.raises(turn_witness.Unwitnessed, match="Nothing was sent"):
+        turn_witness.fill(_cls(), "drop", payload, {}, store, down, lambda: 96)       # no head shown: not sent
+
+
+def test_a_seat_that_did_not_sign_the_guard_behaves_as_before():
+    """B-WITNESS-8, B-N1-4: no guard in the record: a relay that takes no witness gets none, no head means a bare act, a
+    relay that takes one gets one."""
+    head = block(7)
+    payload = {"channel": 2, "round": 120}
+    plain = _Store(head_seen={head: 90})
+    assert turn_witness.fill(_cls(), "drop", payload, {"log_head": head}, plain, lambda: False, lambda: 96) == payload
+    assert turn_witness.fill(_cls(), "drop", payload, {}, plain, lambda: True, lambda: 96) == payload
+    assert "witness" in turn_witness.fill(_cls(), "drop", payload, {"log_head": head}, plain, lambda: True, lambda: 96)
+
+
+def test_the_guard_is_owed_from_the_clients_own_claim_and_not_from_what_a_relay_serves():
+    """B-WITNESS-8: `note_claim` sets it from the claim this client signs, and clears it when the join is not taken."""
+    store = _Store()
+    turn_witness.note_claim(store, {"guards": ["commit", "seen"]})
+    assert not turn_witness.owes(store)
+    turn_witness.note_claim(store, {"guards": ["commit", "seen", "witness"]})
+    assert turn_witness.owes(store)
+    turn_witness.note_claim(store, {"guards": ["witness"]}, False)
+    assert not turn_witness.owes(store)
+
+
+@pytest.mark.real_beacon
+@pytest.mark.parametrize("module_type", F.GAMES)
+def test_a_game_of_guarded_seats_with_health_down_and_a_head_read_that_fails_once_reads_ok(relay, monkeypatch, capsys, module_type):  # noqa: F811
+    """B-WITNESS-8, B-VERIFY-12: after the claims are signed, /health says no witness at every move and a move's first head
+    read fails now and then: each such move is read again and signed with its witness, so no act is witness-less and the
+    game reads ok in all three readers."""
+    t = relay.table(F.BC.GAMES[module_type]).open()
+    monkeypatch.setattr(turn_witness, "takes", lambda get: False)
+    real, calls = turn_witness.witness_for, {"n": 0}
+
+    def flaky(*args, **kwargs):
+        if len(args) == 4 and not args[3] and not kwargs:         # a move's own head read (`fill`)
+            calls["n"] += 1
+            if calls["n"] % 4 == 2:
+                return None
+        return real(*args, **kwargs)
+    monkeypatch.setattr(turn_witness, "witness_for", flaky)
+    assert t.deal().play()["status"] == "completed"
+    played = F.played_from(relay, t)
+    for p in played.agents:
+        assert game_settings.signs_witness(played.record["session"], p), p
+    got = F.read_all(played.record, played.line, played, monkeypatch, capsys)
+    assert {k: v.verdict for k, v in got.items()} == {k: F.OK for k in F.READERS}, {k: v.why for k, v in got.items()}

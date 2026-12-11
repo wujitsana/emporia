@@ -153,7 +153,7 @@ def submit_action(
         def relay_get(path: str) -> Any:
             return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
         log, agents = signed_end.read(relay_get, sess)
-        answers = signed_end.witness_head(relay_get, log)
+        answers = signed_end.witness_head(relay_get, log, turn_witness.owes(lambda: _commitments(ms._rand_file(aid, session_id))))
 
         def ended(rec: dict[str, Any]) -> str:
             return signed_end.end_problem(cls, sess, rec, aid, log, agents)
@@ -204,9 +204,20 @@ def submit_action(
         for tries in range(_WITNESS_RETRIES + 1):
             # B-WITNESS-1: what this client had read, signed with the act. A log that moved since (409 `table_changed`)
             # is read again and the move signed again here: the agent is never asked
-            action_payload = turn_witness.fill(
-                cls, action_type, action_payload if turn_witness.KEY in action_payload and tries == 0 else bare, sess,
-                keeps, takes)
+            try:
+                action_payload = turn_witness.fill(
+                    cls, action_type, action_payload if turn_witness.KEY in action_payload and tries == 0 else bare, sess,
+                    keeps, takes)
+            except turn_witness.Unwitnessed as e:      # a seat that signed the guard sends no act without a witness
+                if tries >= _WITNESS_RETRIES:
+                    return fail(str(e))
+                sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
+                                          timeout=10).json()          # read the head again, then once more
+                step_number = sess["step_number"]
+                with keeps() as saved:
+                    turn_witness.note(saved, sess)
+                action_payload = bare
+                continue
             body = action_envelope(
                 aid, action_type, action_payload, rationale,
                 ms.signing.sign(aid, "move", aid, action_type, action_payload, rationale, session_id, step_number,

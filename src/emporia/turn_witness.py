@@ -243,6 +243,57 @@ def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Cal
     return {"prev": head, "seen": seen, **({"sights": sights} if sights else {})}
 
 
+#: The key of this client's own record of a game (the kept secret's file) that says it signed the `witness` guard for it
+#: (B-WITNESS-8): set when it signs its claim, never read from the relay. A client that owes a witness never signs an act
+#: without one, whatever /health answers at the time.
+OWED = "witness_owed"
+NOT_MADE = ("not sent: you signed that every act of yours in this game carries a witness (the log head you read and the "
+            "drand round you first read it at), and this one cannot be made now ({why}). Nothing was sent and nothing is "
+            "lost: try again in a moment. If this does not clear, the clock is the only fallback, as for any act that "
+            "cannot be sent.")
+
+
+class Unwitnessed(ValueError):
+    """An act this client owes a witness (it signed the guard) that no witness can be made for now: it is not sent."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(NOT_MADE.format(why=why))
+
+
+def owe(saved: dict[str, Any] | None, on: bool = True) -> None:
+    """Record, in this game's record (`saved`, in place), that this client signed the `witness` guard for it (or, `on`
+    False, that its claim was not taken)."""
+    if saved is None:
+        return
+    if on:
+        saved[OWED] = True
+    else:
+        saved.pop(OWED, None)
+
+
+def owed(rec: Any) -> bool:
+    """Whether this game's record says this client owes a witness on every act: THE one question every act path asks."""
+    return isinstance(rec, dict) and rec.get(OWED) is True
+
+
+def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
+    """Record in this game's record (`store()`) that the settings `claim` this client signs carries the `witness` guard
+    (`on` False: the claim was not taken, so it is not owed). Called before the create or join is sent, never from what the
+    relay serves: the client's own signed claim decides whether it signs a witness on every act (B-WITNESS-8)."""
+    if isinstance(claim, dict) and "witness" in (claim.get("guards") or []):
+        with store() as saved:
+            owe(saved, on)
+
+
+def owes(store: Callable[[], Any]) -> bool:
+    """`owed` of the record `store()` opens (as `fill` takes it); a record that cannot be opened owes nothing known."""
+    try:
+        with store() as saved:
+            return owed(saved)
+    except Exception:  # noqa: BLE001 - an unreadable record is the plain client's: nothing was recorded as owed
+        return False
+
+
 def wants(cls: Any, action: str = "") -> bool:
     """Whether an act of this game carries a witness: any act of a game that declares what it draws from the beacon."""
     from emporia.beacon_game import Draws
@@ -253,14 +304,19 @@ def wants(cls: Any, action: str = "") -> bool:
 def fill(cls: Any, action: str, payload: Any, sess: dict[str, Any], store: Callable[[], Any],
          relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "") -> Any:
     """`payload` with the witness added, for the act `action` of the game whose module is `cls`: the one place a
-    client puts it on a move. Left as it is when the game draws nothing, the payload names a witness already, or the
-    relay does not take it (`relay_takes()`, asked only for a game that wants one: `takes` over its /health). `store`
-    opens this player's record of the game (the kept secret's file). Call it last, on the payload that is signed: the
-    game's own checks of a move do not know the key."""
-    if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload or not relay_takes():
+    client puts it on a move. Left as it is when the game draws nothing or the payload names a witness already. A seat
+    that signed the guard (`owed`, from its own record) is always given one: `relay_takes()` is not asked, and when none
+    can be made (no head shown) this raises `Unwitnessed` and nothing is sent. Any other seat gets one only where
+    `relay_takes()` (`takes` over /health) says so. `store` opens this player's record of the game (the kept secret's
+    file). Call it last, on the payload that is signed: the game's own checks of a move do not know the key."""
+    if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload:
         return payload
     with store() as saved:
+        if not owed(saved) and not relay_takes():
+            return payload
         w = witness_for(saved, sess, now_round, head)
+        if w is None and owed(saved):
+            raise Unwitnessed("the log head of the table could not be read")
     return {**payload, KEY: w} if w else payload
 
 
