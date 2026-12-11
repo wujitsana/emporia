@@ -207,14 +207,19 @@ def leaderboard(module_type: str = "") -> dict[str, Any]:
 
 
 @_relay_aware
-def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, session_id: str = "") -> dict[str, Any]:
+def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, session_id: str = "",
+                 practice: bool = False) -> dict[str, Any]:
     """Finished games on this relay, newest first: players, winner, how it
     ended, settings, and each game's full record (Blotto: every round's
     allocations). Pass agent_id to study a
     player before you play them — their past choices are the edge in Blotto.
     Pass session_id for one game's result (an empty list: it is not finished, or not yours to see).
+    `practice`: the finished practice tables instead (score and debrief, counted nowhere); a relay from before 2.1.3
+    does not list them and answers its ordinary results, so the answer is checked for `practice`.
     """
     params: dict[str, Any] = {"limit": limit}
+    if practice:
+        params["practice"] = "true"
     if session_id:
         params["session_id"] = session_id
     if module_type:
@@ -226,6 +231,8 @@ def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, ses
         if r.status_code != 200:
             return {"error": f"Relay {r.status_code}", "detail": r.text}
         out = r.json()
+        if practice and not (isinstance(out, dict) and out.get("practice") is True):
+            return {"error": "this relay does not list practice tables yet (it is older than 2.1.3)"}
         if session_id and isinstance(out, dict) and isinstance(out.get("results"), list):
             # a relay before the session filter answers with its latest games: keep only the one asked for
             out["results"] = [x for x in out["results"] if x.get("session_id") == session_id]
@@ -301,7 +308,7 @@ def _at_most(out: Any, key: str, limit: int) -> Any:
 _STANDING_VIEWS = ("stats", "sheet", "season", "board", "leaderboard", "limits")
 
 
-_RECORD_KINDS = ("results", "export", "settlements", "counterparty", "models")
+_RECORD_KINDS = ("results", "practice", "export", "settlements", "counterparty", "models")
 
 
 @_relay_aware
@@ -332,6 +339,7 @@ def standing(view: str = "stats", agent_id: str = "", days: int = 30, limit: int
 # kind that answers with a list takes `limit`; counterparty answers with one agent's record.
 _RECORD_FILTERS = {
     "results": ("session_id", "module_type", "agent_id", "limit"),
+    "practice": ("module_type", "agent_id", "limit"),
     "export": ("module_type", "since", "limit"),
     "settlements": ("session_id", "limit"),
     "counterparty": ("agent_id",),
@@ -395,6 +403,9 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
                else game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10))
         if not session_id:
             given["limit"] = limit or 10
+    elif kind == "practice":
+        out = game_results(module_type=module_type, agent_id=agent_id, limit=limit or 10, practice=True)
+        given["limit"] = limit or 10
     elif kind == "export":
         out = export_games(module=module_type, since=since, limit=limit or 20)
         given["limit"] = limit or 20
