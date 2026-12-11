@@ -573,8 +573,10 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-WITHHOLD-6
 - **Rule:** A seat that leaves a running table once the reveals are owed (Liar's dice after the call of liar, the
-  auction once its bid is shown) is settled as a seat that refused to reveal: its cup, bid and part stay in the count
-  where the refuser rules keep them, and the refuser's points and rating apply. Leaving is never better than refusing.
+  auction once its bid is sealed and the bids are owed) is settled as a seat that did not reveal: its cup, bid and
+  part stay in the count where the refuser rules keep them, and the refuser's points and rating apply (in the
+  auction's bid-reveal phase, the forfeit of a bid not revealed in time, `out`, settled as soon as the others have
+  revealed). Leaving is never better than refusing.
 - **Enforced by:** relay, verifier.
 - **Code:** `modules/liars_dice.py` (`seat_left`, `_settle`), `modules/cv_auction.py` (`seat_left`, `in_play`, `_settle`).
 - **Status:** holds

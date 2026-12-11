@@ -728,9 +728,27 @@ def test_an_auction_top_bidder_who_leaves_in_the_reveal_phase_pays_as_a_refuser(
     assert out["left"] == ["b"] and out["out"] == ["b"]
 
 
-def test_an_auction_leave_before_the_bids_are_shown_keeps_the_bid_off_the_table():
-    """B-WITHHOLD-6 covers a bid that is shown: before that, a seat that leaves is out as MP-D4 says."""
+def test_an_auction_leave_in_the_bid_reveal_phase_is_settled_as_a_bid_not_revealed():
+    """B-WITHHOLD-6: a sealed bid that is owed and not shown: leaving is the forfeit of not revealing it, at once."""
     mod = CV.CommonValueAuctionModule()
-    data = {**_auction_in_secrets(["b"]), "phase": "reveal", "ended": None, "revealed": {"a": 10, "c": 5}}
+    base = mod.initial_state(list("abc"), {"players": 3, "rand": {"scope": "s", "commits": {
+        p: {"hash": f"{i:02d}" * 32, "beacon_round": 1, "seat": i, "at": "x", "signature": "y"} for i, p in enumerate("abc")}}})
+    owed = {**base.data, "phase": "reveal", "pending": ["b"], "revealed": {"a": 10, "c": 5},
+            "phase_started_at": datetime.now(UTC).isoformat(),
+            "commitments": {"a": "1" * 64, "b": "2" * 64, "c": "3" * 64}}
+    live = SessionState(data=owed, current_agent="b", step_number=4, metadata=base.metadata)
+    assert mod.is_terminal(live)[0] is False
+    over, out = mod.is_terminal(_after_leave(mod, live, "b"))
+    late = SessionState(data={**owed, "phase_started_at": LONG_AGO}, current_agent="b", step_number=4, metadata=base.metadata)
+    _, refused = mod.is_terminal(late)               # b held back until the clock ran out
+    assert over and out["termination"] == "forfeit" and out["out"] == ["b"]
+    assert out["points"] == {"a": 0, "b": -1, "c": 0}
+    assert {k: v for k, v in out.items() if k != "left"} == refused and out["left"] == ["b"]
+
+
+def test_an_auction_leave_before_any_bid_is_sealed_keeps_the_bid_off_the_table():
+    """B-WITHHOLD-6 covers a sealed bid; in the commit phase a seat that leaves is out as MP-D4 says."""
+    mod = CV.CommonValueAuctionModule()
+    data = {**_auction_in_secrets(["b"]), "phase": "commit", "ended": None, "revealed": {}, "commitments": {"a": "1" * 64}}
     state = SessionState(data=data, current_agent="b", step_number=4, metadata={"participants": list("abc")})
     assert "owed" not in mod.seat_left(state, "b", 0.0)
