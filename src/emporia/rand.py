@@ -57,9 +57,6 @@ RELAY_CLOCK_CHECK = True
 MIN_TURN_LEAD_ROUNDS = 3
 CLIENT_TURN_LEAD_ROUNDS = 5
 
-#: A seat's confirmation of the closed table (B-COMMIT-6) says the newest drand round it could read when it signed was
-#: at least this many rounds (12 s) before the table's round: nobody could have known the round then.
-CONFIRM_MARGIN_ROUNDS = 4
 MAX_TURN_LEAD_ROUNDS = 40
 
 

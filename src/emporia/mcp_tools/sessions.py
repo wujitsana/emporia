@@ -257,8 +257,6 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
     this machine reads that round from drand itself (verified), gets the round's signature in a signed act, sent only
     to a relay whose `/health` says `round_proofs`. True when it was sent. Never raises: a failed hand-over changes
     nothing about the game."""
-    from datetime import UTC, datetime
-
     from emporia import beacon, rand_client
     try:
         rnd = rand_client.round_proof_due(sess)
@@ -271,15 +269,19 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
             _TAKES_ROUND_PROOFS[base] = health.get("round_proofs") is True
         if not _TAKES_ROUND_PROOFS[base]:
             return False
+        from emporia import turn_witness
+        with _rand_store(aid, sid) as saved:
+            witness = turn_witness.witness_for(saved, sess)      # its place in the log is signed (B-WITNESS-1)
+        if witness is None:
+            return False
         sig = beacon.fetch(rnd, beacon.http_get)          # drand's own servers, not the relay that cannot read it
         if not sig or not beacon.verify(rnd, sig):
             return False
         _PROOFS_SENT.add((base, sid, rnd))
-        at = datetime.now(UTC).isoformat()
         r = ms._bearer_request(
             "post", f"{base}/sessions/{_seg(sid)}/round", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
-            json={"round": rnd, "beacon_signature": sig, "at": at,
-                  "signature": ms.signing.sign(aid, "round-proof", sid, aid, rnd, sig, at)})
+            json={"round": rnd, "beacon_signature": sig, "witness": witness,
+                  "signature": ms.signing.sign(aid, "round-proof", sid, aid, rnd, sig, witness)})
         return r.status_code == 200
     except Exception:  # noqa: BLE001 — a hand-over that fails is not a game's failure
         return False
@@ -608,13 +610,20 @@ def _first_mover_not_drawn(module_type: Any, data: dict[str, Any]) -> bool:
         return False
 
 
-def _relay_signs_steps() -> bool:
-    """Whether this relay takes a leave that signs the table's step (`leavers.signs_steps`, /health)."""
-    from emporia.game_kit import leavers
+def _leave_witness(aid: str, s: dict[str, Any]) -> dict[str, Any] | None:
+    """The witness a leave of a running game that draws from the beacon is signed with (`turn_witness.witness_for`: the
+    log head this machine read and the round it first read it at), or None: the plain signed leave goes alone (a game
+    that draws nothing, a relay that does not say `witness` in /health)."""
+    from emporia import turn_witness
     try:
-        return leavers.signs_steps(ms.httpx.get(f"{ms._base()}/health", timeout=10).json())
+        health = ms.httpx.get(f"{ms._base()}/health", timeout=10).json()
+        if not turn_witness.takes(lambda _path: health) \
+                or not turn_witness.wants(_load_game_module(s.get("module_type", ""))):
+            return None
+        with _rand_store(aid, str(s.get("session_id") or "")) as saved:
+            return turn_witness.witness_for(saved, s)
     except Exception:  # noqa: BLE001 - a relay that cannot say so is sent the leave as it always took it
-        return False
+        return None
 
 
 @_relay_aware
@@ -673,13 +682,10 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
         else:
             at = datetime.now(UTC).isoformat()     # a started game is left by the seat's own signed act
             body = {"agent_id": aid, "at": at, "signature": ms.signing.sign(aid, "session-leave", session_id, aid, at)}
-            if s.get("status") == "active" and aid in players and isinstance(s.get("step_number"), int) \
-                    and _relay_signs_steps():       # signs the step it saw (2.1.3), only for a relay that takes it
-                from emporia.game_kit import leavers
-                step = s["step_number"]
-                mark = leavers.client_mark(_load_game_module(s.get("module_type", "")), s, aid, at)   # as it reads the table
-                body = {**body, "step": step, **({"mark": mark} if mark else {}),
-                        "signature": ms.signing.sign(aid, "session-leave-v2", session_id, aid, at, step, mark or None)}
+            witness = _leave_witness(aid, s) if s.get("status") == "active" and aid in players else None
+            if witness is not None:       # B-WITNESS-1: its place in the log is signed, no time
+                body = {"agent_id": aid, "witness": witness,
+                        "signature": ms.signing.sign(aid, "session-leave-v2", session_id, aid, witness)}
             r = ms._bearer_request(
                 "post", f"{ms._base()}/sessions/{_seg(session_id)}/abandon", agent_id=aid, timeout=_CHAIN_TIMEOUT_S,
                 json=body,

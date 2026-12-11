@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from emporia import mcp_server as ms
-from emporia import beacon_game, rand_client, signed_end
+from emporia import beacon_game, rand_client, signed_end, turn_witness
 from emporia.game_kit import leavers
 from emporia.modules import bargain as BG
 from emporia.modules import cv_auction as AU
@@ -216,8 +216,10 @@ def test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_e
     assert s in "".join(sent), "the secret goes out once the end is signed"
     log = relay.client.get(f"/sessions/{sid}/audit", headers={"x-emporia-agent-id": me}).json()["chain"]
     mine = next(e for e in log if e.get("action") == "reveal" and e.get("sender") == me)
-    assert mine["payload"]["answers"] in {e.get("block_hash") for e in log}, "the reveal names the head it answered"
-    assert beacon_game.reveal_answers(log) == ("", ""), "and a record check finds it at or after the end"
+    heads = [e.get("block_hash") for e in log]
+    assert mine["payload"]["witness"]["prev"] == heads[heads.index(mine["block_hash"]) - 1], \
+        "the reveal's witness names the entry just before it: the head it read, at or after the signed end"
+    assert "answers" not in mine["payload"], "B-WITNESS-1: the one witness replaced the separate `answers` key"
 
 
 def test_a_bargain_is_not_revealed_into_before_its_accept_is_signed(relay):
@@ -281,35 +283,40 @@ def _chain(*actions: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
     return log
 
 
-def test_a_reveal_must_name_a_log_block_at_or_after_the_end_and_before_itself():
-    """B-DRAW-8 (the record check, review finding 5): a secret reveal answers the head its client read when it found
-    the end signed. A block that is not in the log before it, or from before the end, fails; a reveal that names none
-    (a client from before 2.1.3) reads unverified; one that answers the end or later is ok."""
+def test_a_reveal_whose_witness_names_a_block_before_the_end_fails():
+    """B-WITNESS-2 (6a, review finding 5): a secret reveal carries the witness of the head its client read when it found
+    the end signed, and `prev` is strict: the entry just before the reveal. One that names a block from before the end
+    (made before the end, logged after it), a block that is not in the log, or its own block fails; a reveal with no
+    witness (a client from before 2.1.3) reads unverified; one that names the entry before it is ok."""
     block = lambda n: f"{n:064x}"      # the block hash `_chain` gives entry n
     secret = {"s": "aa" * 32, "nonce": "bb" * 32}
     ended = [("bid", {}), ("liar", {})]                       # blocks 1 and 2: the end is block 2
-    assert beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(2)})))[0] == ""
-    assert beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(2)}),
-                                             ("reveal", {**secret, "answers": block(3)})))[0] == ""
-    early = beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(1)})))
-    assert early[0] == beacon_game.FAIL and "before the end" in early[1]
-    unknown = beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(99)})))
-    assert unknown[0] == beacon_game.FAIL
-    itself = beacon_game.reveal_answers(_chain(*ended, ("reveal", {**secret, "answers": block(3)})))
-    assert itself[0] == beacon_game.FAIL, "a reveal cannot answer a block that holds itself"
-    absent = beacon_game.reveal_answers(_chain(*ended, ("reveal", secret)))
+
+    start = turn_witness.start_hash("s", "x", "y")
+
+    def read_start(reveal_payload):
+        chain = _chain(*ended, ("reveal", reveal_payload))
+        chain[1]["payload"] = {"witness": {"prev": start, "seen": 5}}
+        chain[2]["payload"] = {"witness": {"prev": block(1), "seen": 5}}
+        return turn_witness.read(chain, ["", "p0", "p1", "p0"], start, {})
+    assert read_start({**secret, "witness": {"prev": block(2), "seen": 5}})[0] == beacon_game.OK
+    early = read_start({**secret, "witness": {"prev": block(1), "seen": 5}})
+    assert early[0] == beacon_game.FAIL and "just before" in early[1]
+    assert read_start({**secret, "witness": {"prev": block(99), "seen": 5}})[0] == beacon_game.FAIL
+    assert read_start({**secret, "witness": {"prev": block(3), "seen": 5}})[0] == beacon_game.FAIL, "its own block"
+    absent = read_start(secret)
     assert absent[0] == beacon_game.UNCHECKED and "before 2.1.3" in absent[1]
-    assert beacon_game.reveal_answers(_chain(*ended)) == ("", ""), "no secret revealed, nothing to answer"
 
 
-def test_the_head_is_named_only_to_a_relay_that_says_it_takes_the_field():
-    """B-DRAW-8, N-1: a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`, so the client names the head only
-    when /health says `reveal_answers` (a 2.1.3 relay does)."""
+def test_the_witness_is_put_on_a_reveal_only_for_a_relay_that_says_it_takes_one():
+    """B-WITNESS-1, N-1: a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`, so the client names the head
+    only when /health says `witness` (a 2.1.3 relay does): the one flag."""
     log = _chain(("bid", {}), ("liar", {}))
-    assert signed_end.answers_for(lambda path: {"reveal_answers": True}, log) == f"{2:064x}"
-    assert signed_end.answers_for(lambda path: {"attempt_keys": True}, log) == ""
-    assert signed_end.answers_for(lambda path: (_ for _ in ()).throw(ValueError(path)), log) == ""
-    assert signed_end.answers_for(lambda path: {"reveal_answers": True}, None) == ""
+    assert signed_end.witness_head(lambda path: {"witness": True}, log) == f"{2:064x}"
+    assert signed_end.witness_head(lambda path: {"attempt_keys": True}, log) == ""
+    assert signed_end.witness_head(lambda path: {"reveal_answers": True}, log) == "", "the old flags mean nothing"
+    assert signed_end.witness_head(lambda path: (_ for _ in ()).throw(ValueError(path)), log) == ""
+    assert signed_end.witness_head(lambda path: {"witness": True}, None) == ""
 
 
 def test_a_bid_is_not_opened_before_every_seat_has_a_signed_commit(relay):

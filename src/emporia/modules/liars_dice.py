@@ -505,7 +505,7 @@ revealing forfeits (-1).
             out["values"] = dice
         return out
 
-    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+    def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
         """A seat that leaves after the call of liar owes its reveal: the mark says so (`owed`), and the result settles
         it as a seat that refused to reveal (B-WITHHOLD-6). Before the call it keeps nothing."""
         return {"owed": True} if state.data.get("ended") else {}

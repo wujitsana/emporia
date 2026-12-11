@@ -355,17 +355,18 @@ def signed_rand_seen_payload(session_id: str, stable_id: str, seat: int, commit_
             "hash": commit_hash, "seen": seen}
 
 
-def signed_rand_confirm_payload(session_id: str, stable_id: str, seat: int, closed: str, round_no: int, latest: int,
-                                at: str) -> dict[str, Any]:
+def signed_rand_confirm_payload(session_id: str, stable_id: str, seat: int, closed: str, round_no: int,
+                                witness: dict[str, Any]) -> dict[str, Any]:
     """`emporia:rand:v1`, B-COMMIT-6: a seat's word that it saw the table closed, signed after the last commitment is
     in and before the table's round can be known. `closed` is `rand.closed_hash`: the hash of every seat's commitment
     (`rand.seen_hash` over the whole set); `round_no` is the table's round as the signer computed it from those
-    commitments (the latest any commitment names); `latest` is the newest drand round the signer could read when it
-    signed (from drand and its own clock, never from the relay), at least `rand.CONFIRM_MARGIN_ROUNDS` before
-    `round_no`; `at` is the signing time. The confirmation never moves the round: it only witnesses the set, so a
-    relay that showed two seats different last commitments cannot give both a record that reads the same."""
+    commitments (the latest any commitment names). `witness` is the shared one (`emporia.turn_witness`): its `prev`
+    ties the confirmation to the table's log, its `seen` is the newest drand round the signer could read (from drand and
+    its own clock, never from the relay) and must be `turn_witness.MARGIN_ROUNDS` before `round_no`. The confirmation
+    never moves the round: it only witnesses the set, so a relay that showed two seats different last commitments
+    cannot give both a record that reads the same."""
     return {"type": "emporia:rand-confirm:v1", "session_id": session_id, "stable_id": stable_id, "seat": seat,
-            "closed": closed, "round": round_no, "latest": latest, "at": at}
+            "closed": closed, "round": round_no, "witness": witness}
 
 
 REACTION_TYPE = "emporia:reaction:v2"
@@ -508,16 +509,14 @@ def signed_session_leave_payload(session_id: str, stable_id: str, at: str) -> di
     return {"type": "emporia:session-leave:v1", "session_id": session_id, "stable_id": stable_id, "at": at}
 
 
-def signed_session_leave_v2_payload(session_id: str, stable_id: str, at: str, step: int,
-                                    mark: dict[str, Any] | None = None) -> dict[str, Any]:
-    """2.1.3: a player leaving a game that is running, naming the table's step it saw (`step`: the moves made so far)
-    and that the table was running. The v1 leave signs neither, so a leave signed at a waiting table could be
-    replayed as a forfeit of a running one, and nothing signed fixed where in the game a seat left. The relay accepts
-    both (a 2.1.2 client signs v1); a verifier reads a v1 leave of a table with a seat that played on as unverified.
-    `mark`: what the game's rules make of this seat's leave (`seat_left`: the round it was in, the time a phase opened),
-    as the leaving client reads it from the table it saw; left out when the game keeps nothing."""
-    return {"type": "emporia:session-leave:v2", "session_id": session_id, "stable_id": stable_id, "at": at,
-            "running": True, "step": int(step), **({"mark": mark} if mark else {})}
+def signed_session_leave_v2_payload(session_id: str, stable_id: str, witness: dict[str, Any]) -> dict[str, Any]:
+    """2.1.3: a player leaving a game that is running and draws from the beacon. Its place in the log is `witness`
+    (`emporia.turn_witness`: the head of the log it read, strict, and the drand round it first read it at), so the
+    rules read the table as the signed log leaves it before the leave, never as a time says (B-WITNESS-5). The v1
+    leave signs none of this, so a leave signed at a waiting table could be replayed as a forfeit of a running one;
+    the relay accepts both (a 2.1.2 client signs v1), and a verifier reads a v1 leave of a table with a seat that
+    played on as unverified. Carries no time: a key's time is the log entry's."""
+    return {"type": "emporia:session-leave:v2", "session_id": session_id, "stable_id": stable_id, "witness": witness}
 
 
 def signed_delete_payload(kind: str, item: str, stable_id: str, at: str) -> dict[str, Any]:
@@ -739,13 +738,14 @@ def signed_model_reveal_payload(session_id: str, stable_id: str, reveals: list[d
 
 
 def signed_round_proof_payload(session_id: str, stable_id: str, round_no: int, beacon_signature: str,
-                               at: str) -> dict[str, Any]:
+                               witness: dict[str, Any]) -> dict[str, Any]:
     """`emporia:round-proof:v1`: a player's word that it held drand round `round_no` (its signature,
-    `beacon_signature`) at `at`, handed to a relay that says it could not read that round. Anyone checks the
-    signature against the chain's pinned key (`beacon.verify`), so the relay cannot call a round out of reach once a
-    player held it (B-LOST-4). Bound to one session; a relay that does not know it never sees it."""
+    `beacon_signature`), handed to a relay that says it could not read that round, and where in the log it did so
+    (`witness`, the shared one). Anyone checks the signature against the chain's pinned key (`beacon.verify`), so the
+    relay cannot call a round out of reach once a player held it (B-LOST-4). Bound to one session; a relay that does
+    not know it never sees it."""
     return {"type": "emporia:round-proof:v1", "session_id": session_id, "stable_id": stable_id, "round": round_no,
-            "beacon_signature": beacon_signature, "at": at}
+            "beacon_signature": beacon_signature, "witness": witness}
 
 
 #: P149: a dispute's default rationale when its reason is sealed — the

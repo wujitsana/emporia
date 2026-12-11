@@ -3,8 +3,8 @@
 The relay is untrusted, alone or with one player. Before this, a Bargain `accept`, a `decline` and a Liar's dice `liar`
 bound nothing but a step number, a leave signed at a waiting table replayed as a forfeit of a running one, and the mark
 a relay wrote beside a real leave (Tesseract's round) decided a result nobody signed. Now an answer names the offer or
-the bid it answers (the client fills it in), a leave of a running table signs that it ran and its step, and the verifier
-recomputes every field of a mark from them. A 2.1.2 client's answers and leaves still work and read "unverified".
+the bid it answers (the client fills it in), a leave of a running table signs its place in the log (a witness), and the
+verifier recomputes every field of a mark from the log before it. A 2.1.2 client's answers and leaves still work and read "unverified".
 
 Spec rules: B-BIND-1 (answers), B-BIND-2 (a leave after its join), B-BIND-3 (the v2 leave), B-BIND-4 (the marks).
 """
@@ -12,7 +12,7 @@ Spec rules: B-BIND-1 (answers), B-BIND-2 (a leave after its join), B-BIND-3 (the
 from __future__ import annotations
 
 import copy
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -203,81 +203,85 @@ def test_a_leave_with_no_signed_join_to_place_it_after_reads_unverified(client):
                                              for f in report["findings"]), report["findings"]
 
 
-# ── B-BIND-3: the v2 leave signs that the table ran, and its step ───────────────────────────────────────────
+# ── B-BIND-3: the v2 leave signs its place in the log ───────────────────────────────────────────────────────
 
-def test_a_v2_leave_of_a_running_table_is_taken_logged_with_its_step_and_verifies(client):  # noqa: F811
-    """B-BIND-3: the relay takes the leave that signs the step; the log holds `running` and the step; the verdict is ok."""
+def test_a_v2_leave_of_a_running_table_is_taken_logged_with_its_witness_and_verifies(client):  # noqa: F811
+    """B-BIND-3, B-WITNESS-1: the relay takes the leave that signs its witness; the log holds the signed payload (the
+    witness inside it, no time, no step, no mark); the verdict is ok."""
     sid, a, b = _two_seat_forfeit(client)
     rec = _record(client, sid, b)
-    assert _the_leave(rec)["payload"]["running"] is True and _the_leave(rec)["payload"]["step"] == 0
+    payload = _the_leave(rec)["payload"]
+    assert payload["type"] == "emporia:session-leave:v2" and "witness" in payload, payload
+    assert not {"at", "mark", "step", "running"} & set(payload), "no time and no mark are signed"
     report = _checked(rec)
     assert report["verdict"] == "ok", report["findings"]
 
 
-def test_a_v2_leave_signed_at_another_step_than_its_place_fails(client):  # noqa: F811
-    """B-BIND-3: a v2 leave is the seat's own signature, and signs the step it saw. Logged at a place the table stood at
-    another step, it is an old leave put in the wrong place: it fails."""
+def test_a_v2_leave_logged_at_another_place_than_the_head_it_read_fails(client):  # noqa: F811
+    """B-BIND-3, B-WITNESS-2: the leave is the seat's own signature over the head it read. Put anywhere else in the log
+    (an entry slipped in ahead of it), its `prev` is not the entry just before: it fails."""
     sid, a, b = _two_seat_forfeit(client)
     rec = _record(client, sid, b)
-    at = _the_leave(rec)["payload"]["at"]
     entry = _the_leave(rec)
-    entry["payload"] = leavers.leave_payload(a, _stable_of(a), at, 3, running=True)
-    entry["signature"] = identity.sign(wire.signed_session_leave_v2_payload(sid, _stable_of(a), at, 3), a)
+    witness = {**entry["payload"]["witness"], "prev": "ab" * 32}
+    entry["payload"] = {**entry["payload"], "witness": witness}
+    entry["signature"] = identity.sign(wire.signed_session_leave_v2_payload(sid, _stable_of(a), witness), a)
     _rechain(rec["log"])
     report = _checked(rec)
-    assert report["verdict"] == "fail" and any(f["check"] == "leave_step" and f["status"] == "fail"
-                                               for f in report["findings"]), report["findings"]
+    assert report["verdict"] == "fail", report["findings"]
 
 
-def test_a_v2_leave_with_its_step_or_running_taken_out_does_not_verify(client):  # noqa: F811
-    """B-BIND-3: the step and `running` are signed: a relay that strips them to read the leave as a v1 one has a signature
-    that is not the player's."""
+def test_a_v2_leave_with_its_witness_taken_out_does_not_verify(client):  # noqa: F811
+    """B-BIND-3: the witness is signed: a relay that strips it to read the leave as a v1 one has a signature that is not
+    the player's."""
     sid, a, b = _two_seat_forfeit(client)
     rec = _record(client, sid, b)
     entry = _the_leave(rec)
-    entry["payload"] = {k: v for k, v in entry["payload"].items() if k != "running"}
+    entry["payload"] = {k: v for k, v in entry["payload"].items() if k != "witness"}
     _rechain(rec["log"])
     report = _checked(rec)
     assert report["verdict"] == "fail" and any(f["check"] == "leave_signature" and f["status"] == "fail"
                                                for f in report["findings"])
 
 
-def test_the_relay_takes_a_leave_only_at_the_step_it_signed_and_only_for_a_table_that_started(client):  # noqa: F811
-    """B-BIND-3: a leave that signs another step than the table stands at is refused, the table untouched; a step signed
-    for a table that is still waiting is refused; a step with the plain signature is not the player's."""
+def test_the_relay_takes_a_leave_only_on_the_head_it_read_and_only_for_a_table_that_started(client):  # noqa: F811
+    """B-BIND-3, B-WITNESS-1: a leave that names another head than the table's now is refused 409 `table_changed`, the
+    table untouched (the client reads again and signs again); a witness for a table that is still waiting is refused; a
+    witness with the plain signature is not the player's."""
     sid, (a, b, c) = _table(client)
-    step = client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["step_number"]
-    stale = client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(sid, c, step + 5), headers=_hdr(c))
-    assert stale.status_code == 409, stale.text
+    stale = client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, c, prev="cd" * 32), headers=_hdr(c))
+    assert stale.status_code == 409 and "table_changed" in stale.text, stale.text
     assert "left" not in (client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["state"]["metadata"])
-    plain = {**_leave_body(sid, c), "step": step}
+    plain = {**_leave_body(sid, c), "witness": _leave_body_v2(client, sid, c)["witness"]}
     assert client.post(f"/sessions/{sid}/abandon", json=plain, headers=_hdr(c)).status_code == 403
     waiting_a, waiting_b, _ = _agents(client, "a", "b", "c")
     waiting = _create(client, waiting_a, THIRDS, players=3).json()["session_id"]
     assert _join(client, waiting, waiting_b).status_code == 200
-    refused = client.post(f"/sessions/{waiting}/leave", json=_leave_body_v2(waiting, waiting_b, 0), headers=_hdr(waiting_b))
+    refused = client.post(f"/sessions/{waiting}/leave", json=_leave_body_v2(client, waiting, waiting_b),
+                          headers=_hdr(waiting_b))
     assert refused.status_code == 400, refused.text
 
 
 def test_a_2_1_2_clients_plain_leave_still_takes_the_seat_out_and_reads_as_much_as_it_signs(client):  # noqa: F811
     """B-BIND-3, B-N1-4: the v1 leave a 2.1.2 client sends is taken, at two seats (a forfeit nothing in the mark decides:
-    ok) and at three (the mark that puts the seat out is not recomputable from a signed step: unverified, never fail)."""
+    never a failure) and at three (the mark that puts the seat out is the relay's word: unverified, never fail)."""
     a, b = _agents(client, "a", "b")
     sid = _create(client, a, BLOTTO).json()["session_id"]
     assert _join(client, sid, b).status_code == 200
     assert client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, a), headers=_hdr(a)).status_code == 200
-    assert _checked(_record(client, sid, b))["verdict"] == "ok"
+    assert _checked(_record(client, sid, b))["verdict"] != "fail"
     sid3, (x, y, z) = _table(client)
     assert client.post(f"/sessions/{sid3}/abandon", json=_leave_body(sid3, z), headers=_hdr(z)).status_code == 200
     report = _checked(_record(client, sid3, x))
     assert not [f for f in report["findings"] if f["status"] == "fail"], report["findings"]
 
 
-# ── B-BIND-4: every field of a mark is recomputed ───────────────────────────────────────────────────────────
+# ── B-BIND-4: every field of a mark is recomputed from the log before the leave ─────────────────────────────
 
-def _tesseract_table_left_late():
-    """A three-seat Tesseract table where `c` left long after the round it was in closed on the clock, with the leave as
-    a 2.1.3 client signs it; returns (session, log, the leave's payload, the mark the rules give)."""
+def _tesseract_table_left(opened_before: bool):
+    """A three-seat Tesseract table where `c` left by a v2 leave: with its round-1 seal and open logged before it
+    (`opened_before`), or with nothing of its own logged; returns (session, log, the leave's entry, the mark the log
+    gives)."""
     seats = ["a", "b", "c"]
     rnd = 10_000
     commits = {p: {"hash": f"{i:02d}" * 32, "beacon_round": rnd, "seat": i, "at": "x", "signature": "y"}
@@ -285,71 +289,58 @@ def _tesseract_table_left_late():
     mod = TS.TesseractModule()
     config = {"players": 3, "rand": {"scope": "s", "commits": commits}}
     state = mod.initial_state(seats, config)
-    ts = TS._ts(state.data["phase_started_at"]) + 10_000_000
-    at = datetime.fromtimestamp(ts, UTC).isoformat()
-    honest = {"step": 0, **mod.seat_left(state, "c", ts)}
-    assert honest["epoch"] == TS.EPOCHS + 1, "left after every round closed: the secrets phase"
-    payload = leavers.leave_payload("c", "stable-c", at, 0, running=True)
-    entry = {"sender": leavers.LEAVE_SENDER, "action": leavers.LEAVE, "payload": payload, "signature": "z"}
+    data = state.data
+    log = []
+    if opened_before:
+        data = {**state.data,
+                "seals": {"1": {"c": {"commitment": "k", "round": 1, "at": "2026-01-01T00:00:00+00:00"}}},
+                "opens": {"1": {"c": {"move": {"push": {}}, "nonce": "0" * 64, "round": 1,
+                                      "at": "2026-01-01T00:00:01+00:00"}}}}
+        log = [{"sender": "c", "action": "seal", "payload": {"commitment": "k", "round": 1, "epoch": 1}},
+               {"sender": "c", "action": "open", "payload": {"move": {"push": {}}, "nonce": "0" * 64, "round": 1,
+                                                             "epoch": 1}}]
+    honest = {"step": len(log), "epoch": 2 if opened_before else 1}
+    leave = {"sender": leavers.LEAVE_SENDER, "action": leavers.LEAVE, "signature": "z",
+             "payload": {"agent_id": "c", "stable_id": "stable-c", "type": "emporia:session-leave:v2",
+                         "witness": {"prev": "ab" * 32, "seen": 5}}}
     session = {"session_id": "s", "module_type": TS.TesseractModule.MODULE_TYPE, "participants": seats, "config": config,
                "creation": {"joins": {}},
-               "state": SessionState(data=state.data, current_agent="", step_number=0, metadata={"left": {"c": honest}}).to_dict()}
-    return session, [entry], payload, honest
+               "state": SessionState(data=data, current_agent="", step_number=len(log),
+                                     metadata={"left": {"c": honest}}).to_dict()}
+    return session, [*log, leave], leave, honest
 
 
-def test_a_tesseract_leave_mark_moved_to_epoch_1_fails():
-    """B-BIND-4: the review's forgery. A seat really left in the secrets phase; the relay writes `epoch: 1` into its mark,
-    so every push the seat made stops counting and the winner changes. The mark is recomputed from the signed step and
-    time with the game's own `seat_left`: the stored one is not what it gives."""
-    session, log, payload, honest = _tesseract_table_left_late()
-    found = leavers._mark_findings(session, log, {"c": payload}, set())
+@pytest.mark.parametrize("opened_before", [False, True])
+def test_a_tesseract_leave_mark_moved_to_another_round_fails(opened_before):
+    """B-BIND-4, B-WITNESS-5: the review's forgery. A seat really left after (or before) its round-1 push; the relay writes
+    another round into its mark, so every push the seat made stops counting and the winner changes. The mark is
+    recomputed from the signed log before the leave with the game's own `seat_left`: the stored one is not what it
+    gives."""
+    session, log, leave, honest = _tesseract_table_left(opened_before)
+    found = leavers._mark_findings(session, log, {"c"})
     assert [(c, s) for c, s, _ in found] == [("leave_mark", "ok")], found
-    session["state"]["metadata"]["left"]["c"] = {"step": 0, "epoch": 1}
-    found = leavers._mark_findings(session, log, {"c": payload}, set())
-    assert [(c, s) for c, s, _ in found] == [("leave_mark", "fail")], found
-    session["state"]["metadata"]["left"]["c"] = {"step": 7, "epoch": honest["epoch"]}
-    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": payload}, set())] == ["fail"], "the step too"
-    session["state"]["metadata"]["left"]["c"] = {"step": 0}
-    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": payload}, set())] == ["fail"], "a field left out"
+    session["state"]["metadata"]["left"]["c"] = {"step": honest["step"], "epoch": 1 if opened_before else 3}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c"})] == ["fail"]
+    session["state"]["metadata"]["left"]["c"] = {"step": honest["step"] + 4, "epoch": honest["epoch"]}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c"})] == ["fail"], "the step too"
+    session["state"]["metadata"]["left"]["c"] = {"step": honest["step"]}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c"})] == ["fail"], "a field left out"
 
 
-def test_a_tesseract_mark_that_cannot_be_recomputed_from_a_signed_step_reads_unverified():
-    """B-BIND-4: a v1 leave signs no step, so where in the game the seat left is the relay's word and so is the mark that
-    decides Tesseract's result: unverified, until the record's leaves are all v2."""
-    session, log, _, _ = _tesseract_table_left_late()
-    found = leavers._mark_findings(session, log, {}, {"c"})
+def test_a_tesseract_mark_that_nothing_signs_the_place_of_reads_unverified():
+    """B-BIND-4, B-N1-4: a v1 leave (a 2.1.2 client's) signs no place in the log, so where the seat left is the relay's
+    word and so is the mark that decides Tesseract's result: unverified, never ok and never a failure."""
+    session, log, _, _ = _tesseract_table_left(False)
+    found = leavers._mark_findings(session, log, set())
     assert [(c, s) for c, s, _ in found] == [("leave_mark", "unchecked")], found
 
 
-def test_a_mark_that_depends_on_the_time_is_the_one_the_rules_give_at_the_signed_time_to_the_letter():
-    """B-BIND-4: no window. The leave signs its time and the mark the leaving client read; the verifier takes the rules'
-    mark at that time and nothing else, so a relay cannot pick the round a seat left in near a phase boundary."""
-    session, log, payload, honest = _tesseract_table_left_late()
-    signed = {**payload, "mark": {"epoch": honest["epoch"]}}
-    log[0] = {**log[0], "payload": signed}
-    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": signed}, set())] == ["ok"]
-    near = {**signed, "mark": {"epoch": honest["epoch"] - 1}}          # one round off: a boundary the leaver was not at
-    log[0] = {**log[0], "payload": near}
-    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": near}, set())] == ["fail"], "the signed mark"
-    log[0] = {**log[0], "payload": signed}
-    session["state"]["metadata"]["left"]["c"] = {"step": 0, "epoch": honest["epoch"] - 1}
-    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c": signed}, set())] == ["fail"], "the stored mark"
-    assert wire.signed_session_leave_v2_payload("s", "x", "t", 0, {"epoch": 6})["mark"] == {"epoch": 6}
-    assert "mark" not in wire.signed_session_leave_v2_payload("s", "x", "t", 0, {}), "a game that keeps nothing signs none"
-
-
-def test_the_relay_refuses_a_leave_whose_signed_mark_or_time_is_not_what_it_would_mark(client):  # noqa: F811
-    """B-BIND-4: a v2 leave that signs a mark the rules do not give (here a field a game that keeps nothing never marks),
-    or a time far from the relay's clock, is refused like a wrong step, the table untouched."""
-    sid, (a, b, c) = _table(client)
-    step = client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["step_number"]
-    at = datetime.now(UTC).isoformat()
-    mark = {"epoch": 1}
-    body = {"agent_id": c, "at": at, "step": step, "mark": mark,
-            "signature": identity.sign(wire.signed_session_leave_v2_payload(sid, _stable_of(c), at, step, mark), c)}
-    assert client.post(f"/sessions/{sid}/abandon", json=body, headers=_hdr(c)).status_code == 409
-    late = (datetime.now(UTC) - timedelta(seconds=leavers.MARK_SKEW_S * 3)).isoformat()
-    old = {"agent_id": c, "at": late, "step": step,
-           "signature": identity.sign(wire.signed_session_leave_v2_payload(sid, _stable_of(c), late, step), c)}
-    assert client.post(f"/sessions/{sid}/abandon", json=old, headers=_hdr(c)).status_code == 409
-    assert "left" not in client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["state"]["metadata"]
+def test_a_back_dated_leave_cannot_move_a_mark():
+    """B-WITNESS-5 (6c): no time is signed or read. The same leave, logged at the same place, gives the mark of that
+    place; the relay's clock facts beside a mark (`reveal_opened_at`) are never compared."""
+    session, log, leave, honest = _tesseract_table_left(True)
+    session["state"]["metadata"]["left"]["c"] = {**honest, "reveal_opened_at": "1999-01-01T00:00:00+00:00"}
+    assert [s for _, s, _ in leavers._mark_findings(session, log, {"c"})] == ["ok"]
+    signed = wire.signed_session_leave_v2_payload("s", "x", {"prev": "ab" * 32, "seen": 5})
+    assert "at" not in signed and "mark" not in signed and "step" not in signed
+    assert not hasattr(leavers, "MARK_SKEW_S") and not hasattr(leavers, "at_ts")

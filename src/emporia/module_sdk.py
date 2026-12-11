@@ -279,10 +279,11 @@ class InteractionModule(ABC):
     #: (`routes.sessions.finish._leave_running`), never cancelled for the others.
     PLAYS_ON_WITHOUT_A_SEAT: bool = False
 
-    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+    def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
         """PLAYS_ON_WITHOUT_A_SEAT: what the game's rules need to know of this seat's leaving besides who and at which
-        step (the relay adds `step`): a plain JSON dict kept in `metadata["left"][leaver]`. `state` is the table as it
-        stands, before the mark. The default keeps nothing."""
+        step (the relay adds `step`): a plain JSON dict kept in `metadata["left"][leaver]`. `state` is the table as the
+        signed log leaves it before the leave (the relay's stored one is that; a verifier rebuilds it from the log). The
+        result is a function of that state and nothing else: never a clock (B-WITNESS-5). The default keeps nothing."""
         return {}
 
     def in_play(self, state: SessionState) -> SessionState:

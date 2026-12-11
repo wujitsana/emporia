@@ -290,15 +290,15 @@ def _leave_body(session_id: str, agent_id: str) -> dict:
             "signature": identity.sign(wire.signed_session_leave_payload(session_id, _stable_of(agent_id), at), agent_id)}
 
 
-def _leave_body_v2(session_id: str, agent_id: str, step: int) -> dict:
-    """The body of a seat's leave of a running table that signs the table's step (`wire.signed_session_leave_v2_payload`,
-    what a 2.1.3 client sends to a relay that says `signed_leave_steps` on /health)."""
-    from datetime import UTC, datetime
-
-    from emporia import identity, wire
-    at = datetime.now(UTC).isoformat()
-    return {"agent_id": agent_id, "at": at, "step": step,
-            "signature": identity.sign(wire.signed_session_leave_v2_payload(session_id, _stable_of(agent_id), at, step),
+def _leave_body_v2(client, session_id: str, agent_id: str, seen: int = 1, prev: str = "") -> dict:
+    """The body of a seat's leave of a running table that signs its place in the log, as a 2.1.3 client sends it to a relay
+    that says `witness` on /health: `wire.signed_session_leave_v2_payload` over the witness `{prev, seen}`. `prev` is the
+    log head the table shows now unless given; no time is signed."""
+    from emporia import identity, turn_witness, wire
+    sess = client.get(f"/sessions/{session_id}", headers={"x-emporia-agent-id": agent_id}).json()
+    witness = {"prev": prev or turn_witness.head_of_session(sess), "seen": seen}
+    return {"agent_id": agent_id, "witness": witness,
+            "signature": identity.sign(wire.signed_session_leave_v2_payload(session_id, _stable_of(agent_id), witness),
                                        agent_id)}
 
 

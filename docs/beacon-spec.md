@@ -339,15 +339,15 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Status:** holds
 
 ### B-DRAW-8
-- **Rule:** A secret reveal names the log head it answers: its payload carries `answers`, the block hash of the last
-  entry of the public log its client read when it found the end signed (B-DRAW-6), added only for a relay whose
-  `/health` says `reveal_answers` (a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`). The record check
-  fails a reveal whose `answers` is not a block of the log before it or is from before the end of the play, and reads
-  "unverified" for a reveal that names none (a 2.1.2 client). A sealed bid of the auction is opened only when every
-  seat still in the game has a signed commit in the log.
+- **Rule:** A secret reveal's place in the log is its witness (B-WITNESS-1): its `prev` is the head its client read when
+  it found the end signed (B-DRAW-6), added only for a relay whose `/health` says `witness` (a 2.1.2 relay refuses a
+  reveal with a key beyond `s` and `nonce`). Because `prev` is strict, a reveal made before the end and logged after it
+  names a block from before the end and fails (B-WITNESS-2); a reveal with no witness (a 2.1.2 client) reads
+  "unverified". A sealed bid of the auction is opened only when every seat still in the game has a signed commit in
+  the log.
 - **Enforced by:** client, relay, verifier.
-- **Code:** `signed_end.py` (`answers_for`, `head_of`, `commits_problem`), `rand_game.py` (`reveal_problem`),
-  `beacon_game.py` (`reveal_answers`), `relay_server.py` (`reveal_answers` in `/health`).
+- **Code:** `signed_end.py` (`witness_head`, `head_of`, `commits_problem`), `rand_game.py` (`reveal_problem`),
+  `rand_moves.py` (`move_plan`), `turn_witness.py`.
 - **Status:** holds (a record from a 2.1.2 client reads "unverified")
 
 ## What each game draws
@@ -443,21 +443,14 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 ### B-TURN-4
 - **Rule:** A turn is never taken after the round it names is public.
 - **Enforced by:** relay, client, verifier.
-- **Code:** `round_gate.py:200-246`, `rand_client.py:410-457`, `turn_witness.py`, `routes/sessions/action.py` (`_check_witness`),
-  `beacon_game.py` (`witness_finding`).
-- **Status:** holds, for a game whose acts carry a witness and whose other seat read the log while it waited. Every act of
-  a game that draws a round per turn (Spillway's drop; Tesseract v1's seal, open and reveal) carries `witness:
-  {prev, seen}` in its signed payload: the log head its signer read and the drand round it first read that head at.
-  The relay takes `prev` only as its head now (409 `table_changed` otherwise) and `seen` no further than two rounds
-  past what it can read. The record check fails a witness that is not `{prev, seen}`, one whose `prev` is not the
-  entry just before it, and a move that names a round its own witness had read; it covers a move that names R when a
-  later act by ANOTHER seat has `seen` < R, and reads a move no other seat covers as unverified (a 2.1.2 record, a
-  seat that first read the move after R, a last seal with no later act by another seat). Residual: a seat that does not
-  look between a move and its round (a client woken only by the table's notice, which comes once the draw is stored)
-  covers nothing, so the record reads unverified, never ok; a read of drand's newest can lag by one period, so a move
-  up to one round late can be covered (a choice among at most two rounds, not thirty-eight); Spillway's last move
-  asks nothing (its round gates no later move).
-  Tesseract v2 declares no turn draw, so the witness as built does not cover its seals and opens (12-11 design review: to be extended).
+- **Code:** `round_gate.py:200-246`, `rand_client.py:410-457`, `turn_witness.py`, `routes/sessions/action.py`
+  (`check_witness`), `beacon_game.py` (`witness_finding`).
+- **Status:** holds, for a game whose acts carry a witness and whose other seat read the log while it waited. The
+  witness is the one mechanism of B-WITNESS-1 to 7: a move that names R is covered when a later act by ANOTHER seat
+  has a head at or after it and a `seen` that covers R, and a move no other seat covers reads "unverified", never ok.
+  Residual: a seat that does not look between a move and its round (a client woken only by the table's notice, which
+  comes once the draw is stored) covers nothing, so the record reads unverified; Spillway's last move asks nothing (its
+  round gates no later move).
 
 ### B-TURN-5
 - **Rule:** The drand round of a Tesseract round in which a seat did not seal is fixed by signed data (a round
@@ -873,26 +866,101 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Status:** holds
 
 ### B-BIND-3
-- **Rule:** A leave of a running table signs that it was running and the table's step
-  (`wire.signed_session_leave_v2_payload`, sent only to a relay that says `signed_leave_steps` on /health); the relay
-  takes it only at the step the table stands at, and still takes the v1 leave of a 2.1.2 client. The verifier FAILs a v2
-  leave whose step is not its place in the signed log.
+- **Rule:** A leave of a running game that draws from the beacon signs its place in the log, its witness
+  (`wire.signed_session_leave_v2_payload`: session, stable id, `witness`; no time, no step, no mark), sent only to a
+  relay that says `witness` on /health; the relay takes it only on the head it names (409 `table_changed`: the client
+  reads again and signs again) and still takes the v1 leave of a 2.1.2 client. The verifier FAILs a v2 leave whose
+  `prev` is not the entry just before it.
 - **Enforced by:** client, relay, verifier.
 - **Code:** `wire.py` (`signed_session_leave_v2_payload`), `routes/sessions/lifecycle.py`, `routes/sessions/finish.py`,
-  `game_kit/leavers.py` (`_place_problem`).
+  `game_kit/leavers.py` (`signed_ok`, `logged_act`), `turn_witness.py`.
 - **Status:** holds
 
 ### B-BIND-4
-- **Rule:** Every field of a mark in `metadata.left` (`step`, and what the game's `seat_left` adds: Tesseract's `epoch`,
-  an owed reveal, the time a phase opened) is what the game's own `seat_left` gives on the table as the signed log leaves
-  it before the leave, at the leave's signed step and signed time, to the letter. The relay marks a v2 leave at its
-  signed time (within `leavers.MARK_SKEW_S` of its clock), refuses (409) one whose signed `mark` is not what the rules
-  give, and stores exactly the signed values; the leaving client signs the mark it reads from the table it saw. The
-  verifier FAILs a stored or signed mark that differs. A game that plays on without a seat whose leave is v1 (no signed
-  step) or whose state cannot be rebuilt reads "unverified".
-- **Enforced by:** client, relay, verifier.
-- **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `client_mark`), `routes/sessions/finish.py`,
-  `modules/tesseract.py` (`state_at_leave`).
+- **Rule:** Every field of a mark in `metadata.left` (`step`, and what the game's `seat_left` adds: Tesseract's `epoch`, an
+  owed reveal, that a phase opened) is what the game's own `seat_left` gives on the table as the signed log leaves it
+  before the leave, to the letter (B-WITNESS-5). The relay stores the rules' mark; the verifier FAILs a stored mark
+  that differs. A game that plays on without a seat whose leave is v1 (nothing signs its place) or whose state cannot
+  be rebuilt reads "unverified". A clock fact the relay writes beside a mark (`reveal_opened_at`) is never compared.
+- **Enforced by:** relay, verifier.
+- **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `rule_mark`, `stamped`), `routes/sessions/finish.py`,
+  `modules/tesseract.py` (`seat_left`, `state_from_log`, `leave_epoch`).
+- **Status:** holds
+
+## The witness
+
+One mechanism for every signed act of every game that declares what it draws (`DRAWS`): a move of any kind, a secret's
+reveal, a leave, a closed-table confirmation, a round proof. `turn_witness.py` fills it, checks it on the relay and reads it
+in a record; `leavers.not_a_move` is the one predicate for the acts that are the table's and not a move. A witness may
+change a verdict, never a draw or a result.
+
+### B-WITNESS-1
+- **Rule:** Every such act carries `witness: {prev, seen[, sights]}` inside its signed `payload` (never as a new top-level
+  signed field: a 2.1.2 verifier rebuilds the signed bytes from a fixed list with `payload` whole). The relay takes an
+  act only with a witness whose `prev` is the log's head now and whose rounds are none beyond what it can read (plus
+  `round_gate.WITNESS_SLACK_ROUNDS`); the client reads the table again and signs again by itself on 409
+  `table_changed`.
+- **Enforced by:** client, relay.
+- **Code:** `turn_witness.py` (`fill`, `relay_problem`, `witness_for`), `routes/sessions/action.py` (`check_witness`),
+  `routes/sessions/rand_commits.py`, `routes/sessions/round_proofs.py`, `routes/sessions/lifecycle.py`,
+  `agent_sdk.py`, `mcp_tools/moves.py`, `game_kit/leavers.py` (`not_a_move`).
+- **Status:** holds
+
+### B-WITNESS-2
+- **Rule:** `prev` is strict. In a record it is the block hash of the entry just before the act; the log's first act names
+  `turn_witness.start_hash`, a hash of the table's id, its settings' sha256 and its closed set of commitments
+  (`rand.closed_hash`), defined in one place. A witness that is not well formed, a `prev` that is not the entry just
+  before, and a `sights` head that is not a block before the act are each a FAIL: that is how an entry swapped, put in,
+  taken out or moved after its signer read the log shows (a re-signed entry at the same step leaves its follower's
+  `prev` naming the block that held the first).
+- **Enforced by:** verifier.
+- **Code:** `turn_witness.py` (`read`, `start_hash`, `expected_before`), `beacon_game.py` (`witness_finding`).
+- **Status:** holds
+
+### B-WITNESS-3
+- **Rule:** `seen` is the newest drand round the signer could read when it FIRST read that head (`latest_round`: the later
+  of its beacon-corrected clock's round and drand's own latest), `sights` the earlier heads it read since its last act
+  with the round of each. One margin: `seen` covers a round R when `seen + MARGIN_ROUNDS < R` (1). A move that names R
+  (a drop's or a seal's `round`; Tesseract v2's seals and opens: their round of play's draw round) is covered when a
+  later act by ANOTHER seat has a head at or after it and a `seen` that covers R; otherwise the record reads
+  "unverified", never ok.
+- **Enforced by:** client, verifier.
+- **Code:** `turn_witness.py` (`latest_round`, `covers`, `read`), `beacon_game.py` (`witness_named`),
+  `modules/tesseract.py` (`TesseractModuleV2.witness_named`).
+- **Status:** holds. Residual: a seat that never looks between a move and its round covers nothing.
+
+### B-WITNESS-4
+- **Rule:** An act whose own `seen` has reached the round it names was named after it could be known: FAIL. A Tesseract
+  seal logged after an open of its own round was not made while the seal phase was open: FAIL.
+- **Enforced by:** verifier.
+- **Code:** `turn_witness.py` (`read`), `modules/tesseract.py` (`witness_order_problem`).
+- **Status:** holds
+
+### B-WITNESS-5
+- **Rule:** The mark of a seat that left is a function of the signed log before the leave, never of a time: the v2 leave
+  signs no `at`, no `mark` and no step; `MARK_SKEW_S`, `state_at_leave` and every `seat_left` that read a clock are gone.
+  Tesseract (v1 and v2): a seat that leaves is out from the first round of play still open in the log in which the log
+  holds no open of its own before the leave; a push it opened counts, and a round a later round's act has closed is no
+  round it was in.
+- **Enforced by:** relay, verifier.
+- **Code:** `modules/*.py` (`seat_left(state, leaver)`), `modules/tesseract.py` (`leave_epoch`, `state_from_log`),
+  `game_kit/leavers.py` (`_mark_findings`), `routes/sessions/finish.py`.
+- **Status:** holds
+
+### B-WITNESS-6
+- **Rule:** /health says `witness: true` (one flag, replacing `reveal_answers`, `signed_leave_steps` and
+  `turn_witness`), and a client sends a witnessed act only to a relay that says so (a 2.1.2 relay refuses a payload key
+  its game does not know, so nothing is sent to it that it would refuse).
+- **Enforced by:** client, relay.
+- **Code:** `relay_server.py` (`/health`), `turn_witness.py` (`takes`).
+- **Status:** holds
+
+### B-WITNESS-7
+- **Rule:** An act with no witness (a 2.1.2 client's) reads "unverified"; in a game no 2.1.2 client plays (Tesseract v2) it
+  is a FAIL, and the relay refuses it. `rand_confirm.unconfirmed` (the relay's note that a seat did not confirm the
+  closed table) is a FAIL for a game that was played.
+- **Enforced by:** relay, verifier.
+- **Code:** `turn_witness.py` (`read`), `beacon_game.py` (`WITNESS_REQUIRED`), `rand_confirm.py` (`record_problem`).
 - **Status:** holds
 
 ## Coverage
@@ -940,7 +1008,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DRAW-5 | `tests/test_beacon_shared_checks.py::test_a_stored_signature_is_read_from_beacons_or_from_the_games_own_round` | |
 | B-DRAW-6 | `tests/test_beacon_signed_end.py::test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_end_does` | the relay's stored state holds no hand: `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away`; Bargain, the auction and Tesseract: `tests/test_beacon_signed_end.py` |
 | B-DRAW-7 | `tests/test_beacon_declared.py::test_the_draw_view_is_in_the_served_state_and_never_in_the_stored_one` | |
-| B-DRAW-8 | `tests/test_beacon_signed_end.py::test_a_reveal_must_name_a_log_block_at_or_after_the_end_and_before_itself` | the client names the head only to a relay that takes it: `tests/test_beacon_signed_end.py::test_the_head_is_named_only_to_a_relay_that_says_it_takes_the_field` |
+| B-DRAW-8 | `tests/test_beacon_signed_end.py::test_a_reveal_whose_witness_names_a_block_before_the_end_fails` | the client names the head only to a relay that takes it: `tests/test_beacon_signed_end.py::test_the_witness_is_put_on_a_reveal_only_for_a_relay_that_says_it_takes_one` |
 | B-GAME-1 | `tests/test_beacon_declared.py::test_every_beacon_game_declares_its_draws_and_the_hooks_are_the_mixins` | |
 | B-GAME-2 | `tests/test_bargain.py::test_the_draw_is_the_players_own_and_uniform_over_hands_and_walk_aways` | |
 | B-GAME-3 | `tests/test_games_pack.py::test_turns_follow_the_beacon_order_and_a_bid_must_beat_the_last` | |
@@ -1005,5 +1073,12 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-N1-4 | `tests/test_game_settings.py::test_a_game_of_2_1_2_clients_reads_unverified_never_ok_and_never_fail` | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok`; `tests/test_game_settings.py::test_a_2_1_2_client_creates_and_joins_with_the_old_signature_and_its_entry_carries_no_claim`; the 2.1.2 client over HTTP: `tests/test_n1_http_client.py::test_the_previous_client_starts_a_beacon_game_over_http` |
 | B-BIND-1 | `tests/test_signed_bindings.py::test_an_accept_moved_to_another_offer_by_a_swapped_step_fails` | `tests/test_signed_bindings.py::test_a_liar_moved_to_another_bid_fails` |
 | B-BIND-2 | `tests/test_signed_bindings.py::test_an_old_waiting_table_leave_replayed_as_a_forfeit_fails` | |
-| B-BIND-3 | `tests/test_signed_bindings.py::test_a_v2_leave_signed_at_another_step_than_its_place_fails` | |
-| B-BIND-4 | `tests/test_signed_bindings.py::test_a_tesseract_leave_mark_moved_to_epoch_1_fails` | |
+| B-BIND-3 | `tests/test_signed_bindings.py::test_a_v2_leave_logged_at_another_place_than_the_head_it_read_fails` | |
+| B-BIND-4 | `tests/test_signed_bindings.py::test_a_tesseract_leave_mark_moved_to_another_round_fails` | |
+| B-WITNESS-1 | `tests/test_turn_witness.py::test_an_honest_game_of_each_drawing_game_reads_ok_in_all_three_readers` | the relay's part: `tests/test_signed_bindings.py::test_the_relay_takes_a_leave_only_on_the_head_it_read_and_only_for_a_table_that_started` |
+| B-WITNESS-2 | `tests/test_turn_witness.py::test_an_entry_signed_again_at_the_same_step_fails_in_all_three_readers` | `tests/test_turn_witness.py::test_the_first_entry_names_the_start_of_the_table` |
+| B-WITNESS-3 | `tests/test_turn_witness.py::test_the_margin_is_one_round_and_defined_once` | `tests/test_turn_witness.py::test_heads_read_since_the_last_act_ride_along_as_sights` |
+| B-WITNESS-4 | `tests/test_turn_witness.py::test_a_move_whose_own_witness_says_it_had_read_the_round_is_a_failure` | `tests/test_turn_witness.py::test_a_seal_logged_after_an_open_of_its_round_is_a_failure` |
+| B-WITNESS-5 | `tests/test_signed_bindings.py::test_a_back_dated_leave_cannot_move_a_mark` | `tests/test_leave_running_table.py::test_a_tesseract_mark_is_read_from_the_log_order_and_never_from_a_time` |
+| B-WITNESS-6 | `tests/test_turn_witness.py::test_the_one_health_flag_replaces_three` | |
+| B-WITNESS-7 | `tests/test_turn_witness.py::test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail` | `tests/test_turn_witness.py::test_a_game_no_2_1_2_client_plays_fails_without_a_witness` |

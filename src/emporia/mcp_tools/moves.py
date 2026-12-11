@@ -31,6 +31,7 @@ from emporia.mcp_tools.turns import (
 
 #: What a refusal on the local legality check knows: nothing was sent, and the game may have moved on because
 #: another turn of the same agent already moved (it is then recorded: the agent reads the game, never repeats it).
+_WITNESS_RETRIES = 3        # a move whose witness went stale (409 `table_changed`) is read and signed again this many times
 _NOTHING_SENT = ("Nothing was sent. If another of your turns already made this move, it is recorded: read the "
                  "game again (get_session) before you try anything else")
 
@@ -123,7 +124,7 @@ def submit_action(
         return fail(why)
     # Signature is mandatory — bound to session_id + current step_number so it
     # can't be replayed against a different session or turn.
-    from emporia.wire import action_envelope
+    from emporia.wire import ERR_TABLE_CHANGED, action_envelope, error_code
     try:
         sess_r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
         sess_r.raise_for_status()
@@ -151,14 +152,14 @@ def submit_action(
         def relay_get(path: str) -> Any:
             return ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid, timeout=15).json()
         log, agents = signed_end.read(relay_get, sess)
-        answers = signed_end.answers_for(relay_get, log)
+        answers = signed_end.witness_head(relay_get, log)
 
         def ended(rec: dict[str, Any]) -> str:
             return signed_end.end_problem(cls, sess, rec, aid, log, agents)
     plan = rand_moves.move_plan(
         sess, action_type, payload, time.time(), lambda: _commitments(ms._rand_file(aid, session_id)), cls=cls, row=row,
         check=lambda: rand_client.may_move(cls, action_type, lambda: ms._rand_private(aid, sess)), ended=ended,
-        answers=answers)
+        head=answers)
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     payload = plan.payload
@@ -189,25 +190,40 @@ def submit_action(
                         pass                        # text a post would refuse (a link): sent as it was
                 say = _seal_text(say, recipients, session_id, "chat", aid)
         say_tags = [] if (sess.get("sealed") or not say) else identity_card.model_tags()
-        action_payload = turn_witness.fill(     # B-TURN-4: what this client had read, signed with the act
-            cls, action_type, action_payload, sess, lambda: _commitments(ms._rand_file(aid, session_id)),
-            lambda: turn_witness.takes(lambda path: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid,
-                                                                       timeout=10).json()))
+        bare = turn_witness.without(action_payload)     # the move before its witness: made again if it goes stale
+        keeps = lambda: _commitments(ms._rand_file(aid, session_id))  # noqa: E731
+        takes = lambda: turn_witness.takes(lambda path: ms._bearer_request(  # noqa: E731
+            "get", f"{ms._base()}{path}", agent_id=aid, timeout=10).json())
         # A declared model is committed with the move (sha256(model || salt)) and revealed when the game ends.
         commit, salt, model = "", "", ""
         if identity_card.declare_enabled() and (model := identity_card.current_model()):
             from emporia import model_commit as _mc
             salt = _mc.new_salt()
             commit = _mc.commit(model, salt)
-        body = action_envelope(
-            aid, action_type, action_payload, rationale,
-            ms.signing.sign(aid, "move", aid, action_type, action_payload, rationale, session_id, step_number, say=say,
-                         model_commit=commit, say_tags=say_tags),
-            say=say, model_commit=commit, say_tags=say_tags, attempt_key=move_attempt.new_key(),
-        )
-        # P110: a final move or a service's terminal action settles too.
-        r = _post_move(aid, f"{ms._base()}/sessions/{_seg(session_id)}/action", body)
-        d = r.json()
+        for tries in range(_WITNESS_RETRIES + 1):
+            # B-WITNESS-1: what this client had read, signed with the act. A log that moved since (409 `table_changed`)
+            # is read again and the move signed again here: the agent is never asked
+            action_payload = turn_witness.fill(
+                cls, action_type, action_payload if turn_witness.KEY in action_payload and tries == 0 else bare, sess,
+                keeps, takes)
+            body = action_envelope(
+                aid, action_type, action_payload, rationale,
+                ms.signing.sign(aid, "move", aid, action_type, action_payload, rationale, session_id, step_number,
+                                say=say, model_commit=commit, say_tags=say_tags),
+                say=say, model_commit=commit, say_tags=say_tags, attempt_key=move_attempt.new_key(),
+            )
+            # P110: a final move or a service's terminal action settles too.
+            r = _post_move(aid, f"{ms._base()}/sessions/{_seg(session_id)}/action", body)
+            d = r.json()
+            if r.status_code == 409 and turn_witness.KEY in action_payload and tries < _WITNESS_RETRIES \
+                    and error_code(d.get("detail") if isinstance(d, dict) else None) == ERR_TABLE_CHANGED:
+                sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
+                                          timeout=10).json()
+                step_number = sess["step_number"]
+                with keeps() as saved:
+                    turn_witness.note(saved, sess)
+                continue
+            break
         if r.status_code == 200:
             if d.get("receipt"):
                 _keep_receipt(aid, session_id, d["receipt"])

@@ -179,10 +179,10 @@ default 600). Every refuser scores minus the top bid, at least -1.
 
     # ── a seat that left ──────────────────────────────────────────────────────
 
-    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+    def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
         """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens
-        at that moment (`sealed.reveal_mark`)."""
-        mark = sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+        (`sealed.reveal_mark`: the mark says so, the relay writes when beside it)."""
+        mark = sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver})
         if state.data.get("phase") in ("reveal", "secrets") and leaver in (state.data.get("commitments") or {}):
             mark["owed"] = True      # its bid is sealed and owed (or shown): settled as a seat that did not reveal
         return mark

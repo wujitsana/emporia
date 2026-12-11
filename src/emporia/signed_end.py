@@ -42,14 +42,16 @@ def head_of(log: list[dict[str, Any]] | None) -> str:
     return head if len(head) == 64 else ""
 
 
-def answers_for(get: Any, log: list[dict[str, Any]] | None) -> str:
-    """The head to put in a reveal as `answers`, or "": only to a relay whose /health says it takes the field
-    (`reveal_answers`, set from 2.1.3; a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`)."""
-    try:
-        health = get("/health")
-    except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the field
+def witness_head(get: Any, log: list[dict[str, Any]] | None) -> str:
+    """The `prev` a reveal of the kept secret names (B-WITNESS-1), or "": the head of the log THIS client read and
+    checked for the signed end (`head_of`; the table's start for a log with no entry), so the reveal's place in the log
+    is after the end it was shown to follow (with a strict `prev`, a reveal can only follow what it read). Only for a
+    relay whose /health says it takes a witness (`turn_witness.takes`; a 2.1.2 relay refuses a reveal with a key beyond
+    `s` and `nonce`)."""
+    from emporia import turn_witness
+    if not turn_witness.takes(get):
         return ""
-    return head_of(log) if isinstance(health, dict) and health.get("reveal_answers") is True else ""
+    return head_of(log)
 
 
 def wants_end(cls: Any, action: str, payload: Any) -> bool:
@@ -128,7 +130,7 @@ def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any
     """The log's moves whose signature holds, in log order, each under its seat's name: a move is its player's
     signature over what the relay logged (`beacon_game.move_signed`), and a leave is the seat's own signed leave.
     An entry that is anything else is left out (it proves nothing here)."""
-    from emporia import beacon_game, identity, wire
+    from emporia import beacon_game
     from emporia.game_kit import leavers
     named = {str(c.get("stable_id") or ""): p for p, c in commits.items() if isinstance(c, dict) and c.get("stable_id")}
     out: list[dict[str, Any]] = []
@@ -138,11 +140,9 @@ def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any
         try:
             if leavers.is_leave(e):
                 pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
-                who, stable, at = str(pl.get("agent_id") or ""), str(pl.get("stable_id") or ""), str(pl.get("at") or "")
+                who, stable = str(pl.get("agent_id") or ""), str(pl.get("stable_id") or "")
                 key = keys.get(who)
-                at_key = identity.signing_key_for(key, at) if key else ""
-                if key and named.get(stable) == who and at_key and identity.verify(
-                        wire.signed_session_leave_payload(session_id, stable, at), e.get("signature", ""), at_key):
+                if key and named.get(stable) == who and leavers.signed_ok(session_id, e, key)[0]:
                     out.append(e)
                 continue
             sender = e.get("sender") if e.get("sender") in commits else named.get(str(e.get("stable_id") or ""))

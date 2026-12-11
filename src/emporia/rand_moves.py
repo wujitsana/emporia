@@ -25,7 +25,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from emporia import rand_client, rand_confirm, rand_game, round_gate
+from emporia import rand_client, rand_confirm, rand_game, round_gate, turn_witness
 from emporia.wire import ERR_TABLE_CHANGED, error_code
 
 log = logging.getLogger(__name__)
@@ -190,19 +190,19 @@ def join_plan(session: dict[str, Any] | None, session_id: str, me: str, now: flo
 
 
 def confirm_step(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store, sign: Sign,
-                 latest: Callable[[float], int] | None = None) -> dict[str, Any] | None:
+                 newest: Callable[[], int] | None = None) -> dict[str, Any] | None:
     """The confirmation of the closed table this agent owes `session` (the table as just read), signed and kept in its
     secret record, or None: it owes none, the table is not as it signed, or its reading of drand leaves less than
-    `rand.CONFIRM_MARGIN_ROUNDS` before the table's round (the relay then ends the table with no loser). The caller
+    `turn_witness.MARGIN_ROUNDS` before the table's round (the relay then ends the table with no loser). The caller
     posts the body to `POST /sessions/{id}/rand_confirm` and calls `confirm_taken` on a 200; a 404 (a relay before
-    2.1.3) is left alone. `latest(now)` reads drand's newest round (`rand_client.latest_round`)."""
+    2.1.3) is left alone. `newest()` reads drand's newest round (`turn_witness.latest_round`)."""
     if not session or not rand_confirm.rule_of((session.get("state") or {}).get("metadata")):
         return None
     with store() as saved:
         if not saved or not saved.get("declared_confirm"):
             return None
         return rand_client.confirm_plan({**session, "session_id": session_id}, saved, me, now,
-                                        (latest or rand_client.latest_round)(now), sign)
+                                        sign, newest)
 
 
 def confirm_taken(store: Store) -> None:
@@ -285,7 +285,7 @@ def turn_round(payload: Any, data: dict[str, Any], now: float) -> Any:
 
 def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, store: Store, *, cls: Any,
               check: Callable[[], str], row: dict[str, Any] | None = None,
-              ended: Callable[[dict[str, Any]], str] | None = None, answers: str = "") -> Move | Refusal:
+              ended: Callable[[dict[str, Any]], str] | None = None, head: str = "") -> Move | Refusal:
     """The move as it is signed and sent, or why it is not, for `action` of the game whose module here is `cls`
     (None: not installed; `row` is then its declared `act` row, if the relay declares one).
 
@@ -295,8 +295,9 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
       goes into the payload (it leaves this machine now), but only when `ended(record)` says "" (B-DRAW-6: the
       game's end is shown by moves the players signed, `emporia.signed_end.end_problem`, which the caller answers
       with the log it read). No `ended` is no reveal: the secret never leaves on the relay's word that the game is
-      over. `answers` (the block hash of the log head that was read, when the relay takes the field) goes into the
-      payload so a record check can tell what the reveal answered.
+      over. `head` (the block hash of the log head that was read and checked for the end, when the relay takes a
+      witness: `signed_end.witness_head`) is the reveal's witness `prev`, with the drand round it was first read at, so a
+      record shows the secret followed the end (the reveal's place in the log is its `prev`).
     * Every other move is sent only when `check()` answers "": the caller's `rand_client.may_move` over this
       player's private view (void it, a STOP, or nothing is dealt yet). It is called at most once, after the
       fill."""
@@ -316,7 +317,10 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
                     return Refusal("not revealed: nothing checked that the game's end is signed. Your secret was not sent")
                 if why := ended(dict(saved)):
                     return Refusal(why)
-            return Move({**kept, **({"answers": answers} if answers else {})} if kept else payload)
+            if kept and head:
+                w = turn_witness.witness_for(saved, session, head=head)
+                return Move({**kept, **({turn_witness.KEY: w} if w else {})})
+            return Move(kept if kept else payload)
     if why := check():
         return Refusal(why)
     return Move(payload)

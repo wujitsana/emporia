@@ -62,11 +62,9 @@ def game_round(commits: dict[str, Any], need: int) -> int | None:
 
 def reveal_problem(commit: dict[str, Any], payload: Any) -> str:
     """Why `payload` ({"s", "nonce"}) is not what `commit` committed to, or ""."""
-    if not isinstance(payload, dict) or not {"s", "nonce"} <= set(payload) <= {"s", "nonce", "answers"} \
-            or not rand.is_hex(payload["s"], 32) or not rand.is_hex(payload["nonce"], 32) \
-            or ("answers" in payload and not rand.is_hex(payload["answers"], 32)):
-        return ('a reveal is {"s": <64 hex>, "nonce": <64 hex>}, the secret and nonce you committed (and optionally '
-                '"answers": the block hash of the log head it answers)')
+    if not isinstance(payload, dict) or set(payload) != {"s", "nonce"} \
+            or not rand.is_hex(payload["s"], 32) or not rand.is_hex(payload["nonce"], 32):
+        return 'a reveal is {"s": <64 hex>, "nonce": <64 hex>}, the secret and nonce you committed'
     if rand.commit_hash(bytes.fromhex(payload["s"]), bytes.fromhex(payload["nonce"])) != commit["hash"]:
         return "that secret and nonce are not what your commitment hashes"
     return ""

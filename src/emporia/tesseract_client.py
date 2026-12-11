@@ -98,7 +98,6 @@ class Table:
                  sleep: Callable[[float], None] = time.sleep):
         self.aid, self._get, self._act, self._private = aid, get, act, private
         self._secret, self._sealed, self._now, self._sleep = secret, sealed, now, sleep
-        self._head = ""
 
     # ── reading ───────────────────────────────────────────────────────────────
 
@@ -153,7 +152,6 @@ class Table:
         with self._secret(session_id) as saved:
             rec = dict(saved) if saved else {}
         log, agents = signed_end.read(fetch, sess)
-        self._head = signed_end.answers_for(fetch, log)       # the log head the reveal answers (a relay that takes it)
         entries, _, why = signed_end.signed_moves(sess, rec, self.aid, log, agents)
         if why:
             return signed_end.refusal(why)
@@ -464,8 +462,7 @@ class Table:
             return {"success": False, "error": "no secret for this table on this machine: it was made by another install"}
         if why := self.secrets_problem(session_id, sess, data, fl):
             return {"success": False, "error": why}
-        res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"],
-                                               **({"answers": self._head} if self._head else {})},
+        res = self._act(session_id, "reveal", {"s": rec["s"], "nonce": rec["nonce"]},
                         f"{by_mark}revealing my secret so every "
                         "target and score can be checked", say)
         if not res.get("success"):
