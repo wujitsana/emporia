@@ -10,8 +10,10 @@ rounds. Each player signs a commitment naming a round before it exists (`emporia
 the game's round `R0` is the latest of the two. The gate for move n is drawn from the round the previous move
 named in its own signed payload (`{"channel": 3, "round": 5512345}`), which the relay takes only when it lies
 3 to 40 rounds ahead of its own clock (corrected by the beacon when it runs slow): a player alone cannot choose
-a round after it is seen. A relay working with a player can take that player's move late; a client that saw the
-move still to come once its round was public stops the game (`rand_client.turn_sight`).
+a round after it is seen. A relay working with a player could take that player's move late; a client that saw the
+move still to come once its round was public stops the game (`rand_client.turn_sight`), and every move carries a
+witness (`emporia.turn_witness`): the other seat signs the log head it read and the drand round it first read it at,
+so a record shows each round was named before it was public (B-TURN-4).
 No secret is used or revealed. Everything here is a pure function of the stored beacons, so anyone re-derives it
 (`rand_problem`) and replays the signed log (`REPLAY_WITH_RAND`).
 
@@ -343,7 +345,7 @@ class SpillwayModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:spillway:v1"
     #: The opening and the first mover come from the table's round; each drop names the round the next gate is
     #: drawn from. Nothing is hidden.
-    DRAWS = Draws(table=[Public("opening"), Public("first")], turn=Turn("drop", log="moves"),
+    DRAWS = Draws(table=[Public("opening"), Public("first")], turn=Turn("drop", log="moves", last_unused=True),
                   words={"last_round": "the round the last gate was drawn from"})
     QUEST_KIND = "chance"      # games pack: free, zero-sum, counted as a set play
     QUEST_ORDER = 7
@@ -379,9 +381,9 @@ published (a few seconds after the previous move; if get_session says `gate_read
 `gate_at`: submit_action waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`, the beacon's schedule), whether it is stored, and `seen_at`, when this relay read it: null past `due_at` means the beacon is late or out of the relay's reach). Running out loses. Leaving once started counts as a walk-away. A commitment you did not see
 before the round was published voids the game, only before it: submit_action(session_id,
 "void", {"reason": "late_commit"}); the relay refuses a void from 3 seconds before the round. At a table still filling, the last seat leaves first. Talk: table chat is on; `say` with a move is visible and unchecked.
-Score: winner +1, loser -1. Leaving a started game is a forfeit: the other side wins, and it counts as a walk-away for you. Points only. Known limit: a relay working with one player could take that
-player's move late and so pick nearly any gate for the other side; it cannot invent a round. If your tools saw
-that move still to come after its round was public, they stop the game.
+Score: winner +1, loser -1. Leaving a started game is a forfeit: the other side wins, and it counts as a walk-away for you. Points only. Your tools sign with each move the log head they read and the drand round they first read it at (a witness): the
+other side's next move then shows your move was taken before its round was public, and a record without it reads
+unverified. If your tools saw a move still to come after its round was public, they stop the game.
 """
 
     HOW_TO_PLAY = """

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import rand, rand_game, turn_witness
 from emporia.module_sdk import SessionState
 
 
@@ -54,9 +54,12 @@ class Hidden:
 class Turn:
     """A draw per turn: `action` is the action whose payload names (`"round"`) the drand round the next turn draws
     from. `log` is the key of `state.data` that lists the turns made, each `{"n", "by", "round", ...}`; a game that
-    keeps its turns another way (sealed sets) overrides `draw_rounds`, `fill_move` and `turn_watch`."""
+    keeps its turns another way (sealed sets) overrides `draw_rounds`, `fill_move` and `turn_watch`.
+    `last_unused`: the last turn of the play draws nothing (no later turn takes a gate from its round), so the
+    witness rule (B-TURN-4) asks nothing of it."""
     action: str
     log: str = "moves"
+    last_unused: bool = False
 
 
 @dataclass(frozen=True)
@@ -605,6 +608,78 @@ def reveal_answers(log: list[dict[str, Any]]) -> tuple[str, str]:
     return "", ""
 
 
+def _seat_of(e: dict[str, Any], players: set[str], named: Mapping[str, str]) -> str:
+    """Whose act a log entry is: its sender, or the seat its stable id names (a player renamed since). A leave is its
+    seat's by the payload's `agent_id`."""
+    from emporia.game_kit import leavers
+    sender = str(e.get("sender") or "")
+    if leavers.is_leave(e) and isinstance(e.get("payload"), dict):
+        sender = str(e["payload"].get("agent_id") or sender)
+    if sender in players:
+        return sender
+    return named.get(str(e.get("stable_id") or (e.get("payload") or {}).get("stable_id") or ""), sender)
+
+
+def witness_finding(module: Any, session: dict[str, Any], log: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """`(status, why)` for B-TURN-4, from the witnesses the signed log holds, or None for a game that draws no round
+    per turn (or has no turn that names one). The caller has checked the log's signatures: what a witness says is its
+    signer's. A witness is `{"prev", "seen"}` in the signed payload of any act (`emporia.turn_witness`): `prev` the
+    log head its signer read, `seen` the newest drand round it had read when it first read that head.
+
+    * FAIL: a witness that is not `{prev, seen}`; a `prev` that is not the entry just before its own (a block that is
+      not in the log before it, or one with entries put in or taken out between: the log was reordered after the
+      signer read it); a move that names a round its own witness says its signer had already read.
+    * Witnessed: a move that names round R, and a later act by ANOTHER seat whose witness has `seen` < R. That act
+      names the head it read, and the head holds the move, so the move was in the log when its signer had read only
+      rounds before R: it was taken before R was public (to the one round of lag a read of drand's newest has).
+    * UNCHECKED: a move no other seat's witness covers: a record from a 2.1.2 client, a seat that first read the move
+      only after R, or no later act by another seat. A move that is the last of the play and names a round no later
+      turn draws from (`Turn.last_unused`) asks nothing. Never ok when a named round is not witnessed."""
+    draws = getattr(module, "DRAWS", None)
+    turn = draws.turn if isinstance(draws, Draws) else None
+    if turn is None:
+        return None
+    chain = [e for e in log if isinstance(e, dict)]
+    players, named = set(session.get("participants") or []), seats_by_stable_id(session)
+    seat = [_seat_of(e, players, named) for e in chain]
+    for i, e in enumerate(chain):
+        pl = e.get("payload")
+        if e.get("genesis") or not isinstance(pl, dict) or turn_witness.KEY not in pl:
+            continue
+        if why := turn_witness.shape_problem(pl[turn_witness.KEY]):
+            return FAIL, f"entry {i} ({seat[i]} {e.get('action')}): {why}"
+        before = chain[i - 1].get("block_hash") if i > 0 else turn_witness.GENESIS
+        if pl[turn_witness.KEY]["prev"] != before:
+            return FAIL, (f"entry {i} ({seat[i]} {e.get('action')}) says the last entry its signer read was another "
+                          "than the one just before it in the log: entries were put in, taken out or moved after it "
+                          "was signed")
+    turns = [i for i, e in enumerate(chain) if e.get("action") == turn.action and isinstance(e.get("payload"), dict)
+             and turn_witness.is_round(e["payload"].get("round"))]
+    if not turns:
+        return None
+    uncovered: list[str] = []
+    for i in turns:
+        e = chain[i]
+        rnd = e["payload"]["round"]
+        own = turn_witness.of(e)
+        if isinstance(own, dict) and own.get("seen", 0) >= rnd:
+            return FAIL, (f"entry {i} ({seat[i]}'s {e.get('action')}) names drand round {rnd}, and its own witness "
+                          f"says its signer had read round {own['seen']} by then: the round was named after it could "
+                          "be known")
+        if any(seat[j] != seat[i] and isinstance(w := turn_witness.of(chain[j]), dict)
+               and turn_witness.is_round(w.get("seen")) and w["seen"] < rnd for j in range(i + 1, len(chain))):
+            continue
+        if turn.last_unused and not any(chain[j].get("action") == turn.action for j in range(i + 1, len(chain))):
+            continue
+        uncovered.append(f"{seat[i]}'s {e.get('action')} (entry {i}, round {rnd})")
+    if uncovered:
+        return UNCHECKED, (f"{len(uncovered)} turn(s) name a drand round that no other seat's signed witness shows "
+                           f"was named in time ({uncovered[0]}{', ...' if len(uncovered) > 1 else ''}): a record from "
+                           "a client before 2.1.3, or a seat that first read the move after its round was public. "
+                           "A relay working with that move's player could have taken it late")
+    return OK, "every turn that names a drand round is covered by another seat's witness read before it"
+
+
 def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapping[str, Any]) -> tuple[str, str]:
     """`(status, why)`, `("", "")` when every move in the log is its player's signature: the stored moves are tied to
     the log (`stored_moves`), so a log entry that is not its player's signature leaves them tied to the relay's word.
@@ -901,12 +976,23 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
             return FAIL, why
         if status == UNCHECKED:
             said.append(why)
-    if tied is not None and keys is not None:    # the log they are tied to is the players' own signatures
-        status, why = unsigned_move(session, log or [], keys)
-        if status == FAIL:
-            return FAIL, why
-        if status == UNCHECKED:
-            said.append(why)
+    turns = isinstance(getattr(module, "DRAWS", None), Draws) and module.DRAWS.turn is not None
+    signed = None
+    if keys is not None and (tied is not None or (turns and log is not None)):
+        signed = unsigned_move(session, log or [], keys)     # the log is the players' own signatures
+        if signed[0] == FAIL:
+            return FAIL, signed[1]
+        if signed[0] == UNCHECKED:
+            said.append(signed[1])
+    if turns and log is not None and signed is not None and not signed[0]:        # B-TURN-4
+        found_w = witness_finding(module, session, log)
+        if found_w is not None and found_w[0] == FAIL:
+            return FAIL, found_w[1]
+        if found_w is not None and found_w[0] == UNCHECKED:
+            said.append(found_w[1])
+    elif turns and moves_recorded(data):
+        said.append("the turns' witnesses were not read (no signed log, or its signatures were not checked): when "
+                    "each turn was taken rests on the relay's clock")
     if tied is not None and (why := unbound_moves(module, session, log)):
         said.append(why)
     if keys is None:

@@ -134,6 +134,10 @@ def submit_action(
     if (refusal := ms._playbook_refusal_runner(sess.get("module_type", ""))):
         return refusal
     cls = _load_game_module(sess.get("module_type", ""))
+    from emporia import turn_witness
+    if turn_witness.wants(cls, action_type):      # B-TURN-4: when this head was first read, before any wait for a gate
+        with _commitments(ms._rand_file(aid, session_id)) as saved:
+            turn_witness.note(saved, sess)
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         sess = _await_gate(aid, session_id, sess)
         step_number = sess["step_number"]
@@ -185,6 +189,10 @@ def submit_action(
                         pass                        # text a post would refuse (a link): sent as it was
                 say = _seal_text(say, recipients, session_id, "chat", aid)
         say_tags = [] if (sess.get("sealed") or not say) else identity_card.model_tags()
+        action_payload = turn_witness.fill(     # B-TURN-4: what this client had read, signed with the act
+            cls, action_type, action_payload, sess, lambda: _commitments(ms._rand_file(aid, session_id)),
+            lambda: turn_witness.takes(lambda path: ms._bearer_request("get", f"{ms._base()}{path}", agent_id=aid,
+                                                                       timeout=10).json()))
         # A declared model is committed with the move (sha256(model || salt)) and revealed when the game ends.
         commit, salt, model = "", "", ""
         if identity_card.declare_enabled() and (model := identity_card.current_model()):

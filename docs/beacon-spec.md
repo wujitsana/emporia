@@ -43,7 +43,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 | 7 | `config` (players, dice, battlefields, limits, `weights_round`, `practice`) | the rules every check runs under, and dealt Blotto's round | `beacon_game.py:504,537` | P3 (closed in 2.1.3: each player's signed settings claim, `game_settings.finding`; none signed reads "unverified") | B-ROUND-4, B-VERIFY-11 |
 | 8 | `state.metadata.clock_end` / `state.data.clock_end` | the declared end (a forfeit, a timeout, a lost-round void) | `verify.py:226-243`, `modules/blotto.py:306` | M2, H3, F3 | B-LOST-2, B-WITHHOLD-3 |
 | 9 | whether `seen`, `beacon_sig`, `creation.joins` or a participant is present at all | which checks run | `beacon_game.py:428,446,470,523` | M1 (closed: a missing guard reads "unverified", moves with no signature fail; the signed list of guards is B-VERIFY-11) | B-VERIFY-2 |
-| 10 | a move's recorded `at` in a turn log | whether a turn's round reads as named in time | `beacon_game.py:375-389` | known limit (`docs/protocol.md`, "A draw per move") | B-TURN-4 |
+| 10 | a move's recorded `at` in a turn log | whether a turn's round reads as named in time | `beacon_game.py:375-389` | M1 (closed where another seat witnessed the move, else read as unverified: B-TURN-4) | B-TURN-4 |
 
 ## Chain and signature
 
@@ -433,10 +433,20 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 ### B-TURN-4
 - **Rule:** A turn is never taken after the round it names is public.
 - **Enforced by:** relay, client, verifier.
-- **Code:** `round_gate.py:200-246`, `rand_client.py:410-457`, `beacon_game.py:375-389`.
-- **Status:** gap (known limit, `docs/protocol.md` "A draw per move"; table row 10 of B-ZERO-1): the relay's clock
-  holds it and a client that looked while the turn was open stops, but the recorded time is the relay's, so a relay
-  working with one player passes the record check.
+- **Code:** `round_gate.py:200-246`, `rand_client.py:410-457`, `turn_witness.py`, `routes/sessions/action.py` (`_check_witness`),
+  `beacon_game.py` (`witness_finding`).
+- **Status:** holds, for a game whose acts carry a witness and whose other seat read the log while it waited. Every act of
+  a game that draws a round per turn (Spillway's drop; Tesseract v1's seal, open and reveal) carries `witness:
+  {prev, seen}` in its signed payload: the log head its signer read and the drand round it first read that head at.
+  The relay takes `prev` only as its head now (409 `table_changed` otherwise) and `seen` no further than two rounds
+  past what it can read. The record check fails a witness that is not `{prev, seen}`, one whose `prev` is not the
+  entry just before it, and a move that names a round its own witness had read; it covers a move that names R when a
+  later act by ANOTHER seat has `seen` < R, and reads a move no other seat covers as unverified (a 2.1.2 record, a
+  seat that first read the move after R, a last seal with no later act by another seat). Residual: a seat that does not
+  look between a move and its round (a client woken only by the table's notice, which comes once the draw is stored)
+  covers nothing, so the record reads unverified, never ok; a read of drand's newest can lag by one period, so a move
+  up to one round late can be covered (a choice among at most two rounds, not thirty-eight); Spillway's last move
+  asks nothing (its round gates no later move).
 
 ### B-TURN-5
 - **Rule:** The drand round of a Tesseract round in which a seat did not seal is fixed by signed data (a round
@@ -913,7 +923,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-TURN-1 | `tests/test_rand_turns.py::test_submit_action_fills_the_round_in_before_signing` | |
 | B-TURN-2 | `tests/test_rand_turns.py::test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_send` | |
 | B-TURN-3 | `tests/test_beacon_record_check.py::test_a_turns_round_outside_its_window_is_found_from_the_declared_turn` | |
-| B-TURN-4 | MISSING | `tests/test_beacon_contract.py::test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop` (the client's part) |
+| B-TURN-4 | `tests/test_turn_witness.py::test_a_move_taken_late_by_a_relay_working_with_its_player_is_never_ok` | `tests/test_beacon_contract.py::test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop` (the client's part) |
 | B-TURN-5 | MISSING | `tests/test_beacon_refusals_seats.py::test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round` (today's rule) |
 | B-TURN-6 | `tests/test_beacon_review_verifier.py::test_a_tesseract_round_with_a_seat_that_sealed_and_did_not_open_is_the_relays_word` | |
 | B-TURN-7 | `tests/test_rand_turns.py::test_the_gate_round_is_fetched_and_stored_under_beacons` | |

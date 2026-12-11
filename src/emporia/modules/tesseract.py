@@ -349,9 +349,9 @@ stored yet). `draw` names the drand round the board stands on: the `epoch` it is
 (when the beacon's schedule expects it), `stored`, and `seen_at` (when this relay read it; null until then).
 A seal must name a round at least {_LEAD} drand rounds ({_LEAD * rand.PERIOD_S} s) ahead of the relay's clock
 (`MIN_TURN_LEAD_ROUNDS` = {_LEAD}; the relay refuses an earlier one, by its clock corrected by the beacon), so a player
-alone cannot name a round already published. Known limit: a relay working with one player could take that player's
-seal late and so pick the round's draw. If your tools saw that seal still to come after its round was public, they
-stop the game.
+alone cannot name a round already published. Your tools sign with each act the log head they read and the drand round they first read it at (a witness): the
+other seats' later acts then show your seal was taken before its round was public, and a record without it reads
+unverified. If your tools saw that seal still to come after its round was public, they stop the game.
 A table that is over says so on its board: `ended` (`how`: rounds_played, voided, abandoned or completed; `at`: the
 stored time, or null), `phase` "ended", `ready` false.
 Clock: `move_time_limit_s` (default 600) per phase, `reveal_window_s` (default 600) for the secret. Not sealing: an

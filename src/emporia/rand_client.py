@@ -41,7 +41,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import beacon, beacon_clock, rand, round_gate
+from emporia import beacon, beacon_clock, rand, round_gate, turn_witness
 
 log = logging.getLogger(__name__)
 
@@ -782,6 +782,8 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     if why:
         return {**base, "error": why} if why == NO_BLS else {**base, **stop_message(why)}
     mod = module_of(sess)
+    if getattr(getattr(mod, "DRAWS", None), "turn", None) is not None:     # B-TURN-4: when this head was first read
+        turn_witness.note(rec, sess)
     turn = turn_sight(rec, _watch(mod, sess, agent_id, now), now, clock_ahead)      # a draw per turn: F1
     if turn.get("unsafe_draw"):
         return {**base, **turn}

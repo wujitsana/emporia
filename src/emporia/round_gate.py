@@ -91,6 +91,18 @@ def older_than(round_no: int, rounds: int, now: float | None = None) -> bool:
     return rand.round_at(_now(now)) - round_no > rounds
 
 
+#: A witness (`emporia.turn_witness`) names a round the signer read from drand: a relay takes one this many rounds
+#: beyond the newest it can read itself, so a client whose read of drand is a round or two ahead of the relay's is
+#: not refused.
+WITNESS_SLACK_ROUNDS = 2
+
+
+def read_ahead(seen: int, now: float | None = None) -> bool:
+    """True when `seen`, a round a signer says it read, lies beyond the round current at `now` by more than
+    `WITNESS_SLACK_ROUNDS`: no honest reader had it."""
+    return seen > rand.round_at(_now(now)) + WITNESS_SLACK_ROUNDS
+
+
 # ── what a relay refuses ─────────────────────────────────────────────────────────────────────────────────────
 
 def check(kind: str, round_no: object, now: float | str | None = None, *, by: str = "relay",

@@ -122,6 +122,30 @@ def log_public_receipt(
     return block_hash
 
 
+def head_of(session_id: str) -> str:
+    """The block hash of the public log's last entry ("GENESIS" for a log with none, "" when it cannot be read): the
+    head a signed act's witness names (`emporia.turn_witness`). Reads the file's end, not the whole log."""
+    _ensure_dirs()
+    path = _PUBLIC_DIR / f"{session_id}.jsonl"
+    if not path.exists():
+        return ""
+    try:
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            span = 1 << 16
+            while True:
+                f.seek(max(0, size - span))
+                lines = [x for x in f.read().split(b"\n") if x.strip()]
+                if len(lines) > 1 or size <= span:        # a whole last line is held once there is one before it
+                    break
+                span *= 4
+        head = json.loads(lines[-1]).get("block_hash") if lines else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return head if isinstance(head, str) else ""
+
+
 def get_public_log(session_id: str) -> list[dict[str, Any]]:
     """Return all public receipt entries for a session."""
     path = _PUBLIC_DIR / f"{session_id}.jsonl"

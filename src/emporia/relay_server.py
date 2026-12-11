@@ -4377,6 +4377,9 @@ async def health(request: Request):
         "attempt_keys": True,
         # B-DRAW-6: a secret reveal may carry `answers`, the block hash of the log head its client read before sending it
         "reveal_answers": True,
+        # 2.1.3 (B-TURN-4): an act of a game that draws a round per turn may carry `witness` {prev, seen} (turn_witness); a
+        # 2.1.2 relay refuses a payload key its game does not know, so a client sends it only where this is true
+        "turn_witness": True,
         # 2.1.3: a leave of a running table may sign the table's step (`wire.signed_session_leave_v2_payload`); a 2.1.2
         # relay verifies only the v1 leave, so a client sends the v2 one only where this is true
         "signed_leave_steps": True,
