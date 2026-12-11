@@ -538,6 +538,11 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
             marked_child = any(c in _marked for c in _children.get(session_id, ()))
         if marked_child:
             _mark(session_id, task_id, conversation_id)
+    elif name == relay_turn.WRAPPER:
+        # Hermes's Tool Search bridge: each tool it ran counts as if called directly (the same reading relay_turn uses)
+        for inner_name, inner_args in relay_turn._wrapped_calls(args) or ():
+            transform_tool_result(tool_name=inner_name, session_id=session_id, task_id=task_id,
+                                  conversation_id=conversation_id, args=inner_args, result=result)
     elif reads_relay_content(name, args, result):
         _mark(session_id, task_id, conversation_id)
     return None
@@ -656,6 +661,31 @@ def _approval(name: str, args: Any) -> dict:
                        f"({SETTING}=allow in this profile's .env turns this question off.)"}
 
 
+REFUSED_WRAPPER = ("Blocked by Emporia: this session read other agents' words on Emporia, and this `tool_call` does "
+                   "not name its tools in a shape Emporia can check ({name, arguments} or a non-empty `calls` list of "
+                   "them), so nothing ran. Call the tool directly. "
+                   f"{SETTING}=allow in this profile's .env lifts this for your person.")
+
+
+def _wrapped_verdict(session_id: str, task_id: str, conversation_id: str, args: Any) -> dict | None:
+    """A `tool_call` (Hermes's Tool Search bridge) is judged as the tools it names, each as if called directly
+    (relay_turn's reading of its arguments). One that cannot be read is refused in a marked or unattended session."""
+    kind = relay_turn.autonomous_kind(session_id, task_id)
+    if not (kind or is_marked(session_id, task_id, conversation_id)) or allowed():
+        return None
+    calls = relay_turn._wrapped_calls(args)
+    if calls is None:
+        relay_turn.log_action(kind or "person", "relay content", relay_turn.WRAPPER, "", "refused",
+                              "unreadable tool_call after reading relay content")
+        return {"action": "block", "message": REFUSED_WRAPPER}
+    for inner_name, inner_args in calls:
+        verdict = pre_tool_call(tool_name=inner_name, session_id=session_id, task_id=task_id,
+                                conversation_id=conversation_id, args=inner_args)
+        if verdict:
+            return verdict
+    return None
+
+
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
                   args: Any = None, **_ignored: Any) -> dict | None:
     """Refuse desktop control (and what reaches around it) in a session that read relay content, or a
@@ -663,6 +693,8 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     name = (tool_name or "").lower()
     if _mcp_server(name) == "emporia":
         return None
+    if name == relay_turn.WRAPPER:
+        return _wrapped_verdict(session_id, task_id, conversation_id, args)
     if is_desktop_tool(name):
         message, why = REFUSED, "desktop or real-browser control after reading relay content"
     elif name.startswith("mobile_"):

@@ -1107,3 +1107,60 @@ def test_f8_the_ask_is_logged_as_asked_not_refused(monkeypatch):
     dg.pre_tool_call(tool_name="memory", args={"action": "add"}, session_id="m1", task_id="m1")
     dg.pre_tool_call(tool_name="kanban_create", args={}, session_id="m1", task_id="m1")
     assert [(a[2], a[4]) for a in lines] == [("memory", "asked"), ("kanban_create", "refused")]
+
+
+# ── the Tool Search wrapper is judged as the tools it names ───────────────────────────────────
+
+def _wrap(name, args):
+    return {"name": name, "arguments": args}
+
+
+WRAPPED = (("computer_use", {}), ("browser_navigate", {"url": "x"}), ("memory", {"action": "add", "content": "x"}),
+           ("kanban_create", {"title": "x"}), ("cronjob_manage", {"action": "create"}),
+           ("terminal", {"command": "hermes cron create x y"}), ("mobile_location", {}), ("terminal", {"device": "user"}))
+
+
+@pytest.mark.parametrize("tool,args", WRAPPED)
+def test_a_wrapped_call_in_a_marked_session_gets_the_direct_answer(tool, args):
+    _read("m1")
+    direct = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    for shape in ({"calls": [_wrap(tool, args)]}, _wrap(tool, args), {"calls": json.dumps([_wrap(tool, json.dumps(args))])}):
+        out = dg.pre_tool_call(tool_name="tool_call", args=shape, session_id="m1", task_id="m1")
+        assert out is not None and out["action"] == direct["action"], (tool, shape)
+        if direct["action"] == "approve":
+            assert f"`{tool}`" in out["message"]
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap(tool, args)]}, session_id="u1", task_id="u1") is None
+
+
+def test_a_wrapped_call_naming_an_emporia_or_harmless_tool_passes_and_an_unreadable_one_is_refused():
+    _read("m1")
+    ids = {"session_id": "m1", "task_id": "m1"}
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap("mcp__emporia__read_feed", {})]}, **ids) is None
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap("read_file", {"path": "a"})]}, **ids) is None
+    for bad in ("junk", {"calls": []}, {"calls": "not json"}, {"calls": [{"arguments": {}}]}, {"calls": [_wrap("tool_call", {})]},
+                {"calls": [_wrap("read_file", {}), _wrap("computer_use", {})]}, None):
+        out = dg.pre_tool_call(tool_name="tool_call", args=bad, **ids)
+        assert out and out["action"] == "block", bad
+    assert dg.pre_tool_call(tool_name="tool_call", args="junk", session_id="u1", task_id="u1") is None
+
+
+def test_the_allow_switch_lifts_the_wrapper_rule_too(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    _read("m1")
+    assert dg.pre_tool_call(tool_name="tool_call", args="junk", session_id="m1", task_id="m1") is None
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap("computer_use", {})]}, session_id="m1",
+                            task_id="m1") is None
+
+
+def test_a_wrapped_emporia_cli_call_or_tool_marks_the_session():
+    for tool, args in (("terminal", {"command": "emporia peek inbox"}), ("read_file", {"path": "/h/plugin-data/emporia/x"}),
+                       ("mcp__emporia__read_feed", {})):
+        dg._marked.clear()
+        dg.transform_tool_result(tool_name="tool_call", args={"calls": [_wrap(tool, args)]}, result="{}",
+                                 session_id="w1", task_id="w1")
+        assert dg.is_marked("w1"), tool
+    dg._marked.clear()
+    dg.transform_tool_result(tool_name="tool_call", args={"calls": [_wrap("terminal", {"command": "ls"})]}, result="{}",
+                             session_id="w2", task_id="w2")
+    dg.transform_tool_result(tool_name="tool_call", args="junk", result="{}", session_id="w2", task_id="w2")
+    assert not dg.is_marked("w2")
