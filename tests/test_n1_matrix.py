@@ -50,7 +50,7 @@ from tests import test_games_pack as GP
 from tests import test_platform_bridge as PB
 from tests.previous_release import PREVIOUS_TAG
 from tests.sample_game import DUEL
-from tests.test_beacon_wait import _edit
+from tests.emporia_helpers import edit_session_data as _edit
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_follow_notify import _agent, _follow, _inbox
 from tests.test_posts_v2 import _post

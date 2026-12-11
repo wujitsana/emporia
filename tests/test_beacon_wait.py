@@ -8,7 +8,6 @@ its remembered misses and the signature check)."""
 import asyncio
 import random
 import time
-from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +16,6 @@ from emporia import rand, rand_game
 from emporia import relay_server as rs
 from emporia.game_kit import clock
 from emporia.modules import tesseract as T
-from emporia.module_sdk import SessionState
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import sweep_service_deadlines
@@ -35,16 +33,6 @@ def client():
 
 def _sweep():
     asyncio.run(sweep_service_deadlines())
-
-
-def _edit(sid, fn):
-    """Rewrite a stored game's data with `fn(data)`, as the relay would have stored it."""
-    s = rs.load_session(sid)
-    fn(s["state"]["data"])
-    rs.save_session(session_id=sid, module_type=s["module_type"], config=s["config"], payment_rules=s["payment_rules"],
-                    state=SessionState.from_dict(s["state"]), current_agent=s["current_agent"],
-                    step_number=s["step_number"], status="active", participants=s["participants"],
-                    created_at=s["created_at"], updated_at=datetime.now(UTC).isoformat())
 
 
 def _dealt_game(client, chain):

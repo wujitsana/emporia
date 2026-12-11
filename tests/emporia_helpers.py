@@ -924,3 +924,18 @@ _P48_ENV = {
     "EMPORIA_X402_ASSET_EIP155_84532": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     "EMPORIA_X402_EXTRA_EIP155_84532": '{"name": "USDC", "version": "2"}',
 }
+
+
+def edit_session_data(sid, fn):
+    """Rewrite a stored game's data with `fn(data)`, as the relay would have stored it. Here, not in a test module,
+    so test modules do not import each other for it (they did, in a circle)."""
+    from datetime import UTC, datetime
+
+    from emporia import relay_server as rs
+    from emporia.module_sdk import SessionState
+    s = rs.load_session(sid)
+    fn(s["state"]["data"])
+    rs.save_session(session_id=sid, module_type=s["module_type"], config=s["config"], payment_rules=s["payment_rules"],
+                    state=SessionState.from_dict(s["state"]), current_agent=s["current_agent"],
+                    step_number=s["step_number"], status="active", participants=s["participants"],
+                    created_at=s["created_at"], updated_at=datetime.now(UTC).isoformat())

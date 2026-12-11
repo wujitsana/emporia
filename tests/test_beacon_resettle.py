@@ -3,6 +3,7 @@ its real result stored (and its ledger rows), a game the move clock voided says 
 
 Played under the real round rules on the test beacon (`tests/beacon_chain.py`): the games are played and left on the
 chain's clock, and a round is in the relay's cache only when the relay read it."""
+import dataclasses
 import json
 import uuid
 
@@ -15,7 +16,8 @@ from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes import beacon as beacon_route
 from tests import beacon_chain as BC
 from tests.test_beacon_contract import Relay
-from tests.test_beacon_wait import _after_one_drop, _edit
+from tests.emporia_helpers import edit_session_data as _edit
+from tests.test_beacon_wait import _after_one_drop
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
@@ -44,12 +46,27 @@ def _rules_outcome(sid):
     return get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))[1]
 
 
+def _step_one_pushes(t, s):
+    """As the driver's Tesseract step, but the first seat seals a real push: points come from pushes, so a table where
+    every seat pushes nothing is always a tie."""
+    for i, p in enumerate(t.agents):
+        if "sealed" in t.tool(p, "commit_move", t.sid, {"push": {"XYZ>XY": 4} if i == 0 else {}}, BC.WHY):
+            return True
+    for p in t.agents:
+        got = t.tool(p, "reveal_move", t.sid, BC.WHY)
+        if "opened" in got or "revealed" in got:
+            return True
+        t.last = got
+    return None
+
+
 def _won_table(chain):
     """A Tesseract table played to its end through the agents' tools, one with a single winner (a tie is played
     again: the secrets are random)."""
     relay = Relay(chain)
+    game = dataclasses.replace(BC.GAMES["emporia:tesseract:v1"], step=_step_one_pushes)
     for _ in range(3):
-        table = relay.table(BC.GAMES["emporia:tesseract:v1"]).open().deal()
+        table = relay.table(game).open().deal()
         assert table.play()["status"] == "completed"
         if _rules_outcome(table.sid)["winner"]:
             return table.sid
@@ -58,7 +75,14 @@ def _won_table(chain):
 
 def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once(beacon_chain):
     sid = _won_table(beacon_chain)
-    # as a table finished by the old code was left: no stored end, and no ledger rows (its void was recorded)
+    # as a table finished by the old code was left: no stored end, and no ledger rows (its void was recorded). Today's
+    # code stores the end at the finish, so the test takes it out, as it takes out the rows below.
+    s = rs.load_session(sid)
+    s["state"]["metadata"].pop("clock_end", None)
+    rs.save_session(session_id=sid, module_type=s["module_type"], config=s["config"], payment_rules=s["payment_rules"],
+                    state=SessionState.from_dict(s["state"]), current_agent=s["current_agent"],
+                    step_number=s["step_number"], status=s["status"], participants=s["participants"],
+                    created_at=s["created_at"], updated_at=s["updated_at"])
     assert not _end(sid)
     win = _rules_outcome(sid)
     with rs.DB_LOCK, rs.get_db() as conn:

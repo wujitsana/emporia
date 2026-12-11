@@ -17,7 +17,7 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import sweep_service_deadlines
 from emporia.routes.sessions.finish import _store_clock_end
-from tests.test_beacon_wait import _edit
+from tests.emporia_helpers import edit_session_data as _edit
 from tests.test_spillway import _drop, _fake_or_real, _game, _gated, _record
 from emporia.verify import verify_game
 

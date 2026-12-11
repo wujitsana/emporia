@@ -11,7 +11,7 @@ from emporia import beacon
 from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia.routes.sessions import action as action_mod, sweep_service_deadlines
-from tests.test_beacon_wait import _edit
+from tests.emporia_helpers import edit_session_data as _edit
 from tests.test_spillway import _drop, _fake_or_real, _gated
 from tests.test_verify_safe_ends import _replayed_equals_stored, _stale_one_drop_game, _verdict
 
