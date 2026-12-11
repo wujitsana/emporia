@@ -186,7 +186,8 @@ def resolve_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
 #: none at all) is rules 1. Every slot keeps the rules it was snapshotted under, so a chapter already called
 #: recomputes byte for byte and its receipt still verifies.
 #:   2  the canon line counts the winner's own picks (`PICKS_LINE_RULES`)
-#:   3  the previous page is not an event at all: not an anchor, not citable, not counted toward a quiet day
+#:   3  the previous page is not an event at all: not an anchor, not citable, not counted toward a quiet day; in a
+#:      live window an operator's own events count once (`solo_once`)
 EVENT_RULES = 3
 PICKS_LINE_RULES = 2
 OWN_PAGE_RULES = 3
@@ -195,6 +196,24 @@ OWN_PAGE_RULES = 3
 def _rules_of(window: list[dict[str, Any]] | None) -> int:
     """The rules a slot was snapshotted under: the highest mark on its events; none (no snapshot, no marked event) is 1."""
     return max([int(e.get("rules") or 1) for e in window or ()] or [1])
+
+
+def solo_once(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A live window's events with the one-operator ones cut down. An event of two or more operators stays. A game of
+    one operator (its own agents, or one operator and the house) is not an event: nobody else was in it. Any other
+    event of one operator (a room, a topic, a first post, a report) counts once for that operator: the earliest.
+    The cut is made before the window is published, so a verifier reads only the events that counted."""
+    out, seen = [], set()
+    for e in sorted(events, key=lambda e: (e["at"], e["ref"])):
+        ops = sorted(set(e.get("operators") or ()))
+        if len(ops) >= 2:
+            out.append(e)
+        elif e["ref"].startswith("session:") or not ops or ops[0] in seen:
+            continue
+        else:
+            seen.add(ops[0])
+            out.append(e)
+    return out
 
 
 def _canon_event(slot: dict[str, Any], at: float, rules: int = 1) -> dict[str, Any] | None:
@@ -256,6 +275,8 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
         evs = [_respect_removal(e, removed) for e in source_events
                if prev_call <= e["at"] < call_ts and (mode == "practice" or not e.get("loose"))]
         rules = _rules_of(window)
+        if rules >= OWN_PAGE_RULES and mode == "live":
+            evs = solo_once(evs)
         if rules < OWN_PAGE_RULES and prev_slot is not None and (ce := _canon_event(prev_slot, call_ts - 1, rules)):
             evs.append(ce)           # the Lore's own earlier page, an event of its own, until rules 3
         kind = mode or "live"

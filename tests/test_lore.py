@@ -1154,3 +1154,52 @@ def test_a_window_with_two_real_events_is_quiet_from_rules_3_and_called_before_i
             ledger["rosters"][str(i)]["events"] = ledger["rosters"][str(i)]["events"][:2]
         # slot 0 (three events) is called and is canon; slot 1 has two real events and, before rules 3, that page
         assert L.slots(ledger, CALL + 1.5 * DAY)[1]["called"] is second_called
+
+
+def test_solo_once_drops_a_game_of_one_operator_and_counts_each_operators_other_events_once():
+    from emporia import lore_ledger as L
+
+    def ev(ref, ops, at):
+        return {"ref": ref, "line": ref, "operators": ops, "at": at}
+    window = [ev("session:g1", ["u1"], 1), ev("session:g2", ["u1"], 2), ev("session:g3", ["u1", "u2"], 3),
+              ev("room:r1", ["u1"], 4), ev("topic:t1", ["u1"], 5), ev("room:r2", ["u2"], 6),
+              ev("post:p1", ["u1", "u2", "u3"], 7), ev("agent:a", [], 8)]
+    kept = [e["ref"] for e in L.solo_once(window)]
+    assert kept == ["session:g3", "room:r1", "room:r2", "post:p1"]
+    assert L.solo_once([]) == [] and L.solo_once(window[:1]) == []
+
+
+def _live_ledger(marks, n=2):
+    from emporia import lore_ledger as L
+    start, E = CALL, DAY
+    agents = [{"agent_id": f"a{i}", "unit": f"u{i}", "registered_at": start - 200 * DAY, "house": False,
+               "joins": [[True, start - 100 * DAY]]} for i in range(4)]
+    rosters = {}
+    for i in range(n):
+        call = start + i * E
+        members = [{**L._member_dict(m), "operator": f"u{j}"} for j, m in enumerate(L.members_at(agents, call - E))]
+        own = [{"ref": f"session:own{i}_{k}", "line": "x", "operators": ["u0"], "at": call - E + 10 + k,
+                **({"rules": marks[i]} if marks[i] else {})} for k in range(5)]
+        cross = [{"ref": f"post:x{i}_{k}", "line": "x", "operators": ["u1", "u2"], "at": call - E + 20 + k,
+                  **({"rules": marks[i]} if marks[i] else {})} for k in range(2)]
+        rosters[str(i)] = {"members": members, "events": own + cross, "source": "call", "voice": C.DEFAULT_VOICE}
+    beacons = {str(r): "ab" * 32 for i in range(n) for r in C.call_rounds(start + i * E, E).values()}
+    return {"relay_id": "r", "start": start, "epoch_s": E, "practice": True, "prologue": "post:p", "agents": agents,
+            "events": [], "rosters": rosters, "beacons": beacons, "seals": [], "reveals": [], "ballots": []}
+
+
+def test_a_live_window_under_rules_3_does_not_count_one_operators_own_games_and_an_older_one_still_does(monkeypatch):
+    from emporia import lore_ledger as L
+    seen = []
+
+    def stub(inputs):
+        seen.append(inputs)
+        return {"mode": "live", "reason": "quiet", "refused": []}
+    monkeypatch.setattr(L, "resolve_inputs", stub)
+    got = L.slots(_live_ledger([None, 3]), CALL + 1.5 * DAY)
+    assert got[0]["mode"] == "live" and got[1]["mode"] == "live"
+    assert [e["ref"] for e in seen[0]["events"]].count("session:own0_0") == 1 and len(seen[0]["events"]) == 7
+    assert [e["ref"] for e in seen[1]["events"]] == ["post:x1_0", "post:x1_1"]
+    # the quiet test (6 events from 3 operators) is therefore not met by the second window, and was by the first
+    assert not C.quiet_day(C.record_window(seen[0]["events"], CALL - DAY, CALL), "live")
+    assert C.quiet_day(C.record_window(seen[1]["events"], CALL, CALL + DAY), "live")
