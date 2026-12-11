@@ -128,8 +128,8 @@ export function Sheet({ sheet }: { sheet: CharacterSheet }) {
         <>
           <Text className="e-subhead">RENOWN · {sheet.renown.score}</Text>
           <Text className="e-faint" style={num}>
-            {sheet.renown.likes} likes from {sheet.renown.from_operators} operators — weighed: one operator one voice,
-            swapped likes count nothing
+            {sheet.renown.likes} likes from {sheet.renown.from_operators} operators, as this relay groups them (by label and
+            network; the relay's word, not checked here) — weighed: one operator one voice, swapped likes count nothing
           </Text>
         </>
       )}
