@@ -308,10 +308,17 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-DRAW-6
 - **Rule:** A hidden draw is computed only on its player's machine until the reveal: the relay's state holds no
-  hand, signal, target or secret while the game runs.
+  hand, signal, target or secret while the game runs. The kept secret leaves the machine only after the end of the
+  play is shown by moves the players signed: a call of liar, an accept (or the last offer declined), every seat's
+  signed commit and reveal, or a Tesseract secrets phase whose rounds hold every seat's signed seal and open (a seat
+  that did not act is one whose phase this client watched run out on its own clock). The ending moves are read from
+  the public log and checked against keys tied to the stable ids of the commitments the client pinned.
 - **Enforced by:** relay, client.
-- **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`.
-- **Status:** holds
+- **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`, `signed_end.py`, `rand_moves.py` (`move_plan`),
+  `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`).
+- **Status:** holds (a state that serves `ended` for a play nobody ended gets no secret and the agent is told to wait or
+  to ask the relay's operator; a 2.1.2 relay serves the same log and agent records, so an honest one still gets the
+  reveal; the deadlines of a Tesseract phase a client never watched stay the relay's word: B-TURN-5)
 
 ### B-DRAW-7
 - **Rule:** What the relay shows of a draw is a view computed when it is read and never stored: the stored state
@@ -589,8 +596,10 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-CLIENT-3
 - **Rule:** A client computes a hand only for the seat it signed, and stops when the relay lists it under another.
+  It draws a turn order or a first mover only over the seats the pinned commitments sign, in their order, and stops
+  when the state's `seats` is another list.
 - **Enforced by:** client.
-- **Code:** `rand_client.py:288-299,637-643`.
+- **Code:** `rand_client.py:288-299,637-643`, `rand_client.py` (`signed_seats`, `seats_problem`, `pin_problem`).
 - **Status:** holds
 
 ### B-CLIENT-4
@@ -722,7 +731,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   empty log all fail.
 - **Enforced by:** verifier.
 - **Code:** `verify.py:121-125,194-222`.
-- **Status:** holds (the stored moves of Liar's dice, Bargain, the auction and Tesseract are tied to the signed log both ways and everything else is recomputed from them; Spillway and Blotto are replayed)
+- **Status:** holds (the stored moves of Liar's dice, Bargain, the auction and Tesseract are tied to the signed log both ways and everything else is recomputed from them; Spillway and Blotto are replayed; in Liar's dice each logged bid and the call is the seat the beacon's order gives, beats the last bid and keeps `max_bids`)
 
 ### B-REPLAY-4
 - **Rule:** A receipt a player holds is the relay's signature, and its move is in the log with the same content: a
@@ -811,7 +820,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DRAW-3 | `tests/test_record_integrity.py::test_no_part_of_the_code_or_the_docs_promises_a_fallback_source_of_randomness` |  |
 | B-DRAW-4 | `tests/test_tesseract_core.py::test_draws_roughly_uniform` | |
 | B-DRAW-5 | `tests/test_beacon_shared_checks.py::test_a_stored_signature_is_read_from_beacons_or_from_the_games_own_round` | |
-| B-DRAW-6 | `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away` | |
+| B-DRAW-6 | `tests/test_beacon_signed_end.py::test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_end_does` | the relay's stored state holds no hand: `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away`; Bargain, the auction and Tesseract: `tests/test_beacon_signed_end.py` |
 | B-DRAW-7 | `tests/test_beacon_declared.py::test_the_draw_view_is_in_the_served_state_and_never_in_the_stored_one` | |
 | B-GAME-1 | `tests/test_beacon_declared.py::test_every_beacon_game_declares_its_draws_and_the_hooks_are_the_mixins` | |
 | B-GAME-2 | `tests/test_bargain.py::test_the_draw_is_the_players_own_and_uniform_over_hands_and_walk_aways` | |
@@ -849,7 +858,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITHHOLD-5 | `tests/test_rand_moves.py::test_the_secrets_reveal_carries_the_kept_secret_and_asks_nothing_else` | |
 | B-CLIENT-1 | `tests/test_beacon_may_move.py::test_a_new_games_move_is_refused_after_a_stop_without_anyone_listing_its_verb` | |
 | B-CLIENT-2 | `tests/test_beacon_contract.py::test_5_a_false_signature_draw_or_scope_is_refused_by_the_client_in_play` | |
-| B-CLIENT-3 | `tests/test_beacon_served_values.py::test_a_served_seat_that_is_not_the_signed_one_is_a_stop` | |
+| B-CLIENT-3 | `tests/test_beacon_signed_end.py::test_liars_dice_stops_on_a_served_seat_list_the_players_did_not_sign` | the seat the relay lists for this player: `tests/test_beacon_served_values.py::test_a_served_seat_that_is_not_the_signed_one_is_a_stop`; Spillway: `tests/test_beacon_signed_end.py` |
 | B-CLIENT-4 | `tests/test_beacon_one_path.py::test_every_client_asks_the_core_for_its_plan` | |
 | B-CLIENT-5 | `tests/test_beacon_review9.py::test_a_served_name_round_is_taken_only_inside_the_window` | |
 | B-CLIENT-6 | MISSING | |

@@ -115,6 +115,13 @@ class BeaconGame:
 
     # ── what the game itself says (the only two a declaration cannot give) ──────────────────────────────────────
 
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its kept secret leaves (B-DRAW-6): why the end of the play is not shown by
+        moves the players signed, or "". `entries` are the log's moves whose signatures the client checked, in log
+        order (each with its seat's name as `sender`); `seats` are the signed seats in order. A game whose reveal
+        opens after a signed end says what that end is; the default asks nothing (the game has no secret phase)."""
+        return ""
+
     def to_move(self, data: dict[str, Any]) -> str | None:
         """Who moves now, for a game that declares `Public("first")`: from the stored draw, None while it is not
         stored or once nobody is waited on."""

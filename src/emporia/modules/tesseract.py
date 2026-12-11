@@ -715,6 +715,13 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             out["best"] = best[:6]
         return out
 
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its secret leaves (B-DRAW-6): the secrets phase opens on the table's clock, which
+        is the relay's, so a bare `reveal` is never sent for it. `reveal_move` (`tesseract_client.Table.secrets_problem`)
+        sends the secret after it has read every round's signed seals, opens and leaves, and the phases this client
+        watched run out for the seats that did not act."""
+        return "a Tesseract secret is sent with reveal_move(session_id), which checks every round's signed moves first"
+
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the seals and opens the record stores against the signed log (`beacon_game.stored_moves`). Each
         stored seal is its player's logged seal of that round (same commitment, same drand round), each stored open its
