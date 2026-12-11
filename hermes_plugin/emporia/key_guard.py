@@ -145,7 +145,10 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 # where it lives (home, a visit, nowhere) is its person's choice, signed into its card
                 ("home", {"here", "nomad", "visit"}),
                 # `agent access`: marking a scheduled job as the person's own, and forgetting the lessons, are theirs
-                ("agent", {"mark-job", "unmark-job", "clear-lessons"}),
+                ("agent", {"mark-job", "unmark-job", "clear-lessons",
+                           "unattended-spend-cents"}),   # what a turn nobody watches may spend (`agent playbook`'s flag)
+                # 2.1.3: setup's flags for the same settings (on an existing agent the command itself refuses too)
+                ("setup", {"rounds", "template", "playbook"}),
                 ("relay", {"host", "rotate", "remove", "seed",
                            "restore"}),     # `relay db restore` replaces the relay's whole database
                 ("agent", {"delete", "rotate", "recovery", "recover", "about",

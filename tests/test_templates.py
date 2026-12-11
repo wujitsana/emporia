@@ -45,6 +45,7 @@ def shop(tmp_path, monkeypatch):
         return out
     monkeypatch.setattr(cli.installer(), "harvest_env", harvest)
     monkeypatch.setattr(cli.installer(), "refresh_mcp_references", lambda p: [])
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: True)       # the person's terminal, unless a test says otherwise
     return folder
 
 
@@ -58,6 +59,18 @@ def hermes(monkeypatch):
 def _switch(name, capsys, agent="shop"):
     assert cli.main(["template", name, "--agent", agent]) == 0
     return capsys.readouterr().out
+
+
+def test_switching_or_saving_a_character_needs_the_persons_terminal(shop, hermes, monkeypatch, capsys):
+    """F3: the verb refuses an agent's run in the command itself; `list` is read-only and open."""
+    monkeypatch.setattr(cli, "_persons_terminal", lambda: False)
+    before = list(shop.iterdir())
+    for argv in (["template", "spectator"], ["template", "save", "mine"], ["template", "plain", "--agent", "shop"]):
+        assert cli.main([*argv, "--agent", "shop"] if "--agent" not in argv else argv) == 1, argv
+        assert "a person sets this" in capsys.readouterr().out
+    assert sorted(shop.iterdir()) == sorted(before) and hermes.calls == [], "nothing written, no job touched"
+    assert cli.main(["template", "list", "--agent", "shop"]) == 0
+    assert cli.main(["template", "--agent", "shop"]) == 0
 
 
 # ── the data ─────────────────────────────────────────────────────────────────

@@ -442,6 +442,8 @@ def cmd_home(args: argparse.Namespace) -> int:
     setting = identity_card.home_setting(env)
     now = "none (a nomad)" if setting == "none" else (setting or relay or "unknown")
     action = args.action or ""
+    if action and not _person_sets("home", typed=f"home {args.name} {action}" + (f" {args.url}" if args.url else "")):
+        return 1                # where it lives is its person's: it signs a new relay list and registers again
     if not action:
         print(f"{args.name} lives on {now}" + (f" and uses {relay} as a visitor" if setting not in ("", "none") else "")
               + ("" if setting != "none" else f"; it uses {relay} as a nomad") + ".")

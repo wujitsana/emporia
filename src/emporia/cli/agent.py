@@ -291,6 +291,9 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
             print(f"agent playbook: {name or '(none)'} is not an Emporia agent profile")
             return 1
         dotenv = installer().harvest_env(profile)
+    if getattr(args, "unattended_spend_cents", None) is not None and not _person_sets(
+            "agent playbook --unattended-spend-cents", typed=f"agent playbook {name} --unattended-spend-cents CENTS"):
+        return 1               # what a turn nobody is watching may spend: its person's, like the wallet's caps
     updates: dict[str, str] = {}
     preset = args.preset
     if not preset and _TTY and not any(getattr(args, a, None) is not None for a in
