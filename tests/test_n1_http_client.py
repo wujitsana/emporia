@@ -79,6 +79,7 @@ async def main():
             room = await alice.create_room(name="n1 paid room", room_type="private", gate_type="paid",
                                            entry_fee_cents=req["price"])
             out["room_id"] = room["room_id"]
+            await alice.invite_to_room(room["room_id"], payer)       # a private room takes an invite (2.1.3), then pay
             try:
                 await bob.join_room(room["room_id"], payer)           # not paying: the 402 carries the terms
             except Exception as exc:

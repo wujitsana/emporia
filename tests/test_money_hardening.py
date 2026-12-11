@@ -30,6 +30,8 @@ from tests.test_agent_wallet import NET, _Resp, wallet_env  # noqa: F401  (fixtu
 from tests.test_money_fixes import _post
 from tests.test_payee_binding import _creator_relay, _join_paying
 from tests.test_signer import AGENT, _challenge_for, held  # noqa: F401  (fixture)
+from emporia import signer_fee
+from tests.test_signer_fee_address import pin_fee_address
 
 USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
 
@@ -148,8 +150,13 @@ def test_the_signer_checks_the_fee_leg_against_the_card_it_is_handed(held, monke
     def fee_leg(to: str, **extra) -> httpx.Response:
         fee = {"x402Version": 2, "resource": {"url": "http://relay/r"}, "accepts": [dict(leg, payTo=to)]}
         return _post(app, "/v1/x402", {"body": {"x402": fee}, "network": leg["network"], "fee_leg": True, **extra})
-    r = fee_leg(Account.create().address, card=card)
+    # the signer's own pin of the relay's fee address passes each leg here, so what refuses is the card check
+    elsewhere = Account.create().address
+    pin_fee_address(elsewhere)
+    r = fee_leg(elsewhere, card=card)
     assert r.status_code == 403 and "fee address on its card" in r.text, r.text
+    signer_fee.pins_path(AGENT).unlink()   # a pin is never overwritten: start this relay's record again
+    pin_fee_address(fee_to)
     r = fee_leg(fee_to, card={**card, "fee_address": "0x" + "ab" * 20})            # not the card that verifies
     assert r.status_code == 403, r.text
     r = fee_leg(fee_to, card=card, max_cents=202)                                  # 2.00 + 0.02
@@ -164,6 +171,7 @@ def test_an_older_client_behind_this_signer_still_pays_a_fee_leg_under_the_older
     signer._CREATOR_LEGS.clear()
     leg = dict(_challenge_for(2)["x402"]["accepts"][0])
     fee_to = Account.create().address
+    pin_fee_address(fee_to)                # what the signer learned at `signer add`: its own check, the client's aside
 
     def fee_leg(amount_cents: int) -> httpx.Response:
         fee = {"x402Version": 2, "resource": {"url": "http://relay/r"},
