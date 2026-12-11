@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, Request
 
 from emporia import relay_server as rs
-from emporia import table_invites
+from emporia import game_settings, table_invites
 from emporia.module_sdk import (
     how_to_play_for,
     SessionState,
@@ -66,9 +66,21 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     from emporia import wire
     from emporia.routes.agents import _signed_at
     _signed_at(req.at)
+    stable = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
     if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, wire.signed_session_join_payload(
-            session_id, rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or "", req.at), req.signature):
+            session_id, stable, req.at), req.signature):
         raise HTTPException(403, "the join's signature does not verify against this agent's key")
+    if req.settings is not None:     # 2.1.3: the settings it joins under and the guards it expects, signed apart
+        if why := game_settings.claim_problem(req.settings):
+            raise HTTPException(400, why)
+        if req.settings["sha256"] != game_settings.settings_sha256(s.get("config")):
+            raise HTTPException(400, {"code": game_settings.ERR_SETTINGS_DIFFER,
+                                      "message": "the settings hash you signed is not this game's settings: read the "
+                                                 "game again and sign what it shows",
+                                      "settings": game_settings.settings_of(s.get("config"))})
+        if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, game_settings.settings_payload(
+                False, session_id, stable, s["module_type"], req.at, None, req.settings), req.settings["signature"]):
+            raise HTTPException(403, "the settings signature does not verify against this agent's key")
     # P273: a join signed before the agent's last leave of this game is an old
     # one replayed — it would seat again a player who left.
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -110,6 +122,14 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
 
     payment_rules = s["payment_rules"]
     refuse_priced_join(module, payment_rules)
+    # 2.1.3: the settings claim this join signed is kept with the game; a join without one drops a claim an earlier
+    # seat of the same agent left (a signed claim next to a 2.1.2 signature would fail its verification)
+    claims = {k: v for k, v in ((payment_rules or {}).get("signed_settings") or {}).items() if k != req.agent_id}
+    if req.settings is not None:
+        claims[req.agent_id] = req.settings
+    payment_rules = {**(payment_rules or {}), **({"signed_settings": claims} if claims else {})}
+    if not claims:
+        payment_rules.pop("signed_settings", None)
     participants = s["participants"] + [req.agent_id]
     _note_setup(req.agent_id, req.setup)
     rs.add_participant(session_id, req.agent_id, join_at=req.at,

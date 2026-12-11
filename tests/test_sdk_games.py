@@ -140,7 +140,10 @@ def test_every_beacon_game_is_created_with_a_commitment_and_a_reveal_carries_the
             made[g] = r["session_id"]
         for g, sid in made.items():
             assert rand_client._commits(tess.state(sid)).get(name), g        # the relay holds this agent's commitment
-            payload = await a._rand_fill(sid, tess.state(sid), "reveal", {})
+            with pytest.raises(ValueError, match="not revealed"):      # B-DRAW-6: no secret before a signed end
+                await a._rand_fill(sid, tess.state(sid), "reveal", {})
+            with a._rand_store_of(sid)() as saved:
+                payload = rand_client.reveal_payload(dict(saved))
             assert set(payload) == {"s", "nonce"}, g
             assert rand.commit_hash(bytes.fromhex(payload["s"]), bytes.fromhex(payload["nonce"])) == \
                 rand_client._commits(tess.state(sid))[name]["hash"]

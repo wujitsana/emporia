@@ -23,6 +23,7 @@ rerolling a weak hand.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -30,6 +31,7 @@ from typing import Any
 
 from emporia import rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, say_move, tie_log, tie_secrets
+from emporia.canonical import canonical_strict
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -77,6 +79,32 @@ def _as_dict(vec: tuple[int, ...]) -> dict[str, int]:
 
 def _as_vec(d: dict[str, int]) -> tuple[int, ...]:
     return tuple(int(d.get(g, 0)) for g in GOODS)
+
+
+def offer_digest(n: int, keep: dict[str, Any], claim: dict[str, Any] | None) -> str:
+    """sha256 of the canonical offer an accept or decline answers: its number, what its maker keeps and the claim it
+    carried. The one form the client signs (`BargainModule.fill_move`), the relay refuses a mismatch with and `verify`
+    recomputes from the signed log."""
+    body = {"n": int(n), "keep": _as_dict(_as_vec(keep or {})),
+            "claim": None if claim is None else _as_dict(_as_vec(claim))}
+    return hashlib.sha256(canonical_strict(body).encode()).hexdigest()
+
+
+def stored_offer_digest(offer: dict[str, Any]) -> str:
+    """`offer_digest` of an offer as the state stores it (`data["offers"][i]`)."""
+    return offer_digest(offer["n"], (offer.get("allocation") or {}).get(offer.get("by")) or {}, offer.get("claim"))
+
+
+def answer_problem(offer: dict[str, Any] | None, payload: Any) -> str:
+    """Why an accept or decline that names the offer it answers (`offer`, `offer_sha256`) names another than `offer`,
+    the one on the table, or "". A payload that names nothing is a 2.1.2 client's: no refusal (the record then reads
+    "unverified")."""
+    if not isinstance(payload, dict) or not ({"offer", "offer_sha256"} & set(payload)) or offer is None:
+        return ""
+    if payload.get("offer") != offer["n"] or payload.get("offer_sha256") != stored_offer_digest(offer):
+        return (f"you answered offer {payload.get('offer')}, and the offer on the table is offer {offer['n']} as it "
+                "stands now: read the table again and answer that one")
+    return ""
 
 
 # ── the draw: what a player's own client computes ────────────────────────────
@@ -246,6 +274,38 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
+    def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
+                  now_ts: float) -> dict[str, Any]:
+        """An accept or decline names the offer it answers, as this client sees the table: its number and the digest
+        of the offer (`offer_digest`), so a relay cannot swap the offer after the answer is signed. The agent types
+        nothing; a payload that already names one is left alone."""
+        payload = super().fill_move(action_type, payload, data, now_ts)
+        offers = data.get("offers") or []
+        if action_type in ("accept", "decline") and offers and not ({"offer", "offer_sha256"} & set(payload)):
+            try:
+                return {**payload, "offer": offers[-1]["n"], "offer_sha256": stored_offer_digest(offers[-1])}
+            except (KeyError, TypeError, ValueError, AttributeError):
+                return payload
+        return payload
+
+    def binding_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, str]:
+        """`(fail, unbound)`: each logged accept or decline names the offer before it in the log (its number and
+        digest), or names none (a 2.1.2 client's)."""
+        made: list[tuple[int, str]] = []
+        unbound = ""
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if e.get("action") == "offer":
+                made.append((len(made) + 1, offer_digest(len(made) + 1, pl.get("keep") or {}, pl.get("claim"))))
+            elif e.get("action") in ("accept", "decline"):
+                if not ({"offer", "offer_sha256"} & set(pl)):
+                    unbound = (f"the {e['action']} signed in the log names no offer (a client before 2.1.3), so the "
+                               "offer it answers rests on the relay's word")
+                elif not made or (pl.get("offer"), pl.get("offer_sha256")) != made[-1]:
+                    return (f"the {e['action']} signed in the log answers an offer that is not the one before it in "
+                            "the log: the offer was swapped after it was answered"), unbound
+        return "", unbound
+
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
         """Why `move` (an offer's payload) is not a legal offer now, or "" — asked by the
         tools before anything is signed, and by the relay when it arrives."""
@@ -301,6 +361,8 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return False, "There is no offer on the table yet: make one"
         if action.action_type == "decline" and not last:
             return False, "Offers are left: counter with an offer, or accept — decline is for the last offer"
+        if why := answer_problem(offers[-1], action.payload):
+            return False, why
         return True, ""
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
@@ -366,6 +428,22 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
     def own_published(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes) -> Any:
         """What the result publishes as this player's value (`values[me]`), computed from its own secret: its hand."""
         return _as_dict(draw(scope, seat, sig, s)[0])
+
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its secret leaves (B-DRAW-6): why the bargain is not shown to have ended, or "".
+        `entries` are the log's moves whose signatures this client checked. The end is a signed accept of an offer
+        on the table, or a signed decline of the last one (the offers the rules allow, `max_offers`): nothing else
+        ends it before the reveals."""
+        offers = 0
+        for e in entries:
+            if e.get("sender") not in seats:
+                continue
+            if e.get("action") == "offer":
+                offers += 1
+            elif offers and (e.get("action") == "accept" or (
+                    e.get("action") == "decline" and offers >= int(data.get("max_offers", offers + 1)))):
+                return ""
+        return "the signed log holds no accept, and no decline of the last offer: nothing shows the bargain has ended"
 
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the offers, the accept or decline, the reveals and a void the record stores against the signed

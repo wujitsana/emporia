@@ -45,12 +45,18 @@ def test_a_clock_end_that_changes_a_decided_game_fails():
     assert status == FAIL and "B" in why and "A" in why
 
 
-def test_an_honest_end_and_a_clock_end_of_an_undecided_game_pass():
+def test_an_honest_end_passes_and_a_clock_end_of_an_undecided_game_is_the_relays_word():
+    """2.1.3 (review finding 1): a clock end the rules cannot decide used to pass with no finding; it is now unchecked
+    (unverified), so a relay's clock end can no longer name any winner under an "ok"."""
     honest = {"winner": "B", "outcome_type": "won", "termination": "bid_held"}
     assert clock_end_finding(_Rules(), _state(None, True), honest) is None
     timeout = {"winner": "A", "outcome_type": "won", "termination": "timeout"}
-    assert rules_outcome(_Rules(), _state(timeout, False)) is None      # only the clock decides it: the relay's word
-    assert clock_end_finding(_Rules(), _state(timeout, False), timeout) is None
+    assert rules_outcome(_Rules(), _state(timeout, False))["termination"] == "unrevealed", "the clock's end, as recomputed"
+    status, why = clock_end_finding(_Rules(), _state(timeout, False), timeout)
+    assert status == FAIL, "the rules give a draw and the relay declared a win: another winner fails"
+    draw = {"winner": None, "outcome_type": "draw", "termination": "unrevealed"}
+    status, why = clock_end_finding(_Rules(), _state(draw, False), draw)
+    assert status == UNCHECKED and "clock" in why
 
 
 def test_a_relay_void_of_a_decided_game_is_the_relays_word_not_a_fail():

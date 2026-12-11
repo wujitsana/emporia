@@ -52,23 +52,19 @@ def pinned_keys(relay: str, session: dict) -> dict | None:
     """Each player's signing key, tied to the stable id its commitment carries (the hash of its first key; a key log
     links the later ones), or None when any player's key cannot be tied that way: the relay's word for a key is
     worth nothing here, so a key it serves that does not hash to the signed stable id is never used."""
-    from emporia import beacon_game, identity, wire
+    from emporia import beacon_game, signed_end
     by_player, _, problem = beacon_game.signed_commitments(session)
     if problem or not by_player:
         return None
-    keys: dict = {}
-    for p, c in by_player.items():
-        stable = str(c.get("stable_id") or "")
+    agents: dict = {}
+    for p in by_player:
         try:
-            who = get_json(f"{relay.rstrip('/')}/agents/{p}")
+            agents[p] = get_json(f"{relay.rstrip('/')}/agents/{p}")
         except (urllib.error.URLError, ValueError, OSError):
             return None
-        pub = str(who.get("public_key_hex") or "")
-        windows = wire.key_log_windows(stable, who.get("key_log"), identity.verify, pub) if stable and pub else []
-        if not windows:
-            return None
-        keys[p] = identity.SigningKey(pub, windows)
-    return keys
+    # the same tie the clients make; a commitment whose signature is not its key's keeps the keys (`check_record` says FAIL)
+    keys, _ = signed_end.pinned_keys(session["session_id"], by_player, agents)
+    return keys if len(keys) == len(by_player) else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
             unsure(why)
         else:
             print(f"  ok   {why}")
+    else:
+        unsure(f"the record check was not run: this install has no module for {session.get('module_type')!r}, so the "
+               "commitments' signatures, the reveals, the stored moves and the draws were not checked (B-VERIFY-1)")
     print(f"  randomness of round {rnd}: {beacon.randomness(sig)}")
     if failed:
         print(f"{failed} check(s) failed" + (f", {unverified} unverified" if unverified else ""))

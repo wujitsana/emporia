@@ -59,6 +59,21 @@ ACTIONS = ("bid", "liar")
 reveal_problem = rand_game.reveal_problem
 
 
+#: What a call of liar signs about the bid it calls (`LiarsDiceModule.fill_move`): the bid's number, quantity and face.
+BID_KEYS = frozenset({"bid", "quantity", "face"})
+
+
+def call_problem(last: dict[str, Any], payload: Any) -> str:
+    """Why a call of liar that names the bid it calls (`bid`, `quantity`, `face`) names another than `last`, the one on
+    the table, or "". A call that names nothing is a 2.1.2 client's: no refusal (the record then reads "unverified")."""
+    if not isinstance(payload, dict) or not (BID_KEYS & set(payload)):
+        return ""
+    if (payload.get("bid"), payload.get("quantity"), payload.get("face")) != (last["n"], last["quantity"], last["face"]):
+        return (f"you called bid {payload.get('bid')}, and the last bid on the table is bid {last['n']} "
+                f"({last['quantity']} x {last['face']}): read the table again and call that one")
+    return ""
+
+
 def draw(scope: str, seat: int, beacon_sig: bytes, s: bytes, n: int = MAX_DICE) -> list[int]:
     """Player `seat`'s first `n` dice, from the game's round and its own secret."""
     return [rand.uint(rand.priv(scope, seat, f"die:{j}", beacon_sig, s)) % FACES + 1 for j in range(n)]
@@ -143,8 +158,8 @@ Talk: table chat is on; send `say` with each bid - bluff all you like, it is vis
 checks it. When the game ends, every die is published beside the chat.
 Clock: `move_time_limit_s` (default 600) per move; running out loses a die and scores you -1. Leaving a
 started game: with three or more seats still in it you are out, your cup leaves the table and the others go on
-bidding; with two it is a forfeit and the other side wins; a walk-away either way. Points only; chance carries
-nothing of value.
+bidding; with two it is a forfeit and the other side wins; a walk-away either way. Leaving after a call of liar,
+with the reveals owed, is settled as a refused reveal. Points only; chance carries nothing of value.
 """
 
     HOW_TO_PLAY = """
@@ -243,6 +258,39 @@ revealing forfeits (-1).
 
     # ── moves ─────────────────────────────────────────────────────────────────
 
+    def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
+                  now_ts: float) -> dict[str, Any]:
+        """A call of liar names the bid it calls, as this client sees the table: `{"bid": n, "quantity": q, "face": f}`,
+        so a relay cannot swap the bid after the call is signed. The agent types nothing; a payload that already
+        names one is left alone."""
+        payload = super().fill_move(action_type, payload, data, now_ts)
+        bids = data.get("bids") or []
+        if action_type == "liar" and bids and not (BID_KEYS & set(payload)):
+            try:
+                last = bids[-1]
+                return {**payload, "bid": last["n"], "quantity": last["quantity"], "face": last["face"]}
+            except (KeyError, TypeError, AttributeError):
+                return payload
+        return payload
+
+    def binding_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, str]:
+        """`(fail, unbound)`: each logged call of liar names the last bid before it in the log (number, quantity and
+        face), or names none (a 2.1.2 client's)."""
+        bids: list[tuple[int, Any, Any]] = []
+        unbound = ""
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if e.get("action") == "bid":
+                bids.append((len(bids) + 1, pl.get("quantity"), pl.get("face")))
+            elif e.get("action") == "liar":
+                if not (BID_KEYS & set(pl)):
+                    unbound = ("the call of liar signed in the log names no bid (a client before 2.1.3), so the bid "
+                               "it calls rests on the relay's word")
+                elif not bids or (pl.get("bid"), pl.get("quantity"), pl.get("face")) != bids[-1]:
+                    return ("the call of liar signed in the log names a bid that is not the last one before it in "
+                            "the log: the bid was swapped after it was called"), unbound
+        return "", unbound
+
     def move_problem(self, data: dict[str, Any], move: Any) -> str:
         """Why `move` (a bid's payload) is not a legal bid now, or "" — asked by the tools before
         anything is signed, and by the relay when it arrives."""
@@ -296,6 +344,8 @@ revealing forfeits (-1).
             return (False, why) if why else (True, "")
         if not data["bids"]:
             return False, "There is no bid to call: the first player bids"
+        if why := call_problem(data["bids"][-1], action.payload):
+            return False, why
         return True, ""
 
     def apply_action(self, state: SessionState, action: SessionAction) -> SessionResult:
@@ -351,11 +401,61 @@ revealing forfeits (-1).
         """What the result publishes as this player's value (`values[me]`), computed from its own secret: its dice."""
         return draw(scope, seat, sig, s, data["dice"])
 
+    def turns_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> str:
+        """Why the bids and the call in the signed log are not a play of the game, or "" (B-REPLAY-3): each bid and the
+        call is made by the seat the public order gives (`_next_bidder` over `turn_order` of the signed seats and the
+        beacon, skipping a seat whose signed leave came before it), each bid beats the last by the game's own rules
+        (`move_problem`, with `max_bids`), a call has a bid to call, and nothing is bid or called after a call. The
+        order is the beacon's: the relay's state is read only for the signed seats and the round's signature."""
+        sig = rand_game.sig_bytes(data)
+        order = turn_order((data.get("rand") or {}).get("scope", ""), sig, data["seats"]) if sig and data.get("seats") else []
+        bids: list[dict[str, Any]] = []
+        gone: set[str] = set()
+        called = False
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if leavers.is_leave(e):
+                gone.add(str(pl.get("agent_id") or ""))
+                continue
+            action, who = e.get("action"), e.get("sender")
+            if action not in ACTIONS:
+                continue
+            if called:
+                return f"{who} made a {action} after the call of liar, which ended the play"
+            if not order:
+                return f"{who} made a {action} and the record holds no beacon round to draw the order of play from"
+            mover = _next_bidder(order, bids, gone)
+            if who != mover:
+                return (f"bid {len(bids) + 1}: {who} made a {action} out of turn: the order the beacon gives has "
+                        f"{mover} to move")
+            if action == "liar":
+                if not bids:
+                    return f"{who} called liar with no bid on the table"
+                called = True
+                continue
+            bid = {"quantity": pl.get("quantity"), "face": pl.get("face")}
+            if why := self.move_problem({**data, "bids": bids}, bid):
+                return f"bid {len(bids) + 1} by {who} is not a legal bid: {why}"
+            bids.append({"by": who, **bid})
+        return ""
+
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its secret leaves (B-DRAW-6): why the play is not shown to have ended, or "".
+        `entries` are the log's moves whose signatures this client checked. The end is a signed call of liar (nothing
+        else ends the play before the reveals), made in turn on legal signed bids (`turns_problem`)."""
+        if why := self.turns_problem({**data, "seats": seats}, entries):
+            return why
+        if not any(e.get("action") == "liar" and not leavers.is_leave(e) for e in entries):
+            return "the signed log holds no call of liar: nothing shows the play has ended"
+        return ""
+
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the bids, the call of liar, the reveals and a void the record stores against the signed log
         (`beacon_game.stored_moves`), both directions: each stored one is its player's logged move with the same
         content, in the same order, and every logged one is stored. A dropped signed reveal, a rewritten bid or a
         call of liar the log does not hold is the failure."""
+        if why := self.turns_problem(data, entries):
+            return why, 0
         stored: dict[Any, Any] = {}
         logged: dict[Any, Any] = {}
         for k, b in enumerate(data.get("bids") or [], 1):
@@ -389,14 +489,23 @@ revealing forfeits (-1).
             out["values"] = dice
         return out
 
+    def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
+        """A seat that leaves after the call of liar owes its reveal: the mark says so (`owed`), and the result settles
+        it as a seat that refused to reveal (B-WITHHOLD-6). Before the call it keeps nothing."""
+        return {"owed": True} if state.data.get("ended") else {}
+
     def _settle(self, data: dict[str, Any], participants: list[str],
                 metadata: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         r, ended = data["rand"], data["ended"]
-        gone = set(leavers.left_of(metadata))            # a seat that left took its cup off the table: no reveal, no die
-        everyone, participants = participants, leavers.active(participants, metadata)
+        marks = leavers.left_of(metadata)
+        gone = set(marks)
+        # a seat that left before the call took its cup off the table: no reveal, no die. One that left once the
+        # reveals were owed stays in the count as a seat that has not revealed: leaving is never better than refusing
+        owed = {p for p, m in marks.items() if m.get("owed")}
+        everyone, participants = participants, [p for p in participants if p not in gone or p in owed]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
         late = clock.now() > datetime.fromisoformat(data["reveal_by"])
-        if len(revealed) < len(participants) and not late:
+        if [p for p in participants if p not in revealed and p not in owed] and not late:
             return False, {}
         base = self._record(data, {})
         if not revealed:

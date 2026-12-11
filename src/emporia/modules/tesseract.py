@@ -388,6 +388,20 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         fl = flow(rand_game.ruled(state.data, state.metadata), now_ts)
         return {"epoch": int(fl["epoch"])}
 
+    def state_at_leave(self, data: dict[str, Any], metadata: dict[str, Any], entries: list[dict[str, Any]],
+                       marks: dict[str, dict[str, Any]], step: int) -> SessionState:
+        """The table as the signed log leaves it before a leave (`leavers._mark_findings`): the stored board with only
+        the seals and opens the log holds before it (each carries its own recorded time, which a replay would not
+        reproduce), and the marks of the seats that left earlier. `seat_left` reads the round it was in from this."""
+        kept = {(e.get("action"), str((e.get("payload") or {}).get("epoch")), str(e.get("sender", "")))
+                for e in entries if e.get("action") in ("seal", "open") and isinstance(e.get("payload"), dict)}
+        thin = {**data}
+        for key, action in (("seals", "seal"), ("opens", "open")):
+            thin[key] = {ep: {p: rec for p, rec in (by or {}).items() if (action, str(ep), p) in kept}
+                         for ep, by in (data.get(key) or {}).items()}
+        return SessionState(data=thin, current_agent="", step_number=step,
+                            metadata={**metadata, leavers.KEY: dict(marks)})
+
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         if why := rand_game.int_config_problem(config, DEFAULTS, BOUNDS):
             return False, why
@@ -715,6 +729,13 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             out["best"] = best[:6]
         return out
 
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its secret leaves (B-DRAW-6): the secrets phase opens on the table's clock, which
+        is the relay's, so a bare `reveal` is never sent for it. `reveal_move` (`tesseract_client.Table.secrets_problem`)
+        sends the secret after it has read every round's signed seals, opens and leaves, and the phases this client
+        watched run out for the seats that did not act."""
+        return "a Tesseract secret is sent with reveal_move(session_id), which checks every round's signed moves first"
+
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the seals and opens the record stores against the signed log (`beacon_game.stored_moves`). Each
         stored seal is its player's logged seal of that round (same commitment, same drand round), each stored open its
@@ -755,17 +776,27 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 
     def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any]) -> str:
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
-        round that closed with a seat that sealed nothing takes its drand round from the round's deadline, which
-        the relay's clock and the times it recorded decide; nothing a player signed fixes it. A table that
-        states the round rule (`metadata.seal_round`) and one that does not read the same."""
+        round that closed with a seat that sealed nothing (`silent`), or with a seat that sealed and never opened
+        (`late`), takes its drand round and who was out from the round's deadline, which the relay's clock and the
+        times it recorded decide; nothing a player signed fixes it (B-TURN-6, planned 2.1.4: until then such a
+        record reads unverified, so a signed open the relay took out of the log cannot pass as an honest timeout).
+        A table that states the round rule (`metadata.seal_round`) and one that does not read the same."""
         try:
-            silent = [str(e["epoch"]) for e in flow(data, INF)["epochs"] if e["silent"]]
+            epochs = flow(data, INF)["epochs"]
+            silent = [str(e["epoch"]) for e in epochs if e["silent"]]
+            late = [str(e["epoch"]) for e in epochs if e["late"]]
         except (KeyError, ValueError, TypeError, IndexError):
             return ""
-        if not silent:
-            return ""
-        return (f"round {', '.join(silent)} closed with a seat that sealed nothing, so its drand round comes from "
-                "the round's deadline: the relay's clock and recorded times decide it, not anything a player signed")
+        said = []
+        if silent:
+            said.append(f"round {', '.join(silent)} closed with a seat that sealed nothing, so its drand round comes "
+                        "from the round's deadline: the relay's clock and recorded times decide it, not anything a "
+                        "player signed")
+        if late:
+            said.append(f"round {', '.join(late)} closed with a seat that sealed and did not open, so who was out "
+                        "from then on comes from the round's deadline: the relay's clock and recorded times decide "
+                        "it, and an open the relay left out of the log reads the same")
+        return "; ".join(said)
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: every seal's round is later than the round before it, every open matches its seal and is

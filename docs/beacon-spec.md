@@ -19,7 +19,7 @@ Every rule the beacon (`emporia:rand:v1`) must hold, numbered. One rule, one id,
   fails when a rule has no test marked with its id.
 
 The groups, with the letters the master plan (section 4.4) uses for them: ZERO (I1), CHAIN (A), CLOCK (C), ROUND (N),
-COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CLIENT (X), VERIFY and REPLAY (R), N1.
+COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CLIENT (X), VERIFY and REPLAY (R), N1, BIND.
 
 ## Rule zero
 
@@ -28,7 +28,7 @@ COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CL
   signature, or a drand round number fixed by signed data, and a relay timestamp never picks a round.
 - **Enforced by:** verifier (it must fail, or read "unverified", on any record where a relay-written field decided).
 - **Code:** `beacon_game.py:404` (`check_record`), `verify.py:49` (`verify_game`).
-- **Status:** gap (H1, M2, P3, F1)
+- **Status:** gap (H1, M2, F1; P3 is closed: the players sign the settings, B-VERIFY-11)
 
 The fields that break it today. Each is written by the relay, signed by nobody, and read by a draw or a result:
 
@@ -40,7 +40,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 | 4 | `state.metadata.seal_round` | which of two rules names a silent Tesseract round | `rand_game.py:239-243,279-286` | M1 | B-TURN-5, B-VERIFY-2 |
 | 5 | the stored moves in `state.data` (bids, offers, seals, opens, `rand.reveals`) | the result of Liar's dice, Bargain, the auction and Tesseract | `verify.py:121-125` (no replay) | H3 (closed: each game's `stored_moves_problem` ties them to the signed log, both ways) | B-REPLAY-3 |
 | 6 | an entry of `config.rand.commits` for someone who is not seated | the table's round | `beacon_game.py:457` | P1 | B-COMMIT-3 |
-| 7 | `config` (players, dice, battlefields, limits, `weights_round`, `practice`) | the rules every check runs under, and dealt Blotto's round | `beacon_game.py:504,537` | P3 | B-ROUND-4, B-VERIFY-11 |
+| 7 | `config` (players, dice, battlefields, limits, `weights_round`, `practice`) | the rules every check runs under, and dealt Blotto's round | `beacon_game.py:504,537` | P3 (closed in 2.1.3: each player's signed settings claim, `game_settings.finding`; none signed reads "unverified") | B-ROUND-4, B-VERIFY-11 |
 | 8 | `state.metadata.clock_end` / `state.data.clock_end` | the declared end (a forfeit, a timeout, a lost-round void) | `verify.py:226-243`, `modules/blotto.py:306` | M2, H3, F3 | B-LOST-2, B-WITHHOLD-3 |
 | 9 | whether `seen`, `beacon_sig`, `creation.joins` or a participant is present at all | which checks run | `beacon_game.py:428,446,470,523` | M1 (closed: a missing guard reads "unverified", moves with no signature fail; the signed list of guards is B-VERIFY-11) | B-VERIFY-2 |
 | 10 | a move's recorded `at` in a turn log | whether a turn's round reads as named in time | `beacon_game.py:375-389` | known limit (`docs/protocol.md`, "A draw per move") | B-TURN-4 |
@@ -149,9 +149,11 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Rule:** A round named at creation (dealt Blotto's `weights_round`) is fixed by signed data, inside the same
   window after the creator's signed time and the relay's clock.
 - **Enforced by:** relay, client, verifier.
-- **Code:** `routes/sessions/create.py:388`, `rand_moves.py:91-106`, `beacon_game.py:492-528`.
-- **Status:** planned 2.1.4 (P3): the round is in the unsigned `config`, so after the game any published round that
-  fits the creator's signed time passes. Today such a record reads ok, "named ahead"; it must read "unverified".
+- **Code:** `routes/sessions/create.py:388`, `rand_moves.py:91-106`, `beacon_game.py:492-528`,
+  `game_settings.py` (`settings_of`, `finding`), `beacon_game.py` (`check_record` calls it).
+- **Status:** holds (the creator signs the hash of its config, `weights_round` included, with its signed time
+  (`emporia:session-create:v3`), and a verifier reads the round only from a config that is the signed one: a record
+  with no signed settings reads "unverified", never ok "named ahead"; a round changed after the game fails)
 
 ### B-ROUND-5
 - **Rule:** Nothing is dealt, played or served from a round before it is published.
@@ -315,10 +317,17 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-DRAW-6
 - **Rule:** A hidden draw is computed only on its player's machine until the reveal: the relay's state holds no
-  hand, signal, target or secret while the game runs.
+  hand, signal, target or secret while the game runs. The kept secret leaves the machine only after the end of the
+  play is shown by moves the players signed: a call of liar, an accept (or the last offer declined), every seat's
+  signed commit and reveal, or a Tesseract secrets phase whose rounds hold every seat's signed seal and open (a seat
+  that did not act is one whose phase this client watched run out on its own clock). The ending moves are read from
+  the public log and checked against keys tied to the stable ids of the commitments the client pinned.
 - **Enforced by:** relay, client.
-- **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`.
-- **Status:** holds
+- **Code:** `rand_client.py:580-665`, `modules/bargain.py:84-88`, `signed_end.py`, `rand_moves.py` (`move_plan`),
+  `modules/{liars_dice,bargain,cv_auction}.py` (`signed_end_problem`), `tesseract_client.py` (`secrets_problem`).
+- **Status:** holds (a state that serves `ended` for a play nobody ended gets no secret and the agent is told to wait or
+  to ask the relay's operator; a 2.1.2 relay serves the same log and agent records, so an honest one still gets the
+  reveal; the deadlines of a Tesseract phase a client never watched stay the relay's word: B-TURN-5)
 
 ### B-DRAW-7
 - **Rule:** What the relay shows of a draw is a view computed when it is read and never stored: the stored state
@@ -326,6 +335,18 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Enforced by:** relay.
 - **Code:** `beacon_game.py:214-232`, `rand_game.py:37-43`.
 - **Status:** holds
+
+### B-DRAW-8
+- **Rule:** A secret reveal names the log head it answers: its payload carries `answers`, the block hash of the last
+  entry of the public log its client read when it found the end signed (B-DRAW-6), added only for a relay whose
+  `/health` says `reveal_answers` (a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`). The record check
+  fails a reveal whose `answers` is not a block of the log before it or is from before the end of the play, and reads
+  "unverified" for a reveal that names none (a 2.1.2 client). A sealed bid of the auction is opened only when every
+  seat still in the game has a signed commit in the log.
+- **Enforced by:** client, relay, verifier.
+- **Code:** `signed_end.py` (`answers_for`, `head_of`, `commits_problem`), `rand_game.py` (`reveal_problem`),
+  `beacon_game.py` (`reveal_answers`), `relay_server.py` (`reveal_answers` in `/health`).
+- **Status:** holds (a record from a 2.1.2 client reads "unverified")
 
 ## What each game draws
 
@@ -438,7 +459,8 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Enforced by:** relay, verifier.
 - **Code:** `modules/tesseract.py:125,516-575`.
 - **Status:** planned 2.1.4 (M3): a Tesseract open is made after its round's draw is public. Until the draw comes
-  from a round after the opens, a record in which a sealed seat did not open must read "unverified".
+  from a round after the opens, a record in which a sealed seat did not open must read "unverified" (2.1.3: it does,
+  `tesseract.relay_word_problem` flags a `late` seat as it flags a silent one).
 
 ### B-TURN-7
 - **Rule:** The relay stores the signature of every round a turn used, under `rand.beacons`, once it is published
@@ -511,7 +533,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Rule:** A lost-round void is the relay's word: every record that ends in one reads "unverified", never "ok".
 - **Enforced by:** verifier.
 - **Code:** `verify.py:229-263`, `beacon_game.py:470-471,512-515`.
-- **Status:** holds (a lost-round void, dealt Blotto's included, reads "unverified" in `check_record` whatever else holds; B-LOST-3 would fail one whose round a signed entry carries)
+- **Status:** holds (a lost-round void, dealt Blotto's included, reads "unverified" in `check_record` whatever else holds, and any void no player asked for, with or without the `beacon_lost` key; B-LOST-3 would fail one whose round a signed entry carries)
 
 ### B-LOST-3
 - **Rule:** A lost-round void can be disproved: it fails when the record or a signed log entry carries the round's
@@ -579,6 +601,16 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `commitment_store.py:13-37`, `rand_moves.py:258-260`, `rand_client.py:673-674`.
 - **Status:** holds
 
+### B-WITHHOLD-6
+- **Rule:** A seat that leaves a running table once the reveals are owed (Liar's dice after the call of liar, the
+  auction once its bid is sealed and the bids are owed) is settled as a seat that did not reveal: its cup, bid and
+  part stay in the count where the refuser rules keep them, and the refuser's points and rating apply (in the
+  auction's bid-reveal phase, the forfeit of a bid not revealed in time, `out`, settled as soon as the others have
+  revealed). Leaving is never better than refusing.
+- **Enforced by:** relay, verifier.
+- **Code:** `modules/liars_dice.py` (`seat_left`, `_settle`), `modules/cv_auction.py` (`seat_left`, `in_play`, `_settle`).
+- **Status:** holds
+
 ## Client duties
 
 ### B-CLIENT-1
@@ -597,8 +629,10 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-CLIENT-3
 - **Rule:** A client computes a hand only for the seat it signed, and stops when the relay lists it under another.
+  It draws a turn order or a first mover only over the seats the pinned commitments sign, in their order, and stops
+  when the state's `seats` is another list.
 - **Enforced by:** client.
-- **Code:** `rand_client.py:288-299,637-643`.
+- **Code:** `rand_client.py:288-299,637-643`, `rand_client.py` (`signed_seats`, `seats_problem`, `pin_problem`).
 - **Status:** holds
 
 ### B-CLIENT-4
@@ -643,10 +677,11 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 ### B-VERIFY-2
 - **Rule:** Removing an optional field never turns fail into ok, nor unverified into ok: `seen` and
   `seen_signature`, `metadata.seal_round`, `creation.joins`, `beacon_sig`, a participant, a log entry's
-  `step_number` or `rationale`.
+  `step_number` or `rationale`; and a move taken out of the signed log, whose steps then no longer run 0, 1, 2, ...
+  (a signed leave takes no step), fails.
 - **Enforced by:** verifier.
 - **Code:** `beacon_game.py:428-429,446,470-471,522-525`, `rand_game.py:239-243`, `verify.py:65-68`.
-- **Status:** holds (a missing `seen`, a silent Tesseract round and a lost-round void read "unverified"; a game with moves and no `beacon_sig` fails; a participant left out of a played game fails; the signed list of guards is B-VERIFY-11)
+- **Status:** holds (a missing `seen`, a silent Tesseract round and a lost-round void read "unverified"; a game with moves and no `beacon_sig` fails; a participant left out of a played game fails, now also at three or more seats (the player count is compared with the game's configured seats, `module.seats(config)`); signed steps that skip, repeat or swap fail, `beacon_game.step_problem`; the signed list of guards is B-VERIFY-11)
 
 ### B-VERIFY-3
 - **Rule:** A record with moves, bids or reveals and no stored round signature fails: "no hands were drawn" is said
@@ -694,21 +729,28 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   session's id, and falls back to the served outcome.
 - **Enforced by:** verifier.
 - **Code:** `mcp_tools/audit.py:105`, `verify.py:286-287`.
-- **Status:** gap (P4): the result is looked up among the creator's last 100, and a miss reads "unchecked", then ok.
+- **Status:** holds (2.1.3, review finding 1d: a game with no declared result, or one the rules cannot decide from its stored state, or one whose end is the clock's, reads "unverified" in `verify_game` and the export check; the lookup among the creator's last 100 still misses old games, and a miss now reads the same)
 
 ### B-VERIFY-10
 - **Rule:** A declared end that contradicts what the rules give from the stored state fails.
 - **Enforced by:** verifier.
 - **Code:** `verify.py:229-267`.
-- **Status:** holds
+- **Status:** holds (2.1.3: also a recomputed clock end whose winner or refusing seats differ fails; the rules are run on the session's signed players, not the state's copy)
 
 ### B-VERIFY-11
 - **Rule:** The settings a record is checked under, and the list of guards the game carries, are signed by its
   players (the create/join v2 payload), so a relay cannot state the rules or drop a guard after the fact.
 - **Enforced by:** client, relay, verifier.
-- **Code:** `wire.py:308,458` (neither payload covers `config`), `beacon_game.py:504,537`, `game_export.py:7-8`.
-- **Status:** planned 2.1.4 (P3, M1): today every verdict is under the relay's stated settings and reads ok; until
-  the v2 payload a record with no signed settings must read "unverified".
+- **Code:** `wire.py` (`signed_session_create_settings_payload`, `signed_session_join_settings_payload`),
+  `game_settings.py` (the claim, the relay's and the verifier's checks), `routes/sessions/create.py`, `join.py`,
+  `reads.py` (kept and served in `creation.joins[p].settings`), `agent_sdk.py`, `mcp_tools/sessions.py`,
+  `beacon_game.py` (`check_record`).
+- **Status:** holds (each player signs, beside its 2.1.2 entry signature, `{sha256, guards}` over the v3 create or
+  v2 join payload; the verdict fails a hash that is not the record's settings and a signed guard (`commit`, `seen`,
+  `creation`) the record does not carry, and reads "unverified" for a player who signed none. A rematch's settings are
+  the old game's, copied by the relay: the creator reads that game and signs the settings the new one will have, and the
+  relay refuses a claim that is not what it stores. A joiner refuses to join a game whose creator's claim is missing,
+  over other settings, lacks a guard it expects or is not the creator's signature under its pinned key)
 
 ## Replay of the signed log
 
@@ -732,7 +774,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   empty log all fail.
 - **Enforced by:** verifier.
 - **Code:** `verify.py:121-125,194-222`.
-- **Status:** holds (the stored moves of Liar's dice, Bargain, the auction and Tesseract are tied to the signed log both ways and everything else is recomputed from them; Spillway and Blotto are replayed)
+- **Status:** holds (the stored moves of Liar's dice, Bargain, the auction and Tesseract are tied to the signed log both ways and everything else is recomputed from them; Spillway and Blotto are replayed; in Liar's dice each logged bid and the call is the seat the beacon's order gives, beats the last bid and keeps `max_bids`)
 
 ### B-REPLAY-4
 - **Rule:** A receipt a player holds is the relay's signature, and its move is in the log with the same content: a
@@ -775,8 +817,53 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Rule:** A record that lacks a guard because a 2.1.2 client made it (no signed set, no signed settings, no
   stated round rule) reads "unverified": never "ok", and never "fail" for that alone.
 - **Enforced by:** verifier.
-- **Code:** `beacon_game.py:446,485-489`, `rand_game.py:279-286`.
-- **Status:** planned 2.1.4 (P3): until the signed settings exist a record with no signed settings reads "unverified"; a record from a 2.1.2 client (no signed set of earlier commitments) and a silent seal round with no stated rule read "unverified" today
+- **Code:** `beacon_game.py:446,485-489`, `rand_game.py:279-286`, `game_settings.py` (`finding`).
+- **Status:** holds (a 2.1.2 client's entry carries no signed settings, no signed set of earlier commitments, and a silent
+  seal round has no stated rule: each reads "unverified"; the 2.1.2 signature stays as it was and the relay takes it)
+
+## Signed bindings (2.1.3)
+
+### B-BIND-1
+- **Rule:** An answer names what it answers, in what the player signs: a Bargain `accept` or `decline` carries
+  `{"offer": n, "offer_sha256": <sha256 of the canonical offer>}`, a Liar's dice `liar` carries
+  `{"bid": n, "quantity": q, "face": f}`, filled by the client from the table it saw (`fill_move`, so every client does
+  it). The relay refuses an answer that names another than the one on the table and takes one that names nothing (a
+  2.1.2 client's). The verifier FAILs an answer whose name is not the move before it in the signed log, and reads
+  "unverified" for one that names nothing (a relay could have swapped what it answers).
+- **Enforced by:** client, relay, verifier.
+- **Code:** `modules/bargain.py` (`offer_digest`, `answer_problem`, `fill_move`, `binding_problem`), `modules/liars_dice.py`
+  (`call_problem`, `fill_move`, `binding_problem`), `beacon_game.py` (`stored_moves`, `unbound_moves`).
+- **Status:** holds
+
+### B-BIND-2
+- **Rule:** A seat's leave is signed later than its signed join: a leave signed at a waiting table, then joined again,
+  is not a forfeit of the table that started. A record with no signed join reads "unverified".
+- **Enforced by:** verifier.
+- **Code:** `game_kit/leavers.py` (`check_leaves`, check `leave_time`).
+- **Status:** holds
+
+### B-BIND-3
+- **Rule:** A leave of a running table signs that it was running and the table's step
+  (`wire.signed_session_leave_v2_payload`, sent only to a relay that says `signed_leave_steps` on /health); the relay
+  takes it only at the step the table stands at, and still takes the v1 leave of a 2.1.2 client. The verifier FAILs a v2
+  leave whose step is not its place in the signed log.
+- **Enforced by:** client, relay, verifier.
+- **Code:** `wire.py` (`signed_session_leave_v2_payload`), `routes/sessions/lifecycle.py`, `routes/sessions/finish.py`,
+  `game_kit/leavers.py` (`_place_problem`).
+- **Status:** holds
+
+### B-BIND-4
+- **Rule:** Every field of a mark in `metadata.left` (`step`, and what the game's `seat_left` adds: Tesseract's `epoch`,
+  an owed reveal, the time a phase opened) is what the game's own `seat_left` gives on the table as the signed log leaves
+  it before the leave, at the leave's signed step and signed time, to the letter. The relay marks a v2 leave at its
+  signed time (within `leavers.MARK_SKEW_S` of its clock), refuses (409) one whose signed `mark` is not what the rules
+  give, and stores exactly the signed values; the leaving client signs the mark it reads from the table it saw. The
+  verifier FAILs a stored or signed mark that differs. A game that plays on without a seat whose leave is v1 (no signed
+  step) or whose state cannot be rebuilt reads "unverified".
+- **Enforced by:** client, relay, verifier.
+- **Code:** `game_kit/leavers.py` (`_mark_findings`, `_state_before`, `client_mark`), `routes/sessions/finish.py`,
+  `modules/tesseract.py` (`state_at_leave`).
+- **Status:** holds
 
 ## Coverage
 
@@ -786,7 +873,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 
 | Rule | Test | Covers part of it today |
 |---|---|---|
-| B-ZERO-1 | `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` | 17 fields x 6 games; dealt Blotto's `weights_round` is a strict expected failure until the signed create payload (B-ROUND-4, B-VERIFY-11); the script reads draws and the log tie only (`SCRIPT_BLIND`); a silent Tesseract seat's relay times: `tests/test_beacon_properties.py::test_a_seat_that_seals_nothing_reads_unverified_for_the_relays_clock_and_a_moved_clock_is_never_ok` |
+| B-ZERO-1 | `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` | 22 fields x 6 games (the five `config_*` fields forge the settings: `practice`, a rule of the game, Liar's dice's dice count, the signed hash, an added guard; dealt Blotto's `weights_round` fails with them, B-ROUND-4); the script reads draws and the log tie only (`SCRIPT_BLIND`); a silent Tesseract seat's relay times: `tests/test_beacon_properties.py::test_a_seat_that_seals_nothing_reads_unverified_for_the_relays_clock_and_a_moved_clock_is_never_ok` |
 | B-CHAIN-1 | `tests/test_rand.py::test_the_pinned_chain_is_quicknet` | |
 | B-CHAIN-2 | `tests/test_rand.py::test_real_beacons_verify_in_pure_python_and_a_wrong_round_or_signature_does_not` | |
 | B-CHAIN-3 | `tests/test_rand.py::test_a_cache_that_lies_is_caught_by_the_client_and_bypassed` | |
@@ -800,7 +887,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-ROUND-1 | `tests/test_record_integrity.py::test_the_tables_round_is_the_latest_a_seated_commitment_names_and_an_unseated_one_changes_nothing` | |
 | B-ROUND-2 | `tests/test_rand.py::test_a_round_must_be_at_least_ten_rounds_after_the_signing_time` | |
 | B-ROUND-3 | `tests/test_rand_relay_clock.py::test_the_relay_clock_refuses_a_backdated_commitment` | |
-| B-ROUND-4 | MISSING | `tests/test_dealt_blotto_verify.py::test_a_weights_round_not_ten_rounds_after_the_signed_creation_fails` |
+| B-ROUND-4 | `tests/test_game_settings.py::test_dealt_blottos_round_is_read_only_from_the_signed_settings` | `tests/test_dealt_blotto_verify.py::test_a_weights_round_not_ten_rounds_after_the_signed_creation_fails` |
 | B-ROUND-5 | `tests/test_beacon_properties.py::test_a_round_the_beacon_withholds_is_served_nowhere_until_it_is_published` | |
 | B-ROUND-6 | `tests/test_beacon_served_values.py::test_a_served_scope_that_is_not_the_session_id_is_a_stop` | |
 | B-COMMIT-1 | `tests/test_rand.py::test_a_commitment_is_sha256_of_secret_and_nonce` | |
@@ -821,8 +908,9 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DRAW-3 | `tests/test_record_integrity.py::test_no_part_of_the_code_or_the_docs_promises_a_fallback_source_of_randomness` |  |
 | B-DRAW-4 | `tests/test_tesseract_core.py::test_draws_roughly_uniform` | |
 | B-DRAW-5 | `tests/test_beacon_shared_checks.py::test_a_stored_signature_is_read_from_beacons_or_from_the_games_own_round` | |
-| B-DRAW-6 | `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away` | |
+| B-DRAW-6 | `tests/test_beacon_signed_end.py::test_a_relay_that_serves_an_end_nobody_signed_gets_no_secret_and_an_honest_end_does` | the relay's stored state holds no hand: `tests/test_bargain.py::test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away`; Bargain, the auction and Tesseract: `tests/test_beacon_signed_end.py` |
 | B-DRAW-7 | `tests/test_beacon_declared.py::test_the_draw_view_is_in_the_served_state_and_never_in_the_stored_one` | |
+| B-DRAW-8 | `tests/test_beacon_signed_end.py::test_a_reveal_must_name_a_log_block_at_or_after_the_end_and_before_itself` | the client names the head only to a relay that takes it: `tests/test_beacon_signed_end.py::test_the_head_is_named_only_to_a_relay_that_says_it_takes_the_field` |
 | B-GAME-1 | `tests/test_beacon_declared.py::test_every_beacon_game_declares_its_draws_and_the_hooks_are_the_mixins` | |
 | B-GAME-2 | `tests/test_bargain.py::test_the_draw_is_the_players_own_and_uniform_over_hands_and_walk_aways` | |
 | B-GAME-3 | `tests/test_games_pack.py::test_turns_follow_the_beacon_order_and_a_bid_must_beat_the_last` | |
@@ -837,7 +925,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-TURN-3 | `tests/test_beacon_record_check.py::test_a_turns_round_outside_its_window_is_found_from_the_declared_turn` | |
 | B-TURN-4 | MISSING | `tests/test_beacon_contract.py::test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop` (the client's part) |
 | B-TURN-5 | MISSING | `tests/test_beacon_refusals_seats.py::test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round` (today's rule) |
-| B-TURN-6 | MISSING | |
+| B-TURN-6 | `tests/test_beacon_review_verifier.py::test_a_tesseract_round_with_a_seat_that_sealed_and_did_not_open_is_the_relays_word` | |
 | B-TURN-7 | `tests/test_rand_turns.py::test_the_gate_round_is_fetched_and_stored_under_beacons` | |
 | B-HOLD-1 | `tests/test_beacon_wait.py::test_a_game_waits_for_an_unread_beacon_round_and_then_completes` | |
 | B-HOLD-2 | MISSING | `tests/test_verify_safe_ends.py::test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifies` |
@@ -857,9 +945,10 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITHHOLD-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |
 | B-WITHHOLD-4 | `tests/test_record_integrity.py::test_a_join_the_relay_did_not_take_keeps_the_secret_it_signed_and_the_table_claims_it_back` |  |
 | B-WITHHOLD-5 | `tests/test_rand_moves.py::test_the_secrets_reveal_carries_the_kept_secret_and_asks_nothing_else` | |
+| B-WITHHOLD-6 | `tests/test_leave_running_table.py::test_a_liars_dice_challenger_who_leaves_at_the_reveal_is_settled_as_the_refuser` | `tests/test_leave_running_table.py::test_an_auction_top_bidder_who_leaves_in_the_reveal_phase_pays_as_a_refuser` |
 | B-CLIENT-1 | `tests/test_beacon_may_move.py::test_a_new_games_move_is_refused_after_a_stop_without_anyone_listing_its_verb` | |
 | B-CLIENT-2 | `tests/test_beacon_contract.py::test_5_a_false_signature_draw_or_scope_is_refused_by_the_client_in_play` | |
-| B-CLIENT-3 | `tests/test_beacon_served_values.py::test_a_served_seat_that_is_not_the_signed_one_is_a_stop` | |
+| B-CLIENT-3 | `tests/test_beacon_signed_end.py::test_liars_dice_stops_on_a_served_seat_list_the_players_did_not_sign` | the seat the relay lists for this player: `tests/test_beacon_served_values.py::test_a_served_seat_that_is_not_the_signed_one_is_a_stop`; Spillway: `tests/test_beacon_signed_end.py` |
 | B-CLIENT-4 | `tests/test_beacon_one_path.py::test_every_client_asks_the_core_for_its_plan` | |
 | B-CLIENT-5 | `tests/test_beacon_review9.py::test_a_served_name_round_is_taken_only_inside_the_window` | |
 | B-CLIENT-6 | `tests/test_record_integrity.py::test_verify_compares_the_record_with_the_commitments_seat_and_hash_this_machine_kept` | |
@@ -872,9 +961,9 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-VERIFY-6 | `tests/test_rand_turns.py::test_a_tampered_beacons_entry_fails_verify_with_the_true_signatures` | |
 | B-VERIFY-7 | `tests/test_beacon_record_check.py::test_the_draws_are_compared_with_the_result_given_and_with_the_sessions_outcome` | |
 | B-VERIFY-8 | `tests/test_record_integrity.py::test_the_script_checks_the_commitment_signatures_or_says_it_takes_the_relays_word` |  |
-| B-VERIFY-9 | MISSING | |
+| B-VERIFY-9 | `tests/test_beacon_review_verifier.py::test_a_game_with_no_declared_result_is_unchecked_never_a_silent_pass` | `tests/test_beacon_review_verifier.py::test_a_clock_end_naming_another_winner_on_a_game_the_rules_cannot_decide_never_reads_ok` |
 | B-VERIFY-10 | `tests/test_beacon_verify_hardening.py::test_a_clock_end_that_changes_a_decided_game_fails` | |
-| B-VERIFY-11 | MISSING | |
+| B-VERIFY-11 | `tests/test_game_settings.py::test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_and_reads_ok` | `tests/test_game_settings.py::test_a_signed_guard_the_record_no_longer_carries_fails`; the relay's door: `tests/test_game_settings.py::test_a_create_with_a_signed_claim_is_kept_and_served_with_the_creation` |
 | B-REPLAY-1 | `tests/test_verify.py::test_a_rewritten_move_is_caught_by_its_signature` | |
 | B-REPLAY-2 | `tests/test_record_integrity.py::test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked` | |
 | B-REPLAY-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |
@@ -883,4 +972,8 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-N1-1 | `tests/test_beacon_contract.py::test_8_the_previous_release_plays_and_verifies_the_same_game` | |
 | B-N1-2 | `tests/test_beacon_review9.py::test_a_game_recorded_from_the_previous_release_is_read_with_no_stop` | |
 | B-N1-3 | `tests/test_n1_matrix.py::test_a_flagged_silent_seal_table_under_the_previous_release_is_recorded_and_does_not_crash` | |
-| B-N1-4 | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok` |  |
+| B-N1-4 | `tests/test_game_settings.py::test_a_game_of_2_1_2_clients_reads_unverified_never_ok_and_never_fail` | `tests/test_record_integrity.py::test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_into_ok`; `tests/test_game_settings.py::test_a_2_1_2_client_creates_and_joins_with_the_old_signature_and_its_entry_carries_no_claim`; the 2.1.2 client over HTTP: `tests/test_n1_http_client.py::test_the_previous_client_starts_a_beacon_game_over_http` |
+| B-BIND-1 | `tests/test_signed_bindings.py::test_an_accept_moved_to_another_offer_by_a_swapped_step_fails` | `tests/test_signed_bindings.py::test_a_liar_moved_to_another_bid_fails` |
+| B-BIND-2 | `tests/test_signed_bindings.py::test_an_old_waiting_table_leave_replayed_as_a_forfeit_fails` | |
+| B-BIND-3 | `tests/test_signed_bindings.py::test_a_v2_leave_signed_at_another_step_than_its_place_fails` | |
+| B-BIND-4 | `tests/test_signed_bindings.py::test_a_tesseract_leave_mark_moved_to_epoch_1_fails` | |

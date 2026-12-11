@@ -1,0 +1,214 @@
+"""No secret leaves before a signed end (B-DRAW-6).
+
+A kept secret, once sent, tells the relay (and a partner working with it) every hand it draws. A game that draws
+from the beacon asks for it only after the play ended, and "ended" is what the relay serves: a call of liar or an
+accept that was never signed would have the client reveal into a game still being played. So before a `reveal` that
+carries the kept secret goes out, the client reads the public signed log and requires the ending moves to be there,
+each signed by a key tied to the stable id of the commitment this machine pinned for that seat (`pinned_keys`, the
+same tie `scripts/verify_beacon.py` makes), and to be a play of the game's own rules (the module's
+`signed_end_problem`).
+
+Nothing here does a request or reads a clock: the caller reads the log and each player's record (`paths`, then
+`end_problem`), so the same check serves the MCP tools, the SDK and Tesseract's bridge. A state whose end is not
+signed gets `refusal(why)`: the secret stays on this machine, and the agent is told to wait or to ask the relay's
+operator. A 2.1.2 relay serves the same log and the same agent records, so an honest one is no different here.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def wants_commits(cls: Any, action: str, payload: Any) -> bool:
+    """Whether this move opens a sealed bid of a game that draws (a `reveal` that carries its `move`): it needs every
+    seat's commit signed first, or a relay that fakes the reveal phase learns the bid before a partner has committed."""
+    return bool(getattr(cls, "USES_RAND", False)) and hasattr(cls, "signed_commits_problem") and action == "reveal" \
+        and "move" in (payload or {})
+
+
+def commits_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str,
+                    log: list[dict[str, Any]] | None, agents: dict[str, dict[str, Any]]) -> str:
+    """Why a sealed bid is not opened now, or "": every seat that has not left has a signed commit in the log."""
+    why = end_problem(cls, sess, rec, agent_id, log, agents, "signed_commits_problem")
+    return why.replace("not revealed: the end of this game is not shown", "bid not opened: the reveal phase is not shown") \
+        .replace("Your secret is still on this machine and was not sent", "Your bid is still on this machine and was not sent") \
+        .replace("do not reveal into a game that is still being played", "do not open a bid into a phase that has not begun")
+
+
+def head_of(log: list[dict[str, Any]] | None) -> str:
+    """The block hash of the log's last entry (the head a reveal answers), or ""."""
+    last = next((e for e in reversed(log or []) if isinstance(e, dict) and e.get("block_hash")), None)
+    head = str(last.get("block_hash")) if last else ""
+    return head if len(head) == 64 else ""
+
+
+def answers_for(get: Any, log: list[dict[str, Any]] | None) -> str:
+    """The head to put in a reveal as `answers`, or "": only to a relay whose /health says it takes the field
+    (`reveal_answers`, set from 2.1.3; a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`)."""
+    try:
+        health = get("/health")
+    except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the field
+        return ""
+    return head_of(log) if isinstance(health, dict) and health.get("reveal_answers") is True else ""
+
+
+def wants_end(cls: Any, action: str, payload: Any) -> bool:
+    """Whether this move sends the kept secret (a `reveal` that carries no move of its own, in a game with
+    commitments): the one move that needs the end signed first."""
+    return bool(getattr(cls, "USES_RAND", False)) and action == "reveal" and "move" not in (payload or {})
+
+
+def commitments(sess: dict[str, Any]) -> dict[str, Any]:
+    """The commitments the table lists (signed, each with its seat and stable id), under each player's name."""
+    got = ((sess.get("config") or {}).get("rand") or {}).get("commits")
+    return got if isinstance(got, dict) else {}
+
+
+def paths(sess: dict[str, Any]) -> list[str]:
+    """What a caller reads before `end_problem`: the session's signed log, and each listed player's agent record (its
+    public key and key log)."""
+    return [f"/sessions/{sess.get('session_id')}/audit", *(f"/agents/{p}" for p in sorted(commitments(sess)))]
+
+
+def read(get: Any, sess: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, dict[str, dict[str, Any]]]:
+    """`(log, agents)` as `get(path)` (a function that returns the parsed answer, or raises) reads them. A read that
+    fails leaves its part None or absent, and `end_problem` says so."""
+    log_path, *agent_paths = paths(sess)
+    log: list[dict[str, Any]] | None
+    try:
+        got = get(log_path)
+        chain = got.get("chain") if isinstance(got, dict) else None
+        log = chain if isinstance(chain, list) else None
+    except Exception:  # noqa: BLE001 - a log that cannot be read is a refusal that says so
+        log = None
+    agents: dict[str, dict[str, Any]] = {}
+    for p in sorted(commitments(sess)):
+        try:
+            who = get(f"/agents/{p}")
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(who, dict):
+            agents[p] = who
+    return log, agents
+
+
+def pinned_keys(session_id: str, commits: dict[str, Any], agents: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], str]:
+    """`(keys, why)`: each player's signing key, tied to the stable id its commitment carries (the hash of its first
+    key, the key log linking the later ones), and `why` is empty when each is shown to be the one that signed its
+    commitment. A key that cannot be tied that way is `({}, why)`: the relay's word for a key is worth nothing here.
+    A commitment whose signature is not the tied key's leaves `keys` whole and names the first in `why`, so a caller
+    that only reads keys (`scripts/verify_beacon.py`, whose record check says FAIL for it) still has them."""
+    from emporia import identity, wire
+    keys: dict[str, Any] = {}
+    unsigned = ""
+    for p, c in commits.items():
+        if not isinstance(c, dict):
+            return {}, f"the commitment listed for {p} cannot be read"
+        stable = str(c.get("stable_id") or "")
+        who = agents.get(p) or {}
+        pub = str(who.get("public_key_hex") or "")
+        windows = wire.key_log_windows(stable, who.get("key_log"), identity.verify, pub) if stable and pub else []
+        if not windows:
+            return {}, f"the key this relay serves for {p} cannot be tied to the stable id its commitment carries"
+        key = identity.SigningKey(pub, windows)
+        try:
+            signed = wire.signed_rand_commit_payload(session_id, stable, c["seat"], c["hash"], c["beacon_round"], c["at"])
+            at_key = identity.signing_key_for(key, c.get("at"))
+            good = bool(at_key) and identity.verify(signed, c.get("signature", ""), at_key)
+        except (KeyError, TypeError, ValueError):
+            good = False
+        if not good and not unsigned:
+            unsigned = f"the commitment listed for {p} is not signed by the key tied to its stable id"
+        keys[p] = key
+    return keys, unsigned
+
+
+def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any],
+                   log: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The log's moves whose signature holds, in log order, each under its seat's name: a move is its player's
+    signature over what the relay logged (`beacon_game.move_signed`), and a leave is the seat's own signed leave.
+    An entry that is anything else is left out (it proves nothing here)."""
+    from emporia import beacon_game, identity, wire
+    from emporia.game_kit import leavers
+    named = {str(c.get("stable_id") or ""): p for p, c in commits.items() if isinstance(c, dict) and c.get("stable_id")}
+    out: list[dict[str, Any]] = []
+    for e in log:
+        if not isinstance(e, dict) or e.get("genesis"):
+            continue
+        try:
+            if leavers.is_leave(e):
+                pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+                who, stable, at = str(pl.get("agent_id") or ""), str(pl.get("stable_id") or ""), str(pl.get("at") or "")
+                key = keys.get(who)
+                at_key = identity.signing_key_for(key, at) if key else ""
+                if key and named.get(stable) == who and at_key and identity.verify(
+                        wire.signed_session_leave_payload(session_id, stable, at), e.get("signature", ""), at_key):
+                    out.append(e)
+                continue
+            sender = e.get("sender") if e.get("sender") in commits else named.get(str(e.get("stable_id") or ""))
+            if (sender in keys and named.get(str(e.get("stable_id") or "")) == sender and "rationale" in e
+                    and beacon_game.move_signed(e, keys[sender], session_id)):
+                out.append({**e, "sender": sender})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def refusal(why: str) -> str:
+    """What the agent is told when the end is not signed: nothing was sent, the secret is still here."""
+    return (f"not revealed: the end of this game is not shown by the players' signed moves ({why}). Your secret is "
+            "still on this machine and was not sent. Read the game again in a moment (the relay may not have "
+            "logged the last move yet), and if this stays so, ask the relay's operator: do not reveal into a game "
+            "that is still being played")
+
+
+def signed_moves(sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str, log: list[dict[str, Any]] | None,
+                 agents: dict[str, dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str], str]:
+    """`(entries, seats, why)`: the log's moves whose signatures hold under keys tied to the commitments this machine
+    pinned (`signed_entries`), and the signed seats in order; `why` (and nothing else) when the log cannot be read or
+    is not tied to them."""
+    from emporia import rand_client
+    from emporia.session_audit import verify_chain_entries
+    rec = rec or {}
+    sid = str(sess.get("session_id") or "")
+    commits = commitments(sess)
+    if log is None:
+        return [], [], "the relay's signed log could not be read"
+    if not commits:
+        return [], [], "the table lists no commitments"
+    pinned = rec.get("pinned") or {}
+    for p, c in commits.items():            # the set this machine pinned is the set the keys are tied through
+        if p != agent_id and p in pinned and [c.get("hash"), c.get("beacon_round")] != list(pinned[p]):
+            return [], [], f"the commitment of {p} is not the one this machine saw when all were in"
+    seats = rand_client.signed_seats({**rec, "pinned_seats": rec.get("pinned_seats") or {
+        p: rand_client.seat_of(c) for p, c in commits.items()}}, agent_id)
+    if seats is None or sorted(seats) != sorted(commits):
+        return [], [], "the commitments do not name the seats 0 to n-1 once each"
+    ok, why = verify_chain_entries(log)
+    if not ok:
+        return [], [], f"the log is not one hash chain: {why}"
+    keys, why = pinned_keys(sid, commits, agents)
+    if why:
+        return [], [], why
+    return signed_entries(sid, commits, keys, log), seats, ""
+
+
+def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str,
+                log: list[dict[str, Any]] | None, agents: dict[str, dict[str, Any]],
+                hook_name: str = "signed_end_problem") -> str:
+    """Why the secret is not sent now, or "": the game's end is shown by signed moves (`log`, the public log as the
+    relay serves it; `agents`, each listed player's record), checked against the commitments this machine pinned.
+    `cls` is the game's module class here (None: not installed; a game this install cannot judge is asked nothing,
+    as before)."""
+    hook = getattr(cls() if cls is not None else None, hook_name, None)
+    if hook is None:
+        return ""
+    rec = rec or {}
+    entries, seats, why = signed_moves(sess, rec, agent_id, log, agents)
+    if why:
+        return refusal(why)
+    data = {**(((sess.get("state") or {}).get("data")) or {}), "seats": seats}
+    if rec.get("beacon_sig"):               # the round's signature this machine checked, never the one served
+        data["rand"] = {**(data.get("rand") or {}), "beacon_sig": rec["beacon_sig"]}
+    why = hook(data, entries, seats)
+    return refusal(why) if why else ""

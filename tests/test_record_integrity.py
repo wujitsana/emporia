@@ -290,6 +290,10 @@ def test_leaving_the_signed_set_out_reads_unverified_and_never_turns_a_failure_i
             c.pop("seen", None)
             c.pop("seen_signature", None)
     report = verify_game(**record)
+    assert report["verdict"] == "fail", "its players signed that the game carries `seen` (B-VERIFY-11): dropping it fails"
+    for j in session["creation"]["joins"].values():       # a 2.1.2 client's game signed no settings and no guards
+        j.pop("settings", None)
+    report = verify_game(**record)
     assert report["verdict"] == "unverified" and not _fails(report), _fails(report)
     assert "closed set is not shown" in _rand_finding(report)["detail"]
     for commits in (session["config"]["rand"]["commits"], session["state"]["data"]["rand"]["commits"]):
@@ -420,7 +424,7 @@ def test_a_join_the_relay_did_not_take_keeps_the_secret_it_signed_and_the_table_
     assert kept.rec.get("s") is None and kept.rec[rand_client.SPARE][mine["hash"]]["s"] == mine["s"], "not deleted"
     listed = {"hash": mine["hash"], "seat": mine["seat"], "beacon_round": mine["beacon_round"]}
     revealed = rand_moves.move_plan({**served(DICE), "config": {"rand": {"commits": {"me": listed}}}}, "reveal", {}, T,
-                                    kept, cls=_module(DICE).__class__, check=never)
+                                    kept, cls=_module(DICE).__class__, check=never, ended=lambda rec: "")
     assert revealed == rand_moves.Move({"s": mine["s"], "nonce": mine["nonce"]})
     assert kept.rec["hash"] == mine["hash"] and kept.rec["s"] == mine["s"]
     # a table that lists no such commitment leaves the record as it is

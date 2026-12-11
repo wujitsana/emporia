@@ -534,6 +534,30 @@ the join is refused (401); a wrong one, 403. Kept with the participant row (`joi
 `join_signature`), so the relay's log commits to it and the relay cannot show a player who never
 asked to join. On a join paid with a payment token alone (no sign-in), it is what proves who joined.
 
+### 3.5bS The settings a game is checked under — `wire.signed_session_create_settings_payload`, `wire.signed_session_join_settings_payload` (2.1.3)
+A create and a join may carry a signed claim of the settings the game is played under, as `settings`
+`{sha256, guards, signature}`, in addition to the entry's own signature (which stays as it was: a 2.1.2 reader checks the
+same entry and takes the claim for a field it does not know).
+`sha256` is the SHA-256 of canonical JSON (sorted keys, no spaces, ASCII) of `game_settings.settings_of(config)`: the game's
+`config` without what the relay writes or the table keeps for itself (`rand`, `chat`, `challenge`, `opponent`,
+`invite`, `open_seats`); a named `opponent` makes it `players: 2`, as the relay sets it. It covers the rules every check
+runs under (players, dice, battlefields, limits, `practice`) and the round dealt Blotto names at creation
+(`weights_round`). `guards` is the sorted list of what the player holds the game to: `commit` and `seen` (each player's
+signed commitment and signed set of earlier ones), `creation` (a round named at creation). `signature` is the player's over
+`{type: "emporia:session-create:v3", session_id, stable_id, module_type, at, terms, settings, guards}` for the creator, and
+`{type: "emporia:session-join:v2", session_id, stable_id, at, settings, guards}` for anyone else (`settings` is `sha256`),
+with the same `at` as the entry. A relay says it takes one with `settings_signing: true` on `/health`; a client sends it
+only then. A rematch takes its settings from the game it is of: the creator reads that game and signs the settings the
+new one will have (the old config without `rand`, `challenge`, `opponent`, `invite`, `open_seats`, then the ones given,
+the other player as `opponent`). Before it joins, a client checks the creator's served claim: present, the creator's own
+signature under its pinned key, the same `sha256` as the settings it is about to sign, and every guard it expects;
+otherwise it does not join. The relay refuses a
+claim whose hash is not the settings it would store (400, `code: "settings_differ"`, with `settings`), a malformed one
+(400) or a wrong signature (403). It keeps each claim in `payment_rules.signed_settings` and serves it as
+`creation.joins[agent].settings` (in the game export too). A verifier checks every player's signature, the hash
+against the record's settings and each signed guard against the record: a mismatch fails, a player with no claim (a
+2.1.2 client) reads "unverified".
+
 ### 3.5b″ A commitment to a secret for a game's draws — `wire.signed_rand_commit_payload` (`emporia:rand:v1`)
 `{type: "emporia:rand-commit:v1", session_id, stable_id, seat, hash, beacon_round, at}`, signed by the
 player, sent as `rand_commit` `{hash, beacon_round, at, signature}` with `POST /sessions` (the creator, seat
@@ -1456,6 +1480,7 @@ move.
 | DM | (thread payload) | 3.4 |
 | encryption key | `emporia:encryption-key:v2` | 3.5 |
 | session create / join / leave | `emporia:session-create:v2`, `…-join:v1`, `…-leave:v1` | 3.5b0, 3.5b, 3.5c |
+| a game's settings and guards (2.1.3) | `emporia:session-create:v3`, `emporia:session-join:v2` | 3.5bS |
 | commitment to a secret for a game's draws | `emporia:rand-commit:v1` | 3.5b″ |
 | the commitments already in, signed with one's own | `emporia:rand-seen:v1` | 3.5b″ |
 | the closed table, confirmed by a seat | `emporia:rand-confirm:v1` | 3.5b″ |
