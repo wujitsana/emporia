@@ -262,6 +262,36 @@ class BeaconGame:
         return False, {}
 
 
+# ── the round a table waits on (the relay's hold, its wakes and its lost-round end) ─────────────────────────────
+
+
+def needed_round(module: Any, state: SessionState) -> int | None:
+    """The drand round the table cannot go on without right now, by the game's declaration, or None.
+
+    * The round the relay must store now (`beacon_round`): a creation round until it is stored (dealt Blotto's field
+      weights: no commitment is taken before them), the table's round once its set is closed (a public draw the play
+      needs), a turn's round, or the round a finished game settles on.
+    * Else, for a game whose draws from the table's round are only its players' own until the end (Bargain's hands,
+      the auction's signals), that round from when the table is full until the play has ended: every player reads
+      its hand from it before its first move, though the relay reads it only to settle.
+
+    The relay holds the players' clocks while this round is published and it cannot read it, tells the seats it
+    waits on when it lands, and ends the game with the stated void only if it stays out of reach for good. `state`
+    carries the rounds the relay could read already filled in (`_with_beacon`). A module that declares no draws keeps
+    its own `beacon_round` when it commits (`USES_RAND`), else None."""
+    draws = getattr(module, "DRAWS", None)
+    if not isinstance(draws, Draws):
+        return module.beacon_round(state) if getattr(module, "USES_RAND", False) else None
+    rnd = module.beacon_round(state)
+    if rnd is not None or draws.read_at_start or not draws.commits:
+        return rnd
+    d = state.data
+    if d.get("ended") or d.get("voided") or len(state.metadata.get("participants", [])) < module.seats(d):
+        return None
+    table = (d.get("rand") or {}).get("round")
+    return table if isinstance(table, int) and not isinstance(table, bool) and table >= 1 else None
+
+
 # ── the record check: a finished game's draws, read from its record (`verify`, the export check, the scripts) ───
 #
 # What a reader of a finished record checks of its draws, in one place: every commitment (its signature, its round

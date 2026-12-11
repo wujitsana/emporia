@@ -5,34 +5,133 @@ from __future__ import annotations
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from emporia import beacon, rand_game
+from starlette.concurrency import run_in_threadpool
+
+from emporia import beacon, rand, rand_game
 from emporia import relay_server as rs
 from emporia import attempt_store
+from emporia.beacon_game import needed_round
 from emporia.module_sdk import (
     MODULE_REGISTRY,
     SessionState,
     get_interaction_module,
 )
+from emporia.routes import beacon as beacon_route
 
 
-def _hold_for_beacon(module, s: dict, state: SessionState) -> SessionState:
-    """A round the game needs is published but the relay cannot read it (drand or the network is down): note the wait
-    in the stored game and start the players' move clock no earlier, so nobody is timed out for the relay's wait. The
-    sweep asks again next time; the game ends only if the round stays lost (`rand_game.BEACON_GIVE_UP_S`)."""
-    rnd, now_ts = module.beacon_round(state), rand_game.now().timestamp()
-    if not rnd or not beacon.available(rnd, rand_game.beacon_now(now_ts)):
-        return state
+async def _round_out(module, state: SessionState) -> int | None:
+    """The drand round `state` cannot go on without (`beacon_game.needed_round`: every game's, read from its
+    declaration in one place) while this relay cannot read it: not published yet, or published and out of its reach.
+    None once it is read, or when the game waits on no round. `state` carries the rounds already read
+    (`_with_beacon`)."""
+    rnd = needed_round(module, state)
+    if not rnd or await run_in_threadpool(beacon_route.signature, int(rnd)):
+        return None
+    return int(rnd)
+
+
+def _hold_for_beacon(module, s: dict, state: SessionState, rnd: int, now_ts: float) -> SessionState:
+    """A round the game cannot go on without (`rnd`) is published but the relay cannot read it (drand or the network
+    is down): note the wait in the stored game and start the players' move clock no earlier, so nobody is timed out
+    for the relay's wait. The sweep asks again next time; the game ends only if the round stays lost and the table
+    stays still (`_still_for`). Relay facts go in `metadata`: the wait mark (`rand_game.note_wait`) and the hold
+    (`_hold_record`). Only a game whose own clock reads the mark keeps it in `data` (Tesseract's phases,
+    `rand_game.wait_mark`)."""
     key = None if module.HAS_CLOCK_PHASE else next((k for k in ("turn_started_at", "phase_started_at") if state.data.get(k)), None)
-    in_meta = bool(getattr(module, "REPLAY_WITH_RAND", False))
-    data, meta = rand_game.note_wait(s["state"]["data"], s["state"].get("metadata") or {}, rnd, now_ts, key, in_meta)
+    in_meta = not module.HAS_CLOCK_PHASE
+
+    def noted(data: dict, meta: dict) -> tuple[dict, dict]:
+        data, meta = rand_game.note_wait(data, meta, rnd, now_ts, key, in_meta)
+        return data, {**meta, HOLD_KEY: _hold_record(meta.get(HOLD_KEY), rnd, state.step_number, now_ts)}
+    data, meta = noted(s["state"]["data"], s["state"].get("metadata") or {})
     stored = {**s["state"], "data": data, "metadata": meta}
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
                      (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"],
                       s["step_number"]))
-    data, meta = rand_game.note_wait(state.data, state.metadata, rnd, now_ts, key, in_meta)
+    data, meta = noted(state.data, state.metadata)
     return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number, metadata=meta)
+
+
+#: Where the hold on an unread round is kept (`metadata`): `{"round", "step", "since"}`.
+HOLD_KEY = "beacon_hold"
+
+
+def _hold_record(prev: Any, rnd: int, step: int, now_ts: float) -> dict[str, Any]:
+    """The hold on `rnd` at the table's `step`: since when the table has stood still while the round is out of reach.
+    A new hold counts from the round's publication; a move landed since the last look (`step` moved) starts it again
+    now, so a table that is still being played is never voided for a round the relay needs only to settle."""
+    if isinstance(prev, dict) and prev.get("round") == rnd:
+        if prev.get("step") == step and isinstance(prev.get("since"), int | float):
+            return prev
+        return {"round": rnd, "step": step, "since": now_ts}
+    return {"round": rnd, "step": step, "since": rand.round_time(rnd)}
+
+
+def _still_for(state: SessionState, now_ts: float) -> float:
+    """How long the table has stood still with its round out of reach (`_hold_record`), in seconds; 0 when not held."""
+    hold = state.metadata.get(HOLD_KEY)
+    return now_ts - float(hold["since"]) if isinstance(hold, dict) and hold.get("since") is not None else 0.0
+
+
+#: What `_end_on_time` did with one table.
+ENDED, GOES_ON, SKIPPED = "ended", "", "skipped"
+
+
+async def _end_on_time(module, s: dict) -> str:
+    """One active table as the deadline sweep reads it: the rounds it needs read in (`_with_beacon`); a hold while a
+    round it cannot go on without is published and out of the relay's reach (`_hold_for_beacon`, for every game that
+    declares its draws); then its end, when its rules say it is over, or when that round stays lost for good (the
+    stated void, `rand_game.beacon_lost_outcome`, whatever the game's own rules would wait for). `ENDED`, `GOES_ON`
+    or `SKIPPED` (a session it could not read). A Tesseract table waiting on a late round runs this the moment the
+    round lands (`clocks._end_when_read`, started with its clock timer); for every game the sweep is the lazy twin,
+    and the only look for a game with no clock timer."""
+    try:
+        state = SessionState.from_dict(s["state"])
+        state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
+        now_ts = rand_game.now().timestamp()
+        rnd = await _round_out(module, state)
+        held = bool(rnd) and beacon.available(rnd, rand_game.beacon_now(now_ts))
+        if held:
+            state = _hold_for_beacon(module, s, state, rnd, now_ts)    # unread: wait, the clocks stand still
+        is_over, outcome = module.is_terminal(state)
+        # the stated void only for a round lost for good at a table nobody has moved at since the hold began: a
+        # game still being played goes on (its round is needed only to settle, and every player can read it)
+        lost = held and not is_over and rand_game.beacon_lost(rnd, now_ts) \
+            and _still_for(state, now_ts) >= rand_game.BEACON_GIVE_UP_S
+        if lost:
+            is_over, outcome = True, rand_game.beacon_lost_outcome(rnd)
+    except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
+        # gamify-all review: the first timed session the sweep could not read raised out
+        # of it, so no later session (of this game or any after it) was ever ended on time.
+        rs.logger.warning("deadline_sweep_skipped_session",
+                          extra={"session_id": s.get("session_id"), "module_type": s.get("module_type"),
+                                 "error": f"{type(e).__name__}: {e}"})
+        return SKIPPED
+    if not is_over:
+        if module.HAS_CLOCK_PHASE:
+            # a timer lost to a restart: announce what the clock opened, and watch the next deadline
+            await _announce_clock_phase(s["session_id"])
+            if s["session_id"] not in _CLOCK_WATCH:
+                try:
+                    _watch_clock(s["session_id"])
+                except Exception:  # noqa: BLE001 — the next sweep tries again
+                    pass
+        return GOES_ON
+    # The awaits above (a beacon fetch) let a move land: the end was computed on the state read before them.
+    now_row = rs.load_session(s["session_id"])
+    if not now_row or now_row["status"] != "active" or now_row["step_number"] != s["step_number"]:
+        return GOES_ON
+    # Claimed like a fund, so a racing submit_action and this sweep
+    # cannot both settle the same session.
+    if not rs.claim_session_status(s["session_id"], "active", "completed"):
+        return GOES_ON
+    if module.USES_RAND or lost:     # one end: the round the clock's result came from, the result, no pending seat
+        s = {**s, "state": _store_clock_end(s["session_id"], state, outcome)}
+    await _finish_session(s["session_id"], s, module, outcome)
+    return ENDED
 
 
 async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
@@ -53,42 +152,11 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
             continue
         key = "service_timeouts" if module_type == SERVICE_MODULE else "game_timeouts"
         for s in rs.active_sessions_of(module_type, limit):
-            try:
-                state = SessionState.from_dict(s["state"])
-                state = await _with_beacon(module, s["session_id"], state)   # a result on time needs the round
-                if module.USES_RAND:
-                    state = _hold_for_beacon(module, s, state)    # unread: wait, the clocks stand still
-                is_over, outcome = module.is_terminal(state)
-            except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
-                # gamify-all review: the first timed session the sweep could not read raised out
-                # of it, so no later session (of this game or any after it) was ever ended on time.
-                rs.logger.warning("deadline_sweep_skipped_session",
-                                  extra={"session_id": s.get("session_id"), "module_type": module_type,
-                                         "error": f"{type(e).__name__}: {e}"})
+            done = await _end_on_time(module, s)
+            if done == SKIPPED:
                 counts["skipped"] = counts.get("skipped", 0) + 1
-                continue
-            if not is_over:
-                if module.HAS_CLOCK_PHASE:
-                    # a timer lost to a restart: announce what the clock opened, and watch the next deadline
-                    await _announce_clock_phase(s["session_id"])
-                    if s["session_id"] not in _CLOCK_WATCH:
-                        try:
-                            _watch_clock(s["session_id"])
-                        except Exception:  # noqa: BLE001 — the next sweep tries again
-                            pass
-                continue
-            # The awaits above (a beacon fetch) let a move land: the end was computed on the state read before them.
-            now_row = rs.load_session(s["session_id"])
-            if not now_row or now_row["status"] != "active" or now_row["step_number"] != s["step_number"]:
-                continue
-            # Claimed like a fund, so a racing submit_action and this sweep
-            # cannot both settle the same session.
-            if not rs.claim_session_status(s["session_id"], "active", "completed"):
-                continue
-            if module.USES_RAND:     # one end: the round the clock's result came from, the result, no pending seat
-                s = {**s, "state": _store_clock_end(s["session_id"], state, outcome)}
-            await _finish_session(s["session_id"], s, module, outcome)
-            counts[key] += 1
+            elif done == ENDED:
+                counts[key] += 1
     counts["challenges_expired"] = await _sweep_expired_challenges(limit)
     return counts
 
