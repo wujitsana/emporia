@@ -48,7 +48,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import setup_cli
+from . import setup_cli, turn_kinds
 
 NOT_SET_UP = "Emporia isn't set up for this profile: `hermes emporia setup`"
 HELP = "\n".join((
@@ -557,10 +557,33 @@ def run(raw_args: str) -> str:
     return HELP
 
 
-def handle(raw_args: str = "", platform: str = "", **_context) -> str:
-    """The registered handler. `platform` is named so Hermes passes it (plugin_command_dispatch)."""
+#: What anyone a messaging gateway admits may run: plain views of what the agent plays. Every other subcommand (the
+#: settings, pause and resume, approvals, the inbox, labs, activity, status) is the person's: on a messaging platform
+#: only the sender `turn_kinds.is_person` names (EMPORIA_PERSON_SENDERS, or the one allowed user) runs it.
+GUEST_OK = frozenset({"help", "games", "quests", "lore"})
+NOT_THE_PERSON = ("Only this agent's person runs that. /emporia help lists what anyone here may see. If you are the "
+                  "person, name yourself in the profile's .env: EMPORIA_PERSON_SENDERS=platform:your_id")
+
+
+def _from_person(platform: str, source) -> bool:
+    """Whether the sender is the person: a local surface, or a messaging sender `turn_kinds.is_person` names. Hermes's
+    messaging gateway always hands the handler the message's `source`; its local callers (the CLI, and the TUI and
+    Desktop, which pass the session's first platform as `platform`) pass none. A messaging sender with no id, or a
+    payload platform (webhook, api_server, email), is not the person."""
+    if source is None:
+        return True
+    platform = (platform or "").lower()
+    user = str(getattr(source, "user_id", "") or "")
+    return turn_kinds.is_person(platform, user, setup_cli._setting)
+
+
+def handle(raw_args: str = "", platform: str = "", source=None, **_context) -> str:
+    """The registered handler. `platform` and `source` are named so Hermes passes them (plugin_command_dispatch)."""
     if (platform or "").lower() == "emporia":
         return "Not available from a relay conversation."
+    first = (_words(raw_args) or ["status"])[0].lower() if (raw_args or "").strip() else "status"
+    if first not in GUEST_OK and not _from_person(platform, source):
+        return NOT_THE_PERSON
     try:
         return run(raw_args)
     except Exception as e:  # noqa: BLE001 — a chat reply, never a traceback; names the error type only; a chat reply, never a traceback

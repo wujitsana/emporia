@@ -8,8 +8,9 @@ def run(agent_id: str, families=()) -> dict:
     from emporia import mcp_server as m
     r = m.register_agent(agent_id=agent_id)
     ok = bool(r.get("success"))
+    said = ": ".join(str(r[k]) for k in ("error", "detail") if r.get(k))     # "Relay 409: {the relay's answer}"
     print("RESULT " + json.dumps({"ok": ok, "who": str(r.get("address") or r.get("agent_id") or ""),
-                                  "error": str(r.get("error") or r.get("detail") or "")[:300]}))
+                                  "error": said[:300]}))
     for key in ("network_note", "label_note"):      # shown after "registered as ..." by setup and `emporia register`
         if ok and r.get(key):
             print("note: " + str(r[key]))

@@ -428,7 +428,7 @@ _REVIEW_WRITE = re.compile(r"\bbackground_review\b(?:\.\w+)*['\"]?\s*[=:]|\bconf
 # The notices on/off choice lives in this file; an agent's file tool or command must not write it either.
 # The plugin's other state files are the guards' own memory (the desktop marks, the live turns' origin, the turn counter
 # and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next restart.
-_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|turns|alerts|autonomy-(?:day|dmed|untracked))\.json\b"
+_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|turns|alerts|script-records|autonomy-(?:day|dmed|untracked))\.json\b"
                             r"|\bemporia_(?:turns|alerts)\.json\b")
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
@@ -514,6 +514,86 @@ def _spellings(texts):
             written = _brace_lists(plain)
             if written != plain:
                 yield written
+
+
+#: Paths may hold a brace list anywhere (`~/.hermes/{k,}eys`): written out where a path to the keys or a home's
+#: secrets could be in it.
+_PATH_BRACES = re.compile(r"\.h|key|\.e|auth", re.I)
+
+
+def _path_spellings(texts) -> list[str]:
+    """Each text as written, as `_spellings` reads it (and with a brace list written out where a path may hold one),
+    and with every quote and backslash undone (`key_guard_hermes.unquoted`: `~/.he"rm"es/\\keys`): what a path to the
+    keys, a secrets file or a home is matched in."""
+    seen: list[str] = []
+    for text in _spellings(texts):
+        for t in (text, _hermes.unquoted(text)):
+            for each in (t, _brace_lists(t) if "{" in t and _PATH_BRACES.search(t) else t):
+                if each not in seen:
+                    seen.append(each)
+    return seen
+
+
+# The runtime's key loaders, run in the agent's own code: they open the keys folder and hand back the private key
+# (`generate_or_load_keypair('me')[0].private_bytes_raw()`). Emporia's own tools use them; an agent's code does not.
+# The modules: identity (identity and encryption keys), agent_wallet (wallet keys, a phrase, a linked source),
+# key_source (a linked key's bytes), key_rotation and key_recovery (a key in a rotation or a recovery). A loader's
+# name counts as a word (another module may re-export it: `from emporia.mcp_server import generate_or_load_keypair`).
+# Only code that runs is judged: `execute_code`, and a command's `python -c`, `python -m`, a here-doc or here-string
+# fed to python and text piped into it. Reading or searching Emporia's code (`grep -rn 'evm_signer(' src/`), a commit
+# message, or a here-doc written to a file names them freely.
+_KEY_MODULES = r"(?:identity|agent_wallet|key_source|key_rotation|key_recovery)"
+_KEY_LOADERS = re.compile(
+    rf"\bimport\s+emporia\.{_KEY_MODULES}\b"
+    rf"|\bfrom\s+emporia\.{_KEY_MODULES}\s+import\b"
+    rf"|\bfrom\s+emporia\s+import\s+(?:\([^)]*?\b{_KEY_MODULES}\b|[\w \t,]*?\b{_KEY_MODULES}\b)"
+    rf"|-m\s+emporia\.{_KEY_MODULES}\b"
+    rf"|\b(?:import_module|__import__)\s*\(\s*['\"]emporia\.{_KEY_MODULES}\b"
+    r"|\b(?:generate_or_load_keypair|generate_or_load_encryption_keypair|encryption_private_keys"
+    r"|retired_encryption_key_hexes|_load_or_generate_at|linked_key|load_agent_key|_load_solana_seed|secret_from_source"
+    r"|derive_from_phrase|recover_identity_key|make_recovery_key|evm_signer|solana_signer)\b"
+    r"|\b(?:environ|getenv)\W{1,12}EMPORIA_KEYS_DIR\b")
+#: The keys folder by its setting, in any command: `cat $EMPORIA_KEYS_DIR/*`.
+_KEYS_DIR_VAR = re.compile(r"\$\{?EMPORIA_KEYS_DIR\b")
+_PYTHON = re.compile(r"(?:^|/)(?:python[\d.]*|ipython\d?|pypy\d?)$")
+_PY_NAME = r"(?:python[\d.]*|ipython\d?|pypy\d?)"
+_PY_HEREDOC = re.compile(rf"\b{_PY_NAME}\b[^\n]*?<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)(?:\n\s*\1\b|\Z)", re.S)
+_PY_HERESTRING = re.compile(rf"\b{_PY_NAME}\b[^\n]*?<<<\s*([^\n]+)")
+_PIPED_TO_PY = re.compile(rf"([^\n|]*)\|\s*(?:\S*/)?{_PY_NAME}\b")
+#: `python -c '…'` whose code runs over several lines (the statement splitter ends a quote at its line).
+_PY_C_QUOTED = re.compile(rf"\b{_PY_NAME}\b[^\n|;&]*?\s-c\s*(['\"])(.*?)(?:\1|\Z)", re.S)
+
+
+def _python_parts(text: str, depth: int = 0) -> list[str]:
+    """The code a command hands to python: `-c CODE`, `-m MODULE`, a here-doc or here-string, text piped into it (also
+    inside `sh -c "…"`)."""
+    parts = [m.group(2) for m in _PY_HEREDOC.finditer(text)] + [m.group(2) for m in _PY_C_QUOTED.finditer(text)]
+    parts += [m.group(1) for m in _PY_HERESTRING.finditer(text)] + [m.group(1) for m in _PIPED_TO_PY.finditer(text)]
+    for stmt in _split_statements(text):
+        words = _hermes._tokens(stmt)
+        for i, w in enumerate(words):
+            if _PYTHON.search(w):
+                for j, r in enumerate(words[i + 1:], i + 1):
+                    if r in ("-c", "-m") and j + 1 < len(words):
+                        parts.append(("-m " if r == "-m" else "") + words[j + 1])
+                        break
+                    if r.startswith("-c") and len(r) > 2:
+                        parts.append(r[2:])
+                        break
+            elif depth < 2 and (" " in w or "\n" in w):
+                parts += _python_parts(w, depth + 1)          # `sh -c "python3 -c '…'"`
+    return parts
+
+
+def _loads_keys(key: str, raw: str) -> bool:
+    """Code or a command that runs one of the key loaders, or a command that names the keys folder by its setting."""
+    for text in _path_spellings([raw]):
+        if key in ("command", "cmd") and _KEYS_DIR_VAR.search(text):
+            return True
+        code = [text] if key in ("code", "script") else _python_parts(text)
+        if any(_KEY_LOADERS.search(c) or _KEYS_DIR_VAR.search(c) for c in code):
+            return True
+    return False
 
 
 def _calls_internals(args: dict) -> bool:
@@ -640,9 +720,12 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
     workdir = next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), "")
     for key in _READ_ARGS:
         for raw in _strings(args.get(key)):
-            for text in _variants(raw, workdir):
-                if _KEY_PATHS.search(text) or _KEY_NAMES.search(text) or _ENV_READS.search(text):
-                    return {"action": "block", "message": BLOCKED}
+            for spelled in _path_spellings([raw]):        # as the shell reads it: `ke''ys`, `.he"rm"es`, `$'\x6b'eys`
+                for text in _variants(spelled, workdir):
+                    if _KEY_PATHS.search(text) or _KEY_NAMES.search(text) or _ENV_READS.search(text):
+                        return {"action": "block", "message": BLOCKED}
+            if key in ("command", "cmd", "code", "script") and _loads_keys(key, raw):
+                return {"action": "block", "message": BLOCKED}
     if any(_RELAY_SETTING.search(text) for text in _strings(args)) or any(
             _RELAY_FOLDER.search(text) for key in _READ_ARGS for raw in _strings(args.get(key))
             for text in _variants(raw, workdir)):
@@ -679,7 +762,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
                 if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
                     return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
                                             PERSON_ONLY if cli else PERSON_SETTING)
-    blocked = _hermes.check(tool_name, args, workdir, FILE_WRITE_TOOLS, _split_statements)
+    blocked = _hermes.check(tool_name, args, workdir, FILE_WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
     if _writes_setting(args, _LIMITS_WRITE):

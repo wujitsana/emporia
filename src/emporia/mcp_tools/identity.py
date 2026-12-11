@@ -12,6 +12,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import turn_setting, x_link as xlink
 from emporia.env_config import env
+from emporia.mcp_surface import relay_body
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_agent
 from emporia.mcp_tools.core import _unregistered_at, acting_agent, fail
@@ -105,7 +106,7 @@ def register_agent(
                    "address": data.get("address"), "fingerprint": data.get("fingerprint"),
                    "relay_list": published, **{k: data[k] for k in ("network_note", "label_note") if data.get(k)}}   # grouped by network: said
             return out
-        return fail(data)
+        return fail(f"Relay {r.status_code}", detail=data)       # the relay's words: under untrusted_content (shape)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -310,7 +311,7 @@ def list_agents(limit: int = LIST_LIMIT, detail: bool = False, agent_id: str = "
             xlink.flag_about(a)
         if not detail:
             out["agents"] = [_brief_agent(a) for a in out.get("agents") or []]
-        return {"success": True, **out}
+        return {"success": True, **relay_body(out)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 

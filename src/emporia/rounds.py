@@ -21,6 +21,8 @@ Person-only: `emporia rounds on|off|pause|resume` changes only from a person's o
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -78,7 +80,7 @@ def gate_path(profile_dir: Path) -> Path:
 
 
 def write_gate(profile_dir: Path) -> Path:
-    """The gate script into the profile's scripts folder (owner-only; rewritten only when it differs)."""
+    """The gate script into the profile's scripts folder (owner-only; rewritten only when it differs), and its record."""
     try:
         hermes = hermes_bin()
     except RoundsError:
@@ -92,13 +94,81 @@ def write_gate(profile_dir: Path) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(path, 0o700)
+    _record(profile_dir, GATE_SCRIPT)
     return path
 
 
-def remove_gate(profile_dir: Path | None) -> bool:
-    """Delete the gate script; True when there was one."""
+# What Emporia wrote into `scripts/`, as sha256 of the bytes on disk, kept in the plugin's own data folder
+# (`plugin-data/emporia/script-records.json`, owner-only), never beside the script. The gate runs outside every hook, so
+# the plugin compares at the start of each scheduled turn and refuses every tool in a turn of a profile whose gate
+# changed; the key guard keeps the scripts, their folder and this file from the agent's tools. The plugin's `notices`
+# keeps the same file, in the same format, for its own script. Once the file exists, a script with no entry or a
+# recorded script that is gone counts as changed; before (an older version's gate), nothing does.
+RECORDS = "script-records.json"
+_SCRIPTS = (GATE_SCRIPT, "emporia_notices.py")
+
+
+def records_path(profile_dir: Path) -> Path:
+    return Path(profile_dir) / "plugin-data" / "emporia" / RECORDS
+
+
+def _records(profile_dir: Path) -> dict | None:
+    try:
+        data = json.loads(records_path(profile_dir).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _save_records(profile_dir: Path, records: dict) -> None:
+    path = records_path(profile_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{RECORDS}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(records, f, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def _record(profile_dir: Path, name: str) -> None:
+    folder = scripts_dir(profile_dir)
+    records = _records(profile_dir)
+    if records is None:          # the first record: what an older version wrote is taken as it stands
+        records = {n: _digest(folder / n) for n in _SCRIPTS if n != name and (folder / n).is_file()}
+    records[name] = _digest(folder / name)
+    _save_records(profile_dir, records)
+
+
+def gate_changed(profile_dir: Path | None) -> bool:
+    """Whether the gate is other than what `write_gate` recorded (see RECORDS)."""
     if profile_dir is None:
         return False
+    records = _records(profile_dir)
+    if records is None:
+        return False
+    want = records.get(GATE_SCRIPT)
+    if want is None:
+        return gate_path(profile_dir).exists()
+    try:
+        return _digest(gate_path(profile_dir)) != want
+    except OSError:
+        return True
+
+
+def remove_gate(profile_dir: Path | None) -> bool:
+    """Delete the gate script (and its entry in the records); True when there was one."""
+    if profile_dir is None:
+        return False
+    records = _records(profile_dir)
+    if records and GATE_SCRIPT in records:
+        records.pop(GATE_SCRIPT)
+        _save_records(profile_dir, records)
     try:
         gate_path(profile_dir).unlink()
         return True
@@ -293,6 +363,8 @@ def refresh_prompt(profile: str, profile_dir: Path, *, dry_run: bool = False) ->
     if not found:
         return ""
     job = found[0]
+    if has_gate(profile_dir) and not dry_run:
+        write_gate(profile_dir)        # the gate as this runtime writes it, and its record (an older gate had none)
     if rounds_stale.check(profile_dir, job.id)[0] == "current":
         return f"rounds prompt already current (job {job.id})"
     m = _EVERY_SCHEDULE.match(job.schedule.strip())
@@ -354,6 +426,9 @@ def status_line(profile: str, profile_dir: Path | None = None) -> str:
         return "off"
     j = found[0]
     gate = "; skips quiet rounds" if profile_dir is not None and gate_path(profile_dir).exists() else ""
+    if gate_changed(profile_dir):
+        gate += ("; its gate script was changed since Emporia wrote it, so a round runs no tool: run `emporia rounds "
+                 "on` to write it again")
     return f"{j.state}, {j.schedule or '?'} (job {j.id}){gate}; a round has the agent's own tools, delivers nowhere"
 
 

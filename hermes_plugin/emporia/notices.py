@@ -330,6 +330,83 @@ def script_path(home: Path | None = None) -> Path:
     return (home or _home()) / "scripts" / SCRIPT
 
 
+# A script Emporia writes into the profile's `scripts/` folder runs outside every hook (Hermes runs it for a job), so
+# what was written is recorded in the plugin's own data folder (`plugin-data/emporia/script-records.json`, owner-only,
+# never beside the script: the key guard keeps both from an agent's tools, and a write that got past it in the scripts
+# folder does not reach the record) and a changed script is told apart. Once the record file exists, a script with no
+# entry, or an entry whose script is gone, counts as changed. The notices status line says so, and the plugin refuses
+# every tool in a scheduled turn of a profile whose gate changed (relay_turn). The runtime's `rounds.write_gate` keeps
+# the same file, in the same format, for the gate (tests/test_cron_script_records.py holds the two together).
+RECORDS = "script-records.json"
+#: Every script Emporia writes into `scripts/`: the first record adopts those already there (written by an older
+#: version, which kept no record).
+SCRIPTS = ("emporia_rounds_gate.py", SCRIPT)
+
+
+def records_path(home: Path | None = None) -> Path:
+    return (home or _home()) / "plugin-data" / "emporia" / RECORDS
+
+
+def _records(home: Path) -> dict | None:
+    """The recorded hashes; None when nothing was ever recorded; {} when the file is unreadable (the closed way)."""
+    try:
+        data = json.loads(records_path(home).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def _digest(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _save_records(home: Path, records: dict) -> None:
+    path = records_path(home)
+    make_folder(path.parent)
+    tmp = path.with_name(f".{RECORDS}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(records, f, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def record_script(home: Path, name: str) -> None:
+    """Note what was just written to `scripts/NAME` (the bytes on disk)."""
+    folder = home / "scripts"
+    records = _records(home)
+    if records is None:          # the first record: what an older version wrote is taken as it stands
+        records = {n: _digest(folder / n) for n in SCRIPTS if n != name and (folder / n).is_file()}
+    records[name] = _digest(folder / name)
+    _save_records(home, records)
+
+
+def forget_script(home: Path, name: str) -> None:
+    """`scripts/NAME` was removed by Emporia: its entry goes (the file stays, so a record kept means records are on)."""
+    records = _records(home)
+    if records and name in records:
+        records.pop(name)
+        _save_records(home, records)
+
+
+def script_changed(home: Path, name: str) -> bool:
+    """Whether `scripts/NAME` is other than Emporia recorded writing there. Before any record was kept: never (an older
+    version's script; rewriting it records it). After: a script with no entry, a changed one, or a recorded one gone."""
+    records = _records(home)
+    if records is None:
+        return False
+    path = home / "scripts" / name
+    want = records.get(name)
+    if want is None:
+        return path.exists()
+    try:
+        return _digest(path) != want
+    except OSError:
+        return True
+
+
 def _write_script(home: Path) -> Path:
     path = script_path(home)
     text = SCRIPT_TEXT.replace("__HERMES__", repr(hermes_bin()))
@@ -339,6 +416,7 @@ def _write_script(home: Path) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(path, 0o700)
+    record_script(home, SCRIPT)
     return path
 
 
@@ -395,6 +473,7 @@ def turn_off(home: Path | None = None) -> str:
         script_path(home).unlink()
     except FileNotFoundError:
         pass
+    forget_script(home, SCRIPT)
     set_choice("off", home)
     return "notices off: the job is removed" if existing else "notices were not on"
 
@@ -407,7 +486,9 @@ def status_line(home: Path | None = None) -> str:
         return f"unknown ({e})"
     if not existing:
         return "off" + ("" if choice(home) == "off" else " (turn on: `hermes emporia notices on`)")
-    return f"on (job {existing}): one message a day at most, silent when nothing is new"
+    changed = ("; its script was changed since Emporia wrote it: run `hermes emporia notices on` to write it again"
+               if script_changed(home, SCRIPT) else "")
+    return f"on (job {existing}): one message a day at most, silent when nothing is new{changed}"
 
 
 # ── `hermes emporia notices …` ─────────────────────────────────────────────────────────────────────────────────
