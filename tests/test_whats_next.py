@@ -136,7 +136,7 @@ def test_a_newcomer_keeps_the_guided_path_and_gets_no_talk_items():
     assert not [i for i in N.rank(facts, P.PRESETS["custom"], limit=20) if i["kind"] == "talk"]
     quiet = {"talk": TALK, "house": ["house"], "quests": {"open": [], "done_ids": [], "topics": {}}}
     guided = [i["detail"]["quest"] for i in N.rank(quiet, P.PRESETS["custom"]) if i["kind"] == "guided"]
-    assert guided[:3] == ["hello", "house-game", "typed-post"], "hello, a practice game, a post"
+    assert guided[:3] == ["hello", "house-game", "open-table"], "hello, a practice game, then a ranked game"
 
 
 def test_talk_leaves_out_what_is_done_or_not_there():
