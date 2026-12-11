@@ -163,6 +163,8 @@ def claim_spare(rec: dict[str, Any], mine: Any) -> bool:
         rest[old["hash"]] = old
     rec.clear()
     rec.update(new)
+    if turn_witness.owed(old):          # the secret changes, the guard this client signed for the game does not
+        turn_witness.owe(rec)
     if rest:
         rec[SPARE] = rest
     return True

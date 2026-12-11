@@ -243,6 +243,70 @@ def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Cal
     return {"prev": head, "seen": seen, **({"sights": sights} if sights else {})}
 
 
+#: The key of this client's own record of a game (the kept secret's file) that says it signed the `witness` guard for it
+#: (B-WITNESS-8): set when it signs its claim, never read from the relay. A client that owes a witness never signs an act
+#: without one, whatever /health answers at the time.
+OWED = "witness_owed"
+NOT_MADE = ("not sent: you signed that every act of yours in this game carries a witness (the log head you read and the "
+            "drand round you first read it at), and this one cannot be made now ({why}). Nothing was sent and nothing is "
+            "lost: try again in a moment. If this does not clear, the clock is the only fallback, as for any act that "
+            "cannot be sent.")
+
+
+class Unwitnessed(ValueError):
+    """An act this client owes a witness (it signed the guard) that no witness can be made for now: it is not sent."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(NOT_MADE.format(why=why))
+
+
+def owe(saved: dict[str, Any] | None, on: bool = True) -> None:
+    """Record, in this game's record (`saved`, in place), that this client signed the `witness` guard for it (or, `on`
+    False, that its claim was not taken)."""
+    if saved is None:
+        return
+    if on:
+        saved[OWED] = True
+    else:
+        saved.pop(OWED, None)
+
+
+def served(sess: Any, me: str) -> bool:
+    """Whether the session as served carries `me`'s own settings claim with the `witness` guard. It can only ADD the
+    obligation (the safe direction: a relay that serves a guard that is not there only makes this client insist on
+    witnesses, and it cannot take away one the record holds), so no signature is checked here. It is what a client whose
+    record was lost (a restore, another machine, a secret file never written) still knows of what it signed."""
+    claim = ((((sess or {}).get("creation") or {}).get("joins") or {}).get(me) or {}).get("settings") \
+        if isinstance(sess, dict) and me else None
+    return isinstance(claim, dict) and isinstance(claim.get("guards"), list) and "witness" in claim["guards"]
+
+
+def owed(rec: Any, sess: Any = None, me: str = "") -> bool:
+    """Whether this client owes a witness on every act of this game: its own record of the claim it signed says so
+    (`OWED`), or the session as served carries its own claim with the guard (`served`, which only adds). THE one question
+    every act path asks; `sess` and `me` (this seat's name) are given wherever the session is at hand."""
+    return (isinstance(rec, dict) and rec.get(OWED) is True) or served(sess, me)
+
+
+def note_claim(store: Callable[[], Any], claim: Any, on: bool = True) -> None:
+    """Record in this game's record (`store()`) that the settings `claim` this client signs carries the `witness` guard
+    (`on` False: the claim was not taken, so it is not owed). Called before the create or join is sent, never from what the
+    relay serves: the client's own signed claim decides whether it signs a witness on every act (B-WITNESS-8)."""
+    if isinstance(claim, dict) and "witness" in (claim.get("guards") or []):
+        with store() as saved:
+            owe(saved, on)
+
+
+def owes(store: Callable[[], Any], sess: Any = None, me: str = "") -> bool:
+    """`owed` of the record `store()` opens (as `fill` takes it); a record that cannot be opened owes what the served
+    session says."""
+    try:
+        with store() as saved:
+            return owed(saved, sess, me)
+    except Exception:  # noqa: BLE001 - an unreadable record owes nothing of its own
+        return served(sess, me)
+
+
 def wants(cls: Any, action: str = "") -> bool:
     """Whether an act of this game carries a witness: any act of a game that declares what it draws from the beacon."""
     from emporia.beacon_game import Draws
@@ -251,28 +315,39 @@ def wants(cls: Any, action: str = "") -> bool:
 
 
 def fill(cls: Any, action: str, payload: Any, sess: dict[str, Any], store: Callable[[], Any],
-         relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "") -> Any:
+         relay_takes: Callable[[], bool], now_round: Callable[[], int] | None = None, head: str = "",
+         me: str = "") -> Any:
     """`payload` with the witness added, for the act `action` of the game whose module is `cls`: the one place a
-    client puts it on a move. Left as it is when the game draws nothing, the payload names a witness already, or the
-    relay does not take it (`relay_takes()`, asked only for a game that wants one: `takes` over its /health). `store`
-    opens this player's record of the game (the kept secret's file). Call it last, on the payload that is signed: the
-    game's own checks of a move do not know the key."""
-    if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload or not relay_takes():
+    client puts it on a move. Left as it is when the game draws nothing or the payload names a witness already. A seat
+    that signed the guard (`owed`, from its own record or the served claim of `me`) is always given one: `relay_takes()` is not asked, and when none
+    can be made (no head shown) this raises `Unwitnessed` and nothing is sent. Any other seat gets one only where
+    `relay_takes()` (`takes` over /health) says so. `store` opens this player's record of the game (the kept secret's
+    file). Call it last, on the payload that is signed: the game's own checks of a move do not know the key."""
+    if not wants(cls, action) or not isinstance(payload, dict) or KEY in payload:
         return payload
     with store() as saved:
+        owing = owed(saved, sess, me)
+        if not owing and not relay_takes():
+            return payload
         w = witness_for(saved, sess, now_round, head)
+        if w is None and owing:
+            raise Unwitnessed("the log head of the table could not be read")
     return {**payload, KEY: w} if w else payload
 
 
 # ── a verifier ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mapping[int, int], *,
-         required: bool = False, unused: frozenset[int] | set[int] = frozenset()) -> tuple[str, str]:
+         required: bool = False, unused: frozenset[int] | set[int] = frozenset(),
+         guarded: frozenset[str] | set[str] = frozenset()) -> tuple[str, str]:
     """`(status, why)` for every witness the signed log holds: the one reading, from whatever act carries one.
     `chain`: the whole log (genesis entry included) whose signatures the caller checked; `seat[i]`: whose act entry
     `i` is; `start`: `start_of` the table; `named`: `{entry index: the drand round the act names}` (the game says which
     acts name one); `required`: an act with no witness is a FAIL (a game no 2.1.2 client plays); `unused`: acts whose
-    round no later turn draws from.
+    round no later turn draws from; `guarded`: the seats whose signed settings carry the `witness` guard
+    (`game_settings.signs_witness`): an act of one of them with no witness is a FAIL (B-WITNESS-8), except a v1 leave.
+    An act of a kind this release does not know (`leavers.is_unknown_act`) is skipped: no witness of it is read or
+    counted as a cover (a relay could have made one), and the reading says "unchecked" for it (B-ZERO-2).
 
     FAIL: a malformed witness; a `prev` that is not the entry just before (entries were put in, taken out, moved or
     swapped after the signer read the log: with a strict `prev` every later act of another seat pins the earlier
@@ -284,6 +359,8 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
     from emporia.game_kit import leavers
     block_at = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
     bare: list[int] = []
+    guarded_bare: list[int] = []      # an act with no witness by a seat that signed it takes one on every act
+    unknown = {i for i, e in enumerate(chain) if leavers.is_unknown_act(e)}
     relayed: list[int] = []      # a leave the relay took on its own word (a 2.1.2 client's bare abandon): no seat signed it
     for i, e in enumerate(chain):
         if not isinstance(e, dict) or e.get("genesis"):
@@ -293,8 +370,12 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
         if leavers.is_unsigned_leave(e):
             relayed.append(i)       # never a FAIL for a missing witness (`required`): no seat signed one to leave out
             continue
+        if i in unknown:
+            continue                # an act of a newer version: its witness is not read, and covers nothing
         if w is None:
             bare.append(i)
+            if seat[i] in guarded and not (leavers.is_leave(e) and not leavers.v2_leave(e)):
+                guarded_bare.append(i)
             continue
         if why := shape_problem(w):
             return FAIL, f"{what}: {why}"
@@ -304,6 +385,10 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
         for head in dict(w.get("sights") or {}):
             if head != start and block_at.get(head, i) >= i:
                 return FAIL, f"{what} lists a sight of a block that is not in the log before it"
+    if guarded_bare:
+        i = guarded_bare[0]
+        return FAIL, (f"entry {i} ({seat[i]} {chain[i].get('action')}) carries no witness, and {seat[i]} signed that its "
+                      "acts in this game do: the witness was taken off the act, or the act is not its client's")
     if required and bare:
         i = bare[0]
         return FAIL, (f"entry {i} ({seat[i]} {chain[i].get('action')}) carries no witness: this game takes none from an "
@@ -317,12 +402,14 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
                           "be known")
         if i in unused:
             continue
-        if any(seat[j] != seat[i] and isinstance(w := of(chain[j]), dict) and not shape_problem(w)
+        if any(j not in unknown and seat[j] != seat[i] and isinstance(w := of(chain[j]), dict) and not shape_problem(w)
                and any(block_at.get(h, -1) >= i and covers(s, rnd) for h, s in readings(w))
                for j in range(i + 1, len(chain)) if not chain[j].get("genesis")):
             continue
         uncovered.append(f"{seat[i]}'s {chain[i].get('action')} (entry {i}, round {rnd})")
     said: list[str] = []
+    if unknown:
+        said.append(f"{len(unknown)} act(s) were not read here: each is {leavers.UNKNOWN_NOTE}")
     if relayed:
         said.append(f"{len(relayed)} unsigned leave(s) were taken from a 2.1.2 client on the relay's word (nothing signed them), so "
                     "that the seat left, and its place in the log, rest on the relay")

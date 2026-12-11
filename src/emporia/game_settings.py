@@ -43,7 +43,13 @@ GUARD_COMMIT, GUARD_SEEN, GUARD_CREATION = "commit", "seen", "creation"
 #: player's signed claim carries it; otherwise as 2.1.2 scored. Never required of a player (a claim without it is
 #: not "unverified" for that alone).
 GUARD_WITHHOLD = "withhold-v2"
-GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN, GUARD_WITHHOLD)
+#: A second marker (B-WITNESS-8): a 2.1.3 client of a game that draws signs it, meaning "I sign a witness on every act of
+#: this game". A verifier then reads an act of that seat with no witness as a FAIL (a witness taken off, or an act not its
+#: client's), where for a seat without the guard it stays "unverified" (a 2.1.2 client signs no witness). A record with no
+#: claim, or a claim without it (made before this guard), is never failed for that. Like `withhold-v2` it is not a thing to
+#: find in the record, and `guards_of` (what the record carries) leaves it out: it is the client's, `guards_for(witness=)`.
+GUARD_WITNESS = "witness"
+GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN, GUARD_WITHHOLD, GUARD_WITNESS)
 #: Where the relay states the outcome in the table's `state.metadata`; `finding` fails a record whose stored value is
 #: not what the players' signed claims say.
 WITHHOLD_KEY = "withhold_v2"
@@ -63,11 +69,20 @@ def settings_sha256(config: Mapping[str, Any] | None) -> str:
     return hashlib.sha256(canonical(settings_of(config)).encode()).hexdigest()
 
 
-def guards_for(*, commits: bool, creation: bool, withhold: bool = False) -> list[str]:
-    """The guards of a game that commits (`commit`, `seen`) and/or names a round at creation, sorted, and the
-    `withhold-v2` marker of a game that has that rule."""
+def guards_for(*, commits: bool, creation: bool, withhold: bool = False, witness: bool = False) -> list[str]:
+    """The guards of a game that commits (`commit`, `seen`) and/or names a round at creation, sorted, the
+    `withhold-v2` marker of a game that has that rule, and the `witness` marker of a client that signs a witness on every
+    act (a game that draws, on a relay that takes one)."""
     return sorted(g for g, on in ((GUARD_COMMIT, commits), (GUARD_SEEN, commits), (GUARD_CREATION, creation),
-                                  (GUARD_WITHHOLD, withhold)) if on)
+                                  (GUARD_WITHHOLD, withhold), (GUARD_WITNESS, witness)) if on)
+
+
+def signs_witness(session: Mapping[str, Any] | None, player: str) -> bool:
+    """Whether `player`'s signed settings, as the record serves them, carry the `witness` guard: every act of that seat
+    must carry a witness. The signature over the claim is `finding`'s check (a guard added or taken off breaks it); a
+    reader that does not check it (no keys) reads no witness either."""
+    claim = ((((session or {}).get("creation") or {}).get("joins") or {}).get(player) or {}).get("settings")
+    return isinstance(claim, Mapping) and isinstance(claim.get("guards"), list) and GUARD_WITNESS in claim["guards"]
 
 
 def withholds(module: Any) -> bool:
@@ -239,7 +254,7 @@ def creator_problem(session: Mapping[str, Any], mine: Mapping[str, Any], creator
     if claim["sha256"] != mine["sha256"]:
         return (f"the settings {creator} signed are not the ones this game shows ({session.get('session_id')}): the relay "
                 "states other rules than its creator agreed to, so nothing was joined")
-    if missing := sorted(set(mine["guards"]) - set(claim["guards"]) - {GUARD_WITHHOLD}):
+    if missing := sorted(set(mine["guards"]) - set(claim["guards"]) - {GUARD_WITHHOLD, GUARD_WITNESS}):
         return f"{creator} did not sign the guard(s) {', '.join(missing)} this game carries: nothing was joined"
     at = str(entry.get("at") or "")
     if not creator_key:

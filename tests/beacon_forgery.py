@@ -936,7 +936,17 @@ def _seal_after_open(f: Forge) -> None:
 
 def _witness_stripped(f: Forge) -> None:
     """What a record of 2.1.2 clients looks like: every move signed again by its player without a witness, no
-    confirmation (an older client sends none), no relay receipts."""
+    confirmation (an older client sends none), no settings claim (an older client signs none, so no `witness` guard), no
+    relay receipts."""
+    _witness_stripped_under_guard(f)
+    for s in f.sides:
+        for j in s.joins.values():
+            j.pop("settings", None)
+
+
+def _witness_stripped_under_guard(f: Forge) -> None:
+    """The same, and every seat's signed claim stays (a 2.1.3 client signs the `witness` guard): a downgrade, or acts that
+    are not its client's (B-WITNESS-8)."""
     f.rec["receipts"] = []
     for s in f.sides:
         s.log[:] = [e for e in s.log if e.get("action") != leavers.CONFIRM]
@@ -1016,6 +1026,23 @@ def _unconfirmed(f: Forge) -> None:
         s.state["metadata"] = rand_confirm.with_unconfirmed(s.state.get("metadata") or {}, [f.victim])
 
 
+def _unknown_act(f: Forge) -> None:
+    """A signed table act of a newer version (a future `lapse`) after the last act: no step, a payload that says its
+    `type`, no witness. A reader skips it for every move and draw and says "unverified" for it (B-ZERO-2)."""
+    for s in f.sides:
+        acts = [e for e in s.log if not e.get("genesis")]
+        entry = {"sender": leavers.LEAVE_SENDER, "action": "lapse",
+                 "payload": {"type": "emporia:lapse:v1", "session_id": f.sid, "agent_id": f.victim, "due": 1},
+                 "signature": "ab" * 32, "timestamp": acts[-1].get("timestamp") if acts else None, "block_hash": ""}
+        if any("parent_block_hash" in e for e in acts):
+            entry["parent_block_hash"] = ""
+        s.log.append(entry)
+
+
+def _says_unverified(module_type: str) -> str:
+    return UNVERIFIED
+
+
 def _says_stripped(module_type: str) -> str:
     """A record of acts without a witness is unverified; in Tesseract v2, which no 2.1.2 client plays, a failure."""
     return FAIL if module_type == TESSERACT2 else UNVERIFIED
@@ -1029,6 +1056,9 @@ WITNESS_FIELDS: dict[str, Field] = {fl.name: fl for fl in (
     Field("witness_seal_after_open", _seal_after_open, _seal_needed, derive=False, results=False, rule="after an open"),
     Field("witness_stripped", _witness_stripped, derive=False, results=False, says=_says_stripped, rule="no witness"),
     Field("witness_leave_moved", _leave_moved, derive=False, results=False, rule="just before it"),
+    Field("witness_stripped_under_guard", _witness_stripped_under_guard, derive=False, results=False, rule="no witness"),
+    Field("unknown_table_act", _unknown_act, derive=False, results=False, says=_says_unverified,
+          rule="newer version this checker cannot read"),
     Field("witness_unconfirmed", _unconfirmed, _unconfirmed_needed, derive=False, results=False),
 )}
 

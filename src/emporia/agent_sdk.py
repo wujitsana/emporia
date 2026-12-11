@@ -26,7 +26,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, InvalidHandshake
 
 from emporia import backoff as backoff_mod
-from emporia import move_attempt
+from emporia import move_attempt, turn_witness
 from emporia import paid_inflight, session_cache, signing
 from emporia.older_relay import not_on_this_relay as _not_on_this_relay; from emporia.world_paths import safe_json as _safe_json
 from emporia.sdk_recognition import RecognitionMixin; from emporia.sdk_blessing import BlessingMixin; from emporia.sdk_own_games import route as _route_own_game
@@ -781,13 +781,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 old = None
             effective = game_settings.effective_config(config, old, self.agent_id)
         claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named,
-                                           withhold=bool(getattr(self._game_module(module_type), "WITHHOLD_V2", False)))
+                                           withhold=bool(getattr(self._game_module(module_type), "WITHHOLD_V2", False)),
+                                           witness=turn_witness.wants(self._game_module(module_type)))
         terms = price_terms(payment_rules)
         sid = session_id_for(nonce)
         if claim:
             claim = game_settings.signed_claim(claim, self._sign(
                 "session-create-settings", sid, self.agent_id, module_type, at, terms, claim["sha256"],
                 claim["guards"]))
+            turn_witness.note_claim(self._rand_store_of(sid), claim)       # owed from here on (B-WITNESS-8)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
             json={
@@ -992,7 +994,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             claim = await self._settings_claim(
                 before["config"], commits=await self._uses_rand(before.get("module_type", "")),
                 creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None,
-                withhold=bool(getattr(cls, "WITHHOLD_V2", False)))
+                withhold=bool(getattr(cls, "WITHHOLD_V2", False)), witness=turn_witness.wants(cls))
         if claim:
             from emporia import game_settings
             creator = str((before.get("creation") or {}).get("creator") or (before.get("participants") or [""])[0])
@@ -1011,9 +1013,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if isinstance(plan, rand_moves.Refusal):
             raise ValueError(plan.why)
         body.update(plan.body)
+        turn_witness.note_claim(store, body.get("settings"))       # owed from here on (B-WITNESS-8)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions/{_seg(session_id)}/join", json=body,
         )
+        if resp.status_code != 200:
+            turn_witness.note_claim(store, body.get("settings"), False)       # this join was not taken: nothing owed
         if plan.committed and resp.status_code != 200:
             rand_moves.join_undone(plan.before, store)       # put back: the relay did not take this join
             if why := rand_moves.join_refused(resp.status_code, _payment_detail(resp)):
@@ -1099,8 +1104,16 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         for tries in range(_WITNESS_RETRIES + 1):
             # B-WITNESS-1: the witness names the log head read just now; a log that moved since (409 `table_changed`) is
             # read again and the move signed again, here, by this client: the agent is never asked
-            payload = await self._witnessed(session_id, session, action_type,
-                                            payload if turn_witness.KEY in payload and tries == 0 else bare)
+            try:
+                payload = await self._witnessed(session_id, session, action_type,
+                                                payload if turn_witness.KEY in payload and tries == 0 else bare)
+            except turn_witness.Unwitnessed:      # a seat that signed the guard sends no act without a witness
+                if tries >= _WITNESS_RETRIES:
+                    raise
+                session = await self.get_session(session_id)       # read the head again, then once more
+                await self._saw_head(session_id, session, action_type)
+                payload = bare
+                continue
             signature = self._sign(
                 "move", self.agent_id, action_type, payload, rationale,
                 session_id, session["step_number"], say=say, model_commit=commit, say_tags=say_tags,
@@ -1131,18 +1144,22 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         return out
 
     async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool,
-                              withhold: bool = False) -> dict[str, Any] | None:
+                              withhold: bool = False, witness: bool = False) -> dict[str, Any] | None:
         """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it
         takes one (a 2.1.2 relay)."""
         from emporia import game_settings
         if config is None:
             return None
         try:
-            if not game_settings.kept_by((await self._client().get(f"{self.relay_url}/health")).json()):
+            health = (await self._client().get(f"{self.relay_url}/health")).json()
+            if not game_settings.kept_by(health):
                 return None
         except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
             return None
-        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation, withhold=withhold))
+        # the `witness` guard (B-WITNESS-8): signed only where this client will sign a witness with every act
+        return game_settings.claim_of(config, game_settings.guards_for(
+            commits=commits, creation=creation, withhold=withhold,
+            witness=witness and turn_witness.takes(lambda _path: health)))
 
     async def _keeps_attempt_keys(self) -> bool:
         """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""
@@ -2297,26 +2314,41 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp.raise_for_status()
         return resp.json()
 
+    def _leave_witness_of(self, session_id: str, sess: dict[str, Any]) -> dict[str, Any] | None:
+        from emporia import turn_witness
+        with self._rand_store(session_id) as saved:
+            return turn_witness.witness_for(saved, sess)
+
     async def _leave_step(self, session_id: str, at: str) -> dict[str, Any]:
         """For a table that has started, a game that draws from the beacon, on a relay that takes a witness
         (`turn_witness.takes`, /health): `{"witness", "signature"}`, the leave signed with the log head this client read
         and the drand round it first read it at (its place in the log; no time of its own is signed). `{}` otherwise
         (a waiting table, a game that draws nothing, a relay before 2.1.3): the plain signed leave goes alone."""
         from emporia import turn_witness
-        try:
-            sess = await self.get_session(session_id)
-            status, health = await self._status_get("/health")
-        except Exception:  # noqa: BLE001 - a table or relay that cannot be read is left as it always was
-            return {}
-        if sess.get("status") != "active" or status != 200 or not turn_witness.takes(lambda _path: health) \
-                or not turn_witness.wants(self._game_module(sess.get("module_type", ""))):
-            return {}
+        owes = await asyncio.to_thread(turn_witness.owes, self._rand_store_of(session_id))   # signed the guard: B-WITNESS-8
+        witness = None
+        for _attempt in range(2):         # a seat that owes a witness reads the head once more
+            if _attempt and not owes:
+                break
+            try:
+                sess = await self.get_session(session_id)
+                owes = owes or turn_witness.served(sess, self.agent_id)      # the served claim only adds (B-WITNESS-8)
+                status, health = await self._status_get("/health") if not owes else (200, None)
+            except Exception:  # noqa: BLE001 - a table or relay that cannot be read is left as it always was
+                if owes:
+                    continue
+                return {}
+            if sess.get("status") != "active" or not turn_witness.wants(self._game_module(sess.get("module_type", ""))):
+                return {}
+            if not owes and (status != 200 or not turn_witness.takes(lambda _path, h=health: h)):
+                return {}
 
-        def make() -> dict[str, Any] | None:
-            with self._rand_store(session_id) as saved:
-                return turn_witness.witness_for(saved, sess)
-        witness = await asyncio.to_thread(make)
+            witness = await asyncio.to_thread(self._leave_witness_of, session_id, sess)
+            if witness is not None:
+                break
         if witness is None:
+            if owes:
+                raise turn_witness.Unwitnessed("the log head of the table could not be read")
             return {}
         return {"witness": witness, "signature": self._sign("session-leave-v2", session_id, self.agent_id, witness)}
 
@@ -2575,13 +2607,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if not turn_witness.wants(cls, action_type):
             return payload
         takes = False
-        try:
-            status, body = await self._status_get("/health")
-            takes = status == 200 and turn_witness.takes(lambda _path: body)
-        except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the key
-            takes = False
+        if not await asyncio.to_thread(turn_witness.owes, self._rand_store_of(session_id), session, self.agent_id):
+            try:                                                                                 # does not ask /health
+                status, body = await self._status_get("/health")
+                takes = status == 200 and turn_witness.takes(lambda _path: body)
+            except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the key
+                takes = False
         return await asyncio.to_thread(
-            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: takes)
+            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: takes,
+            None, "", self.agent_id)
 
     async def _rand_fill(self, session_id: str, session: dict[str, Any], action_type: str,
                          payload: dict[str, Any]) -> dict[str, Any]:
@@ -2590,6 +2624,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         that needs the draw waits for it (or refuses a game to be voided). A move that is not sent raises."""
         from emporia import rand_client, rand_moves, signed_end
         cls = self._game_module(session.get("module_type", ""))
+        keeps_store = self._rand_store_of(session_id)
         ended, answers = None, ""
         if signed_end.wants_end(cls, action_type, payload):       # B-DRAW-6: no secret leaves before a signed end
             read: dict[str, Any] = {}
@@ -2606,7 +2641,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                     raise ValueError(path)
                 return read[path]
             log, agents = signed_end.read(fetch, session)
-            answers = signed_end.witness_head(fetch, log)
+            answers = signed_end.witness_head(fetch, log, turn_witness.owes(keeps_store, session, self.agent_id))
 
             def ended(rec: dict[str, Any]) -> str:
                 return signed_end.end_problem(cls, session, rec, self.agent_id, log, agents)
@@ -2616,7 +2651,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return rand_moves.move_plan(
                 session, action_type, payload, time.time(), self._rand_store_of(session_id), cls=cls,
                 check=lambda: rand_client.may_move(cls, action_type, view), ended=ended, head=answers,
-                view_of=view)
+                view_of=view, me=self.agent_id)
         # every move of a game that draws reads this player's private view (the beacon: a network read), off the loop
         made = await asyncio.to_thread(plan) if rand_client.checks_draw(cls, action_type) else plan()
         if isinstance(made, rand_moves.Refusal):

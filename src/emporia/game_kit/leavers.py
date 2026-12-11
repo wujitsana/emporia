@@ -8,6 +8,7 @@ waits on, who is ranked last. Pure: no relay, no clock.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from emporia import turn_witness
@@ -177,12 +178,39 @@ def is_round_proof(entry: Any) -> bool:
     return isinstance(entry, dict) and entry.get("action") == ROUND_PROOF and entry.get("sender") == LEAVE_SENDER
 
 
+#: THE closed list of the table acts this release knows (B-ZERO-2): a leave, the relay's word for a 2.1.2 client's leave,
+#: a closed-table confirmation and a round proof. A signed table act of any other action is from a newer version.
+TABLE_ACTIONS = (LEAVE, UNSIGNED_LEAVE, CONFIRM, ROUND_PROOF)
+UNKNOWN_NOTE = "an act from a newer version this checker cannot read"
+_ACT_TYPE = re.compile(r"emporia:[a-z0-9][a-z0-9-]*:v[0-9]{1,4}")
+
+
+def is_unknown_act(entry: Any) -> bool:
+    """A signed table act of a kind this release does not know (B-ZERO-2): an entry with an action that is not one of
+    `TABLE_ACTIONS`, no step (it is no move) and a payload that says what it is, `type` "emporia:<name>:v<n>" (the shape
+    of every signed act: a leave, a round proof, a future lapse), by the table or by a seat. Anything shaped like a known
+    act (a known action) or like a move (a step, or no `type`) is not it: the rules for those apply. A reader skips it
+    for every move and every draw, and reads the record "unverified" for it, never "fail"; a client never reveals a
+    secret nor settles a phase because of it."""
+    if not isinstance(entry, dict) or entry.get("genesis") or "step_number" in entry:
+        return False
+    action, pl = entry.get("action"), entry.get("payload")
+    return (isinstance(action, str) and bool(action) and action not in TABLE_ACTIONS and isinstance(pl, dict)
+            and isinstance(pl.get("type"), str) and _ACT_TYPE.fullmatch(pl["type"]) is not None)
+
+
+def unknown_note(log: list[dict[str, Any]] | None) -> str:
+    """Why a log reads "unverified" for the acts it holds that this release cannot read (`is_unknown_act`), or ""."""
+    n = sum(1 for e in log or [] if is_unknown_act(e))
+    return f"{n} act(s) in the log were not read: each is {UNKNOWN_NOTE} (it changes no move and no draw here)" if n else ""
+
+
 def not_a_move(entry: Any) -> bool:
     """An entry of the log that is a player's own signed act about the table and not a move (a leave, a round proof, a
-    closed-table confirmation), or the relay's word for a 2.1.2 client's leave (`UNSIGNED_LEAVE`). The ONE predicate:
-    every check that reads moves (`step_problem`, `unsigned_move`, `stored_moves`, the replay, the end of the play) skips
-    by it, and the witness reading counts every entry."""
-    return is_any_leave(entry) or is_round_proof(entry) or is_confirm(entry)
+    closed-table confirmation), the relay's word for a 2.1.2 client's leave (`UNSIGNED_LEAVE`), or a signed table act of a
+    newer version (`is_unknown_act`). The ONE predicate: every check that reads moves (`step_problem`, `unsigned_move`,
+    `stored_moves`, the replay, the end of the play) skips by it, and the witness reading counts every entry."""
+    return is_any_leave(entry) or is_round_proof(entry) or is_confirm(entry) or is_unknown_act(entry)
 
 
 def round_proof_entries(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:

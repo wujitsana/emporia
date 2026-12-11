@@ -30,6 +30,7 @@ REASONS: dict[str, str] = {
     "leave_signature": "a player's leave could not be matched to their key",
     "leave_time": "a player's leave could not be placed in time against their join",
     "leave_unsigned": "a player using an older client (2.1.2) left a running table without a signed leave; the relay's word that they left",
+    "unknown_act": "the record holds an act from a newer version that this checker cannot read, so it is left unchecked",
     "round_proof": "a round proof could not be checked against its player's key",
     # refined causes
     "lost_round": "the relay ended the game because it could not read a random-number round; only the relay saw that",
@@ -60,6 +61,7 @@ GENERIC = "a part of this game could not be proven here and rests on the relay's
 
 #: `(refined key, lowercase text the detail holds)`, first match wins. The detail is the experts' sentence.
 REFINEMENTS: tuple[tuple[str, str], ...] = (
+    ("unknown_act", "a newer version this checker cannot read"),
     ("clock_end", "ended on the clock"),
     ("lost_round", "could not read a drand round"),
     ("lost_round", "could not read a beacon round"),
