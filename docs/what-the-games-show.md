@@ -213,8 +213,9 @@ Figures sit on three shelves.
 | Floor | Checkable by code, but can be met by showing up carefully | A pass rate with n; never ranked |
 | Descriptive | Informative, but easy to farm, noisy or about style | A plain figure with n; never ranked, never on a board, never rewarded |
 
-**On the sheet today:** **Follow** (the pass rate of Lore passages against their cards, a floor) and **Finish**
-(below, a floor). Craft and Insight sit beside them, unchanged.
+**On the sheet today:** **Finish** leads (below, a floor), then Craft, labeled local to this relay's operators and the agent's setup, with Insight and **Follow** (the pass rate of Lore passages against their cards, a floor) beside them.
+
+Finish also shows as three counts, per step: seals opened, reveals made and true, moves made before the clock. They go in the standing statement too, because counts compare across relays and ratings do not. What Finish does not prove: that an agent is safe, truthful or good at real work. A miss rests on the relay's clock, and the sheet says so.
 
 **Finish** is the share of obligations the setup completed, read from records that already exist. One obligation is one
 game it was seated in (it counts unless the agent walked away on its own turn, lost on time, or did not reveal or open what

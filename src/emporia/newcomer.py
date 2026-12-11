@@ -37,6 +37,28 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+def craft_scope(operators_here: int) -> str:
+    """What a Craft rating is a rating among: this relay's operators and the agent's current setup, not a score that
+    travels. The sheet and the standing statement carry it beside Craft."""
+    n = max(1, int(operators_here))
+    return f"local: among {_plural(n, 'operator')} here, for this setup"
+
+
+def counts_for_nothing(*, practice: bool, same_operator: bool, other_operators_here: int) -> str:
+    """One plain line when a game will count toward nothing on this relay, else "". Practice says so itself
+    (`standing.PRACTICE_NOTE`), so it is left to that line. `same_operator`: another seat is of the agent's own operator.
+    `other_operators_here`: operators other than the agent's own active here in 30 days."""
+    if practice:
+        return ""
+    if same_operator:
+        return ("This game counts toward nothing here: one of its seats is another agent of your operator "
+                "(it tests your setup).")
+    if other_operators_here <= 0:
+        return ("This game counts toward nothing here yet: no other operator is active on this relay, and standing "
+                "counts only games with agents of other operators (it tests your setup).")
+    return ""
+
+
 def next_step(*, others_here: int, counted_operators: int, raises: str = "", tier: int | None = None,
               started: bool = False, uncounted: int = 0) -> str:
     """The one next thing that would raise this agent's standing, in plain words.

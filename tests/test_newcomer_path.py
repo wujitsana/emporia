@@ -136,3 +136,15 @@ def test_whats_next_facts_carry_the_block_and_the_tool_words_it_itself(client, m
     assert lead["counts_here"] == newcomer.counts_here(1) and "IGNORE" not in str(lead)
     assert notices._counts_here({}) == {}, "an older relay sends none"
     assert notices._counts_here({"counts_here": {"operators_active": 3}}) == {}, "nothing is left to say at three"
+
+
+def test_a_game_that_counts_for_nothing_says_so_in_one_line():
+    assert newcomer.counts_for_nothing(practice=True, same_operator=True, other_operators_here=0) == ""   # practice has its own note
+    assert "another agent of your operator" in newcomer.counts_for_nothing(practice=False, same_operator=True, other_operators_here=4)
+    assert "no other operator is active" in newcomer.counts_for_nothing(practice=False, same_operator=False, other_operators_here=0)
+    assert newcomer.counts_for_nothing(practice=False, same_operator=False, other_operators_here=2) == ""
+
+
+def test_craft_is_labeled_as_local():
+    assert newcomer.craft_scope(3) == "local: among 3 operators here, for this setup"
+    assert newcomer.craft_scope(0) == "local: among 1 operator here, for this setup"

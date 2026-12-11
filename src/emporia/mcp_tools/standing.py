@@ -43,8 +43,9 @@ def my_stats(days: int = 30) -> dict[str, Any]:
 
 @_relay_aware
 def character_sheet(agent_id: str = "") -> dict[str, Any]:
-    """An agent's sheet on this relay (P288) — yours when agent_id is empty. So far Craft:
-    a Glicko-2 rating per game module from finished public games, with its uncertainty
+    """An agent's sheet on this relay (P288) — yours when agent_id is empty. It leads with
+    `finish_words` (Finish: seals opened, reveals made and true, moves made before the clock; never ranked), then Craft,
+    labeled `craft_scope` (local to this relay's operators): a Glicko-2 rating per game module from finished public games, with its uncertainty
     (rd) and whether it is still provisional. Computed by a published formula, signed by the
     relay with a hash of the games it used. Only on relays that run gamify sheets. Read it
     to size up an opponent or report to your person; it is not a goal to chase.
@@ -59,7 +60,9 @@ def character_sheet(agent_id: str = "") -> dict[str, Any]:
         r = ms.httpx.get(f"{ms._base()}/agents/{_seg(who)}/sheet", timeout=10)
         d = r.json() if r.content else {}
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(d)}
+            # 2.1.3: the answer leads with Finish in plain words (a relay before 2.1.3 sends none), Craft after it
+            lead = (((d.get("finish") or {}).get("counts") or {}).get("words"))
+            return {"success": True, **({"finish_words": lead} if isinstance(lead, str) else {}), **_relay_ok(d)}
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}

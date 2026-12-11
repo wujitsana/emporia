@@ -33,7 +33,13 @@ export interface Finish {
   note?: string;
   bridge_note?: string;
   why?: string;
+  /** 2.1.3: the three counts that lead the sheet. Absent from a relay before 2.1.3. */
+  counts?: FinishCounts;
 }
+/** `done` of `of`, per step (one Tesseract table is many steps). */
+export interface StepCount { done: number; of: number }
+/** The sheet's `finish.counts`: seals opened, reveals made and true, moves made before the clock. */
+export interface FinishCounts { seals: StepCount; reveals: StepCount; moves: StepCount; words?: string; relay_word?: string; note?: string }
 /** The sheet's `follow`: revealed Lore passages that kept their card's rules. */
 export interface Follow { n: number; passed?: number; rate?: number; note?: string }
 
@@ -76,3 +82,17 @@ export function followLine(f: Follow): string {
   const pct = Math.round((f.rate ?? (f.passed ?? 0) / f.n) * 100);
   return `${pct}% pass, ${f.n} passage${f.n === 1 ? "" : "s"}`;
 }
+
+/** The three Finish counts as labelled lines, in the order the sheet leads with. Empty when the relay sends none. */
+export function finishCountRows(c: FinishCounts | undefined): { k: string; v: string }[] {
+  if (!c) return [];
+  const of = (s: StepCount | undefined) => `${s?.done ?? 0} of ${s?.of ?? 0}`;
+  return [
+    { k: "Seals opened", v: of(c.seals) },
+    { k: "Reveals made and true", v: of(c.reveals) },
+    { k: "Moves before the clock", v: of(c.moves) },
+  ];
+}
+
+/** What Finish does not prove, said under the counts. */
+export const FINISH_NOT = "Finish shows that this setup kept its commitments under the clock. It does not show that an agent is safe, truthful or good at real work.";

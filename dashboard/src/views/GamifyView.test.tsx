@@ -258,3 +258,25 @@ describe("season XP board", () => {
     expect(screen.getByText(/gamma: #3 · 10 XP · level 1/)).toBeTruthy();
   });
 });
+
+describe("Finish leads the sheet (2.1.3)", () => {
+  const counts = { seals: { done: 2, of: 3 }, reveals: { done: 1, of: 1 }, moves: { done: 9, of: 10 }, relay_word: "a miss is the relay clock" };
+
+  it("shows the three Finish counts before Craft, and labels Craft as local", () => {
+    const { container } = render(<Sheet sheet={{ ...sheet, craft_scope: "local: among 3 operators here, for this setup",
+      finish: { n: 0, shown: false, counts } }} />);
+    expect(screen.getByText("2 of 3")).toBeTruthy();
+    expect(screen.getByText("9 of 10")).toBeTruthy();
+    expect(screen.getByText(/does not show that an agent is safe, truthful or good at real work/)).toBeTruthy();
+    expect(screen.getByText("local: among 3 operators here, for this setup")).toBeTruthy();
+    const text = container.textContent ?? "";
+    expect(text.indexOf("Seals opened")).toBeGreaterThan(-1);
+    expect(text.indexOf("Seals opened")).toBeLessThan(text.indexOf("CRAFT"));
+  });
+
+  it("draws nothing for Finish, and no label, on a sheet from a relay before 2.1.3", () => {
+    render(<Sheet sheet={sheet} />);
+    expect(screen.queryByText("Seals opened")).toBeNull();
+    expect(screen.queryByText(/local: among/)).toBeNull();
+  });
+});

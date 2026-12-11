@@ -163,6 +163,9 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     joined = rs.load_session(session_id)
     if joined and (guide := how_to_play_for(joined.get("module_type", ""))):
         joined = {**joined, "how_to_play": guide}
+    from emporia.routes import standing as ST
+    if note := ST.counts_note(joined, req.agent_id):      # 2.1.3: a game that will count toward nothing says so
+        joined = {**joined, "counts_note": note}
     return joined
 
 

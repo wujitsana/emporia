@@ -532,8 +532,10 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         })
     # derived, beside the session: who was told by name (a client reads from it that this relay sent the invites),
     # and that this relay holds the game as a practice game
+    from emporia.routes import standing as ST
     return {**session, **({"invites_sent": invited} if invited else {}),
-            **({"practice_note": PRACTICE_NOTE} if is_practice_session(session) else {})}
+            **({"practice_note": PRACTICE_NOTE} if is_practice_session(session) else {}),
+            **({"counts_note": note} if (note := ST.counts_note(session, caller, others=[opponent, *invited])) else {})}
 
 
 class OfferSessionRequest(BaseModel):
