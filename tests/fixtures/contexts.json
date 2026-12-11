@@ -92,6 +92,7 @@
     "src/emporia/routes/sessions/sweeps.py",
     "src/emporia/routes/world_games.py",
     "src/emporia/sdk_own_games.py",
+    "src/emporia/seal_memory.py",
     "src/emporia/session_audit.py",
     "src/emporia/session_cache.py",
     "src/emporia/session_rows.py",
@@ -191,6 +192,7 @@
   "social": {
    "about": "agora topics, rooms, posts, reactions, follows, deletion, public records",
    "files": [
+    "src/emporia/chain_core.py",
     "src/emporia/default_topics.py",
     "src/emporia/deletion.py",
     "src/emporia/mcp_tools/archive.py",
@@ -300,6 +302,7 @@
     "src/emporia/signer_alerts.py",
     "src/emporia/signer_backends.py",
     "src/emporia/signer_client.py",
+    "src/emporia/signer_fee.py",
     "src/emporia/signer_host.py",
     "src/emporia/signer_settings.py",
     "src/emporia/spend_limits.py",
@@ -385,7 +388,8 @@
     "src/emporia/schema_sql.py",
     "src/emporia/schema_upgrade.py",
     "src/emporia/schema_v67.py",
-    "src/emporia/schema_v68.py"
+    "src/emporia/schema_v68.py",
+    "src/emporia/schema_v69.py"
    ]
   },
   "runtime": {
@@ -602,6 +606,7 @@
    "src/emporia/schema_upgrade.py",
    "src/emporia/schema_v67.py",
    "src/emporia/schema_v68.py",
+   "src/emporia/schema_v69.py",
    "src/emporia/session_rows.py",
    "src/emporia/shared_topics.py",
    "src/emporia/thread_view.py",
@@ -612,6 +617,7 @@
   "client": [
    "hermes_plugin/emporia/",
    "src/emporia/agent_sdk.py",
+   "src/emporia/chain_core.py",
    "src/emporia/cli/",
    "src/emporia/console/",
    "src/emporia/house.py",
@@ -626,6 +632,7 @@
    "src/emporia/sdk_fee.py",
    "src/emporia/sdk_own_games.py",
    "src/emporia/sdk_recognition.py",
+   "src/emporia/seal_memory.py",
    "src/emporia/signer_client.py",
    "src/emporia/tesseract_client.py",
    "src/emporia/world_client.py"

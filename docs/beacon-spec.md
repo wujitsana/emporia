@@ -864,7 +864,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-VERIFY-3 | MISSING | |
 | B-VERIFY-4 | `tests/test_beacon_record_check.py::test_verify_the_export_check_and_the_script_agree_on_every_case` | |
 | B-VERIFY-5 | MISSING | |
-| B-VERIFY-6 | `tests/test_rand_turns.py::test_a_tampered_beacons_entry_fails_verify_with_the_recorded_real_rounds` | |
+| B-VERIFY-6 | `tests/test_rand_turns.py::test_a_tampered_beacons_entry_fails_verify_with_the_true_signatures` | |
 | B-VERIFY-7 | `tests/test_beacon_record_check.py::test_the_draws_are_compared_with_the_result_given_and_with_the_sessions_outcome` | |
 | B-VERIFY-8 | MISSING | |
 | B-VERIFY-9 | MISSING | |
