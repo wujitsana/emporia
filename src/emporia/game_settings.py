@@ -49,7 +49,11 @@ GUARD_WITHHOLD = "withhold-v2"
 #: claim, or a claim without it (made before this guard), is never failed for that. Like `withhold-v2` it is not a thing to
 #: find in the record, and `guards_of` (what the record carries) leaves it out: it is the client's, `guards_for(witness=)`.
 GUARD_WITNESS = "witness"
-GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN, GUARD_WITHHOLD, GUARD_WITNESS)
+#: A third marker (B-DUE-1): "my game's deadlines are drand rounds fixed by signed data" (`clock_rounds`). It binds exactly when
+#: every seat's signed claim carries it (`marked(..., GUARD_CLOCK_ROUNDS)`), so a table with a 2.1.2 seat, whose client signs no
+#: claim, plays by the relay's clock as before. Not a thing to find in the record (`guards_of` leaves it out), like the two above.
+GUARD_CLOCK_ROUNDS = "clock-rounds"
+GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN, GUARD_WITHHOLD, GUARD_WITNESS, GUARD_CLOCK_ROUNDS)
 #: Where the relay states the outcome in the table's `state.metadata`; `finding` fails a record whose stored value is
 #: not what the players' signed claims say.
 WITHHOLD_KEY = "withhold_v2"
@@ -69,12 +73,15 @@ def settings_sha256(config: Mapping[str, Any] | None) -> str:
     return hashlib.sha256(canonical(settings_of(config)).encode()).hexdigest()
 
 
-def guards_for(*, commits: bool, creation: bool, withhold: bool = False, witness: bool = False) -> list[str]:
+def guards_for(*, commits: bool, creation: bool, withhold: bool = False, witness: bool = False,
+               clock_rounds: bool = False) -> list[str]:
     """The guards of a game that commits (`commit`, `seen`) and/or names a round at creation, sorted, the
-    `withhold-v2` marker of a game that has that rule, and the `witness` marker of a client that signs a witness on every
-    act (a game that draws, on a relay that takes one)."""
+    `withhold-v2` marker of a game that has that rule, the `witness` marker of a client that signs a witness on every
+    act (a game that draws, on a relay that takes one), and the `clock-rounds` marker of a client that holds the game to
+    deadlines in drand rounds (on a relay that says it does)."""
     return sorted(g for g, on in ((GUARD_COMMIT, commits), (GUARD_SEEN, commits), (GUARD_CREATION, creation),
-                                  (GUARD_WITHHOLD, withhold), (GUARD_WITNESS, witness)) if on)
+                                  (GUARD_WITHHOLD, withhold), (GUARD_WITNESS, witness),
+                                  (GUARD_CLOCK_ROUNDS, clock_rounds)) if on)
 
 
 def signs_witness(session: Mapping[str, Any] | None, player: str) -> bool:
@@ -90,10 +97,11 @@ def withholds(module: Any) -> bool:
     return bool(getattr(module, "WITHHOLD_V2", False))
 
 
-def marked(claims: Mapping[str, Any] | None, players: list[str]) -> bool:
-    """Whether every player's signed claim carries the `withhold-v2` marker: the table is then scored by the new rule."""
+def marked(claims: Mapping[str, Any] | None, players: list[str], guard: str = GUARD_WITHHOLD) -> bool:
+    """Whether every player's signed claim carries the rule marker `guard` (`withhold-v2` unless another is named, such as
+    `clock-rounds`): the table is then held to that rule. One seat without it (a 2.1.2 client signs no claim) and it is not."""
     return bool(players) and all(
-        isinstance((claims or {}).get(p), Mapping) and GUARD_WITHHOLD in ((claims or {})[p].get("guards") or [])
+        isinstance((claims or {}).get(p), Mapping) and guard in ((claims or {})[p].get("guards") or [])
         for p in players)
 
 
@@ -254,7 +262,7 @@ def creator_problem(session: Mapping[str, Any], mine: Mapping[str, Any], creator
     if claim["sha256"] != mine["sha256"]:
         return (f"the settings {creator} signed are not the ones this game shows ({session.get('session_id')}): the relay "
                 "states other rules than its creator agreed to, so nothing was joined")
-    if missing := sorted(set(mine["guards"]) - set(claim["guards"]) - {GUARD_WITHHOLD, GUARD_WITNESS}):
+    if missing := sorted(set(mine["guards"]) - set(claim["guards"]) - {GUARD_WITHHOLD, GUARD_WITNESS, GUARD_CLOCK_ROUNDS}):
         return f"{creator} did not sign the guard(s) {', '.join(missing)} this game carries: nothing was joined"
     at = str(entry.get("at") or "")
     if not creator_key:

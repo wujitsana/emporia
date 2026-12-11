@@ -19,7 +19,7 @@ Every rule the beacon (`emporia:rand:v1`) must hold, numbered. One rule, one id,
   fails when a rule has no test marked with its id.
 
 The groups, with the letters the master plan (section 4.4) uses for them: ZERO (I1), CHAIN (A), CLOCK (C), ROUND (N),
-COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CLIENT (X), VERIFY and REPLAY (R), N1, BIND.
+COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), DUE, WITHHOLD, CLIENT (X), VERIFY and REPLAY (R), N1, BIND.
 
 ## Rule zero
 
@@ -641,6 +641,38 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `routes/sessions/finish.py:65-76`, `routes/sessions/sweeps.py:101-102`.
 - **Status:** holds
 
+## Due rounds
+
+### B-DUE-1
+- **Rule:** The deadline of every act of a game that draws is a drand round fixed by data the players already signed: the
+  table's round (the commitments), the move limit (the signed settings), the round a move names, and the log's order.
+  `k = ceil(limit / 3 s)` rounds is one move's time, never fewer seconds than the limit gave (no seat gets less time than the
+  relay's clock gave it). Spillway: the round the move before named + `k` (the table's round for the first move). Auction and
+  dealt Blotto: the table's round + phase x `k`. Liar's dice and Bargain, a time bank: the table's round + (i + 1) x `k`,
+  `i` the move's index in the signed log (a seat that moves early keeps the time; the catch: it may then sit for one long
+  wait). Tesseract v2 already does this (`round_deadlines`). No new signed field and no new payload key: a table is held to
+  these deadlines exactly when every seat's signed claim carries the guard `clock-rounds` (`game_settings.GUARD_CLOCK_ROUNDS`,
+  `marked(claims, players, GUARD_CLOCK_ROUNDS)`); a table with a 2.1.2 seat, which signs no claim, plays by the relay's clock as
+  before. A relay takes an act of a marked table only while its due round is not published (`clock_rounds.may_take`), and a
+  client stops `CLIENT_MARGIN_ROUNDS` earlier by its own drand clock.
+- **Enforced by:** relay, client, verifier.
+- **Code:** `clock_rounds.py` (`k_rounds`, `chained_due`, `phase_due`, `bank_due`, `last_act_bound`, `may_take`,
+  `client_stop_round`), `game_settings.py` (`GUARD_CLOCK_ROUNDS`, `guards_for(clock_rounds=)`, `marked`).
+- **Status:** planned 2.1.4 (the schedules are pure functions with tests; no relay clock, game module or client reads them yet,
+  and no client signs the guard: every timeout still reads "unverified" as in B-ZERO-1 row 8)
+
+### B-DUE-2
+- **Rule:** An end on time of a marked table names the due round, stores that round's drand signature, and is never before it
+  (`clock_rounds.end_problem`): a clock end whose due round is not the one the signed data fixes, whose signature is missing or
+  not drand's, or whose awaited act is in the signed log is a FAIL (today "unverified"). A relay may end a table later than the
+  due round (after an outage it gives the mover its time): later is always provable, earlier never is. An act whose own
+  witness `seen` has reached its due round is a FAIL too (`clock_rounds.act_late_problem`, the B-WITNESS-4 reading with one more
+  named round).
+- **Enforced by:** verifier.
+- **Code:** `clock_rounds.py` (`end_problem`, `act_late_problem`).
+- **Status:** planned 2.1.4 (the two checks are pure functions with tests; the relay does not store a due round or its signature
+  yet, and no reader calls them, so a timeout reads "unverified" until a table is marked and they are wired)
+
 ## Withholding and forfeits
 
 ### B-WITHHOLD-1
@@ -1196,6 +1228,8 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-LOST-4 | `tests/test_beacon_relay_waits.py::test_a_void_while_a_players_signed_act_carried_a_newer_round_fails` | `tests/test_beacon_relay_waits.py::test_a_round_a_player_hands_the_relay_is_kept_with_its_signed_act_and_the_table_reads_it` |
 | B-LOST-5 | `tests/test_beacon_hold.py::test_a_dice_table_with_no_round_still_ends_on_its_clock` | |
 | B-LOST-6 | `tests/test_verify_safe_ends.py::test_the_clock_end_changes_nothing_in_the_stored_data` | |
+| B-DUE-1 | `tests/test_clock_rounds.py::test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_limit` | the marker: `tests/test_clock_rounds.py::test_the_clock_rounds_guard_binds_only_when_every_seat_signed_it` |
+| B-DUE-2 | `tests/test_clock_rounds.py::test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signature` | |
 | B-WITHHOLD-1 | `tests/test_bargain.py::test_a_refused_reveal_forfeits_and_the_other_scores_by_its_own_hand` | |
 | B-WITHHOLD-2 | `tests/test_beacon_refusals_seats.py::test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_or_the_bidder` | |
 | B-WITHHOLD-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |
