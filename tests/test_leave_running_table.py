@@ -257,7 +257,7 @@ def test_a_tesseract_mark_is_read_from_the_log_order_and_never_from_a_time(beaco
                    "signature": "y"} for i, p in enumerate(seats)}
     mod = TS.TesseractModule()
     state = mod.initial_state(seats, {"players": 3, "rand": {"scope": "s", "commits": commits}})
-    at = lambda **kw: SessionState(data={**state.data, **kw}, current_agent="", step_number=0, metadata=state.metadata)  # noqa: E731
+    at = lambda **kw: SessionState(data={**state.data, **kw}, current_agent="", step_number=0, metadata=state.metadata)
     assert mod.seat_left(at(), "c") == {"epoch": 1}, "nothing logged: out from round 1"
     assert mod.seat_left(at(seals={"1": {"c": {"commitment": "x"}}}), "c") == {"epoch": 1}, "a seal not opened is not opened"
     assert mod.seat_left(at(seals={"1": {"c": {}}}, opens={"1": {"c": {}}}), "c") == {"epoch": 2}, "a push it opened counts"

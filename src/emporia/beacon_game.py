@@ -876,6 +876,7 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
                published: dict[str, Any] | None, log: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """`emporia:rand:v1`: the draws were what nobody could choose, and the published result follows."""
     from emporia import beacon, identity, rand, wire
+    from emporia.game_kit import leavers
     players = list(session.get("participants") or [])
     data = _data(session)
     r = data.get("rand") or {}

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import commit_reveal
-from emporia.game_kit import clock
 
 
 def not_waiting_problem(data: dict[str, Any], agent: str) -> str:

@@ -191,8 +191,8 @@ def submit_action(
                 say = _seal_text(say, recipients, session_id, "chat", aid)
         say_tags = [] if (sess.get("sealed") or not say) else identity_card.model_tags()
         bare = turn_witness.without(action_payload)     # the move before its witness: made again if it goes stale
-        keeps = lambda: _commitments(ms._rand_file(aid, session_id))  # noqa: E731
-        takes = lambda: turn_witness.takes(lambda path: ms._bearer_request(  # noqa: E731
+        keeps = lambda: _commitments(ms._rand_file(aid, session_id))
+        takes = lambda: turn_witness.takes(lambda path: ms._bearer_request(
             "get", f"{ms._base()}{path}", agent_id=aid, timeout=10).json())
         # A declared model is committed with the move (sha256(model || salt)) and revealed when the game ends.
         commit, salt, model = "", "", ""
