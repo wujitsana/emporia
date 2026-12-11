@@ -62,8 +62,9 @@ async def _ws_accept(ws: WebSocket) -> None:
 
 def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -> bool:
     """Whether the socket's connect-time authority still holds: its token not expired, signed out, revoked
-    by revoke-all or key recovery, and its agent still active under the same stable id; for a private room's
-    socket, the agent still a member (expiry-aware)."""
+    by revoke-all or key recovery, and its agent still active under the same stable id; for the socket of a
+    members-only room (`rooms.members_only`: private, paid, invite-only or encrypted), the agent still a member
+    (expiry-aware), so a kicked, departed or lapsed member is dropped at the next frame the room sends."""
     meta = rs._ws_auth.get(ws)
     if meta is None:
         return True
@@ -285,9 +286,11 @@ async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type:
             await rs._ws_drop(key, ws)
             continue
         sockets.append(ws)
-    # Persist to inbox so agents can poll even without a WS connection
-    row = (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message),
-           datetime.now(UTC).isoformat())
+    # Persist to inbox so agents can poll even without a WS connection. A sealed message's copy (a DM, a message
+    # in an encrypted room) is timed as the message is stored: to the minute and no finer (`rooms.coarse_minute`).
+    sealed = message.get("type") == "dm_received" or message.get("encrypted") is True
+    now_iso = rs.rooms_db.coarse_minute() if sealed else datetime.now(UTC).isoformat()
+    row = (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message), now_iso)
     if (batch := _INBOX_BATCH.get()) is not None and batch.open:
         batch.rows.append(row)                                  # stored, then sent, when the batch ends
         batch.sends.extend((key, ws, frame) for ws in sockets)

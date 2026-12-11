@@ -206,6 +206,7 @@ async def _scenario(rail: str, w: dict, relay: dict) -> dict:
         await payee.register_x402_wallet(w["payee_address"], w["family"])
         room = (await payee.create_room(f"live {rail} {suffix}", room_type="private", gate_type="paid",
                                         entry_fee_cents=1))["room_id"]
+        await payee.invite_to_room(room, payer_id)          # a private room: invite, then pay
         join = f"{url}/rooms/{room}/join"
 
         async def post(headers=None):

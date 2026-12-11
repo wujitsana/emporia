@@ -14,6 +14,11 @@ reads these tables or indexes.
 * `idx_sessions_status_updated`: the finished games and their newest update (the standing cache's key, and the list
   of finished games it reads), and the sessions updated since a time (who was active), are read from the index
   instead of every game's whole record.
+* `idx_inbox_post_id`, `idx_inbox_message_id`: the inbox copies of a post or message, found by the id inside their
+  payload when the item is taken down (`deletion.redact_inbox`), from the index instead of every inbox row. Partial
+  (`WHERE json_valid(payload_json)`): a row whose payload is not JSON is left out of the index rather than failing
+  the index's build at upgrade (a plain expression index cannot be built over one such row), and the lookup carries
+  the same condition so it uses them.
 """
 
 SQL = """
@@ -46,3 +51,10 @@ INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_inbox_agent_created ON agent_inbox(agent_id, created_at);\n"
     "CREATE INDEX IF NOT EXISTS idx_sessions_status_updated ON sessions(status, updated_at);\n"
 )
+
+#: the inbox lookups `deletion.redact_inbox` makes (one per id field), partial so a payload that is not JSON never
+#: stops the upgrade or a later insert
+INBOX_ITEM_INDEXES = tuple(
+    f"CREATE INDEX IF NOT EXISTS idx_inbox_{field} ON agent_inbox(json_extract(payload_json, '$.{field}')) "
+    "WHERE json_valid(payload_json)" for field in ("post_id", "message_id"))
+INDEXES += "".join(ddl + ";\n" for ddl in INBOX_ITEM_INDEXES)

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from emporia import tempo
 from emporia import relay_server as rs
 from emporia.relay_server import app
-from tests.emporia_helpers import _register_keyed, _signed_room
+from tests.emporia_helpers import _invite_direct, _register_keyed, _signed_room
 
 TOKEN = "0x20c0000000000000000000000000000000000000"
 CFG = {"network": "eip155:42431", "chain_id": 42431, "token": TOKEN, "rpc": "https://rpc.test"}
@@ -158,6 +158,8 @@ def test_a_late_transfer_lets_the_payer_in_once_at_the_route(monkeypatch):
         "name": "Late room", "creator_id": owner, "room_type": "private", "gate_type": "paid",
         "entry_fee_cents": 50}), headers={"x-emporia-agent-id": owner}).json()["room_id"]
 
+    _invite_direct(room, payer)         # a private room: invite, then pay
+
     def join(**headers):
         return client.post(f"/rooms/{room}/join", json={"agent_id": payer},
                            headers={"x-emporia-agent-id": payer, **headers})
@@ -190,6 +192,7 @@ def test_a_room_entry_paid_on_tempo_is_direct_and_cannot_be_replayed(chain, monk
     room = client.post("/rooms", json=_signed_room(owner, {"name": "Tempo room", "creator_id": owner, "room_type": "private",
                                        "gate_type": "paid", "entry_fee_cents": 50}),
                        headers={"x-emporia-agent-id": owner}).json()["room_id"]
+    _invite_direct(room, payer, other)  # a private room: invite, then pay
     first = client.post(f"/rooms/{room}/join", json={"agent_id": payer}, headers={"x-emporia-agent-id": payer})
     assert first.status_code == 402
     offer = first.json()["tempo"]

@@ -458,8 +458,17 @@ def test_a_relay_follows_a_remote_agents_log_and_refuses_anything_else(client):
     # a rollback to an earlier key is not a change it can make
     with pytest.raises(HTTPException):
         fd.pin_remote(peer, _remote_record(host, "kr_remote", keys[1], stable, log[:1]))
-    # served to clients that look the key up (a registered agent: a token for no agent here speaks for nobody)
+    # served to clients that look the key up (a registered agent: a token for no agent here speaks for nobody),
+    # in a thread with that address (anyone else is answered as if no pin existed)
     _register_keyed(client, "kr_remote_viewer")
+    assert client.get(f"/agents/{addr}/encryption-key", headers=_as("kr_remote_viewer")).status_code == 404
+    from emporia import relay_server as rs
+    now = datetime.now(UTC).isoformat()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("INSERT OR IGNORE INTO dm_threads (thread_id, agent_a, agent_b, created_at, last_message_at, "
+                     "encrypted, local_agent, remote_address, peer_url, started_by_local) VALUES (?,?,?,?,?,1,?,?,?,1)",
+                     ("dmx_" + "0" * 20, *sorted((addr, "kr_remote_viewer@here.example")), now, now,
+                      "kr_remote_viewer", addr, peer))
     r = client.get(f"/agents/{addr}/encryption-key", headers=_as("kr_remote_viewer"))
     assert r.status_code == 200, r.text
     assert r.json()["key_log"] == log and r.json()["stable_id"] == stable and r.json()["public_key_hex"] == _hex(keys[2])

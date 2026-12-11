@@ -16,7 +16,7 @@ import pytest
 from emporia import rooms as rooms_db
 from emporia.relay_server import DATABASE_PATH, get_db
 from tests.emporia_helpers import (
-    _X402_ENV, _X402_EXTRA, _register, _register_keyed, _signed_kick, _signed_room,
+    _X402_ENV, _X402_EXTRA, _invite_direct, _register, _register_keyed, _signed_kick, _signed_room,
     _x402_payment_signature_header,
 )
 
@@ -70,6 +70,7 @@ def _paid_room(client, owner: str, cents: int = 100, **extra) -> str:
 
 
 def _join(client, room_id: str, payer: str, cents: int | None = None):
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
     headers = {"x-emporia-agent-id": payer}
     if cents is not None:
         headers["PAYMENT-SIGNATURE"] = _header(cents)
@@ -589,6 +590,7 @@ def test_a_case_variant_of_a_configured_network_reads_no_setting_and_is_refused(
     header = _x402_payment_signature_header({
         "scheme": "exact", "network": "EIP155:8453", "amount": str(100 * 10_000), "asset": "0xUSDCFAKE",
         "payTo": OWNER_WALLET, "maxTimeoutSeconds": 300, "extra": _X402_EXTRA})
+    _invite_direct(room_id, payer)
     r = client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
                     headers={"x-emporia-agent-id": payer, "PAYMENT-SIGNATURE": header})
     assert r.status_code == 402 and "mismatch" in r.text

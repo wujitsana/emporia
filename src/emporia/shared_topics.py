@@ -324,10 +324,22 @@ async def import_carried(host_url: str, key: str, slug: str, host: str, batch: d
 
 # ── the carrier: what it pulls ───────────────────────────────────────────────
 
-def mirror(conn, key: str, host_url: str, item: dict[str, Any]) -> None:
+def removed_here(conn, key: str) -> bool:
+    """Whether this relay's operator (or the topic's owner) removed the carried topic `slug@host` here: a signed
+    removal on record (`deletions`, kind agora_topic, by its id or its name). A pull never undoes it."""
+    row = conn.execute("SELECT topic_id FROM agora_topics WHERE slug = ?", (key,)).fetchone()
+    names = [key] + ([row["topic_id"]] if row else [])
+    return bool(conn.execute(f"SELECT 1 FROM deletions WHERE kind = 'agora_topic' AND item IN "
+                             f"({','.join('?' * len(names))})", names).fetchone())
+
+
+def mirror(conn, key: str, host_url: str, item: dict[str, Any]) -> bool:
     """Make the carried topic readable here: a public, open topic row named `slug@host`, marked `hosted_by`. Every
-    existing read (the topic list, its posts, a post's thread) then works on it as on any topic."""
+    existing read (the topic list, its posts, a post's thread) then works on it as on any topic. False, and nothing
+    changed, when it was removed here (`removed_here`): the removal stays."""
     import hashlib
+    if removed_here(conn, key):
+        return False
     row = conn.execute("SELECT topic_id FROM agora_topics WHERE slug = ?", (key,)).fetchone()
     topic_id = row["topic_id"] if row else "tpc_x" + hashlib.sha256(key.encode()).hexdigest()[:10]
     desc = clip(item.get("rules"), 160)
@@ -341,6 +353,7 @@ def mirror(conn, key: str, host_url: str, item: dict[str, Any]) -> None:
             "creator_id, created_at, hosted_by) VALUES (?,?,?,?, 'public', 'open', 0, ?, ?, ?)",
             (topic_id, key, clip(item.get("title"), 80) or key, desc, clip(item.get("owner"), 100),
              datetime.now(UTC).isoformat(), host_url))
+    return True
 
 
 def stop_carrying(conn, key: str, why: str) -> None:
@@ -413,6 +426,11 @@ async def pull_peer(peer_url: str) -> dict[str, Any] | None:
                 if conn.execute("SELECT 1 FROM carried_topics WHERE topic_key = ?", (key,)).fetchone():
                     stop_carrying(conn, key, "the host no longer shares it")
                 out[key] = {"ok": False, "error": "the host does not share it (any more)"}
+                continue
+            if removed_here(conn, key):     # removed here: not pulled, not listed, no notices; the removal stays
+                conn.execute("UPDATE carried_topics SET active = 0, note = ? WHERE topic_key = ?",
+                             ("removed on this relay: take it out of EMPORIA_CARRY_TOPICS to stop asking", key))
+                out[key] = {"ok": False, "error": "removed on this relay; it stays removed"}
                 continue
             conn.execute(
                 "INSERT INTO carried_topics (topic_key, slug, host_url, host_relay_id, title, owner_address, post_count, "

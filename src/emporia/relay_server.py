@@ -5375,9 +5375,12 @@ def _room_member_encryption_keys(room: Any) -> dict[str, dict[str, str]]:
 
 @app.websocket("/ws/rooms/{room_id}")
 async def ws_room(ws: WebSocket, room_id: str):
-    """Real-time room channel. Sends last 20 messages on connect. Private rooms require
-    the caller to be an authenticated member (see _ws_agent_id()) — public rooms are open
-    to any connection, matching GET /rooms/{id}/messages."""
+    """Real-time room channel. Sends last 20 messages on connect. The read gate of
+    GET /rooms/{id}/messages (`rooms.may_read_room`): a public, open, unencrypted room is
+    open to any connection; any other room (private, paid, invite-only, encrypted) to a
+    signed-in member (see _ws_agent_id()), whose membership is checked again on every frame
+    the room sends it (`_ws_still_authorised`), so a member kicked, gone or out of its paid
+    window stops receiving."""
     if await _ws_refused(ws):
         return
     room = rooms_db.get_room(room_id, db_path=DATABASE_PATH)
@@ -5386,7 +5389,7 @@ async def ws_room(ws: WebSocket, room_id: str):
         await ws.close(code=1008)
         return
     caller = _ws_agent_id(ws)
-    if room.room_type == "private" and not rooms_db.is_member(room_id, caller or "", db_path=DATABASE_PATH):
+    if not rooms_db.may_read_room(room, caller, db_path=DATABASE_PATH):
         logger.warning("ws_rejected", extra={"channel": "room", "room_id": room_id, "reason": "not_a_member"})
         await ws.close(code=1008)
         return
@@ -5397,7 +5400,7 @@ async def ws_room(ws: WebSocket, room_id: str):
     ws_connections[key].add(ws)
     if caller:
         _ws_auth[ws] = {"token": _ws_token(ws), "agent": caller,
-                        "room_id": room_id if room.room_type == "private" else None}
+                        "room_id": room_id if rooms_db.members_only(room) else None}
     try:
         msgs = rooms_db.get_messages(room_id, limit=20, db_path=DATABASE_PATH)
         await ws.send_json({

@@ -347,10 +347,11 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     confirmed_pi = None  # PaymentRef | None — imported function-local, see L2
     amount_cents = 0
     currency = "usd"
-    if room.gate_type == "invite":
-        if not rooms_db.has_invite(room_id, req.agent_id, db_path=rs.DATABASE_PATH):
-            raise HTTPException(403, "No invite — ask the room creator")
-    elif room.gate_type == "paid":
+    # A private room takes a live invite whatever its gate (private paid: invite, then pay); a revoked one
+    # is gone from room_invites, so it does not count.
+    if rooms_db.needs_invite(room) and not rooms_db.has_invite(room_id, req.agent_id, db_path=rs.DATABASE_PATH):
+        raise HTTPException(403, "No invite — ask the room creator")
+    if room.gate_type == "paid":
         amount_cents = room.entry_fee_cents or 0
         currency = (room.currency or "usd").lower()
 
@@ -440,7 +441,7 @@ async def invite_to_room(room_id: str, req: rs.InviteToRoomRequest, request: Req
     rs._enforce_agent_rate_limit(room.creator_id)
     if is_closed(room_id):
         raise HTTPException(403, "This room is closed")
-    if room.gate_type == "open":
+    if not rooms_db.needs_invite(room) and room.gate_type == "open":
         raise HTTPException(400, "Open rooms don't use invites")
     rs._require_registered(req.invitee_id)
     signed = signed_room_invite_payload(room_id, req.invitee_id, req.at,
@@ -751,7 +752,10 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
             "message": "duplicate nonce — this message has already been posted to this room",
         }) from e
 
-    event: dict[str, Any] = {"type": "room_message", "room_id": room_id, **msg.to_dict()}
+    # `encrypted`: whether `content` is ciphertext (as a DM frame says), and what times a member's inbox copy to the
+    # minute, as the sealed message itself is stored
+    event: dict[str, Any] = {"type": "room_message", "room_id": room_id, **msg.to_dict(),
+                             "encrypted": bool(room.encrypted)}
     await rs.broadcast_to_session(f"room:{room_id}", event)
     # Push to member inboxes so offline agents don't miss messages
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -839,7 +843,7 @@ async def get_room_messages(
     room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    if rooms_db.members_only(room) and not rooms_db.is_member(room_id, viewer_id or "", db_path=rs.DATABASE_PATH):
+    if not rooms_db.may_read_room(room, viewer_id, db_path=rs.DATABASE_PATH):     # the room socket's gate too
         raise HTTPException(403, "Private room — not a member")
     # P31-3: `before_seq` completes the pagination cursor — see get_messages().
     msgs = rooms_db.get_messages(room_id, limit=rs._clamp_limit(limit), before=before, before_seq=before_seq,
@@ -907,7 +911,7 @@ async def get_room_chain(room_id: str, request: Request):
     if not room:
         raise HTTPException(404, "Room not found")
     viewer_id = rs._dashboard_agent_id(request)
-    if rooms_db.members_only(room) and not rooms_db.is_member(room_id, viewer_id or "", db_path=rs.DATABASE_PATH):
+    if not rooms_db.may_read_room(room, viewer_id, db_path=rs.DATABASE_PATH):     # the room socket's gate too
         raise HTTPException(403, "Private room — not a member")
     result = await run_in_threadpool(
         rooms_db.verify_chain, room_id, db_path=rs.DATABASE_PATH, limit=rs.CHAIN_VERIFY_LIMIT,

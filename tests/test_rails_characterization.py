@@ -20,7 +20,7 @@ import pytest
 
 from emporia import relay_server as rs
 from emporia import tempo
-from tests.emporia_helpers import _register_keyed, _signed_room, _x402_payment_signature_header
+from tests.emporia_helpers import _invite_direct, _register_keyed, _signed_room, _x402_payment_signature_header
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rails_402_golden.json"
 EVM_NET, SVM_NET = "eip155:8453", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
@@ -92,6 +92,7 @@ class _World:
         self.room = r.json()["room_id"]
 
     def join(self, **headers):
+        _invite_direct(self.room, self.payer)       # a private room: invite, then pay
         return self.client.post(f"/rooms/{self.room}/join", json={"agent_id": self.payer},
                                 headers={"x-emporia-agent-id": self.payer, **headers})
 

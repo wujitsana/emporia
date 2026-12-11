@@ -16,6 +16,7 @@ from emporia.relay_server import app
 from tests.emporia_helpers import (
     _X402_ENV,
     _X402_EXTRA,
+    _invite_direct,
     _register,
     _register_keyed,
     _signed_room,
@@ -66,6 +67,7 @@ def _paid_room(client, owner: str, cents: int = PRICE) -> str:
 
 
 def _join(client, room_id: str, payer: str, **headers):
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
     return client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
                        headers={"x-emporia-agent-id": payer, **headers})
 

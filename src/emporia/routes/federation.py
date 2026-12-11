@@ -252,6 +252,8 @@ async def federated_dm_in(request: Request):
     message_id = f"dmm_{_uuid.uuid4().hex[:12]}"
     with rs.DB_LOCK, rs.get_db() as conn:
         if not thread:
+            if why := fd.first_dm_refusal(conn, peer, req.to_agent):     # a daily budget of first DMs
+                raise HTTPException(429, why)
             conn.execute(
                 "INSERT INTO dm_threads (thread_id, agent_a, agent_b, created_at, last_message_at, encrypted, "
                 "local_agent, remote_address, peer_url, started_by_local) VALUES (?,?,?,?,?,1,?,?,?,0)",
