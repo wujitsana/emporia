@@ -1183,3 +1183,29 @@ def test_a_table_not_dealt_yet_names_its_own_round_and_a_finished_one_names_none
     assert draw["epoch"] == 0 and draw["round"] == data["rand"]["round"] and draw["stored"] is False
     sid, names, _ = finished(w, 3)
     assert "draw" not in _draw_of(w, sid, names[0]), "nothing is waited on once the table is over"
+
+
+def test_a_table_that_fills_tells_every_seat_once_and_the_round_comes_from_the_players_commitments(w, monkeypatch):
+    """2.1.3 S4: the wake when a table of three fills is the relay's `session_started` to each seat (a report: it wakes in
+    every mode), sent when the last seat joins and not before. The wake reads no relay time into a draw (B-ZERO-1): the
+    round the table draws from is the latest one the players' own commitments name."""
+    from emporia import rand_game
+    frames: list[tuple[str, dict]] = []
+
+    async def heard(agent, frame, *a, **k):
+        frames.append((agent, frame))
+    monkeypatch.setattr(rs, "broadcast_to_agent", heard)
+    a = agents(w, 1)[0]
+    names = [a, *(w.register(f"ts{uuid.uuid4().hex[:6]}_p{i}", operator=a) for i in range(2))]
+    sid = w.create(a, players=3, practice=True)
+    assert w.join(sid, names[1], 1).status_code == 200
+
+    def started():
+        return [(who, f) for who, f in frames if f.get("type") == "session_started" and f.get("session_id") == sid]
+    assert started() == [], "two of three seats: nobody is told a game began"
+    assert w.join(sid, names[2], 2).status_code == 200
+    assert sorted(who for who, _ in started()) == sorted(names), "every seat, once"
+    commits = rs.load_session(sid)["config"]["rand"]["commits"]
+    rnd = rand_game.game_round(commits, 3)
+    assert session_data(rs.load_session(sid))["rand"]["round"] == rnd, "the players' commitments pick the round"
+    assert all("current_agent" not in f or f["current_agent"] in names for _, f in started()), "no one is aimed at"
