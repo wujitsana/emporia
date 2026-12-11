@@ -191,10 +191,23 @@ def test_a_lost_round_reads_unverified_for_the_reason_the_spec_gives_never_ok_ne
     void. `verify_game` reads "unverified" and its `rand` finding says why (the relay could not read the round: its word,
     for the games that commit; nothing was drawn, for dealt Blotto); the exported line is never ok and never a failure;
     the script says the game has drawn nothing (exit 2) or that it is unverified (exit 3), never ok and never a failure."""
-    t = relay.table(BC.GAMES[module_type]).open()
-    rnd = C._table_round(relay.raw(t.sid, t.agents[0]))
-    relay.chain.withhold(rnd)
-    relay.chain.to_round(rnd, after=rand_game.BEACON_GIVE_UP_S + 120.0)
+    if module_type in (F.BARGAIN, F.AUCTION):
+        # The hands of these two come from a round the players read themselves; the relay needs it only to settle
+        # (B-HOLD-5), so a table is held and voided for it once the play has ended and the reveals are in. The relay
+        # alone is blind here (the players read drand): play to the reveals, then wait out the give-up time.
+        from emporia.routes import beacon as beacon_route
+        monkeypatch.setattr(beacon_route, "signature", lambda rnd: None)
+        t = relay.table(BC.GAMES[module_type]).open().deal()
+        t.play(until=lambda t: bool(BC.data_of(t.state()).get("ended")))
+        for p in BC._unrevealed(t, BC.data_of(t.state())):
+            assert t.move(p, "submit_action", t.sid, "reveal", {}, BC.WHY), t.last
+        assert relay.raw(t.sid, t.agents[0])["status"] == "active", "the relay waits for the round it cannot read"
+        relay.chain.advance(rand_game.BEACON_GIVE_UP_S + 120.0)
+    else:
+        t = relay.table(BC.GAMES[module_type]).open()
+        rnd = C._table_round(relay.raw(t.sid, t.agents[0]))
+        relay.chain.withhold(rnd)
+        relay.chain.to_round(rnd, after=rand_game.BEACON_GIVE_UP_S + 120.0)
     relay.sweep()
     relay.sweep()
     assert relay.raw(t.sid, t.agents[0])["status"] == "completed", "a round out of reach for good ends the game"

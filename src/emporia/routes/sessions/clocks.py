@@ -8,7 +8,7 @@ from typing import Any
 
 from emporia import rand
 from emporia import relay_server as rs
-from emporia.beacon_game import needed_round
+from emporia.beacon_game import Draws, needed_round
 from emporia.rand_game import ruled, session_data
 from emporia.routes.session_notify import turn_notice
 from emporia.module_sdk import (
@@ -102,27 +102,43 @@ def _watch_round(session_id: str) -> None:
     _restart(_ROUND_WATCH, session_id, _end_when_read(session_id))
 
 
+def _waits_on_rounds(module) -> bool:
+    """Whether a game's end can wait on a drand round the relay has to read: a game that commits to a round
+    (`USES_RAND`) or that declares its draws (a creation round: dealt Blotto)."""
+    return bool(getattr(module, "USES_RAND", False)) or isinstance(getattr(module, "DRAWS", None), Draws)
+
+
+def _watch_table(session_id: str, module) -> None:
+    """Start what watches a table after it opened or a move was made (B-HOLD-3): a game with clock phases has its
+    clock timer (which starts the wait for its round with it); every other game that waits on a round has the wait
+    alone, so it ends the moment the last round lands, by the path the sweep takes."""
+    if module.HAS_CLOCK_PHASE:
+        _watch_clock(session_id)
+    elif _waits_on_rounds(module):
+        _watch_round(session_id)
+
+
 async def _end_when_read(session_id: str) -> None:
-    """A Tesseract table whose last move came before the round its end needs could be read (every seat reveals its
-    secret within seconds of the last round's time, before the relay could read it) stayed active until the deadline
-    sweep's next run, minutes later. This waits for the round the table cannot go on without, from its time on (asked
-    at a growing pace, `_late_draw`), and once it is read looks at the table as the sweep does (`sweeps._end_on_time`):
-    the game ends when its round lands. It starts with the clock timer (`_watch_clock`), so only for a game with clock
-    phases (Tesseract); every other game ends at the deadline sweep's next look. A move made meanwhile hands the wait
-    to its own; the sweep is the lazy twin, since a restart loses this timer. Nothing to wait for (every round read,
-    none named): it returns."""
+    """A table whose last move came before the round its end needs could be read (every seat reveals its secret
+    within seconds of the last round's time, before the relay could read it) stayed active until the deadline sweep's
+    next run, minutes later. This waits for the round the relay itself needs to go on (`needed_round`), from its time
+    on (asked at a growing pace, `_late_draw`), and once it is read looks at the table as the sweep does
+    (`sweeps._end_on_time`): the game ends when its round lands. Every game that waits on a round has it
+    (`_watch_table`: started when the table opens and after each move; a game with clock phases starts it with its
+    clock timer). A move made meanwhile hands the wait to its own; the sweep is the lazy twin and restarts a wait a
+    restart lost. Nothing to wait for (every round read, none named): it returns."""
     s = rs.load_session(session_id)
     if not s or s.get("status") != "active":
         return
     module = get_interaction_module(s["module_type"])
-    rnd = await _round_unread(module, session_id, s)
+    rnd = await _round_unread(module, session_id, s, relay_only=True)
     if rnd is None:
         return
     await asyncio.sleep(max(0.0, rand.round_time(rnd) - datetime.now(UTC).timestamp()))
     step = int(s.get("step_number") or 0)
 
     async def read(sess: dict[str, Any]) -> bool:
-        return await _round_unread(module, session_id, sess) != rnd
+        return await _round_unread(module, session_id, sess, relay_only=True) != rnd
 
     if (s := await _late_draw(session_id, lambda now: int(now.get("step_number") or 0) == step, read)) is not None:
         await _end_on_time(module, s)
@@ -150,12 +166,14 @@ async def _clock_tick(session_id: str) -> None:
     _watch_clock(session_id)
 
 
-async def _round_unread(module, session_id: str, sess: dict[str, Any]) -> int | None:
+async def _round_unread(module, session_id: str, sess: dict[str, Any], *, relay_only: bool = False) -> int | None:
     """The round the table `sess` cannot go on without while this relay cannot read it (`sweeps._round_out`, on the
-    game with every round it can read filled in), else None. A session it cannot read waits on nothing, and the
+    game with every round it can read filled in), else None; `relay_only`: only a round the relay itself needs
+    (B-HOLD-5). A session it cannot read waits on nothing, and the
     failure is logged once per session (`_UNREAD_FAILED`): a broken module would otherwise lose its wakes unseen."""
     try:
-        return await _round_out(module, await _with_beacon(module, session_id, SessionState.from_dict(sess["state"])))
+        return await _round_out(module, await _with_beacon(module, session_id, SessionState.from_dict(sess["state"])),
+                                relay_only=relay_only)
     except Exception as e:  # noqa: BLE001 — a view only: the notice goes out as before
         if session_id not in _UNREAD_FAILED:
             if len(_UNREAD_FAILED) >= _UNREAD_FAILED_MAX:
@@ -216,8 +234,7 @@ async def _tell_when_open(session_id: str, opens_at: datetime) -> None:
     # clock until the draw).
     late = drawn == [] and "pending" not in data
     _remind_later(session_id, list(s.get("participants") or []) if late else list(waiting), 0, data)
-    if module.HAS_CLOCK_PHASE:
-        _watch_clock(session_id)            # a first round nobody seals in still tells the next
+    _watch_table(session_id, module)            # a first round nobody seals in still tells the next
     if drawn != [] and unread is None:
         return
     # The draw came after the tries (a late beacon): whoever the game waits on then is told, with its own reminder. A
@@ -295,8 +312,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
     first = (list(state.data.get("pending") or participants) if not module.TURN_ORDER
              else ([state.current_agent] if state.current_agent else []))
     _remind_later(session_id, first, 0, state.data)
-    if module.HAS_CLOCK_PHASE:
-        _watch_clock(session_id)
+    _watch_table(session_id, module)
 
 
 # The modules of this package call each other when a route runs, never while they load, so the

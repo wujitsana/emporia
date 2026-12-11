@@ -146,8 +146,7 @@ async def _leave_running(session_id: str, leaver: str, at: str, signature: str) 
             await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="hand_over",
                                                             extra={"seat_left": leaver}))
         _remind_later(session_id, waiting, step, data)
-        if module.HAS_CLOCK_PHASE:
-            _watch_clock(session_id)
+        _watch_table(session_id, module)
     return {"table": "ended" if over else "goes_on", "result": result, "session_id": session_id,
             "seats_in_play": len(in_play) - 1, **({"outcome": outcome} if over else {})}
 
@@ -286,6 +285,6 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.clocks import _forget_clock, _watch_clock
+from emporia.routes.sessions.clocks import _forget_clock, _watch_table
 from emporia.routes.sessions.rand_commits import _persist_beacon, _record_rand_result, _with_beacon
 from emporia.routes.sessions.reminders import _cancel_reminders, _remind_later, _waiting_at

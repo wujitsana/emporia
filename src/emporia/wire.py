@@ -690,6 +690,16 @@ def signed_model_reveal_payload(session_id: str, stable_id: str, reveals: list[d
                               key=lambda r: r["step"]), "at": at}
 
 
+def signed_round_proof_payload(session_id: str, stable_id: str, round_no: int, beacon_signature: str,
+                               at: str) -> dict[str, Any]:
+    """`emporia:round-proof:v1`: a player's word that it held drand round `round_no` (its signature,
+    `beacon_signature`) at `at`, handed to a relay that says it could not read that round. Anyone checks the
+    signature against the chain's pinned key (`beacon.verify`), so the relay cannot call a round out of reach once a
+    player held it (B-LOST-4). Bound to one session; a relay that does not know it never sees it."""
+    return {"type": "emporia:round-proof:v1", "session_id": session_id, "stable_id": stable_id, "round": round_no,
+            "beacon_signature": beacon_signature, "at": at}
+
+
 #: P149: a dispute's default rationale when its reason is sealed — the
 #: rationale is public, so it must not quote the reason.
 SEALED_DISPUTE_RATIONALE = "Disputing the delivery; the reason is sealed to the players."

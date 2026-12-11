@@ -271,7 +271,7 @@ class BeaconGame:
 # ── the round a table waits on (the relay's hold, its wakes and its lost-round end) ─────────────────────────────
 
 
-def needed_round(module: Any, state: SessionState) -> int | None:
+def needed_round(module: Any, state: SessionState, *, relay_only: bool = False) -> int | None:
     """The drand round the table cannot go on without right now, by the game's declaration, or None.
 
     * The round the relay must store now (`beacon_round`): a creation round until it is stored (dealt Blotto's field
@@ -282,14 +282,17 @@ def needed_round(module: Any, state: SessionState) -> int | None:
       its hand from it before its first move, though the relay reads it only to settle.
 
     The relay holds the players' clocks while this round is published and it cannot read it, tells the seats it
-    waits on when it lands, and ends the game with the stated void only if it stays out of reach for good. `state`
+    waits on when it lands, and ends the game with the stated void only if it stays out of reach for good. With
+    `relay_only` (the hold and the lost-round end, B-HOLD-5) only a round the relay itself needs to go on counts: the
+    second kind above is the players' to read (every player reads its hand from drand itself) and the relay reads it
+    to settle, so a table being played is neither held nor voided for it. `state`
     carries the rounds the relay could read already filled in (`_with_beacon`). A module that declares no draws keeps
     its own `beacon_round` when it commits (`USES_RAND`), else None."""
     draws = getattr(module, "DRAWS", None)
     if not isinstance(draws, Draws):
         return module.beacon_round(state) if getattr(module, "USES_RAND", False) else None
     rnd = module.beacon_round(state)
-    if rnd is not None or draws.read_at_start or not draws.commits:
+    if rnd is not None or draws.read_at_start or not draws.commits or relay_only:
         return rnd
     d = state.data
     if d.get("ended") or d.get("voided") or len(state.metadata.get("participants", [])) < module.seats(d):
@@ -603,6 +606,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         found = _record_status(module, session, keys, published, log)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
         return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
+    if lost_round_end_declared(session, published) and (why := lost_round_disproof(module, session, published, log)):
+        return FAIL, why
     if found is None or found[0] != OK:
         return found
     if lost_round_end_declared(session, published):
@@ -621,6 +626,58 @@ def lost_round_end_declared(session: dict[str, Any], published: dict[str, Any] |
     return any(isinstance(x, dict) and x.get("beacon_lost") is not None
                for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
                          (state.get("data") or {}).get("clock_end")))
+
+
+def lost_rounds_declared(session: dict[str, Any], published: dict[str, Any] | None = None) -> list[int]:
+    """The rounds the record's lost-round voids name (`beacon_lost`): in the result given, the session's outcome, or
+    the stored clock end."""
+    state = session.get("state") or {}
+    found: list[int] = []
+    for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
+              (state.get("data") or {}).get("clock_end")):
+        r = x.get("beacon_lost") if isinstance(x, dict) else None
+        if isinstance(r, int) and not isinstance(r, bool) and r >= 1 and r not in found:
+            found.append(r)
+    return found
+
+
+def lost_round_disproof(module: Any, session: dict[str, Any], published: dict[str, Any] | None = None,
+                        log: list[dict[str, Any]] | None = None) -> str:
+    """Why a lost-round void is disproved, or "" (B-LOST-3). A relay that ended the game because it "could not read"
+    round R is wrong when the record carries R's signature (the state's, or one a signed entry of the log holds), or
+    when a player handed the relay a verified signature of R or of a later round (`round_proofs`, B-LOST-4: the
+    chain was being read while the relay claimed it was out of reach). A signature counts only when it verifies
+    against the chain's pinned key; the relay cannot make one."""
+    from emporia import beacon
+    data = _data(session)
+    meta = (session.get("state") or {}).get("metadata") or {}
+    lost_rounds = lost_rounds_declared(session, published)
+    held: list[tuple[str, int, str]] = []        # (where it came from, round, signature)
+    for lost in lost_rounds:
+        try:
+            mine = rand_game.stored_sig(data, lost)
+            if not mine and getattr(module, "creation_round", None) and module.creation_round(data) == lost:
+                mine = rand_game.sig_bytes(data)
+        except (ValueError, TypeError, AttributeError):
+            mine = b""          # a signature that is not hex is no proof (the record's own check says so)
+        if mine:
+            held.append(("the record", lost, mine.hex()))
+    for p in meta.get("round_proofs") or []:
+        if isinstance(p, dict) and isinstance(p.get("round"), int) and isinstance(p.get("beacon_signature"), str):
+            held.append((f"a signed proof from {p.get('agent_id') or 'a player'}", p["round"], p["beacon_signature"]))
+    for e in log or []:
+        pl = e.get("payload") if isinstance(e, dict) and isinstance(e.get("payload"), dict) else {}
+        if isinstance(pl.get("round"), int) and isinstance(pl.get("beacon_signature"), str):
+            held.append(("a signed log entry", pl["round"], pl["beacon_signature"]))
+    for lost in lost_rounds:
+        for where, rnd, sig in held:
+            if (where == "the record" and rnd != lost) or (where != "the record" and rnd < lost):
+                continue
+            if beacon.verify(rnd, sig):
+                what = f"drand round {rnd}" if rnd == lost else f"drand round {rnd}, newer than round {lost},"
+                return (f"the relay ended this game as a void because it could not read drand round {lost}, and "
+                        f"{where} carries {what} with its true signature: the round was not out of reach")
+    return ""
 
 
 def _record_status(module: Any, session: dict[str, Any], keys: dict[str, str] | None,

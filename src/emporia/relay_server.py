@@ -4369,6 +4369,9 @@ async def health(request: Request):
         "schema_version": SCHEMA_VERSION,
         # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
         "attempt_keys": True,
+        # a player may hand it a drand round's signature (POST /sessions/{id}/round, `emporia:round-proof:v1`): a
+        # client sends that act only to a relay that says so (a 2.1.2 relay has no such route)
+        "round_proofs": True,
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.

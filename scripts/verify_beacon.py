@@ -71,6 +71,62 @@ def pinned_keys(relay: str, session: dict) -> dict | None:
     return keys
 
 
+def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, offline: bool, failed: int,
+                       unverified: int) -> int:
+    """A game that ended as a void because the relay "could not read" a drand round (`beacon_lost`, B-LOST-3): the
+    round is fetched from drand itself and the record is searched for its signature. A round drand serves is a FAIL:
+    it was not out of reach for good, and the printed line says when drand serves it (its publication time). A round
+    drand does not serve either, with nothing in the record, leaves the void the relay's word: UNVERIFIED. The same
+    record check `verify` runs follows (a signed proof a player handed the relay, a signature in the record or the
+    log). Returns the exit status."""
+    from datetime import UTC, datetime
+
+    from emporia import beacon, beacon_game, rand
+    lost = beacon_game.lost_rounds_declared(session)
+    print(f"  the relay ended this game as a void: it says it could not read drand round(s) {', '.join(map(str, lost))}")
+    if not beacon.bls_available():
+        print(beacon.BLS_MISSING, file=sys.stderr)
+        return 2
+    for rnd in lost:
+        when = datetime.fromtimestamp(rand.round_time(rnd), UTC).isoformat()[:19]
+        if offline:
+            print(f"  (offline: drand was not asked for round {rnd}, published at {when} UTC)")
+            continue
+        try:
+            served = beacon.fetch(int(rnd), beacon.http_get)
+        except Exception as e:  # noqa: BLE001
+            served = None
+            print(f"  could not reach drand: {e}", file=sys.stderr)
+        if served and beacon.verify(int(rnd), served):
+            failed += 1
+            print(f"  FAIL drand serves round {rnd} (published {when} UTC, signature {served[:16]}...): "
+                  "it was not out of reach, so the relay's void is not shown to be an outage")
+        else:
+            unverified += 1
+            print(f"  UNVERIFIED drand did not serve a valid round {rnd} to this machine either: whether it was "
+                  "out of reach is not shown")
+    if module is not None:
+        log = read_log(relay, session["session_id"])
+        status, why = beacon_game.check_record(module, session, keys, None, log) or (beacon_game.OK, "")
+        if status == beacon_game.FAIL:
+            failed += 1
+            print(f"  FAIL {why}")
+        elif status == beacon_game.UNCHECKED:
+            unverified += 1
+            print(f"  UNVERIFIED {why}")
+        else:
+            print(f"  ok   {why}")
+    if failed:
+        print(f"{failed} check(s) failed" + (f", {unverified} unverified" if unverified else ""))
+        return 1
+    if unverified:
+        print(f"{unverified} check(s) could not be made, or rest on the relay's word: the game is UNVERIFIED, "
+              "not shown to hold")
+        return 3
+    print("all checks hold")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("session_id")
@@ -124,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     if not created:
         latest = max(int(n.round) for n in named)
         report(rnd == latest, f"the game's round is the latest one a commitment names ({latest})")
+    if not sig and beacon_game.lost_rounds_declared(session):
+        return lost_round_verdict(session, module, keys, args.relay, args.offline, failed, unverified)
     if not sig:
         print("  the round was not needed yet: no randomness has been drawn")
         return 2 if failed == 0 else 1

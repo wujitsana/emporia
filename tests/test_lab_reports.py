@@ -435,7 +435,7 @@ def test_draws_recomputed_from_stored_moves_count_as_a_checked_result_only_when_
 
 
 def test_the_declared_result_is_asked_for_by_session_and_falls_back_to_the_sessions_outcome():
-    """P4: the result was looked for among the creator's newest 100 rows only; a busy creator or a practice game
+    """B-VERIFY-9, P4: the result was looked for among the creator's newest 100 rows only; a busy creator or a practice game
     gave none, and the overall verdict still read ok."""
     from emporia.mcp_tools.audit import _declared_result
     asked = []

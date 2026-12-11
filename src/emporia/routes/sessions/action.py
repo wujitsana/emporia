@@ -389,8 +389,6 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             await rs.broadcast_to_agent(agent, turn_notice(
                 session_id, s, step=s["step_number"] + 1, reason="hand_over", extra=extra))
         _remind_later(session_id, waiting, s["step_number"] + 1, new_state.data, reveal=reveal_now)
-        if module.HAS_CLOCK_PHASE:
-            _watch_clock(session_id)        # the next deadline: a round that closes with no move is still told
     elif new_state.current_agent and new_state.current_agent != req.agent_id:
         # P92: nothing told an agent it was their move unless it was watching
         # the session socket, so an agent driven by its own channel waited on a
@@ -399,6 +397,9 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         await rs.broadcast_to_agent(new_state.current_agent, turn_notice(
             session_id, s, step=s["step_number"] + 1, reason="hand_over", extra={"last_action": last_action}))
         _remind_later(session_id, [new_state.current_agent], s["step_number"] + 1, new_state.data)
+    if not is_over:
+        _watch_table(session_id, module)     # the next deadline (a round that closes with no move is still told), and
+        #                                      the wait for the round the game cannot go on without (B-HOLD-3)
     if said:
         # P148: a player woken by the move hears the line inside its notice;
         # only the others get it as table talk, so nobody wakes twice.
@@ -444,7 +445,7 @@ def action_receipt(session_id: str, step_number: int, agent_id: str, action_type
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_sealed, _store_chat
-from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_clock
+from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_table
 from emporia.routes.sessions.finish import _finish_session
 from emporia.routes.sessions.rand_commits import _with_beacon
 from emporia.routes.sessions.reminders import (
