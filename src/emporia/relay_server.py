@@ -3378,16 +3378,17 @@ def _ws_is_wake(scope: Any, agent: str) -> bool:
 
 
 def _ws_over(where: str, agent: str, wake: bool) -> tuple[str, int, int] | None:
-    """The cap this socket would pass (its name, the open count, the limit), or None."""
+    """The cap this socket would pass (its name, the open count, the limit), or None. Reads with .get: indexing a
+    defaultdict stores a 0, so every refused address or agent would stay behind as a key."""
     if _WS_OPEN_TOTAL[0] >= _WS_TOTAL:
         return ("relay", _WS_OPEN_TOTAL[0], _WS_TOTAL)
     if wake:
-        n = _WS_OPEN_WAKE[agent]
+        n = _WS_OPEN_WAKE.get(agent, 0)
         return ("agent_wake", n, _WS_WAKE_PER_AGENT) if n >= _WS_WAKE_PER_AGENT else None
-    if _WS_OPEN[where] >= _WS_PER_ADDRESS:
-        return ("address", _WS_OPEN[where], _WS_PER_ADDRESS)
-    if agent and _WS_OPEN_AGENT[agent] >= _WS_PER_AGENT:
-        return ("agent", _WS_OPEN_AGENT[agent], _WS_PER_AGENT)
+    if (n := _WS_OPEN.get(where, 0)) >= _WS_PER_ADDRESS:
+        return ("address", n, _WS_PER_ADDRESS)
+    if agent and (n := _WS_OPEN_AGENT.get(agent, 0)) >= _WS_PER_AGENT:
+        return ("agent", n, _WS_PER_AGENT)
     if _WS_OPEN_SHARED[0] >= _ws_shared_cap():
         return ("shared", _WS_OPEN_SHARED[0], _ws_shared_cap())
     return None

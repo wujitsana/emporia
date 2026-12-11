@@ -445,6 +445,7 @@ def _settlement_matrix_room(client, room_type, gate_type):
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
     if gate_type == "open":
+        _invite_direct(room_id, payer)      # a private room takes an invite whatever its gate
         join = client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
             headers={"x-emporia-agent-id": payer})
         assert join.status_code == 200, join.text

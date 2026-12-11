@@ -54,7 +54,8 @@ VAULT_FAMILIES = {"op": ("OP_",), "bw": ("BW_",), "vault": ("VAULT_",), "doppler
 RELAY_ONLY_NAMES = ("EMPORIA_RELAY_ENV_FILE",
                     "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT", "EMPORIA_INTEGRITY_INTERVAL_SECONDS",
                     "EMPORIA_DB_BACKUP_DIR", "EMPORIA_DB_BACKUP_KEEP", "EMPORIA_SECOND_ORDER", "EMPORIA_UPDATE_NOTE",
-                    "EMPORIA_BUILD_COMMIT", "EMPORIA_RECOGNITION")
+                    "EMPORIA_BUILD_COMMIT", "EMPORIA_RECOGNITION",
+                    "EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY")
 # Names an earlier version handed over (cards, Stripe, guardrail experiments) that no code reads any more:
 # never handed, even when a profile's .env still holds one; `emporia agent refresh` prunes them from the entry.
 # Escrow holds were removed in 2.1.2 (the relay must never decide who is paid): these four settings did nothing
@@ -79,7 +80,10 @@ RETIRED_PREFIXES = ("STRIPE_", "EMPORIA_NEMO_", "EMPORIA_STARTER_")
 # Set only by the emporia CLI for the one-shot children it runs as an agent (an operator command's single
 # sign-in): never a setting, never in an MCP entry. SSH_CONNECTION and SSH_CLIENT are the login's own (sshd sets
 # them): the browser-signing page, run only by the CLI, reads them to tell a person on another machine how to reach it.
-CLI_ONLY_NAMES = ("EMPORIA_CLI_SESSION", "SSH_CONNECTION", "SSH_CLIENT", "CLAUDECODE", "EMPORIA_AGENT_TOOL")
+# EMPORIA_PERSON_TICKET is the one-use ticket the plugin's slash handler gives the command a person typed in chat
+# (person.take_ticket): handed to the server, it would let the agent's own calls pass as the person's.
+CLI_ONLY_NAMES = ("EMPORIA_CLI_SESSION", "SSH_CONNECTION", "SSH_CLIENT", "CLAUDECODE", "EMPORIA_AGENT_TOOL",
+                  "EMPORIA_PERSON_TICKET")
 NETWORK_PREFIXES = ("EMPORIA_X402_ASSET_", "EMPORIA_X402_EXTRA_", "EMPORIA_X402_RPC_")
 _ENV_REF = re.compile(r"^\s*env:\s*([A-Z][A-Z0-9_]*)\s*$")
 

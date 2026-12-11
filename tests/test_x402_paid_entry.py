@@ -315,7 +315,12 @@ def test_an_expired_room_entitlement_blocks_the_private_room_read(client, pay):
     hdr = {"x-emporia-agent-id": payer}
     assert client.get(f"/rooms/{room_id}", headers=hdr).status_code == 200
     _expire("room", room_id, payer)
-    assert client.get(f"/rooms/{room_id}", headers=hdr).status_code == 403
+    # still invited (a private room: invite, then pay), so it sees what any invitee sees before paying: the card and
+    # the creator's signed settings, never the members or what was said
+    card = client.get(f"/rooms/{room_id}", headers=hdr)
+    assert card.status_code == 200 and card.json().get("card_only") is True
+    assert "members" not in card.json() and "messages" not in card.json()
+    assert client.get(f"/rooms/{room_id}/messages", headers=hdr).status_code == 403
 
 
 def test_an_expired_topic_entitlement_blocks_the_private_topic_read(client, pay):

@@ -208,7 +208,7 @@ def test_the_quiet_round_line_never_names_a_table_the_join_would_refuse(w):
 def test_a_challenge_without_a_poster_is_not_listed_as_practice(monkeypatch):
     """Review 3, N6: `others(None)` is False, so an empty poster passed the practice test."""
     from emporia.routes import sessions
-    monkeypatch.setattr(sessions, "open_challenges", lambda limit=50: [{"from": None, "session_id": "sess_a"},
+    monkeypatch.setattr(sessions, "open_challenges", lambda limit=50, **_: [{"from": None, "session_id": "sess_a"},
                                                                       {"from": "", "session_id": "sess_b"}])
     assert W.challenges_for("me", lambda a: False, practice=True) == []
     assert W.challenges_for("me", lambda a: True) == []

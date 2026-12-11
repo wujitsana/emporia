@@ -255,6 +255,7 @@ def test_an_sdk_agent_pays_a_rooms_entry_in_two_legs_and_joins(mock_verify, mock
         await owner.register_x402_wallet(creator_wallet)
         room = await owner.create_room(name("paid"), room_type="private", gate_type="paid", entry_fee_cents=1000)
         room_id = (room.get("room") or room)["room_id"]
+        await owner.invite_to_room(room_id, payer.agent_id)                     # a private room: invite, then pay
         from emporia.agent_sdk import PaymentRequiredError
         with pytest.raises(PaymentRequiredError) as asked:
             await payer.join_room(room_id, payer.agent_id)                      # no pay_with_x402: a 402, nothing signed

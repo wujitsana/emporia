@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "name": "tool close_room description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Wording only: members are \"taken out\" (one word for it in every agent-facing text); the tool, its parameters and what it does are unchanged."
+  }
+]

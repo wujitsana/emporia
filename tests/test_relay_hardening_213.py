@@ -228,6 +228,7 @@ def test_other_sockets_signed_in_or_not_never_take_the_wake_channels_share(monke
         with wake.websocket_connect("/ws/agent/hd-wake-agent"):
             assert rs._WS_OPEN_WAKE["hd-wake-agent"] == 1 and rs._WS_OPEN_TOTAL[0] == 3
     assert rs._WS_OPEN_SHARED[0] == 0 and rs._WS_OPEN_TOTAL[0] == 0 and not rs._WS_OPEN_WAKE
+    assert "hd-late" not in rs._WS_OPEN_AGENT and "198.51.100.12" not in rs._WS_OPEN, "a refused socket leaves no key"
 
 
 def test_an_agent_has_two_wake_channels_and_its_cap_on_other_sockets(monkeypatch):

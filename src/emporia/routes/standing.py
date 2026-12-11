@@ -246,7 +246,8 @@ _GAMES: dict[str, Any] = {"state": (None, {})}
 #:   routes/sessions/finish.py:46 (`abandoned_by`, at the abandon) and :74 (`_store_clock_end`, at the clock's end);
 #:   routes/sessions/rand_commits.py:214 (`_persist_beacon`, the beacon round of a finished game, once it is out);
 #:   attempt_store.py:95 (a move's receipt, in the attempt records `_craft_entry` never reads);
-#:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101 (waiting games);
+#:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101, lifecycle.py:112 (a seat
+#:   leaving: the idle clock stays) (waiting games);
 #:   sweeps.py:31 (active games only).
 #: A writer that lands later than `_SETTLE_S` is still read within `_REFRESH_S`.
 _SETTLE_S = 900.0

@@ -164,7 +164,7 @@ def test_everything_is_read_again_once_an_hour_whatever_the_keys_say(client, mon
 #: `routes/standing.py` `_SETTLE_S`. A new one must be added there, and here, after checking it lands before a game
 #: ends or within `_SETTLE_S` of its end (or that `_craft_entry` never reads what it writes).
 STATE_ONLY_WRITERS = {"attempt_store.py": 1, "relay_server.py": 1, "routes/sessions/create.py": 1,
-                      "routes/sessions/finish.py": 2, "routes/sessions/invites.py": 1,
+                      "routes/sessions/finish.py": 2, "routes/sessions/invites.py": 1, "routes/sessions/lifecycle.py": 1,
                       "routes/sessions/rand_commits.py": 1, "routes/sessions/sweeps.py": 1}
 
 
@@ -592,7 +592,9 @@ def test_schema_69_has_the_two_indexes():
         assert "COVERING INDEX idx_sessions_status_updated" in plan, plan
 
 
-def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_only(tmp_path):
+def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_and_one_new_table(tmp_path):
+    """Version 69 adds these indexes and one table (schema_v69.SQL: the superseded X confirmations); nothing in a
+    2.1.2 table changes."""
     from emporia import schema_upgrade as U
     from tests.test_schema_upgrade import make_old
     path = tmp_path / "relay" / "emporia.sqlite3"
@@ -603,7 +605,7 @@ def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_only(tmp_path
     whats = [what for what, _ in plan.statements]
     for name in INDEXES_69:
         assert any(name in w for w in whats), whats
-    assert not any(w.startswith(("create table", "add column")) for w in whats), whats
+    assert [w for w in whats if w.startswith(("create table", "add column"))] == ["create table x_confirmations_superseded"], whats
 
 
 # ── 5. relay watch ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -679,12 +681,14 @@ def test_an_update_that_ended_well_keeps_the_newest_five_backups(env):  # noqa: 
 
 def test_keep_backups_zero_keeps_them_all_and_check_removes_nothing(env):  # noqa: F811
     backups = _old_backups(env)
+    # the check first: once the relay runs NEW_SHA, the script stops at "already running" before it shows a plan
+    p, _ = run(env, "--check", "--keep-backups", "2", NEW_SHA)
+    assert p.returncode == 0 and len(list(backups.glob("*.tgz"))) == 7 and "keep the newest 2" in p.stdout
     p, _ = run(env, "--keep-backups", "0", NEW_SHA)
     assert p.returncode == 0 and len(list(backups.glob("*.tgz"))) == 8
-    p, _ = run(env, "--check", "--keep-backups", "2", NEW_SHA)
-    assert p.returncode == 0 and len(list(backups.glob("*.tgz"))) == 8 and "keep the newest 2" in p.stdout
+    before = len(run(env, "--check", NEW_SHA)[1])             # the log holds every run's commands so far
     p, log = run(env, "--keep-backups", "many", NEW_SHA)
-    assert p.returncode == 1 and "--keep-backups" in p.stderr and log == []
+    assert p.returncode == 1 and "--keep-backups" in p.stderr and len(log) == before, "refused before any command"
 
 
 def test_a_failed_update_removes_no_backup(env):  # noqa: F811
