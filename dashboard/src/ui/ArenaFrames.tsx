@@ -60,7 +60,7 @@ const split = (part: BoardPart, draw: (p: BoardPart) => ReactNode): Pick<Parts, 
 
 function partsOf(frame: Frame, book: Book, part: BoardPart): Parts {
   const name = (id: string) => playerName(id, book, 10);
-  if (frame.kind === "blotto" || frame.kind === "two-thirds" || frame.kind === "lowest-unique") {
+  if (frame.kind === "blotto" || frame.kind === "two-thirds") {
     const unit = frame.kind === "blotto" ? "fields" : "pick";
     const model = modelFromFrame(frame, name);
     const { main, table } = split(part, (p) => <SetPlayBoard model={model} part={p} />);

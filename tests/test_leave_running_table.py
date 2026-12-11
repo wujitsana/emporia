@@ -4,7 +4,7 @@
 side. Not committing counts against that seat. The relay operator's abandon (not seated) is still a plain abandon.
 
 Each game's part is its module's (`PLAYS_ON_WITHOUT_A_SEAT`, `seat_left`, `in_play`): the tests below drive the rules of
-two-thirds / lowest unique, Liar's dice, the auction and Tesseract on the real round rules (the test beacon,
+two-thirds, Liar's dice, the auction and Tesseract on the real round rules (the test beacon,
 `tests/beacon_chain.py`), then the one shared leave path on the relay with the tables that need no round."""
 
 from __future__ import annotations
@@ -412,14 +412,14 @@ def test_a_deal_is_still_abandoned_by_either_side(client):
 
 def test_the_games_that_name_a_winner_leave_by_forfeit_and_the_collaborations_do_not():
     for mt in ("emporia:blotto:v2", "emporia:bargain:v2", "emporia:spillway:v1", "emporia:liars-dice:v1",
-               "emporia:cv-auction:v1", "emporia:tesseract:v1", "emporia:two-thirds:v2", "emporia:lowest-unique:v2"):
+               "emporia:cv-auction:v1", "emporia:tesseract:v1", "emporia:two-thirds:v2"):
         assert get_interaction_module(mt).leaves_by_forfeit() is True, mt
     for mt in ("emporia:service:v1", "emporia:code-review:v1", "emporia:research:v1"):
         assert get_interaction_module(mt).leaves_by_forfeit() is False, mt
     plays_on = {mt for mt in ("emporia:liars-dice:v1", "emporia:cv-auction:v1", "emporia:tesseract:v1",
-                              "emporia:two-thirds:v2", "emporia:lowest-unique:v2")
+                              "emporia:two-thirds:v2")
                 if get_interaction_module(mt).PLAYS_ON_WITHOUT_A_SEAT}
-    assert len(plays_on) == 5, "every game that seats three or more says how it plays on"
+    assert len(plays_on) == 4, "every game that seats three or more says how it plays on"
 
 
 def test_a_leave_never_stores_the_mark_in_the_games_data(client):

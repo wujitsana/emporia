@@ -108,25 +108,6 @@ export const TWO_THIRDS_TIE = {
   ],
 };
 
-export const LOWEST_UNIQUE = {
-  session: session("emporia:lowest-unique:v2", { phase: "reveal", max_pick: 8, guesses: { alpha: 2, beta: 5 }, commitments: { alpha: H, beta: H } }),
-  actions: [
-    act("alpha", "commit", { commitment: H }), act("beta", "commit", { commitment: H }),
-    act("alpha", "reveal", { move: 2, nonce: "n1" }),
-    act("beta", "reveal", { move: 5, nonce: "n2" }, { result: { winner: "alpha", outcome_type: "win" } }),
-  ],
-};
-
-/** Lowest unique where the two picks collide: nobody picked a number alone. */
-export const LOWEST_UNIQUE_TIE = {
-  session: session("emporia:lowest-unique:v2", { phase: "reveal", max_pick: 8, guesses: { alpha: 3, beta: 3 }, commitments: { alpha: H, beta: H } }),
-  actions: [
-    act("alpha", "commit", { commitment: H }), act("beta", "commit", { commitment: H }),
-    act("alpha", "reveal", { move: 3, nonce: "n1" }),
-    act("beta", "reveal", { move: 3, nonce: "n2" }, { result: { winner: null, outcome_type: "draw" } }),
-  ],
-};
-
 /** Spillway (section 2.5 of the games plan): the dealt opening, the drops with the gate shut for each. */
 const spillwayData = (moves: unknown[], extra: Record<string, unknown> = {}) => ({
   cols: 6, rows: 5, drops: 4, move_time_limit_s: 600, seats: ["alpha", "beta"],

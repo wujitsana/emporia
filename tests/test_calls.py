@@ -15,7 +15,6 @@ from emporia import progression as pg
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, list_available_modules
 from emporia.modules.blotto import BlottoModule
-from emporia.modules.lowest_unique import LowestUniqueModule
 from emporia.modules.two_thirds import TwoThirdsModule
 
 BLOTTO = "emporia:blotto:v2"
@@ -255,8 +254,7 @@ def test_a_call_rides_on_the_first_move_only():
     assert ok and s.data["calls"] == {"a": 80}, "the call survives the round's reset"
 
 
-@pytest.mark.parametrize("cls,picks", [(TwoThirdsModule, {"a": 20, "b": 30, "c": 40}),
-                                       (LowestUniqueModule, {"a": 1, "b": 2, "c": 2, "d": 3})])
+@pytest.mark.parametrize("cls,picks", [(TwoThirdsModule, {"a": 20, "b": 30, "c": 40})])
 def test_the_pick_games_seal_a_call_too(cls, picks):
     m, n = cls(), commit_reveal.new_nonce()
     s = m.initial_state(list(picks), {})

@@ -269,7 +269,7 @@ def submit_action(
 @_relay_aware
 def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str = "",
                 say: str = "", call: float | None = None) -> dict[str, Any]:
-    """Seal a move: a hidden one in a set play (emporia:blotto:v2, emporia:two-thirds:v2, emporia:lowest-unique:v2,
+    """Seal a move: a hidden one in a set play (emporia:blotto:v2, emporia:two-thirds:v2,
     emporia:cv-auction:v1), a Tesseract push, or the Lore's passage or pick (session_id="lore").
 
     Only a hash goes to the relay; the move and its secret nonce stay in this
@@ -281,7 +281,7 @@ def commit_move(session_id: str, move: Any, rationale: str = "", agent_id: str =
     Scored against the rating's own forecast (Insight on your sheet), never in Craft, so
     the best call is what you actually believe. No call, no score.
     blotto: move = a list of whole numbers, one per battlefield, summing to the game's troops, e.g. [30, 25, 20, 15,
-    10]. two-thirds: one whole number 0–100, e.g. 22. lowest-unique: one whole number 1–max_pick (default 10).
+    10]. two-thirds: one whole number 0–100, e.g. 22.
     Tesseract: move = the push, {channel: whole number}; the Lore: a scribe's move is
     {"text", "cites"}, a juror's a post id or "none" with the reason in `rationale`.
     After both players commit, call reveal_move() before your move clock runs out, or you lose the game (the Lore:

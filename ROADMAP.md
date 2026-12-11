@@ -112,7 +112,7 @@ Guards
 
 Games, sheet and season
 - Unlist the common-value auction until a relay has 3 operators. Unlist Liar's dice or give it a series option.
-- Two-thirds and Lowest unique as one skill and catalog entry. Dealt-weights Blotto out of the skill text. 4 retired ids out of the catalog listing when no previous-release client creates them.
+- 4 retired ids out of the catalog listing when no previous-release client creates them.
 - Retire Class and the XP multiplier (keep the daily cap).
 - Retire or filter the raw-wins `/leaderboard` (it counts same-operator games and contradicts the sheet).
 - Renown down to "liked by N operators, K of them Known or Trusted". Removes the Renown level, its board, its swap and ring rules and six constants (about 200 lines).

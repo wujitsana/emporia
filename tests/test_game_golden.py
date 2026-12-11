@@ -193,14 +193,14 @@ def scenario_turn_order_hand_over(client, door):
 
 def scenario_simultaneous_start_and_phase_change(client, door):
     """`_start` of a simultaneous game, then submit_action's waiting list when the phase changes and when it ends."""
-    sid, players = _picks_game(client, "emporia:lowest-unique:v2", (1, 1, 3, 2))
+    sid, players = _picks_game(client, "emporia:two-thirds:v2", (50, 22, 0, 10))
     names = _labels(sid, players)
     started = door.take(names)
     nonces = {p: commit_reveal.new_nonce() for p in players}
-    for p, pick in zip(players, (1, 1, 3, 2), strict=True):
+    for p, pick in zip(players, (50, 22, 0, 10), strict=True):
         _act(client, sid, p, "commit", {"commitment": calls.commitment(pick, None, nonces[p])})
     committed = door.take(names)
-    for p, pick in zip(players, (1, 1, 3, 2), strict=True):
+    for p, pick in zip(players, (50, 22, 0, 10), strict=True):
         _act(client, sid, p, "reveal", {"move": pick, "nonce": nonces[p]})
     return {"start": started, "after_commits": committed, "after_reveals": door.take(names)}
 

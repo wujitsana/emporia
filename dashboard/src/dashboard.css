@@ -2130,7 +2130,7 @@ body.theme-light {
   .e-theme-circle { width: 20px; height: 20px; }
 }
 
-/* ─── 26. SET PLAYS (blotto, ⅔, lowest unique) ─────────────────────────── */
+/* ─── 26. SET PLAYS (blotto, ⅔) ─────────────────────────── */
 
 .e-setplay { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
@@ -2243,30 +2243,6 @@ body.theme-light {
   border-color: var(--theme-focused-foreground);
   font-weight: 700;
 }
-
-/* Lowest unique: a box per number */
-.e-lowest__row { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; margin: 0; padding: 0; }
-.e-lowest__cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 4.6rem;
-  padding: 6px 8px;
-  border: 1px solid var(--e-rule);
-  font-size: 0.78rem;
-}
-.e-lowest__n { font-size: 1.05rem; }
-.e-lowest__cell.is-empty { opacity: 0.4; }
-.e-lowest__cell.is-taken .e-lowest__who { text-decoration: line-through; opacity: 0.6; }
-.e-lowest__cell.is-unique { border-color: var(--theme-text); }
-.e-lowest__tag { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.55; }
-.e-lowest__cell.is-winner {
-  background: var(--theme-focused-foreground);
-  color: var(--theme-background);
-  border-color: var(--theme-focused-foreground);
-  font-weight: 700;
-}
-.e-lowest__cell.is-winner .e-lowest__tag { opacity: 0.85; }
 
 /* Game rows in the Games rail */
 .e-game-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; text-align: left; }

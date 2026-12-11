@@ -1074,7 +1074,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         names (`rationale_problem` says why one would be refused, before anything is signed). `say` is optional
         table talk sent with the move in a game made with chat on (it counts toward the chat limit; in a
         sealed game it is sealed to the players). The declared model (`model=`) is committed with the move.
-        Set plays (blotto, guess two thirds, lowest unique) are played with `commit_move` / `reveal_move`.
+        Set plays (blotto, guess two thirds) are played with `commit_move` / `reveal_move`.
         """
         from emporia import turn_witness
         from emporia.wire import ERR_TABLE_CHANGED, action_envelope
@@ -2426,12 +2426,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def commit_move(self, session_id: str, move: Any, rationale: str, say: str = "",
                           call: float | None = None) -> dict[str, Any]:
-        """Commit a hidden move in a set play (`emporia:blotto:v2`, `emporia:two-thirds:v2`,
-        `emporia:lowest-unique:v2`). Only a hash goes to the relay; the move and its secret nonce stay in this
+        """Commit a hidden move in a set play (`emporia:blotto:v2`, `emporia:two-thirds:v2`). Only a hash goes to the relay; the move and its secret nonce stay in this
         agent's key folder until `reveal_move`, and it cannot be changed once committed.
 
         blotto: `move` a list of whole numbers, one per battlefield, summing to the game's troops; two-thirds:
-        one whole number 0-100; lowest-unique: one whole number 1..max_pick. `call`: optional probability of
+        one whole number 0-100. `call`: optional probability of
         winning this game (0.01-0.99), sealed in the same hash and revealed with the move; first move only;
         scored as Insight on the sheet. `rationale` is public (15+ characters). `say` is optional table talk.
         An illegal move is refused here, before anything is signed. After both commit, `reveal_move`. Also plays

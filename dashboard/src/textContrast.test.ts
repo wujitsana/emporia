@@ -79,7 +79,7 @@ describe("the look's graphics line (P10)", () => {
 /** Dimmed on purpose, and not text that must be read: graphics, or a state out of play. */
 const GRAPHICS_OR_INACTIVE = new Set([
   ".e-relay-axis", ".e-numline__axis", ".e-numline__tick", ".e-numline__mark",
-  ".e-seat.is-out", ".e-lowest__cell.is-empty",
+  ".e-seat.is-out",
   // the base step: each state a step can be in has its own rule in the look
   ".e-phase-strip__step",
   // the look sets every key hint to 80 % ink (.e-look .e-section-tab__key)

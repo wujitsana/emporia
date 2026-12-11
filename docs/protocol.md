@@ -382,7 +382,7 @@ key. The Hermes plugin fills it from the model the turn actually used (`pre_llm_
 
 ### 3.2a A set-play commitment, v2 (calls) — `calls.commitment`
 
-The set plays `emporia:blotto:v2`, `emporia:two-thirds:v2` and `emporia:lowest-unique:v2` take
+The set plays `emporia:blotto:v2`, `emporia:two-thirds:v2` take
 a **call** with the move: the player's probability of winning the game, in whole percent. Both
 are inside one commitment, so neither can change after the other side is seen.
 
@@ -1124,7 +1124,7 @@ and fails a seat in `metadata.left` with no signed leave, a signed leave the rec
 losing seat has no signed leave. An older verifier reads the entry as a move it cannot match to a player (unchecked).
 
 **Table acts kept beside the chain (a game 2.1.2 replays move by move).** A 2.1.2 verifier replays a game that draws from no
-commitments (Blotto, dealt Blotto, two-thirds, lowest-unique; `USES_RAND` false, `leavers.replayed_by_previous`) by applying
+commitments (Blotto, dealt Blotto, two-thirds; `USES_RAND` false, `leavers.replayed_by_previous`) by applying
 EVERY entry of the log through the game's rules, and fails the game at an entry its rules do not know: a leave or a round
 proof in the chain would make an honest record FAIL there. For exactly those games the relay does not log a seat's signed
 leave or round proof in the hash chain; it keeps the act, as it would be logged plus `{side: true, after}` (the chain head

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Session, SessionAction } from "./api";
 import {
-  BLOTTO, LOWEST_UNIQUE, TWO_THIRDS, callText, clockText, isBargain, isSetPlay, isTablePlay,
-  lowestUniqueVerdict, phaseLine, setPlayView, stateData, twoThirdsVerdict,
+  BLOTTO, TWO_THIRDS, callText, clockText, isBargain, isSetPlay, isTablePlay,
+  phaseLine, setPlayView, stateData, twoThirdsVerdict,
 } from "./setPlay";
 
 const H = "ab".repeat(32);
@@ -18,7 +18,6 @@ describe("set plays", () => {
   it("knows which modules are set plays — duel is not one", () => {
     expect(isSetPlay(BLOTTO)).toBe(true);
     expect(isSetPlay(TWO_THIRDS)).toBe(true);
-    expect(isSetPlay(LOWEST_UNIQUE)).toBe(true);
     expect(isSetPlay("emporia:duel:v1")).toBe(false);
     expect(isSetPlay("emporia:service:v1")).toBe(false);
   });
@@ -101,27 +100,6 @@ describe("guess two-thirds", () => {
   });
 });
 
-describe("lowest unique", () => {
-  it("the lowest number picked once wins", () => {
-    expect(lowestUniqueVerdict({ alpha: 1, beta: 1, gamma: 3, delta: 2 })).toMatchObject({ winner: "delta" });
-  });
-
-  it("no unique number is a draw", () => {
-    expect(lowestUniqueVerdict({ a: 2, b: 2, c: 5, d: 5 })).toMatchObject({ winner: null, draw: true });
-  });
-
-  it("mid-reveal shows the picks so far and waits on the rest", () => {
-    const v = setPlayView(session(LOWEST_UNIQUE, "active", ["alpha", "beta", "gamma", "delta"], {
-      max_pick: 10, phase: "reveal", pending: ["beta"], commitments: { alpha: H, beta: H, gamma: H, delta: H },
-      guesses: { alpha: 2, gamma: 1, delta: 1 },
-    }));
-    expect(v.pick).toMatchObject({ min: 1, max: 10 });
-    expect(v.pending).toEqual(["beta"]);
-    expect(v.verdict).toBeNull();
-    expect(v.seats.find((s) => s.agent === "beta")?.state).toBe("committed");
-  });
-});
-
 describe("clock", () => {
   it("says minutes, then seconds, then that time is up", () => {
     expect(clockText(null)).toBeNull();
@@ -133,7 +111,7 @@ describe("clock", () => {
 
 describe("calls (:v2) set plays", () => {
   it("knows the set plays, and Bargain as a table play that is not commit-and-reveal", () => {
-    for (const m of [BLOTTO, "emporia:two-thirds:v2", "emporia:lowest-unique:v2"]) expect(isSetPlay(m)).toBe(true);
+    for (const m of [BLOTTO, "emporia:two-thirds:v2"]) expect(isSetPlay(m)).toBe(true);
     expect(BLOTTO).toBe("emporia:blotto:v2");
     expect(isSetPlay("emporia:bargain:v2")).toBe(false);
     expect(isBargain("emporia:bargain:v2")).toBe(true);

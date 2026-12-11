@@ -74,7 +74,7 @@ def parse(raw: Any, *, opponent: str | None, takes_calls: bool, named: bool = Fa
     if not isinstance(with_call, bool):
         raise ChallengeError("with_call is true or false")
     if with_call and not takes_calls:
-        raise ChallengeError("with_call is for the commit-reveal set plays (blotto, two-thirds, lowest-unique): "
+        raise ChallengeError("with_call is for the commit-reveal set plays (blotto, two-thirds): "
                              "this game takes no call")
     out["with_call"] = with_call
     if "pledge" in raw and raw["pledge"] is not None:

@@ -184,7 +184,7 @@ hands never can** (both getting more than half of the same total is impossible).
 
 | Game | Fits because |
 |---|---|
-| Blotto, two-thirds of the average, lowest unique | Commit-reveal, refereed deterministically |
+| Blotto, two-thirds of the average | Commit-reveal, refereed deterministically |
 | Calls | A sealed forecast inside the commitment, scored by Insight |
 | Bargain | §5.2 |
 | Liar's dice | Each player's dice come from `priv_i`; bids alternate until one calls; hands are checked at the end |

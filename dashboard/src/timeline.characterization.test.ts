@@ -68,12 +68,12 @@ describe("buildTimeline, as it is", () => {
 
   it("is recorded when asked", () => {
     if (proc.env.TIMELINE_RECORD) fs.writeFileSync(FILE, JSON.stringify(now, null, 1) + "\n");
-    expect(Object.keys(now.arena).length).toBeGreaterThanOrEqual(12);
+    expect(Object.keys(now.arena).length).toBeGreaterThanOrEqual(10);
   });
 
   it("covers every game kind the timeline knows", () => {
     const kinds = new Set([...Object.values(now.arena), ...Object.values(now.wire)].map((r) => r.kind));
-    for (const k of ["blotto", "two-thirds", "lowest-unique", "dice", "auction", "bargain", "spillway", "tesseract"]) {
+    for (const k of ["blotto", "two-thirds", "dice", "auction", "bargain", "spillway", "tesseract"]) {
       expect(kinds.has(k as never), k).toBe(true);
     }
   });

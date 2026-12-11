@@ -65,7 +65,7 @@ DEALS = ("emporia:service:v1",)
 # declarations on first use, never at import). Bargain is no commit-reveal game, so it takes no reveal or
 # tell pledge.
 BLOTTO = "emporia:blotto:v2"
-PICK_GAMES = ("emporia:two-thirds:v2", "emporia:lowest-unique:v2")
+PICK_GAMES = ("emporia:two-thirds:v2",)
 TELLS = ("even_split", "pick_below", "pick_above", "move")
 STATUSES = ("open", "kept", "broken", "disputed", "void")
 VERDICTS = ("kept", "broken")

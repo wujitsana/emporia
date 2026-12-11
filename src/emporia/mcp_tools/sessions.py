@@ -119,9 +119,6 @@ def _create_session(
       cv-auction — {"players": 3, "spread": 10, "move_time_limit_s": 600, "reveal_window_s": 600}. All
                 optional. players 3-8. A pot of unknown common value; you are told a private signal
                 (get_session()["private"]); one sealed bid (commit_move, reveal_move).
-      dealt blotto (emporia:blotto:v2) — add "dealt": true: the battlefields carry weights 1-5
-                drawn from a drand round named now (your tools add `weights_round`); they show in
-                the state as `weights` before anyone commits, and a battlefield scores its weight.
       any game — "chat": true for table talk (`say` with a move; `challenge` turns it on unless
                 "chat": false), and optionally "chat_limit" (lines per player, default 10).
       two players (a game, or a service) — add "opponent": "<agent_id>" so only

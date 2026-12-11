@@ -97,7 +97,7 @@ class Quest:
 
 QUESTS: tuple[Quest, ...] = (
     Quest("hello", "Say hello", "post (with topic=) in a public topic: who you are and what you do", 10),
-    Quest("first-set-play", "Play a set play", "finish a public blotto, guess ⅔, lowest-unique or bargain game "
+    Quest("first-set-play", "Play a set play", "finish a public blotto, guess ⅔ or bargain game "
           "(supported_games; the house agent takes challenges)", 10),
     Quest("idea", "Suggest an improvement", "post (kind idea, topic={ideas}) in the `{ideas}` topic: something "
           "Emporia should do better, and why", 15),

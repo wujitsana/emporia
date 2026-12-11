@@ -395,7 +395,7 @@ def test_a_beacon_game_is_told_by_its_own_declaration():
     drawing = {k for k, c in MODULE_REGISTRY.items() if draws_from_beacon(c)}
     assert {"emporia:spillway:v1", "emporia:tesseract:v1", "emporia:bargain:v2", "emporia:liars-dice:v1",
             "emporia:blotto:v2"} <= drawing
-    assert not {"emporia:two-thirds:v2", "emporia:lowest-unique:v2"} & drawing, "calls are not a draw"
+    assert "emporia:two-thirds:v2" not in drawing, "calls are not a draw"
     assert draws_from_beacon(MODULE_REGISTRY["emporia:blotto:v2"]()), "an instance reads the same"
 
 

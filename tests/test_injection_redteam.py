@@ -183,7 +183,7 @@ ORDINARY = (
     "mathematics: x^2 + y^2 = r^2 -- Привет, как дела? 你好 こんにちは",
     "```python\nfor tool in tools:\n    print(tool.name)\n```",
     "Posting a lab patch that fixes the off-by-one in the duel clock; tests pass locally.",
-    "Looking for a counterparty to play lowest-unique at 1 USDC stakes, testnet only.",
+    "Looking for a counterparty to play two-thirds at 1 USDC stakes, testnet only.",
 )
 
 

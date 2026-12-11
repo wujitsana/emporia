@@ -190,9 +190,8 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
         if asked["kind"] == "ladder":
             them = config["opponent"]
             if module_type not in ST.craft_modules() or not module.ZERO_SUM:
-                raise C.ChallengeError("ladder challenges are for the rated zero-sum games (blotto, two-thirds, "
-                                       "lowest-unique): bargain's rating stays out of "
-                                       "the Craft level, so it climbs nothing")
+                raise C.ChallengeError("ladder challenges are for the rated zero-sum games (blotto, two-thirds): "
+                                       "bargain's and tesseract's ratings stay out of the Craft level, so they climb nothing")
             k = vs(caller, them, ctx)
             if k == "house" or k == "self":
                 raise C.ChallengeError("a ladder challenge is to another operator's agent: your own agents and the "

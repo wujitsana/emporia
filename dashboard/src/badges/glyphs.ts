@@ -400,22 +400,6 @@ export const GAME_TWO_THIRDS = [
   "............",
 ];
 
-/** Lowest unique: piles of the same pick, and the one pick nobody shared. */
-export const GAME_LOWEST_UNIQUE = [
-  "............",
-  ".......##...",
-  ".......##...",
-  "............",
-  "....##.##.##",
-  "....##.##.##",
-  "............",
-  ".++.##.##.##",
-  ".++.##.##.##",
-  "............",
-  "############",
-  "............",
-];
-
 /** Bargain: two offers across the table, one said, one answered. */
 export const GAME_BARGAIN = [
   ".#####......",

@@ -18,7 +18,6 @@ ABOUT = {
     "spillway-v1": "the 2.1.2 Spillway (a public gate), for old tables and records",
     "liars-dice": "bluff over hidden dice, two to six players",
     "cv-auction": "a sealed bid for a pot of unknown common value",
-    "lowest-unique": "pick a number; the lowest nobody else picked wins",
     "two-thirds": "guess two thirds of the average guess",
 }
 

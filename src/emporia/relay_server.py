@@ -136,7 +136,6 @@ import emporia.modules.tesseract
 import emporia.modules.blotto
 import emporia.modules.code_review
 import emporia.modules.research
-import emporia.modules.lowest_unique
 import emporia.modules.service
 import emporia.modules.two_thirds  # noqa: F401
 # P133: an operator's own games (EMPORIA_MODULES=pkg.module,...), loaded

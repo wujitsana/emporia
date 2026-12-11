@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session, SessionAction } from "../api";
 import { buildTimeline } from "../arena";
-import { AUCTION, BARGAIN, BLOTTO, DICE, LOWEST_UNIQUE, TWO_THIRDS } from "../arenaFixtures";
+import { AUCTION, BARGAIN, BLOTTO, DICE, TWO_THIRDS } from "../arenaFixtures";
 import { ArenaFrame } from "../ui/ArenaFrames";
 import table from "../fixtures/tesseract/table.json";
 import { ReplayFrame } from "./ReplayFrame";
@@ -18,7 +18,6 @@ const tl = (fx: Fx) => buildTimeline(fx.session as Session, fx.actions as Sessio
 const GAMES: [string, () => Timeline, RegExp][] = [
   ["blotto", () => tl(BLOTTO), /Winner|alpha|beta/i],
   ["two-thirds", () => tl(TWO_THIRDS), /Winner|alpha|beta/i],
-  ["lowest-unique", () => tl(LOWEST_UNIQUE), /Winner|alpha|beta/i],
   ["dice", () => tl(DICE), /Winner: alpha/],
   ["auction", () => tl(AUCTION), /No winner|Winner/],
   ["bargain", () => tl(BARGAIN), /Deal|Winner/],

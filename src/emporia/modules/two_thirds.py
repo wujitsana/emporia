@@ -13,7 +13,7 @@ draw (nobody has seen anything yet). A player who committed and does not reveal
 in time — say, having seen the others' picks — is out, and the game is decided
 among those who revealed.
 
-`emporia:two-thirds:v2` and `emporia:lowest-unique:v2` (calls): the commitment
+`emporia:two-thirds:v2` (calls): the commitment
 may also seal a call, the player's probability of winning (`emporia.calls`).
 """
 
@@ -55,7 +55,7 @@ def _verdict(guesses: dict[str, int]) -> dict[str, Any]:
 
 class PickGame(InteractionModule):
     """P137b: one hidden pick per player, committed and revealed in any order,
-    with a clock per phase — the shared shape of two-thirds and lowest-unique.
+    with a clock per phase — the shape of the pick games.
     A subclass sets the bounds and decides the verdict from the picks."""
     MIN_PARTICIPANTS = 3
     DECLARES_WINNER = True

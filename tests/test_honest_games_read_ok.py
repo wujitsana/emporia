@@ -19,7 +19,7 @@ declared):
   Spillways, both Tesseracts, dealt Blotto) at its driver row's seats, and again at three or more seats where the game
   allows them (`MANY`); every act through the client path, the game ended by its own moves (never the clock, never a
   leave: `_normal_end`);
-* each game that draws nothing (two-thirds, lowest-unique, Blotto not dealt) by the signed commit-reveal the N-1
+* each game that draws nothing (two-thirds, Blotto not dealt) by the signed commit-reveal the N-1
   matrix drives (`tests/test_n1_matrix.py: pick_driver`).
 
 Then every reader of the finished game must say ok, with no unchecked finding:
@@ -86,7 +86,6 @@ MANY: dict[str, tuple[str, int, dict[str, Any]]] = {
 #: beacon game above; Blotto played without a deal draws nothing.
 PICKS: dict[str, tuple[str, int, tuple[Any, ...], dict[str, Any] | None]] = {
     "emporia:two-thirds:v2": ("emporia:two-thirds:v2", 3, (50, 22, 0), None),
-    "emporia:lowest-unique:v2": ("emporia:lowest-unique:v2", 4, (1, 1, 3, 2), None),
     "emporia:blotto:v2 (not dealt)": (BLOTTO, 2, tuple(n1.BLOTTO_FIELDS), {"rounds": 1}),
 }
 
@@ -317,7 +316,7 @@ def test_an_honest_game_of_every_beacon_game_reads_ok_in_every_reader(relay, mon
 
 @pytest.mark.parametrize("row", list(PICKS))
 def test_an_honest_game_of_every_game_that_draws_nothing_reads_ok(relay, monkeypatch, row):  # noqa: F811
-    """B-VERIFY-12: two-thirds, lowest-unique and Blotto played without a deal (commit and reveal, signed) end by their
+    """B-VERIFY-12: two-thirds and Blotto played without a deal (commit and reveal, signed) end by their
     moves and read ok in `verify_game`, the export check and the `verify` tool, with no finding unchecked. They draw
     nothing: the record check answers none, there is no witness to read and the beacon script has no round to check."""
     module_type, seats, picks, config = PICKS[row]
