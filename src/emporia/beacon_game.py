@@ -54,9 +54,12 @@ class Hidden:
 class Turn:
     """A draw per turn: `action` is the action whose payload names (`"round"`) the drand round the next turn draws
     from. `log` is the key of `state.data` that lists the turns made, each `{"n", "by", "round", ...}`; a game that
-    keeps its turns another way (sealed sets) overrides `draw_rounds`, `fill_move` and `turn_watch`."""
+    keeps its turns another way (sealed sets) overrides `draw_rounds`, `fill_move` and `turn_watch`. `also`: further
+    logs of sealed sets whose entries name a round too (Tesseract v2's `opens`): each is read against its time like
+    the main log's."""
     action: str
     log: str = "moves"
+    also: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -391,9 +394,15 @@ def _turns(module: Any, data: dict[str, Any]) -> list[tuple[str, Any, Any]]:
     turn = draws.turn if isinstance(draws, Draws) else None
     log = data.get(turn.log) if turn is not None else None
     if isinstance(log, dict):
-        return [(f"round {e}: {p}'s seal", s.get("at"), s.get("round"))
-                for e, sealed in log.items() if isinstance(sealed, dict)
-                for p, s in sealed.items() if isinstance(s, dict)]
+        out = [(f"round {e}: {p}'s seal", s.get("at"), s.get("round"))
+               for e, sealed in log.items() if isinstance(sealed, dict)
+               for p, s in sealed.items() if isinstance(s, dict)]
+        for key in turn.also:
+            more = data.get(key)
+            out += [(f"round {e}: {p}'s {key.rstrip('s')}", s.get("at"), s.get("round"))
+                    for e, sealed in (more.items() if isinstance(more, dict) else ())
+                    if isinstance(sealed, dict) for p, s in sealed.items() if isinstance(s, dict) and "round" in s]
+        return out
     if isinstance(log, list):
         return [(f"move {n}'s", m.get("at"), m.get("round")) for n, m in enumerate(log, 1) if isinstance(m, dict)]
     return []

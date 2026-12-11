@@ -307,7 +307,7 @@ class AutoReveal:
         """True when the relay's frame needs no model turn because the step it names was done here. Only a `your_turn`
         for a Tesseract table is looked at, and only its session id is used: the relay's state decides. `relay`: the
         visited relay the frame came from (empty: the home relay)."""
-        if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") != TESSERACT:
+        if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") not in (TESSERACT, "emporia:tesseract:v2"):
             return False
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"
 

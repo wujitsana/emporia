@@ -362,7 +362,9 @@ class Table:
             if not rec:
                 return {"success": False, "error": f"no sealed push of round {e} on this machine: it was sealed from "
                                                    "another install, so it cannot be opened (you will be put out)"}
-            res = self._act(session_id, "open", {"move": rec["move"], "nonce": rec["nonce"], "epoch": e},
+            payload = T.TesseractModule().fill_move("open", {"move": rec["move"], "nonce": rec["nonce"], "epoch": e},
+                                                    data, self._now())     # a v2 open names a drand round too
+            res = self._act(session_id, "open", payload,
                             f"{by_mark}opening my sealed push of round {e}", say)
             if not res.get("success"):
                 return {"success": False, "error": res.get("error") or "the relay refused the open",

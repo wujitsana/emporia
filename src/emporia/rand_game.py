@@ -236,15 +236,18 @@ def seat_problem(participants: list[str], commits: dict[str, Any]) -> str:
 #: `state.metadata["seal_round"]` value a table carries when the relay that made it states the deadline rule.
 SEAL_ROUND_DEADLINE = "deadline"
 _RULE_KEY = "_seal_round"         # a transient key on a read copy of the data: never stored, never replayed
+_WAIT_KEY = "_beacon_wait"        # likewise: the table's wait marks, read from `state.metadata` (B-HOLD-2)
 
 
 def ruled(data: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, Any]:
     """A read copy of `data` that carries the table's stated round rule (from `state.metadata`, never from the
-    replayed `data`), for `deadline_round`, and the seats that left it (`_left`, `game_kit.leavers.in_data`). A table
-    whose metadata states neither reads as before."""
+    replayed `data`), for `deadline_round`, the seats that left it (`_left`, `game_kit.leavers.in_data`) and the wait marks
+    a deadline reads (`wait_mark`). A table whose metadata states none of them reads as before."""
     rule = (metadata or {}).get("seal_round")
     gone = dict((metadata or {}).get("left") or {})      # seats that left a running table (`game_kit.leavers`, with their marks), in the order they left
-    extra = {**({_RULE_KEY: rule} if rule else {}), **({"_left": gone} if gone else {})}
+    waits = (metadata or {}).get("beacon_wait")
+    extra = {**({_RULE_KEY: rule} if rule else {}), **({"_left": gone} if gone else {}),
+             **({_WAIT_KEY: dict(waits)} if isinstance(waits, dict) and waits else {})}
     return {**data, **extra} if extra else data
 
 
@@ -320,20 +323,21 @@ def beacon_lost_outcome(rnd: int | None, **extra: Any) -> dict[str, Any]:
 
 
 def wait_mark(data: dict[str, Any], rnd: int | None) -> float:
-    """When the sweep last found `rnd` published but unread (0: never): a clock that depends on the round starts then."""
-    return float((data.get("beacon_wait") or {}).get(str(rnd), 0) or 0)
+    """When the sweep last found `rnd` published but unread (0: never): a clock that depends on the round starts then.
+    The mark is the relay's fact and lives in `state.metadata` (B-HOLD-2); `data` is a read copy that carries it
+    (`ruled`). A `beacon_wait` kept in the stored `data` (a table stored by 2.1.2 or earlier) is never read: it is
+    relay-written and signed by nobody. Only a deadline reads a mark, never a draw: the round of a Tesseract v2 round
+    is named by signed data alone (B-TURN-5)."""
+    return float((data.get(_WAIT_KEY) or {}).get(str(rnd), 0) or 0)
 
 
 def note_wait(data: dict[str, Any], metadata: dict[str, Any], rnd: int, now_ts: float, clock_key: str | None,
-              in_metadata: bool) -> tuple[dict[str, Any], dict[str, Any]]:
-    """`(data, metadata)` with the wait on `rnd` noted at `now_ts`, and the move clock `clock_key` (an ISO start time, if
-    the game keeps one) started no earlier: a player is never timed out for the relay's wait. A game whose signed log is
-    replayed against its stored `data` (`REPLAY_WITH_RAND`) keeps the mark in `metadata`: the replay compares `data`
-    and does not know the mark. (The clock key ends in `_at`, which the replay leaves out.)"""
-    if in_metadata:
-        metadata = {**metadata, "beacon_wait": {**(metadata.get("beacon_wait") or {}), str(rnd): now_ts}}
-    else:
-        data = {**data, "beacon_wait": {**(data.get("beacon_wait") or {}), str(rnd): now_ts}}
+              ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """`(data, metadata)` with the wait on `rnd` noted at `now_ts` in `metadata` (never in `data`: B-HOLD-2), and the
+    move clock `clock_key` (an ISO start time, if the game keeps one) started no earlier: a player is never timed out
+    for the relay's wait. (The clock key ends in `_at`, which a replay leaves out.) A game with clock phases keeps no
+    such key: its clock reads the mark itself (`wait_mark`)."""
+    metadata = {**metadata, "beacon_wait": {**(metadata.get("beacon_wait") or {}), str(rnd): now_ts}}
     if clock_key and data.get(clock_key):
         data = {**data, clock_key: max(datetime.fromisoformat(data[clock_key]), datetime.fromtimestamp(now_ts, UTC)).isoformat()}
     return data, metadata

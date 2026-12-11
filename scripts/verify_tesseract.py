@@ -133,6 +133,9 @@ def recompute(d: dict[str, Any], bls: bool = True) -> tuple[dict[str, Any], list
 def check_table(sess: dict[str, Any], verdict: dict[str, Any] | None, ledger: list[dict[str, Any]],
                 bls: bool = True) -> list[str]:
     d = (sess.get("state") or {}).get("data") or {}
+    if d.get("game") == "emporia:tesseract:v2" or sess.get("module_type") == "emporia:tesseract:v2":
+        return ["a v2 table draws each round from the rounds its seals AND opens name (plus a pad when a seat did not "
+                "act): this script reads v1's rule only. Read it with verify_session or scripts/verify_beacon.py"]
     got, problems = recompute(d, bls)
     if "totals" not in got:
         return problems or ["the table is not finished"]

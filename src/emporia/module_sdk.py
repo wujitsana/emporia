@@ -196,6 +196,9 @@ class InteractionModule(ABC):
     #: Whether a relay offers this game when its operator has said nothing (`EMPORIA_GAMES`, `game_kit.offered`):
     #: the recommended set. A game outside it is opt-in per relay. Services are never governed by it.
     OFFERED_BY_DEFAULT: bool = True
+    #: The short name the offered-games setting knows this game by, when it is not the one its type gives
+    #: (`game_kit.offered.short`): a game beside an earlier version of itself that stays offered.
+    OFFER_NAME: str = ""
     #: What the game says about its moves, as data (`game_kit.actions`): served in `GET /modules`, read by the plugin's
     #: default handler, so a game added here needs no new tool. Rows never name a tool, a route or a guard.
     ACTIONS: tuple[Any, ...] = ()

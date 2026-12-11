@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia.game_ids import LORE_ID, TESSERACT_ID, is_lore, world_name
+from emporia.game_ids import LORE_ID, TESSERACT_IDS, is_lore, world_name
 from emporia import own_game_moves as moves
 from emporia.mcp_tools.core import fail
 
@@ -129,7 +129,7 @@ class Tesseract:
 
 #: Module type (or the Lore's id) to its handler. A game added by a module needs no row here: the tools' own code
 #: plays it, shaped by the module's declared actions (`game_kit.actions`).
-HANDLERS: dict[str, Any] = {LORE_ID: Lore, TESSERACT_ID: Tesseract}
+HANDLERS: dict[str, Any] = {LORE_ID: Lore, **dict.fromkeys(TESSERACT_IDS, Tesseract)}
 
 
 def for_module(module_type: str) -> Any | None:

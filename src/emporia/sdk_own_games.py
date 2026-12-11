@@ -44,7 +44,7 @@ async def route(agent: Any, session_id: str, move: Any, rationale: str, say: str
     lore = game_ids.is_lore(session_id)
     if not lore and (named := await _world(agent, session_id, "open" if opening else "seal", *(() if opening else (move,)))) is not None:
         return named
-    if not lore and (await agent.get_session(session_id)).get("module_type") != game_ids.TESSERACT_ID:
+    if not lore and (await agent.get_session(session_id)).get("module_type") not in game_ids.TESSERACT_IDS:
         return None
     if (call is not None and not opening) or (lore and say):
         raise ValueError(f"{'the Lore' if lore else 'Tesseract'} takes no {'say' if lore and say else 'call'}")

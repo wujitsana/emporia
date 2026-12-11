@@ -15,7 +15,7 @@ from emporia.game_kit import offered
 from emporia.module_sdk import load_bundled_modules
 
 SIX = {"lore", "tesseract", "blotto", "bargain", "spillway", "liars-dice"}
-OPT_IN = {"cv-auction", "lowest-unique", "two-thirds"}
+OPT_IN = {"cv-auction", "lowest-unique", "two-thirds", "tesseract-v2"}   # tesseract-v2: the draw no relay time moves
 
 
 load_bundled_modules()

@@ -8,6 +8,8 @@ import re
 
 LORE_ID = "lore"
 TESSERACT_ID = "emporia:tesseract:v1"
+TESSERACT_V2_ID = "emporia:tesseract:v2"      # the same game with a draw no relay time moves (opt-in per relay)
+TESSERACT_IDS = (TESSERACT_ID, TESSERACT_V2_ID)
 
 
 def is_lore(session_id: str) -> bool:

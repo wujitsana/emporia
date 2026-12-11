@@ -48,6 +48,11 @@ from emporia.module_sdk import (
 from emporia.modules import tesseract_core as core
 
 GAME_ID = core.GAME_ID
+#: The second version of the rules (`TesseractModuleV2`): a round's drand round is fixed by signed data alone (every seal
+#: and every open names a round; a seat that did not seal or open adds a fixed pad), never by a relay time. A different
+#: draw for the same moves, so a different game: v1 stays as 2.1.2 plays it.
+GAME_ID_V2 = "emporia:tesseract:v2"
+GAME_IDS = (GAME_ID, GAME_ID_V2)
 #: the T0 report's recommended rules (the user agreed): widths 0..12, at most 4 units on a channel
 RULES_SET = core.Rules(width_cap=12, open_hi=12, unit_cap=4)
 EPOCHS = RULES_SET.epochs
@@ -57,6 +62,7 @@ INF = float("inf")
 _LEAD = rand.MIN_TURN_LEAD_ROUNDS       # as the rules text states it
 EVEN = (25, 25, 25, 25)
 PAYLOAD_KEYS = {"seal": {"commitment", "round", "epoch"}, "open": {"move", "nonce", "epoch"}}
+PAYLOAD_KEYS_V2 = {**PAYLOAD_KEYS, "open": {"move", "nonce", "epoch", "round"}}     # an open names a round too
 LIMITS = {"channels": RULES_SET.push_channels, "budget": RULES_SET.push_budget, "unit": RULES_SET.unit_cap,
           "width": [RULES_SET.width_min, RULES_SET.width_cap]}
 
@@ -88,6 +94,22 @@ def _ts(iso: str) -> float:
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
 
 
+def is_v2(data: dict[str, Any]) -> bool:
+    """Whether a table plays the second rules (its stored game id; a record is read under its module's id, and
+    `rand_problem` refuses one whose id says the other)."""
+    return data.get("game") == GAME_ID_V2
+
+
+def pad_rounds(limit_s: int) -> int:
+    """v2: how many drand rounds past everything a round's seals and opens name its draw lies when a seat did not seal
+    or did not open: two phases of the move limit, and the lead. The seat could have acted until its phase's deadline;
+    a phase starts before its first seal, so the seal deadline is at most the first seal's time plus the limit, and the
+    open deadline at most the last seal's time plus the limit (every seal and open names a round at least
+    `MIN_TURN_LEAD_ROUNDS` after its own time). The draw is then a round that was not public while the seat could
+    still act, and it comes from the rounds named and the table's limit, never from a time the relay wrote down."""
+    return -(-2 * int(limit_s) // rand.PERIOD_S) + _LEAD
+
+
 def seats(config: dict[str, Any]) -> int:
     return int(config.get("players", DEFAULTS["players"]))
 
@@ -105,7 +127,8 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
     (every deadline has passed)."""
     seats_ = list(data["seats"])
     limit = int(data["move_time_limit_s"])
-    last_round = int((data.get("rand") or {}).get("round") or 0)
+    v2 = is_v2(data)
+    last_round =int((data.get("rand") or {}).get("round") or 0)
     s = max(_ts(data["phase_started_at"]), rand_game.wait_mark(data, last_round))     # a round the relay read late starts its phase when it did
     out: set[str] = set()
     epochs: list[dict[str, Any]] = []
@@ -137,7 +160,12 @@ def flow(data: dict[str, Any], now_ts: float) -> dict[str, Any]:
                     "pending": [p for p in sealed if p not in opens], "out": out, "last_round": last_round}
         named = [int(seals[p]["round"]) for p in seals]
         re_ = max(named) if named else last_round
-        re_ = rand_game.deadline_round(re_, deadline, data, len(sealed) < len(active))
+        if v2:      # signed data only: every seal's and open's round, and a fixed pad when a seat did not act
+            re_ = max([re_, *(int(opens[p]["round"]) for p in opens)])
+            if len(sealed) < len(active) or late:
+                re_ += pad_rounds(limit)
+        else:
+            re_ = rand_game.deadline_round(re_, deadline, data, len(sealed) < len(active))
         epochs.append({"epoch": e, "round": re_, "prev_round": last_round, "opens_at": s, "seal_close": seal_close,
                        "open_close": open_close, "sealed": sealed, "opened": opened, "late": late,
                        "silent": [p for p in active if p not in seals],
@@ -275,7 +303,7 @@ def view_of(data: dict[str, Any], now_ts: float | None = None) -> dict[str, Any]
     pl = play(data, now_ts)
     fl = pl["flow"]
     end = rand_game.view_end(data)
-    out: dict[str, Any] = {"game": GAME_ID, "epochs": EPOCHS, "phase": "ended" if end else fl["phase"], "epoch": fl["epoch"],
+    out: dict[str, Any] = {"game": data.get("game") or GAME_ID, "epochs": EPOCHS, "phase": "ended" if end else fl["phase"], "epoch": fl["epoch"],
                            "pending": list(fl["pending"]), "by": clock.iso(fl["deadline"]), "opens_at": clock.iso(fl["opens_at"]),
                            "limits": LIMITS, "channels": list(core.channel_ids()), "out": sorted(fl["out"]),
                            "dealt": pl["dealt"], "rules": PARAGRAPH,
@@ -403,13 +431,14 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         settings = {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
+        v2 = self.MODULE_TYPE == GAME_ID_V2
         r = dict(config.get("rand") or {})
         commits = dict(r.get("commits") or {})
         rnd = rand_game.game_round(commits, settings["players"])
         return SessionState(
             data={
                 **settings,
-                "game": GAME_ID,
+                "game": self.MODULE_TYPE,
                 "practice": is_practice(config),
                 "seats": list(participants),
                 "phase": "seal", "epoch": 1,
@@ -424,7 +453,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             current_agent=participants[0],
             step_number=0,
             metadata={"participants": participants, "created_at": rand_game.now().isoformat(),
-                      "seal_round": rand_game.SEAL_ROUND_DEADLINE},
+                      **({} if v2 else {"seal_round": rand_game.SEAL_ROUND_DEADLINE})},
         )
 
     # ── the beacons ───────────────────────────────────────────────────────────
@@ -497,8 +526,10 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
     def fill_move(self, action_type: str, payload: dict[str, Any], data: dict[str, Any],
                   now_ts: float) -> dict[str, Any]:
         """A seal names the round its pulses come from: five rounds ahead of now, later than the last round named.
-        The tools add it; the agent types only its push."""
-        if action_type != "seal" or not isinstance(payload, dict) or "round" in payload:
+        The tools add it; the agent types only its push. An open of a v2 table names one too (the same lead): the
+        round's draw is fixed after every open."""
+        if action_type not in (("seal", "open") if is_v2(data) else ("seal",)) \
+                or not isinstance(payload, dict) or "round" in payload:
             return payload
         offered = (data.get("board") or {}).get("name_round")
         if offered is None:        # the raw state: what this machine's own reading of the board would offer
@@ -569,8 +600,9 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return False, f"The {ph} phase of round {e} is over"
         if me not in fl["pending"]:
             return False, f"You already did your {ph} for round {e}"
-        if set(payload) != PAYLOAD_KEYS[ph]:
-            return False, f"a {ph} is {{{', '.join(sorted(PAYLOAD_KEYS[ph]))}}}"
+        keys = PAYLOAD_KEYS_V2[ph] if is_v2(data) else PAYLOAD_KEYS[ph]
+        if set(payload) != keys:
+            return False, f"a {ph} is {{{', '.join(sorted(keys))}}}"
         if isinstance(payload["epoch"], bool) or payload["epoch"] != e:
             return False, f"this is round {e}: name epoch {e}"
         if ph == "seal":
@@ -579,6 +611,9 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             if why := rand_game.turn_round_problem(payload["round"], fl["last_round"], now_ts, self.DRAWS.words):
                 return False, why
             return True, ""
+        if "round" in keys and (why := rand_game.turn_round_problem(payload["round"], fl["last_round"], now_ts,
+                                                                    self.DRAWS.words)):
+            return False, f"your open names a drand round too (the round's draw is fixed after every open): {why}"
         committed = ((data.get("seals") or {}).get(str(e)) or {}).get(me, {}).get("commitment")
         if not commit_reveal.matches(committed or "", payload["move"], payload["nonce"]):
             return False, "This open does not match your seal"
@@ -602,7 +637,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         elif action.action_type == "open":
             move = core.validate_move(payload["move"], RULES_SET)
             data["opens"].setdefault(str(payload["epoch"]), {})[me] = {
-                "move": move, "nonce": payload["nonce"], "at": now.isoformat()}
+                "move": move, "nonce": payload["nonce"], "at": now.isoformat(),
+                **({"round": int(payload["round"])} if is_v2(data) else {})}
         elif action.action_type == "reveal":
             data["rand"]["reveals"][me] = {"s": payload["s"], "nonce": payload["nonce"]}
             sig0 = _sig(data, data["rand"].get("round"))
@@ -736,7 +772,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
                         same = (pl.get("commitment"), pl.get("round")) == (rec.get("commitment"), rec.get("round"))
                     else:
                         try:
-                            same = pl.get("nonce") == rec.get("nonce") and \
+                            same = pl.get("nonce") == rec.get("nonce") and pl.get("round") == rec.get("round") and \
                                 core.validate_move(pl.get("move"), RULES_SET) == rec.get("move")
                         except ValueError:
                             same = False
@@ -757,7 +793,10 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
         round that closed with a seat that sealed nothing takes its drand round from the round's deadline, which
         the relay's clock and the times it recorded decide; nothing a player signed fixes it. A table that
-        states the round rule (`metadata.seal_round`) and one that does not read the same."""
+        states the round rule (`metadata.seal_round`) and one that does not read the same. A v2 table has no such
+        round: its drand round comes from the rounds the seals and opens name, and a fixed pad (`pad_rounds`)."""
+        if is_v2(data):
+            return ""
         try:
             silent = [str(e["epoch"]) for e in flow(data, INF)["epochs"] if e["silent"]]
         except (KeyError, ValueError, TypeError, IndexError):
@@ -781,6 +820,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
     def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         if list(players) != list(data.get("seats") or []):
             return "the game's seats are not its players"
+        if is_v2(data) != (self.MODULE_TYPE == GAME_ID_V2):
+            return f"the record states the rules of {data.get('game') or GAME_ID}, and this game plays {self.MODULE_TYPE}'s"
         for e in range(1, EPOCHS + 1):
             seals = (data.get("seals") or {}).get(str(e)) or {}
             opens = (data.get("opens") or {}).get(str(e)) or {}
@@ -788,6 +829,8 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
                 if p not in players:
                     return f"round {e}: {p} sealed but is not seated"
                 if p in opens:
+                    if ("round" in opens[p]) != is_v2(data):
+                        return f"round {e}: {p}'s open " + ("names no drand round" if is_v2(data) else "names a drand round, which only a v2 table's opens do")
                     mv = opens[p]["move"]
                     if not commit_reveal.matches(sl["commitment"], mv, opens[p]["nonce"]):
                         return f"round {e}: {p}'s opened push is not what it sealed"
@@ -807,6 +850,11 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
                 if rnd <= prev:
                     return f"round {ep['epoch']}: {p}'s seal names round {rnd}, not later than round {prev}"
                 _ts(sl["at"])          # a readable time (the round's window of it: `beacon_game.turn_window_problem`)
+            for p, op in ((data.get("opens") or {}).get(str(ep["epoch"])) or {}).items():
+                if is_v2(data):
+                    if isinstance(op["round"], bool) or not isinstance(op["round"], int) or int(op["round"]) <= prev:
+                        return f"round {ep['epoch']}: {p}'s open names round {op['round']}, not later than round {prev}"
+                    _ts(op["at"])
             prev = ep["round"]
         pub = data.get("published") or {}
         if "opening" in pub and pub["opening"] != pl["opening"]:
@@ -881,3 +929,31 @@ def badge_facts(data: dict[str, Any]) -> dict[str, Any]:
         return {"finished": [], "winners": [], "seats": len(data["seats"]), "practice": True}
     return {"finished": list(rk["valid"]), "winners": list(rk["winners"]) if len(rk["winners"]) == 1 else [],
             "seats": len(data["seats"])}
+
+
+_V2_DRAW_RULE = (
+    "Each seal and each open names a drand round (your tools add it); the round's draw is the latest round any of "
+    "them names, so it is fixed after every open: nobody opens knowing it. When a seat did not seal, or sealed and did "
+    "not open, the draw is that round plus a fixed pad of two move limits' worth of drand rounds and the lead "
+    "(`move_time_limit_s` x 2 / 3, plus 3): the rounds the table's own signed moves name and its settings, never a time "
+    "the relay wrote down. An open is {\"move\", \"nonce\", \"epoch\", \"round\"}.")
+
+
+@register_module
+class TesseractModuleV2(TesseractModule):
+    """Tesseract v2 (`emporia:tesseract:v2`): the same game, with a draw no relay time can move. v1's round for a table
+    where a seat sealed nothing came from the seal deadline (the relay's recorded times), and a seat could open after
+    its round's draw was public. Here every seal and every open names a drand round, the round's draw is the latest of
+    them (fixed after every open), and a seat that did not act adds a pad fixed by the table's move limit
+    (`pad_rounds`): `flow` reads nothing the relay wrote for a draw (B-TURN-5, B-TURN-6). A table of v1 plays as 2.1.2
+    plays it; v2 is opt-in (`EMPORIA_GAMES=default,tesseract-v2`), and a 2.1.2 client cannot play it."""
+
+    MODULE_TYPE = GAME_ID_V2
+    OFFERED_BY_DEFAULT = False
+    OFFER_NAME = "tesseract-v2"
+    DRAWS = Draws(table=[Public("opening"), Hidden("target")], turn=Turn("seal", log="seals", also=("opens",)),
+                  words={"last_round": "the round before"})
+    RULES = TesseractModule.RULES.replace("Tesseract (v1)", "Tesseract (v2)").replace(
+        "Each seal names a drand round (your tools add it); the round's draw is the latest round its seals name, or the seal\n"
+        "deadline's round when a seat never sealed.", _V2_DRAW_RULE)
+    HOW_TO_PLAY = TesseractModule.HOW_TO_PLAY

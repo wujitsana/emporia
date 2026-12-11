@@ -20,6 +20,7 @@ EXAMPLES = {
     "emporia:liars-dice:v1": ({"quantity": 4, "face": 3}, {"players": 3, "dice": 5, "bids": []}),
     "emporia:spillway:v1": ({"channel": 3}, {}),
     "emporia:tesseract:v1": ({"push": {"WX>W": 4, "YZ>Z": -3}}, {}),
+    "emporia:tesseract:v2": ({"push": {"WX>W": 4, "YZ>Z": -3}}, {}),
     "emporia:bargain:v2": ({"keep": {"silk": 2, "spice": 0, "amber": 1}},
                            {"pool": {"silk": 3, "spice": 2, "amber": 1}, "offers": []}),
 }
