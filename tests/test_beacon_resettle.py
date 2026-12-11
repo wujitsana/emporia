@@ -47,10 +47,11 @@ def _rules_outcome(sid):
 
 
 def _step_one_pushes(t, s):
-    """As the driver's Tesseract step, but the first seat seals a real push: points come from pushes, so a table where
-    every seat pushes nothing is always a tie."""
+    """As the driver's Tesseract step, but two seats seal real pushes in different channels: points come from a seat's
+    own pushes (plus or minus, by its secret target), so all-empty tables always tie, one pusher ties the other two
+    whenever it loses points, and with two pushers a tie needs two equal scores."""
     for i, p in enumerate(t.agents):
-        if "sealed" in t.tool(p, "commit_move", t.sid, {"push": {"XYZ>XY": 4} if i == 0 else {}}, BC.WHY):
+        if "sealed" in t.tool(p, "commit_move", t.sid, {"push": ({"XYZ>XY": 4}, {"XY>X": -4}, {})[min(i, 2)]}, BC.WHY):
             return True
     for p in t.agents:
         got = t.tool(p, "reveal_move", t.sid, BC.WHY)
