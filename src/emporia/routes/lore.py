@@ -1479,19 +1479,22 @@ def _inbox_row(agent: str, chapter: str, due: str) -> str | None:
 
 
 def happening_line(conn) -> dict[str, Any] | None:
-    """The digest line: the latest canon passage's first sentence and its ref."""
+    """The digest line: the latest canon passage's first sentence and its ref. A practice relay's line is its latest
+    practice page's, marked `practice: true` (counts toward nothing); a relay that has a live canon shows the live one."""
     if relay_modules.off_because("lore", "book"):
         return None
     try:
         _ledger, slots, _at = sequence()
     except HTTPException:
         return None
-    for s in reversed(slots):
-        v = s.get("verdict") or {}
-        if s.get("called") and s["mode"] == "live" and v.get("canon") and not v.get("provisional"):
-            text = _passage_text(conn, v["canon"])
-            return {"label": s["inputs"]["numbering"]["label"], "first_sentence": C.first_sentence(" ".join(text.split())),
-                    "ref": f"post:{v['canon']}", "untrusted": True}
+    for want in ("live", "practice"):
+        for s in reversed(slots):
+            v = s.get("verdict") or {}
+            if s.get("called") and s["mode"] == want and v.get("canon") and not v.get("provisional"):
+                text = _passage_text(conn, v["canon"])
+                return {"label": s["inputs"]["numbering"]["label"],
+                        "first_sentence": C.first_sentence(" ".join(text.split())), "ref": f"post:{v['canon']}",
+                        "untrusted": True, **({"practice": True} if want == "practice" else {})}
     return None
 
 

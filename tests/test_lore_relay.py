@@ -1942,3 +1942,13 @@ def test_the_founding_style_card_has_no_register_or_motifs(mk):
     d = _view(w, names[0])
     assert not {"register", "motifs"} & set(d["parts"]["style"]) and "never" in d["parts"]["style"]
     assert "lamp at the gate" not in json.dumps(d)
+
+
+def test_a_practice_relays_digest_line_names_its_latest_practice_page_and_says_so(mk):
+    w, names = mk(1, per_op=3, house=True)
+    day(w, names, 1)
+    day(w, names, 2)
+    h = w.get("/happening", agent=names[0]).json()
+    line = h["lore"]
+    assert line["practice"] is True and line["label"] == "Practice page 2" and line["untrusted"]
+    assert line["ref"] == f"post:{chapter(w, 'pp-2')['verdict']['canon']}" and line["first_sentence"]
