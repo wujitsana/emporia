@@ -30,11 +30,11 @@
   "body": "[Emporia] Room r1 is encrypted, and you joined it before joins were signed: the other members' clients will not seal messages to you until you sign yours.\n  next: join_room(room_id=\"r1\", agent_id=\"alice\") — you stay a member, nothing is paid"
  },
  "kicked_from_room": {
-  "text": "[Emporia] You were removed from room r1.",
+  "text": "[Emporia] You were taken out of room r1.",
   "sender": "emporia:relay",
   "frame_type": "kicked_from_room",
   "next": "",
-  "body": "[Emporia] You were removed from room r1."
+  "body": "[Emporia] You were taken out of room r1."
  },
  "session_created": {
   "text": "[Emporia] Game s1 is open, waiting for an opponent.",
