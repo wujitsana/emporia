@@ -803,6 +803,22 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   relay refuses a claim that is not what it stores. A joiner refuses to join a game whose creator's claim is missing,
   over other settings, lacks a guard it expects or is not the creator's signature under its pinned key)
 
+### B-VERIFY-12
+- **Rule:** An honest game, played to its normal end (by its moves: not the clock, not a leave) by clients of this
+  release that all move in time and reveal, reads "ok" in every reader (`verify_game`, the export check,
+  `beacon_game.check_record`, the witness reader `turn_witness.read`, `scripts/verify_beacon.py` and the `verify` tool)
+  with nothing unchecked, for every game the relay offers (`game_kit.offered`, the opt-in `tesseract-v1` and
+  `spillway-v1` too). No feature may add a step of a normal game that rests on the relay's word. The endings that may
+  read "unverified" are a closed list (the clock end, a silent seat, a lost round, an act with no witness, a game of
+  2.1.2 clients), each tied to its rule in `tests/test_honest_games_read_ok.py`.
+- **Enforced by:** verifier.
+- **Code:** `verify.py` (`verify_game`), `beacon_game.py` (`check_record`, `witness_finding`), `turn_witness.py` (`read`),
+  `scripts/verify_beacon.py`, `mcp_tools/audit.py` (`verify_session`).
+- **Status:** gap (V1: `scripts/verify_beacon.py` reads dealt Blotto "unverified" for an honest game: with no player
+  commitment `pinned_keys` returns None (`scripts/verify_beacon.py:63`) and the script reports the commitment
+  signatures "not checked" (`scripts/verify_beacon.py:216`); every other reader reads it ok. The test holds the row as a
+  strict known gap)
+
 ## Replay of the signed log
 
 ### B-REPLAY-1
@@ -1092,6 +1108,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-VERIFY-9 | `tests/test_beacon_review_verifier.py::test_a_game_with_no_declared_result_is_unchecked_never_a_silent_pass` | `tests/test_beacon_review_verifier.py::test_a_clock_end_naming_another_winner_on_a_game_the_rules_cannot_decide_never_reads_ok` |
 | B-VERIFY-10 | `tests/test_beacon_verify_hardening.py::test_a_clock_end_that_changes_a_decided_game_fails` | |
 | B-VERIFY-11 | `tests/test_game_settings.py::test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_and_reads_ok` | `tests/test_game_settings.py::test_a_signed_guard_the_record_no_longer_carries_fails`; the relay's door: `tests/test_game_settings.py::test_a_create_with_a_signed_claim_is_kept_and_served_with_the_creation` |
+| B-VERIFY-12 | `tests/test_honest_games_read_ok.py::test_an_honest_game_of_every_beacon_game_reads_ok_in_every_reader` | the games that draw nothing: `tests/test_honest_games_read_ok.py::test_an_honest_game_of_every_game_that_draws_nothing_reads_ok`; every offered game has a row: `tests/test_honest_games_read_ok.py::test_every_game_the_relay_offers_has_an_honest_row_here`; the closed list of endings that may read "unverified": `tests/test_honest_games_read_ok.py::test_the_unverified_endings_are_tied_to_their_rule_and_test` |
 | B-REPLAY-1 | `tests/test_verify.py::test_a_rewritten_move_is_caught_by_its_signature` | |
 | B-REPLAY-2 | `tests/test_record_integrity.py::test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked` | |
 | B-REPLAY-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |

@@ -177,7 +177,7 @@ _EXIT = {0: OK, 1: FAIL, 3: UNVERIFIED, 2: UNREADABLE}
 
 
 def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], docs: dict[str, dict[str, Any]],
-                monkeypatch, capsys) -> Reading:
+                monkeypatch, capsys, tail: int = 600) -> Reading:
     """`scripts/verify_beacon.py --offline` on `session` and its signed `log`, with the players' documents `docs`."""
     mod = script_module()
 
@@ -199,7 +199,7 @@ def read_script(sid: str, session: dict[str, Any], log: list[dict[str, Any]], do
         capsys.readouterr()
         return Reading(RAISED, f"{type(exc).__name__}: {exc}")
     out = capsys.readouterr()
-    return Reading(_EXIT.get(code, f"exit {code}"), (out.out + out.err)[-600:])
+    return Reading(_EXIT.get(code, f"exit {code}"), (out.out + out.err)[-tail:])
 
 
 def read_all(record: dict[str, Any], line: dict[str, Any] | None, played: Played, monkeypatch, capsys) -> dict[str, Reading]:
