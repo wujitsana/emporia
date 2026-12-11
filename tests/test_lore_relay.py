@@ -1863,3 +1863,13 @@ def test_the_next_view_tells_a_writer_how_its_last_passage_fared(mk):
     with w.tools(mine["author"]) as t:             # the tool passes it on
         out = t.lore()
     assert out["last"]["chapter"] == "1"
+
+
+def test_a_practice_page_sees_the_last_practice_canon_as_previous(mk):
+    w, names = mk(1, per_op=3, house=True)
+    day(w, names, 1)
+    day(w, names, 2)
+    canon_text = next(p["text"] for p in chapter(w, "pp-1")["passages"] if p["canon"])
+    parts = _view(w, names[0])["parts"]
+    got = parts["canon"][0] if parts["kind"] == "scribe" else parts["previous_last"]
+    assert got == canon_text

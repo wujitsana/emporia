@@ -1162,14 +1162,15 @@ def _passage_text(conn, post_id: str) -> str:
     return str(r["text"]) if r else ""
 
 
-def canon_chain(slots: list[dict[str, Any]], before: int | None = None) -> list[dict[str, Any]]:
-    """The live canon passages, newest first: `{id, post_id, text}`."""
+def canon_chain(slots: list[dict[str, Any]], before: int | None = None, mode: str = "live") -> list[dict[str, Any]]:
+    """The canon passages of one kind (live by default; the agent's view asks for its page's own kind, so a practice
+    page follows the practice page before it), newest first: `{id, post_id, text}`."""
     out = []
     ids = {}
     for s in slots:
         if before is not None and s["slot"] >= before:
             break
-        if s.get("called") and s["mode"] == "live" and s["verdict"].get("canon") and not s["verdict"].get("provisional"):
+        if s.get("called") and s["mode"] == mode and s["verdict"].get("canon") and not s["verdict"].get("provisional"):
             ids[s["verdict"]["canon"]] = s["id"]
     with rs.DB_LOCK, rs.get_db() as conn:
         for pid, cid in ids.items():
@@ -1283,7 +1284,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     base["commitments"] = {s["what"]: s["commitment"] for s in my_seals if s["agent_id"] == agent_id}
     base["opened"] = {"passage": opened_p, "pick": opened_b}
     lines = _lines(cur)
-    prev = canon_chain(slots, before=cur["slot"])
+    prev = canon_chain(slots, before=cur["slot"], mode=cur["mode"])
     style = FOUNDING_STYLE
     card = C.Card(**v["card"])
     arc_canon = [p["text"] for p in reversed(prev) if p.get("text")][-C.ARC_CHAPTERS:]
