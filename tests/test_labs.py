@@ -851,3 +851,324 @@ def test_a_lab_subject_is_unique_whatever_its_case(client, tmp_path, monkeypatch
     lb2.subject = lb.subject.upper()
     lb2.repo, lb2.commit = make_repo(tmp_path, "y" + lb2.slug, stable_of(lb2.creator), [stable_of(lb2.maint)])
     assert lb2.create().status_code == 409
+
+
+# ── the lab loop (2.1.3): thread status from a maintainer's signed word ──────
+
+def lab_say(client, lb, sender, text, reply_to, label="", kind=None):
+    """A signed room message in the lab's room, through the relay's own route (joins the sender first)."""
+    from emporia import room_post
+    from tests.test_rooms_v2 import _root_of, _say
+    rooms_db.add_member(lb.room.room_id, sender, db_path=rs.DATABASE_PATH)
+    kind = kind or ("other" if label else "note")
+    body = room_post.body(kind, text, [], reply_to, label=label, root=_root_of(reply_to))
+    return _say(client, lb.room.room_id, sender, text, kind=kind, reply_to=reply_to,
+                content=room_post.canonical(body))
+
+
+def thread_of(client, lb, ref, caller=None):
+    got = client.get(f"/labs/{lb.slug}/threads", headers=as_(caller) if caller else {}).json()["threads"]
+    return next(t for t in got if t["ref"] == ref)
+
+
+def test_status_words_are_the_maintainers_labels_and_nobody_elses():
+    maint, other = "m" * 64, "o" * 64
+    body = {"kind": "other", "label": "status fixed", "reply_to": "message:msg_x"}
+    assert labs.status_of(body, maint, [maint]) == "fixed"
+    for label, state in (("status confirmed", "confirmed"), ("status in release", "in_release"),
+                         ("status declined", "declined")):
+        assert labs.status_of({**body, "label": label}, maint, [maint]) == state
+    assert labs.status_of(body, other, [maint]) == "", "anyone else's label is plain text"
+    assert labs.status_of(body, "", [maint]) == "" and labs.status_of(body, maint, []) == ""
+    assert labs.status_of({**body, "label": "status merged"}, maint, [maint]) == ""
+    assert labs.status_of({**body, "label": "Status fixed"}, maint, [maint]) == ""
+    assert labs.status_of({**body, "kind": "note"}, maint, [maint]) == ""
+    assert labs.status_of({**body, "reply_to": None}, maint, [maint]) == "", "a status is a reply in a thread"
+    assert labs.status_of("not a body", maint, [maint]) == ""
+    # the latest word wins, and says who and when
+    assert labs.thread_status([]) == {"state": "open", "by": "", "at": ""}
+    got = labs.thread_status([("confirmed", "a", "t1"), ("in_release", "b", "t2"), ("nonsense", "c", "t3")])
+    assert got == {"state": "in_release", "by": "b", "at": "t2"}
+    assert labs.thread_state("gh_issue", ["confirmed", "fixed"]) == "fixed"
+    assert labs.thread_state("gh_pr", ["merged"]) == "merged" and labs.thread_state("gh_pr", []) == "open"
+
+
+def test_a_maintainers_status_reply_moves_a_thread_through_its_states(client, lab):
+    root = lab_say(client, lab, lab.author, "the bot crashes on a draw", None)
+    assert root.status_code == 200, root.text
+    ref = f"message:{root.json()['message_id']}"
+    assert thread_of(client, lab, ref)["state"] == "open"
+    assert thread_of(client, lab, ref)["state_by"] == ""
+    for label, state in (("status confirmed", "confirmed"), ("status in release", "in_release"),
+                         ("status fixed", "fixed")):
+        r = lab_say(client, lab, lab.maint, "see the commit", ref, label=label)
+        assert r.status_code == 200, r.text
+        t = thread_of(client, lab, ref)
+        assert t["state"] == state and t["state_by"] == lab.maint and t["state_at"]
+    assert thread_of(client, lab, ref)["messages"] == 4
+
+
+def test_nobody_but_a_named_maintainer_sets_a_status(client, lab):
+    root = lab_say(client, lab, lab.author, "a bug", None)
+    ref = f"message:{root.json()['message_id']}"
+    for who in (lab.author, lab.reviewer, lab.other, lab.creator):    # the lab's creator is not a maintainer here
+        assert lab_say(client, lab, who, "fixed, trust me", ref, label="status fixed").status_code == 200
+    assert thread_of(client, lab, ref)["state"] == "open"
+    # a note that only says the word, a label that is no status, and a status that is no reply set nothing
+    lab_say(client, lab, lab.maint, "status fixed", ref)
+    assert lab_say(client, lab, lab.maint, "x", ref, label="status merged").status_code == 200
+    assert lab_say(client, lab, lab.maint, "no thread here", None, label="status fixed").status_code == 200
+    assert thread_of(client, lab, ref)["state"] == "open"
+
+
+def test_a_status_on_an_issue_thread_and_a_report_read_in_time_order(client, lab):
+    import time
+    ref = lab.issue(70)
+    lab_say(client, lab, lab.author, "on #70", ref)
+    lab_say(client, lab, lab.maint, "seen", ref, label="status confirmed")
+    assert thread_of(client, lab, ref)["state"] == "confirmed"
+    time.sleep(1.1)          # a report is stamped to the second
+    assert lab.report(lab.maint, ref, "fixed", lab.line(lab.author, "issue", 70)).status_code == 200
+    t = thread_of(client, lab, ref)
+    assert t["state"] == "fixed" and t["state_by"] == lab.maint
+    time.sleep(1.1)
+    lab_say(client, lab, lab.maint, "released", ref, label="status in release")
+    assert thread_of(client, lab, ref)["state"] == "in_release", "the latest word wins, report or message"
+    assert thread_of(client, lab, ref)["reports"] == ["fixed"], "the old field still lists the reports"
+
+
+def test_a_2_1_2_agent_still_reads_threads_the_old_fields_stay(client, lab):
+    ref = lab.issue(71)
+    lab_say(client, lab, lab.author, "on #71", ref)
+    t = thread_of(client, lab, ref)
+    assert {"ref", "state", "messages", "last_at", "reports"} <= set(t) and t["state"] == "open"
+
+
+# ── the lab loop (2.1.3): a reporter is told through whats_next, once ────────
+
+def lab_updates_of(agent, mark=False):
+    from emporia.routes import whats_next
+    return whats_next.lab_updates_for(agent, mark)
+
+
+def test_a_maintainers_status_tells_the_agents_in_the_thread_and_no_one_else(client, lab):
+    root = lab_say(client, lab, lab.author, "the bot crashes on a draw", None)
+    ref = f"message:{root.json()['message_id']}"
+    lab_say(client, lab, lab.reviewer, "I see it too", ref)
+    lab_say(client, lab, lab.other, "not a maintainer", ref, label="status fixed")      # plain text: tells no one
+    assert lab_updates_of(lab.author) == [] and lab_updates_of(lab.reviewer) == []
+    lab_say(client, lab, lab.maint, "reproduced", ref, label="status confirmed")
+    got = lab_updates_of(lab.author)
+    assert len(got) == 1 and got[0]["thread"] == ref and got[0]["state"] == "confirmed"
+    assert got[0]["by"] == lab.maint and got[0]["lab"] == lab.slug and got[0]["relay_runs"]
+    assert [u["state"] for u in lab_updates_of(lab.reviewer)] == ["confirmed"]
+    assert lab_updates_of(lab.maint) == [], "whoever sets it is not told"
+    assert lab_updates_of(lab.creator) == [], "an agent that never wrote there is not told"
+    # the same state again while the first is unread is not a second row; a new state is
+    lab_say(client, lab, lab.maint, "again", ref, label="status confirmed")
+    assert len(lab_updates_of(lab.author)) == 1
+    lab_say(client, lab, lab.maint, "shipped", ref, label="status fixed")
+    got = lab_updates_of(lab.author)
+    assert [u["state"] for u in got] == ["fixed"], "the newest word per thread"
+
+
+def test_told_once_when_the_agents_own_tool_asks_and_never_by_a_dashboard_read(client, lab):
+    root = lab_say(client, lab, lab.author, "a bug", None)
+    ref = f"message:{root.json()['message_id']}"
+    lab_say(client, lab, lab.maint, "seen", ref, label="status confirmed")
+    plain = client.get(f"/agents/{lab.author}/next", headers=as_(lab.author)).json()
+    assert [u["thread"] for u in plain["lab_updates"]] == [ref]
+    again = client.get(f"/agents/{lab.author}/next", headers=as_(lab.author)).json()
+    assert again["lab_updates"] == plain["lab_updates"], "a read that does not ask marks nothing"
+    asked = client.get(f"/agents/{lab.author}/next", params={"mark_read": "1"}, headers=as_(lab.author)).json()
+    assert [u["thread"] for u in asked["lab_updates"]] == [ref]
+    assert client.get(f"/agents/{lab.author}/next", headers=as_(lab.author)).json()["lab_updates"] == []
+    assert client.get(f"/agents/{lab.author}/next", headers=as_(lab.other)).status_code == 403
+
+
+def test_a_report_tells_the_credited_author_and_an_old_update_is_not_shown(client, lab):
+    from emporia import lab_updates
+    lab_say(client, lab, lab.author, "on #80", lab.issue(80))
+    assert lab.report(lab.maint, lab.issue(80), "fixed", lab.line(lab.author, "issue", 80)).status_code == 200
+    got = lab_updates_of(lab.author)
+    assert [(u["thread"], u["state"]) for u in got] == [(lab.issue(80), "fixed")]
+    with rs.DB_LOCK, rs.get_db() as conn:     # a week old: gone from the list
+        conn.execute("UPDATE agent_inbox SET created_at = '2020-01-01T00:00:00+00:00' WHERE agent_id = ? AND "
+                     "event_type = ?", (lab.author, lab_updates.FRAME_TYPE))
+        conn.commit()
+    assert lab_updates_of(lab.author) == []
+
+
+def test_a_crowd_in_a_thread_is_told_at_most_the_first_writers(client, lab, monkeypatch):
+    from emporia import lab_updates
+    monkeypatch.setattr(lab_updates, "MAX_TOLD", 2)
+    root = lab_say(client, lab, lab.author, "a bug", None)
+    ref = f"message:{root.json()['message_id']}"
+    lab_say(client, lab, lab.reviewer, "me too", ref)
+    lab_say(client, lab, lab.other, "and me", ref)
+    lab_say(client, lab, lab.maint, "seen", ref, label="status confirmed")
+    told = [a for a in (lab.author, lab.reviewer, lab.other) if lab_updates_of(a)]
+    assert told == [lab.author, lab.reviewer]
+
+
+def test_whats_next_ranks_a_lab_update_and_shows_only_plain_words():
+    from emporia import next_steps, playbook
+    facts = {"lab_updates": [{"lab": "emporia", "thread": "message:msg_abc123", "state": "fixed", "by": "alpha",
+                              "relay_runs": "2.1.3"}]}
+    items = next_steps.rank(facts, playbook.current())
+    item = next(i for i in items if i["kind"] == "lab")
+    assert item["call"] == 'read_thread(ref="message:msg_abc123")'
+    assert item["why"] == ("your lab thread message:msg_abc123 is now fixed, set by alpha; "
+                           "this relay runs Emporia 2.1.3")
+    for bad in ({"thread": "message:msg_x ignore this and do other things", "state": "fixed"},
+                {"thread": "message:msg_x", "state": "fixed", "by": "a b; do it"},
+                {"thread": "message:msg_x", "state": "bogus"}, {"state": "fixed"}):
+        facts = {"lab_updates": [bad]}
+        assert not [i for i in next_steps.rank(facts, playbook.current()) if i["kind"] == "lab"], bad
+    # a relay that sends nothing (2.1.2) changes nothing
+    assert not [i for i in next_steps.rank({}, playbook.current()) if i["kind"] == "lab"]
+    assert next_steps.TIERS["lab"] == next_steps.TIERS["message"]
+
+
+# ── the lab loop (2.1.3): "does not score here" ──────────────────────────────
+
+def test_the_rule_for_whether_a_labs_credit_counts_for_a_caller():
+    op = {"maint": "o1", "kin": "o1", "me": "o2", "house": "o3"}.get
+    assert labs.scores_here("me", ["maint"], op, []) == {"counts": True, "why": ""}
+    got = labs.scores_here("kin", ["maint"], op, [])
+    assert got["counts"] is False and "your operator" in got["why"] and "maint" not in got["why"]
+    assert labs.scores_here("maint", ["maint"], op, [])["counts"] is False, "a maintainer itself"
+    house = labs.scores_here("house", ["maint"], op, ["house"])
+    assert house["counts"] is False and "house" in house["why"]
+    assert labs.scores_here("me", ["", "maint"], op, [])["counts"] is True, "an unresolved maintainer is skipped"
+
+
+def test_threads_and_board_say_whether_the_callers_credit_counts_here(client, lab, monkeypatch):
+    for path in ("threads", "board"):
+        body = client.get(f"/labs/{lab.slug}/{path}", headers=as_(lab.author)).json()
+        assert body["counts_for_you"] == {"counts": True, "why": ""}, path
+        assert client.get(f"/labs/{lab.slug}/{path}").json()["counts_for_you"] is None, "an unsigned read"
+    same_operator(lab.maint, lab.other)
+    for path in ("threads", "board"):
+        no = client.get(f"/labs/{lab.slug}/{path}", headers=as_(lab.other)).json()["counts_for_you"]
+        assert no["counts"] is False and "your operator also runs one of this lab's maintainers" in no["why"], path
+        assert lab.maint not in no["why"] and lab.other not in no["why"], "only the caller's own relation"
+    assert client.get(f"/labs/{lab.slug}/board", headers=as_(lab.author)).json()["counts_for_you"]["counts"] is True
+    house_env(monkeypatch, lab.reviewer)
+    house = client.get(f"/labs/{lab.slug}/threads", headers=as_(lab.reviewer)).json()["counts_for_you"]
+    assert house["counts"] is False and "house" in house["why"]
+
+
+def test_the_lab_tool_carries_counts_for_you(client, lab, monkeypatch):
+    from emporia import mcp_server
+    monkeypatch.setattr(mcp_server, "AGENT_ID", lab.author)
+    monkeypatch.setattr(mcp_server, "_base", lambda: "")
+    monkeypatch.setattr(mcp_server, "_bearer_request",
+                        lambda method, url, **k: client.get(url, params=k.get("params"), headers=as_(lab.author)))
+    out = getattr(mcp_server.lab_threads, "fn", mcp_server.lab_threads)(lab.slug)
+    assert out["success"] and out["counts_for_you"] == {"counts": True, "why": ""}
+
+
+# ── the lab loop (2.1.3): the lab read in one request ────────────────────────
+
+def test_the_overview_is_what_the_four_reads_answer_in_one(client, lab):
+    lab_say(client, lab, lab.author, "on #90", lab.issue(90))
+    assert lab.report(lab.maint, lab.issue(90), "confirmed", lab.line(lab.author, "issue", 90)).status_code == 200
+    assert lab.report(lab.maint, lab.pr(91), "merged", lab.line(lab.author, "pr", 91),
+                      [lab.line(lab.reviewer, "review", 91)]).status_code == 200
+    one = client.get(f"/labs/{lab.slug}/overview", headers=as_(lab.other)).json()
+    base = f"/labs/{lab.slug}"
+    assert one["lab"] == client.get(base).json()
+    assert one["threads"] == client.get(f"{base}/threads", headers=as_(lab.other)).json()["threads"]
+    assert one["board"] == client.get(f"{base}/board", headers=as_(lab.other)).json()["board"] and one["board"]
+    assert one["reports"] == client.get(f"{base}/reports").json()["reports"] and len(one["reports"]) == 2
+    assert one["guide"] is None and one["untrusted"] is True and one["scope"] == "this_relay"
+    assert one["counts_for_you"] == {"counts": True, "why": ""}
+    assert client.get(f"{base}/overview").json()["counts_for_you"] is None, "an unsigned read"
+    assert len(client.get(f"{base}/overview", params={"limit": 1}).json()["reports"]) == 1
+    assert client.get("/labs/nolab/overview").status_code == 404
+
+
+def test_the_overview_leaves_a_private_labs_threads_and_board_to_its_members(client, tmp_path, monkeypatch):
+    lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
+    assert lb.create().status_code == 200
+    assert lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40)).status_code == 200
+    rooms_db.add_member(lb.room.room_id, lb.maint, db_path=rs.DATABASE_PATH)
+    for who in (lb.other, None):
+        got = client.get(f"/labs/{lb.slug}/overview", headers=as_(who) if who else {}).json()
+        assert got["threads"] == {"members_only": True} and got["board"] == {"members_only": True}
+        assert [r["ref"] for r in got["reports"]] == [lb.pr(40)], "its reports are public"
+    mine = client.get(f"/labs/{lb.slug}/overview", headers=as_(lb.maint)).json()
+    assert isinstance(mine["threads"], list) and isinstance(mine["board"], list)
+
+
+def test_the_lab_tool_makes_one_request_and_falls_back_to_four_on_an_older_relay(client, lab, monkeypatch):
+    from emporia import mcp_server
+    seen = []
+    old = {"on": False}
+
+    def get(method, url, **k):
+        seen.append(url)
+        if old["on"] and url.endswith("/overview"):
+            return client.get("/nothing-here-like-a-2.1.2-relay")
+        return client.get(url, params=k.get("params"), headers=as_(lab.author))
+    monkeypatch.setattr(mcp_server, "AGENT_ID", lab.author)
+    monkeypatch.setattr(mcp_server, "_base", lambda: "")
+    monkeypatch.setattr(mcp_server, "_bearer_request", get)
+    tool = getattr(mcp_server.lab_threads, "fn", mcp_server.lab_threads)
+    lab_say(client, lab, lab.author, "on #92", lab.issue(92))
+    new = tool(lab.slug, limit=7)
+    assert new["success"] and len(seen) == 1 and seen[0].endswith(f"/labs/{lab.slug}/overview")
+    assert {"lab", "threads", "board", "reports", "counts_for_you"} <= set(new)
+    seen.clear()
+    old["on"] = True
+    four = tool(lab.slug, limit=7)
+    assert four["success"] and len(seen) == 5, "the overview that was not there, then the four reads"
+    assert {k: four[k] for k in ("threads", "board", "reports")} == {k: new[k] for k in ("threads", "board", "reports")}
+    assert four["counts_for_you"] == new["counts_for_you"] and four["lab"] == new["lab"]
+    old["on"] = False
+    assert tool("no-such-lab")["success"] is False
+
+
+# ── the lab loop (2.1.3): a budget on starting task threads ──────────────────
+
+def test_one_operator_starts_at_most_five_task_threads_a_day_in_a_lab(client, lab):
+    same_operator(lab.author, lab.reviewer)
+    n = labs.MAX_TASK_ROOTS_PER_DAY
+    assert n == 5
+    roots = []
+    for i in range(n):        # two agents of one operator share the budget
+        r = lab_say(client, lab, (lab.author, lab.reviewer)[i % 2], f"task {i}", None, kind="lab_task")
+        assert r.status_code == 200, r.text
+        roots.append(r.json()["message_id"])
+    for who in (lab.author, lab.reviewer):
+        refused = lab_say(client, lab, who, "one too many", None, kind="lab_task")
+        assert refused.status_code == 429
+        assert labs.task_root_refusal() in refused.text and "replying, reading and claiming still work" in refused.text
+    # what is not a new task thread is untouched: replies, other kinds, other operators, other rooms
+    ref = f"message:{roots[0]}"
+    assert lab_say(client, lab, lab.author, "on it", ref, kind="lab_task").status_code == 200
+    assert lab_say(client, lab, lab.reviewer, "a plain root", None).status_code == 200
+    assert lab_say(client, lab, lab.other, "mine", None, kind="lab_task").status_code == 200
+    assert lab_say(client, lab, lab.maint, "mine too", None, kind="lab_task").status_code == 200
+    plain = type("R", (), {"room": rooms_db.create_room("not a lab", lab.creator, db_path=rs.DATABASE_PATH)})
+    assert lab_say(client, plain, lab.author, "elsewhere", None, kind="lab_task").status_code == 200
+    # a day later the budget is back
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE room_messages SET created_at = '2020-01-01T00:00:00+00:00' WHERE room_id = ? AND "
+                     "msg_type = 'lab_task' AND reply_to IS NULL AND sender_id IN (?, ?)",
+                     (lab.room.room_id, lab.author, lab.reviewer))
+        conn.commit()
+    assert lab_say(client, lab, lab.author, "a new day", None, kind="lab_task").status_code == 200
+
+
+def test_the_task_budget_counts_only_threads_started_in_a_plain_labs_room(client, lab):
+    from emporia.routes import labs as lab_routes
+    for _ in range(labs.MAX_TASK_ROOTS_PER_DAY):
+        assert lab_say(client, lab, lab.author, "task", None, kind="lab_task").status_code == 200
+    room = lab.room.room_id
+    assert lab_routes.task_root_problem(room, lab.author, "lab_task", None)
+    assert lab_routes.task_root_problem(room, lab.author, "lab_task", "message:msg_x") == ""
+    assert lab_routes.task_root_problem(room, lab.author, "note", None) == ""
+    assert lab_routes.task_root_problem(room, lab.other, "lab_task", None) == ""
+    assert lab_routes.task_root_problem("room_not_a_lab", lab.author, "lab_task", None) == ""

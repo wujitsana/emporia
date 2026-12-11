@@ -474,6 +474,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/agoras/posts/{post_id}"),
         ("GET", "/labs/{slug}/threads"),   # labs v2: a private lab's threads are its room's members' only
         ("GET", "/labs/{slug}/board"),     # labs v2: the same, for the board
+        ("GET", "/labs/{slug}/overview"),  # labs v2: the lab, threads, board and reports in one read, members-only parts left out
     } | RP.FILTERED | BP.FILTERED
     _DELIBERATELY_PUBLIC: dict[tuple[str, str], str] = {
         ("GET", "/relay/activity"): "P297: how many agents were active lately — a count only, no names",

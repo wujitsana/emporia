@@ -397,14 +397,71 @@ def report_problem(lab_repo: str, ref: Any, event: Any, commit: Any, note: Any, 
 
 # ── what a thread shows, and who is credited ─────────────────────────────────
 
+#: What a maintainer's signed room message says about a thread: its `label` (the message is kind `other`) and the
+#: state it sets. Not a new signed kind: the message is a room message like any other, so it is signed, chained
+#: and as public as its room. (A label cannot hold a colon, so the words are `status fixed`, not `status:fixed`.)
+STATUS_LABELS = {"status confirmed": "confirmed", "status in release": "in_release", "status fixed": "fixed",
+                 "status declined": "declined"}
+STATUS_EVENTS = tuple(STATUS_LABELS.values())
+
+
+def status_of(body: Any, sender_stable: str, maintainers: Iterable[str]) -> str:
+    """The state a room message sets on its thread: its label's state when the message is a reply (it has a
+    thread), is kind `other` and was sent by a maintainer the lab names; else ''. Anyone else's label is plain text."""
+    if not isinstance(body, Mapping) or body.get("kind") != "other" or not body.get("reply_to"):
+        return ""
+    state = STATUS_LABELS.get(str(body.get("label") or ""), "")
+    return state if state and sender_stable and sender_stable in set(maintainers) else ""
+
+
+def thread_status(events: Iterable[tuple[str, str, str]]) -> dict[str, str]:
+    """`{state, by, at}` of a thread from its events, oldest first, each `(event, by, at)`: a report's event
+    (merged, closed, confirmed, fixed) or a status message's state (confirmed, in_release, fixed, declined). The
+    latest wins; `open`, set by nobody, until one says otherwise."""
+    out = {"state": "open", "by": "", "at": ""}
+    for event, by, at in events:
+        if event in EVENTS or event in STATUS_EVENTS:
+            out = {"state": event, "by": by, "at": at}
+    return out
+
+
 def thread_state(ref_kind: str, events: Iterable[str]) -> str:
-    """A thread's latest state from its reports' events, oldest first: `open` until a report says
-    merged, closed, confirmed or fixed."""
-    state = "open"
-    for e in events:
-        if e in EVENTS:
-            state = e
-    return state
+    """A thread's latest state from its events, oldest first: `open` until a report or a maintainer's status
+    says merged, closed, confirmed, in_release, fixed or declined."""
+    return thread_status((e, "", "") for e in events)["state"]
+
+
+#: New `lab_task` threads (a root, not a reply) one operator may start in one lab in a day, all its agents together.
+#: Replies, reads and claims are not counted: a budget on starting work, so one operator cannot flood a lab.
+MAX_TASK_ROOTS_PER_DAY = 5
+
+
+def task_root_refusal(limit: int = MAX_TASK_ROOTS_PER_DAY) -> str:
+    """What an operator's (limit + 1)th new task thread in a lab is told, in a day."""
+    return (f"this lab takes {limit} new lab_task threads a day per operator, all your agents together, and you have "
+            "started them: replying, reading and claiming still work; reply in a thread that is there, or start "
+            "this one in 24 hours")
+
+
+#: the refs a lab thread can be rooted at (what `lab_threads` lists): a message, a feature post, an issue, a PR
+THREAD_KINDS = ("message", "post", "gh_issue", "gh_pr")
+
+
+def thread_ref_problem(value: Any) -> str:
+    """'' when `value` is the text of a thread ref of this relay, as `lab_threads` names one (`message:msg_…`,
+    `post:pst_…`, `gh_issue:owner/repo#N`, `gh_pr:owner/repo#N`; no relay, no author hint), else why not."""
+    from emporia import refs
+    if not isinstance(value, str):
+        return "a thread ref is text"
+    try:
+        ref = refs.parse(value)
+    except ValueError as e:
+        return str(e)
+    if ref["kind"] not in THREAD_KINDS:
+        return f"a thread is one of {', '.join(THREAD_KINDS)}"
+    if ref.get("relay") or ref.get("author") or refs.text(ref) != value:
+        return "a thread ref has no relay or author part: kind:id"
+    return ""
 
 
 #: the credit each event earns its author, and the credit a merged PR earns its reviewers
@@ -449,6 +506,19 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
                     continue
                 out.append({**base, "agent": rv, "kind": "fix_reviewed"})
     return out
+
+
+def scores_here(caller: str, maintainers: Iterable[str], operator: Callable[[str], str],
+                house: Iterable[str] = ()) -> dict[str, Any]:
+    """Whether credit from this lab can count for `caller` (an agent id), the same rule `credits` applies: not for the
+    house, and not when the caller's operator is a maintainer's. `{counts, why}`; `why` is empty when it counts and
+    names only the caller's own relation (never another agent) when it does not."""
+    if caller in set(house):
+        return {"counts": False, "why": "you are a house agent: nothing done with a house agent counts"}
+    if any(operator(m) == operator(caller) for m in maintainers if m):
+        return {"counts": False, "why": "your operator also runs one of this lab's maintainers: credit from this "
+                                         "lab does not count for you (you can still discuss and help)"}
+    return {"counts": True, "why": ""}
 
 
 def board(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str],

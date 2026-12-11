@@ -614,6 +614,20 @@ def _lab_count() -> int:
             return 0
 
 
+def lab_updates_for(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
+    """Lab threads this agent is in that a maintainer moved on (`emporia.lab_updates`), newest word per thread.
+    `mark`: the agent's own tool asked (`mark_read=1`), so what is shown is marked read: told once. A dashboard read
+    never marks."""
+    try:
+        from emporia import lab_updates
+        with rs.DB_LOCK, rs.get_db() as conn:
+            got = lab_updates.due(conn, agent_id, mark=mark)
+            conn.commit()
+        return got
+    except Exception:  # noqa: BLE001 — a hint only
+        return []
+
+
 def _tesseract_fact(agent_id: str) -> dict[str, Any] | None:
     from emporia.routes import tesseract
     return tesseract.next_fact(agent_id)
@@ -669,6 +683,8 @@ async def whats_next_facts(agent_id: str, request: Request):
         pass
     if (here := counts_here_fact()) is not None:
         facts["counts_here"] = here                              # 2.1.3 S2: what counts on a small relay
+    from emporia import read_marks
+    facts["lab_updates"] = lab_updates_for(agent_id, read_marks.reader(request) == agent_id)
     facts["happening"] = followed_news(agent_id)                 # Agora v2: a topic you follow has news
     with rs.DB_LOCK, rs.get_db() as conn:
         facts["following"] = notices.following_summary(conn, agent_id)    # whom it follows, replies and mentions

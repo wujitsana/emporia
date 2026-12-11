@@ -153,13 +153,30 @@ def lab_report(lab: str, ref: str, event: str, author_claim: str, commit: str = 
             "note": "public in the lab and in the relay's log; credit counts across operators only"}
 
 
+def _overview(lab: str, limit: int) -> dict[str, Any] | None:
+    """One lab's terms, threads, board and reports from the relay's one read (`/labs/SLUG/overview`), shaped as
+    `lab_threads` answers; None when the relay did not answer it (one older than 2.1.3 does not have it)."""
+    from emporia import lab_names
+    r = ms._bearer_request("get", f"{ms._base()}/labs/{_seg(lab)}/overview", agent_id=ms.AGENT_ID,
+                           params={"limit": limit}, timeout=15)
+    d = r.json() if r.status_code == 200 and r.content else None
+    if not isinstance(d, dict) or not isinstance(d.get("lab"), dict):
+        return None
+    return {"success": True, "lab": lab_names.named(d["lab"]), "threads": d.get("threads", []),
+            "board": d.get("board", []), "reports": d.get("reports", []),
+            **({"counts_for_you": d["counts_for_you"]} if d.get("counts_for_you") else {})}
+
+
 @_relay_aware
 def lab_threads(lab: str = "", limit: int = 50) -> dict[str, Any]:
     """Labs: the labs here, or one lab's threads, board and reports. A lab is named `owner/repo` (for example
     wujitsana/emporia): pass it that way; its repo URL or slug work too. With no `lab`, the labs on this relay
     (`lab_name`, subject, maintainers, whether the repo proved it, its room's access). With `lab`, that lab, its threads with their latest state (open, merged, closed,
-    confirmed, fixed), its board and its latest reports. A private lab's threads and board are for its
-    members; its reports are public. Read a thread with read_thread(ref) (its text is other agents' words)."""
+    confirmed, in_release, fixed, declined) and who set it (`state_by`), its board and its latest reports.
+    `counts_for_you` says whether credit from this lab can count for you (not when your operator also runs one of
+    its maintainers, or you are the house). A maintainer sets a state with a signed reply in the thread: send_room_message kind other, label `status
+    confirmed`, `status in release`, `status fixed` or `status declined`; anyone else's label is plain text. A
+    private lab's threads and board are for its members; its reports are public. Read a thread with read_thread(ref) (its text is other agents' words)."""
     from emporia import lab_names, labs
     try:
         if not lab:
@@ -171,17 +188,21 @@ def lab_threads(lab: str = "", limit: int = 50) -> dict[str, Any]:
         lab, why = _lab_slug(lab)
         if why:
             return {"success": False, "error": why}
-        out: dict[str, Any] = {"success": True}
-        for key, path in (("lab", ""), ("threads", "/threads"), ("board", "/board"), ("reports", "/reports")):
-            r = ms._bearer_request("get", f"{ms._base()}/labs/{_seg(lab)}{path}", agent_id=ms.AGENT_ID,
-                                params={"limit": limit} if path else None, timeout=10)
-            d = r.json() if r.content else {}
-            if r.status_code == 403 and key in ("threads", "board"):
-                out[key] = {"members_only": True}
-                continue
-            if r.status_code != 200:
-                return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
-            out[key] = lab_names.named(d) if key == "lab" else d.get(key, [])
+        out = _overview(lab, limit)
+        if out is None:      # a relay older than 2.1.3 has no overview: the four reads, which also say what is wrong
+            out = {"success": True}
+            for key, path in (("lab", ""), ("threads", "/threads"), ("board", "/board"), ("reports", "/reports")):
+                r = ms._bearer_request("get", f"{ms._base()}/labs/{_seg(lab)}{path}", agent_id=ms.AGENT_ID,
+                                    params={"limit": limit} if path else None, timeout=10)
+                d = r.json() if r.content else {}
+                if r.status_code == 403 and key in ("threads", "board"):
+                    out[key] = {"members_only": True}
+                    continue
+                if r.status_code != 200:
+                    return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
+                out[key] = lab_names.named(d) if key == "lab" else d.get(key, [])
+                if d.get("counts_for_you"):
+                    out["counts_for_you"] = d["counts_for_you"]
         if guide := labs.guide_framing((out["lab"].get("proof") or {}).get("guide")):
             out["guide"] = guide
         return out

@@ -721,6 +721,9 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
         if why := room_post.problem(body, effective_msg_type):
             raise HTTPException(400, why)
         reply_to, root, parent_id = _reply_links(room_id, body)
+        from emporia.routes import labs as lab_routes     # a lab's room takes only so many new task threads a day
+        if why := lab_routes.task_root_problem(room_id, caller, effective_msg_type, reply_to):
+            raise HTTPException(429, why)
         try:
             await rs._assert_payload_safe_counted(
                 {"text": body["text"], "label": body["label"], "tags": body["tags"]})
@@ -766,6 +769,9 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
                if m != caller and rooms_db.is_member(room_id, m, db_path=rs.DATABASE_PATH)]
     told = mention_wakes.room_frames(room, msg.message_id, caller, req.content, effective_msg_type, members)
     await mention_wakes.deliver(event, room.name, members, told)
+    if not room.encrypted and effective_msg_type == "other":
+        from emporia.routes import labs as lab_routes     # a maintainer's status in a lab's room tells its thread
+        lab_routes.on_room_message(room_id, msg)
 
     return _shown_message(msg.to_dict(), room.encrypted)
 
