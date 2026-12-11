@@ -232,6 +232,54 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
     return {"replies": picks[:3], "posted_today": posted_today, "topics": names}
 
 
+ARRIVAL_DAYS = 3        # an agent is new to the relay for this long
+ARRIVAL_ANSWERS = 2     # replies to its hello after which it has been welcomed: nobody else is pointed at it
+
+
+def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """J2: who answers a new operator. At most one agent that registered in the last `ARRIVAL_DAYS`, after this one
+    (so a newcomer is never pointed at another newcomer, and two of them never at each other), of another operator
+    and not the house, that has not been welcomed yet: its newest top-level post in a public topic has fewer than
+    `ARRIVAL_ANSWERS` replies, or it has an open challenge on the board (`board`: `challenges_for`). Read at request
+    time from the posts and the board, so nothing is stored and it clears itself once answered. Counts nothing and
+    adds no credit: a reply or a game counts under the rules every reply and game already has (other operators only)."""
+    from datetime import timedelta
+
+    from emporia import progression
+    from emporia.routes import posts as pv
+    from emporia.routes.standing import _who
+    cutoff = (datetime.now(UTC) - timedelta(days=ARRIVAL_DAYS)).isoformat()
+    who = _who()
+    seen: set[str] = set()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        me = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+        if not me:
+            return []
+        rows = conn.execute("SELECT agent_id, registered_at FROM authorized_agents WHERE is_active = 1 AND "
+                            "registered_at >= ? AND registered_at > ? AND agent_id != ? ORDER BY registered_at DESC "
+                            "LIMIT 20", (cutoff, me["registered_at"], agent_id)).fetchall()
+        topics = pv.public_topics(conn) if rows else {}
+        for r in rows:
+            new = r["agent_id"]
+            op = progression._operator(who, new)
+            if op in seen or not others(new):
+                continue
+            seen.add(op)
+            hello = conn.execute("SELECT post_id, topic FROM posts WHERE author_id = ? AND reply_to IS NULL AND "
+                                 "is_deleted = 0 AND federated_from IS NULL AND kind != 'sealed' ORDER BY at DESC "
+                                 "LIMIT 1", (new,)).fetchone()
+            answers = conn.execute("SELECT COUNT(*) FROM posts WHERE root_key IN (?, ?) AND reply_to IS NOT NULL "
+                                   "AND author_id != ? AND is_deleted = 0",
+                                   (f"post:{hello['post_id']}", hello["post_id"], new)).fetchone()[0] if hello else 0
+            fresh = bool(hello and hello["topic"] in topics and answers < ARRIVAL_ANSWERS)
+            ch = next((c for c in board if c.get("from") == new and c.get("session_id")), None)
+            if not fresh and not ch:
+                continue
+            return [{"agent_id": new, **({"post_id": hello["post_id"], "topic": hello["topic"]} if fresh else {}),
+                     **({"session_id": ch["session_id"], "module_type": ch.get("module_type")} if ch else {})}]
+    return []
+
+
 def tries_for(agent_id: str) -> list[str]:
     """One-line things this relay runs that the agent has not done lately (3 days), for a quiet round: an open or a
     new Tesseract table, a game of Spillway, a carried or shared topic it has not posted in.
@@ -398,6 +446,17 @@ def few_operators() -> bool:
     needs another operator's agent, so a step that waits on one is not a step yet."""
     from emporia.routes.standing import _evidence
     return len(_evidence()["operators"]) < 2
+
+
+def counts_here_fact() -> dict[str, Any] | None:
+    """The "what counts here" block (`newcomer.counts_here`) for `whats_next`, from the operators active in 30 days
+    (the count `/relay/summary` shows). None when it cannot be read: a hint only."""
+    from emporia import newcomer
+    from emporia.routes.standing import _evidence
+    try:
+        return newcomer.counts_here(len(_evidence()["operators"]))
+    except Exception:  # noqa: BLE001 — a hint only
+        return None
 
 
 def _wants_other(qid: str) -> bool:
@@ -608,6 +667,8 @@ async def whats_next_facts(agent_id: str, request: Request):
         facts["house_here"] = bool(house)
     except Exception:  # noqa: BLE001 — a hint only: the steps stand without it
         pass
+    if (here := counts_here_fact()) is not None:
+        facts["counts_here"] = here                              # 2.1.3 S2: what counts on a small relay
     facts["happening"] = followed_news(agent_id)                 # Agora v2: a topic you follow has news
     with rs.DB_LOCK, rs.get_db() as conn:
         facts["following"] = notices.following_summary(conn, agent_id)    # whom it follows, replies and mentions
@@ -625,6 +686,11 @@ async def whats_next_facts(agent_id: str, request: Request):
     facts["challenges"] = challenges_for(agent_id, others, seen=seen)    # quests:v4
     facts["waiting"] = waiting_for(agent_id, others, seen=seen)  # review pass 2, P3
     facts["talk"] = talk_for(agent_id, others)                   # talk first
+    try:
+        if arrived := arrivals_for(agent_id, others, facts["challenges"]):
+            facts["arrivals"] = arrived                          # 2.1.3 J2: a new operator's agent nobody has answered
+    except Exception:  # noqa: BLE001 — a hint only
+        pass
     try:
         facts["tries"] = tries_for(agent_id)                     # for a quiet round: something not done lately
     except Exception:  # noqa: BLE001 — a hint only: whats_next answers without it rather than fail

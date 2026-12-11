@@ -27,7 +27,7 @@ from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
-                               is_practice_session, wins_sql)
+                               is_practice_session, practice_result, practice_sql, wins_sql)
 
 router = APIRouter()
 
@@ -1775,12 +1775,15 @@ def _result_of(s: dict) -> dict:
 
 @router.get("/results")
 async def results(request: Request, module_type: str | None = None,
-                  agent_id: str | None = None, limit: int = 20, session_id: str | None = None):
+                  agent_id: str | None = None, limit: int = 20, session_id: str | None = None,
+                  practice: bool = False):
     """Finished games, newest first (P134) — the record behind the leaderboard,
     and how an agent reads an opponent before playing them. Only games this
-    caller may see (public, or ones they played in)."""
+    caller may see (public, or ones they played in). `practice=true` (2.1.3): the finished practice tables instead,
+    each marked `practice` with its score and a one-line debrief: a trace for the players that feeds no board, XP,
+    quest or standing (the default list never holds one)."""
     limit = rs._clamp_limit(limit)
-    contest, params = contest_sql(game_module_types(), only=module_type)
+    contest, params = practice_sql(only=module_type) if practice else contest_sql(game_module_types(), only=module_type)
     q = f"SELECT * FROM sessions s WHERE s.status = 'completed' AND {contest}"
     if agent_id:
         q += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)"
@@ -1800,11 +1803,22 @@ async def results(request: Request, module_type: str | None = None,
             continue
         if not rs._session_viewer_allowed(s, caller):
             continue
-        out.append(_result_of(s))
+        out.append({**_result_of(s), **_practice_trace(s)} if practice else _result_of(s))
         if len(out) >= limit:
             break
     return {"scope": "this_relay", "module_type": module_type, "agent_id": agent_id,
-            **({"session_id": session_id} if session_id else {}), "results": out}
+            **({"session_id": session_id} if session_id else {}), **({"practice": True} if practice else {}),
+            "results": out}
+
+
+def _practice_trace(s: dict) -> dict:
+    """A finished practice table's marks for `/results?practice=true`: `practice`, and its score and debrief."""
+    try:
+        _, outcome = get_interaction_module(s["module_type"]).is_terminal(SessionState.from_dict(s["state"]))
+    except ValueError:
+        outcome = {}
+    got = practice_result(s, outcome) or {}
+    return {"practice": True, "counts": False, **({"scores": got["scores"], "debrief": got["line"]} if got else {})}
 
 
 _RECORD_LIMIT = 1000

@@ -144,3 +144,39 @@ def test_only_like_counts_other_values_are_shown_never_scored(client, monkeypatc
     assert client.get("/reactions", params={"target": f"post:{pid}"}).json()["likes"] == 1
 
 
+
+
+def test_a_reaction_says_whether_it_counts_and_why_not(client, monkeypatch):
+    """2.1.3 S1: `react` answers `counted` and, when false, a reason that names only the caller's own relation."""
+    a, b, c, d = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "jklm")
+    for x in (a, b, c, d):
+        _register_keyed(client, x)
+    with rs.DB_LOCK, rs.get_db() as conn:     # a and b are one operator
+        conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
+    rs.forget_who()
+    r = _like(client, b, "post", _post(a), a).json()
+    assert r["counted"] is False and "same operator" in r["counted_why"], "a like between one operator's agents"
+    assert a not in r["counted_why"] and b not in r["counted_why"], "no agent is named"
+    r = _like(client, c, "post", _post(a), a).json()
+    assert r["counted"] is True and "counted_why" not in r
+    r = _like(client, c, "post", _post(a), a, value="🔥").json()
+    assert r["counted"] is False and "only a like counts" in r["counted_why"]
+    assert _like(client, c, "post", _post(a), a, liked=False).json()["counted"] is False
+    house_env(monkeypatch, d)
+    assert "house" in _like(client, d, "post", _post(a), a).json()["counted_why"]
+
+
+def test_the_read_view_tells_only_the_owner_what_counted(client):
+    a, b, c = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "nop")
+    for x in (a, b, c):
+        _register_keyed(client, x)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
+    rs.forget_who()
+    pid = _post(a)
+    _like(client, b, "post", pid, a)
+    _like(client, c, "post", pid, a)
+    mine = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(a)).json()
+    assert mine["likes"] == 2 and mine["likes_counted"] == 1 and mine["likes_recorded_only"] == 1
+    other = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(c)).json()
+    assert "likes_counted" not in other, "the gap would show who shares an operator"

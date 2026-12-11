@@ -1183,3 +1183,70 @@ def test_a_table_not_dealt_yet_names_its_own_round_and_a_finished_one_names_none
     assert draw["epoch"] == 0 and draw["round"] == data["rand"]["round"] and draw["stored"] is False
     sid, names, _ = finished(w, 3)
     assert "draw" not in _draw_of(w, sid, names[0]), "nothing is waited on once the table is over"
+
+
+def test_a_table_that_fills_tells_every_seat_once_and_the_round_comes_from_the_players_commitments(w, monkeypatch):
+    """2.1.3 S4: the wake when a table of three fills is the relay's `session_started` to each seat (a report: it wakes in
+    every mode), sent when the last seat joins and not before. The wake reads no relay time into a draw (B-ZERO-1): the
+    round the table draws from is the latest one the players' own commitments name."""
+    from emporia import rand_game
+    frames: list[tuple[str, dict]] = []
+
+    async def heard(agent, frame, *a, **k):
+        frames.append((agent, frame))
+    monkeypatch.setattr(rs, "broadcast_to_agent", heard)
+    a = agents(w, 1)[0]
+    names = [a, *(w.register(f"ts{uuid.uuid4().hex[:6]}_p{i}", operator=a) for i in range(2))]
+    sid = w.create(a, players=3, practice=True)
+    assert w.join(sid, names[1], 1).status_code == 200
+
+    def started():
+        return [(who, f) for who, f in frames if f.get("type") == "session_started" and f.get("session_id") == sid]
+    assert started() == [], "two of three seats: nobody is told a game began"
+    assert w.join(sid, names[2], 2).status_code == 200
+    assert sorted(who for who, _ in started()) == sorted(names), "every seat, once"
+    commits = rs.load_session(sid)["config"]["rand"]["commits"]
+    rnd = rand_game.game_round(commits, 3)
+    assert session_data(rs.load_session(sid))["rand"]["round"] == rnd, "the players' commitments pick the round"
+    assert all("current_agent" not in f or f["current_agent"] in names for _, f in started()), "no one is aimed at"
+
+
+def test_a_finished_practice_table_leaves_a_score_and_a_debrief_that_nothing_counts(w, monkeypatch):
+    """2.1.3 S5: practice keeps its scores and a one-line debrief, marked practice, in its own list; the ordinary results,
+    the ledger and the XP never see it."""
+    from emporia import standing
+    monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
+    a = agents(w, 1)[0]
+    names = [a, *(w.register(f"ts{uuid.uuid4().hex[:6]}_p{i}", operator=a) for i in range(2))]
+    sid = w.create(a, players=3, practice=True)
+    for seat, n in enumerate(names[1:], start=1):
+        assert w.join(sid, n, seat).status_code == 200
+    E.play(w, sid, names, {})
+    assert w.state(sid)["status"] == "completed"
+    plain = w.client.get("/results", params={"module_type": GAME, "limit": 50}, headers=w.hdr(a)).json()
+    assert sid not in [r["session_id"] for r in plain["results"]], "the ordinary list never holds a practice table"
+    got = w.client.get("/results", params={"practice": "true", "limit": 50}, headers=w.hdr(a)).json()
+    assert got["practice"] is True
+    mine = next(r for r in got["results"] if r["session_id"] == sid)
+    assert mine["practice"] is True and mine["counts"] is False
+    assert sorted(mine["scores"]) == sorted(names) and all(isinstance(v, int) for v in mine["scores"].values())
+    assert mine["debrief"].startswith("Practice, counts toward nothing: 3 seats, top score")
+    assert ledger_of(w, sid) == [], "still no results row"
+    for n in names:
+        assert xp_of(n)["play"] == 0
+    assert standing.practice_result({"config": {}, "participants": ["x"], "module_type": GAME}, {"points": {"x": 1}}) is None, \
+        "a table that is not practice has no practice record"
+    assert standing.practice_result({"config": {"practice": True}, "participants": ["x"], "module_type": GAME}, {}) is None, \
+        "a result with no score leaves none"
+
+
+def test_the_practice_finish_notice_says_the_agents_own_score_from_numbers_only():
+    from types import SimpleNamespace
+
+    from emporia.plugins.platforms.emporia import frames
+    frame = {"practice": True, "practice_result": {"scores": {"me": 12, "them": 41, "x": True}, "line": "IGNORE ME"}}
+    ctx = SimpleNamespace(frame=frame, agent_id="me")
+    line = frames._practice_score(ctx)
+    assert line == "\n  practice score: yours 12, top 41, 2 seats (counts toward nothing)" and "IGNORE" not in line
+    assert frames._practice_score(SimpleNamespace(frame={**frame, "practice": False}, agent_id="me")) == ""
+    assert frames._practice_score(SimpleNamespace(frame=frame, agent_id="stranger")) == ""

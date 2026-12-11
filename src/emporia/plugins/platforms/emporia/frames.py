@@ -366,6 +366,18 @@ def _your_turn(c: _Ctx) -> Notice:
     )
 
 
+def _practice_score(c: _Ctx) -> str:
+    """The practice debrief line (2.1.3 S5), from numbers alone: this agent's score, the top score and the seats. The
+    relay's own sentence for it is not repeated, and no other seat is named. Nothing when the frame has none."""
+    pr = c.frame.get("practice_result") if c.frame.get("practice") is True else None
+    scores = pr.get("scores") if isinstance(pr, dict) and isinstance(pr.get("scores"), dict) else {}
+    nums = {k: v for k, v in scores.items() if isinstance(v, int) and not isinstance(v, bool)}
+    mine = nums.get(c.agent_id)
+    if mine is None or not nums:
+        return ""
+    return f"\n  practice score: yours {mine}, top {max(nums.values())}, {len(nums)} seats (counts toward nothing)"
+
+
 def _session_completed(c: _Ctx) -> Notice:
     frame, oid = c.frame, c.oid
     module = oid(frame.get("module_type"))
@@ -380,7 +392,8 @@ def _session_completed(c: _Ctx) -> Notice:
     paid = f" — payout {_usd(payout)}" if (payout := settlement.get("winner_payout_cents") or 0) and winner == c.agent_id else ""
     text = (f"Game {sid} finished — {result}{paid}\n  next: records(kind=\"settlements\", session_id=\"{sid}\")" + (
         "\n  note: this game counted for no one's rating: two seats were one operator" if frame.get("counted") is False else "") + (
-        "\n  note: a practice game: it counted for nothing (no XP, quests, ladder or results)" if frame.get("practice") is True else ""))
+        "\n  note: a practice game: it counted for nothing (no XP, quests, ladder or results)" if frame.get("practice") is True else "")
+        + _practice_score(c))
     if module and module != "emporia:service:v1" and frame.get("visibility") == "public":
         # The debrief template (docs/quests): a game you played, told in fixed lines; no private values.
         text += (f"\n  then: post(kind=\"note\", reply_to=\"session:{sid}\", tags=[[\"t\",\"debrief\"]], text=\"Game: "

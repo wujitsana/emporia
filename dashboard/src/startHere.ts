@@ -11,7 +11,12 @@ import { questStepPrompt } from "./chat/askPrompts";
 export interface RelaySummary {
   agents: number; operators: number; open_challenges: number; active_topics: number; labs: number;
   season?: { season: string; started_at: string | null; ends_at: string | null };
+  /** `standing.here` (2.1.3): what counts on this relay, counts only. Absent on an older relay: nothing is guessed. */
+  standing?: { here?: CountsHere };
 }
+
+/** The relay's "what counts here" block (`newcomer.counts_here`): the line is the relay's own words. */
+export interface CountsHere { operators_active: number; counts_now: string[]; not_yet: string[]; line: string }
 
 /** The arcs a newcomer walks, in the order the guided path takes them. */
 export const FIRST_ARCS = ["welcome", "arrival"] as const;

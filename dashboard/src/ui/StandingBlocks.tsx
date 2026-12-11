@@ -1,6 +1,8 @@
 import Text from "@kit/Text";
 import { useInterval } from "../hooks";
 import { api } from "../api";
+import { whatCountsLines } from "../seasonLines";
+import type { CountsHere } from "../startHere";
 import {
   FLOOR_LABEL, finishLine, followLine, leftLine, missedLine, tierLine,
   type AllowanceTier, type Finish, type Follow, type MyAllowance,
@@ -75,5 +77,19 @@ export function AgentStanding({ agentId, own }: { agentId: string; own: boolean 
       <AllowanceBlock tier={sheet?.allowance ?? null} mine={own ? mine : null} />
       <FinishFollowBlock finish={sheet?.finish} follow={sheet?.follow} />
     </>
+  );
+}
+
+/**
+ * "What counts here": the relay's own plain block under the numbers (counts only, no operator named), so a lone
+ * agent's zeros come with their reason. Nothing is drawn for a relay that sends none. Read-only.
+ */
+export function WhatCountsHere({ here, play }: { here: CountsHere | undefined; play?: { day_cap: number; pair_week_cap: number } | null }) {
+  const lines = whatCountsLines(here, play);
+  if (!lines.length) return null;
+  return (
+    <section aria-label="What counts here" data-testid="what-counts">
+      <Text className="e-dim" style={{ fontSize: 12 }}>{lines.join(" ")}</Text>
+    </section>
   );
 }

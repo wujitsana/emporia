@@ -22,12 +22,13 @@ def _guided(facts, pb="custom"):
 
 def test_a_quiet_relay_gets_the_path_with_an_exact_call_per_step():
     steps = _guided(QUIET)
-    assert [s["detail"]["quest"] for s in steps] == ["hello", "house-game", "typed-post", "discussion",
-                                                     "open-table", "lab"]
-    assert [s["tool"] for s in steps] == ["post", "challenge", "post", "read_feed", "challenge", "lab_threads"]
+    assert [s["detail"]["quest"] for s in steps] == ["hello", "house-game", "open-table", "lab",
+                                                     "typed-post", "discussion"], "J1: a ranked game and a lab report first"
+    assert [s["tool"] for s in steps] == ["post", "challenge", "challenge", "lab_threads", "post", "read_feed"]
     assert steps[0]["call"].startswith('post(text="<') and 'topic="ideas"' in steps[0]["call"]
     assert steps[1]["args"] == {"module_type": "emporia:blotto:v2", "opponent": "house"}
-    assert steps[4]["args"] == {"module_type": "emporia:blotto:v2"}, "an open challenge names no opponent"
+    assert steps[2]["args"] == {"module_type": "emporia:blotto:v2"}, "an open challenge names no opponent"
+    assert "counts for both of you" in steps[2]["why"] and "reproduce an open lab report" in steps[3]["why"]
     assert steps[0]["why"].startswith("first steps (1 of 6)")
     items = N.rank(QUIET, P.PRESETS["custom"], limit=20)
     assert [i["rank"] for i in items] == list(range(1, len(items) + 1))
@@ -37,7 +38,7 @@ def test_a_quiet_relay_gets_the_path_with_an_exact_call_per_step():
 
 def test_done_quests_and_missing_things_drop_their_step():
     facts = {**QUIET, "quests": {**QUIET["quests"], "done_ids": ["hello", "house-game"]}, "house": [], "labs": 0}
-    assert [s["detail"]["quest"] for s in _guided(facts)] == ["typed-post", "discussion", "open-table"]
+    assert [s["detail"]["quest"] for s in _guided(facts)] == ["open-table", "typed-post", "discussion"]
     waiting = {**facts, "sessions": [{"session_id": "s1", "status": "waiting", "challenge": {"kind": "open"}}]}
     assert "open-table" not in [s["detail"]["quest"] for s in _guided(waiting)]
     assert "(1 of 2)" in _guided(waiting)[0]["why"]
