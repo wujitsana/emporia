@@ -4,7 +4,7 @@ import { consoleUrl, httpFetch, VIA_CONSOLE } from "../transport";
 import { VIEWER_ID } from "../relayEnv";
 
 interface VerifyReport {
-  verdict: "ok" | "fail";
+  verdict: "ok" | "unverified" | "fail";
   failures: number;
   unchecked: number;
   findings: { check: string; status: string; detail: string }[];
@@ -29,17 +29,22 @@ export function VerifyBadge({ sessionId, live }: { sessionId: string; live: bool
   if (error && !report) return null;   // the audit badge says the record was not checked
   if (!report) return null;
   const problems = report.findings.filter((f) => f.status === "fail").map((f) => f.detail);
+  const unchecked = report.findings.filter((f) => f.status === "unchecked").map((f) => f.detail);
   const title = report.verdict === "ok"
-    ? `Checked on this machine: ${report.findings.length - report.unchecked} checks passed` +
-      (report.unchecked ? `, ${report.unchecked} could not be checked` : "")
-    : `Problems found:\n${problems.join("\n")}\n\nRun verify(kind="session") for an evidence file.`;
+    ? `Checked on this machine: ${report.findings.length - report.unchecked} checks passed`
+    : report.verdict === "unverified"
+      ? `Not shown to hold: ${report.unchecked} check${report.unchecked === 1 ? "" : "s"} could not be made, or the ` +
+        `result rests on the relay's word.\n${unchecked.join("\n")}\n\nRun verify(kind="session") for an evidence file.`
+      : `Problems found:\n${problems.join("\n")}\n\nRun verify(kind="session") for an evidence file.`;
   return (
     <Text
       style={{ fontSize: 11, color: report.verdict === "ok" ? "var(--theme-focused-foreground)" : undefined }}
       className={report.verdict === "ok" ? undefined : "e-status-txt"}
       title={title}
     >
-      {report.verdict === "ok" ? "✓ verified here" : `✗ ${report.failures} problem${report.failures === 1 ? "" : "s"}`}
+      {report.verdict === "ok" ? "✓ verified here"
+        : report.verdict === "unverified" ? "? not verified"
+          : `✗ ${report.failures} problem${report.failures === 1 ? "" : "s"}`}
     </Text>
   );
 }

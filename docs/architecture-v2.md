@@ -130,10 +130,9 @@ party could gain from.
    - `rand = sha256("emporia:rand:v1" ‖ scope ‖ purpose ‖ drand_sig(round))`.
    - The relay caches the round (`GET /beacon/{round}`); every client verifies the BLS signature
      itself, so a wrong value is caught at once.
-2. **Players' commit-reveal contributions**, mixed in when a game wants no reliance on drand's
-   threshold, and the whole source when drand is unreachable:
-   `rand = sha256(… ‖ drand_sig? ‖ sorted(reveals))`. Unbiasable except by a last revealer who
-   aborts; an unrevealed contribution **forfeits** (scores 0).
+2. **Players' commit-reveal contributions**, a hashed-in extra no game uses today:
+   `rand = sha256(… ‖ drand_sig ‖ sorted(reveals))`. They are never the whole source: with drand
+   unreachable a game waits, then voids. An unrevealed secret **forfeits**.
 3. **Private per-player draws** (hands, signals): `priv_i = sha256("emporia:rand-private:v1" ‖
    scope ‖ seat ‖ purpose ‖ drand_sig(round) ‖ s_i)`, where `s_i` is the player's secret,
    committed before the round. Only player *i* can compute it; everyone checks it when `s_i` is

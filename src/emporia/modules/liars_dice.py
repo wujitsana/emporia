@@ -36,7 +36,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import rand, rand_game
-from emporia.beacon_game import BeaconGame, Draws, Hidden, Public
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -327,6 +327,34 @@ revealing forfeits (-1).
             out["to_move"] = to_move
         out["reveal"] = "when someone calls liar: submit_action(session_id, 'reveal', {}) (your tools fill it in)"
         return out
+
+    def own_published(self, data: dict[str, Any], scope: str, seat: int, sig: bytes, s: bytes) -> Any:
+        """What the result publishes as this player's value (`values[me]`), computed from its own secret: its dice."""
+        return draw(scope, seat, sig, s, data["dice"])
+
+    def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
+        """`(why, n)`: the bids, the call of liar, the reveals and a void the record stores against the signed log
+        (`beacon_game.stored_moves`), both directions: each stored one is its player's logged move with the same
+        content, in the same order, and every logged one is stored. A dropped signed reveal, a rewritten bid or a
+        call of liar the log does not hold is the failure."""
+        stored: dict[Any, Any] = {}
+        logged: dict[Any, Any] = {}
+        for k, b in enumerate(data.get("bids") or [], 1):
+            stored[("bid", k)] = (b.get("n"), b.get("by"), b.get("quantity"), b.get("face"))
+        if isinstance(data.get("ended"), dict):
+            end = data["ended"]
+            stored[("liar",)] = (end.get("how"), end.get("by"), end.get("bid"), end.get("bidder"))
+        bids: list[dict[str, Any]] = []
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if e.get("action") == "bid":
+                bids.append({"by": e.get("sender"), "quantity": pl.get("quantity"), "face": pl.get("face")})
+                logged[("bid", len(bids))] = (len(bids), e.get("sender"), pl.get("quantity"), pl.get("face"))
+            elif e.get("action") == "liar":
+                last = bids[-1]["by"] if bids else None
+                logged[("liar",)] = ("liar", e.get("sender"), len(bids) or None, last)
+        tie_secrets(data, entries, stored, logged)
+        return tie_log(stored, logged, say_move)
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: the published dice are the ones the secrets and the beacon give."""

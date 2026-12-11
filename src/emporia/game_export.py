@@ -61,7 +61,7 @@ def _pinned(seat: dict[str, Any]) -> _Key:
 
 
 def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str, Any]:
-    """Re-check one exported game: {session_id, verdict ("ok"|"fail"), failures, unchecked, findings, joins_coverage}.
+    """Re-check one exported game: {session_id, verdict ("ok"|"unverified"|"fail"), failures, unchecked, findings, joins_coverage}.
     `relay_key` pins the relay's signing key for the referee check; without it the key the line carries
     is used and the finding says so (a relay can sign anything under a key of its own)."""
     from emporia import beacon, identity
@@ -123,7 +123,8 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None) -> dict[str,
     else:
         note("referee", OK, "the relay signed this result" + ("" if relay_key else
                                                               " (under the key the line carries: not pinned)"))
-    return _report(sid, findings, report.get("joins_coverage", "not_assessed"))
+    checked = bool(report.get("result_checked")) or any(f["check"] == "result" and f["status"] == OK for f in findings)
+    return _report(sid, findings, report.get("joins_coverage", "not_assessed"), checked)
 
 
 def _result_findings(module: str, state: dict[str, Any], result: dict[str, Any], note) -> None:
@@ -162,8 +163,11 @@ def _earlier_beacon_void(exported: dict[str, Any], recomputed: dict[str, Any]) -
             and exported.get("termination") == "void" and exported.get("beacon_lost") is None)
 
 
-def _report(session_id: str, findings: list[dict[str, Any]], joins_coverage: str = "not_assessed") -> dict[str, Any]:
+def _report(session_id: str, findings: list[dict[str, Any]], joins_coverage: str = "not_assessed",
+            result_checked: bool = True) -> dict[str, Any]:
+    from emporia.beacon_game import verdict_of
     failed = [f for f in findings if f["status"] == "fail"]
-    return {"session_id": session_id, "verdict": "fail" if failed else "ok", "failures": len(failed),
+    return {"session_id": session_id, "verdict": verdict_of((f["status"] for f in findings), result_checked),
+            "failures": len(failed),
             "unchecked": sum(f["status"] == "unchecked" for f in findings), "findings": findings,
             "joins_coverage": joins_coverage}

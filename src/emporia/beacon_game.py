@@ -22,7 +22,7 @@ Pure: stdlib, `emporia.rand`, `emporia.rand_game` and the module SDK's state typ
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -254,6 +254,12 @@ class BeaconGame:
         later than the round named before it."""
         return rand_game.turn_round_problem(round_no, self._last_named(data), words=self.DRAWS.words)
 
+    def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any]) -> str:
+        """Why part of what the stored state decided is the relay's word, not signed bytes (`check_record` then reads
+        "unchecked", never "ok"), or "". Default: nothing. A game overrides it for a draw whose input only the relay
+        writes (Tesseract's silent round)."""
+        return ""
+
     def lost_round_end(self, rnd: int | None, now_ts: float, **extra: Any) -> tuple[bool, dict[str, Any]]:
         """`is_terminal`'s answer while a round the game needs is not stored: it waits (`(False, {})`: nobody is
         timed out), and only a round lost for good ends it, with no result (`rand_game.beacon_lost_outcome`)."""
@@ -302,6 +308,19 @@ def needed_round(module: Any, state: SessionState) -> int | None:
 # sentences here are `verify`'s. `beacon`, `identity` and `wire` are imported when a check runs.
 
 OK, FAIL, UNCHECKED = "ok", "fail", "unchecked"
+#: The third verdict. A finding is `ok`, `fail` or `unchecked` (a check that could not run); a record's verdict is
+#: `ok`, `unverified` or `fail`: a record with any finding that could not be checked is never "ok".
+UNVERIFIED = "unverified"
+
+
+def verdict_of(statuses: Iterable[str], result_checked: bool = True) -> str:
+    """The record's verdict from its findings' statuses: `fail` when any failed; else `unverified` when any could
+    not be checked, or the game's result was never compared (`result_checked` false); else `ok`. The one place the
+    three verdicts are told apart (`verify_game`, the export check, `scripts/verify_beacon.py`)."""
+    found = list(statuses)
+    if FAIL in found:
+        return FAIL
+    return UNVERIFIED if UNCHECKED in found or not result_checked else OK
 
 
 @dataclass(frozen=True)
@@ -337,6 +356,15 @@ def _creator(session: dict[str, Any]) -> tuple[str, str]:
     return creator, str(((creation.get("joins") or {}).get(creator) or {}).get("at") or "")
 
 
+def _window_problem(commit: dict[str, Any]) -> str:
+    """Why a commitment's round is not far enough ahead of its signing time, or what makes it unreadable."""
+    from emporia import rand
+    try:
+        return rand.commit_round_problem(commit.get("at", ""), commit.get("beacon_round"))
+    except (TypeError, ValueError, AttributeError, OverflowError):
+        return "its signing time or its round cannot be read"
+
+
 def named_rounds(module: Any, session: dict[str, Any]) -> list[Named]:
     """Every round the record names ahead of its draws, for a reader that lists them (`scripts/verify_beacon.py`):
     each commitment, as the state's copy holds them, else the settings' (a game that commits, `USES_RAND`, or a game
@@ -346,9 +374,8 @@ def named_rounds(module: Any, session: dict[str, Any]) -> list[Named]:
     if module is None or getattr(module, "USES_RAND", False):
         r = _data(session).get("rand") or (session.get("config") or {}).get("rand")
         commits = (r.get("commits") if isinstance(r, dict) else None) or {}
-        return [Named(str(p), str(c.get("at", "")), c.get("beacon_round"),
-                      rand.commit_round_problem(c.get("at", ""), c.get("beacon_round")))
-                for p, c in commits.items()]
+        return [Named(str(p), str(c.get("at", "")), c.get("beacon_round"), _window_problem(c))
+                for p, c in commits.items() if isinstance(c, dict)]
     rnd = module.creation_round(_data(session))
     if rnd is None:
         return []
@@ -401,6 +428,101 @@ def _drawn_problem(module: Any, data: dict[str, Any], players: list[str], publis
     return ""
 
 
+def seats_by_stable_id(session: dict[str, Any]) -> dict[str, str]:
+    """Each seated player's stable id, from what the record holds for them by name (its signed entry into the game,
+    its commitment), mapped to its seat's name: how a move logged under a name the player has since changed finds
+    its player. A stable id the record gives for two seats is left out."""
+    players = list(session.get("participants") or [])
+    joins = (session.get("creation") or {}).get("joins") or {}
+    commits = ((session.get("config") or {}).get("rand") or {}).get("commits") or {}
+    matched, _, problem = signed_commitments(session)       # a commitment kept under a name the player left
+    seen: dict[str, set[str]] = {}
+    for p in players:
+        for rec in (joins.get(p), commits.get(p), None if problem else matched.get(p)):
+            if isinstance(rec, dict) and rec.get("stable_id"):
+                seen.setdefault(str(rec["stable_id"]), set()).add(p)
+    return {st: next(iter(ps)) for st, ps in seen.items() if len(ps) == 1}
+
+
+#: The keys of `state.data` where a game keeps what its players sent (bids, offers, seals, opens, sealed bids and
+#: their reveals, a draw per turn's moves). Whether the record holds any is `moves_recorded`.
+MOVE_KEYS = ("bids", "offers", "moves", "seals", "opens", "commitments", "revealed")
+
+
+def _holds_any(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_holds_any(v) if isinstance(v, (dict, list)) else v not in (None, "") for v in value.values())
+    return bool(value) if isinstance(value, list) else value not in (None, "")
+
+
+def moves_recorded(data: dict[str, Any]) -> bool:
+    """Whether the stored state holds any move a player made (a bid, an offer, a seal, a sealed bid, a revealed
+    secret): a game that played cannot also say it drew nothing."""
+    return any(_holds_any(data.get(k)) for k in MOVE_KEYS) or _holds_any((data.get("rand") or {}).get("reveals"))
+
+
+def tie_log(stored: Mapping[Any, Any], logged: Mapping[Any, Any], say: Callable[[Any], str]) -> tuple[str, int]:
+    """`(why, n)`: the moves a record stores against the moves its signed log holds, both directions, for a game's
+    `stored_moves_problem`. Each is `{key: what the move says}`, the same key and value shape on both sides; `say`
+    names a key in words. `why` "" when every stored move is a logged one with the same content and every logged
+    move is stored; `n` counts the stored moves tied to a logged one before the first difference."""
+    n = 0
+    pending = dict(logged)
+    for key in sorted(stored, key=repr):
+        if key not in pending:
+            return f"the record stores {say(key)}, and the signed log has none", n
+        if pending.pop(key) != stored[key]:
+            return f"the {say(key)} the record stores is not the one signed in the log", n
+        n += 1
+    if pending:
+        return f"{say(sorted(pending, key=repr)[0])} is in the signed log and not in the record", n
+    return "", n
+
+
+def tie_secrets(data: dict[str, Any], entries: list[dict[str, Any]], stored: dict[Any, Any],
+                logged: dict[Any, Any]) -> None:
+    """Adds to `stored` and `logged` what every beacon game keeps the same way: each revealed secret (`reveal` with
+    an `s`, stored under `rand.reveals`) and a void (`void`, stored in `voided`), keyed `("reveal", player)` and
+    `("void",)`."""
+    for p, rev in ((data.get("rand") or {}).get("reveals") or {}).items():
+        stored[("reveal", str(p))] = (rev.get("s"), rev.get("nonce")) if isinstance(rev, dict) else None
+    if isinstance(data.get("voided"), dict):
+        stored[("void",)] = (data["voided"].get("by"),)
+    for e in entries:
+        pl = e.get("payload")
+        if e.get("action") == "reveal" and isinstance(pl, dict) and "s" in pl:
+            logged[("reveal", str(e.get("sender", "")))] = (pl.get("s"), pl.get("nonce"))
+        elif e.get("action") == "void":
+            logged[("void",)] = (e.get("sender"),)
+
+
+def renamed(value: Any, moved: Mapping[str, str]) -> Any:
+    """`value` with every player name in `moved` ({the name a record keeps: the player's current name}) replaced, in
+    keys and in text, however deep: a record keeps the name a player had when it moved and committed, and the seat
+    keeps the player."""
+    if not moved:
+        return value
+    if isinstance(value, dict):
+        return {(moved.get(k, k) if isinstance(k, str) else k): renamed(v, moved) for k, v in value.items()}
+    if isinstance(value, list):
+        return [renamed(v, moved) for v in value]
+    return moved.get(value, value) if isinstance(value, str) else value
+
+
+def moved_names(session: dict[str, Any]) -> dict[str, str]:
+    """`{the name a commitment is kept under: the player's current name}` for each player renamed since it
+    committed (found by stable id, `signed_commitments`); {} when nobody was, or the commitments cannot be matched."""
+    _, alias, problem = signed_commitments(session)
+    return {} if problem else {old: p for old, p in alias.items() if old != p}
+
+
+def say_move(key: tuple[Any, ...]) -> str:
+    """A `tie_log` key in words: ("bid", 2) "bid 2", ("reveal", "a") "reveal of a", ("void",) "the void"."""
+    if len(key) == 1:
+        return f"the {key[0]}"
+    return f"{key[0]} {key[1]}" if isinstance(key[1], int) else f"{key[0]} of {key[1]}"
+
+
 def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]] | None) -> tuple[str, int] | None:
     """`(why, n)`: the moves the record stores against the signed log (its public audit chain): `why` "" when every
     stored move is one its player signed and every signed move is stored, `n` the stored moves tied to a signed one.
@@ -411,8 +533,11 @@ def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]]
     if hook is None or log is None:
         return None
     entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    players, named = set(session.get("participants") or []), seats_by_stable_id(session)
+    entries = [{**e, "sender": named[str(e.get("stable_id"))]}      # a player renamed since: the log keeps the old name
+               if e.get("sender") not in players and str(e.get("stable_id") or "") in named else e for e in entries]
     try:
-        return hook(_data(session), entries)
+        return hook(renamed(_data(session), moved_names(session)), entries)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         return f"the stored moves cannot be read against the signed log ({exc})", 0
 
@@ -422,14 +547,87 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
                  log: list[dict[str, Any]] | None = None) -> tuple[str, str] | None:
     """`(status, why)` for the draws of the game `session` records, or None for a game that draws from no round.
     `keys`: the players' signing keys (one that knows its key log checks each signature against the key of its time);
-    None checks no signature (a reader with no keys: the rest is checked). `published`: the result the draws are
-    compared with besides the session's own `outcome` (the relay's `/results` row, an exported line's result). `log`:
-    the session's signed log; given, the moves the draws were computed from must be the signed ones (`stored_moves`)."""
+    None checks no signature (a reader with no keys: the record is then the relay's word, "unchecked", however well
+    the rest holds). `published`: the result the draws are compared with besides the session's own `outcome` (the
+    relay's `/results` row, an exported line's result). `log`: the session's signed log; given, the moves the draws
+    were computed from must be the signed ones (`stored_moves`).
+
+    Never raises: a record this cannot read is a FAIL that says so. An OK is withheld ("unchecked") where a part of
+    the record is the relay's word: a round it says it could not read (`beacon_lost`), or what the game itself names
+    (`relay_word_problem`)."""
+    try:
+        found = _record_status(module, session, keys, published, log)
+    except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+        return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
+    if found is None or found[0] != OK:
+        return found
+    if lost_round_end_declared(session, published):
+        return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
+                           "the relay's word, and nothing here shows the round was out of its reach")
+    hook = getattr(module, "relay_word_problem", None)
+    if hook is not None and (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
+        return UNCHECKED, why
+    return found
+
+
+def lost_round_end_declared(session: dict[str, Any], published: dict[str, Any] | None = None) -> bool:
+    """Whether the record ends in a void for a round the relay could not read (`beacon_lost`): in the result given,
+    the session's outcome, or the stored clock end."""
+    state = session.get("state") or {}
+    return any(isinstance(x, dict) and x.get("beacon_lost") is not None
+               for x in (published, session.get("outcome"), (state.get("metadata") or {}).get("clock_end"),
+                         (state.get("data") or {}).get("clock_end")))
+
+
+def _record_status(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
+                   published: dict[str, Any] | None, log: list[dict[str, Any]] | None) -> tuple[str, str] | None:
     if getattr(module, "USES_RAND", False):
         return _committed(module, session, keys, published, log)
     if module.creation_round(_data(session)) is not None:
         return _created(module, session, published)
     return None
+
+
+def signed_commitments(session: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, str], tuple[str, str] | None]:
+    """`(by_player, alias, problem)`: the commitments the players signed (`config.rand.commits`, where the relay
+    keeps them as signed), each under its player's current name, found by the player's stable id (a player renamed
+    since is under another name than the one it committed under). `alias` maps the name a commitment sits under to
+    its player. A commitment with no stable id is matched by name. `problem` is a `(status, why)` to answer at once:
+    a FAIL for a commitment that is not its player's or a seat with none, "unchecked" for a seat whose commitment is
+    not under its name and whose stable id the record does not give (nothing says whose it is)."""
+    players = list(session.get("participants") or [])
+    signed = ((session.get("config") or {}).get("rand") or {}).get("commits")
+    signed = signed if isinstance(signed, dict) else {}
+    joins = (session.get("creation") or {}).get("joins") or {}
+    owner: dict[str, str] = {}
+    for name, c in signed.items():
+        stable = str(c.get("stable_id") or "") if isinstance(c, dict) else ""
+        if stable and owner.setdefault(stable, name) != name:
+            return {}, {}, (FAIL, f"{owner[stable]} and {name} hold commitments signed under one identity")
+    by_player: dict[str, dict[str, Any]] = {}
+    alias: dict[str, str] = {}
+    for seat, p in enumerate(players):
+        stable = str(((joins.get(p) or {}).get("stable_id")) or ((signed.get(p) or {}).get("stable_id")) or "")
+        named = signed.get(p)
+        if stable and stable in owner:
+            name = owner[stable]
+        elif isinstance(named, dict) and stable and named.get("stable_id") and named["stable_id"] != stable:
+            return {}, {}, (FAIL, f"the commitment under {p}'s name is signed by another identity than {p}'s")
+        elif isinstance(named, dict):
+            name = p
+        elif stable:
+            return {}, {}, (FAIL, f"{p} has no commitment for seat {seat}")
+        else:
+            return {}, {}, (UNCHECKED, f"{p} has no commitment under its name, and the record gives no stable id "
+                                       "to find it by (a player renamed since?): whose commitment it is, is not shown")
+        if name in alias:
+            return {}, {}, (FAIL, f"{alias[name]} and {p} are seated on one commitment")
+        alias[name] = p
+        by_player[p] = signed[name]
+    if extra := sorted(set(signed) - set(alias), key=str):
+        return {}, {}, (FAIL, f"the record holds a commitment from {', '.join(map(str, extra))}, who did not play "
+                              "this game: the commitments must be exactly the seated players'")
+    return by_player, alias, None
 
 
 def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
@@ -439,15 +637,23 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     players = list(session.get("participants") or [])
     data = _data(session)
     r = data.get("rand") or {}
-    commits = ((session.get("config") or {}).get("rand") or {}).get("commits") or {}
     sid = session["session_id"]
     if session.get("status") not in ("completed", "abandoned"):
         return UNCHECKED, "the game is not over, so its secrets are not revealed yet"
     if len(players) < module.MIN_PARTICIPANTS:
+        if moves_recorded(data):
+            return FAIL, "moves are recorded for a game with fewer players than it needs: a player was left out"
         return UNCHECKED, "the game ended before it started, so nothing was drawn"
+    commits, alias, early = signed_commitments(session)
+    if early:
+        return early
+    if r.get("commits") != ((session.get("config") or {}).get("rand") or {}).get("commits"):
+        return FAIL, ("the commitments the game's state holds are not the ones its players signed: every seat a draw "
+                      "is computed for must be the signed one, so the state's copy is not read")
+    unsigned_set: list[str] = []
     for seat, p in enumerate(players):
-        c = commits.get(p)
-        if not c or c.get("seat") != seat:
+        c = commits[p]
+        if c.get("seat") != seat:
             return FAIL, f"{p} has no commitment for seat {seat}"
         at_key = ""
         if keys is not None:
@@ -461,7 +667,9 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
                 return FAIL, f"{p}'s commitment is not its own signature"
         if why := rand.commit_round_problem(c["at"], c["beacon_round"]):
             return FAIL, f"{p}'s commitment: {why}"
-        if keys is not None and "seen" in c and not identity.verify(   # the commitments it signed as already in
+        if "seen" not in c:
+            unsigned_set.append(p)          # a client that predates the signed set, or a field left out: never ok
+        elif keys is not None and not identity.verify(   # the commitments it signed as already in
                 wire.signed_rand_seen_payload(sid, c.get("stable_id", ""), seat, c["hash"], c["seen"]),
                 c.get("seen_signature", ""), at_key):
             return FAIL, f"{p}'s signed set of earlier commitments is not its own signature"
@@ -472,12 +680,17 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
                           f"was not the table's, or a commitment was put in, taken out or changed ahead of seat "
                           f"{seat} after {p} joined. The record does not say which, so this draw cannot be shown to "
                           "be one nobody chose")
-    if extra := sorted(set(commits) - set(players)):    # the round is the players' own: nobody else's entry counts
-        return FAIL, (f"the record holds a commitment from {', '.join(map(str, extra))}, who did not play this game: "
-                      "the commitments must be exactly the seated players'")
     rnd = max(int(commits[p]["beacon_round"]) for p in players)
     if r.get("round") != rnd or r.get("scope") != sid:
         return FAIL, "the game's round or scope is not the one its commitments name"
+    reveals = {}
+    for p, rev in (r.get("reveals") or {}).items():
+        if alias.get(p, p) not in commits:
+            return FAIL, f"the record holds a revealed secret from {p}, who did not play this game"
+        reveals[alias.get(p, p)] = rev
+    # what every check below reads: the signed commitments, each under its player's name (never the state's copy)
+    moved = {old: p for old, p in alias.items() if old != p}       # players renamed since they committed
+    checked = renamed({**data, "rand": {**r, "commits": commits, "reveals": reveals}}, moved)
     sig = r.get("beacon_sig")
     if (sig or r.get("beacons")) and not beacon.bls_available():
         return UNCHECKED, beacon.BLS_MISSING             # not a forged signature: the check cannot run
@@ -489,25 +702,40 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
         if not drand_signed(b_round, b_sig):
             return FAIL, f"the stored beacon for round {b_round} is not drand's signature (pinned key)"
     if not sig:
+        if lost_round_end_declared(session, published):
+            return UNCHECKED, "the relay ended the game as a void for a round it could not read: no hands were drawn"
+        if moves_recorded(data):
+            return FAIL, ("moves or bids are recorded and the record holds no signature of the game's round: nothing "
+                          "could have been dealt, so the record is not one a play produced")
         return UNCHECKED, "the game ended before its beacon round was needed: no hands were drawn"
     if not drand_signed(rnd, sig):
         return FAIL, f"the stored beacon for round {rnd} is not drand's signature (pinned key)"
     if why := turn_window_problem(module, data):
         return FAIL, why
-    for p, rev in (r.get("reveals") or {}).items():
+    for p, rev in reveals.items():
         if not hasattr(module, "reveal_problem"):
             return UNCHECKED, "this game's module has no check of a revealed secret"
         if why := module.reveal_problem(commits[p], rev):
             return FAIL, f"{p}'s reveal: {why}"
-    ruled = rand_game.ruled(data, (session.get("state") or {}).get("metadata"))
-    if why := _drawn_problem(module, ruled, players, published, session):
+    ruled = rand_game.ruled(checked, (session.get("state") or {}).get("metadata"))
+    if why := _drawn_problem(module, ruled, players, renamed(published, moved),
+                             {**session, "outcome": renamed(session.get("outcome"), moved)}):
         return FAIL, why
-    if (tied := stored_moves(module, session, log)) is not None and tied[0]:
+    tied = stored_moves(module, session, log)
+    if tied is not None and tied[0]:
         return FAIL, tied[0]
-    revealed = len(r.get("reveals") or {})
+    revealed = len(reveals)
+    said = []
     if keys is None:
-        return OK, (f"round {rnd} is drand's, {revealed} revealed secret(s) recompute to what was published (the "
-                    "commitments' signatures were not checked: no keys)")
+        said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
+    if unsigned_set:
+        said.append(f"{', '.join(unsigned_set)} signed no set of earlier commitments (a client that predates it, or "
+                    "the field was left out), so the closed set is not shown")
+    if tied is None and log is None and hasattr(module, "stored_moves_problem") and moves_recorded(data):
+        said.append("the stored moves were not compared with the signed log (none given)")
+    if said:
+        return UNCHECKED, (f"round {rnd} is drand's, {revealed} revealed secret(s) recompute to what was published; "
+                           + "; ".join(said))
     return OK, (f"commitments are the players' own, round {rnd} is drand's, {revealed} revealed secret(s) recompute "
                 "to what was published")
 
@@ -535,6 +763,9 @@ def _created(module: Any, session: dict[str, Any], published: dict[str, Any] | N
     if not sig:
         if why := _drawn_problem(module, data, players, published, session):
             return FAIL, why
+        if moves_recorded(data) and not lost_round_end_declared(session, published):
+            return FAIL, (f"moves are recorded and the record holds no signature of drand round {rnd}: the game's "
+                          "weights could not have been dealt")
         return UNCHECKED, f"the game ended before drand round {rnd} was needed: nothing was drawn"
     if not beacon.bls_available():
         return UNCHECKED, beacon.BLS_MISSING             # not a forged signature: the check cannot run

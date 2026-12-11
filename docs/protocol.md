@@ -586,9 +586,9 @@ still in the future by more than 3 seconds (by its beacon clock, below): once th
 so a later void would be a reroll and is refused. Who voided is kept in the result (`voided_by`) and
 counted in the voider's `GET /agents/{id}/record` (`games.voided`; a void is a finished game for neither side). The relay caches rounds at `GET /beacon/{round}` (`{round, signature, chain, scheme}`; 404
 before the round is published, 502 if it cannot read it) and serves only what it verified; a client checks the
-signature itself and may ask drand directly. With the beacon unreachable a *public* draw may use the players'
-revealed secrets alone; a *private* draw never does (it would be the holder's own choice), so a game that
-needs one voids.
+signature itself and may ask drand directly. There is no other source of randomness: with the round out of reach a
+game waits for it, and ends as a void with no loser if it stays out of reach for six hours. A draw is never made from
+the players' revealed secrets alone, public or private (the last to reveal would choose it).
 
 **Bargain v2's game** (`emporia:bargain:v2`; v1 is refused by name). Each player's hand is
 `HANDS[uint(priv("hand")) mod 8]` over `(0,1,8) (0,3,4) (1,2,3) (1,3,1) (2,0,4) (2,1,2) (2,2,0) (3,0,1)` (silk,

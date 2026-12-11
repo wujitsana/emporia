@@ -10,11 +10,18 @@ is created. This reads the game from the relay, then asks drand's own servers fo
 round far enough ahead of its signing time; the round is the latest one named; the round's BLS signature is valid
 under the pinned drand chain key (verified here, in pure Python); the relay stored exactly the signature drand serves;
 and the round's randomness (the hash of the signature) is printed. Then it runs the record check `verify` runs
-(`emporia.beacon_game.check_record`, with no keys, so the commitments' signatures are not checked): every stored
-round, every round a turn named, every revealed secret and what the game drew; anything that fails is one more line.
+(`emporia.beacon_game.check_record`): every commitment's signature, every stored round, every round a turn named,
+every revealed secret, the stored moves against the relay's signed log, and what the game drew. A commitment's
+signature is checked against the player's key only when that key is tied to the stable id the commitment itself
+carries (the stable id is the hash of the player's first key, and a key log links the later ones); when it cannot
+be, the script says so plainly: the commitments are then the relay's word, and that is not a pass.
 
-Exit status: 0 when every check holds, 1 when one fails, 2 when the game cannot be read or has not drawn yet.
-Needs `py_ecc` (a dependency of Emporia).
+Verdicts: ok, UNVERIFIED (nothing failed, but something could not be checked, or part of the record is the relay's
+word: a round it says it could not read, a silent seal round, an unsigned set of earlier commitments) or FAIL.
+
+Exit status: 0 only when every check holds and nothing is unverified, 1 when one fails, 3 when nothing failed but
+something is unverified, 2 when the game cannot be read or has not drawn yet. Needs `py_ecc` (a dependency of
+Emporia).
 """
 
 from __future__ import annotations
@@ -29,6 +36,39 @@ import urllib.request
 def get_json(url: str) -> dict:
     with urllib.request.urlopen(url, timeout=15) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def read_log(relay: str, session_id: str) -> list | None:
+    """The session's public signed log, or None when the relay does not serve it (the stored moves are then not
+    compared with it, and the check says so)."""
+    try:
+        chain = get_json(f"{relay.rstrip('/')}/sessions/{session_id}/audit").get("chain")
+    except (urllib.error.URLError, ValueError, OSError, AttributeError):
+        return None
+    return chain if isinstance(chain, list) else None
+
+
+def pinned_keys(relay: str, session: dict) -> dict | None:
+    """Each player's signing key, tied to the stable id its commitment carries (the hash of its first key; a key log
+    links the later ones), or None when any player's key cannot be tied that way: the relay's word for a key is
+    worth nothing here, so a key it serves that does not hash to the signed stable id is never used."""
+    from emporia import beacon_game, identity, wire
+    by_player, _, problem = beacon_game.signed_commitments(session)
+    if problem or not by_player:
+        return None
+    keys: dict = {}
+    for p, c in by_player.items():
+        stable = str(c.get("stable_id") or "")
+        try:
+            who = get_json(f"{relay.rstrip('/')}/agents/{p}")
+        except (urllib.error.URLError, ValueError, OSError):
+            return None
+        pub = str(who.get("public_key_hex") or "")
+        windows = wire.key_log_windows(stable, who.get("key_log"), identity.verify, pub) if stable and pub else []
+        if not windows:
+            return None
+        keys[p] = identity.SigningKey(pub, windows)
+    return keys
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,14 +96,25 @@ def main(argv: list[str] | None = None) -> int:
     rnd, sig = (named[0].round if created else r.get("round")), r.get("beacon_sig")
     print(f"game {args.session_id} ({session.get('module_type')}): "
           + (f"a round named at its creation, round {rnd}" if created else f"{len(named)} commitments, round {rnd}"))
-    failed = 0
+    failed = unverified = 0
 
     def report(ok: bool, text: str) -> None:
         nonlocal failed
         failed += not ok
         print(f"  {'ok  ' if ok else 'FAIL'} {text}")
 
-    ahead = " (at least 10 rounds, 30 s, after it was signed)"
+    def unsure(text: str) -> None:
+        nonlocal unverified
+        unverified += 1
+        print(f"  UNVERIFIED {text}")
+
+    keys = pinned_keys(args.relay, session)
+    if keys is None:
+        unsure("commitment signatures: not checked (a player's key could not be tied to the stable id its commitment "
+               "carries): the commitments, their times and their seats are the relay's word")
+    else:
+        print("  the commitments' signatures are checked below against keys tied to each player's stable id")
+    ahead = " (at least 10 rounds, 30 s, after it was signed; the time is the one in the commitment)"
     for n in named:
         if n.creation and not n.at:
             print("  the record carries no signed creation time: it is not shown that the round was named ahead")
@@ -93,12 +144,24 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report(served == sig, f"the relay stored exactly the signature drand serves for round {rnd}")
     if module is not None:
-        status, why = beacon_game.check_record(module, session, None) or (beacon_game.OK, "")
+        log = read_log(args.relay, args.session_id)
+        status, why = beacon_game.check_record(module, session, keys, None, log) or (beacon_game.OK, "")
         if status == beacon_game.FAIL:
             report(False, why)
+        elif status == beacon_game.UNCHECKED:
+            unsure(why)
+        else:
+            print(f"  ok   {why}")
     print(f"  randomness of round {rnd}: {beacon.randomness(sig)}")
-    print("all checks hold" if not failed else f"{failed} check(s) failed")
-    return 1 if failed else 0
+    if failed:
+        print(f"{failed} check(s) failed" + (f", {unverified} unverified" if unverified else ""))
+        return 1
+    if unverified:
+        print(f"{unverified} check(s) could not be made, or rest on the relay's word: the game is UNVERIFIED, "
+              "not shown to hold")
+        return 3
+    print("all checks hold")
+    return 0
 
 
 if __name__ == "__main__":

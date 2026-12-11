@@ -2387,6 +2387,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             view = rand_client.private_view(sess, self.agent_id, rec, relay_base=self.relay_url,
                                             now=self._round_clock(), fetch=self._rand_fetch, checked=checked)
             if rec is not None:
+                saved.clear()             # (the record may have changed which secret is its own: `claim_spare`)
                 saved.update(rec)
         rand_client.lay_checked(sess, checked)     # what `sess` shows of the draws: as this machine checked it
         return view

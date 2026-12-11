@@ -224,6 +224,7 @@ def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
         rec = dict(saved) if saved else None
         view = rand_client.private_view(sess, aid, rec, relay_base=ms._base(), checked=checked)
         if rec is not None:
+            saved.clear()             # (the record may have changed which secret is its own: `claim_spare`)
             saved.update(rec)
     rand_client.lay_checked(sess, checked)
     return view

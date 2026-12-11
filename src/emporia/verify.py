@@ -178,10 +178,13 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
     result = [f["status"] for f in findings if f["check"] in RESULT_CHECKS
               or (f["check"] == "rand" and tied is not None and not tied[0]
                   and all(m["signature"] != UNCHECKED for m in moves))]
-    return {"session_id": sid, "verdict": "fail" if failed else "ok", "failures": len(failed),
-            # whether the game's result itself was checked (replayed, or recomputed from its draws): an "ok"
-            # without it says only that nothing checked failed
-            "result_checked": OK in result,
+    result_checked = OK in result
+    return {"session_id": sid,
+            # three verdicts: "fail" (something checked failed), "unverified" (nothing failed, but a finding could
+            # not be checked or the result was never compared: the relay's word stands for it), "ok"
+            "verdict": beacon_game.verdict_of((f["status"] for f in findings), result_checked), "failures": len(failed),
+            # whether the game's result itself was checked (replayed, or recomputed from its draws)
+            "result_checked": result_checked,
             "unchecked": sum(f["status"] == UNCHECKED for f in findings), "findings": findings,
             "joins_checked": joins_checked, "joins_missing": joins_missing, "joins_coverage": coverage,
             **_move_coverage(moves, tied),
@@ -194,19 +197,7 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
 RESULT_CHECKS = ("verdict", "replay")
 
 
-def _seats_by_stable_id(session: dict[str, Any]) -> dict[str, str]:
-    """Each seated player's stable id, from what the record holds for them by name (its signed entry into the game,
-    its commitment), mapped to its seat: how a move logged under a name the player has since changed finds its
-    player. A stable id the record gives for two seats is left out."""
-    players = list(session.get("participants") or [])
-    joins = (session.get("creation") or {}).get("joins") or {}
-    commits = ((session.get("config") or {}).get("rand") or {}).get("commits") or {}
-    seen: dict[str, set[str]] = {}
-    for p in players:
-        for rec in (joins.get(p), commits.get(p)):
-            if isinstance(rec, dict) and rec.get("stable_id"):
-                seen.setdefault(str(rec["stable_id"]), set()).add(p)
-    return {st: next(iter(ps)) for st, ps in seen.items() if len(ps) == 1}
+_seats_by_stable_id = beacon_game.seats_by_stable_id        # the one place that maps a stable id to its seat
 
 #: What no record shows, said beside every check of moves: a signature binds a move to its step and to what it names
 #: (a seal its drand round), not to the moment it was sent; the times in a record are the relay's clock.
@@ -294,8 +285,10 @@ def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str] | N
     if drawn is None:
         return None
     status, why = drawn
+    moved = beacon_game.moved_names(session)            # a player renamed since: the state keeps the name it had
     if status == OK and module.USES_RAND and \
-            (found := clock_end_finding(module, session.get("state") or {}, relay_verdict)):
+            (found := clock_end_finding(module, beacon_game.renamed(session.get("state") or {}, moved),
+                                        beacon_game.renamed(relay_verdict, moved))):
         status, why = found
     return "rand", status, why
 
