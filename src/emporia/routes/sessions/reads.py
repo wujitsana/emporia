@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from emporia import relay_server as rs
+from emporia import session_audit
 from emporia.routes import beacon as beacon_route
 from emporia.rand_game import ruled, with_row
 from emporia.module_sdk import (
@@ -35,6 +36,12 @@ async def get_session(session_id: str, request: Request):
     out = {**s, "sealed": rs.session_sealed(s), "private_text_fields": fields,
            "paid_by": rs.session_paid_by(session_id), "creation": _signed_creation(s),
            "current_keys": _current_keys(s)}
+    try:        # B-TURN-4: the head of the log, for the witness a player's next act carries (a game that draws per turn)
+        if s["status"] == "active" and getattr(getattr(get_interaction_module(s["module_type"]), "DRAWS", None),
+                                               "turn", None) is not None:
+            out["log_head"] = session_audit.head_of(session_id)
+    except Exception:  # noqa: BLE001 — a view only
+        pass
     if note := stored_only_note(s["module_type"]):     # a game this relay does not run: the record as stored, no recompute
         out["note"] = note
     if (caller := rs._dashboard_agent_id(request)) and caller in s.get("participants", []):

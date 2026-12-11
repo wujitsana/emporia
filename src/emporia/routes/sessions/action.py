@@ -15,6 +15,7 @@ from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
 from emporia import move_attempt
+from emporia import turn_witness
 from emporia import wire as _wire
 from emporia.game_kit import leavers
 from emporia.routes.session_notify import turn_notice
@@ -24,6 +25,7 @@ from emporia.module_sdk import (
     get_interaction_module,
 )
 from emporia.session_audit import (
+    head_of,
     log_private_event,
     log_public_receipt,
 )
@@ -130,6 +132,19 @@ def _artifacts_of(session_id: str, req: rs.SubmitActionRequest) -> Any:
     if not row or not row["result_json"] or json.loads(row["payload_json"]) != req.payload:
         return None
     return json.loads(row["result_json"]).get("artifacts")
+
+
+def _check_witness(module: Any, session_id: str, witness: Any) -> None:
+    """A move's `witness` {prev, seen} (B-TURN-4): only a game that draws a round per turn takes one; `prev` must be
+    the log's head now (409 `table_changed` when the log moved since the signer read it); `seen` no round beyond the
+    newest this relay can read, with a round or two of slack. Refused before the game reads the move."""
+    if getattr(getattr(module, "DRAWS", None), "turn", None) is None:
+        raise HTTPException(400, "this game takes no witness: it draws no round per turn")
+    kind, why = turn_witness.relay_problem(witness, head_of(session_id))
+    if kind == "changed":
+        raise HTTPException(409, {"code": _wire.ERR_TABLE_CHANGED, "message": why})
+    if kind:
+        raise HTTPException(400, why)
 
 
 @router.post("/sessions/{session_id}/action")
@@ -242,10 +257,13 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     module = get_interaction_module(s["module_type"])
     state = SessionState.from_dict(s["state"])
     state = await _with_beacon(module, session_id, state)    # emporia:rand:v1: the round, once published
+    # B-TURN-4: the witness is the record's, not the game's: checked here, left out of what the game reads
+    if turn_witness.KEY in req.payload:
+        _check_witness(module, session_id, req.payload[turn_witness.KEY])
     action = SessionAction(
         agent_id=req.agent_id,
         action_type=req.action_type,
-        payload=req.payload,
+        payload=turn_witness.without(req.payload),
     )
     valid, err = module.validate_action(state, action)
     if not valid:

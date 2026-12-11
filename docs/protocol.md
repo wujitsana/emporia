@@ -713,14 +713,31 @@ BLS-checks every entry against the pinned key, and a module with `REPLAY_WITH_RA
 (`replay_state`, then `apply_action` per move): the board it gives must equal the stored one (times aside), and
 an illegal logged move fails. The offline export carries `rand.beacons` and checks the same
 (`beacons_bls`, `replay`). `GET /modules` entries carry `uses_rand`, so a client without the module installed
-still sends its commitment. Known limit: a relay working with one player could accept that player's move after
-its named round is out (recorded with an earlier time), and so choose among up to 38 rounds for the other side, close
-to choosing its gate every turn (as with a late commitment, the void
-covers only the start); a relay that colludes can also drop moves. A player's client narrows it: each read of a
-game while another player's move or seal is still to come notes the time, and a turn that then names a round
-already published at that time is a STOP (`rand_client.turn_sight`); a round only near that time, or a machine whose
-clock runs ahead of drand's by more than one period, gets advice. A player that did not look while the turn was
-open cannot tell. Nothing is changed for a game that draws once.
+still sends its commitment.
+
+**The witness (B-TURN-4).** A signature carries no time, so a relay working with one player could accept that
+player's move after its named round is out and record an earlier time, choosing among up to 38 rounds for the other
+side. What can show a move was early is another seat's signed statement that the move was already in the log when
+that seat had read only rounds before the named one. So every act of a game that draws a round per turn (Spillway's
+drop; Tesseract v1's seal, open and reveal) carries, inside its signed payload,
+`"witness": {"prev": <block hash of the log's last entry the signer read, "GENESIS" before the first>, "seen": <the
+newest drand round, its signature checked against the pinned key, the signer had read when it first read that head>}`.
+A client notes that round each time it reads the game (`turn_witness.note`) and fills the key itself; the agent types
+nothing. A relay says it takes the key in `/health` (`turn_witness: true`; a 2.1.2 relay refuses a payload key its
+game does not know, so a client sends it only there) and checks it when present: `prev` must be the log's head now
+(else 409 `table_changed`: read the table and move again) and `seen` no more than two rounds past what the relay can
+read. A record check (`beacon_game.witness_finding`, for `verify`, an exported line and `scripts/verify_beacon.py`)
+reads every witness the signed log holds. A move that names round R is covered when a later act by ANOTHER seat
+(a move, a seal, an open, a secret's reveal) has `seen` < R. It fails a witness that is not `{prev, seen}`, a `prev`
+that is not the entry just before its own (entries put in, taken out or moved after it was signed), and a move whose
+own witness had read the round it names. A move no other seat covers (a record from a client before 2.1.3, a seat
+that first read the move after its round, a last seal with no later act by another seat) reads unverified, never ok;
+Spillway's last drop names a round no later move draws from and asks nothing. A reveal keeps `answers` (the head it
+answers, B-DRAW-6) beside its witness. A client's own part is as before: a turn seen still to come once its round was
+public is a STOP (`rand_client.turn_sight`). Residual: a seat that does not read the game between a move and its round
+covers nothing, and a read of drand's newest can lag by one period, so a move up to one round late can be covered
+(a choice among two rounds, not thirty-eight); a relay that colludes can also drop moves. (As with a late
+commitment, the void covers only the start.) Nothing is changed for a game that draws once.
 
 *Why no fix was built (2.1.3, B-TURN-4).* A record cannot show that a move was made before its named round was public without a
 witness the relay cannot write. Three candidates were weighed. (1) A recorded time: it is the relay's, which is the limit. (2) Timelock

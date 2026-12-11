@@ -644,6 +644,11 @@ class Table:
     def step(self) -> bool | None:
         """One move of the game: True when one was made, False when the game is over, None when nothing could be
         done now (a round not published yet: the caller moves the clock)."""
+        from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+        load_bundled_modules()
+        if getattr(getattr(MODULE_REGISTRY.get(self.game.module_type), "DRAWS", None), "turn", None) is not None:
+            for a in self.agents[1:]:      # a seat waiting for the others looks while it waits: its first sight of
+                self.view(a)               # each log head (B-TURN-4's witness) is before the round that move names
         s = self.state()
         if over(s):
             return False

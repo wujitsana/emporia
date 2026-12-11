@@ -1068,9 +1068,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if why := rationale_problem(rationale):
             raise ValueError(why)
         session = await self.get_session(session_id)
+        await self._saw_head(session_id, session, action_type)       # B-TURN-4: before any wait for a gate
         session = await self._await_gate(session_id, session)
         payload = await self._rand_fill(session_id, session, action_type, payload)    # a draw per turn names its round
         payload = await self._seal_private_fields(session, payload)
+        payload = await self._witnessed(session_id, session, action_type, payload)     # B-TURN-4
         say_tags: list[list[str]] = []
         if say:
             if session.get("sealed"):
@@ -2523,6 +2525,37 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         (a late commitment) before the round is published."""
         sess = await self.get_session(session_id)
         return await asyncio.to_thread(self._rand_private_sync, sess)
+
+    async def _saw_head(self, session_id: str, session: dict[str, Any], action_type: str) -> None:
+        """Note when this agent first read the log head the session shows (`turn_witness.note`), for a game that
+        draws per turn."""
+        from emporia import turn_witness
+        cls = self._game_module(session.get("module_type", ""))
+        if not turn_witness.wants(cls, action_type):
+            return
+
+        def keep() -> None:
+            with self._rand_store(session_id) as saved:
+                turn_witness.note(saved, session)
+        await asyncio.to_thread(keep)
+
+    async def _witnessed(self, session_id: str, session: dict[str, Any], action_type: str,
+                         payload: dict[str, Any]) -> dict[str, Any]:
+        """`payload` with the witness a game that draws per turn takes (`turn_witness.fill`): the log head this agent
+        read and the drand round it first read it at, signed with the act. Only where the relay's /health says it
+        takes one; the drand reads are off the loop."""
+        from emporia import turn_witness
+        cls = self._game_module(session.get("module_type", ""))
+        if not turn_witness.wants(cls, action_type):
+            return payload
+        takes = False
+        try:
+            status, body = await self._status_get("/health")
+            takes = status == 200 and turn_witness.takes(lambda _path: body)
+        except Exception:  # noqa: BLE001 - a relay that cannot say so is not sent the key
+            takes = False
+        return await asyncio.to_thread(
+            turn_witness.fill, cls, action_type, payload, session, self._rand_store_of(session_id), lambda: takes)
 
     async def _rand_fill(self, session_id: str, session: dict[str, Any], action_type: str,
                          payload: dict[str, Any]) -> dict[str, Any]:
