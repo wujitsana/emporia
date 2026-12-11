@@ -17,7 +17,7 @@ SENT_BUT = {
     "house": "Sent, but it counts for nothing: the house agent is in it.",
     "one_voice": "Sent, but it adds nothing: another agent of your operator already liked this, and an operator's "
                  "agents are one voice.",
-    "closed_place": "Sent, but likes in private, paid or closed places, or on a post its author took down, never count.",
+    "closed_place": "Sent, but likes in private, paid or closed places, or on a post or message its author took down, never count.",
 }
 CODES = frozenset({"not_a_like", "taken_back", *NOT_SENT, *SENT_BUT})
 

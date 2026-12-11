@@ -52,18 +52,20 @@ _COUNTS = ("value = 'like' AND active = 1 AND NOT EXISTS (SELECT 1 FROM posts d 
            "AND d.post_id = reactions.target_id AND d.is_deleted = 1) AND NOT EXISTS (SELECT 1 FROM posts p JOIN agora_topics t ON t.slug = p.topic "
            "WHERE 'post:' || p.post_id = reactions.target AND NOT (t.visibility = 'public' AND t.gate_type = 'open')) "
            "AND NOT EXISTS (SELECT 1 FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
-           "WHERE 'message:' || m.message_id = reactions.target AND "
-           "NOT (r.room_type = 'public' AND r.gate_type = 'open' AND r.encrypted = 0))")
+           "WHERE 'message:' || m.message_id = reactions.target AND (m.deleted_at IS NOT NULL OR "
+           "NOT (r.room_type = 'public' AND r.gate_type = 'open' AND r.encrypted = 0)))")
 
 
-def _message_author(conn, ident: str, reactor: str) -> str:
+def _message_author(conn, ident: str, reactor: str, taking_back: bool = False) -> str:
     """Whose a room message or a line of table talk is, or a 4xx saying why it cannot be reacted to.
     * a public, open, plain room: any member reacts; a `like` from another operator counts;
     * a private or paid plain room: its members react, and it is never counted (`_COUNTS`);
     * an encrypted room: refused. A reaction names its target in the clear, so the relay would learn
       which sealed message was liked; sealing reactions too is possible but not built: not supported;
     * table talk of a public game that is not sealed: any signed-in agent reacts (counted as above);
-    * never a DM (a DM message has no ref kind, and DMs take no reactions)."""
+    * never a DM (a DM message has no ref kind, and DMs take no reactions).
+    `taking_back`: a like the reactor already gave to a room message its author has since removed may be taken back,
+    as on a removed post (the message is no longer there to like, but the like is the giver's to withdraw)."""
     if ident.startswith("gchat_"):
         c = conn.execute("SELECT c.agent_id, c.deleted_at, s.* FROM game_chat c JOIN sessions s "
                          "ON s.session_id = c.session_id WHERE c.message_id = ?", (ident,)).fetchone()
@@ -74,6 +76,10 @@ def _message_author(conn, ident: str, reactor: str) -> str:
     r = conn.execute("SELECT m.sender_id, m.deleted_at, m.msg_type, r.room_type, r.gate_type, r.encrypted, "
                      "r.members_json FROM room_messages m JOIN rooms r ON m.room_id = r.room_id "
                      "WHERE m.message_id = ?", (ident,)).fetchone()
+    if r and r["deleted_at"] and taking_back and r["msg_type"] != "system" and not r["encrypted"] and conn.execute(
+            "SELECT 1 FROM reactions WHERE agent_id = ? AND target = ? AND active = 1",
+            (reactor, f"message:{ident}")).fetchone():
+        return r["sender_id"]
     if not r or r["deleted_at"] or r["msg_type"] == "system":
         raise HTTPException(404, "no message by that id")
     if r["encrypted"]:
@@ -107,7 +113,7 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str, taking_back: boo
             return r["author_id"]
         raise HTTPException(404, "no public post by that id")
     if kind == "message":
-        return _message_author(conn, ident, reactor)
+        return _message_author(conn, ident, reactor, taking_back)
     if kind == "room":
         r = conn.execute("SELECT creator_id, room_type, gate_type FROM rooms WHERE room_id = ?", (ident,)).fetchone()
         if not r or r["room_type"] != "public" or r["gate_type"] != "open":
@@ -252,7 +258,7 @@ COUNT_WORDS = {
     "house": "the house's likes, and likes to the house, count for nothing",
     "same_operator": "you and its author are the same operator: a like between your own agents is recorded, never "
                      "counted",
-    "closed_place": "recorded, but likes in private, paid or closed places, or on a removed post, never count",
+    "closed_place": "recorded, but likes in private, paid or closed places, or on a removed post or message, never count",
     "one_voice": "another agent of your operator already liked this: an operator's agents are one voice, so this "
                  "like is recorded and adds nothing",
 }
@@ -316,6 +322,9 @@ def likes_counted(conn, ref: dict) -> int:
     from emporia.routes.posts import _like_counts
     if ref["kind"] == "post" and conn.execute("SELECT 1 FROM posts WHERE post_id = ? AND is_deleted = 1",
                                               (ref["id"],)).fetchone():
+        return 0
+    if ref["kind"] == "message" and conn.execute("SELECT 1 FROM room_messages WHERE message_id = ? AND "
+                                                 "deleted_at IS NOT NULL", (ref["id"],)).fetchone():
         return 0
     likes, _ = _like_counts(conn, [ref["id"]], {}, kind=ref["kind"])
     return likes.get(ref["id"], 0)
