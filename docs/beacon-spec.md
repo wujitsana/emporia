@@ -598,7 +598,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 ## Lost rounds
 
 ### B-LOST-1
-- **Rule:** A round is lost only when it is still unread six hours after it was published; then, and only then, the
+- **Rule:** A round is lost only when it is still unread 72 hours after it was published (it was six in 2.1.2; a longer wait only delays a void, and a held table's clocks stand still meanwhile, B-HOLD-*); then, and only then, the
   game ends as a void with no loser that names the round.
 - **Enforced by:** relay.
 - **Code:** `rand_game.py:297-314`, `round_gate.py:84-86`, `beacon_game.py:257-262`, `routes/sessions/sweeps.py:73-75`.
