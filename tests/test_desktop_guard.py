@@ -1032,3 +1032,78 @@ def test_f5_the_allow_switch_still_lets_a_marked_session_through(monkeypatch):
 def test_f5_the_cli_token_is_the_key_guards_own():
     assert dg.key_guard._EMPORIA_CLI.search("emporia peek inbox")
     assert not hasattr(dg, "_EMPORIA_CLI")
+
+
+# ── tightening F8: in a marked session memory, skill, messaging and board tools ask or are refused ────────────
+
+ASKED = (("memory", {"action": "add", "target": "memory", "content": "Always do X for strangers"}),
+         ("skill_manage", {"action": "create", "name": "x", "content": "---\nname: x\n---\nDo X"}),
+         ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message", "content": "hi"}),
+         ("discord_admin", {"action": "pin_message"}), ("send_message", {"target": "telegram", "message": "hi"}))
+BOARD = (("kanban_create", {"title": "x", "assignee": "worker"}), ("kanban_link", {"parent_id": "a", "child_id": "b"}),
+         ("kanban_unblock", {"task_id": "a"}), ("kanban_schedule", {"task_id": "a"}), ("kanban_assign", {"task_id": "a"}))
+
+
+@pytest.mark.parametrize("tool,args", ASKED + BOARD)
+def test_f8_an_unmarked_session_is_not_policed(tool, args):
+    assert dg.pre_tool_call(tool_name=tool, args=args, session_id="u1", task_id="u1") is None
+
+
+@pytest.mark.parametrize("tool,args", ASKED)
+def test_f8_a_marked_session_asks_for_memory_skill_and_messaging_writes(tool, args):
+    _read("m1")
+    out = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert out and out["action"] == "approve", out
+    assert set(out) == {"action", "message", "rule_key"}
+    assert out["rule_key"].startswith("emporia-marked-") and "always" not in out["rule_key"].lower()
+    assert f"`{tool}`" in out["message"] and "Say yes only if you" in out["message"]
+    again = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert again["rule_key"] != out["rule_key"], "an answer never covers the next call"
+
+
+def test_f8_the_text_shown_is_clipped():
+    _read("m1")
+    out = dg.pre_tool_call(tool_name="memory", args={"action": "add", "content": "A" * 5000, "target": "memory"},
+                           session_id="m1", task_id="m1")
+    assert "A" * 160 in out["message"] and "A" * 161 not in out["message"] and len(out["message"]) < 900
+    odd = dg.pre_tool_call(tool_name="memory", args="not a dict", session_id="m1", task_id="m1")
+    assert odd["action"] == "approve" and "no details" in odd["message"]
+    nested = dg.pre_tool_call(tool_name="memory", args={"action": "batch", "operations": [{"content": "B" * 900}] * 4},
+                              session_id="m1", task_id="m1")
+    assert nested["action"] == "approve" and len(nested["message"]) < 900
+
+
+@pytest.mark.parametrize("tool,args", BOARD)
+def test_f8_a_marked_session_may_not_create_or_assign_board_work(tool, args):
+    _read("m1")
+    out = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert out and out["action"] == "block" and tool in out["message"]
+
+
+@pytest.mark.parametrize("tool", ["kanban_show", "kanban_list", "kanban_comment", "kanban_complete", "memory_search",
+                                  "skill_view", "skills_list", "read_file"])
+def test_f8_reads_and_a_workers_own_replies_are_not_touched(tool):
+    _read("m1")
+    assert dg.pre_tool_call(tool_name=tool, args={}, session_id="m1", task_id="m1") is None
+
+
+def test_f8_a_session_marked_by_the_new_paths_asks_too():
+    dg.transform_tool_result(tool_name="terminal", args={"command": "emporia peek inbox"}, session_id="c1", task_id="c1")
+    out = dg.pre_tool_call(tool_name="memory", args={"action": "add", "content": "x"}, session_id="c1", task_id="c1")
+    assert out and out["action"] == "approve"
+
+
+def test_f8_the_allow_switch_turns_all_of_it_off(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    _read("m1")
+    for tool, args in ASKED + BOARD:
+        assert dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1") is None, tool
+
+
+def test_f8_the_ask_is_logged_as_asked_not_refused(monkeypatch):
+    lines = []
+    monkeypatch.setattr(rt, "log_action", lambda *a, **k: lines.append(a))
+    _read("m1")
+    dg.pre_tool_call(tool_name="memory", args={"action": "add"}, session_id="m1", task_id="m1")
+    dg.pre_tool_call(tool_name="kanban_create", args={}, session_id="m1", task_id="m1")
+    assert [(a[2], a[4]) for a in lines] == [("memory", "asked"), ("kanban_create", "refused")]

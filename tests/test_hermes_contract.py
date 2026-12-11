@@ -7,6 +7,7 @@ fail the test."""
 from __future__ import annotations
 
 import ast
+import importlib.util
 import os
 import re
 import warnings
@@ -293,3 +294,43 @@ def test_the_keywords_the_plugin_passes_to_ctx_registrations_are_ones_hermes_tak
                     problems.append(f"{path.name}:{node.lineno} {node.func.attr}: too many positional arguments")
     assert checked >= 4, "the scan found too few registrations"
     assert not problems, "\n".join(problems)
+
+
+# ── tool names the desktop guard's marked-session rules (F8) name ────────────────────────────────
+
+def _tools_text() -> str:
+    return "\n".join(p.read_text(errors="replace") for p in sorted((HERMES / "tools").glob("*.py")))
+
+
+def _desktop_guard():
+    spec = importlib.util.spec_from_file_location("emporia_desktop_guard_names", PLUGIN / "desktop_guard.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_tools_a_marked_session_is_asked_about_or_refused_are_ones_hermes_registers():
+    """`memory` and `skill_manage` (registry names), the kanban create tools (the `_TOOLS` table), `message_agent` (its
+    tool-name constant), `discord` and `discord_admin` (the `_ACTIONS` table). `send_message` is NOT an agent tool on this
+    Hermes (gateway/outbound/send.py says so): it stays in the guard only for a Hermes that registers it."""
+    text = _tools_text()
+    for name in ("memory", "skill_manage"):
+        assert re.search(rf'name="{name}"', text), f"Hermes no longer registers a `{name}` tool"
+    assert re.search(r'MESSAGE_AGENT_TOOL_NAME\s*=\s*"message_agent"', text)
+    assert re.search(r'\("discord",\s*_CORE_ACTIONS', text) and re.search(r'\("discord_admin",\s*_ADMIN_ACTIONS', text)
+    for name in ("kanban_create", "kanban_link", "kanban_unblock", "kanban_schedule"):
+        assert re.search(rf'\("{name}",\s*\w+,\s*\w+,', text), f"Hermes no longer registers `{name}`"
+    send = (HERMES / "gateway" / "outbound" / "send.py").read_text(errors="replace")
+    assert "intentionally NOT registered as an agent-callable model tool" in send, \
+        "send_message may now be an agent tool: confirm its name and arguments, then pin them here"
+
+
+def test_the_guards_lists_hold_exactly_those_names_and_no_unregistered_kanban_ones():
+    dg = _desktop_guard()
+    assert {"memory", "skill_manage", "message_agent", "discord", "discord_admin"} <= dg.ASK_TOOLS
+    text = _tools_text()
+    registered = set(re.findall(r'\("(kanban_\w+)",\s*\w+,\s*\w+,', text))
+    assert registered >= {"kanban_create", "kanban_link", "kanban_unblock", "kanban_schedule"}
+    refused = {n for n in registered if dg.BOARD_WRITE.match(n)}
+    assert refused == {"kanban_create", "kanban_link", "kanban_unblock", "kanban_schedule"}, \
+        f"a kanban tool was added or renamed: decide whether a marked session may call it ({sorted(registered)})"
