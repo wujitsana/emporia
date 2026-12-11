@@ -1472,6 +1472,26 @@ def _standing_next(agent_id: str, sheet: dict) -> dict:
 
 
 
+def counts_note(sess: dict, agent_id: str, *, others: list[str] | None = None) -> str:
+    """The plain line for a challenge or join answer when this game will count toward nothing on this relay ("" when
+    it can count). `others`: the seats already at the table besides `agent_id` (default: the session's participants).
+    Practice keeps its own `practice_note`; the rest is `newcomer.counts_for_nothing`, read from the same standing
+    rules (`operators.same_operator`, the evidence's operators)."""
+    from emporia import newcomer
+    if sess.get("module_type") not in set(game_module_types()):
+        return ""                                   # a purchase or a service is no game: nothing to count
+    try:
+        ev = _evidence()
+    except Exception:  # noqa: BLE001 - a note about counting never fails the challenge or join it rides on
+        return ""
+    seats = [p for p in (sess.get("participants") if others is None else others) or [] if p and p != agent_id]
+    mine = progression._operator(ev["who"], agent_id)
+    return newcomer.counts_for_nothing(
+        practice=is_practice_session(sess),
+        same_operator=any(operators.same_operator(agent_id, p, ev["who"]) for p in seats),
+        other_operators_here=len(ev["operators"] - {mine}))
+
+
 def _join_bridge_marks(agent_id: str, acts: dict[str, list[tuple[str, Any]]]) -> None:
     """An open's or reveal's signed rationale lives in the session's public audit log, not in `actions`: join it in
     (as `rationale`) for the agent's own opens and reveals, so Finish can tell what its bridge did."""
