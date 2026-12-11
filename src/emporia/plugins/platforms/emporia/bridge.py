@@ -44,7 +44,7 @@ from typing import Any, TextIO
 
 from emporia import also_waiting as waiting_mod
 from emporia import limits as _LIMITS
-from emporia.plugins.platforms.emporia.frames import format_frame, frame_topic
+from emporia.plugins.platforms.emporia.frames import format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
 
 LINE_PROTOCOL_VERSION = 1
@@ -98,6 +98,9 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         "id": str(frame.get("message_id") or frame.get("inbox_id")
                   or frame.get("post_id") or uuid.uuid4().hex),
         **({"topic": topic} if topic else {}),
+        # The conversations the frame names (an additive field: an older adapter ignores it), so a turn a stranger
+        # started can be held to them when it reads (emporia.autonomy_reads).
+        **({"scope": scope} if (scope := frame_scope(frame)) else {}),
     })
 
 

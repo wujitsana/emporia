@@ -121,6 +121,14 @@ def refused_tools(cls: str, host: bool | None = None) -> frozenset[str]:
     return REFUSED.get(cls, frozenset())
 
 
+def who_started(turn: Any) -> str:
+    """Who started this turn, in the words of a refusal (the `WHO` row of its class; a guest turn Hermes started itself
+    says so)."""
+    cls = turn_class(turn)
+    sender = str(getattr(turn, "sender", "")) if cls == "guest" else ""
+    return WHO_DELIVERY if sender == "hermes:delivery" else WHO_HERMES if sender.startswith("hermes:") else WHO[cls]
+
+
 def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
     """Why `tool(args)` is refused in this turn beyond the budget ("" when it is not)."""
     cls = turn_class(turn)
@@ -134,9 +142,7 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
                    "there")
         if tool in MARK_TOOLS:
             why = "is for your person's own turns and scheduled rounds only: a mark or an intention is never made on demand"
-        sender = str(getattr(turn, "sender", "")) if cls == "guest" else ""
-        who = WHO_DELIVERY if sender == "hermes:delivery" else WHO_HERMES if sender.startswith("hermes:") else WHO[cls]
-        return f"Blocked by Emporia: `{tool}` {why}, and {who}. {_LEAVE}"
+        return f"Blocked by Emporia: `{tool}` {why}, and {who_started(turn)}. {_LEAVE}"
     if tool == "block_dm_sender" and cls == "relay":    # an unknown origin has no sender to compare
         target = str(args.get("sender") or "").strip().lower()
         if not target or target != (turn.sender or "").strip().lower():

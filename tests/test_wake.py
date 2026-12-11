@@ -517,7 +517,7 @@ def test_the_line_counts_what_else_is_owed_and_not_the_item_delivered():
     w = _waiting(_counts(dm=["bob", "carol", "dave"], reply=1, challenge=["s9", "s1"], pledge=1))
     line, named = w.line(_TURN, "your_turn", "session:s1")
     assert line == ("also waiting: 3 DMs, 1 reply, 2 challenges, 1 pledge due — "
-                    "after this, whats_next() lists them in order")
+                    "they wait for later turns, not this one")
     assert named == {"dm", "reply", "challenge", "pledge"}
     # the DM being delivered is not counted, nor its thread
     line, _ = _waiting(_counts(dm=["bob", "carol"])).line(_DM, "dm_received", "dm:bob")
@@ -587,7 +587,7 @@ def test_the_line_has_only_numbers_and_fixed_words_whatever_the_names_say():
     w = _waiting(_counts(dm=[evil, evil + "2"], challenge=[evil], reply=1))
     line, _ = w.line({"type": "dm_received", "sender_id": evil, "content": evil}, "dm_received", f"dm:{evil}")
     import re
-    assert re.fullmatch(r"also waiting: (\d+ [A-Za-z ]+)(, \d+ [A-Za-z ]+)* — after this, whats_next\(\) lists them in order",
+    assert re.fullmatch(r"also waiting: (\d+ [A-Za-z ]+)(, \d+ [A-Za-z ]+)* — they wait for later turns, not this one",
                         line), line
     assert "ignore" not in line and "\n" not in line
     out = json.loads(bridge.notice_line({"type": "your_turn", "session_id": "s1"}, "alice", also=line))
@@ -597,7 +597,7 @@ def test_the_line_has_only_numbers_and_fixed_words_whatever_the_names_say():
 def test_notice_line_places_the_line_before_limits():
     class limits:                    # a fixed `limits:` line, whatever this machine's wallet and playbook say
         line = staticmethod(lambda *a: "limits: writes 5 per turn")
-    out = json.loads(bridge.notice_line(_TURN, "alice", limits=limits, also="also waiting: 1 DM — after this, whats_next() lists them in order"))
+    out = json.loads(bridge.notice_line(_TURN, "alice", limits=limits, also="also waiting: 1 DM — they wait for later turns, not this one"))
     lines = out["text"].splitlines()
     assert lines[-1].startswith("  limits:")
     assert [i for i, x in enumerate(lines) if "also waiting:" in x][0] < [i for i, x in enumerate(lines) if "tools:" in x][0]

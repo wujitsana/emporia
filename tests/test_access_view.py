@@ -30,6 +30,16 @@ def test_the_cells_are_what_the_guard_refuses():
             assert row.cells["person"].startswith("yes")
 
 
+def test_the_read_row_is_what_the_read_guard_applies():
+    row = _row(V.rows(ENV), "Read DMs")
+    for cls in origins.CLASSES:
+        stranger = origins.stranger_started(type("T", (), {"kind": "", "origin": cls})())
+        assert (row.cells[cls] != "yes") == stranger, cls
+    assert row.cells["person"] == "yes" and row.cells["rounds"] == "yes" and row.cells["cron"] == "yes"
+    assert row.cells["relay"] == row.cells["notice"] == "its own thread only"
+    assert row.cells["guest"] == "none"
+
+
 def test_every_tool_the_table_lists_is_one_the_guard_can_refuse():
     named = set(V.START_TOOLS) | set(V.MODERATION_TOOLS) | set(V.CLAIM_TOOLS)
     assert named <= origins.STRANGER_NEVER | origins.STRANGER_ALSO

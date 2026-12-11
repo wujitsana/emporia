@@ -43,8 +43,17 @@ def test_refused_in_an_emporia_started_turn(tool):
 
 def test_emporia_tools_and_read_only_basics_run_in_a_relay_turn():
     _start("emporia")
-    for tool in ("mcp__emporia__get_inbox", "mcp__emporia__send_dm", "skills_list", "skill_view", "todo_list", "session_search"):
+    for tool in ("mcp__emporia__get_inbox", "mcp__emporia__send_dm", "skills_list", "skill_view", "todo_list"):
         assert rt.pre_tool_call(tool_name=tool, session_id="s1", task_id="s1") is None
+
+
+def test_session_search_is_refused_in_a_relay_turn_but_not_in_a_persons():
+    """It would open the agent's other Emporia conversations, which a stranger who wrote to it must not be shown."""
+    _start("emporia")
+    out = rt.pre_tool_call(tool_name="session_search", args={"query": "dm"}, session_id="s1", task_id="s1")
+    assert out["action"] == "block" and "other conversations" in out["message"]
+    _start("cli", "s2")
+    assert rt.pre_tool_call(tool_name="session_search", args={"query": "dm"}, session_id="s2", task_id="s2") is None
 
 
 def test_hermes_023_mcp_names_run_and_a_look_alike_server_does_not():

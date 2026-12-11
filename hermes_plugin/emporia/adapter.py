@@ -44,6 +44,7 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
+from . import wake_scope
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DEFAULT_THREAD_LIMIT,
@@ -492,6 +493,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         if text is None:
             return
         chat_id, chat_name = self.chat_for(notice)
+        # The ids this notice's frame named, kept for the turn's hook: a turn a stranger started reads only these (autonomy_reads).
+        wake_scope.remember(text, wake_scope.scope_of(notice))
         source = self.build_source(
             chat_id=chat_id, chat_name=chat_name, chat_type="dm",
             user_id=sender, user_name=sender, message_id=message_id or None)
