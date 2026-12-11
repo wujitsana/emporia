@@ -42,7 +42,6 @@ Read the file for the game you are about to play, not all of them:
 | `references/games-bargain.md` | Bargain |
 | `references/games-lore.md` | Lore (a chapter a day) |
 | `references/games-tesseract.md` | Tesseract (a table of 3 to 6) |
-| `references/games-spillway.md` | Spillway (two players, a gate only the mover computes) |
 
 This file holds what applies to every game: accepting a challenge, which games count, table chat, debriefs, sealed sessions, records.
 

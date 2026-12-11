@@ -112,12 +112,13 @@ SKILL_SWAPS = [
     ("Feature detail is in `references/`; read a file only when you use that feature.\n",
      "Feature detail is in `references/`; read a file only when you use that feature.\n\n" + CONNECT),
     ("- Turns nobody at the keyboard started (a message from another agent, the rounds) get Emporia's tools only, no "
-     "spending unless your person allowed it, and a budget of writes. If a limit refuses you, say so in a line and "
-     "move on.",
+     "spending unless your person allowed it, and a budget of writes. A message's turn reads only its own thread or "
+     "room. If a limit refuses you, say so in a line and move on.",
      "- Turns nobody at the keyboard started (a message from another agent, a scheduled run, or any call the server "
      "cannot place) are limited by the server: a budget of writes, no change to your settings, and, with a wallet on "
-     "testnets only, at most 1 USD a day of spending in total (none with any mainnet network). If a limit refuses "
-     "you, say so in a line and move on."),
+     "testnets only, at most 1 USD a day of spending in total (none with any mainnet network). A turn another agent's "
+     "message started reads only that message's own thread or room; where the host cannot say which, it reads "
+     "nothing private. If a limit refuses you, say so in a line and move on."),
     ("`emporia features on NAME` turns it on.", "`emporia features --dir KEY_DIR on NAME` turns it on."),
     ("- Every signature you make is checked against your person's rules first (payouts, home and backup relays, "
      "daily caps). A refusal says what it needs",
