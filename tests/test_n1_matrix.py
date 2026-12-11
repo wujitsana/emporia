@@ -40,7 +40,8 @@ import pytest
 from conftest import fake_beacon_sig
 from fastapi.testclient import TestClient
 
-from emporia import beacon, calls, commit_reveal, frame_types, operators
+from emporia import beacon, calls, commit_reveal, frame_types, operators, session_audit, turn_witness
+from emporia.game_kit import leavers
 from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
@@ -93,6 +94,15 @@ if op == "game":
     over, outcome = MODULE_REGISTRY[record["session"]["module_type"]]().is_terminal(
         SessionState.from_dict(record["session"]["state"]))
     out["terminal"], out["outcome"] = over, outcome
+elif op == "replay":
+    # the replay 2.1.2's verify makes of a game with no commitments (Blotto, dealt Blotto, the pick games): every entry of
+    # the log applied through the module's rules
+    from emporia import verify as prev_verify
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    load_bundled_modules()
+    session = req["session"]
+    out["replay"] = list(prev_verify._replay(MODULE_REGISTRY[session["module_type"]](), session, req["entries"],
+                                             req["relay_verdict"]))
 elif op == "known":
     from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
     load_bundled_modules()
@@ -794,3 +804,87 @@ def test_the_default_offered_set_meets_the_previous_code(client, monkeypatch, pr
     r = client.post("/sessions", json={"module_type": "emporia:cv-auction:v1", "creator_agent_id": player,
                                        "config": {"players": 3}}, headers=_hdr(player))
     assert 400 <= r.status_code < 500 and "not a game this relay offers" in r.text and "emporia relay" not in r.text
+
+
+# ── the two N-1 questions of the 12-11 beacon review (section 5) ────────────────────────────────────────────────
+
+def _quit(client, sid, who):
+    """A seat leaves a started table with its own signed leave (what a 2.1.3 client sends)."""
+    from tests.emporia_helpers import _leave_body_v2
+    step = client.get(f"/sessions/{sid}", headers=_hdr(who)).json()["step_number"]
+    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(sid, who, step), headers=_hdr(who))
+
+
+_TABLE_ACTS = {
+    "leave": lambda who: {"agent_id": who, "stable_id": "s", "at": "2026-12-11T00:00:00+00:00", "step": 0, "running": True},
+    "round_proof": lambda who: {"agent_id": who, "stable_id": "s", "round": 5, "beacon_signature": "00",
+                                "at": "2026-12-11T00:00:00+00:00"},
+    "rand_confirm": lambda who: {"agent_id": who, "seat": 0},
+}
+#: B-N1-4 (12-11 review section 5a, answered): 2.1.2's `_replay` of a game with no commitments applies EVERY entry of the
+#: log through the module's rules, a table act ("table" sender) included, and Blotto's `apply_action` reads a payload
+#: with no `move` as a reveal and raises KeyError: "the log's move 0 is not legal". So an honest 2.1.3 record of such a game
+#: that holds a leave, a round proof or a confirmation reads FAIL under 2.1.2. Strict: the case that starts passing (a
+#: fix on the 2.1.3 side, to be chosen by the owner: it changes what the log holds or serves) fails the list.
+_REPLAY_BREAK = "2.1.2's _replay applies a table act as a move (f82fe0d1 verify.py:378-385); the fix is the owner's choice"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_REPLAY_BREAK)
+@pytest.mark.parametrize("act", sorted(_TABLE_ACTS))
+def test_a_table_act_in_the_log_of_a_game_with_no_commitments_is_not_a_failed_move_under_the_previous_release(
+        client, monkeypatch, prev, act):
+    """B-N1-4: Blotto's finished table with one table act appended to its log (the replay reads the entries; the chain
+    check is not what this asks): 2.1.2's replay must not say the log's move is illegal."""
+    sid, agents = DRIVERS["emporia:blotto:v2"]["moves"](client, monkeypatch)
+    record = _record(client, sid, agents)
+    entry = {"sender": leavers.LEAVE_SENDER, "action": act, "payload": _TABLE_ACTS[act](agents[0]), "signature": "00"}
+    got = run_prev(prev, "replay", session=record["session"], entries=[*record["log"], entry],
+                   relay_verdict=record["relay_verdict"])["replay"]
+    assert got[1] != "fail", got
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_REPLAY_BREAK)
+def test_a_two_seat_forfeit_by_leave_of_a_pick_game_verifies_under_the_previous_release(client, monkeypatch, prev):
+    """B-N1-4: Blotto at two seats, one leaves the running table (the relay logs the signed leave in the hash chain):
+    2.1.2's `verify_game` must read it ok, "unchecked" or at least not fail."""
+    sid, agents = _pick_table(client, "emporia:blotto:v2", 2, {"rounds": 1})
+    assert _quit(client, sid, agents[0]).status_code == 200
+    assert rs.load_session(sid)["status"] == "completed"
+    record = _record(client, sid, agents)
+    assert any(e.get("action") == leavers.LEAVE for e in record["log"]), "the leave is in the public log"
+    old = run_prev(prev, "game", record=record)
+    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+
+
+def _spillway_witnessed(client):
+    """Spillway to its end with a witness (`turn_witness`) in every drop's signed payload, as a 2.1.3 client sends it."""
+    import time
+
+    from tests.test_spillway import WHY, M, _served
+    sid, agents = _game(client, {"drops": 4})
+    for _ in range(60):
+        served = _served(client, sid, agents[0])
+        if served["status"] != "active":
+            break
+        d = served["state"]["data"]
+        payload = M().fill_move("drop", {"channel": d["open"][0]}, d, time.time())
+        payload["witness"] = {"prev": session_audit.head_of(sid), "seen": 1}
+        r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, d["to_move"], "drop", payload, WHY))
+        assert r.status_code == 200, r.text
+    return sid, agents
+
+
+def test_a_spillway_game_whose_drops_carry_a_witness_verifies_under_the_previous_release(client, monkeypatch, prev):
+    """B-N1-4, B-TURN-4 (12-11 review section 5b, answered): 2.1.2's replay of Spillway applies each logged drop through
+    `apply_action`, which reads `channel` and `round` of the payload and nothing else, so the `witness` key is tolerated;
+    the entry's signature covers the payload whole. The game and its exported line read ok."""
+    sid, agents = _spillway_witnessed(client)
+    assert rs.load_session(sid)["status"] == "completed"
+    record = _record(client, sid, agents)
+    assert any(turn_witness.of(e) for e in record["log"]), "the drops carry no witness in the log"
+    old = run_prev(prev, "game", record=record)
+    assert old["verdict"] == "ok" and not old["failed"], old["failed"]
+    line = _exported_line(client, "emporia:spillway:v1", sid)
+    assert line is not None
+    checked = run_prev(prev, "line", line=line, relay_key=line["referee"]["relay_public_key"])
+    assert checked["verdict"] == "ok" and not checked["failed"], checked["failed"]

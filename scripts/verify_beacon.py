@@ -69,12 +69,12 @@ def pinned_keys(relay: str, session: dict) -> dict | None:
 
 def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, offline: bool, failed: int,
                        unverified: int) -> int:
-    """A game that ended as a void because the relay "could not read" a drand round (`beacon_lost`, B-LOST-3): the
-    round is fetched from drand itself and the record is searched for its signature. A round drand serves is a FAIL:
-    it was not out of reach for good, and the printed line says when drand serves it (its publication time). A round
-    drand does not serve either, with nothing in the record, leaves the void the relay's word: UNVERIFIED. The same
-    record check `verify` runs follows (a signed proof a player handed the relay, a signature in the record or the
-    log). Returns the exit status."""
+    """A game that ended as a void because the relay "could not read" a drand round (`beacon_lost`, B-LOST-3, B-VERIFY-4):
+    UNVERIFIED, the relay's word, unless the record or its signed log holds that round's signature (or a later round's,
+    as a round proof): then FAIL, by the same function `verify` uses (`beacon_game.lost_round_disproof`), so one record
+    has one verdict in every reader. That drand serves the round NOW shows nothing about whether the relay could read it
+    when it said it could not (a real outage ends), so the printed line says when drand published it and no more.
+    Returns the exit status."""
     from datetime import UTC, datetime
 
     from emporia import beacon, beacon_game, rand
@@ -93,16 +93,18 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
         except Exception as e:  # noqa: BLE001
             served = None
             print(f"  could not reach drand: {e}", file=sys.stderr)
+        unverified += 1
         if served and beacon.verify(int(rnd), served):
-            failed += 1
-            print(f"  FAIL drand serves round {rnd} (published {when} UTC, signature {served[:16]}...): "
-                  "it was not out of reach, so the relay's void is not shown to be an outage")
+            print(f"  UNVERIFIED drand published round {rnd} at {when} UTC (it serves it now): that does not show the "
+                  "relay could read it then, so the void is the relay's word")
         else:
-            unverified += 1
             print(f"  UNVERIFIED drand did not serve a valid round {rnd} to this machine either: whether it was "
                   "out of reach is not shown")
-    if module is not None:
-        log = read_log(relay, session["session_id"])
+    log = read_log(relay, session["session_id"])
+    if disproved := beacon_game.lost_round_disproof(module, session, None, log):
+        failed += 1
+        print(f"  FAIL {disproved}")
+    elif module is not None:
         status, why = beacon_game.check_record(module, session, keys, None, log) or (beacon_game.OK, "")
         if status == beacon_game.FAIL:
             failed += 1

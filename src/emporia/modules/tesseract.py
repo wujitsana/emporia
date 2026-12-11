@@ -60,6 +60,9 @@ DEFAULTS = {"players": 3, "move_time_limit_s": DEFAULT_MOVE_S, "reveal_window_s"
 BOUNDS = {"players": (3, 6), "move_time_limit_s": MOVE_BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 INF = float("inf")
 _LEAD = rand.MIN_TURN_LEAD_ROUNDS       # as the rules text states it
+#: v2: the draw comes this many drand rounds after the open deadline (B-TURN-5), enough for another seat to sign that the
+#: opens were closed before the draw was public (about 30 s)
+V2_DRAW_LEAD_ROUNDS = 10
 EVEN = (25, 25, 25, 25)
 PAYLOAD_KEYS = {"seal": {"commitment", "round", "epoch"}, "open": {"move", "nonce", "epoch"}}
 PAYLOAD_KEYS_V2 = {"seal": {"commitment", "epoch"}, "open": {"move", "nonce", "epoch"}}   # v2 names no round: the rules fix it
@@ -103,12 +106,12 @@ def is_v2(data: dict[str, Any]) -> bool:
 def round_deadlines(last_round: int, limit_s: int) -> tuple[int, int, int]:
     """v2: `(d_seal, d_open, draw)`, the drand rounds of a round of play, from the round before it (`last_round`: the
     game's own round for round 1) and the table's move limit alone. Seals are made before round `d_seal` is published,
-    opens before `d_open`, and the round's pulses and dark channels come from `draw`, `MIN_TURN_LEAD_ROUNDS` after
+    opens before `d_open`, and the round's pulses and dark channels come from `draw`, `V2_DRAW_LEAD_ROUNDS` after
     `d_open`: the same round whoever acted, whoever did not, whenever the relay wrote it down. A phase is the move limit
     long (`ceil(limit / period)` rounds). Nobody sees a round's draw before the last open can be made, and nobody
     chooses a round after it."""
     k = -(-int(limit_s) // rand.PERIOD_S)
-    return last_round + k, last_round + 2 * k, last_round + 2 * k + _LEAD
+    return last_round + k, last_round + 2 * k, last_round + 2 * k + V2_DRAW_LEAD_ROUNDS
 
 
 def _ref(data: dict[str, Any], now_ts: float) -> float:
@@ -901,25 +904,27 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         (`late`), takes its drand round and who was out from the round's deadline, which the relay's clock and the
         times it recorded decide; nothing a player signed fixes it (B-TURN-6, planned 2.1.4: until then such a
         record reads unverified, so a signed open the relay took out of the log cannot pass as an honest timeout).
-        A table that states the round rule (`metadata.seal_round`) and one that does not read the same. A v2 table
-        has none of this: every round of play is drawn from a drand round the rules fix from signed data (`draw_round`)."""
-        if is_v2(data):
-            return ""
+        A table that states the round rule (`metadata.seal_round`) and one that does not read the same. A v2 table's draw
+        is fixed by signed data (`round_deadlines`), but a seat that sealed nothing or did not open is still the relay's
+        word (it may have refused an honest seat's move, like every timeout), so it reads unverified too (B-TURN-6)."""
         try:
             epochs = flow(data, INF)["epochs"]
-            silent = [str(e["epoch"]) for e in epochs if e["silent"]]
-            late = [str(e["epoch"]) for e in epochs if e["late"]]
+            silent = [(str(e["epoch"]), ", ".join(map(str, e["silent"]))) for e in epochs if e["silent"]]
+            late = [(str(e["epoch"]), ", ".join(map(str, e["late"]))) for e in epochs if e["late"]]
         except (KeyError, ValueError, TypeError, IndexError):
             return ""
         said = []
         if silent:
-            said.append(f"round {', '.join(silent)} closed with a seat that sealed nothing, so its drand round comes "
-                        "from the round's deadline: the relay's clock and recorded times decide it, not anything a "
-                        "player signed")
+            said.append(f"round {', '.join(r for r, _ in silent)} closed with a seat that sealed nothing "
+                        f"({'; '.join(f'{who} in round {r}' for r, who in silent)}), so "
+                        + ("who was out" if is_v2(data) else "its drand round and who was out")
+                        + " comes from the round's deadline: the relay's clock and recorded times decide it, not "
+                        "anything a player signed")
         if late:
-            said.append(f"round {', '.join(late)} closed with a seat that sealed and did not open, so who was out "
-                        "from then on comes from the round's deadline: the relay's clock and recorded times decide "
-                        "it, and an open the relay left out of the log reads the same")
+            said.append(f"round {', '.join(r for r, _ in late)} closed with a seat that sealed and did not open "
+                        f"({'; '.join(f'{who} in round {r}' for r, who in late)}), so who was out from then on comes "
+                        "from the round's deadline: the relay's clock and recorded times decide it, and an open the "
+                        "relay left out of the log reads the same")
         return "; ".join(said)
 
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
@@ -1058,7 +1063,8 @@ def badge_facts(data: dict[str, Any]) -> dict[str, Any]:
 _V2_DRAW_RULE = (
     "Every deadline is a drand round, fixed by the rules from the round before and `move_time_limit_s` (a phase is "
     "that many seconds of drand rounds long): a seal is made before round A is published, an open before round B "
-    "(B = A + the same length), and round e's pulses and dark channels come from round B + 3, whoever acted and "
+    f"(B = A + the same length), and round e's pulses and dark channels come from round B + {V2_DRAW_LEAD_ROUNDS} "
+    f"({V2_DRAW_LEAD_ROUNDS * rand.PERIOD_S} s later, so another seat can sign that the opens were closed), whoever acted and "
     "whoever did not. Nothing names or chooses a round, the relay's clock decides no draw, and nobody can act on a "
     "round's draw: it is published only after the last open was due. A seal is {\"commitment\", \"epoch\"}, an open "
     "{\"move\", \"nonce\", \"epoch\"} (as in v1, without the round a v1 seal names). The board's `deadline_round` is "
