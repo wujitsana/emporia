@@ -465,6 +465,8 @@ def test_a_named_opponent_makes_liars_dice_a_two_player_game(client):
     for ok_value in ("2", 2.0):
         r = client.post("/sessions", json={"module_type": DICE, "config": {"opponent": b, "players": ok_value}}, headers=_hdr(a))
         assert r.status_code == 200, (ok_value, r.text)
+        # a game naming its opponent waits one at a time per opponent, like a challenge (games audit 12-10)
+        assert client.post(f"/sessions/{r.json()['session_id']}/abandon", json={}, headers=_hdr(a)).status_code == 200
     for bad in ("4", "many"):
         r = client.post("/sessions", json={"module_type": DICE, "config": {"opponent": b, "players": bad}}, headers=_hdr(a))
         assert r.status_code == 400 and "two-player" in r.text, bad

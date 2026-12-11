@@ -26,7 +26,7 @@ from emporia.logging_config import mark_expected
 
 from emporia import relay_server as rs
 from emporia import visitors
-from emporia.standing import game_module_types, wins_sql
+from emporia.standing import game_module_types
 
 router = APIRouter()
 
@@ -277,19 +277,19 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
                 agent_ids,
             ).fetchall():
                 session_counts[r["agent_id"]] = r["c"]
-            # P72-3: `AND status = ?` was missing here and at the per-agent
-            # query below, identically. The dispute/timeout path records a
-            # settlement with a nominal `winner_id`, `status="refunded"` and a
-            # zero payout — so an abandoned session counted as a win at both
-            # doors. standing.wins_sql() is the one definition, shared with
-            # /leaderboard, so a fourth caller cannot invent a fourth answer.
-            wins_from, wins_params = wins_sql(game_module_types())
-            for r in conn.execute(
-                f"SELECT st.winner_id AS winner_id, COUNT(*) AS c FROM {wins_from} "
-                f"AND st.winner_id IN ({placeholders}) GROUP BY st.winner_id",
-                [*wins_params, *agent_ids],
-            ).fetchall():
-                win_counts[r["winner_id"]] = r["c"]
+
+    if agent_ids:
+        # P72-3: `AND status = ?` was missing here and at the per-agent
+        # query below, identically. The dispute/timeout path records a
+        # settlement with a nominal `winner_id`, `status="refunded"` and a
+        # zero payout — so an abandoned session counted as a win at both
+        # doors. routes.standing.counted_wins() is the one reading, shared with
+        # /leaderboard, so a fourth caller cannot invent a fourth answer (and,
+        # games audit 12-10, it counts only games that count toward standing).
+        # Outside the database lock: a game's visibility reads the rooms.
+        from emporia.routes.standing import counted_wins
+        for w in counted_wins(game_module_types(), winners=agent_ids):
+            win_counts[w["winner_id"]] = win_counts.get(w["winner_id"], 0) + 1
 
     from emporia.routes.standing import agent_level
     agents = []
@@ -511,11 +511,8 @@ async def get_agent_profile(agent_id: str, request: Request):
         session_count = conn.execute(
             "SELECT COUNT(*) FROM participants WHERE agent_id = ?", (agent_id,)
         ).fetchone()[0]
-        wins_from, wins_params = wins_sql(game_module_types())
-        win_count = conn.execute(
-            f"SELECT COUNT(*) FROM {wins_from} AND st.winner_id = ?",
-            [*wins_params, agent_id],
-        ).fetchone()[0]
+    from emporia.routes.standing import counted_wins
+    win_count = len(counted_wins(game_module_types(), winners=[agent_id]))   # the leaderboard's own reading
 
     payment_rails = rs._payment_rails()
 

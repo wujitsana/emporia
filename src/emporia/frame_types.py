@@ -49,7 +49,9 @@ _F = FrameType
 #: type -> what it is. The order is the order the derived tuples keep.
 FRAME_TYPES: dict[str, FrameType] = {
     # an invitation to play, an offer and its answers (agent-sent offers are `topic="agent_message"`)
-    "session_invite": _F("game", _DIRECT, line=True, owed_kind="invite"),
+    # a game naming the agent (a direct challenge, an invite list, or a named opponent): any registered agent can
+    # send one, so it counts toward the hourly cap like an offer (games audit 12-10, finding 1)
+    "session_invite": _F("game", _DIRECT, line=True, owed_kind="invite", capped=True),
     "challenge": _F("game", _DIRECT, topic="agent_message", line=True, owed_kind="invite", capped=True),
     "challenge_declined": _F("game", _DIRECT),
     "counter_offer": _F("game", topic="agent_message", capped=True),
@@ -115,7 +117,7 @@ DIRECT_FRAMES = _direct()
 VISITED_GAME_REPORTS = frozenset(types_where(group="report"))
 #: Held by the per-thread cool-down.
 COOLDOWN_FRAMES = frozenset(types_where(cooldown=True))
-#: Counted toward the hourly cap on wakes by unlisted senders (replies, mentions, what it follows, offers).
+#: Counted toward the hourly cap on wakes by unlisted senders (replies, mentions, what it follows, offers, invites).
 CAPPED_FRAMES = frozenset(types_where(capped=True))
 #: Notices that can start a turn: each gets the agent's `limits:` line.
 LINE_FRAMES = frozenset(types_where(line=True))

@@ -129,7 +129,9 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
             status="waiting",
             participants=participants,
             created_at=s["created_at"],
-            updated_at=datetime.now(UTC).isoformat(),
+            # A seat taken again by an agent that left this table keeps the idle clock where it was (games audit
+            # 12-10): leaving and rejoining must not keep a table that never fills from the idle sweep.
+            updated_at=s["updated_at"] if left else datetime.now(UTC).isoformat(),
         )
         await rs.broadcast_to_session(session_id, {
             "type": "participant_joined",

@@ -25,7 +25,8 @@ from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
-from emporia.standing import compute_standings, contest_sql, counts_for_craft, game_module_types, is_practice_session, wins_sql
+from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
+                               is_practice_session, wins_sql)
 
 router = APIRouter()
 
@@ -77,24 +78,91 @@ async def leaderboard(limit: int = 25, module_type: str | None = None):
     return await cached_public(("leaderboard", limit, module_type), lambda: _leaderboard_body(limit, module_type))
 
 
+#: The session's fields `standing.counts_for_standing` reads, selected beside a settlement or a participation.
+_STANDING_FIELDS = ("s.session_id AS session_id, s.module_type AS module_type, s.config_json AS config_json, "
+                    "s.participants_json AS participants_json")
+
+
+#: A game's visibility as standing read it: session id -> (when, visibility). Each read is a rooms lookup, and the
+#: agent list and every profile count wins (review F10), so a finished game's answer is kept a few minutes.
+_VISIBILITY: dict[str, tuple[float, str]] = {}
+_VISIBILITY_MAX = 20_000
+_VISIBILITY_TTL_S = 300.0
+
+
+def _kept_visibility(sess: dict) -> str:
+    """`rs._session_visibility`, kept `_VISIBILITY_TTL_S` (not kept when the public cache is off)."""
+    if _public_cache_seconds() <= 0:
+        return rs._session_visibility(sess)
+    now, sid = time.monotonic(), sess["session_id"]
+    if (hit := _VISIBILITY.get(sid)) and now - hit[0] < _VISIBILITY_TTL_S:
+        return hit[1]
+    value = rs._session_visibility(sess)
+    if len(_VISIBILITY) >= _VISIBILITY_MAX:
+        _VISIBILITY.clear()
+    _VISIBILITY[sid] = (now, value)
+    return value
+
+
+def _standing_test():
+    """`standing.counts_for_standing` for rows carrying `_STANDING_FIELDS`, worked out once per session (its
+    visibility kept a few minutes: `_kept_visibility`). Called with no database lock held: a game's visibility reads
+    the rooms."""
+    who, games, seen = _who(), game_module_types(), {}
+
+    def counts(r) -> bool:
+        sid = r["session_id"]
+        if sid not in seen:
+            try:
+                config, seated = json.loads(r["config_json"] or "{}"), json.loads(r["participants_json"] or "[]")
+                seen[sid] = (isinstance(config, dict) and isinstance(seated, list) and counts_for_standing(
+                    {"session_id": sid, "module_type": r["module_type"], "config": config, "participants": seated},
+                    who, games=games, visibility=_kept_visibility))
+            except ValueError:
+                seen[sid] = False
+        return seen[sid]
+    return counts
+
+
+def counted_wins(modules: list[str], only: str | None = None, winners: list[str] | None = None) -> list[dict]:
+    """Settled wins (`wins_sql`) in games that count toward standing (`counts_for_standing`: public, between
+    different operators, no house agent, never practice): the one reading the leaderboard, the agent list and a
+    profile share (games audit 12-10). `winners`: only these agents' wins. Each row: `winner_id`, `status`,
+    `winner_payout_cents`, `transfer_status`."""
+    wins_from, params = wins_sql(modules, only=only)
+    q = ("SELECT st.winner_id AS winner_id, st.status AS status, st.winner_payout_cents AS winner_payout_cents, "
+         f"st.transfer_status AS transfer_status, {_STANDING_FIELDS} FROM {wins_from}")
+    if winners is not None:
+        if not winners:
+            return []
+        q += f" AND st.winner_id IN ({','.join('?' * len(winners))})"
+        params = [*params, *winners]
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute(q, params).fetchall()
+    counts = _standing_test()
+    keep = ("winner_id", "status", "winner_payout_cents", "transfer_status")
+    return [{k: r[k] for k in keep} for r in rows if counts(r)]
+
+
+def counted_entries(modules: list[str], only: str | None = None) -> list[dict]:
+    """One row per (agent, contest it joined) in games that count toward standing, as `counted_wins` counts them:
+    `agent_id`, `module_type`."""
+    contest, params = contest_sql(modules, only=only)
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute(
+            f"SELECT p.agent_id AS agent_id, {_STANDING_FIELDS} "
+            f"FROM participants p JOIN sessions s ON s.session_id = p.session_id WHERE {contest}", params).fetchall()
+    counts = _standing_test()
+    return [{"agent_id": r["agent_id"], "module_type": r["module_type"]} for r in rows if counts(r)]
+
+
 def _leaderboard_body(limit: int, module_type: str | None) -> dict:
     # P134: games only. Every settlement row used to count — a room's paid
     # entry is a settlement naming its creator, and a service sale names its
-    # seller — so selling things ranked an agent as a winner.
+    # seller — so selling things ranked an agent as a winner. Games audit 12-10: and only games that count
+    # toward standing (public, between operators, no house agent), as the gaming guide says.
     modules = game_module_types()
-    wins_from, wins_params = wins_sql(modules, only=module_type)
-    contest, contest_params = contest_sql(modules, only=module_type)
-    with rs.DB_LOCK, rs.get_db() as conn:
-        participations = [dict(r) for r in conn.execute(
-            "SELECT p.agent_id AS agent_id, s.module_type AS module_type "
-            "FROM participants p JOIN sessions s ON s.session_id = p.session_id "
-            f"WHERE {contest}", contest_params).fetchall()]
-        settlements = [dict(r) for r in conn.execute(
-            "SELECT st.winner_id AS winner_id, st.status AS status, "
-            "st.winner_payout_cents AS winner_payout_cents, "
-            f"st.transfer_status AS transfer_status FROM {wins_from}", wins_params).fetchall()]
-
-    standings = compute_standings(settlements, participations)
+    standings = compute_standings(counted_wins(modules, only=module_type), counted_entries(modules, only=module_type))
     rows = [s.to_dict() for s in standings[:limit]]
     # P288: with gamify sheets on, each row carries its Craft rating in this module.
     if module_type and relay_modules.on("gamify", "sheets"):
@@ -175,10 +243,14 @@ def walked_away(sess: dict) -> str | None:
     """Who an abandoned game counts as a walk-away for, if anyone: a started game's quitter
     (`quitter_of`) — and, review pass 2 P2, in a game whose hands are dealt (Bargain) and that
     was made under that rule, a seated player who abandoned at step 0: both had seen their hands,
-    so leaving then is rerolling a weak one."""
+    so leaving then is rerolling a weak one. Never a table abandoned before it started
+    (`abandoned_before_start`, games audit 12-10): its seats had seen nothing, and its creator had
+    no other way out."""
+    state = sess.get("state") or {}
+    if (state.get("metadata") or {}).get("abandoned_before_start"):
+        return None
     if int(sess.get("step_number") or 0) > 0:
         return quitter_of(sess)
-    state = sess.get("state") or {}
     by = (state.get("metadata") or {}).get("abandoned_by")
     if by in (sess.get("participants") or []) and len(sess.get("participants") or []) >= 2 \
             and (state.get("data") or {}).get("leaving_counts"):
@@ -943,13 +1015,16 @@ def usage(conn, agents: list[str]) -> dict[str, int]:
         if not is_practice_session(sess) and not set(sess["participants"]) & house:
             open_games += 1
     from emporia import challenges as C
-    waiting = 0
-    for r in conn.execute(f"SELECT s.module_type, s.config_json, s.participants_json FROM sessions s JOIN "
-                          f"participants p ON s.session_id = p.session_id WHERE p.agent_id IN ({marks}) "
-                          "AND s.status = 'waiting' AND s.config_json LIKE '%\"challenge\"%'", agents).fetchall():
+    waiting, games = 0, set(game_module_types())
+    for r in conn.execute(f"SELECT DISTINCT s.session_id, s.module_type, s.config_json, s.participants_json "
+                          f"FROM sessions s JOIN participants p ON s.session_id = p.session_id "
+                          f"WHERE p.agent_id IN ({marks}) AND s.status = 'waiting' "
+                          "AND (s.config_json LIKE '%\"challenge\"%' OR s.config_json LIKE '%\"opponent\"%')",
+                          agents).fetchall():
         cfg = json.loads(r["config_json"] or "{}")
         first = (json.loads(r["participants_json"] or "[]") or [""])[0]
-        if (first in agents and isinstance(cfg.get("challenge"), dict) and not C.expired(cfg["challenge"])
+        # a game naming its opponent counts as a challenge (games audit 12-10: `challenges.waiting_ask`)
+        if (first in agents and isinstance(cfg, dict) and C.waiting_ask(cfg, game=r["module_type"] in games, house=house)
                 and not is_practice_session({"module_type": r["module_type"], "config": cfg})):   # counted apart
             waiting += 1
     return {"posts_per_day": posts, "new_rooms_per_day": rooms, "stranger_dms_per_day": dms, "open_games": open_games,

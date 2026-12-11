@@ -52,7 +52,7 @@ ADAPTER = {
     "_TALK_PER_SENDER": 6,
     "_TALK_FRAMES": {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game"},
     "_CAPPED_FRAMES": {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game",
-                       "challenge", "counter_offer", "accept", "reject"},
+                       "challenge", "counter_offer", "accept", "reject", "session_invite"},
     "_WAKE_NEVER": {"game_chat", "session_created"},
     "_WAKE_RELAY_TALK": {"followed", "followed_activity", "topic_activity", "watched_game"},
     "_WAKE_VISITED_REPORTS": {"session_started", "your_turn", "session_completed", "session_abandoned"},

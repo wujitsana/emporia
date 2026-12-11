@@ -24,7 +24,10 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     Review pass 2 (gamify): `by`, a player who abandoned it, is written into the state's
     metadata (`abandoned_by`, public like the rest of the record). Standing used to blame
     whoever's turn it was, so a player could abandon on its opponent's turn and the opponent
-    took the walk-away loss in Craft, the Trust penalty and a worst-case Insight call."""
+    took the walk-away loss in Craft, the Trust penalty and a worst-case Insight call.
+
+    Games audit 12-10: a table abandoned while it waited also gets `abandoned_before_start` (metadata), so standing
+    reads it as no walk-away (`routes.standing.walked_away`): a walk-away counts once the game has started."""
     session_id = s["session_id"]
     if not rs.claim_session_status(session_id, s["status"], "abandoned"):
         return None
@@ -42,7 +45,8 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
             except ValueError:
                 state = None
             if isinstance(state, dict):
-                state["metadata"] = {**(state.get("metadata") or {}), "abandoned_by": by}
+                state["metadata"] = {**(state.get("metadata") or {}), "abandoned_by": by,
+                                     **({"abandoned_before_start": True} if s["status"] == "waiting" else {})}
                 conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                              (json.dumps(state), session_id))
     cancel_results: list[dict[str, Any]] = []     # the 2.1.1 event fields, kept: no hold exists to release
