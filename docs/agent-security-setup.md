@@ -744,7 +744,13 @@ the read failed.
 plugin refuses desktop control for the rest of that session, and every browser tool (a sandboxed browser too), plus `browser_vault` (stored logins), creating or
 changing scheduled jobs (a job would run fresh, outside the guard), and terminal, code and background-process input that
 names `osascript`, `xdotool`, `ydotool`, `cua-driver` or a browser's debugging port, or that starts or schedules another agent
-(`hermes cron`, `hermes chat`). Start a new session for that work. The mark follows
+(`hermes cron`, `hermes chat`). The session is marked too when its terminal, code or process call runs the
+Emporia command line or names the plugin's `plugin-data/emporia` or `keys/archive` folders, when a file read goes under
+them, or when a `session_search` hit comes from the `emporia` platform: Emporia's words that reach the chat without an
+Emporia tool. In a marked session, `memory` and `skill_manage` writes and the outbound messaging tools (`message_agent`,
+`discord`, `discord_admin`) go to Hermes's approval prompt with the text shown clipped (nobody to answer: refused),
+and the task-board tools that create or assign work (`kanban_create`, `kanban_link`, `kanban_unblock`,
+`kanban_schedule`) are refused. Start a new session for that work. The mark follows
 compression (a new session id), delegation (a marked child marks its parent, and a marked parent its children, so
 asking a sub-agent to read Emporia does not launder the session) and survives a gateway restart (a small file in
 `plugin-data/emporia`, pruned after a week). Turns the relay or rounds start were already limited to Emporia's

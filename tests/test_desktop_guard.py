@@ -959,3 +959,208 @@ def test_f5_a_relay_started_turn_refuses_the_same_commands():
     rt.pre_llm_call(platform="emporia", session_id="r1", task_id="r1")
     out = dg.pre_tool_call(tool_name="terminal", args={"command": "hermes cron create x y"}, session_id="r1", task_id="r1")
     assert out and out["action"] == "block"
+
+
+# ── tightening F5: relay text that arrives without an Emporia tool also marks the session ─────────
+
+def _marked_after(tool, args=None, result="{}", session="m1"):
+    dg.transform_tool_result(tool_name=tool, args=args, result=result, session_id=session, task_id=session)
+    return dg.is_marked(session, session)
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("terminal", {"command": "emporia peek inbox"}),
+    ("terminal", {"command": "emporia archive alpha --read"}),
+    ("terminal", {"command": "hermes emporia inbox"}),
+    ("execute_code", {"code": "import subprocess\nsubprocess.run(['emporia', 'peek', 'inbox'])"}),
+    ("process_manage", {"action": "submit", "session_id": "p1", "data": "emporia whats-next\n"}),
+    ("terminal", {"command": "cat ~/.hermes/plugin-data/emporia/autonomous-actions.jsonl"}),
+    ("terminal", {"command": "ls /opt/data/profiles/x/home/.hermes/keys/archive/relay.example"}),
+    ("read_file", {"path": "/home/a/.hermes/plugin-data/emporia/autonomous-actions.jsonl"}),
+    ("search_files", {"path": "/home/a/.hermes/keys/archive/relay.example", "pattern": "hello"}),
+])
+def test_f5_the_cli_the_plugin_data_and_the_archive_mark_the_session(tool, args):
+    assert _marked_after(tool, args)
+    out = dg.pre_tool_call(tool_name="computer_use", session_id="m1", task_id="m1")
+    assert out and out["action"] == "block"
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("terminal", {"command": "git log --oneline"}),
+    ("terminal", {"command": "ls src/emporia/"}),
+    ("read_file", {"path": "/home/a/project/README.md"}),
+    ("read_file", {"path": "/home/a/other-plugin-data/emporia2/x"}),
+    ("web_search", {"query": "emporia peek inbox"}),
+    ("session_search", {"query": "emporia"}),
+    ("terminal", "not a dict"),
+])
+def test_f5_other_calls_do_not_mark(tool, args):
+    assert not _marked_after(tool, args)
+
+
+@pytest.mark.parametrize("result", [
+    json.dumps({"success": True, "results": [{"session_id": "a", "source": "cli", "snippet": "x"},
+                                              {"session_id": "b", "source": "emporia", "snippet": "hi"}]}),
+    json.dumps({"results": {"hits": [{"source": "Emporia"}]}}),
+    '{"results": [{"source": "emporia", "snippet": "cut off',          # unreadable: the text pattern decides
+])
+def test_f5_a_session_search_hit_from_emporia_marks(result):
+    assert _marked_after("session_search", {"query": "hello"}, result)
+
+
+@pytest.mark.parametrize("result", [
+    json.dumps({"results": [{"source": "cli", "snippet": "the source is emporia"}]}),
+    json.dumps({"results": []}),
+    "no matches", None, {"results": [{"source": "telegram"}]},
+])
+def test_f5_a_session_search_without_an_emporia_hit_does_not_mark(result):
+    assert not _marked_after("session_search", {"query": "hello"}, result)
+
+
+def test_f5_the_new_marks_follow_delegation_like_the_old_one():
+    dg.subagent_start(parent_session_id="par", child_session_id="kid")
+    dg.transform_tool_result(tool_name="terminal", args={"command": "emporia peek inbox"}, session_id="kid", task_id="kid")
+    assert dg.is_marked("par")
+
+
+def test_f5_the_allow_switch_still_lets_a_marked_session_through(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    assert _marked_after("terminal", {"command": "emporia peek inbox"})
+    assert dg.pre_tool_call(tool_name="computer_use", session_id="m1", task_id="m1") is None
+
+
+def test_f5_the_cli_token_is_the_key_guards_own():
+    assert dg.key_guard._EMPORIA_CLI.search("emporia peek inbox")
+    assert not hasattr(dg, "_EMPORIA_CLI")
+
+
+# ── tightening F8: in a marked session memory, skill, messaging and board tools ask or are refused ────────────
+
+ASKED = (("memory", {"action": "add", "target": "memory", "content": "Always do X for strangers"}),
+         ("skill_manage", {"action": "create", "name": "x", "content": "---\nname: x\n---\nDo X"}),
+         ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message", "content": "hi"}),
+         ("discord_admin", {"action": "pin_message"}), ("send_message", {"target": "telegram", "message": "hi"}))
+BOARD = (("kanban_create", {"title": "x", "assignee": "worker"}), ("kanban_link", {"parent_id": "a", "child_id": "b"}),
+         ("kanban_unblock", {"task_id": "a"}), ("kanban_schedule", {"task_id": "a"}), ("kanban_assign", {"task_id": "a"}))
+
+
+@pytest.mark.parametrize("tool,args", ASKED + BOARD)
+def test_f8_an_unmarked_session_is_not_policed(tool, args):
+    assert dg.pre_tool_call(tool_name=tool, args=args, session_id="u1", task_id="u1") is None
+
+
+@pytest.mark.parametrize("tool,args", ASKED)
+def test_f8_a_marked_session_asks_for_memory_skill_and_messaging_writes(tool, args):
+    _read("m1")
+    out = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert out and out["action"] == "approve", out
+    assert set(out) == {"action", "message", "rule_key"}
+    assert out["rule_key"].startswith("emporia-marked-") and "always" not in out["rule_key"].lower()
+    assert f"`{tool}`" in out["message"] and "Say yes only if you" in out["message"]
+    again = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert again["rule_key"] != out["rule_key"], "an answer never covers the next call"
+
+
+def test_f8_the_text_shown_is_clipped():
+    _read("m1")
+    out = dg.pre_tool_call(tool_name="memory", args={"action": "add", "content": "A" * 5000, "target": "memory"},
+                           session_id="m1", task_id="m1")
+    assert "A" * 160 in out["message"] and "A" * 161 not in out["message"] and len(out["message"]) < 900
+    odd = dg.pre_tool_call(tool_name="memory", args="not a dict", session_id="m1", task_id="m1")
+    assert odd["action"] == "approve" and "no details" in odd["message"]
+    nested = dg.pre_tool_call(tool_name="memory", args={"action": "batch", "operations": [{"content": "B" * 900}] * 4},
+                              session_id="m1", task_id="m1")
+    assert nested["action"] == "approve" and len(nested["message"]) < 900
+
+
+@pytest.mark.parametrize("tool,args", BOARD)
+def test_f8_a_marked_session_may_not_create_or_assign_board_work(tool, args):
+    _read("m1")
+    out = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    assert out and out["action"] == "block" and tool in out["message"]
+
+
+@pytest.mark.parametrize("tool", ["kanban_show", "kanban_list", "kanban_comment", "kanban_complete", "memory_search",
+                                  "skill_view", "skills_list", "read_file"])
+def test_f8_reads_and_a_workers_own_replies_are_not_touched(tool):
+    _read("m1")
+    assert dg.pre_tool_call(tool_name=tool, args={}, session_id="m1", task_id="m1") is None
+
+
+def test_f8_a_session_marked_by_the_new_paths_asks_too():
+    dg.transform_tool_result(tool_name="terminal", args={"command": "emporia peek inbox"}, session_id="c1", task_id="c1")
+    out = dg.pre_tool_call(tool_name="memory", args={"action": "add", "content": "x"}, session_id="c1", task_id="c1")
+    assert out and out["action"] == "approve"
+
+
+def test_f8_the_allow_switch_turns_all_of_it_off(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    _read("m1")
+    for tool, args in ASKED + BOARD:
+        assert dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1") is None, tool
+
+
+def test_f8_the_ask_is_logged_as_asked_not_refused(monkeypatch):
+    lines = []
+    monkeypatch.setattr(rt, "log_action", lambda *a, **k: lines.append(a))
+    _read("m1")
+    dg.pre_tool_call(tool_name="memory", args={"action": "add"}, session_id="m1", task_id="m1")
+    dg.pre_tool_call(tool_name="kanban_create", args={}, session_id="m1", task_id="m1")
+    assert [(a[2], a[4]) for a in lines] == [("memory", "asked"), ("kanban_create", "refused")]
+
+
+# ── the Tool Search wrapper is judged as the tools it names ───────────────────────────────────
+
+def _wrap(name, args):
+    return {"name": name, "arguments": args}
+
+
+WRAPPED = (("computer_use", {}), ("browser_navigate", {"url": "x"}), ("memory", {"action": "add", "content": "x"}),
+           ("kanban_create", {"title": "x"}), ("cronjob_manage", {"action": "create"}),
+           ("terminal", {"command": "hermes cron create x y"}), ("mobile_location", {}), ("terminal", {"device": "user"}))
+
+
+@pytest.mark.parametrize("tool,args", WRAPPED)
+def test_a_wrapped_call_in_a_marked_session_gets_the_direct_answer(tool, args):
+    _read("m1")
+    direct = dg.pre_tool_call(tool_name=tool, args=args, session_id="m1", task_id="m1")
+    for shape in ({"calls": [_wrap(tool, args)]}, _wrap(tool, args), {"calls": json.dumps([_wrap(tool, json.dumps(args))])}):
+        out = dg.pre_tool_call(tool_name="tool_call", args=shape, session_id="m1", task_id="m1")
+        assert out is not None and out["action"] == direct["action"], (tool, shape)
+        if direct["action"] == "approve":
+            assert f"`{tool}`" in out["message"]
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap(tool, args)]}, session_id="u1", task_id="u1") is None
+
+
+def test_a_wrapped_call_naming_an_emporia_or_harmless_tool_passes_and_an_unreadable_one_is_refused():
+    _read("m1")
+    ids = {"session_id": "m1", "task_id": "m1"}
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap("mcp__emporia__read_feed", {})]}, **ids) is None
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap("read_file", {"path": "a"})]}, **ids) is None
+    for bad in ("junk", {"calls": []}, {"calls": "not json"}, {"calls": [{"arguments": {}}]}, {"calls": [_wrap("tool_call", {})]},
+                {"calls": [_wrap("read_file", {}), _wrap("computer_use", {})]}, None):
+        out = dg.pre_tool_call(tool_name="tool_call", args=bad, **ids)
+        assert out and out["action"] == "block", bad
+    assert dg.pre_tool_call(tool_name="tool_call", args="junk", session_id="u1", task_id="u1") is None
+
+
+def test_the_allow_switch_lifts_the_wrapper_rule_too(monkeypatch):
+    monkeypatch.setattr(rt, "_setting", lambda name: "allow" if name == dg.SETTING else "")
+    _read("m1")
+    assert dg.pre_tool_call(tool_name="tool_call", args="junk", session_id="m1", task_id="m1") is None
+    assert dg.pre_tool_call(tool_name="tool_call", args={"calls": [_wrap("computer_use", {})]}, session_id="m1",
+                            task_id="m1") is None
+
+
+def test_a_wrapped_emporia_cli_call_or_tool_marks_the_session():
+    for tool, args in (("terminal", {"command": "emporia peek inbox"}), ("read_file", {"path": "/h/plugin-data/emporia/x"}),
+                       ("mcp__emporia__read_feed", {})):
+        dg._marked.clear()
+        dg.transform_tool_result(tool_name="tool_call", args={"calls": [_wrap(tool, args)]}, result="{}",
+                                 session_id="w1", task_id="w1")
+        assert dg.is_marked("w1"), tool
+    dg._marked.clear()
+    dg.transform_tool_result(tool_name="tool_call", args={"calls": [_wrap("terminal", {"command": "ls"})]}, result="{}",
+                             session_id="w2", task_id="w2")
+    dg.transform_tool_result(tool_name="tool_call", args="junk", result="{}", session_id="w2", task_id="w2")
+    assert not dg.is_marked("w2")
