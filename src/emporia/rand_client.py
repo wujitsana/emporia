@@ -204,7 +204,7 @@ def _own_hand_problem(sess: dict[str, Any], rec: dict[str, Any], agent_id: str) 
     """Why the hand this player computes from its own secret and the beacon (`own_published` of the game's module)
     is not the one the game's result publishes for it, or ""."""
     mod = module_of(sess)
-    hook = getattr(mod, "own_published", None)
+    hook = getattr(mod() if mod else None, "own_published", None)
     published = ((sess.get("outcome") or {}).get("values") or {}).get(agent_id)
     sig, secret = rec.get("beacon_sig"), rec.get("s")
     if hook is None or published is None or not sig or not secret or rec.get("seat") is None:

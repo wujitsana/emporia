@@ -314,7 +314,7 @@ def test_a_silent_tesseract_round_reads_unchecked_in_the_record_check():
     record check then reads "unchecked"); the table played end to end is `tests/test_n1_matrix.py::
     test_this_verify_of_an_unflagged_silent_seal_table_reads_unverified`."""
     tess = _module("emporia:tesseract:v1")
-    data = {"seats": ["a", "b"], "move_time_limit_s": 60, "phase_started_at": "2026-12-10T00:00:00+00:00",
+    data = {"seats": ["a", "b"], "move_time_limit_s": 60, "reveal_window_s": 60, "phase_started_at": "2026-12-10T00:00:00+00:00",
             "seals": {"1": {"a": {"commitment": "c", "round": 5, "at": "2026-12-10T00:00:01+00:00"}}},
             "opens": {}, "rand": {"round": 3, "reveals": {}}}
     assert "closed with a seat that sealed nothing" in tess.relay_word_problem(data, {})

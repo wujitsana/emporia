@@ -619,9 +619,9 @@ def make_test_commit(session_id: str, agent_id: str, seat: int, *, round_offset:
                                        agent_id)}
 
 
-#: Set True (monkeypatch) for the shim to send `rand_seen` with the commitments it adds, as this release's tools do.
-#: Off by default: a test that sends nothing is a client that signs no set.
-RAND_SEEN = False
+#: The shim sends `rand_seen` with the commitments it adds, as this release's tools do (a record whose players signed
+#: no set reads "unverified", so an honest test game has one). A test about a client that signs no set sets it False.
+RAND_SEEN = True
 
 
 def make_test_seen(session_id: str, agent_id: str, seat: int, commit: dict, earlier=()) -> dict:

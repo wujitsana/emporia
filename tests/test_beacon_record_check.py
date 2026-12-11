@@ -119,6 +119,15 @@ def _put(tree: dict[str, Any], path: tuple[str, ...] | list[str], value: Any) ->
 # ── (a) all three agree, on the record `verify_session` reads ───────────────────────────────────────────────
 
 
+def _mirror(record: dict[str, Any]) -> None:
+    """The forger changes the state's copy of the commitments to match the settings' (B-COMMIT-4 fails a state that
+    differs, before any check a case is about), so the check each case is about is the one reached."""
+    session = record["session"]
+    state_rand = (session.get("state") or {}).get("data", {}).get("rand")
+    if isinstance(state_rand, dict) and state_rand.get("commits"):
+        state_rand["commits"] = copy.deepcopy((session["config"].get("rand") or {}).get("commits") or {})
+
+
 def _forged(case: str, t: Any, record: dict[str, Any], line: dict[str, Any]) -> tuple[dict, dict]:
     """Copies of the record and the exported line with the forgery `case` (none for "true"), as item 7 makes it: the
     record's commitments are the settings', its hands the session's `outcome`; the line's are its `rand` block."""
@@ -128,6 +137,7 @@ def _forged(case: str, t: Any, record: dict[str, Any], line: dict[str, Any]) -> 
     session = record["session"]
     C._forge(case, t, t.sid, (session["config"].get("rand") or {}).get("commits") or {}, session["config"],
              session["state"]["data"], session.get("outcome") or {})
+    _mirror(record)
     data = line["final_state"]["data"]
     C._forge(case, t, t.sid, (data.get("rand") or {}).get("commits") or {}, line["config"], data, line["result"])
     if line.get("rand") is not None:
@@ -244,6 +254,7 @@ def _case_of(game: dict[str, Any], case: str) -> dict[str, Any]:
     tree = copy.deepcopy({"record": game["record"], "line": game["line"]})
     for path, value in game["cases"][case]:
         _put(tree, path, copy.deepcopy(value))
+    _mirror(tree["record"])
     return tree
 
 

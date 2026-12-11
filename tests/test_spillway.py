@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import fake_beacon_sig, make_test_commit, signed_session_body
+from conftest import fake_beacon_sig, make_test_commit, make_test_seen, signed_session_body
 from fastapi.testclient import TestClient
 
 from emporia import beacon, game_export, rand, wire
@@ -244,15 +244,19 @@ def _game(client, config=None, ahead=None):
     else:
         body = signed_session_body(agents[0], {"module_type": SPILLWAY, "config": cfg})
         sid0 = wire.session_id_for(body["nonce"])
-        r = client.post("/sessions", json={**body, "rand_commit": make_test_commit(sid0, agents[0], 0, round_offset=ahead)},
+        first = make_test_commit(sid0, agents[0], 0, round_offset=ahead)
+        r = client.post("/sessions", json={**body, "rand_commit": first,
+                                           "rand_seen": make_test_seen(sid0, agents[0], 0, first)},
                         headers=_hdr(agents[0]))
     assert r.status_code == 200, r.text
     sid = r.json()["session_id"]
     if ahead is None:
         r = client.post(f"/sessions/{sid}/join", json={"agent_id": agents[1]}, headers=_hdr(agents[1]))
     else:
-        r = client.post(f"/sessions/{sid}/join", json={"agent_id": agents[1],
-                        "rand_commit": make_test_commit(sid, agents[1], 1, round_offset=ahead)}, headers=_hdr(agents[1]))
+        second = make_test_commit(sid, agents[1], 1, round_offset=ahead)
+        earlier = rs.load_session(sid)["config"]["rand"]["commits"].values()
+        r = client.post(f"/sessions/{sid}/join", json={"agent_id": agents[1], "rand_commit": second,
+                        "rand_seen": make_test_seen(sid, agents[1], 1, second, earlier)}, headers=_hdr(agents[1]))
     assert r.status_code == 200, r.text
     return sid, agents
 

@@ -455,11 +455,14 @@ def test_the_tools_join_no_disagreeing_table_say_when_it_changed_and_note_the_ke
     out = m.join_session(SID, agent_id=me)
     assert out["success"] is False and "x signed a different set" in out["error"] and "Nothing was sent" in out["error"]
     assert posted == [] and kept_secret() == {}
-    # the table changed between the read and the join: told as that, and the unsent secret does not stay
+    # the table changed between the read and the join: told as that, and the secret already signed is never deleted
+    # (B-WITHHOLD-4): it waits under its hash, in case the relay took the join after all
     served[0] = honest
     out = m.join_session(SID, agent_id=me)
     assert out["success"] is False and out["error"] == rand_client.TABLE_CHANGED and "detail" not in out, out
-    assert "call join_session again" in out["error"] and len(posted) == 1 and kept_secret() == {}
+    assert "call join_session again" in out["error"] and len(posted) == 1
+    kept = kept_secret()
+    assert set(kept) == {rand_client.SPARE} and set(kept[rand_client.SPARE]) == {posted[0]["rand_commit"]["hash"]}
     # joined again: taken, and the answer showed the signed set with the commitment
     out = m.join_session(SID, agent_id=me)
     assert out["success"] is True, out
@@ -691,11 +694,14 @@ def test_verify_checks_the_signed_sets_of_a_finished_game(client):
     forged = copy.deepcopy(record)
     theirs = forged["session"]["config"]["rand"]["commits"]
     theirs[agents[2]]["seen_signature"] = theirs[agents[1]]["seen_signature"]
+    forged["session"]["state"]["data"]["rand"]["commits"] = copy.deepcopy(theirs)     # the state's copy must agree
     found = _rand_finding(forged)
     assert found["status"] == "fail" and "signed set of earlier commitments is not its own signature" in found["detail"]
-    # a table with a player that signed no set still checks out
+    # a table with a player that signed no set is not failed (it was played before), and no longer reads "ok" either:
+    # the closed set is not shown for that player, so the record is "unverified" (B-VERIFY-2)
     sid, agents = _table(client, signs=(True, False, True))
-    assert _rand_finding(_finish(client, sid, agents))["status"] == "ok"
+    unsigned = _finish(client, sid, agents)
+    assert _rand_finding(unsigned)["status"] == "unchecked" and verify_game(**unsigned)["verdict"] == "unverified"
 
 
 def test_verify_fails_a_game_whose_player_signed_another_set_than_the_record_holds(client, no_compare):

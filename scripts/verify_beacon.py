@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                "carries): the commitments, their times and their seats are the relay's word")
     else:
         print("  the commitments' signatures are checked below against keys tied to each player's stable id")
-    ahead = " (at least 10 rounds, 30 s, after it was signed; the time is the one in the commitment)"
+    ahead = " (at least 10 rounds, 30 s, after it was signed)"
     for n in named:
         if n.creation and not n.at:
             print("  the record carries no signed creation time: it is not shown that the round was named ahead")
