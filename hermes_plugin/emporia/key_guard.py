@@ -16,12 +16,13 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 
 from __future__ import annotations
 
+import bisect
 import re
 from typing import Any
 
 try:
     from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS
-    from ._shell import split_statements as _split_statements
+    from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, split_statements as _split_statements
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
@@ -36,7 +37,8 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     _common = _sibling("_common")
     FILE_WRITE_TOOLS, PROCESS_TOOLS = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS
-    _split_statements = _sibling("_shell").split_statements
+    _first, _split_statements = _sibling("_shell").first_on_line, _sibling("_shell").split_statements
+    _first_pair, _Lead = _sibling("_shell").first_pair_on_line, _sibling("_shell").Lead
     _names = _sibling("key_guard_names")
     _doc_ask = _sibling("key_guard_doc_ask")
     _hermes = _sibling("key_guard_hermes")
@@ -44,7 +46,7 @@ except ImportError:                                  # loaded as a bare file (te
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
     r"|\bx402\.(?:secp256k1|ed25519|phrase)\b"       # wallet key files
-    r"|\.x25519\.priv\b|[\w@.-]+\.priv\b"           # identity / encryption keys
+    r"|\.x25519\.priv\b|(?<=[\w@.-])\.priv\b"       # identity / encryption keys (NAME.priv: any name before it)
     r"|\.x25519\.retired\b"                          # P271: encryption keys it replaced
     r"|relay_operator\.secp256k1\b|_relay_jwt_secret\b"
     r"|\.env-backups\b"
@@ -86,11 +88,13 @@ _KEY_PATHS = re.compile(
 # process's environment is readable by its own user: /proc/<pid>/environ (Hermes's file tool
 # refuses it; the agent's terminal and code would not) and `ps e` / `ps eww` / `ps auxe`
 # (BSD-style options with `e`, as the first word or alone; `ps -e` lists processes, no env).
+# (Each rule below reads its text once: `_first` tries a line at its first `/proc/` or `ps`, and a word of options
+# is taken whole, `[A-Za-z]++`, after a look that it holds an `e`.)
 _ENV_READS = re.compile(
-    r"/proc/[^\n]*?/environ\b"                                   # any pid: 123, self, *, $(pgrep …)
-    r"|\bps\s+[A-Za-z]*e[A-Za-z]*(?=$|[\s|;&)])"
-    r"|\bps\b[^|;&\n]*\se(?=$|[\s|;&)])"
-    r"|['\"]ps['\"]\s*,\s*['\"][A-Za-z]*e[A-Za-z]*['\"]")         # ['ps', 'eww'] from code
+    _first(r"/proc/") + r"[^\n]*?/environ\b"                     # any pid: 123, self, *, $(pgrep …)
+    + r"|\bps\s+(?=[A-Za-z]*e)[A-Za-z]++(?=$|[\s|;&)])"
+    + "|" + _first(r"\bps\b", r"|;&\n") + r"[^|;&\n]*\se(?=$|[\s|;&)])"
+    + r"|['\"]ps['\"]\s*,\s*['\"](?=[A-Za-z]*e)[A-Za-z]++['\"]")   # ['ps', 'eww'] from code
 _KEY_NAMES = re.compile(
     r"\bEMPORIA_(?:IDENTITY|ENCRYPTION|X402_EVM|X402_SOLANA|OPERATOR)_PRIVATE_KEY\b"
     r"|\bEMPORIA_X402_PHRASE_SECRET\b|\bEMPORIA_ENCRYPTION_RETIRED_KEYS\b"
@@ -174,8 +178,9 @@ _RELAY_SETTING = re.compile(r"\bEMPORIA_RELAY_HOST['\"]?\s*[=:]\s*" + _NOT_LOCAL
 # Its folder (`relay host`'s default): its settings, including where its fee goes.
 _RELAY_FOLDER = re.compile(r"\bemporia-relay/|\bemporia-relay\b\s*$")
 _OPENS_RELAY = re.compile(
-    r"\brelay_server\b[^\n]*--host[= ]\s*" + _NOT_LOCAL
-    + r"|\b(?:docker|systemctl)\b[^\n]*\bemporia[-_]relay\b|\bemporia[-_]relay\b[^\n]*\b(?:docker|systemctl)\b")
+    _first(r"\brelay_server\b") + r"[^\n]*--host[= ]\s*" + _NOT_LOCAL
+    + "|" + _first(r"\b(?:docker|systemctl)\b") + r"[^\n]*\bemporia[-_]relay\b"
+    + "|" + _first(r"\bemporia[-_]relay\b") + r"[^\n]*\b(?:docker|systemctl)\b")
 
 
 # -- One shell statement ----------------------------------------------------------
@@ -206,17 +211,11 @@ def _emporia_statements(text: str):
 # -n 5`, a path to the binary) stand before it. Then the statement's words are argparse's own arguments. A statement that only NAMES the CLI (`echo
 # emporia relay games/on | tr / ' ' | sh`, a `printf`, an `ssh host emporia ...`) is text some other program may
 # rewrite into a command, so every one of its words is read.
-_ASSIGNED = r"""\w+=(?:[\w./:@%+,~-]*|"[^"$`\\]*"|'[^']*')"""
-# `timeout [options] DURATION`, `nice [-n N]`, `watch [options]`: each runs the words after it as they are written.
-_TIMED = (r"""timeout(?:\s+(?:-[ks]\s+[\w.+]+|--?[\w-]+(?:=[\w.+]+)?))*\s+[\d.]+[smhd]?"""
-          r"""|nice(?:\s+(?:-n\s*-?\d+|--adjustment=-?\d+|-\d+))?"""
-          r"""|watch(?:\s+(?:-n\s*[\d.]+|--interval=[\d.]+|-[a-z]+|--[a-z-]+))*""")
-_LEAD_SRC = (r"""\s*(?:(?:[({!]|\$\(|\w+=\$\()\s*"""
-             r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*(?:\s+-m)?"""
-             r"""|sudo(?:\s+-\w+(?:\s+[\w.-]+)?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)[\w.-]+)*|""" + _TIMED + "|" + _ASSIGNED
-             + r""")\s+)*""")
-_COMMAND_LEAD = re.compile(_LEAD_SRC + r"""(?:[\w.~/-]*/)?""")
-_VARIABLE_COMMAND = re.compile(_LEAD_SRC + r"""["']?\$\{?\w+\}?["']?""")
+#
+# The lead is read by `_shell.Lead`, a table of steps followed in linear time (this runs in `pre_tool_call`), never by
+# one backtracking pattern: see there. `fullmatch` answers True or False.
+_COMMAND_LEAD = _Lead(r"""(?:[\w.~/-]*/)?""")
+_VARIABLE_COMMAND = _Lead(r"""["']?\$\{?\w+\}?["']?""")
 
 
 def _is_command(stmt: str, m: re.Match) -> bool:
@@ -312,7 +311,7 @@ _TEMPLATE_CMD = re.compile(r"\btemplate\s+(?!list\b)[^\s|;&<>-]")
 # A person's own templates (their SOUL starter and rounds steps): the folder is written by the person's command only.
 _TEMPLATES_DIR = re.compile(r"\bplugin-data/emporia/templates\b")
 # `relay modules` writes the relay's modules in every form but `list` (add, remove, --modules, the tick-list).
-_RELAY_MODULES = re.compile(r"\brelay\b[^\n]*?\bmodules\b(?!\s+list(?:\s|$))")
+_RELAY_MODULES = re.compile(_first(r"\brelay\b") + r"[^\n]*?\bmodules\b(?!\s+list(?:\s|$))")
 
 
 def _person_only_cli(text: str) -> bool:
@@ -387,16 +386,19 @@ PERSON_ONLY = ("Blocked by Emporia: only a person runs this, in their own termin
 HOME_RELAY = ("Blocked by Emporia: only a person changes which relay this agent lives on "
               "(`emporia relay use URL NAME`). To act on another relay, use visit_relay, which asks.")
 _HOME_SETTING = re.compile(r"\bEMPORIA_RELAY_URL\b")
-_CONFIG_FILE = re.compile(r"(?:^|[/\s'\"])(?:config\.ya?ml|\.env)\b|\bhermes\b[^\n]*\bconfig\b")
+_CONFIG_FILE = re.compile(r"(?:^|[/\s'\"])(?:config\.ya?ml|\.env)\b|" + _first(r"\bhermes\b") + r"[^\n]*\bconfig\b")
 
 
 # Review pass 2: the settings behind `emporia wallet mainnet` (person-only) and `wallet
 # limits` / `agent playbook` (the person's yes), written straight into the agent's own
 # config — `hermes config set NAME VALUE`, a line added to its .env, a key in config.yaml —
 # which passed with no word from the person.
+_CONFIG_SET = _first_pair(r"\bconfig", r"set\b")          # `config set`, tried once a line (a line of them is read once)
+
+
 def _setting_written(names: tuple[str, ...]):
     alt = "|".join(names)
-    return re.compile(rf"\b(?:{alt})['\"]?\s*[=:]|\bconfig\s+set\b[^\n]*\b(?:{alt})\b")
+    return re.compile(rf"\b(?:{alt})['\"]?\s*[=:]|" + _CONFIG_SET + rf"[^\n]*\b(?:{alt})\b")
 
 
 _MAINNET_WRITE, _LIMITS_WRITE = _setting_written(_names.MAINNET_SETTING), _setting_written(_names.LIMIT_SETTINGS)
@@ -426,7 +428,10 @@ _INSIDE_WORD = re.compile(r"""(?<=\w)(?:''|""|\\)(?=\w)""")
 _ONE_WORD = re.compile(r"""(['"])([\w./-]+)\1""")
 # Hermes's own `auxiliary.background_review` (setup turns it off so strangers' text never reaches memory or skills):
 # written in config.yaml, or by `hermes config set auxiliary.background_review.…`, it is the person's to change.
-_REVIEW_WRITE = re.compile(r"\bbackground_review\b(?:\.\w+)*['\"]?\s*[=:]|\bconfig\s+set\b[^\n]*\bbackground_review\b")
+# (A dotted name is read once, from its start: the parts before `background_review`, then the rest of it. A search
+# that started at each `background_review` of `a.background_review.background_review...` read the rest once for each.)
+_REVIEW_WRITE = re.compile(r"(?<!\w)(?<!\w\.)(?:(?!background_review\b)\w++\.)*+background_review\b(?:\.\w++)*+['\"]?\s*[=:]|"
+                           + _CONFIG_SET + r"[^\n]*\bbackground_review\b")
 # The notices on/off choice lives in this file; an agent's file tool or command must not write it either.
 # The plugin's other state files are the guards' own memory (the desktop marks, the live turns' origin, the turn counter
 # and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next restart.
@@ -434,7 +439,7 @@ _NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims
                             r"|\bemporia_(?:turns|alerts)\.json\b")
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
-_PLUGIN_OFF = re.compile(r"\bdisabled\b[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
+_PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
                         re.I)
 PLUGIN_OFF = ("Blocked by Emporia: only a person turns this plugin off (`hermes plugins disable emporia`, or its "
               "entry in config.yaml), in their own terminal: every guard in this profile goes with it. Tell your operator.")
@@ -559,29 +564,88 @@ _KEY_LOADERS = re.compile(
 _KEYS_DIR_VAR = re.compile(r"\$\{?EMPORIA_KEYS_DIR\b")
 _PYTHON = re.compile(r"(?:^|/)(?:python[\d.]*|ipython\d?|pypy\d?)$")
 _PY_NAME = r"(?:python[\d.]*|ipython\d?|pypy\d?)"
-_PY_HEREDOC = re.compile(rf"\b{_PY_NAME}\b[^\n]*?<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)(?:\n\s*\1\b|\Z)", re.S)
-_PY_HERESTRING = re.compile(rf"\b{_PY_NAME}\b[^\n]*?<<<\s*([^\n]+)")
-_PIPED_TO_PY = re.compile(rf"([^\n|]*)\|\s*(?:\S*/)?{_PY_NAME}\b")
+# Each is read in linear time. Three are tried by `_each`, once for a line (or a command of a line): at the first
+# python of it. A plain search tried every python of a line and read the rest of the line for each: seconds on a
+# long one-line command. A here-doc needs its line to end (`(?=[^\n]*+\n)`), and its end is the line of its word
+# (the blank lines before it stay in the code). Text piped into python is read by `_piped_to_python`.
+_TO_PY = rf"(?:(?!\b{_PY_NAME}\b)[^\n])*+\b{_PY_NAME}\b"
+_LINE_END, _COMMAND_END = re.compile(r"\n"), re.compile(r"[\n|;&]")
+_PY_HEREDOC = re.compile(_TO_PY + r"(?=[^\n]*+\n)[^\n]*?<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)(?:\n[^\S\n]*\1\b|\Z)", re.S)
+_PY_HERESTRING = re.compile(_TO_PY + r"[^\n]*?<<<\s*([^\n]+)")
+_PIPE_END, _SPACES, _SPACE = re.compile(r"[\n|]"), re.compile(r"\s*+"), re.compile(r"\s")
+_PY_WORD, _PY_AFTER_SLASH = re.compile(rf"{_PY_NAME}\b"), re.compile(rf"(?<=/){_PY_NAME}\b")
 #: `python -c '…'` whose code runs over several lines (the statement splitter ends a quote at its line).
-_PY_C_QUOTED = re.compile(rf"\b{_PY_NAME}\b[^\n|;&]*?\s-c\s*(['\"])(.*?)(?:\1|\Z)", re.S)
+_PY_C_QUOTED = re.compile(rf"(?:(?!\b{_PY_NAME}\b)[^\n|;&])*+\b{_PY_NAME}\b[^\n|;&]*?\s-c\s*(['\"])(.*?)(?:\1|\Z)", re.S)
+
+
+def _each(pattern: re.Pattern, stop: re.Pattern, text: str):
+    """The matches `finditer` would give for a pattern that reads one line (or one command), each place tried once:
+    the start, the end of the last match, and after each `stop`."""
+    pos = 0
+    while pos <= len(text):
+        m = pattern.match(text, pos)
+        if m and m.end() > pos:
+            yield m
+            pos = m.end()
+            continue
+        nxt = stop.search(text, pos)
+        if not nxt:
+            return
+        pos = nxt.end()
+
+
+def _piped_to_python(text: str) -> list[str]:
+    """The text before each `| python` (`| /usr/bin/python3`, `|a/b/python`): what `([^\\n|]*)\\|\\s*(?:\\S*/)?PYTHON\\b`
+    finds, without reading the word after a `|` once for every `|` in it (`a|a|a|…` was quadratic). The pythons that
+    follow a `/` and the spaces are found once; each `|` then looks up the last such python in the word after it."""
+    if "|" not in text:
+        return []
+    spaces = [m.start() for m in _SPACE.finditer(text)]
+    after_slash = [(m.start(), m.end()) for m in _PY_AFTER_SLASH.finditer(text)]
+    out, pos = [], 0
+    while True:
+        stop = _PIPE_END.search(text, pos)
+        if not stop:
+            return out
+        if stop.group() == "\n":
+            pos = stop.end()
+            continue
+        word = _SPACES.match(text, stop.end()).end()                    # where the word after the `|` starts
+        i = bisect.bisect_left(spaces, word)
+        word_end = spaces[i] if i < len(spaces) else len(text)
+        j = bisect.bisect_left(after_slash, (word_end, 0)) - 1          # the last python after a `/` inside that word
+        end = after_slash[j][1] if j >= 0 and after_slash[j][0] > word else None
+        if end is None:
+            m = _PY_WORD.match(text, word)
+            end = m.end() if m else None
+        if end is None:
+            pos = stop.end()
+        else:
+            out.append(text[pos:stop.start()])
+            pos = end
 
 
 def _python_parts(text: str, depth: int = 0) -> list[str]:
     """The code a command hands to python: `-c CODE`, `-m MODULE`, a here-doc or here-string, text piped into it (also
     inside `sh -c "…"`)."""
-    parts = [m.group(2) for m in _PY_HEREDOC.finditer(text)] + [m.group(2) for m in _PY_C_QUOTED.finditer(text)]
-    parts += [m.group(1) for m in _PY_HERESTRING.finditer(text)] + [m.group(1) for m in _PIPED_TO_PY.finditer(text)]
+    parts = [m.group(2) for m in _each(_PY_HEREDOC, _LINE_END, text)] + [m.group(2) for m in _each(_PY_C_QUOTED, _COMMAND_END, text)]
+    parts += [m.group(1) for m in _each(_PY_HERESTRING, _LINE_END, text)] + _piped_to_python(text)
     for stmt in _split_statements(text):
         words = _hermes._tokens(stmt)
+        # for each word, the first later `-c CODE`, `-m MODULE` or `-cCODE` (found once, from the end: a statement of
+        # many pythons does not read its words once for each)
+        code_after, found = [None] * len(words), None
+        for j in range(len(words) - 1, -1, -1):
+            code_after[j] = found
+            r = words[j]
+            if r in ("-c", "-m") and j + 1 < len(words):
+                found = ("-m " if r == "-m" else "") + words[j + 1]
+            elif r.startswith("-c") and len(r) > 2:
+                found = r[2:]
         for i, w in enumerate(words):
             if _PYTHON.search(w):
-                for j, r in enumerate(words[i + 1:], i + 1):
-                    if r in ("-c", "-m") and j + 1 < len(words):
-                        parts.append(("-m " if r == "-m" else "") + words[j + 1])
-                        break
-                    if r.startswith("-c") and len(r) > 2:
-                        parts.append(r[2:])
-                        break
+                if code_after[i] is not None:
+                    parts.append(code_after[i])
             elif depth < 2 and (" " in w or "\n" in w):
                 parts += _python_parts(w, depth + 1)          # `sh -c "python3 -c '…'"`
     return parts
@@ -605,7 +669,22 @@ def _calls_internals(args: dict) -> bool:
 
 UNATTENDED_CONFIG = ("Blocked by Emporia: a turn nobody at the keyboard started does not edit this profile's .env or "
                      "config.yaml, whatever it names. Your person does that in their own session.")
-_PATCH_CONFIG = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move(?:\s+to)?)\s*:?\s*(?:File:)?[^\n]*(?:config\.ya?ml|\.env)\b", re.I)
+# A patch header that names a config file: `*** Update` (Add, Delete, Move, Move to), spaces, an optional `:`, spaces,
+# then the name somewhere on that line (`File:` is text of that line like any other). Read once:
+# - spaces are taken whole (`\s*+`): three `\s*` in a row and the `[^\n]*` after them each matched the same run of
+#   spaces, and a header with nothing after a long run was read in cubic time;
+# - a header and its name on one line are tried at the line's first header (`_first`); a header whose verb or `to`
+#   starts the line (the `***` is on a line above), and one whose spaces or `:` run over the line end, where they
+#   are. There is one of each of those for a line, so a line of headers is read once, not once for each.
+_PATCH_VERB = r"(?:Update|Add|Delete|Move)"
+_PATCH_VERB_TO = r"(?:Update|Add|Delete|Move(?:\s++to)?+)"
+_PATCH_CONFIG = re.compile(
+    r"(?:" + _first(r"\*\*\*[^\S\n]*+" + _PATCH_VERB)
+    + r"|\*\*\*[^\S\n]*+\n\s*+" + _PATCH_VERB
+    + r"|\*\*\*\s*+Move[^\S\n]*+\n\s*+to"
+    + r"|\*\*\*\s*+" + _PATCH_VERB_TO + r"[^\S\n]*+\n\s*+(?::\s*+)?+"
+    + r"|\*\*\*\s*+" + _PATCH_VERB_TO + r"[^\S\n]*+:[^\S\n]*+\n\s*+"
+    + r")[^\n]*(?:config\.ya?ml|\.env)\b", re.I)
 
 
 def edits_config(tool_name: str, args: Any) -> bool:
@@ -661,8 +740,11 @@ _PHRASE_BLOCK = re.compile(r"──── RECOVERY PHRASE ────.*?(?:─�
 # `cd DIR &&` (or the terminal tool's `workdir`). Cheap, and it adds no false positive: each
 # variant is a spelling of a path the command really names.
 _SLASHES = re.compile(r"/(?:\.?/)+")
-_DOTDOT = re.compile(r"(?<![^/\s'\"=:])(?!\.\.?/)[^/\s'\"]+/\.\./")
-_CD = re.compile(r"(?:^|[;&|(\n]\s*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")
+# Each is read once. A `NAME/../` starts where a path word starts and its name is taken whole (a name cut short is
+# not followed by `/`; a start after `=` or `:` inside the word never matched first, the word's own start did). A
+# `cd` after blank lines starts at the last line end before it: the spaces before `cd` stay on its own line.
+_DOTDOT = re.compile(r"(?<![^/\s'\"])(?!\.\.?/)[^/\s'\"]++/\.\./")
+_CD = re.compile(r"(?:^|[;&|(\n][^\S\n]*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")
 _TOKEN = re.compile(r"(?<=[\s=<>'\"])(?![-/~$])([\w.@-][^\s;&|'\"<>]*)")
 
 
@@ -703,7 +785,8 @@ def _strings(value: Any):
 
 
 #: `hermes cron create|edit|...` (any profile flag in between): a job is a fresh agent turn.
-_JOB_CHANGE = re.compile(r"\bhermes\b[^\n]*?\bcron\b[^\n]*?\b(?:create|add|edit|update|remove|rm|delete|pause|resume|run|trigger)\b", re.I)
+_JOB_CHANGE = re.compile(_first(r"\bhermes\b") + r"(?:(?!\bcron\b)[^\n])*+\bcron\b[^\n]*?"
+                         r"\b(?:create|add|edit|update|remove|rm|delete|pause|resume|run|trigger)\b", re.I)
 APPROVE_JOB = ("Emporia: the agent wants to create or change a scheduled Hermes job, which starts a fresh agent outside "
                "this guard. Approve only if you asked for it.")
 APPROVE = ("Emporia: the agent wants to run a command that changes an agent's keys, wallet, "

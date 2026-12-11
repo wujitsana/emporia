@@ -23,6 +23,94 @@ _LITERAL_LINE = re.compile(r"""(?m)^([ \t]*[fFrRbB]?(?:"[^"\n]*"|'[^'\n]*')[ \t]
 _ARGV_GROUP = re.compile(r"[\[(]\s*" + _ARGV_ITEM + r"(?:\s*,\s*" + _ARGV_ITEM + r")+\s*(?:,\s*)?[\])]")
 
 
+def first_on_line(word: str, stop: str = r"\n") -> str:
+    """A pattern for `word` that a search tries once a line: at the line's first `word` (`stop`: the characters that
+    end a line, for a rule that reads one command of a line). For a rule of the shape "`word`, then something later
+    on the same line". When the first `word` of a line has nothing after it, no later one has; a search that tries
+    each `word` in turn reads the rest of the line once for each, which is quadratic in the `word`s on one line.
+    `word` itself must not match across a line end. key_guard_names.py and key_guard_hermes.py, which import
+    nothing, hold the same text as `_first` (tests/test_key_guard_linear_time.py compares them)."""
+    return rf"(?:^|(?<=[{stop}]))(?:(?!{word})[^{stop}])*+{word}"
+
+
+def first_pair_on_line(a: str, b: str) -> str:
+    """As `first_on_line`, for a word of two parts with spaces between them (`a\\s+b`), which may sit on two lines.
+    The pair on one line is tried at the line's first one. A pair split over a line end is tried where it is: its
+    second part starts a line, so there is one for a line and what follows it on that line is read once."""
+    return "(?:" + first_on_line(rf"{a}[^\S\n]++{b}") + "|" + rf"{a}[^\S\n]*+\n\s*+{b})"
+
+
+# -- the lead of a command -------------------------------------------------------------------------------------------
+# What may stand before a statement's command word: assignments, shell keywords, an opening `(`, `{`, `!` or `$(`,
+# and the usual launchers with their options (`sudo -u NAME`, `hermes -p NAME`, `python -m`, `uv run`, `env`,
+# `timeout [options] DURATION`, `nice [-n N]`, `watch [options]`).
+#
+# It is read as a table of steps, never as one backtracking pattern. Written as one pattern, a word after an option
+# reads two ways (`sudo -x -y`: `-y` an option, or `-x`'s argument; `sudo -u timeout 5`: `timeout` the user, or the
+# next launcher), and a pattern engine tries the ways one after another: a run of 40 such words and then a word that
+# does not fit took minutes inside `pre_tool_call` (catalog review of 2.1.2). No single reading can be picked ahead
+# either: which one is right for `timeout` after a `sudo` option depends on everything that follows it. So `Lead`
+# keeps every reading at once: a set of (place in the text, what was just read), each pair followed once. The work
+# is the text's length times the size of this table, whatever the text holds, and a launcher added to the table
+# cannot change that.
+#
+# An option's argument is a whole word that does not start with `-` (`sudo -u -x` is two options).
+# tests/test_key_guard_linear_time.py holds the timing and compares `Lead` with the plain pattern.
+ASSIGNED = r"""\w+=(?:[\w./:@%+,~-]*|"[^"$`\\]*"|'[^']*')"""
+_ARG = r"""[\w.][\w.-]*+(?=\s)"""
+_WORD = "word"                                           # the place where the next word of the lead starts
+#: what was just read -> (what may come next, what it leaves). Each pattern takes whole words: one way to match.
+_LEAD_STEPS = {name: [(re.compile(src), then) for src, then in steps] for name, steps in {
+    _WORD: [
+        (r"""(?:[({!]|\$\(|\w+=\$\()\s*+""", _WORD),
+        (r"""(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*+(?:\s+-m(?=\s))?+)\s++""", _WORD),
+        (ASSIGNED + r"""\s++""", _WORD),
+        (r"""sudo(?=\s)""", "sudo"), (r"""hermes(?=\s)""", "hermes"), (r"""timeout(?=\s)""", "timeout"),
+        (r"""nice(?=\s)""", "nice"), (r"""watch(?=\s)""", "watch"),
+    ],
+    # `sudo`, or an option's argument: the next word of the lead, or an option
+    "sudo": [(r"""\s++""", _WORD), (r"""\s+-\w++(?=\s)""", "sudo option")],
+    # a `sudo` option: the same, or its argument
+    "sudo option": [(r"""\s++""", _WORD), (r"""\s+-\w++(?=\s)""", "sudo option"), (r"""\s+""" + _ARG, "sudo")],
+    "hermes": [(r"""\s++""", _WORD), (r"""\s+(?:-p|--profile)(?:=|\s+)""" + _ARG, "hermes")],
+    # `timeout`: options (`-k` and `-s` with or without an argument), then its duration, which it must have
+    "timeout": [(r"""\s+-[ks]\s+[\w.+]++(?=\s)""", "timeout"), (r"""\s+--?[\w-]++(?:=[\w.+]++)?+(?=\s)""", "timeout"),
+                (r"""\s+[\d.]++[smhd]?+\s++""", _WORD)],
+    "nice": [(r"""\s++""", _WORD), (r"""\s+(?:-n\s*+-?\d++|--adjustment=-?\d++|-\d++)\s++""", _WORD)],
+    "watch": [(r"""\s++""", _WORD), (r"""\s+-n\s*+[\d.]++(?=\s)""", "watch"), (r"""\s+--interval=[\d.]++(?=\s)""", "watch"),
+              (r"""\s+-[a-z]++(?=\s)""", "watch"), (r"""\s+--[a-z-]++(?=\s)""", "watch")],
+}.items()}
+_LEAD_START = re.compile(r"\s*+")
+
+
+class Lead:
+    """A command's lead and then `tail` (a pattern with no space in it: a path to the binary, a `$VAR`).
+    `fullmatch(text, pos, endpos)` answers as a compiled pattern's would, with True or False, in linear time."""
+
+    def __init__(self, tail: str):
+        self._tail = re.compile(tail)
+
+    def fullmatch(self, text: str, pos: int = 0, endpos: int | None = None) -> bool:
+        end = len(text) if endpos is None else min(endpos, len(text))
+        last = end                                       # the tail holds no space: it starts in the last word
+        while last > pos and not text[last - 1].isspace():
+            last -= 1
+        todo, seen = [(_LEAD_START.match(text, pos, end).end(), _WORD)], set()
+        while todo:
+            at = todo.pop()
+            if at in seen:
+                continue
+            seen.add(at)
+            place, read = at
+            if read is _WORD and place >= last and self._tail.fullmatch(text, place, end):
+                return True
+            for pattern, then in _LEAD_STEPS[read]:
+                m = pattern.match(text, place, end)
+                if m:
+                    todo.append((m.end(), then))
+        return False
+
+
 def join_literals(text: str) -> str:
     """Code spreads one command over literals: `"emporia wallet " "mainnet"` (implicit concatenation) and an argv
     list or call of one-word literals (`["emporia", "wallet", "mainnet"]`, often over several lines). Each such

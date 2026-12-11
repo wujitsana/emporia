@@ -8,8 +8,11 @@
  * with a fragment of its own making; the console refuses that one, so the secret in use stays. It rides every request
  * to the console as a header, and a socket as a subprotocol (a browser's socket cannot carry a header).
  *
- * Imports nothing: main.tsx settles it before the app's modules load (viewerBootstrap.ts).
+ * Imports only ownPage.ts (the page's address; nothing behind it inside Hermes, where there is no console link):
+ * main.tsx settles the secret before the app's modules load (viewerBootstrap.ts).
  */
+import { pageHash, replacePageHash } from "./ownPage";
+
 export const CONSOLE_SECRET_HEADER = "x-emporia-console-secret";
 export const CONSOLE_SECRET_PROTOCOL = "emporia.console.";
 
@@ -35,9 +38,9 @@ function stored(): string | null {
  */
 export async function adoptConsoleSecret(probe: typeof fetch = fetch): Promise<void> {
   if (typeof window === "undefined") return;
-  const m = FROM_LINK.exec(window.location.hash);
+  const m = FROM_LINK.exec(pageHash());
   if (!m) return;
-  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  replacePageHash("");
   const candidate = m[1];
   if (candidate === stored()) return;
   let ok = false;

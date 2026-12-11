@@ -11,7 +11,8 @@ const viaConsole = import.meta.env.VITE_EMPORIA_MODE === "console";
   // The console's page secret leaves the address bar (synchronously, before the router reads the hash) and is kept
   // only if the console accepts it.
   ? adoptConsoleSecret().then(() => ensureViewer(() => fetch("/agents", withConsoleSecret({ credentials: "same-origin" }))
-      .then((r) => r.json()).then((d) => d.agents as string[])))
+      .then((r) => r.json()).then((d) => d.agents as string[]),
+    undefined, new URLSearchParams(window.location.search).get("as")))
   : Promise.resolve()
 ).then(async () => {
   const { default: Root } = await import("./Root.tsx");

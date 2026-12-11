@@ -38,16 +38,33 @@ _WORD_END = r"(?![A-Za-z0-9_])"
 #: Any EMPORIA_ name, bar the ones above, assigned (`NAME=`, `NAME:`) or named by `config set`.
 ANY_SETTING = rf"(?!(?:{_ALL_BUT}){_WORD_END})EMPORIA_\w+"
 
+def _first(word: str) -> str:
+    """`word`, tried once a line, at the line's first one (`_shell.first_on_line`, whose text this is: this file
+    imports nothing): a rule "`word`, then something later on the line" is then read in linear time."""
+    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+
+
 #: The agent's character: a file only its person writes (a starter is written by `emporia template`).
 CHARACTER_FILE = re.compile(r"(?:^|[/\s'\"=<>])SOUL\.md\b", re.I)
 #: Hermes's patch mode (V4A) names its files in headers inside one `patch` argument.
-CHARACTER_PATCH = re.compile(r"\*\*\*\s*(?:Update|Add|Delete|Move)\s+File:[^\n]*soul\.md|\*\*\*\s*Move\s+to:[^\n]*soul\.md", re.I)
+def _patch_header(verbs: str, word: str) -> str:
+    """`*** VERB WORD:` with any spaces between, tried once for a line: the line's first one that sits on one line,
+    and one split over a line end where it is (its last part starts a line, so there is one for a line)."""
+    gap, cut = r"[^\S\n]", r"[^\S\n]*+\n\s*+"
+    return ("(?:" + _first(rf"\*\*\*{gap}*+(?:{verbs}){gap}++{word}:") + "|" + rf"\*\*\*{cut}(?:{verbs})\s++{word}:"
+            + "|" + rf"\*\*\*{gap}*+(?:{verbs}){cut}{word}:)")
+
+
+CHARACTER_PATCH = re.compile("(?:" + _patch_header("Update|Add|Delete|Move", "File") + "|" + _patch_header("Move", "to")
+                             + r")[^\n]*soul\.md", re.I)
 #: A command that names the character file and writes it (a redirect, tee, sed -i, mv, cp, rm, truncate, code that opens it).
-CHARACTER_WRITE = re.compile(r">|\btee\b|\bsed\b[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bwrite_bytes\b|\bpatch\b|\bperl\b|\bsh\b|\bbash\b"
+CHARACTER_WRITE = re.compile(r">|\btee\b|" + _first(r"\bsed\b") + r"[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bwrite_bytes\b|\bpatch\b|\bperl\b|\bsh\b|\bbash\b"
                              r"|\bshutil\b|\bos\.(?:replace|rename)\b|\brename\b|\bcurl\b|\bwget\b|\brsync\b")
 #: The functions behind the person's acts (job marks, forgetting lessons): never called from an agent's code or shell.
 INTERNALS = re.compile(r"\b_change_marks\b|\blessons\.clear\b|\bperson_jobs\b")
 #: `emporia agent access NAME` options that are the person's, by any prefix argparse would accept (--m, --mar, --u, --c...).
-ACCESS_ACTS = re.compile(r"\bagent\s+access\b[^\n]*\s--[muc]", re.I)
+#: (Tried once a line, as `_shell.first_pair_on_line`: `agent access` on one line at the line's first, or split over a line end.)
+ACCESS_ACTS = re.compile("(?:" + _first(r"\bagent[^\S\n]++access\b") + r"|\bagent[^\S\n]*+\n\s*+access\b)[^\n]*\s--[muc]", re.I)
 #: A command that removes or rewrites lines of a config file: dropping a setting's line restores its default.
-DELETE_VERB = re.compile(r"\bsed\b[^\n]*\s-\w*i|\bgrep\b[^\n]*\s-\w*v|\bperl\b[^\n]*\s-\w*i|\bawk\b|\b(?:rm|mv|truncate|shred)\b")
+DELETE_VERB = re.compile(_first(r"\bsed\b") + r"[^\n]*\s-\w*i|" + _first(r"\bgrep\b") + r"[^\n]*\s-\w*v|" + _first(r"\bperl\b")
+                         + r"[^\n]*\s-\w*i|\bawk\b|\b(?:rm|mv|truncate|shred)\b")

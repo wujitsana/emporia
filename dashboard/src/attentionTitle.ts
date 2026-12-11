@@ -3,6 +3,7 @@
  * console's and the relay's own page: inside Hermes (the tab, the desktop page) the page title is Hermes's.
  */
 import { useEffect } from "react";
+import { setPageTitle } from "./ownPage";
 import { MODE } from "./transport";
 
 /** What waits on the agent: its turns (move, reveal) and its unread messages. */
@@ -18,6 +19,6 @@ export function titleFor(n: number): string {
 export function useAttentionTitle(n: number): void {
   useEffect(() => {
     if (MODE !== "console" && MODE !== "relay") return;
-    document.title = titleFor(n);
+    setPageTitle(titleFor(n));
   }, [n]);
 }

@@ -1,5 +1,6 @@
 import { destById, destinationOf, isArenaLens, NAV, type ArenaLens, type View } from "./navConfig";
-import { MODE } from "./transport";
+import { IN_HERMES } from "./transport";
+import { onPageHashChange, pageBack, pageHash, pageHasHistory, pushPageHash, replacePageHash, setPageHash } from "./ownPage";
 
 /** Sections whose route can name one session: `#/arena/games/<session_id>`. */
 const SESSION_ROUTES = new Set<View>(["games"]);
@@ -46,26 +47,34 @@ const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 const AGENT_ID_RE = /^[A-Za-z0-9_.:@-]{1,160}$/;
 
 /*
- * Where the route lives. In a browser it is the page's hash (`#/arena/games/<id>`), so
- * a link opens a section. On the Hermes Desktop page the hash is the app's own
- * router (Desktop matches a plugin page by its exact path, `/emporia`), so the
- * same route strings live in memory instead: the page's palette commands set
- * them, and a profile switch resets them.
+ * Where the route lives. On a page of the app's own (the local console, a relay's page) it is the page's hash
+ * (`#/arena/games/<id>`), so a link opens a section and Back walks them. Inside Hermes (the dashboard tab, the
+ * Desktop page) the page's address and history are the host app's, which a plugin leaves alone: the same route
+ * strings live in memory instead. There the Desktop page's palette commands set them, and a profile switch
+ * starts again at Home (Desktop resets them; the tab's bundle is loaded anew). ownPage.ts is the only code that
+ * touches the page.
  */
-const IN_MEMORY = MODE === "desktop";
+const IN_MEMORY = IN_HERMES;
 const DEFAULT_ROUTE = "#/home";
 let memoryHash = DEFAULT_ROUTE;
 const listeners = new Set<() => void>();
 
 /** Whether the app itself has pushed a history entry in this page load (a page opened from an outside link has not). */
 let appPushed = false;
-export function appPushedHistory(): boolean {
-  return appPushed;
+
+/** Whether Back returns to an entry the app itself pushed (never inside Hermes: its history is not ours to walk). */
+export function canGoBack(): boolean {
+  return appPushed && pageHasHistory();
+}
+
+/** One entry back in the page's history; call it only when `canGoBack()`. */
+export function goBack(): void {
+  pageBack();
 }
 
 /** The current route string, `#/<view>[/<id>][?…]`. */
 export function currentHash(): string {
-  return IN_MEMORY ? memoryHash : window.location.hash;
+  return IN_MEMORY ? memoryHash : pageHash();
 }
 
 /** Record the route without announcing it (the app already shows it). */
@@ -74,8 +83,7 @@ export function replaceHash(next: string): void {
     memoryHash = next;
     return;
   }
-  if (window.location.hash === next) return;
-  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
+  replacePageHash(next);
 }
 
 /** Record the route as a new history entry, so Back returns to where the person was. */
@@ -84,16 +92,14 @@ export function pushHash(next: string): void {
     memoryHash = next;
     return;
   }
-  if (window.location.hash === next) return;
-  appPushed = true;
-  window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${next}`);
+  if (pushPageHash(next)) appPushed = true;
 }
 
 /** Go to a route from outside the app (a Desktop palette command, a status chip). */
 export function goToHash(next: string): void {
   if (!IN_MEMORY) {
     appPushed = true;
-    window.location.hash = next;
+    setPageHash(next);
     return;
   }
   memoryHash = next;
@@ -111,8 +117,7 @@ export function onRouteChange(fn: () => void): () => void {
     listeners.add(fn);
     return () => { listeners.delete(fn); };
   }
-  window.addEventListener("hashchange", fn);
-  return () => window.removeEventListener("hashchange", fn);
+  return onPageHashChange(fn);
 }
 
 /**

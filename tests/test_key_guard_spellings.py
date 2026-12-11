@@ -138,3 +138,13 @@ def test_the_limit_settings_name_only_settings_that_exist():
     assert got.get("action") == BLOCK and got.get("message") == guard.PERSON_SETTING
     asked = guard.pre_tool_call("terminal", {"command": "echo EMPORIA_TEMPO_RPC_URL=https://rpc.example >> .env"}) or {}
     assert asked.get("action") == ASK
+
+
+@pytest.mark.parametrize("command, held", [
+    ("echo hermes; python -c", None), ("hermes status && python3 x -c", None), ("sudo python3 -c ; hermes -p a config", None),
+    ("emporia wallet backup; echo hermes; python -c", BLOCK), ("emporia relay games on; echo hermes; python3 -c", ASK),
+])
+def test_a_python_dash_c_with_no_code_after_it_is_read_like_any_other_command(command, held):
+    """A statement that names `hermes` beside a `python ... -c` ending the command used to raise inside the hook
+    (the code after `-c` was looked up past the last word), so the rules after it never ran."""
+    assert action(command) == held

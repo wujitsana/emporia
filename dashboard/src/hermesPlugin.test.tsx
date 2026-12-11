@@ -88,6 +88,40 @@ describe("the Hermes tab", () => {
     expect((window as unknown as { __EMPORIA_HERMES_PROFILE__?: { name: string } }).__EMPORIA_HERMES_PROFILE__?.name).toBe("beta");
   }, 60_000);
 
+  it("reads nothing from Hermes's address and writes nothing to it: the profile is the tag's, the agent a label", async () => {
+    window.history.replaceState({ host: "state" }, "", "/emporia?profile=alpha&as=alpha&capture=1#/arena/games/s-9");
+    const here = window.location.href;
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const dispatched = vi.spyOn(window, "dispatchEvent");
+    try {
+      const B = await loadBundle("beta");
+      render(React.createElement(B));
+      await settle();
+      await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+      const root = roots.at(-1)!;
+      expect((window as unknown as { __EMPORIA_HERMES_PROFILE__?: { name: string } }).__EMPORIA_HERMES_PROFILE__?.name).toBe("beta");
+      // The agent is named; switching the profile is Hermes's own picker's (the tab's SDK has no call for it).
+      const as = root.querySelector(".e-viewer-switch");
+      expect(as?.tagName).toBe("SPAN");
+      expect(as?.textContent).toContain("beta");
+      expect(root.querySelector("select[aria-label='Agent'], select[aria-label='View as agent']")).toBeNull();
+      // Moving through the app is the app's own state.
+      const route = await import("./dashboardRoute");
+      expect(route.currentHash().startsWith("#/arena/games/s-9")).toBe(false);
+      await act(async () => { route.goToHash("#/agora/feed"); });
+      expect(route.routeFromHash().view).toBe("feed");
+      expect(push).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(dispatched.mock.calls.map(([e]) => e.type).filter((t) => t === "popstate" || t === "hashchange")).toEqual([]);
+      expect(window.location.href).toBe(here);
+      expect(window.history.state).toEqual({ host: "state" });
+    } finally {
+      vi.restoreAllMocks();
+      window.history.replaceState(null, "", "/");
+    }
+  }, 60_000);
+
   it("a tab dropped while it was still starting leaves nothing behind for the next profile", async () => {
     const A = await loadBundle("alpha");
     render(React.createElement(A)).unmount();   // Hermes switched before alpha's tab finished mounting

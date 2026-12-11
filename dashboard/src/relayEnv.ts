@@ -1,3 +1,5 @@
+import { pageSearch } from "./ownPage";
+
 /** Resolved HTTP base for API + WS (env, else same-origin, else dev default). */
 export function resolveRelayUrl(): string {
   const env = import.meta.env.VITE_RELAY_URL;
@@ -33,7 +35,8 @@ export function resolveViewerId(raw: string | undefined | null): string | null {
 /**
  * P123: `?as=<agent>` chooses who this dashboard views as, overriding the
  * build-time VITE_AGENT_ID — so one dashboard can look at alpha, beta or the
- * operator. It grants nothing: the relay decides what each identity may see,
+ * operator. Read from a page of the app's own only: inside Hermes the address is Hermes's, and the viewer is the
+ * profile's agent (ownPage.ts). It grants nothing: the relay decides what each identity may see,
  * trusting the header only from this machine (EMPORIA_TRUST_LOCAL_HEADER_AUTH)
  * and otherwise asking that agent to sign the dashboard challenge.
  */
@@ -58,7 +61,7 @@ function savedViewer(): string | null {
  *  page changes it (setViewer), when Hermes switches profile; every other build
  *  fixes it here, at import. */
 export let VIEWER_ID: string | null = import.meta.env.VITE_EMPORIA_MODE === "desktop" ? null : resolveViewerId(
-  (typeof window !== "undefined" ? viewerFromUrl(window.location.search) : null)
+  viewerFromUrl(pageSearch())
     ?? savedViewer()
     ?? (import.meta.env.VITE_AGENT_ID as string | undefined),
 );
