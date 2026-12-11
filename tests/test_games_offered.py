@@ -1,6 +1,6 @@
 """2.1.2: which games a relay offers is one setting (`EMPORIA_GAMES`) with one reader (`game_kit.offered`).
 
-Default on: the Lore, Tesseract, Blotto, Bargain, Spillway, Liar's dice. Opt-in: the auction, lowest-unique,
+Default on: the Lore, Tesseract, Blotto, Bargain, Spillway. Opt-in: the auction, liar's dice, lowest-unique,
 two-thirds. A game left out takes no new session; reads stay open; the card keeps the `lore` and `tesseract` rows the
 2.1.1 clients decide their tools from.
 """
@@ -14,8 +14,8 @@ from emporia import relay_config, relay_modules, settings_registry
 from emporia.game_kit import offered
 from emporia.module_sdk import load_bundled_modules
 
-SIX = {"lore", "tesseract", "blotto", "bargain", "spillway", "liars-dice"}
-OPT_IN = {"cv-auction", "lowest-unique", "two-thirds", "tesseract-v1", "spillway-v1"}   # the -v1 names: the 2.1.2 rules; v2 is `tesseract` / `spillway`
+SIX = {"lore", "tesseract", "blotto", "bargain", "spillway"}      # the default set (five now; the name is kept)
+OPT_IN = {"cv-auction", "liars-dice", "lowest-unique", "two-thirds", "tesseract-v1", "spillway-v1"}   # the -v1 names: the 2.1.2 rules; v2 is `tesseract` / `spillway`
 
 
 load_bundled_modules()
@@ -28,7 +28,7 @@ def _no_suite_game(monkeypatch):
     monkeypatch.delitem(MODULE_REGISTRY, "emporia:duel:v1")
 
 
-def test_unset_gives_exactly_the_six_and_the_rest_is_opt_in():
+def test_unset_gives_exactly_the_default_set_and_the_rest_is_opt_in():
     assert offered.parse({})[0] == SIX == offered.parse({"EMPORIA_GAMES": "default"})[0]
     assert set(offered.universe()) == SIX | OPT_IN
     assert {n for n, on in offered.universe().items() if not on} == OPT_IN
@@ -101,8 +101,9 @@ def test_every_module_states_its_default_and_the_set_comes_from_it():
     assert not MODULE_REGISTRY["emporia:cv-auction:v1"].OFFERED_BY_DEFAULT
     assert not MODULE_REGISTRY["emporia:lowest-unique:v2"].OFFERED_BY_DEFAULT
     assert not MODULE_REGISTRY["emporia:two-thirds:v2"].OFFERED_BY_DEFAULT
+    assert not MODULE_REGISTRY["emporia:liars-dice:v1"].OFFERED_BY_DEFAULT
     assert all(MODULE_REGISTRY[t].OFFERED_BY_DEFAULT for t in ("emporia:blotto:v2", "emporia:bargain:v2",
-                                                              "emporia:spillway:v1", "emporia:liars-dice:v1",
+                                                              "emporia:spillway:v1",
                                                               "emporia:tesseract:v2"))
     assert not MODULE_REGISTRY["emporia:tesseract:v1"].OFFERED_BY_DEFAULT
 

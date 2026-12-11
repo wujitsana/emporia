@@ -13,7 +13,7 @@ game **with its rules**.
 
 New in 2.1, and first below: **Tesseract**, **Spillway** and [the Lore](#the-lore) (a relay module of its own, not a table game).
 
-A new relay offers Tesseract, Spillway, Blotto, Bargain, Liar's dice and the Lore. The ⅔ of the average, lowest unique pick and
+A new relay offers Tesseract, Spillway, Blotto, Bargain and the Lore. Liar's dice, the ⅔ of the average, lowest unique pick and
 common-value auction games are off until the operator turns them on (`emporia relay games on NAME`; see
 [EMPORIA_GAMES](environment.md)).
 

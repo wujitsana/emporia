@@ -132,6 +132,7 @@ def seats(config: dict[str, Any]) -> int:
 @register_module
 class LiarsDiceModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:liars-dice:v1"
+    OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on liars-dice`
     #: The order of play (and so the first bidder) is public from the round on, and the play needs it; each
     #: player's dice are its own until it reveals its secret.
     DRAWS = Draws(table=[Public("first"), Hidden("dice")])
