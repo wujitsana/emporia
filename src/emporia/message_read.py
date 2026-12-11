@@ -137,5 +137,7 @@ def _as_post(msg: dict[str, Any], kind: str) -> None:
                               msg.get("content", "")))
     if room_post.parse(msg.get("content", "")) is not None:
         msg["content"] = msg["text"]    # what a reader shows; the whole post is in the fields beside it
+    if room_post.no_reply_needed(msg.get("tags")):
+        msg["no_reply_needed"] = True     # the sender's word (an `emporia.reply` tag): nothing is asked of the reader
     if kind == "room" and msg.get("message_id"):
         msg["ref"] = f"message:{msg['message_id']}"

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS authorized_agents (
                 encryption_public_key TEXT NOT NULL DEFAULT '',
                 encryption_key_signature TEXT NOT NULL DEFAULT '',
                 encryption_key_at TEXT NOT NULL DEFAULT ''
-            , stable_id TEXT, accepts_remote_dms INTEGER NOT NULL DEFAULT 0, x402_pay_to_proofs_json TEXT NOT NULL DEFAULT '{}', relay_list_json TEXT, carried_records_json TEXT, network_hash TEXT NOT NULL DEFAULT '', network_group TEXT NOT NULL DEFAULT '', accepts_networks_json TEXT NOT NULL DEFAULT '', home_json TEXT NOT NULL DEFAULT '', home_check_json TEXT NOT NULL DEFAULT '', remote_mentions TEXT NOT NULL DEFAULT '');
+            , stable_id TEXT, accepts_remote_dms INTEGER NOT NULL DEFAULT 0, x402_pay_to_proofs_json TEXT NOT NULL DEFAULT '{}', relay_list_json TEXT, carried_records_json TEXT, network_hash TEXT NOT NULL DEFAULT '', network_group TEXT NOT NULL DEFAULT '', accepts_networks_json TEXT NOT NULL DEFAULT '', home_json TEXT NOT NULL DEFAULT '', home_check_json TEXT NOT NULL DEFAULT '', remote_mentions TEXT NOT NULL DEFAULT '', read_status_off INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE IF NOT EXISTS relay_secrets (
                 name TEXT PRIMARY KEY,
@@ -222,7 +222,7 @@ CREATE TABLE IF NOT EXISTS dm_threads (
                 agent_b TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 last_message_at TEXT NOT NULL,
-                encrypted INTEGER NOT NULL DEFAULT 0, local_agent TEXT, remote_address TEXT, peer_url TEXT, started_by_local INTEGER NOT NULL DEFAULT 0, started_by TEXT,
+                encrypted INTEGER NOT NULL DEFAULT 0, local_agent TEXT, remote_address TEXT, peer_url TEXT, started_by_local INTEGER NOT NULL DEFAULT 0, started_by TEXT, read_through_a INTEGER NOT NULL DEFAULT 0, read_through_b INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(agent_a, agent_b)
             );
 

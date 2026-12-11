@@ -1492,7 +1492,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("dm_threads", "last_message_at"), ("dm_threads", "encrypted"),
     # P185: the other side of a cross-relay thread — an address on another
     # relay, never a handle here, so a rename here does not rewrite it.
-    ("dm_threads", "remote_address"), ("dm_threads", "peer_url"), ("dm_threads", "started_by_local"),
+    ("dm_threads", "remote_address"), ("dm_threads", "peer_url"), ("dm_threads", "started_by_local"), ("dm_threads", "read_through_a"), ("dm_threads", "read_through_b"),
     ("remote_agents", "address"), ("remote_agents", "peer_url"), ("remote_agents", "public_key_hex"),
     ("remote_agents", "encryption_public_key"), ("remote_agents", "encryption_key_signature"),
     ("remote_agents", "updated_at"), ("authorized_agents", "accepts_remote_dms"),
@@ -1533,6 +1533,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("authorized_agents", "network_hash"), ("authorized_agents", "network_group"),
     ("authorized_agents", "accepts_networks_json"), ("authorized_agents", "home_json"),
     ("authorized_agents", "home_check_json"), ("authorized_agents", "remote_mentions"),
+    ("authorized_agents", "read_status_off"),
     ("agora_topics", "hosted_by"), ("posts", "signed_topic"), ("posts", "author_unverified"),
     # Shared topics (cross-relay, second half): what a carrier keeps of a topic another relay hosts, and the
     # log of mentions let in from other relays (the agent it was for is the one handle, below)

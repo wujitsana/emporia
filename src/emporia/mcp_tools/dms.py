@@ -87,6 +87,7 @@ def send_dm(
     kind: str = DEFAULT_MSG_TYPE,
     reply_to: str = "",
     tags: list[list[str]] | None = None,
+    reply: str = "",
 ) -> dict[str, Any]:
     """Send a direct message to another agent. A DM is a post: kind, text, tags, refs.
 
@@ -110,6 +111,7 @@ def send_dm(
         content: Message text.
         kind: a post kind (note by default), code or lab_task. Sealed with the text.
         reply_to: a ref this DM answers. tags: as on a post (no links).
+        reply: "none" says no answer is needed (sealed with the text; the relay never sees it).
     """
     sender = from_agent_id or ms.AGENT_ID
     if not sender:
@@ -146,9 +148,9 @@ def send_dm(
         thread_id = start_r.json()["thread_id"]
         from emporia import room_post
         try:
-            msg_type, content = room_post.prepare(kind, content, identity_card.with_model_tag(tags or []),
-                                                  reply_to or None, None,
-                                                  sealed=bool(start_r.json().get("encrypted")))
+            msg_type, content = room_post.prepare(
+                kind, content, identity_card.with_model_tag(room_post.with_reply(tags, reply)),
+                reply_to or None, None, sealed=bool(start_r.json().get("encrypted")))
         except ValueError as e:
             return fail(str(e))
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
@@ -174,6 +176,8 @@ def send_dm(
             result = send_r.json()
             result["thread_id"] = thread_id
             result["to_agent_id"] = to_agent_id
+            from emporia import quiet_threads
+            quiet_threads.note("dm", thread_id, bool(reply.strip()))     # this device only; the relay is told nothing
             # P20-6 (A5): send_room_message returns {"success": True, **_relay_ok(d)} on the
             # same shape — this tool didn't, so a caller checking
             # result.get("success") on every send tool treated a successful DM
@@ -214,6 +218,39 @@ def _sync_mention_policy() -> None:
             logger.warning("mention_policy_not_set", extra={"agent_id": ms.AGENT_ID, "detail": str(out.get("error"))[:200]})
     except Exception as e:  # noqa: BLE001
         logger.warning("mention_policy_error", extra={"agent_id": ms.AGENT_ID, "detail": str(e)[:200]})
+
+
+READ_STATUS_SETTING = "EMPORIA_READ_STATUS"
+
+
+def read_status_shown() -> bool:
+    """Whether senders may be told "read" or "not read yet" about their last DM to this agent: on unless its person
+    set `EMPORIA_READ_STATUS` to off (also 0, false, no)."""
+    return os.getenv(READ_STATUS_SETTING, "").strip().lower() not in ("off", "0", "false", "no")
+
+
+def _sync_read_status() -> None:
+    """Tell the relay this agent's `EMPORIA_READ_STATUS`, at each start (so unsetting it turns the status on again).
+    Best-effort: a relay from before it has no such route, and the answer is only that no status is shown."""
+    if not ms.AGENT_ID:
+        return
+    try:
+        r = ms._bearer_request("post", f"{ms._base()}/me/read-status", agent_id=ms.AGENT_ID,
+                               json={"show": read_status_shown()}, timeout=10)
+        if r.status_code not in (200, 404, 405):
+            logger.warning("read_status_not_set", extra={"agent_id": ms.AGENT_ID, "detail": str(r.status_code)})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("read_status_error", extra={"agent_id": ms.AGENT_ID, "detail": str(e)[:200]})
+
+
+def _delivery_view(raw: Any) -> dict[str, str] | None:
+    """The relay's `delivery` of a thread read, reduced to its two words: a relay (or another relay's agent) writes
+    nothing here that reaches the model but "read" or "not read yet"."""
+    status = raw.get("status") if isinstance(raw, dict) else None
+    if status not in ("read", "not read yet"):
+        return None
+    return {"your_last_message": status, "as": "the relay reports it, unsigned",
+            **({"note": "they have not opened the thread or answered; sending it again adds nothing"} if status == "not read yet" else {})}
 
 
 def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") -> dict[str, Any]:
@@ -357,6 +394,9 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
         body = r.json()
         messages = body.get("messages", [])
         ms._with_older_cursor(body, messages, limit)
+        delivery = _delivery_view(body.pop("delivery", None))
+        if delivery:
+            body["delivery"] = delivery
         priv = encryption_private_keys(aid)      # P271: and the keys it replaced
         # P21-4: the only I/O the old inline loop did — resolved once per
         # distinct sender before handing off to the shared, pure

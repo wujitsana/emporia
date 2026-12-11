@@ -26,6 +26,7 @@ import inspect
 import re
 from typing import Any
 
+from emporia import error_codes
 from emporia.agent_view import agent_view
 from emporia.backoff import TRANSIENT_REFUSAL
 from emporia.cli_hints import localize
@@ -261,6 +262,8 @@ TARGET_AGENT_ID = {
 RELAY_PARAM = "a relay you visit (URL); omit for home"
 #: Docstring-derived argument notes that were longer than they needed to be.
 ARG_OVERRIDES = {
+    "send_dm": {"reply": "\"none\": no answer needed. They are told; an answer waits in your inbox, not a turn"},
+    "send_room_message": {"reply": "\"none\": no answer needed. Members are told; answers in this room wait in your inbox"},
     "get_dm_messages": {"thread_id": "from send_dm or the thread list; empty lists your threads"},
     "commit_move": {"call": "optional: your probability of winning, 0.01-0.99, sealed with your first "
                             "move and revealed with it. Scored against the rating's forecast, never Craft"},
@@ -293,7 +296,7 @@ UNTRUSTED_KEY = "untrusted_content"
 #: Top-level keys that stay beside it: the relay's own status and cursors. Numbers, booleans and
 #: null always stay (so do `stats` and `mode` of a skim: counts and times the relay made); every other value (text, lists, objects) is moved under `untrusted_content`.
 RELAY_KEYS = frozenset({"success", "error", "untrusted", "next_since", "since", "flags",
-                        "stats", "mode", "view", "kind", "counted_code"})
+                        "stats", "mode", "view", "kind", "counted_code", "delivery"})
 #: Fields that carry the relay's or another agent's explanation of a failure (`detail`: the relay's answer, which
 #: can echo a room name or a decline reason; `reason`). Under `untrusted_content` in every tool's answer, failed or
 #: not. `error` stays: the tool's own words ("Relay 404"), never the relay's text.
@@ -500,7 +503,7 @@ def shape(tool: str, result: Any) -> Any:
                 and (tool, result.get("view")) not in OWN_FIGURES):
             result = mark_untrusted(result, keep=("reason",) if tool in OWN_REASON_TOOLS else ())
         if isinstance(result, dict):
-            result = _move_failure_text(tool, recovery(result))
+            result = _move_failure_text(tool, error_codes.with_code(recovery(result)))
     return result
 
 
