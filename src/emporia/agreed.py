@@ -22,6 +22,8 @@ from emporia.canonical import canonical_lenient as canonical
 
 FORMAT = "emporia:agreed:v1"
 COVERS = "game id, module, time and money terms; not the settings (their hashes are the relay's record)"
+#: 2.1.3: a creation signed over the settings (`game_settings`, `emporia:session-create:v3`)
+COVERS_SETTINGS = "game id, module, time, money terms, the hash of the settings and the guards the game carries"
 
 _NO_CALL = re.compile(r"\b(no|without|skip|never)\s+(a\s+)?calls?\b", re.I)
 _CALL = re.compile(r"\bcalls?\b", re.I)
@@ -54,14 +56,15 @@ def governs(accepted: Mapping[str, Any]) -> str | None:
 
 
 def record(submitted: Mapping[str, Any], accepted: Mapping[str, Any], *, at: str,
-           terms: Mapping[str, Any], signature: str) -> dict[str, Any]:
+           terms: Mapping[str, Any], signature: str, settings_signed: bool = False) -> dict[str, Any]:
     sub = copy.deepcopy(dict(submitted))
     acc = copy.deepcopy(dict(accepted))
     out: dict[str, Any] = {
         "format": FORMAT,
         "submitted": sub, "submitted_sha256": sha256(sub),
         "accepted": acc, "accepted_sha256": sha256(acc),
-        "signed": {"at": at, "terms": dict(terms), "signature": signature, "covers": COVERS},
+        "signed": {"at": at, "terms": dict(terms), "signature": signature,
+                   "covers": COVERS_SETTINGS if settings_signed else COVERS},
     }
     if line := governs(acc):
         out["governs"] = line

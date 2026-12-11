@@ -669,6 +669,64 @@ def _participant_dropped(f: Forge) -> None:
             s.commits.pop(f.victim, None)
 
 
+def _config_practice(f: Forge) -> None:
+    """A relay that states another `practice` for the table after the game (the record counts for nothing, or for
+    something). The stored state is left as it was: `practice` decides no draw."""
+    for s in f.sides:
+        s.config["practice"] = not s.config.get("practice", False)
+
+
+#: game -> (config key, the other value): a rule of the game the players' signed settings cover.
+RULE_KEYS: dict[str, tuple[str, Any]] = {
+    BARGAIN: ("max_offers", 3), DICE: ("ones_wild", True), AUCTION: ("spread", 20), SPILLWAY: ("drops", 5),
+    TESSERACT: ("move_time_limit_s", 777), BLOTTO: ("battlefields", 7),
+}
+
+
+def _config_rule(f: Forge) -> None:
+    """A relay that states another rule after the game (Liar's dice `ones_wild`, Blotto's battlefields, ...) and makes the
+    state's own copy of the rule say the same."""
+    key, other = RULE_KEYS[f.module_type]
+    for s in f.sides:
+        s.config[key] = other if s.config.get(key) != other else None
+        if key in s.data:
+            s.data[key] = s.config[key]
+
+
+def _config_dice_needed(f: Forge) -> str:
+    return "" if f.module_type == DICE else "only Liar's dice has a dice count"
+
+
+def _config_dice(f: Forge) -> None:
+    for s in f.sides:
+        s.config["dice"] = int(s.config.get("dice", 5)) + 1
+        if "dice" in s.data:
+            s.data["dice"] = s.config["dice"]
+
+
+def _config_dropped(f: Forge) -> None:
+    """The settings the players signed removed from the record: the rules are the relay's word again."""
+    for s in f.sides:
+        for j in s.joins.values():
+            j.pop("settings", None)
+
+
+def _config_claim_hash(f: Forge) -> None:
+    """A relay that swaps the signed hash for the one of the settings it now states: the signature no longer covers it."""
+    for s in f.sides:
+        for j in s.joins.values():
+            if isinstance(j.get("settings"), dict):
+                j["settings"]["sha256"] = "5a" * 32
+
+
+def _config_guard_added(f: Forge) -> None:
+    """A guard the players never signed added to their claim."""
+    for s in f.sides:
+        for j in s.joins.values():
+            if isinstance(j.get("settings"), dict):
+                j["settings"]["guards"] = sorted({*j["settings"]["guards"], "creation"})
+
+
 def _weights_needed(f: Forge) -> str:
     return "" if f.module_type == BLOTTO else "only dealt Blotto names its round at creation"
 
@@ -698,6 +756,11 @@ _ALL = (
     Field("result_values", _result_values, _result_values_needed, derive=False, results=False),
     Field("participant_dropped", _participant_dropped, readers=("game", "line"), derive=False, results=False),
     Field("weights_round", _weights_round, _weights_needed),
+    Field("config_practice", _config_practice, derive=False, results=False),
+    Field("config_rule", _config_rule, derive=False, results=False),
+    Field("config_dice", _config_dice, _config_dice_needed, derive=False, results=False),
+    Field("config_claim_hash", _config_claim_hash, derive=False, results=False),
+    Field("config_guard_added", _config_guard_added, derive=False, results=False),
 )
 FIELDS: dict[str, Field] = {f.name: f for f in _ALL}
 
@@ -765,11 +828,8 @@ SCRIPT_BLIND: dict[tuple[str, str], str] = {
 }
 
 #: (game, field) -> the gap that makes a consistent forgery read ok today (xfail, strict), with the rule that closes it.
-KNOWN_GAPS: dict[tuple[str, str], str] = {
-    (BLOTTO, "weights_round"): ("B-ROUND-4 / B-VERIFY-11 (planned 2.1.4): the round dealt Blotto names at creation sits in "
-                                "the unsigned settings, so any published round inside the creator's window passes; it "
-                                "must read unverified until the signed create payload carries it"),
-}
+#: Empty since 2.1.3: the players sign the settings, and dealt Blotto's `weights_round` with them (B-ROUND-4).
+KNOWN_GAPS: dict[tuple[str, str], str] = {}
 
 
 def forge(played: Played, chain: BC.BeaconChain, field: Field | None) -> Forge:

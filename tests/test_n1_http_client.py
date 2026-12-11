@@ -161,6 +161,7 @@ def test_the_previous_client_starts_a_beacon_game_over_http(live_relay, prev, tm
     assert out["registered"] == [out["owner"], out["payer"]]
     session = rs.load_session(out["session_id"])
     assert session["status"] == "active" and sorted(session["participants"]) == sorted([out["owner"], out["payer"]])
+    assert "signed_settings" not in session["payment_rules"], "a 2.1.2 client signs no settings: nothing is kept for them"
     commits = session["config"]["rand"]["commits"]
     assert sorted(commits) == sorted(session["participants"]) and all("hash" in c for c in commits.values())
     moves = session["state"]["data"]["moves"]
