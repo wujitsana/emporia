@@ -88,7 +88,7 @@ class Lore:
         kind, m, why = moves.lore_of(move)
         if kind == "write":
             return ms._lore_call("write", m["text"], m["cites"], confirm=m["confirm"], voice_note=m["voice_note"])
-        return ms._lore_call("vote", m["pick"], reason=rationale, recap=m["recap"]) if kind else fail(why)
+        return ms._lore_call("vote", m["pick"], reason=rationale, recap=m["recap"], confirm=m["confirm"]) if kind else fail(why)
 
     @staticmethod
     def open(say: str = "", agent_id: str = "") -> dict[str, Any]:

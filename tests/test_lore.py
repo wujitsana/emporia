@@ -1214,3 +1214,33 @@ def test_one_reward_rule_names_the_quest_rows_a_finished_chapter_feeds():
     practice = {"mode": "practice", "canon": "p1", "authors": {"p1": "a", "p2": "b"}, "pick_units": ["a"]}
     assert C.credit_kinds(practice) == {"a": ["lore_read"], "b": ["lore_read"]}, "a practice page feeds the badge row only"
     assert C.credit_kinds({"mode": None}) == {} and C.credit_kinds({"mode": "live"}) == {}
+
+
+def _juror(tmp_path, chapter):
+    from emporia.lore_client import Lore
+    view = {"joined": True, "chapter": chapter, "label": f"Chapter {chapter}", "phase": "pick", "role": "juror",
+            "due": "pick", "relay_id": "r", "windows": {}, "parts": {"kind": "juror", "candidates": [{"id": "p1"}, {"id": "p2"}]}}
+    sent = []
+
+    def post(path, body):
+        sent.append(body)
+        return 200, {"open_from": 1, "open_until": 2}
+    return Lore("alice", get=lambda path: (200, view), post=post, sign=lambda *a: "sig", stable=lambda: "stable",
+                state_dir=tmp_path, host="relay"), sent
+
+
+def test_a_jurors_repeated_reason_is_flagged_on_its_own_machine_and_confirm_or_a_change_seals(tmp_path):
+    reason = "It stays closest to the cited record and keeps the voice"
+    one, sent = _juror(tmp_path, "1")
+    assert one.vote("p1", reason)["sealed"] is True and len(sent) == 1
+    assert "closest" not in str(sent)
+    again, sent2 = _juror(tmp_path, "1")
+    assert again.vote("p2", reason)["sealed"] is True, "the same chapter's re-seal is not a repeat"
+    two, sent3 = _juror(tmp_path, "2")
+    flagged = two.vote("p1", reason.upper() + "!")
+    assert flagged["success"] is False and flagged["flags"][0]["rule"] == "repeated_reason" and not sent3
+    assert "chapter 1" in flagged["flags"][0]["why"] and "nothing was sealed" in flagged["note"]
+    assert two.vote("p1", "Cites the game and the post; the card word sits naturally")["sealed"] is True
+    assert two.vote("p2", reason, confirm=True)["sealed"] is True, "confirm seals a reason that really is the same"
+    short, sent4 = _juror(tmp_path, "3")
+    assert short.vote("none", "none fits")["sealed"] is True and short.vote("none", "none fits")["sealed"] is True
