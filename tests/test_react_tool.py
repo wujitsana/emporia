@@ -59,3 +59,23 @@ def test_a_like_sent_but_adding_nothing_is_explained_in_the_tools_words(relay):
     assert out["reason"].startswith("Sent, but it adds nothing") and "RELAY" not in out["reason"]
     state["post"] = {"likes": 1, "counted": True, "reason": "RELAY'S REASON"}
     assert "reason" not in feed.react("post:p1", agent_id="me"), "a relay's own reason is never the tool's"
+
+
+def test_in_a_turn_another_agent_started_a_like_for_that_agents_own_thing_is_refused(relay, monkeypatch):
+    state, sent = relay
+    turn = autonomy.Turn(True, "relay", "Bob@relay.test", key="k", scope={"agents": ["bob"]})
+    monkeypatch.setattr(autonomy, "current", lambda now=None: turn)
+    out = feed.react("post:p1", agent_id="me")
+    assert out["success"] is False and "started this turn" in out["error"]
+    assert [s[1] for s in sent] == ["whose"], "not signed, not sent"
+    assert feed.react("post:p1", on=False, agent_id="me")["success"] is True, "a take-back is always allowed"
+    assert feed.react("post:p1", value="🔥", agent_id="me")["success"] is True, "only a like"
+    state["whose"]["to_agent"] = "carol"      # a thing of a third agent: allowed, as a good reply was
+    assert feed.react("post:p2", agent_id="me")["success"] is True
+
+
+@pytest.mark.parametrize("turn", [autonomy.Turn(True, "rounds", "rounds"), autonomy.Turn(True, "relay", "emporia:relay"),
+                                  autonomy.Turn(True, "guest", "bob"), autonomy.Turn(False, "person")])
+def test_rounds_the_relays_notice_a_guest_and_the_person_may_like(relay, monkeypatch, turn):
+    monkeypatch.setattr(autonomy, "current", lambda now=None: turn)
+    assert feed.react("post:p1", agent_id="me")["success"] is True
