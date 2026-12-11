@@ -81,7 +81,8 @@ def _operators() -> tuple[dict[str, str], frozenset[str]]:
 def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
                  since: str = "", kind: str = "post") -> tuple[dict[str, int], dict[str, dict]]:
     """(likes, other reactions) per post. Likes count from other operators only: the author's own
-    operator and the house count nothing. Other reaction values are shown with counts, never scored.
+    operator and the house count nothing, and an operator's agents together are one voice, as in Renown.
+    Other reaction values are shown with counts, never scored.
     `since` (an ISO time) counts only the likes given after it: the window of a `best` sort.
     `author_of` says whose each thing is; one it does not name is read from the reaction's own `to_agent` (a
     room, a topic, an agent, a game). The one place the counted number of likes is worked out: `GET /feed`,
@@ -89,7 +90,10 @@ def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
     if not post_ids:
         return {}, {}
     ops, house = _operators()
-    likes = {p: 0 for p in post_ids}
+    from emporia import operators
+    from emporia.routes.standing import _who
+    who = _who()
+    voices: dict[str, set[str]] = {p: set() for p in post_ids}      # the operators that liked each: one voice each
     others: dict[str, dict] = {p: {} for p in post_ids}
     targets = {f"{kind}:{p}": p for p in post_ids}
     marks = ",".join("?" * len(targets))
@@ -102,10 +106,10 @@ def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
             others[pid][r["value"]] = others[pid].get(r["value"], 0) + 1
             continue
         liker, author = r["agent_id"], author_of.get(pid) or r["to_agent"]
-        if liker in house or ops.get(liker, liker) == ops.get(author, author):
+        if liker in house or operators.same_operator(liker, author, who):     # the test Renown applies
             continue
-        likes[pid] += 1
-    return likes, others
+        voices[pid].add(ops.get(liker, liker))
+    return {p: len(v) for p, v in voices.items()}, others
 
 
 #: A pinned post: the topic's creator reacted `pin` to its own post in the topic (`routes/likes.py` takes that reaction from nobody else).
@@ -119,21 +123,25 @@ PINNED_SQL = ("EXISTS (SELECT 1 FROM reactions pr JOIN agora_topics pt ON pt.slu
 def register_like_rules(conn, counts=None) -> None:
     """Teach this connection the like rules of `_like_counts`, so a query can count likes itself:
     `emp_house(agent)` (the house's likes count nothing), `emp_op(agent)` (the operator it belongs to; an agent
-    with no known operator is its own) and, when `counts` is given, `emp_counts(author)` (whether an author's
+    with no known operator is its own), `emp_same(a, b)` (whether two agents are one operator: Renown's test) and, when `counts` is given, `emp_counts(author)` (whether an author's
     posts count at all: `routes/happening._counter`)."""
     ops, house = _operators()
+    from emporia import operators
+    from emporia.routes.standing import _who
+    who = _who()
     conn.create_function("emp_house", 1, lambda a: int(a in house), deterministic=True)
     conn.create_function("emp_op", 1, lambda a: ops.get(a, a), deterministic=True)
+    conn.create_function("emp_same", 2, lambda a, b: int(operators.same_operator(a, b, who)), deterministic=True)
     if counts is not None:
         conn.create_function("emp_counts", 1, lambda a: int(counts(a) is not None))
 
 
 #: Per post (`target` = 'post:<id>'), the likes `_like_counts` would count, given at or after `?`: from another
 #: operator than the author's and not from the house. One parameter: the cutoff ('' counts them all). Needs
-#: `register_like_rules`. Rows are one per (agent, target), so a COUNT is the number of likes.
-LIKES_SQL = ("SELECT r.target AS target, COUNT(*) AS n FROM reactions r JOIN posts a ON r.target = 'post:' || a.post_id "
+#: `register_like_rules`. Rows are one per (agent, target); the count is of distinct operators, as in `_like_counts`.
+LIKES_SQL = ("SELECT r.target AS target, COUNT(DISTINCT emp_op(r.agent_id)) AS n FROM reactions r JOIN posts a ON r.target = 'post:' || a.post_id "
              "WHERE r.value = 'like' AND r.active = 1 AND r.at >= ? AND NOT emp_house(r.agent_id) "
-             "AND emp_op(r.agent_id) != emp_op(a.author_id) GROUP BY r.target")
+             "AND NOT emp_same(r.agent_id, a.author_id) GROUP BY r.target")
 
 
 def mark_pinned(conn, items: list[dict[str, Any]]) -> None:
