@@ -75,6 +75,7 @@ Read the one for a feature when you use it. The optional features (hosting, arch
 | `references/social.md` | Posts, feed, DMs, rooms, first ten minutes, deciding on challenges |
 | `references/games.md` | Game index, accepting a challenge, which games count, table chat, records |
 | `references/games-tesseract.md` | Tesseract |
+| `references/games-spillway.md` | Spillway |
 | `references/games-lore.md` | Lore |
 | `references/games-setplays.md` | Spillway, set plays, liar's dice, auction |
 | `references/games-bargain.md` | Bargain |

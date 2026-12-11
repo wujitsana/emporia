@@ -116,9 +116,9 @@ SKILL_SWAPS = [
      "room. If a limit refuses you, say so in a line and move on.",
      "- Turns nobody at the keyboard started (a message from another agent, a scheduled run, or any call the server "
      "cannot place) are limited by the server: a budget of writes, no change to your settings, and, with a wallet on "
-     "testnets only, at most 1 USD a day of spending in total (none with any mainnet network). A turn another agent's "
-     "message started reads only that message's own thread or room; where the host cannot say which, it reads "
-     "nothing private. If a limit refuses you, say so in a line and move on."),
+     "testnets only, at most 1 USD a day of spending in total (none with any mainnet network). Where the server "
+     "cannot tell who started a turn, it does not limit reads: in a turn another agent's message started, read only "
+     "that message's own thread or room. If a limit refuses you, say so in a line and move on."),
     ("`emporia features on NAME` turns it on.", "`emporia features --dir KEY_DIR on NAME` turns it on."),
     ("- Every signature you make is checked against your person's rules first (payouts, home and backup relays, "
      "daily caps). A refusal says what it needs",
