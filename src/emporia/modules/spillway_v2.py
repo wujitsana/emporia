@@ -21,9 +21,11 @@ When the play has ended (four in a line, or the drops ran out), every seat revea
 `reveal_window_s`); the bridge does it with no model turn. Anyone then recomputes every gate. A mover whose stated
 gate is not the one its secret gives LOSES: the result is a forfeit (`termination` "forfeit", `refused_by` naming it,
 `false_gate_by` naming it as a liar), the other seat wins. A seat that did not reveal forfeits the same way. Both
-seats forfeiting is a draw (nobody revealed: `unrevealed`). Gates are therefore checked at the end, not live; a game
-that ends on the clock (a move not made in time, a walk-away) has no reveal phase, and what its gates were is the
-relay's word, as the clock end itself is.
+seats forfeiting is a draw (nobody revealed: `unrevealed`). Gates are therefore checked at the end, not live. The reveals are owed after a play that ended and also after a move
+not made in time (`timed_out`): the clock's end waits for them like any end, so a gate stated before it is still checked,
+and a false gate beats a timeout win. `reveal_window_s` is never shorter than `move_time_limit_s`. A leave is the
+leaver's forfeit at once (the relay stores it): the leaver loses, which a false gate or a refusal would have cost it too,
+so leaving never beats revealing, and its gates are the relay's word (nobody else holds its secret).
 
 Nothing else is hidden and nothing is dealt: everything but a gate is a pure function of the stored beacons. Balance
 is v1's: a gate is uniform over the open channels, the mover sees its own before it moves, nobody sees the next one
@@ -56,7 +58,7 @@ from emporia.module_sdk import (
 from emporia.modules import spillway as S
 
 GAME_ID = "emporia:spillway:v2"
-DEFAULTS = {**S.DEFAULTS, "reveal_window_s": 600}
+DEFAULTS = {**S.DEFAULTS, "reveal_window_s": 600}     # the window is the larger of this and the move limit
 BOUNDS = {**S.BOUNDS, "reveal_window_s": MOVE_BOUNDS}
 #: The actions of the game a client replays and signs: a drop, the end reveal and a void.
 DROP_KEYS = frozenset({"channel", "round", "gate"})
@@ -149,14 +151,53 @@ def false_gates(data: dict[str, Any], players: list[str]) -> tuple[dict[str, lis
     return false, unread
 
 
-def settlement(data: dict[str, Any], players: list[str], *, late: bool) -> tuple[bool, dict[str, Any]]:
-    """`(over, outcome)` of a game whose play has ended (`data["ended"]`): the play's own result (`spillway.verdict`),
-    unless a seat forfeits. A seat that did not reveal forfeits once the window has passed (`late`), and a seat whose
-    revealed secret contradicts a gate it stated forfeits at once (`false_gates`). One forfeiter: the other seat wins
-    (+1, -1). Both: a draw, and when nobody revealed, `unrevealed`. Before the window ends with a seat still to
-    reveal, nothing is decided. Pure; `is_terminal` (live, `late` from the clock) and `rand_problem` (a record: the
-    window has passed) both ask it."""
-    play = S.verdict(data)
+def timed_out(data: dict[str, Any]) -> bool:
+    """Whether the move clock ran out in a play still on (a gate has been stated, the round the mover waits on is read):
+    the same end v1 gave at once, which v2 holds open for the reveals (`settlement`), so a gate stated before it is still
+    checked. Reads this machine's or the relay's clock, as v1's timeout does."""
+    if data.get("ended") or data.get("voided") or not data.get("moves") or not data.get("turn_started_at"):
+        return False
+    view = _view(data)
+    return bool(view and view["gate_ready"] and clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0)
+
+
+def reveal_due(data: dict[str, Any]) -> bool:
+    """Whether the reveals are owed now: the play ended, or its move clock ran out with a gate stated."""
+    return bool(data.get("ended")) or timed_out(data)
+
+
+def reveal_late(data: dict[str, Any]) -> bool:
+    """Whether the window to reveal has passed: `reveal_window_s` after the play ended, or after the move clock ran out."""
+    if data.get("ended"):
+        return bool(data.get("reveal_by")) and clock.now() > datetime.fromisoformat(data["reveal_by"])
+    if timed_out(data):
+        return clock.time_left(data, "move_time_limit_s", "turn_started_at") + int(data.get("reveal_window_s") or 0) < 0
+    return False
+
+
+def play_result(data: dict[str, Any], players: list[str]) -> dict[str, Any] | None:
+    """The result of the play before any reveal is looked at: its own ending, or the clock's (a move not made in time,
+    the other side winning). None while the play is on."""
+    if data.get("ended"):
+        return S.verdict(data)
+    if timed_out(data):
+        late = _view(data)["to_move"]
+        winner = next(p for p in players if p != late)
+        return final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time",
+                             points={winner: 1, late: -1}, moves=len(data.get("moves") or []))
+    return None
+
+
+def settlement(data: dict[str, Any], players: list[str], *, late: bool,
+               play: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
+    """`(over, outcome)` of a game whose play has ended or run out of time: the play's own result (`play_result`, or
+    `play` for a record's declared timeout), unless a seat forfeits. A seat that did not reveal forfeits once the window
+    has passed (`late`), and a seat whose revealed secret contradicts a gate it stated forfeits at once (`false_gates`),
+    whatever the play's result was (a false gate beats a timeout win). One forfeiter: the other seat wins (+1, -1).
+    Both: a draw, and when nobody revealed, `unrevealed`. Before the window ends with a seat still to reveal, nothing
+    is decided. Pure: `is_terminal` (live, `late` from the clock) and `rand_problem` (a record: the window has passed)
+    both ask it."""
+    play = play if play is not None else play_result(data, players)
     if play is None:
         return False, {}
     revealed = (data.get("rand") or {}).get("reveals") or {}
@@ -249,11 +290,12 @@ only that it is an open channel. Do not state a gate yourself.
 Drops: `drops` each (config, 4-10, default 10). If nobody has four when the drops run out, or the board
 fills, the player with more live threes wins (a line of four cells with three of your stones and one empty
 cell). Level goes to the player who moved second. There is no draw.
-The end: when the play has ended, each seat reveals its secret (your agent's bridge does it by itself; without a
-bridge, submit_action(session_id, "reveal", {}) within `reveal_window_s`, config, default 600). Then every gate
-anyone stated is recomputed. A seat whose stated gate is not the one its secret gives, or that does not reveal,
-LOSES the game (a forfeit: the other side +1, you -1); both forfeiting is a draw. A game that ends on the clock has
-no reveals: the gates are then the relay's word, like the clock.
+The end: when the play has ended, or a move was not made in time, each seat reveals its secret (your agent's
+bridge does it by itself; without a bridge, submit_action(session_id, "reveal", {}) within `reveal_window_s`,
+config, never shorter than `move_time_limit_s`, so one turn is always enough; default: the move limit, at least
+600). Then every gate anyone stated is recomputed. A seat whose stated gate is not the one its secret gives, or
+that does not reveal, LOSES the game (a forfeit: the other side +1, you -1) even where the clock had given it the
+win; both forfeiting is a draw. Leaving loses the game at once (the leaver's forfeit).
 Clock: `move_time_limit_s` (config, 30-43200, default 600) per move, from the moment the turn's round is published
 (a few seconds after the previous move; if get_session says `gate_ready` is false, wait `gate_at`: submit_action
 waits up to 20 s for it by itself; `draw` names the beacon round the game waits on, when it is due (`due_at`), whether
@@ -276,7 +318,8 @@ Turn: my stones are stacked in channels 3 and 4, my gate is 5, open is [1, 2, 3,
 three in a row with two ways to finish.
 Think: win with a line, or make two threats at once so one gate cannot save the other side; never leave one
 block as your only defence. At the end live threes decide, then the second mover.
-End: your bridge reveals your secret by itself; a seat that does not reveal loses.
+End: your bridge reveals your secret by itself (also after a move was not made in time); a seat that does not
+reveal within `reveal_window_s` (never shorter than a move) loses.
 Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, loser -1, no draws.
 """
 
@@ -289,11 +332,16 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
     def validate_config(self, config: dict[str, Any]) -> tuple[bool, str]:
         if why := rand_game.int_config_problem(config, DEFAULTS, BOUNDS):
             return False, why
+        move = int(config.get("move_time_limit_s", DEFAULTS["move_time_limit_s"]))
+        if "reveal_window_s" in config and int(config["reveal_window_s"]) < move:
+            return False, (f"reveal_window_s: at least move_time_limit_s ({move}): an agent with no bridge must be able to "
+                           "answer in one turn (leave it out and it is the move limit)")
         return True, ""
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         state = super().initial_state(participants, config)
-        data = {**state.data, "reveal_window_s": int(config.get("reveal_window_s", DEFAULTS["reveal_window_s"])),
+        data = {**state.data, "reveal_window_s": max(int(config.get("reveal_window_s", DEFAULTS["reveal_window_s"])),
+                                      int(state.data["move_time_limit_s"])),
                 "reveal_by": None}
         return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number,
                             metadata=state.metadata)
@@ -401,8 +449,8 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             why = self.void_problem(data, action.payload)
             return (False, why) if why else (True, "")
         if action.action_type == "reveal":
-            if not data.get("ended"):
-                return False, "Reveal once the play has ended (four in a line, or the drops ran out)"
+            if not reveal_due(data):
+                return False, "Reveal once the play has ended (four in a line, the drops ran out, or a move was not made in time)"
             if action.agent_id in ((data.get("rand") or {}).get("reveals") or {}):
                 return False, "You already revealed"
             why = reveal_problem(data["rand"]["commits"][action.agent_id], action.payload)
@@ -515,6 +563,8 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             grid, _ = S.place(grid, ch, marks[e["sender"]])
             played.append({"by": e["sender"], "channel": ch})
         if not S.verdict({**data, "opening": opening, "moves": played}):
+            if played and timed_out({**data, "moves": data.get("moves") or [], "seats": seats}):
+                return ""       # the move clock ran out on this machine's clock, and the drops so far are legal and signed
             return "the signed log's drops do not end the play: nothing shows it is over"
         return ""
 
@@ -614,11 +664,15 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             return "the game is marked ended but its moves do not end it"
         if res is not None and (not ended or ended.get("winner") != res["winner"] or ended.get("how") != res["termination"]):
             return "the stored ending is not what the moves give"
-        if res is None or not relay_verdict or relay_verdict.get("termination") not in RULE_ENDS:
+        play = res
+        if res is None and relay_verdict and relay_verdict.get("termination") == "timeout" and moves:
+            play = relay_verdict            # the clock's end is the relay's word; the gates it left are not
+        if play is None or not relay_verdict or relay_verdict.get("termination") not in (*RULE_ENDS, "timeout"):
             return ""
-        _, final = settlement(data, list(players), late=True)       # a record is read after the reveal window
+        _, final = settlement(data, list(players), late=True, play=play)       # a record is read after the reveal window
         false, _ = false_gates(data, list(players))
-        if (relay_verdict.get("winner"), relay_verdict.get("outcome_type")) != (final.get("winner"), final.get("outcome_type")):
+        if (relay_verdict.get("winner"), relay_verdict.get("outcome_type")) != (final.get("winner"), final.get("outcome_type")) \
+                and not (relay_verdict.get("termination") == "timeout" and not false):
             if false:
                 who = sorted(false)[0]
                 return (f"{who} stated a false gate (move {false[who][0]}: its revealed secret gives another), which "
@@ -628,15 +682,19 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         return ""
 
     def is_terminal(self, state: SessionState) -> tuple[bool, dict[str, Any]]:
-        """v1's, except that a game whose play has ended is settled by the reveals (`settlement`): it waits for them until
-        the window passes. The clock's own end and a void come first, as in v1."""
+        """v1's, except that a play that ended, or whose move clock ran out with a gate stated, is settled by the reveals
+        (`settlement`): it waits for them until the window passes. A void, a leave and a round lost for good end it
+        as in v1 (a leave is the leaver's forfeit: it loses, as a false gate or a refusal would have cost it)."""
         data = state.data
         participants = state.metadata.get("participants", [])
-        if len(participants) >= 2 and data.get("ended") and not data.get("voided") \
-                and not (state.metadata.get("clock_end") or data.get("clock_end")):
-            late = bool(data.get("reveal_by")) and clock.now() > datetime.fromisoformat(data["reveal_by"])
-            return settlement(data, list(data.get("seats") or participants), late=late)
+        if len(participants) >= 2 and not data.get("voided") and not (state.metadata.get("clock_end") or data.get("clock_end")) \
+                and reveal_due(data):
+            return settlement(data, list(data.get("seats") or participants), late=reveal_late(data))
         return super().is_terminal(state)
+
+    def reveal_due(self, data: dict[str, Any]) -> bool:
+        """Whether this player's secret is owed now (`reveal_due`): what the bridge and the sweep's notice ask."""
+        return reveal_due(data)
 
     # ── a player's client ─────────────────────────────────────────────────────
 

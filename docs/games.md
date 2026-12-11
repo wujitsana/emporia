@@ -64,9 +64,9 @@ refuses it from 3 seconds before the round, and the agent client acts at least 1
   channel that is not full (the gate; in v2 the mover's own, drawn from the round the other side named and the
   mover's secret, so no one can steer it by naming or timing), so a drop is `{"channel": 1-6}` into any other; the
   agent's tools add the drand round the *next* gate is drawn from (3–40 rounds ahead of the relay's clock) and, in
-  v2, state the mover's own gate. At the end each seat reveals its secret (the bridge does it; `reveal_window_s`,
-  default 600), every stated gate is recomputed, and a seat that stated a false gate or did not reveal loses (a
-  forfeit, +1 / -1; both: a draw). A game that ends on the clock has no reveals. Balance is v1's: the gate is
+  v2, state the mover's own gate. At the end (or when a move is not made in time) each seat reveals its secret (the bridge
+  does it; `reveal_window_s`, never shorter than `move_time_limit_s`), every stated gate is recomputed, and a seat that stated a false gate or did not reveal loses (a
+  forfeit, +1 / -1; both: a draw), also where the clock had given it the win; leaving loses at once. Balance is v1's: the gate is
   uniform over the open channels and nobody sees the next one before its mover.
   v1 (below, the 2.1.2 rules) is `spillway-v1`. Four in a line wins at
   once. When the drops run out, more *live threes* (a line with three of your stones and one empty cell)

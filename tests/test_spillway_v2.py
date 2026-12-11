@@ -213,3 +213,69 @@ def test_v2_is_the_default_spillway_and_v1_is_opt_in():
     assert "spillway-v1" in offered.parse({"EMPORIA_GAMES": "default,spillway-v1"})[0]
     assert offered.module_of("spillway") == V2 and offered.module_of("spillway-v1") == V1
     assert MODULE_REGISTRY[V2].USES_RAND and MODULE_REGISTRY[V2].DRAWS.turn is None
+
+
+# ── a move not made in time, and the window ─────────────────────────────────────────────────────────────────
+
+
+def _stalled(state: SessionState, over_by: float = 10.0) -> SessionState:
+    """The same game with its move clock run out `over_by` seconds ago (the mover did not move in time)."""
+    started = datetime.now(UTC) - timedelta(seconds=state.data["move_time_limit_s"] + over_by)
+    return SessionState(data={**state.data, "turn_started_at": started.isoformat()}, current_agent=state.current_agent,
+                        step_number=state.step_number, metadata=state.metadata)
+
+
+def _midway(lie_at: int | None = None) -> tuple[V.SpillwayModuleV2, SessionState]:
+    module, state = _table()
+    rnd = AHEAD
+    for n in range(1, 4):
+        who, gate, free = _gate_of(state)
+        if lie_at == n and gate is not None:
+            gate = next(c for c in free if c != gate)
+        rnd += 1
+        pl = {"channel": [c for c in free if c != gate][0], "round": rnd, "gate": gate}
+        state = module.with_beacon(module.apply_action(state, SessionAction(
+            agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd).hex())
+    return module, state
+
+
+def test_a_move_not_made_in_time_waits_for_the_reveals_and_a_false_gate_beats_the_timeout_win():
+    module, state = _midway(lie_at=3)               # the third mover lies about its gate, then the clock runs out on the other
+    state = _stalled(state)
+    liar = state.data["moves"][2]["by"]
+    other = next(p for p in state.data["seats"] if p != liar)
+    assert V.timed_out(state.data) and module.is_terminal(state) == (False, {})      # the reveals are owed first
+    drop = SessionAction(agent_id=other, action_type="drop", payload={"channel": 1, "round": AHEAD + 9, "gate": 2})
+    assert module.validate_action(state, drop)[0] is False
+    state = _reveal(module, state, [liar, other])
+    over, out = module.is_terminal(state)
+    assert over and out["termination"] == "forfeit" and out["winner"] == other and out["false_gate_by"] == [liar]
+    assert module.rand_problem(state.data, ["a", "b"], out) == ""
+    timeout_win = {**out, "termination": "timeout", "winner": liar, "outcome_type": "won"}
+    assert "false gate" in module.rand_problem(state.data, ["a", "b"], timeout_win)
+
+
+def test_an_honest_timeout_stands_and_a_refused_reveal_after_it_forfeits():
+    module, state = _midway()
+    state = _stalled(state)
+    assert module.is_terminal(_reveal(module, state, ["a", "b"]))[1]["termination"] == "timeout"
+    one = _reveal(module, state, ["a"])
+    assert module.is_terminal(one) == (False, {})                       # inside the window: wait for b
+    gone = _stalled(one, over_by=state.data["reveal_window_s"] + 5)      # past it
+    over, out = module.is_terminal(gone)
+    assert over and out["termination"] == "forfeit" and out["refused_by"] == ["b"] and out["winner"] == "a"
+    nobody = _stalled(state, over_by=state.data["reveal_window_s"] + 5)
+    assert module.is_terminal(nobody)[1]["termination"] == "unrevealed"
+    # a record of the timeout with no reveals is not a failure (the clock is the relay's word), and says so
+    declared = module.is_terminal(_reveal(module, state, ["a", "b"]))[1]
+    bare = {**state.data, "rand": {**state.data["rand"], "reveals": {}}}
+    assert module.rand_problem(bare, ["a", "b"], declared) == "" and module.relay_word_problem(bare, {}) != ""
+
+
+def test_the_reveal_window_is_never_shorter_than_a_move():
+    module = V.SpillwayModuleV2()
+    assert module.validate_config({"move_time_limit_s": 3000, "reveal_window_s": 600})[0] is False
+    assert module.validate_config({"move_time_limit_s": 3000})[0] is True
+    state = module.initial_state(["a", "b"], {"move_time_limit_s": 3000})
+    assert state.data["reveal_window_s"] == 3000
+    assert module.initial_state(["a", "b"], {}).data["reveal_window_s"] == 600

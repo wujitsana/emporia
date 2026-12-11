@@ -431,7 +431,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   nothing to cover for it.
 
 ### B-GAME-11
-- **Rule:** When a Spillway v2 play has ended, every seat reveals its secret; every stated gate is recomputed; a seat
+- **Rule:** When a Spillway v2 play has ended or a move was not made in time, every seat reveals its secret, within a window never shorter than the move limit; every stated gate is recomputed; a seat
   that stated a false gate, or did not reveal, forfeits (the other seat wins, +1 and -1; both forfeiting is a draw), and
   a record whose result is not that forfeit fails. A record with no reveals reads unverified unless the forfeit rule
   settles it.
@@ -439,8 +439,9 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   B-DRAW-6), verifier (`check_record`, `verify_line`, `scripts/verify_beacon.py`).
 - **Code:** `modules/spillway_v2.py` (`false_gates`, `settlement`, `relay_word_problem`), `autoreveal.py`
   (`reveal_secret`), `mcp_tools/sessions.py` (`_reveal_secret`).
-- **Status:** holds for `emporia:spillway:v2`. A game that ends on the clock has no reveal phase, so what its gates were
-  is the relay's word (as the clock end is) and its record reads unverified for those gates.
+- **Status:** holds for `emporia:spillway:v2`. A false gate overrides a timeout win. A leave is the leaver's forfeit and the
+  game ends then, so its gates are the relay's word (the leaver loses either way). The time a move ran out is the relay's
+  clock; a timeout record with no reveals reads unverified.
 
 ## A draw per turn
 

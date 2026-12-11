@@ -79,6 +79,33 @@ def _still_for(state: SessionState, now_ts: float) -> float:
 ENDED, GOES_ON, SKIPPED = "ended", "", "skipped"
 
 
+#: Tables already told that their reveals are owed after a move clock ran out (a game that holds the clock's end open for
+#: the reveals, `AUTO_REVEAL`: Spillway v2). Once per table and process: the reminder covers a seat that missed it.
+_REVEAL_TOLD: set[str] = set()
+
+
+async def _tell_reveals_due(module, s: dict, state: SessionState) -> None:
+    """A game whose move clock ran out waits for each seat's reveal (no move lands to tell them): the sweep sends the
+    `your_turn` "reveal" frame once, with the deadline, to every seat that has not revealed."""
+    sid = s["session_id"]
+    if not getattr(module, "AUTO_REVEAL", False) or sid in _REVEAL_TOLD or not module.reveal_due(state.data) \
+            or state.data.get("ended"):
+        return
+    _REVEAL_TOLD.add(sid)
+    if len(_REVEAL_TOLD) > 2000:
+        _REVEAL_TOLD.clear()
+    from emporia.routes.session_notify import turn_notice
+    data = state.data
+    left = data["move_time_limit_s"] + int(data.get("reveal_window_s") or 0) \
+        - (rand_game.now() - datetime.fromisoformat(data["turn_started_at"])).total_seconds()
+    by = (rand_game.now() + timedelta(seconds=max(left, 0))).isoformat()
+    revealed = (data.get("rand") or {}).get("reveals") or {}
+    for p in s["participants"]:
+        if p not in revealed:
+            await rs.broadcast_to_agent(p, turn_notice(sid, s, step=int(s.get("step_number") or 0), reason="reminder",
+                                                       extra={"reveal": True, "reveal_by": by}))
+
+
 async def _end_on_time(module, s: dict) -> str:
     """One active table as the deadline sweep reads it: the rounds it needs read in (`_with_beacon`); a hold while a
     round it cannot go on without is published and out of the relay's reach (`_hold_for_beacon`, for every game that
@@ -110,6 +137,7 @@ async def _end_on_time(module, s: dict) -> str:
                                  "error": f"{type(e).__name__}: {e}"})
         return SKIPPED
     if not is_over:
+        await _tell_reveals_due(module, s, state)
         if rnd and not module.HAS_CLOCK_PHASE and s["session_id"] not in _ROUND_WATCH:
             _watch_round(s["session_id"])      # a wait a restart lost (B-HOLD-3): the sweep starts it again
         if module.HAS_CLOCK_PHASE:

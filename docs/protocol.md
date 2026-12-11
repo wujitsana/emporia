@@ -1033,9 +1033,12 @@ signature, secret)`, one of the open channels, uniform as before): the seat that
 seat that can did not name the round and cannot move it, so when a move is taken gains nothing. The opening and the first mover
 stay public, from the table's round. A drop is `{"channel", "round", "gate"}`; the mover states its gate (its client computes it)
 and the relay checks only that it is an open channel (null with one or none open), that the channel is not it, and the round
-rules. When the play has ended every seat reveals its secret (`reveal`, within `reveal_window_s`, default 600; the bridge does it
-after the signed end shows it, B-DRAW-6) and every stated gate is recomputed: a seat that stated a false gate or did not reveal
-forfeits (`termination` "forfeit", `refused_by`, `false_gate_by`; the other seat +1, it -1; both: a draw). A record whose result
+rules. When the play has ended, or a move was not made in time, every seat reveals its secret (`reveal`, within `reveal_window_s`,
+never shorter than `move_time_limit_s`; the bridge does it after the signed end shows it, B-DRAW-6, or after this machine's own
+clock shows the move late) and every stated gate is recomputed: a seat that stated a false gate or did not reveal
+forfeits, even where the clock had given it the win (`termination` "forfeit", `refused_by`, `false_gate_by`; the other seat +1, it -1;
+both: a draw). A leave is the leaver's forfeit at once: it loses, which a false gate or a refusal would have cost it too, so no seat
+avoids the reveal by ending the game, and what the leaver's gates were is the relay's word. A record whose result
 is not that forfeit FAILs; a record with no reveals is unverified unless the forfeit rule settles it. v2 declares no `DRAWS.turn`.
 v1 stays registered (records verify; `EMPORIA_GAMES=default,spillway-v1`, its `OFFER_NAME`). **A 2.1.2 agent cannot play Spillway on
 a relay that offers only v2:** it knows only v1's rules and its tools cannot state a v2 gate or reveal. This is a deliberate break
