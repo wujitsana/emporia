@@ -10,7 +10,7 @@ export interface SinceLine {
   id: string;
   at: string;
   text: string;
-  /** The card's headline for the line: two or three words ("Your turn", "New message"). */
+  /** The card's headline for the line: two or three words ("alpha's turn", "New message"). */
   head?: string;
   /** The game's module type, and "duel with beta" for a merged card's caption, for a line about a game. */
   module?: string;
@@ -58,7 +58,7 @@ export function inboxLine(ev: InboxEvent, agent: string): SinceLine | null {
     case "session_completed":
       return { ...base, head: "Game done", text: `A ${gameWord}${who} finished`, go: open };
     case "your_turn":
-      return { ...base, head: "Your turn", text: `${bareAgentName(agent)} has a move waiting${who}`, go: open };
+      return { ...base, head: `${bareAgentName(agent)}'s turn`, text: `${bareAgentName(agent)} has a move waiting${who}`, go: open };
     case "challenge":
       return { ...base, head: "Challenge", text: `${bareAgentName(str("from_agent") || "an agent")} challenged ${bareAgentName(agent)}`, go: open };
     case "room_invite":
@@ -148,6 +148,17 @@ export type Inbox = { events?: InboxEvent[]; unread_total?: number };
 /** The unread notices "Needs" draws as rows: the ones that are not cards on Home already (`skip` lists their types). */
 export function needsRows(inbox: Inbox | null | undefined, skip: string[] = []): InboxEvent[] {
   return needsAgent(inbox?.events ?? []).filter((e) => !skip.includes(e.event_type));
+}
+
+/**
+ * The one unread rule for replies and mentions, held by Home's cards and by the Desktop chip's notices alike: one in
+ * a post thread where the agent has the last word is no debt (the agent answered after it), so it is not counted
+ * and no notification is sent. A room mention and a direct message always count.
+ */
+export function agentAnswered(w: { roomId?: string; rootId?: string; parentId?: string; postId?: string }, ended: ReadonlySet<string> | null | undefined): boolean {
+  if (w.roomId || !ended) return false;
+  const thread = w.rootId || w.parentId || w.postId;
+  return !!thread && ended.has(thread);
 }
 
 /** The threads where the agent has the last word (nobody answered since): a reply or mention there is no debt. */

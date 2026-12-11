@@ -43,6 +43,6 @@ describe("Home's due steps", () => {
     render(<RelayCtx.Provider value={{ isSpectator: false } as RelayCtxValue}><NextUp agentId="alpha" facts={facts} error={null} /></RelayCtx.Provider>);
     // (the decode animation draws glyphs beside the real words: the screen-reader text is the headline)
     const heads = [...document.querySelectorAll(".e-hcard__head")].map((e) => e.querySelector(".e-sr")?.textContent ?? e.textContent);
-    expect(heads).toEqual(["YOUR MOVE", "AN INVITE"]);   // the reveal is not among them
+    expect(heads).toEqual(["ALPHA'S MOVE", "AN INVITE"]);   // the reveal is not among them
   });
 });

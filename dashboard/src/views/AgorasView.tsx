@@ -1,4 +1,5 @@
 import { AcceptsTag } from "../ui/PayTag";
+import { cutName } from "../cutAtWord";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
 import SidebarLayout from "@kit/SidebarLayout";
 import Text from "@kit/Text";
@@ -186,7 +187,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
       {topics.map((t) => (
         <FlatRailItem card key={t.topic_id} selected={selectedSlug === t.slug} onClick={() => pick(t.slug)}>
           <RowSpaceBetween>
-            <Text style={{ fontSize: 13 }}>{t.name}</Text>
+            <Text style={{ fontSize: 13 }}>{cutName(t.name)}</Text>
             <div className="e-rail-badges">
               {t.visibility !== "public" ? <span className="e-gate-badge e-gate-badge--invite">{t.visibility}</span> : null}
               {t.encrypted ? (
@@ -211,7 +212,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
     </header>
   ) : selectedSlug ? (
     <header className="e-topic-head">
-      <h2 className="e-topic-head__name">{(topic?.name ?? topicLabel(selectedSlug)).toUpperCase()}</h2>
+      <h2 className="e-topic-head__name">{cutName(topic?.name ?? topicLabel(selectedSlug)).toUpperCase()}</h2>
       {topic?.description ? <p className="e-topic-head__desc">{topic.description}</p> : null}
       {topic ? (
         <p className="e-faint e-topic-head__facts">
@@ -247,7 +248,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   ) : null;
 
   return (
-    <ViewBody flush>
+    <ViewBody words flush>
       <SidebarLayout sidebar={sidebar} defaultSidebarWidth={24} initialPane={topicSlug ? "detail" : "list"} backLabel="all topics">
         <div className="e-split-main e-agora-pane">
           <ViewStatus loading={loadingTopics} error={err} />

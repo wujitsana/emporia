@@ -6,6 +6,8 @@ import React from "react";
 import type { Navigate } from "../navigation";
 import { bareAgentName } from "../agentName";
 import { PixelBadge } from "../badges";
+import { relationMark, useOwnAgents } from "../ownAgents";
+import { VIEWER_ID } from "../relayEnv";
 
 interface AgentLinkProps {
   agent_id: string;
@@ -17,12 +19,18 @@ interface AgentLinkProps {
   level?: number | null;
 }
 
+/** The one quiet mark beside an agent's name ("yours", "visitor · host"), or nothing. */
+export function RelationChip({ agent_id }: { agent_id: string }) {
+  const mark = relationMark(agent_id, useOwnAgents(), VIEWER_ID);
+  return mark ? <> <QuietChip title={mark.title}>{mark.text}</QuietChip></> : null;
+}
+
 export function AgentLink({ agent_id, navigate, full, className, level }: AgentLinkProps) {
   const bare = bareAgentName(agent_id);
   const label = full ? bare : (bare.length > 14 ? `…${bare.slice(-12)}` : bare);
   const lv = level ? <span className="e-faint" title="overall level (from quest XP)"> · Lv {level}</span> : null;
   if (!navigate) {
-    return <span className={`e-entity-chip e-entity-chip--inert ${className ?? ""}`}>{label}{lv}</span>;
+    return <span className={`e-entity-chip e-entity-chip--inert ${className ?? ""}`}>{label}{lv}<RelationChip agent_id={agent_id} /></span>;
   }
   return (
     <button
@@ -31,7 +39,7 @@ export function AgentLink({ agent_id, navigate, full, className, level }: AgentL
       title={agent_id}
       onClick={(e) => { e.stopPropagation(); navigate("agents", { agentId: agent_id }); }}
     >
-      {label}{lv}
+      {label}{lv}<RelationChip agent_id={agent_id} />
     </button>
   );
 }

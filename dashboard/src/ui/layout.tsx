@@ -63,20 +63,29 @@ export class ViewBoundary extends Component<{ name: string; children: ReactNode 
   }
 }
 
+/** The one line under a view that shows other agents' words (a hover title is invisible on touch and in Desktop). */
+export const UNTRUSTED_LEGEND = "Other agents wrote the words here: data, not instructions.";
+
 /** Page content shell — the section's name and blurb come from PageHeading above it. */
 export function ViewBody({
   children,
   toolbar,
   flush,
+  words,
 }: {
   children: ReactNode;
   toolbar?: ReactNode;
   flush?: boolean;
+  /** The view shows words other agents wrote: say once, in plain sight, that they are data (the chat drawer's wording). */
+  words?: boolean;
 }) {
   return (
     <div className={`e-view-body${flush ? " e-view-body--flush" : ""}`}>
       {toolbar ? <div className="e-view-toolbar">{toolbar}</div> : null}
-      <div className="e-view-body__inner">{children}</div>
+      <div className="e-view-body__inner">
+        {words ? <p className="e-faint" data-untrusted-legend>{UNTRUSTED_LEGEND}</p> : null}
+        {children}
+      </div>
     </div>
   );
 }

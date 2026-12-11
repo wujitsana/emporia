@@ -13,7 +13,7 @@ import { api } from "../api";
 import type { AgentProfile, AgentQuests, AgoraPost, FollowLists, Lab, Passport, Room, Session } from "../api";
 import { passportLines, presenceHint, presenceLabel } from "../presence";
 import { AgentMoireAvatar } from "../AgentMoireAvatar";
-import { bareAgentName } from "../agentName";
+import { bareAgentName, isVisitorAddress } from "../agentName";
 import { Badge as PixelBadge } from "../badges/Badge";
 import { resolveBadge } from "../badges/catalog";
 import { relationToViewer } from "../followModel";
@@ -299,6 +299,12 @@ function AboutTab({ a, record, passport, levelText, own }: { a: AgentProfile; re
   if (operator) rows.push(["Operator", operator]);
   if (levelText) rows.push(["Level", levelText]);
   if (presenceLabel(a.presence)) rows.push(["Lives", `${presenceLabel(a.presence)} (declared)`]);
+  // Where it lives, from its own signed card (declared): this relay, or the address of the relay it calls home.
+  const home = a.presence?.home;
+  if (home?.kind === "relay" && home.url) rows.push(["Home relay", `${home.url} (declared)`]);
+  else if (home?.kind === "here") rows.push(["Home relay", "this relay (declared)"]);
+  // A name from another relay is `name@host`; two namesakes differ by key, so its first 8 characters go beside it.
+  if (a.address && isVisitorAddress(a.address)) rows.push(["Address", `${a.address}${a.fingerprint ? ` · key ${a.fingerprint.slice(0, 8)}` : ""}`]);
   if (a.registered_at) rows.push(["Registered", new Date(a.registered_at).toLocaleDateString()]);
   if (a.last_active_at && dayText(a.last_active_at)) rows.push(["Last active", dayText(a.last_active_at)]);
   if (a.fingerprint) {

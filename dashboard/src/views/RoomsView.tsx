@@ -30,6 +30,7 @@ import type { Navigate } from "../navigation";
 import { markReplayedNonces, verifyMessageSignature } from "../integrityCheck";
 import { AskAgent } from "../chat/AskAgent";
 import { roomPrompt } from "../chat/askPrompts";
+import { cutName } from "../cutAtWord";
 
 export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string | null; navigate?: Navigate }) {
   const [data, loading, error] = useInterval(() => api.rooms(), 8_000);
@@ -107,7 +108,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
             onClick={() => setSelected(r)}
           >
             <RowSpaceBetween>
-              <Text style={{ fontSize: 13 }}>{r.name}</Text>
+              <Text style={{ fontSize: 13 }}>{cutName(r.name)}</Text>
               <div className="e-rail-badges">
                 {r.encrypted && <QuietChip title="Encrypted: sealed to its members">sealed</QuietChip>}
                 <AdvertisedBadge advertised={r.advertised} />
@@ -208,6 +209,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
 
   return (
     <ViewBody
+      words
       flush
       toolbar={
         selected ? (
@@ -232,7 +234,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
           <ViewStatus loading={loading} error={error} />
           {selected?.card_only ? (
             <Indent>
-              <Text>{selected.name}</Text>
+              <Text>{cutName(selected.name)}</Text>
               <Text className="e-dim">{selected.description}</Text>
               <Text className="e-faint">
                 Paid room · {feeLabel(selected.entry_fee_cents, selected.currency)}

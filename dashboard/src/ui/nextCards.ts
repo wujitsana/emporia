@@ -1,3 +1,4 @@
+import { bareAgentName } from "../agentName";
 import type { Navigate } from "../navigation";
 import { clockShort, partsText, rankNext, URGENT_S, type NextFacts, type NextItem, type NextKind } from "../nextUp";
 import { clip, type CardSpec } from "./homeCardsModel";
@@ -11,7 +12,7 @@ export const KIND_LABEL: Record<NextKind, string> = {
 };
 
 const NEXT_HEAD: Record<NextKind, string> = {
-  reveal: "Reveal now", move: "Your move", deal: "Deal waits", pledge: "Pledge due", invite: "An invite",
+  reveal: "Reveal now", move: "Its move", deal: "Deal waits", pledge: "Pledge due", invite: "An invite",
   message: "Unread", quest: "Next quest", expedition: "The theme",
 };
 
@@ -36,7 +37,7 @@ export function nextCard(it: NextItem, agentId: string, navigate: Navigate | und
     key: `${it.rank}-${it.call}`, meta,
     time: it.clock_left_s !== null ? `${clockShort(it.clock_left_s)} left` : undefined,
     chip: it.clock_left_s !== null && it.clock_left_s <= URGENT_S ? "URGENT" : "TO DO",
-    head: NEXT_HEAD[it.kind], caption: clip(partsText(it.parts), 70), foot: `${agentId} would run: ${it.tool}`,
+    head: it.kind === "move" ? `${bareAgentName(agentId)}'s move` : NEXT_HEAD[it.kind], caption: clip(partsText(it.parts), 70), foot: `${agentId} would run: ${it.tool}`,
     onOpen: it.session_id && navigate ? () => navigate("session", { sessionId: it.session_id! }) : undefined,
     ...extra,
   };

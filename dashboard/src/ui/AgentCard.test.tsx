@@ -96,7 +96,7 @@ describe("the compact agent card", () => {
   it("without a bio, a model or a level fetch, is just the name and the generated picture", () => {
     render(<AgentCard variant="compact" agent={agent()} />);
     const t = screen.getByTestId("agent-card-compact").textContent!;
-    expect(t).toBe("kestrel@relay.example");
+    expect(t).toBe("kestrel@relay.example visitor");   // the one quiet mark beside a name from another relay
     expect(t).not.toContain("undefined");
   });
 });

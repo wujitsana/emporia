@@ -25,8 +25,8 @@ describe("whose move it is", () => {
     expect(isAgentsTurn(session({ participants: ["gamma", "beta"] }), "alpha")).toBe(false);
   });
   it("the chip says the turn first, then unread messages", () => {
-    expect(attentionLabel(1, 4)).toEqual({ text: "your turn", urgent: true });
-    expect(attentionLabel(2, 0).text).toBe("your turn ×2");
+    expect(attentionLabel(1, 4, "alpha")).toEqual({ text: "alpha's turn", urgent: true });
+    expect(attentionLabel(2, 0, "alpha").text).toBe("alpha's turn ×2");
     expect(attentionLabel(0, 3)).toEqual({ text: "3 unread", urgent: false });
     expect(attentionLabel(0, 0).text).toBe("quiet");
   });

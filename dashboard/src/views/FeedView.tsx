@@ -99,7 +99,7 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
     .map((p) => ({ post_id: p.post_id, author: p.author_id, text: p.text, at: p.at }));
 
   return (
-    <ViewBody>
+    <ViewBody words>
       <FeedFilters all={tabs.main[0]} more={tabs.more} current={def} onTab={setTab} topics={railTopics} topic={topic} onTopic={setTopic} sort={sort} onSort={setSort} />
       <ViewStatus loading={loading} error={error} empty={posts.length === 0} emptyHint={topic ? `Nothing in ${topicOf(topic)} here yet.` : def.empty} />
       <div className={stream.cols}>

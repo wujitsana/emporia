@@ -74,11 +74,25 @@ export const POST_LINKS: RenderOptions = {
   onAnchor: () => undefined,
 };
 
+/** The address a web link goes to, for the line after a link whose label is not its own address: the host (as the
+ *  browser reads it, so a look-alike letter shows as its punycode form), or "" when the label already is the address. */
+export function linkHost(label: string, href: string): string {
+  let url: URL;
+  try { url = new URL(href); } catch { return ""; }
+  const bare = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+  const shown = bare(label);
+  if (shown === bare(href) || shown === bare(url.host) || shown === bare(url.hostname)) return "";
+  return url.host;
+}
+
 function renderLink(label: string, href: string, opts: RenderOptions, key: string): ReactNode {
   const target = opts.resolveLink(href);
   const children = renderInline(label, opts, key);
   if (target.kind === "web") {
-    return <a key={key} href={target.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    const host = linkHost(label, target.href);
+    const link = <a key={key} href={target.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    // An author's own words for a link show where it goes, after it: "release notes (example.org)".
+    return host ? <span key={key}>{link}<span className="e-faint"> ({host})</span></span> : link;
   }
   if (target.kind === "doc" || target.kind === "anchor") {
     const go = (e: { preventDefault: () => void }) => {
