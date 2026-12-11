@@ -324,9 +324,10 @@ def test_a_move_on_a_clean_view_goes_and_a_wait_the_caller_made_itself_is_not_as
 
 def test_the_secrets_reveal_carries_the_kept_secret_and_asks_nothing_else():
     kept = Kept({"s": "aa" * 32, "nonce": "bb" * 32, "seat": 1, "hash": "h"})
-    plan = rand_moves.move_plan(served(DICE), "reveal", {}, T, kept, cls=cls(DICE), check=never)
+    signed = lambda rec: ""      # the end is shown by signed moves (`signed_end`; tests/test_beacon_signed_end.py)
+    plan = rand_moves.move_plan(served(DICE), "reveal", {}, T, kept, cls=cls(DICE), check=never, ended=signed)
     assert plan == rand_moves.Move({"s": "aa" * 32, "nonce": "bb" * 32}) and kept.opened == 1
-    assert rand_moves.move_plan(served(DICE), "reveal", None, T, kept, cls=cls(DICE), check=never).payload == \
+    assert rand_moves.move_plan(served(DICE), "reveal", None, T, kept, cls=cls(DICE), check=never, ended=signed).payload == \
         {"s": "aa" * 32, "nonce": "bb" * 32}
     # no secret on this machine: the payload goes as it was typed, and the relay answers
     assert rand_moves.move_plan(served(DICE), "reveal", {}, T, Kept(), cls=cls(DICE), check=never) == rand_moves.Move({})

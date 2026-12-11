@@ -242,14 +242,19 @@ def turn_round(payload: Any, data: dict[str, Any], now: float) -> Any:
 
 
 def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, store: Store, *, cls: Any,
-              check: Callable[[], str], row: dict[str, Any] | None = None) -> Move | Refusal:
+              check: Callable[[], str], row: dict[str, Any] | None = None,
+              ended: Callable[[dict[str, Any]], str] | None = None, answers: str = "") -> Move | Refusal:
     """The move as it is signed and sent, or why it is not, for `action` of the game whose module here is `cls`
     (None: not installed; `row` is then its declared `act` row, if the relay declares one).
 
     * The round a drawn move names is filled in (the module's `fill_move`, or `turn_round` for a declared row
       marked `draw`): the agent types only its choice.
     * In a game with commitments, a `reveal` that carries no move of its own is the secret's: the kept secret
-      goes into the payload (it leaves this machine now) and nothing else is asked.
+      goes into the payload (it leaves this machine now), but only when `ended(record)` says "" (B-DRAW-6: the
+      game's end is shown by moves the players signed, `emporia.signed_end.end_problem`, which the caller answers
+      with the log it read). No `ended` is no reveal: the secret never leaves on the relay's word that the game is
+      over. `answers` (the block hash of the log head that was read, when the relay takes the field) goes into the
+      payload so a record check can tell what the reveal answered.
     * Every other move is sent only when `check()` answers "": the caller's `rand_client.may_move` over this
       player's private view (void it, a STOP, or nothing is dealt yet). It is called at most once, after the
       fill."""
@@ -263,7 +268,13 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
             for c in ((session.get("config") or {}).get("rand") or {}).get("commits", {}).values():
                 if rand_client.claim_spare(saved, c):          # the secret of the commitment the table lists
                     break
-            return Move(rand_client.reveal_payload(dict(saved)) or payload)
+            kept = rand_client.reveal_payload(dict(saved))
+            if kept is not None:
+                if ended is None:
+                    return Refusal("not revealed: nothing checked that the game's end is signed. Your secret was not sent")
+                if why := ended(dict(saved)):
+                    return Refusal(why)
+            return Move({**kept, **({"answers": answers} if answers else {})} if kept else payload)
     if why := check():
         return Refusal(why)
     return Move(payload)

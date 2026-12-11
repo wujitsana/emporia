@@ -4369,6 +4369,8 @@ async def health(request: Request):
         "schema_version": SCHEMA_VERSION,
         # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
         "attempt_keys": True,
+        # B-DRAW-6: a secret reveal may carry `answers`, the block hash of the log head its client read before sending it
+        "reveal_answers": True,
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.

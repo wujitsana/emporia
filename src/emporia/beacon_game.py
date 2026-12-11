@@ -115,6 +115,13 @@ class BeaconGame:
 
     # ── what the game itself says (the only two a declaration cannot give) ──────────────────────────────────────
 
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its kept secret leaves (B-DRAW-6): why the end of the play is not shown by
+        moves the players signed, or "". `entries` are the log's moves whose signatures the client checked, in log
+        order (each with its seat's name as `sender`); `seats` are the signed seats in order. A game whose reveal
+        opens after a signed end says what that end is; the default asks nothing (the game has no secret phase)."""
+        return ""
+
     def to_move(self, data: dict[str, Any]) -> str | None:
         """Who moves now, for a game that declares `Public("first")`: from the stored draw, None while it is not
         stored or once nobody is waited on."""
@@ -558,6 +565,39 @@ def step_problem(log: list[dict[str, Any]] | None) -> str:
     return ""
 
 
+def reveal_answers(log: list[dict[str, Any]]) -> tuple[str, str]:
+    """`(status, why)` for what each secret reveal in the signed log answered (B-DRAW-6): a client sends its secret
+    with `answers`, the block hash of the log's last entry it read when it found the end of the play signed. FAIL for
+    a reveal whose `answers` is not a block of the log before it, or names a block from before the end (the last move
+    before the first secret reveal, leaves and voids aside): that secret was sent into a play not yet ended.
+    UNCHECKED when a reveal names none (a client from before 2.1.3); `("", "")` when every reveal answers a block at
+    or after the end."""
+    chain = [e for e in log if isinstance(e, dict)]
+    secret = [i for i, e in enumerate(chain) if e.get("action") == "reveal" and isinstance(e.get("payload"), dict)
+              and "s" in e["payload"]]
+    if not secret:
+        return "", ""
+    end = max((i for i in range(secret[0]) if not chain[i].get("genesis")
+               and chain[i].get("action") not in ("leave", "void")), default=-1)
+    blocks = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e.get("block_hash"), str)}
+    unnamed: list[str] = []
+    for i in secret:
+        who, answers = str(chain[i].get("sender", "")), chain[i]["payload"].get("answers")
+        if answers is None:
+            unnamed.append(who)
+            continue
+        at = blocks.get(answers) if isinstance(answers, str) else None
+        if at is None or at >= i:
+            return FAIL, f"{who}'s reveal answers a block that is not in the log before it"
+        if at < end:
+            return FAIL, (f"{who} revealed its secret answering a block from before the end of the play (entry "
+                          f"{end}): the play was not shown ended when it was sent")
+    if unnamed:
+        return UNCHECKED, (f"{', '.join(unnamed)} revealed without naming the block it answered (a client from "
+                           "before 2.1.3), so it is not shown the end was signed when the secret was sent")
+    return "", ""
+
+
 def unsigned_move(session: dict[str, Any], log: list[dict[str, Any]], keys: Mapping[str, Any]) -> tuple[str, str]:
     """`(status, why)`, `("", "")` when every move in the log is its player's signature: the stored moves are tied to
     the log (`stored_moves`), so a log entry that is not its player's signature leaves them tied to the relay's word.
@@ -816,6 +856,12 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
         return FAIL, tied[0]
     revealed = len(reveals)
     said = []
+    if log is not None:
+        status, why = reveal_answers(log)
+        if status == FAIL:
+            return FAIL, why
+        if status == UNCHECKED:
+            said.append(why)
     if tied is not None and keys is not None:    # the log they are tied to is the players' own signatures
         status, why = unsigned_move(session, log or [], keys)
         if status == FAIL:

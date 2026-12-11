@@ -350,11 +350,61 @@ revealing forfeits (-1).
         """What the result publishes as this player's value (`values[me]`), computed from its own secret: its dice."""
         return draw(scope, seat, sig, s, data["dice"])
 
+    def turns_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> str:
+        """Why the bids and the call in the signed log are not a play of the game, or "" (B-REPLAY-3): each bid and the
+        call is made by the seat the public order gives (`_next_bidder` over `turn_order` of the signed seats and the
+        beacon, skipping a seat whose signed leave came before it), each bid beats the last by the game's own rules
+        (`move_problem`, with `max_bids`), a call has a bid to call, and nothing is bid or called after a call. The
+        order is the beacon's: the relay's state is read only for the signed seats and the round's signature."""
+        sig = rand_game.sig_bytes(data)
+        order = turn_order((data.get("rand") or {}).get("scope", ""), sig, data["seats"]) if sig and data.get("seats") else []
+        bids: list[dict[str, Any]] = []
+        gone: set[str] = set()
+        called = False
+        for e in entries:
+            pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if leavers.is_leave(e):
+                gone.add(str(pl.get("agent_id") or ""))
+                continue
+            action, who = e.get("action"), e.get("sender")
+            if action not in ACTIONS:
+                continue
+            if called:
+                return f"{who} made a {action} after the call of liar, which ended the play"
+            if not order:
+                return f"{who} made a {action} and the record holds no beacon round to draw the order of play from"
+            mover = _next_bidder(order, bids, gone)
+            if who != mover:
+                return (f"bid {len(bids) + 1}: {who} made a {action} out of turn: the order the beacon gives has "
+                        f"{mover} to move")
+            if action == "liar":
+                if not bids:
+                    return f"{who} called liar with no bid on the table"
+                called = True
+                continue
+            bid = {"quantity": pl.get("quantity"), "face": pl.get("face")}
+            if why := self.move_problem({**data, "bids": bids}, bid):
+                return f"bid {len(bids) + 1} by {who} is not a legal bid: {why}"
+            bids.append({"by": who, **bid})
+        return ""
+
+    def signed_end_problem(self, data: dict[str, Any], entries: list[dict[str, Any]], seats: list[str]) -> str:
+        """A player's client, before its secret leaves (B-DRAW-6): why the play is not shown to have ended, or "".
+        `entries` are the log's moves whose signatures this client checked. The end is a signed call of liar (nothing
+        else ends the play before the reveals), made in turn on legal signed bids (`turns_problem`)."""
+        if why := self.turns_problem({**data, "seats": seats}, entries):
+            return why
+        if not any(e.get("action") == "liar" and not leavers.is_leave(e) for e in entries):
+            return "the signed log holds no call of liar: nothing shows the play has ended"
+        return ""
+
     def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
         """`(why, n)`: the bids, the call of liar, the reveals and a void the record stores against the signed log
         (`beacon_game.stored_moves`), both directions: each stored one is its player's logged move with the same
         content, in the same order, and every logged one is stored. A dropped signed reveal, a rewritten bid or a
         call of liar the log does not hold is the failure."""
+        if why := self.turns_problem(data, entries):
+            return why, 0
         stored: dict[Any, Any] = {}
         logged: dict[Any, Any] = {}
         for k, b in enumerate(data.get("bids") or [], 1):
