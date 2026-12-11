@@ -703,6 +703,40 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             out["best"] = best[:6]
         return out
 
+    def stored_moves_problem(self, data: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[str, int]:
+        """`(why, n)`: the seals and opens the record stores against the signed log (`beacon_game.stored_moves`). Each
+        stored seal is its player's logged seal of that round (same commitment, same drand round), each stored open its
+        logged open (same nonce, the same push once cleaned), and every logged seal and open is stored. `why` is ""
+        when all of that holds; `n` counts the stored seals and opens tied to a logged one."""
+        logged: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for e in entries:
+            pl = e.get("payload")
+            if e.get("action") in ("seal", "open") and isinstance(pl, dict) and "epoch" in pl:
+                logged[(e["action"], str(pl["epoch"]), str(e.get("sender", "")))] = pl
+        n = 0
+        for action, key in (("seal", "seals"), ("open", "opens")):
+            for ep, by in sorted((data.get(key) or {}).items()):
+                for p, rec in sorted((by or {}).items()):
+                    pl = logged.pop((action, str(ep), p), None)
+                    if pl is None:
+                        return f"round {ep}: the record stores {p}'s {action}, and the signed log has none from {p}", n
+                    if action == "seal":
+                        same = (pl.get("commitment"), pl.get("round")) == (rec.get("commitment"), rec.get("round"))
+                    else:
+                        try:
+                            same = pl.get("nonce") == rec.get("nonce") and \
+                                core.validate_move(pl.get("move"), RULES_SET) == rec.get("move")
+                        except ValueError:
+                            same = False
+                    if not same:
+                        return (f"round {ep}: the {action} the record stores for {p} is not the one {p} signed "
+                                f"in the log"), n
+                    n += 1
+        if logged:
+            action, ep, p = sorted(logged)[0]
+            return f"round {ep}: {p}'s signed {action} is in the log and not in the record", n
+        return "", n
+
     def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: every seal's round is later than the round before it, every open matches its seal and is
         legal, and the opening, each round's pulses, dark channels, widths and mix, every revealed target and every

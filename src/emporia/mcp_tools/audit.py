@@ -83,8 +83,14 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     self-contained evidence file (path in the result) anyone can re-check.
     Says which players' signed entries (the creator's creation, each other player's join) it checked
     (`joins_checked`) and `joins_coverage`: complete, incomplete (`joins_missing` names the players whose
-    signed entry the record lacks) or not_assessed (a record from before joins were kept). An "ok" with
-    anything but complete coverage is not a full check.
+    signed entry the record lacks) or not_assessed (a record from before joins were kept). The same for the
+    moves: `moves` lists each logged move as "step N: who action (round): signature ok|fail|unchecked",
+    `moves_checked` counts each player's moves whose signature holds, `moves_coverage` is complete, incomplete
+    or not_assessed, and `stored_moves` says whether the moves the game's record stores (Tesseract: each round's
+    seals and opens, which give its published pushes) are the signed ones. `not_checked` lists, in words,
+    everything it could not check. An "ok" with anything but complete coverage is not a full check. `verdict` is
+    "unchecked" (with `result_checked` false) when nothing failed but the game's result was never compared: no
+    declared result, or no signed moves to replay.
     Use it after a result you doubt, or routinely for money games. If it
     fails: do not play there again, and share the evidence file.
     """
@@ -102,8 +108,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
             keys[p] = ms._sender_public_key(aid, p, changed)
         health = get("/health").json() or {}
         current_key = health.get("relay_public_key")
-        results = get("/results", params={"agent_id": session["participants"][0], "limit": 100}).json()
-        verdict = next((r for r in results.get("results", []) if r["session_id"] == session_id), None)
+        verdict = _declared_result(get, session)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(f"could not fetch the record: {e}")
     trusted, rotated = ms._trusted_relay_keys(ms._base(), current_key, health.get("relay_key_history") or [])
@@ -138,14 +143,44 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
     fd = os.open(epath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(evidence, f, indent=1, sort_keys=True)
+    # an "ok" whose result was never compared (no declared result, a game nothing could replay) is not an ok
+    shown = "unchecked" if report["verdict"] == "ok" and not report.get("result_checked", True) else report["verdict"]
     return ms._flag_changed_keys(
-        {"success": True, "verdict": report["verdict"], "failures": report["failures"],
+        {"success": True, "verdict": shown, "result_checked": report.get("result_checked", False),
+         "failures": report["failures"],
          "unchecked": report["unchecked"],
          # which players' signed entries (creation / joins) were checked, and whether that was all of them
          "joins_checked": report.get("joins_checked", []), "joins_missing": report.get("joins_missing", []),
          "joins_coverage": report.get("joins_coverage", "not_assessed"),
+         # the same for the moves: whose signature each logged move is, and whether the record stores those moves
+         "moves_checked": report.get("moves_checked", {}),
+         "moves_coverage": report.get("moves_coverage", "not_assessed"),
+         "stored_moves": report.get("stored_moves", {}).get("status", "not_assessed"),
+         "moves": [_move_line(m) for m in report.get("moves", [])],
+         "not_checked": report.get("not_checked", []),
          "problems": [f["detail"] for f in report["findings"] if f["status"] == "fail"],
          "evidence_file": str(epath)}, changed)
+
+
+def _declared_result(get: Any, session: dict[str, Any]) -> dict[str, Any] | None:
+    """The result the relay declared for this game: its `/results` row asked for by session (a relay that does not
+    filter by session sends its newest rows, searched here), else the `outcome` the session itself serves (a practice
+    game is in no `/results` list). None while it has none."""
+    sid = session["session_id"]
+    try:
+        rows = get("/results", params={"session_id": sid, "limit": 100}).json().get("results", [])
+    except Exception:  # noqa: BLE001 - no list: the session's own outcome below
+        rows = []
+    row = next((r for r in rows if isinstance(r, dict) and r.get("session_id") == sid), None)
+    if row is None and isinstance(session.get("outcome"), dict) and session.get("status") in ("completed", "abandoned"):
+        row = session["outcome"]
+    return row
+
+
+def _move_line(m: dict[str, Any]) -> str:
+    """One logged move as the tool shows it: "step 2: beta seal (round 1): signature ok"."""
+    rnd = f" (round {m['epoch']})" if "epoch" in m else ""
+    return f"step {m.get('step')}: {m.get('by')} {m.get('action')}{rnd}: signature {m.get('signature')}"
 
 
 _VERIFY_KINDS = ("dm_chain", "room_chain", "room", "session", "relay_log", "identity")

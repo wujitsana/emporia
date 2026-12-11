@@ -371,21 +371,39 @@ def _drawn_problem(module: Any, data: dict[str, Any], players: list[str], publis
     return ""
 
 
+def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]] | None) -> tuple[str, int] | None:
+    """`(why, n)`: the moves the record stores against the signed log (its public audit chain): `why` "" when every
+    stored move is one its player signed and every signed move is stored, `n` the stored moves tied to a signed one.
+    None when the game does not say where it keeps its moves (`stored_moves_problem`) or no log was given (None); a
+    log given empty is read as one: every stored move is then one the log does not hold.
+    That each logged move is its player's signature is `verify`'s per-move check; this ties the record to it."""
+    hook = getattr(module, "stored_moves_problem", None)
+    if hook is None or log is None:
+        return None
+    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    try:
+        return hook(_data(session), entries)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        return f"the stored moves cannot be read against the signed log ({exc})", 0
+
+
 def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
-                 published: dict[str, Any] | None = None) -> tuple[str, str] | None:
+                 published: dict[str, Any] | None = None,
+                 log: list[dict[str, Any]] | None = None) -> tuple[str, str] | None:
     """`(status, why)` for the draws of the game `session` records, or None for a game that draws from no round.
     `keys`: the players' signing keys (one that knows its key log checks each signature against the key of its time);
     None checks no signature (a reader with no keys: the rest is checked). `published`: the result the draws are
-    compared with besides the session's own `outcome` (the relay's `/results` row, an exported line's result)."""
+    compared with besides the session's own `outcome` (the relay's `/results` row, an exported line's result). `log`:
+    the session's signed log; given, the moves the draws were computed from must be the signed ones (`stored_moves`)."""
     if getattr(module, "USES_RAND", False):
-        return _committed(module, session, keys, published)
+        return _committed(module, session, keys, published, log)
     if module.creation_round(_data(session)) is not None:
         return _created(module, session, published)
     return None
 
 
 def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
-               published: dict[str, Any] | None) -> tuple[str, str]:
+               published: dict[str, Any] | None, log: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """`emporia:rand:v1`: the draws were what nobody could choose, and the published result follows."""
     from emporia import beacon, identity, rand, wire
     players = list(session.get("participants") or [])
@@ -424,7 +442,10 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
                           f"was not the table's, or a commitment was put in, taken out or changed ahead of seat "
                           f"{seat} after {p} joined. The record does not say which, so this draw cannot be shown to "
                           "be one nobody chose")
-    rnd = max(int(c["beacon_round"]) for c in commits.values())
+    if extra := sorted(set(commits) - set(players)):    # the round is the players' own: nobody else's entry counts
+        return FAIL, (f"the record holds a commitment from {', '.join(map(str, extra))}, who did not play this game: "
+                      "the commitments must be exactly the seated players'")
+    rnd = max(int(commits[p]["beacon_round"]) for p in players)
     if r.get("round") != rnd or r.get("scope") != sid:
         return FAIL, "the game's round or scope is not the one its commitments name"
     sig = r.get("beacon_sig")
@@ -451,6 +472,8 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     ruled = rand_game.ruled(data, (session.get("state") or {}).get("metadata"))
     if why := _drawn_problem(module, ruled, players, published, session):
         return FAIL, why
+    if (tied := stored_moves(module, session, log)) is not None and tied[0]:
+        return FAIL, tied[0]
     revealed = len(r.get("reveals") or {})
     if keys is None:
         return OK, (f"round {rnd} is drand's, {revealed} revealed secret(s) recompute to what was published (the "

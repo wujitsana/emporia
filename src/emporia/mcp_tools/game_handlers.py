@@ -116,8 +116,11 @@ class Tesseract:
              agent_id: str = "") -> dict[str, Any]:
         if (bad := _only_this_agent(agent_id)) or (bad := _unsupported("Tesseract", call=call)):
             return bad
-        push, why = moves.push_of(move)
-        return fail(why) if push is None else ms._tesseract_call("push", session_id, push, say=say, rationale=rationale)
+        push, epoch, why = moves.push_of(move)
+        if push is None:
+            return fail(why)
+        return ms._tesseract_call("push", session_id, push, say=say, rationale=rationale,
+                                  **({"epoch": epoch} if epoch is not None else {}))
 
     @staticmethod
     def open(session_id: str, say: str = "", agent_id: str = "") -> dict[str, Any]:

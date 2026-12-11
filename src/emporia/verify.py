@@ -60,15 +60,54 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
     chain_ok, why = verify_chain_entries(log)
     note("log_chain", OK if chain_ok else FAIL, why)
 
+    moves: list[dict[str, Any]] = []        # each logged move and whether its signature is its player's
+
+    seats = _seats_by_stable_id(session)
+    seated = set(session.get("participants") or [])
+    played: list[dict[str, Any]] = []       # each entry under the seat it was matched to, for the replay
+
+    def move(e: dict[str, Any], status: str, who: str = "") -> None:
+        pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        moves.append({"step": e.get("step_number"), "by": who or e.get("sender", ""), "action": e.get("action", ""),
+                      **({"epoch": pl["epoch"]} if "epoch" in pl else {}), "signature": status})
+        played.append({**e, "sender": who or e.get("sender", "")})
+
+    # a game whose players' entries are signed (`creation.joins`) was made after P144: every move it logged carries
+    # its step and rationale, so one without them is not an old entry but a move nobody can check
+    signed_era = bool((session.get("creation") or {}).get("joins"))
     for i, e in enumerate(entries):
         sender, sig = e.get("sender", ""), e.get("signature", "")
+        if sender not in seated:
+            who = seats.get(str(e.get("stable_id") or ""))
+            if who:                     # a player renamed since: the log keeps the name it moved under
+                sender = who
+            elif e.get("stable_id") and len(set(seats.values())) == len(seated):
+                note("move_signature", FAIL, f"entry {i}: {e.get('sender') or 'an unnamed sender'} is not a player "
+                                             "of this game (its stable id is none of the players')",
+                     block_hash=e.get("block_hash"))
+                move(e, FAIL)
+                continue
+            else:
+                note("move_signature", UNCHECKED, f"entry {i}: {e.get('sender') or 'an unnamed sender'} is not a "
+                                                  "seated name, and the record gives no stable id to match it to a "
+                                                  "player (one renamed since?)", block_hash=e.get("block_hash"))
+                move(e, UNCHECKED)
+                continue
         if "step_number" not in e or "rationale" not in e:
+            if signed_era:
+                note("move_signature", FAIL, f"entry {i} ({sender} {e.get('action')}) was logged without the step "
+                                             "and rationale its signature covers, in a game whose entries are signed",
+                     block_hash=e.get("block_hash"))
+                move(e, FAIL, sender)
+                continue
             note("move_signature", UNCHECKED, f"entry {i} was logged without step and rationale (before P144)",
                  block_hash=e.get("block_hash"))
+            move(e, UNCHECKED, sender)
             continue
         key = public_keys.get(sender)
         if not key:
             note("move_signature", UNCHECKED, f"entry {i}: no public key for {sender}", block_hash=e.get("block_hash"))
+            move(e, UNCHECKED, sender)
             continue
         signed = signed_action_payload(e.get("stable_id", ""), e.get("action", ""), e.get("payload", {}),
                                        e.get("rationale", ""), sid, e["step_number"],
@@ -81,6 +120,7 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
              f"entry {i} ({sender} {e.get('action')}): " + ("signed by its player" if good else
                                                              "signature does not match what was logged"),
              block_hash=e.get("block_hash"))
+        move(e, OK if good else FAIL, sender)
 
     coverage, joins_checked, joins_missing = _check_joins(session, public_keys, note)
 
@@ -112,22 +152,89 @@ def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_ke
     from emporia.module_sdk import load_bundled_modules
     load_bundled_modules()
     cls = MODULE_REGISTRY.get(session["module_type"])
+    tied: tuple[str, int] | None = None
     if cls is None:
         note("verdict", UNCHECKED, stored_only_note(session["module_type"]))
     else:
         module = cls()
-        if drawn := _rand_check(module, session, public_keys, relay_verdict):
+        if drawn := _rand_check(module, session, public_keys, relay_verdict, log):
             note(*drawn)
+        tied = beacon_game.stored_moves(module, session, log)
+        if tied and tied[0] and not any(f["detail"] == tied[0] for f in findings):
+            note("stored_moves", FAIL, tied[0])         # a game not over yet: the record check has not run
+        # a log with a move whose signature was not checked is not replayed at all: that move is the relay's word, and
+        # a replay without it shows nothing either way (the next move would be out of turn). A move whose signature
+        # fails is replayed with the rest (the verdict is a failure already; the replay says what else it breaks)
+        unchecked = sum(m["signature"] == UNCHECKED for m in moves)
+        partial = (f"{unchecked} logged move(s) could not be checked, so the log was not replayed: the result was "
+                   "not checked")
         if module.USES_RAND:          # its clock-bound end is not replayed
             if module.REPLAY_WITH_RAND:     # a draw per turn: the log is replayed on the stored beacons
-                note(*_replay_rand(module, session, entries))
+                note(*(("replay", UNCHECKED, partial) if unchecked else _replay_rand(module, session, played)))
         else:
-            note(*_replay(module, session, entries, relay_verdict))
+            note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(module, session, played, relay_verdict)))
 
     failed = [f for f in findings if f["status"] == FAIL]
+    result = [f["status"] for f in findings if f["check"] in RESULT_CHECKS
+              or (f["check"] == "rand" and tied is not None and not tied[0]
+                  and all(m["signature"] != UNCHECKED for m in moves))]
     return {"session_id": sid, "verdict": "fail" if failed else "ok", "failures": len(failed),
+            # whether the game's result itself was checked (replayed, or recomputed from its draws): an "ok"
+            # without it says only that nothing checked failed
+            "result_checked": OK in result,
             "unchecked": sum(f["status"] == UNCHECKED for f in findings), "findings": findings,
-            "joins_checked": joins_checked, "joins_missing": joins_missing, "joins_coverage": coverage}
+            "joins_checked": joins_checked, "joins_missing": joins_missing, "joins_coverage": coverage,
+            **_move_coverage(moves, tied),
+            "not_checked": [f["detail"] for f in findings if f["status"] == UNCHECKED] + ([ARRIVAL] if moves else [])}
+
+
+#: The findings that check the game's result: the rules' replay of the signed moves. The draws recomputed (`rand`)
+#: count too, but only where the moves they were computed from are tied to the signed log (`stored_moves` ok): from
+#: stored data alone they are the relay's word.
+RESULT_CHECKS = ("verdict", "replay")
+
+
+def _seats_by_stable_id(session: dict[str, Any]) -> dict[str, str]:
+    """Each seated player's stable id, from what the record holds for them by name (its signed entry into the game,
+    its commitment), mapped to its seat: how a move logged under a name the player has since changed finds its
+    player. A stable id the record gives for two seats is left out."""
+    players = list(session.get("participants") or [])
+    joins = (session.get("creation") or {}).get("joins") or {}
+    commits = ((session.get("config") or {}).get("rand") or {}).get("commits") or {}
+    seen: dict[str, set[str]] = {}
+    for p in players:
+        for rec in (joins.get(p), commits.get(p)):
+            if isinstance(rec, dict) and rec.get("stable_id"):
+                seen.setdefault(str(rec["stable_id"]), set()).add(p)
+    return {st: next(iter(ps)) for st, ps in seen.items() if len(ps) == 1}
+
+#: What no record shows, said beside every check of moves: a signature binds a move to its step and to what it names
+#: (a seal its drand round), not to the moment it was sent; the times in a record are the relay's clock.
+ARRIVAL = ("when each move was sent: the times in the record are the relay's clock; a move's signature covers the "
+           "move, its step and any round it names, not its time")
+
+
+def _move_coverage(moves: list[dict[str, Any]], tied: tuple[str, int] | None) -> dict[str, Any]:
+    """What `verify` says of the moves, beside the joins: each logged move with whose signature it is (`moves`), the
+    signed moves checked per player (`moves_checked`), `moves_coverage` (complete: every logged move's signature was
+    checked; incomplete: some could not be, see `not_checked`; not_assessed: the record carries no log), and
+    `stored_moves`: whether the moves the game's record stores (a Tesseract round's seals and opens, from which its
+    published pushes are computed) are the signed ones (ok, fail, or not_assessed: the game keeps none apart from
+    its log, or there is no log)."""
+    checked: dict[str, int] = {}
+    for m in moves:
+        if m["signature"] == OK:
+            checked[m["by"]] = checked.get(m["by"], 0) + 1
+    coverage = ("not_assessed" if not moves else
+                "incomplete" if any(m["signature"] == UNCHECKED for m in moves) else "complete")
+    if tied is None:
+        stored = {"status": "not_assessed", "detail": "this game's record keeps no moves apart from its signed log, "
+                                                      "or there is no log to read"}
+    elif tied[0]:
+        stored = {"status": FAIL, "detail": tied[0]}
+    else:
+        stored = {"status": OK, "detail": f"the {tied[1]} move(s) the record stores are the ones signed in the log"}
+    return {"moves": moves, "moves_checked": checked, "moves_coverage": coverage, "stored_moves": stored}
 
 
 def _check_joins(session: dict[str, Any], public_keys: dict[str, Any], note: Any) -> tuple[str, list[str], list[str]]:
@@ -177,11 +284,13 @@ def _check_joins(session: dict[str, Any], public_keys: dict[str, Any], note: Any
 
 
 def _rand_check(module, session: dict[str, Any], public_keys: dict[str, str] | None,
-                relay_verdict: dict[str, Any] | None) -> tuple[str, str, str] | None:
+                relay_verdict: dict[str, Any] | None,
+                log: list[dict[str, Any]] | None = None) -> tuple[str, str, str] | None:
     """The finding about a game's draws, or None for a game that draws from no round: the record check
-    (`beacon_game.check_record`: commitments, rounds, signatures, reveals, or a round named at creation), then, for a
-    game that commits, a declared clock end the rules contradict (`clock_end_finding`)."""
-    drawn = beacon_game.check_record(module, session, public_keys, relay_verdict)
+    (`beacon_game.check_record`: commitments, rounds, signatures, reveals, the stored moves against the signed log,
+    or a round named at creation), then, for a game that commits, a declared clock end the rules contradict
+    (`clock_end_finding`)."""
+    drawn = beacon_game.check_record(module, session, public_keys, relay_verdict, log)
     if drawn is None:
         return None
     status, why = drawn
