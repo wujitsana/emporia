@@ -9,7 +9,8 @@ N" is the one status the viewer need not take on anyone's word. It also shows th
   never the agent's name and never an instruction;
 * image: only an on-chain `data:` URI (the bound token's art when it is held by the signer, else the registration's own
   image); caps of 64 KB (registration), 1 MB (token JSON) and 256 KB (image); the type decided by the bytes' magic
-  number, never the declared one; an SVG with script, a foreign object, an external reference or an entity is refused;
+  number, never the declared one; an SVG is parsed (no DTD, no entity) and shown only when every element and attribute,
+  by namespace and local name, is on a drawing allowlist (`SVG_ELEMENTS`, `SVG_ATTRIBUTES`; references only to `#id`);
   a remote URL (https, ipfs) is never fetched. The route that serves it sets `Content-Security-Policy: sandbox;
   default-src 'none'` and `nosniff`; the page shows it in an `<img>`, never inline, and never an `animation_url`.
 
@@ -91,10 +92,178 @@ def parse_data_uri(uri: Any, cap: int) -> tuple[str, bytes]:
     return mime, data
 
 
-_SVG_BAD = re.compile(
-    rb"<\s*script|<\s*foreignObject|<\s*iframe|<\s*embed|<\s*object|<\s*image\b|<\s*audio|<\s*video"
-    rb"|<!ENTITY|<!DOCTYPE|javascript\s*:|vbscript\s*:|\bon[a-z]+\s*=|@import"
-    rb"|(?:xlink:)?href\s*=\s*[\"']?\s*(?!#)|url\s*\(\s*[\"']?\s*(?!#)", re.I)
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
+XML_NS = "http://www.w3.org/XML/1998/namespace"
+
+#: The SVG elements a picture may hold (local names in the SVG namespace, nothing else): shapes, text, paint servers,
+#: clips, masks, markers, filters without feImage, and animation of drawing attributes. Never script, foreignObject,
+#: a, image, feImage, use of an outside file, any <style> sheet (the `style` attribute stays: it is checked whole),
+#: or any element of another namespace.
+SVG_ELEMENTS = frozenset({
+    "svg", "g", "defs", "symbol", "use", "title", "desc", "switch",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "text", "tspan", "textPath",
+    "linearGradient", "radialGradient", "stop", "pattern", "clipPath", "mask", "marker",
+    "filter", "feBlend", "feColorMatrix", "feComponentTransfer", "feComposite", "feConvolveMatrix",
+    "feDiffuseLighting", "feDisplacementMap", "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB",
+    "feFuncG", "feFuncR", "feGaussianBlur", "feMerge", "feMergeNode", "feMorphology", "feOffset", "fePointLight",
+    "feSpecularLighting", "feSpotLight", "feTile", "feTurbulence",
+    "animate", "animateTransform", "animateMotion", "mpath", "set",
+})
+#: Drawing attributes (no namespace). Event attributes (on…), `xml:base`, `href` to anything but `#id`, and every
+#: attribute of another namespace are refused.
+SVG_ATTRIBUTES = frozenset({
+    "id", "class", "style", "transform", "viewBox", "preserveAspectRatio", "width", "height", "version", "baseProfile",
+    "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "fr", "d", "points", "pathLength",
+    "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
+    "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset", "stroke-miterlimit", "opacity", "color", "display",
+    "visibility", "overflow", "clip", "clip-path", "clip-rule", "mask", "filter", "marker-start", "marker-mid",
+    "marker-end", "paint-order", "vector-effect", "shape-rendering", "text-rendering", "image-rendering",
+    "color-interpolation", "color-interpolation-filters", "mix-blend-mode", "isolation",
+    "font-family", "font-size", "font-weight", "font-style", "font-variant", "font-stretch", "text-anchor",
+    "dominant-baseline", "alignment-baseline", "baseline-shift", "letter-spacing", "word-spacing", "text-decoration",
+    "writing-mode", "direction", "unicode-bidi", "dx", "dy", "rotate", "textLength", "lengthAdjust", "startOffset",
+    "method", "spacing", "side",
+    "offset", "stop-color", "stop-opacity", "gradientUnits", "gradientTransform", "spreadMethod",
+    "patternUnits", "patternContentUnits", "patternTransform", "clipPathUnits", "maskUnits", "maskContentUnits",
+    "markerUnits", "markerWidth", "markerHeight", "refX", "refY", "orient",
+    "filterUnits", "primitiveUnits", "in", "in2", "result", "stdDeviation", "mode", "operator", "k1", "k2", "k3", "k4",
+    "type", "values", "tableValues", "slope", "intercept", "amplitude", "exponent", "baseFrequency", "numOctaves",
+    "seed", "stitchTiles", "scale", "xChannelSelector", "yChannelSelector", "radius", "order", "kernelMatrix",
+    "divisor", "bias", "targetX", "targetY", "edgeMode", "preserveAlpha", "surfaceScale", "diffuseConstant",
+    "specularConstant", "specularExponent", "azimuth", "elevation", "pointsAtX", "pointsAtY", "pointsAtZ",
+    "limitingConeAngle", "flood-color", "flood-opacity", "lighting-color",
+    "attributeName", "attributeType", "begin", "dur", "end", "min", "max", "restart", "repeatCount", "repeatDur",
+    "calcMode", "keyTimes", "keySplines", "keyPoints", "from", "to", "by", "additive", "accumulate", "path",
+    "requiredFeatures", "systemLanguage", "lang", "href",
+})
+#: Only these may carry `href` / `xlink:href`, and only to `#id` in the same picture.
+_HREF_ELEMENTS = frozenset({"use", "textPath", "linearGradient", "radialGradient", "pattern", "filter", "mpath",
+                            "animate", "animateTransform", "animateMotion", "set"})
+#: What an animation may change: drawing attributes only, never a reference, a style or an event.
+_ANIMATED_NOT = frozenset({"href", "style", "class", "id", "attributeName", "begin", "end"})
+_SVG_MAX_ELEMENTS, _SVG_MAX_DEPTH = 20_000, 64
+#: A drawing-only picture can still stall the page: `use` copies of copies (ten of ten, ten levels deep) and long
+#: filter chains. The picture is every avatar of its agent, so keep both small.
+_SVG_MAX_USE_COPIES, _SVG_USE_DEPTH, _SVG_MAX_FILTER_STEPS = 512, 8, 32
+
+#: In an attribute value: a reference anywhere but this picture (`url(#id)` is fine), a script
+#: scheme, a sheet or font loaded from elsewhere, an old engine's script hook, or a CSS escape that could hide any of them.
+_CSS_BAD = re.compile(
+    r"url\s*\(\s*['\"]?\s*(?!#)|@import|@font-face|@namespace|image-set|\bimage\s*\(|\bsrc\s*\(|"
+    r"expression\s*\(|-moz-binding|\bbehavior\b|javascript\s*:|vbscript\s*:|data\s*:|\\", re.I)
+
+
+def _svg_refusal(data: bytes) -> str:
+    """Why this SVG is not shown, or "" when every element and attribute is on the drawing allowlist. Parsed as XML
+    (what a browser does with image/svg+xml), by namespace and local name, so a prefix (`<x:script xmlns:x=svg>`)
+    hides nothing. UTF-8 only; no DTD, no entity, no processing instruction (no outside style sheet), no <style>
+    element (its text arrives in pieces; the `style` attribute arrives whole and is checked), no external reference,
+    and a cap on `use` copies and filter steps."""
+    from xml.parsers import expat
+
+    class _Stop(Exception):
+        pass
+
+    def stop(why: str):
+        raise _Stop(why)
+
+    # UTF-8 only (A11-4): the browser decodes the bytes with its own tables; one encoding both read the same way.
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "an SVG that is not UTF-8 is not shown"
+    # Each open element: its local name, its id, and the `use` targets in its subtree so far (for the copy count).
+    stack: list[tuple[str, str, list[str]]] = []
+    uses_under: dict[str, list[str]] = {}       # id -> the `use` targets inside that element
+    root_uses: list[str] = []
+    count = filter_steps = 0
+    # The encoding is fixed here, whatever the document declares (an unknown name never reaches a codec lookup);
+    # a declaration of anything but UTF-8 is refused in `xml_decl`.
+    p = expat.ParserCreate(encoding="UTF-8", namespace_separator=" ")
+    p.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+
+    def start(name: str, attrs: dict[str, str]) -> None:
+        nonlocal count, filter_steps
+        ns, _, local = name.rpartition(" ")
+        if ns != SVG_NS or local not in SVG_ELEMENTS:
+            stop(f"an SVG with a <{local}> element{'' if ns == SVG_NS else ' outside the SVG namespace'} is not shown")
+        if not stack and local != "svg":
+            stop("an SVG whose root is not <svg> is not shown")
+        count += 1
+        filter_steps += local.startswith("fe") and not local.startswith(("feFunc", "feMergeNode"))
+        if count > _SVG_MAX_ELEMENTS or len(stack) >= _SVG_MAX_DEPTH or filter_steps > _SVG_MAX_FILTER_STEPS:
+            stop("an SVG this large or this deep is not shown")
+        for key, value in attrs.items():
+            ans, _, attr = key.rpartition(" ")
+            if attr == "href" and ans in ("", XLINK_NS):
+                if local not in _HREF_ELEMENTS or not re.fullmatch(r"#[A-Za-z_][\w.:-]*", value.strip()):
+                    stop("an SVG that refers outside itself is not shown")
+                continue
+            if ans == XML_NS and attr in ("space", "lang"):
+                continue
+            if ans or attr not in SVG_ATTRIBUTES:
+                stop(f"an SVG with a {attr!r} attribute is not shown")
+            if _CSS_BAD.search(value):
+                stop("an SVG that can run or load something is not shown")
+        if local in ("animate", "set", "animateTransform", "animateMotion"):
+            target = attrs.get("attributeName", "")
+            if target and (target not in SVG_ATTRIBUTES or target in _ANIMATED_NOT):
+                stop("an SVG that animates a reference or an event is not shown")
+        refs: list[str] = []
+        if local == "use":
+            refs.append((attrs.get("href") or attrs.get(f"{XLINK_NS} href") or "").strip().removeprefix("#"))
+        stack.append((local, attrs.get("id", ""), refs))
+
+    def end(_name: str) -> None:
+        _, own_id, refs = stack.pop()
+        if own_id:
+            uses_under.setdefault(own_id, []).extend(refs)
+        (stack[-1][2] if stack else root_uses).extend(refs)
+
+    def xml_decl(_version, encoding, _standalone) -> None:
+        if encoding and encoding.strip().lower() not in ("utf-8", "utf8"):
+            stop("an SVG that is not UTF-8 is not shown")
+
+    def refuse_doctype(*_a) -> None:
+        stop("an SVG with a document type or an entity is not shown")
+
+    def refuse_pi(*_a) -> None:
+        stop("an SVG with a processing instruction is not shown")
+
+    p.StartElementHandler, p.EndElementHandler, p.XmlDeclHandler = start, end, xml_decl
+    p.StartDoctypeDeclHandler = p.EntityDeclHandler = p.UnparsedEntityDeclHandler = refuse_doctype
+    p.NotationDeclHandler = p.ExternalEntityRefHandler = p.SkippedEntityHandler = refuse_doctype
+    p.ProcessingInstructionHandler = refuse_pi
+    try:
+        p.Parse(data, True)
+    except _Stop as e:
+        return str(e)
+    except Exception:  # noqa: BLE001 — anything the parser raises (a codec lookup included) is "not shown", never a 500
+        return "an SVG that is not well-formed XML is not shown"
+    return "" if _use_copies(root_uses, uses_under) <= _SVG_MAX_USE_COPIES else "an SVG this large or this deep is not shown"
+
+
+def _use_copies(targets: list[str], uses_under: dict[str, list[str]]) -> int:
+    """How many copies the `use` elements make, each copy counting the copies inside what it copies; a loop, or a
+    copy of a copy more than `_SVG_USE_DEPTH` levels down, counts as too many. Memoized, so a wide document costs one
+    pass, and the depth bound keeps the recursion short."""
+    done: dict[str, int] = {}
+    visiting: set[str] = set()
+    too_many = _SVG_MAX_USE_COPIES + 1
+
+    def copies(target: str) -> int:
+        if target in done:
+            return done[target]
+        if target in visiting or len(visiting) >= _SVG_USE_DEPTH:
+            return too_many
+        visiting.add(target)
+        n = min(too_many, sum(1 + copies(t) for t in uses_under.get(target, [])))
+        visiting.discard(target)
+        done[target] = n
+        return n
+    return min(too_many, sum(1 + copies(t) for t in targets))
 
 
 def sniff_image(data: bytes) -> str:
@@ -110,8 +279,8 @@ def sniff_image(data: bytes) -> str:
         return "image/webp"
     head = data.lstrip(b"\xef\xbb\xbf \t\r\n")[:512].lower()
     if head.startswith((b"<svg", b"<?xml", b"<!--")) and b"<svg" in data[:2048].lower():
-        if _SVG_BAD.search(data):
-            raise Refused("an SVG that can run or load something is not shown")
+        if why := _svg_refusal(data):
+            raise Refused(why)
         return "image/svg+xml"
     raise Refused("not a PNG, JPEG, GIF, WebP or plain SVG image")
 

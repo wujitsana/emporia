@@ -21,8 +21,16 @@ Two ways to reach it, and nothing else:
   that profile's agents only, and every request carries the secret the plugin gave
   it at start (`SECRET_HEADER`): the folder's permissions are not the only gate.
 * **standalone** — 127.0.0.1 only, for agent systems without a dashboard of
-  their own. A one-time link sets an HttpOnly, SameSite=Strict cookie; every
-  request needs it, and a Host other than localhost is refused (DNS rebinding).
+  their own. A one-time link sets an HttpOnly, SameSite=Strict cookie named with
+  the port, and hands the page a second per-start secret in the redirect's
+  fragment, which the page keeps in its own origin's storage and sends as
+  `SECRET_HEADER` (on a socket: as an `emporia.console.<secret>` subprotocol).
+  Every request needs the cookie; every route but the page's own files needs the
+  secret too; a Host other than localhost is refused (DNS rebinding), and so is
+  an Origin other than this console's own scheme, host and port. Cookies are not
+  port-scoped, so another service on 127.0.0.1 may see the cookie; the secret
+  never reaches another port (storage is per origin, and a page elsewhere cannot
+  read this one), so the cookie alone opens nothing but the page's static files.
 
 Nothing here logs a request or response body, or writes one to disk, and every
 response is Cache-Control: no-store.
@@ -50,18 +58,16 @@ from emporia.console.relay import RelayClient, response_headers
 COOKIE = "emporia_console"
 _MAX_MESSAGES = 200
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
-
-
-def x_link_host(relay_url: str) -> str:
-    from emporia.addresses import host_of
-    return host_of(relay_url)
+#: A browser's socket cannot carry a header: the page secret rides as this subprotocol, beside `WS_PROTOCOL`.
+WS_PROTOCOL = "emporia.v1"
+WS_SECRET_PREFIX = "emporia.console."
 
 
 class Console:
     """What the routes share: the key directories, the relay, the session secret."""
 
     def __init__(self, key_dirs: list[Path], relay_url: str, *, session_token: str | None,
-                 socket_secret: str | None = None, transport=None):
+                 socket_secret: str | None = None, transport=None, port: int | None = None):
         self.key_dirs = key_dirs
         self.relay = RelayClient(relay_url, transport=transport)
         self.session_token = session_token     # None in socket mode
@@ -73,6 +79,11 @@ class Console:
         # secret, so a link seen again (logs, shell history) opens nothing.
         self.link_key: str | None = session_token
         self.cookie_secret = secrets.token_urlsafe(32)
+        # Standalone: the page's own secret, handed over once in the link's redirect (never a cookie, so it is never
+        # sent to another port), and asked on every route but the page's files. The cookie is named with the port,
+        # so two consoles on one machine keep their own.
+        self.page_secret = secrets.token_urlsafe(32)
+        self.cookie_name = f"{COOKIE}_{port}" if port else COOKIE
         from emporia.console.chain import ChainViews
         self.chain = ChainViews()              # the console's own reads of ERC-8004 links
 
@@ -146,14 +157,30 @@ class Console:
 SECRET_HEADER = "x-emporia-console-secret"
 
 
-def _authorized(console: Console, cookies: dict[str, str], host: str, secret: str = "") -> bool:
+def _same_origin(origin: str | None, host: str) -> bool:
+    """No Origin: no cross-origin browser request (a same-origin GET carries none). One given must be this console's
+    exact origin: scheme, host and port. Another port on 127.0.0.1 is another origin."""
+    return origin is None or origin.lower() == f"http://{host}".lower()
+
+
+def _authorized(console: Console, cookies: dict[str, str], host: str, secret: str = "", *,
+                page_file: bool = False, origin: str | None = None) -> bool:
     if console.session_token is None:
         # Socket mode: the 0700 folder, and the secret its plugin was given at this start.
         return console.socket_secret is None or secrets.compare_digest(secret, console.socket_secret)
     name = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
-    if name not in _LOCAL_HOSTS:
+    if name not in _LOCAL_HOSTS or not _same_origin(origin, host):
         return False
-    return secrets.compare_digest(cookies.get(COOKIE, ""), console.cookie_secret)
+    if not secrets.compare_digest(cookies.get(console.cookie_name, ""), console.cookie_secret):
+        return False
+    # The cookie reaches every port of 127.0.0.1; the page secret only this console's own page. Everything but the
+    # page's own (public) files needs both.
+    return page_file or secrets.compare_digest(secret, console.page_secret)
+
+
+def _ws_offered(socket: WebSocket) -> list[str]:
+    # Some servers hand the offer over as one comma-joined string, so split each entry.
+    return [p.strip() for entry in socket.scope.get("subprotocols") or [] for p in entry.split(",")]
 
 
 _REPO = Path(__file__).resolve().parents[3]
@@ -185,7 +212,7 @@ def content_security_policy(index_html: str = "") -> str:
         return "".join(f" {h}" for h in found)
     return ("default-src 'none'; "
             f"script-src 'self'{hashes(_INLINE_SCRIPT)}; style-src 'self'{hashes(_INLINE_STYLE)}; "
-            "img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
 
 
@@ -214,6 +241,14 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="Emporia console", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
     index = ui_dir / "index.html" if ui_dir is not None else None
+    # The page's own files (the public bundle, no secret in it): the cookie opens them; every other route also needs
+    # the page secret.
+    top_files = {f"/{f.name}" for f in ui_dir.iterdir() if f.is_file()} if ui_dir is not None and ui_dir.is_dir() else set()
+
+    def page_file(request: Request) -> bool:
+        path = request.url.path
+        return request.method in ("GET", "HEAD") and (path == "/" or path in top_files or path.startswith("/assets/"))
+
     security_headers = {
         "Content-Security-Policy": content_security_policy(
             index.read_text(encoding="utf-8") if index is not None and index.is_file() else ""),
@@ -226,7 +261,8 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         if request.url.path == "/session":
             response = await call_next(request)
         elif not _authorized(console, dict(request.cookies), request.headers.get("host", ""),
-                             request.headers.get(SECRET_HEADER, "")):
+                             request.headers.get(SECRET_HEADER, ""), page_file=page_file(request),
+                             origin=request.headers.get("origin")):
             response = _link_needed(request)
         else:
             response = await call_next(request)
@@ -243,8 +279,10 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         if console.link_key is None or not secrets.compare_digest(key, console.link_key):
             return _link_needed(request, "That link was already used or is not valid.")
         console.link_key = None
-        r = RedirectResponse("/", status_code=303)
-        r.set_cookie(COOKIE, console.cookie_secret, httponly=True, samesite="strict",
+        # The page secret rides in the fragment: a browser never sends a fragment to any server, and the page moves
+        # it to its own origin's storage and out of the address bar at once (dashboard/src/consoleSecret.ts).
+        r = RedirectResponse(f"/#console={console.page_secret}", status_code=303)
+        r.set_cookie(console.cookie_name, console.cookie_secret, httponly=True, samesite="strict",
                      path="/")
         return r
 
@@ -427,50 +465,6 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         mime, data = got
         return Response(data, media_type=mime, headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"})
 
-    @app.get("/x-claim/{agent_id}")
-    async def x_claim(agent_id: str, handle: str, style: str = "plain"):
-        """The text for the dashboard's "Post on X" button: the agent's signed claim for `handle` in a stock post
-        (`style`), made here with its own key (or through its signer). It sends nothing to the relay or to X and
-        changes nothing on the marketplace: the person opens X's composer with it. The claim is kept in the
-        agent's plugin-data folder so `x_link` can record it once it is posted."""
-        import time as _time
-
-        from emporia import identity, wire, x_link
-        from emporia.console.agents import _SignsInThroughItsSigner, _signer_client, load_identity_key
-        agent = console.agent(agent_id)
-        clean = wire.clean_x_handle(handle)
-        if not clean or style not in x_link.STYLES:
-            raise HTTPException(400, f"handle is an X handle (letters, digits, _; at most 15); style is one of "
-                                     f"{', '.join(x_link.STYLES)}")
-        who = (await console.relay.forward(agent, "GET", f"agents/{agent_id}", "", {}, b"")).json()
-        if "stable_id" not in who:
-            raise HTTPException(502, "the relay did not know this agent")
-        host = x_link_host(console.relay.relay_url)
-        epoch = int(_time.time())
-        payload = wire.signed_x_claim_payload(who["stable_id"], f"{agent_id}@{host}", clean, host, x_link.iso_of(epoch))
-        if why := wire.x_claim_problem(payload):
-            raise HTTPException(400, why)
-        key = await asyncio.to_thread(load_identity_key, agent)
-        if isinstance(key, _SignsInThroughItsSigner):
-            sig = await asyncio.to_thread(
-                _signer_client(agent).sign, "x-claim",
-                [who["stable_id"], payload["agent"], clean, host, payload["issued_at"]], {})
-            pub = who.get("public_key_hex", "")
-        else:
-            sig = identity.sign_payload(key, payload)
-            pub = key.public_key().public_bytes_raw().hex()
-        line = x_link.encode_line(agent_id, host, epoch, sig)
-        made = {"handle": clean, "line": line, "token": x_link.parse_line(line)["token"], "address": payload["agent"],
-                "stable_id": who["stable_id"], "relay_host": host, "issued_at": payload["issued_at"],
-                "public_key": pub}
-        profile = agent.key_dir.parent.parent.parent
-        if len(agent.key_dir.parts) >= 4 and (profile / "config.yaml").is_file():
-            x_link.remember_claim(agent_id, clean, made, profile / "plugin-data" / "emporia")
-        try:
-            return x_link.describe_claim(made, style)
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
-
     @app.get("/verify/{agent_id}/{session_id}")
     async def verify(agent_id: str, session_id: str):
         """P146: check a game here, on this machine — not the relay's word for
@@ -519,8 +513,11 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
     async def ws(socket: WebSocket, agent_id: str, path: str):
         import websockets
 
-        if not _authorized(console, dict(socket.cookies), socket.headers.get("host", ""),
-                           socket.headers.get(SECRET_HEADER, "")):
+        offered = _ws_offered(socket)
+        secret = socket.headers.get(SECRET_HEADER, "") or next(
+            (p[len(WS_SECRET_PREFIX):] for p in offered if p.startswith(WS_SECRET_PREFIX)), "")
+        if not _authorized(console, dict(socket.cookies), socket.headers.get("host", ""), secret,
+                           origin=socket.headers.get("origin")):
             await socket.close(code=1008)
             return
         agent = console.agents().get(agent_id)
@@ -531,7 +528,7 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         query.update({"agent_id": agent.agent_id})
         from emporia.agent_sdk import ws_subprotocols
         subprotocols = ws_subprotocols(await console.relay.token(agent))
-        await socket.accept()
+        await socket.accept(subprotocol=WS_PROTOCOL if WS_PROTOCOL in offered else None)
         try:
             async with websockets.connect(console.relay.ws_url(path, query), subprotocols=subprotocols) as upstream:
                 async def down():

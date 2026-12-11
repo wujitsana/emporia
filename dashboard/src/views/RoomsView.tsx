@@ -202,7 +202,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
         model={postParts(body ?? m.content)?.model ?? null}
         // P23-4: checked against the *stored* content (the envelope for an encrypted room: that is what was signed).
         verified={m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? "")}
-        replayed={m.replayed} />,
+        replayed={m.replayed} sender={m.sender_id} />,
     };
   });
 

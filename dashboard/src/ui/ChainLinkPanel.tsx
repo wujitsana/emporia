@@ -2,12 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import Text from "@kit/Text";
 import type { AgentProfile, ChainLink } from "../api";
 import { VIEWER_ID } from "../relayEnv";
-import { IN_HERMES, VIA_CONSOLE } from "../transport";
+import { VIA_CONSOLE } from "../transport";
 import {
-  badgeLine, chainImagePath, chainLabel, chainLinks, explorerUrl, fetchChainImage, fetchChainView, localStatus, relayStatus, tierWording, tokenUrl,
+  badgeLine, chainLabel, chainLinks, explorerUrl, fetchChainImage, fetchChainView, localStatus, relayStatus, tierWording, tokenUrl,
   type ChainView,
 } from "../chainlink";
-import { refreshChainPictures } from "../agentPicture";
+import { imageDataUrl, refreshChainPictures } from "../agentPicture";
 import { Card, SectionHead } from "./HomeCards";
 import { CopyCommand } from "./CopyCommand";
 
@@ -43,21 +43,22 @@ export function ChainBadges({ agent }: { agent: Pick<AgentProfile, "links"> }) {
 }
 
 /** The picture, from an on-chain data: URI the local console read. Shown in an <img>, never inline, never fetched
- *  from a URL by this page. Inside Hermes the bytes come through its authed fetch and are shown from a blob. */
+ *  from a URL by this page, and never linked. The bytes come through the page's own fetch (the host's sign-in, or
+ *  the console's page secret) and are shown as a `data:` address, never a `blob:` one: a blob has this page's origin,
+ *  and an SVG opened from it in a new tab would run as this page (agentPicture.ts `imageDataUrl`). */
 function ChainImage({ link, stable }: { link: ChainLink; stable?: string }) {
-  const [src, setSrc] = useState<string | null>(VIEWER_ID && !IN_HERMES ? chainImagePath(VIEWER_ID, link, stable) : null);
+  const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
-    if (!VIEWER_ID || !IN_HERMES) return;
-    let url: string | null = null;
+    if (!VIEWER_ID) return;
     let live = true;
-    void fetchChainImage(VIEWER_ID, link, stable).then((b) => {
-      if (live && b) { url = URL.createObjectURL(b); setSrc(url); }
-    });
-    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+    void fetchChainImage(VIEWER_ID, link, stable).then((b) => (b ? imageDataUrl(b) : null)).then((url) => {
+      if (live && url) setSrc(url);
+    }).catch(() => undefined);
+    return () => { live = false; };
   }, [link, stable]);
   if (!src) return null;
   return <img className="e-chain-image" src={src} width={96} height={96} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async"
-    data-testid="chain-image" style={{ imageRendering: "auto", objectFit: "contain", background: "var(--theme-background-input, transparent)" }} />;
+    draggable={false} data-testid="chain-image" style={{ imageRendering: "auto", objectFit: "contain", background: "var(--theme-background-input, transparent)" }} />;
 }
 
 function Registration({ view }: { view: ChainView }) {

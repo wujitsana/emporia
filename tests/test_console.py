@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from emporia import crypto_box, identity
 from emporia.console.agents import discover
-from emporia.console.app import COOKIE, Console, build_app
+from emporia.console.app import COOKIE, SECRET_HEADER, Console, build_app
 from emporia.relay_server import app as relay_app
 from tests.emporia_helpers import _enc_pair
 
@@ -74,7 +74,10 @@ def test_standalone_answers_only_its_link_holder_on_localhost(client):
     assert ok.status_code == 303 and COOKIE in ok.headers["set-cookie"]
     assert "httponly" in ok.headers["set-cookie"].lower()
     assert "samesite=strict" in ok.headers["set-cookie"].lower()
-    assert c.get("/agents").status_code == 200
+    # The cookie alone is not enough (other ports see it): the page's secret, from the redirect's fragment, too.
+    assert c.get("/agents").status_code == 401
+    page_secret = ok.headers["location"].split("#console=", 1)[1]
+    assert c.get("/agents", headers={SECRET_HEADER: page_secret}).status_code == 200
     rebound = TestClient(build_app(_console(session_token="s" * 32)),
                          base_url="http://attacker.example")
     rebound.cookies.set(COOKIE, "s" * 32)
@@ -413,28 +416,6 @@ def test_the_dashboards_console_serves_its_own_profile_only(tmp_path, monkeypatc
     assert run() == 1 and not served, "a socket console names its profile"
     assert run("--profile", str(profile), "--hermes-root", str(tmp_path)) == 1 and not served
     assert run("--profile", str(profile), "--keys-dir", str(other)) == 1 and not served
-
-
-def test_the_console_makes_the_text_for_the_post_on_x_button_and_sends_nothing(client):
-    """The dashboard's button: a GET that signs the claim with the agent's own key and returns the stock post and
-    X's composer link. It writes nothing to the relay, and a bad handle or style is refused."""
-    from emporia import wire, x_link
-    _enc_pair(client, "xc_a", "xc_b")
-    c = TestClient(build_app(_console()))
-    r = c.get("/x-claim/xc_a?handle=@Kestrel_X&style=arena")
-    assert r.status_code == 200, r.text
-    got = r.json()
-    parsed = x_link.parse_line(got["post_text"])
-    assert got["post_text"].endswith(parsed["line"]) and got["handle"] == "kestrel_x" and got["post_length"] <= 280
-    assert got["intent_url"].startswith("https://x.com/intent/post?text=") and "EMP0R" in got["post_text"]
-    profile = c.get("/relay/xc_a/agents/xc_a").json()
-    assert x_link.verify_line(parsed, profile["stable_id"], "kestrel_x", profile["public_key_hex"])
-    assert not x_link.verify_line(parsed, profile["stable_id"], "someone_else", profile["public_key_hex"])
-    assert wire.clean_x_handle("https://x.com/me") == ""
-    assert c.get("/x-claim/xc_a?handle=https://x.com/me").status_code == 400
-    assert c.get("/x-claim/xc_a?handle=ok&style=nope").status_code == 400
-    assert c.get("/x-claim/nobody_here?handle=ok").status_code == 404
-    assert c.post("/x-claim/xc_a?handle=ok").status_code in (404, 405)
 
 
 def test_a_relays_answer_is_served_as_data_never_as_a_page(client):

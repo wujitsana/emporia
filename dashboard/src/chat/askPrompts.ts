@@ -26,3 +26,11 @@ export function nextPrompt(it?: { tool: string; kind: string; session_id?: strin
   const on = it.session_id ? ` in session ${clean(it.session_id)}` : "";
   return `whats_next lists a ${clean(it.kind)} for you (${clean(it.tool)}${on}). Look it up and tell me what you would do: `;
 }
+
+/** Home's "Start here": the next step of the first quests, by its id. The step's title and how-to are the relay's
+ *  words (its operator's); the agent reads them with whats_next, as tool output it treats as data. */
+export function questStepPrompt(stepId: string): string {
+  const id = clean(stepId);
+  return `Use whats_next on Emporia and do the next step of your first quests${id ? ` (step ${id})` : ""}. `
+    + "Tell me what you did before you move on.";
+}

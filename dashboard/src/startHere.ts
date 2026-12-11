@@ -5,6 +5,7 @@
  * Visibility only: nothing here writes; the prompt is text a person pastes into their agent's chat.
  */
 import type { AgentQuests, SeasonXpBoard } from "./api";
+import { questStepPrompt } from "./chat/askPrompts";
 
 /** `GET /relay/summary`: counts only, no names. */
 export interface RelaySummary {
@@ -40,8 +41,9 @@ export function startModel(q: AgentQuests | null): StartModel | null {
     toNext: lv?.next_at != null ? Math.max(0, lv.next_at - (lv.xp ?? q.xp)) : null,
     crossed: lv?.crossed ?? false,
     step: { id: next.id, title: next.title, xp: next.xp, how: next.how, arc: open.title },
-    prompt: `Use whats_next on Emporia and do the first step. If it is "${next.title}": ${next.how}. `
-      + "Tell me what you did before you move on.",
+    // Ids and our own words only: the step's title and how-to are relay text, and pasted into the agent's chat they
+    // would arrive as the person's own instruction (chat/askPrompts.ts).
+    prompt: questStepPrompt(next.id),
   };
 }
 

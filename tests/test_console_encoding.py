@@ -6,9 +6,7 @@ from emporia.console import relay as console_relay
 
 
 def test_accept_encoding_is_not_forwarded():
-    assert "accept-encoding" in console_relay._DROP
-    sent = {k: v for k, v in {"Accept-Encoding": "gzip, deflate, br", "Accept": "application/json"}.items()
-            if k.lower() not in console_relay._DROP}
+    sent = console_relay.forwarded_headers({"Accept-Encoding": "gzip, deflate, br", "Accept": "application/json"})
     assert sent == {"Accept": "application/json"}
 
 
