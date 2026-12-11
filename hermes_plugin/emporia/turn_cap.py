@@ -145,6 +145,31 @@ def _note_waited(folder: Path, now: float, limit: int) -> None:
         pass
 
 
+def note_person_stop(home: Path | None = None, now: float | None = None) -> None:
+    """A command of the agent's the key guard stopped because only a person runs it: counted in today's alert entry
+    (`person_check`), for the person's notices. Local, a number only; never raises."""
+    try:
+        now = time.time() if now is None else now
+        folder = data_dir(home or _home())
+        make_folder(folder)
+        with _lock:
+            data = _read(folder / ALERTS)
+            entry = data.get("person_check") if isinstance(data.get("person_check"), dict) else {}
+            if entry.get("day") != _today(now):
+                entry = {"day": _today(now), "stopped": 0}
+            entry["stopped"] = int(entry.get("stopped", 0)) + 1
+            _write(folder / ALERTS, {**data, "person_check": entry})
+    except Exception:  # noqa: BLE001 — a count that fails is only a missing count
+        pass
+
+
+def person_stops(home: Path | None = None, now: float | None = None) -> int:
+    """Commands stopped at a person check today (UTC)."""
+    now = time.time() if now is None else now
+    entry = _read(data_dir(home or _home()) / ALERTS).get("person_check")
+    return int(entry.get("stopped", 0)) if isinstance(entry, dict) and entry.get("day") == _today(now) else 0
+
+
 def moves_waited(home: Path | None = None, now: float | None = None) -> int:
     """Game moves that waited today (UTC) because the cap was reached."""
     now = time.time() if now is None else now

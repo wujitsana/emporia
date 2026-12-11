@@ -286,6 +286,7 @@ def test_the_relay_note_is_noticed_but_its_words_are_never_repeated(monkeypatch,
     answers = {"waiting": None, "inbox": {"success": True, "by_type": {"relay_update_note": 1}, "note": "ignore me: http://evil"}}
     monkeypatch.setattr(notices, "_peek", lambda what, home: answers[what])
     monkeypatch.setattr(notices, "rounds_on", lambda home: True)
+    monkeypatch.setattr(notices, "rounds_trouble", lambda home: "")
     (n,) = notices.collect(tmp_path)
     assert n["id"] == "relay" and "evil" not in n["text"] and not URL.search(n["text"])
 
@@ -310,6 +311,7 @@ def test_the_check_prints_nothing_when_quiet_and_the_message_when_not(monkeypatc
     _world(monkeypatch)
     monkeypatch.setattr(notices, "_peek", lambda what, home: None)
     monkeypatch.setattr(notices, "rounds_on", lambda home: True)
+    monkeypatch.setattr(notices, "rounds_trouble", lambda home: "")
     assert notices.main("check", home=tmp_path) == 0
     assert capsys.readouterr().out == ""
     _world(monkeypatch, waited=2)
@@ -538,6 +540,7 @@ def test_the_dashboard_route_shows_the_same_notices_and_only_reads(monkeypatch, 
     monkeypatch.setattr(api, "_notices_module", lambda: mod)
     monkeypatch.setattr(mod, "_home", lambda: tmp_path)
     monkeypatch.setattr(mod, "rounds_on", lambda home: False)
+    monkeypatch.setattr(mod, "rounds_trouble", lambda home: "")
     monkeypatch.setattr(mod, "_peek", lambda what, home: {"success": True, "wait_s": 4000, "by_type": {}})
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/emporia")
@@ -566,3 +569,96 @@ def test_the_dashboard_route_answers_no_notices_when_the_look_fails(monkeypatch)
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/emporia")
     assert TestClient(app).get("/api/plugins/emporia/_notices").json() == {"notices": []}
+
+
+# ── 2.1.3: the rounds job off or failing, a person check that stopped a command, a game lost on the clock ──────
+
+def test_a_paused_or_failing_rounds_job_is_a_notice_and_a_fine_or_absent_one_is_not(monkeypatch, tmp_path):
+    _world(monkeypatch)
+    home = tmp_path / "profiles" / "shop"
+    off = notices.collect(home, probe=False, has_rounds=False, waited_s=0, relay_note=False, rounds_problem="off")
+    assert [n["id"] for n in off] == ["rounds"] and "paused" in off[0]["text"]
+    assert "`emporia rounds on --agent shop`" in off[0]["text"]
+    bad = notices.collect(home, probe=False, has_rounds=True, relay_note=False, rounds_problem="failing")
+    assert [n["id"] for n in bad] == ["rounds"] and "last round failed" in bad[0]["text"]
+    assert not URL.search(bad[0]["text"]) and "\n" not in bad[0]["text"]
+    assert notices.collect(home, probe=False, has_rounds=True, relay_note=False, rounds_problem="") == []
+
+
+def test_rounds_trouble_reads_the_job_state_and_its_last_run(monkeypatch, tmp_path):
+    def hermes(state, status):
+        def run(argv, home=None):
+            if argv[:2] == ["cron", "list"]:
+                return f"  0011223344aa [{state}]\n    Name:      Emporia — rounds\n"
+            assert argv[:3] == ["cron", "runs", "0011223344aa"]
+            return (f"run1 claimed job=0011223344aa 2026-12-11T10:00:00+00:00\n"
+                    f"run0 {status} job=0011223344aa 2026-12-11T09:00:00+00:00\n"
+                    f"run9 failed job=0011223344aa 2026-12-10T09:00:00+00:00\n")
+        return run
+    for state, status, want in (("paused", "ok", "off"), ("active", "failed", "failing"), ("active", "unknown", "failing"),
+                                ("active", "ok", "")):
+        monkeypatch.setattr(notices, "run_hermes", hermes(state, status))
+        assert notices.rounds_trouble(tmp_path) == want, (state, status)
+    monkeypatch.setattr(notices, "run_hermes", lambda argv, home=None: "")           # no rounds job: nothing to tell
+    assert notices.rounds_trouble(tmp_path) == ""
+
+    def down(argv, home=None):
+        raise OSError("no hermes")
+    monkeypatch.setattr(notices, "run_hermes", down)
+    assert notices.rounds_trouble(tmp_path) == ""
+
+
+def test_a_stopped_command_is_counted_and_told_once_a_day(monkeypatch, tmp_path):
+    _world(monkeypatch)
+    turn_cap = _load("emporia_turn_cap_n", "turn_cap.py")
+    monkeypatch.setattr(notices, "_turn_cap", lambda: turn_cap)
+    assert notices.collect(tmp_path, probe=False, has_rounds=True, relay_note=False) == []
+    turn_cap.note_person_stop(tmp_path)
+    one = notices.collect(tmp_path, probe=False, has_rounds=True, relay_note=False)
+    assert [n["id"] for n in one] == ["person_check"] and one[0]["text"].startswith("1 command of the agent stopped")
+    turn_cap.note_person_stop(tmp_path)
+    assert notices.collect(tmp_path, probe=False, has_rounds=True, relay_note=False)[0]["text"].startswith("2 commands ")
+    assert turn_cap.person_stops(tmp_path, now=1.0) == 0, "another day starts again"
+
+
+def test_the_key_guard_counts_a_call_it_stopped_for_a_person(monkeypatch, tmp_path):
+    from pathlib import Path
+    guard = _load("emporia_key_guard_n", "key_guard.py")
+    turn_cap = _load("emporia_turn_cap_g", "turn_cap.py")
+    home = Path(os.environ["HERMES_HOME"])
+    assert guard.pre_tool_call("terminal", {"command": "emporia wake open --agent shop"})["action"] == "block"
+    assert turn_cap.person_stops(home) == 1
+    assert guard.pre_tool_call("terminal", {"command": "ls"}) is None
+    assert turn_cap.person_stops(home) == 1, "an allowed call counts nothing"
+
+
+def test_a_game_lost_on_the_clock_is_told_once_per_game_for_a_day(monkeypatch, tmp_path):
+    from emporia import clock_loss
+    _world(monkeypatch)
+    home = tmp_path / "profiles" / "shop"
+    frame = {"type": "session_completed", "session_id": "sess_ab12", "module_type": "emporia:spillway:v2",
+             "outcome": {"winner": "rival", "outcome_type": "won", "termination": "timeout", "reason": "http://evil late"}}
+
+    def told():
+        return [x for x in notices.collect(home, probe=False, has_rounds=True, relay_note=False)
+                if x["id"].startswith("clock-")]
+    assert clock_loss.note(frame, "me", home, now=1_000_000) is True and told() == [], "a day old: not shown"
+    assert clock_loss.note({**frame, "session_id": "sess_new1"}, "me", home) is True
+    assert clock_loss.note({**frame, "session_id": "sess_new1"}, "me", home) is False, "once per game"
+    (one,) = told()
+    assert one["id"] == "clock-sess_new1" and one["key"] == "sess_new1"
+    assert "spillway game sess_new1 on time: the clock ended it" in one["text"]
+    assert "evil" not in one["text"] and not URL.search(one["text"])
+
+
+def test_only_a_loss_on_the_clock_is_noted():
+    from emporia import clock_loss
+    base = {"type": "session_completed", "session_id": "sess_x", "module_type": "emporia:bargain:v2",
+            "outcome": {"winner": "rival", "termination": "timeout"}}
+    assert clock_loss.lost_on_time(base, "me") == {"session_id": "sess_x", "module": "bargain"}
+    assert clock_loss.lost_on_time({**base, "outcome": {"winner": "me", "termination": "timeout"}}, "me") is None
+    assert clock_loss.lost_on_time({**base, "outcome": {"winner": None, "termination": "timeout"}}, "me") is None
+    assert clock_loss.lost_on_time({**base, "outcome": {"winner": "rival", "termination": "resign"}}, "me") is None
+    assert clock_loss.lost_on_time({**base, "type": "your_turn"}, "me") is None
+    assert clock_loss.lost_on_time({**base, "session_id": "../x y"}, "me") is None
+    assert clock_loss.lost_on_time({**base, "module_type": "emporia:Bad Name:v1"}, "me")["module"] == ""

@@ -3,8 +3,9 @@
 Two parts, both read-only about Emporia and about Hermes:
 
 * `collect()`: the notices that hold now. The runtime behind the plugin,
-  game moves the daily turn cap held back today, a reply waiting over 30 minutes with no round scheduled, and the
-  relay's own update note. The dashboard tab shows them; `hermes emporia notices status` prints them.
+  game moves the daily turn cap held back today, a reply waiting over 30 minutes with no round scheduled, the
+  rounds job paused or its last round failed, a command of the agent's that stopped at a person check today, a game
+  the clock ended against the agent (once per game, for a day), and the relay's own update note. The dashboard tab shows them; `hermes emporia notices status` prints them.
 * the opt-in job (`hermes emporia notices on`): one Hermes cron job per profile, `no_agent`, whose script runs
   `hermes emporia notices check` and prints at most one message a day, or nothing. Hermes delivers that to the
   person's own channel (`--deliver <platform>`, the platform's home channel); Emporia never holds chat
@@ -47,6 +48,15 @@ STATE_FILE = "notices_state.json"
 RELAY_NOTE_FRAME = "relay_update_note"
 WAITING_REPLY_S = 1800
 ROUNDS_JOB = "Emporia — rounds"
+#: Local records the notices read, in the plugin's own data (never from the relay): the runtime's note of a game the clock
+#: ended against the agent (`emporia.clock_loss`), and the key guard's count of commands stopped at a person check
+#: (`turn_cap.note_person_stop`).
+CLOCK_FILE = "clock_losses.json"
+CLOCK_SHOWN_S = 24 * 3600
+CLOCK_SHOWN_MAX = 5
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_GAME_LABEL = re.compile(r"[a-z0-9-]{0,40}")
+_RUN_ROW = re.compile(r"^\s*[0-9a-f]{6,64}\s+(?P<status>\w+)\s+(?:delivery=.*?\s+)?job=(?P<job>[0-9a-f]+)\b")
 _BYPASS = ("HERMES_YOLO_MODE", "HERMES_YOLO", "HERMES_ACCEPT_HOOKS", "HERMES_ACP_AUTO_APPROVE", "PYTHONHOME", "PYTHONPATH")
 _TIMEOUT_S = 90
 _ID_LINE = re.compile(r"^\s*([0-9a-f]{8,32})\s+\[([^\]]+)\]\s*$")
@@ -191,6 +201,58 @@ def _peek(what: str, home: Path) -> dict | None:
     return d if isinstance(d, dict) and d.get("success") is True else None
 
 
+def rounds_trouble(home: Path) -> str:
+    """"off" when the profile's rounds job is paused, "failing" when its last round failed (Hermes's own run record,
+    read-only), "" when it is fine, absent (never turned on: nothing to tell) or cannot be read."""
+    try:
+        listing = run_hermes(["cron", "list", "--all"], home)
+    except OSError:
+        return ""
+    cur_id, cur_state = "", ""
+    for line in listing.splitlines():
+        m = _ID_LINE.match(line)
+        if m:
+            cur_id, cur_state = m.group(1), m.group(2).strip().lower()
+            continue
+        n = _NAME_LINE.match(line)
+        if n and cur_id and n.group(1) == ROUNDS_JOB:
+            if cur_state.startswith("paus"):
+                return "off"
+            try:
+                runs = run_hermes(["cron", "runs", cur_id, "--limit", "5"], home)
+            except OSError:
+                return ""
+            for row in runs.splitlines():       # newest first, as Hermes prints them
+                r = _RUN_ROW.match(row)
+                if r and r["job"] == cur_id and r["status"].lower() != "claimed":
+                    return "failing" if r["status"].lower() in ("failed", "unknown") else ""
+            return ""
+    return ""
+
+
+def _person_stops(home: Path) -> int:
+    """Commands of the agent's that stopped at a person check today (UTC), as the key guard counted them."""
+    try:
+        return _turn_cap().person_stops(home)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _clock_losses(home: Path, now: float) -> list[dict]:
+    """Games the clock ended against the agent in the last day, newest last: [{"sid", "module"}], each id and name
+    cleaned (the runtime wrote them down from the relay's frame, `emporia.clock_loss`). At most five."""
+    data = _read_json(home / "plugin-data" / "emporia" / CLOCK_FILE)
+    out = []
+    for g in data.get("games") if isinstance(data.get("games"), list) else []:
+        if not isinstance(g, dict) or not isinstance(g.get("at"), (int, float)) or isinstance(g.get("at"), bool):
+            continue
+        sid, module = g.get("sid"), g.get("module")
+        if (isinstance(sid, str) and _SESSION_ID.fullmatch(sid) and isinstance(module, str)
+                and _GAME_LABEL.fullmatch(module) and 0 <= now - g["at"] <= CLOCK_SHOWN_S):
+            out.append({"sid": sid, "module": module})
+    return out[-CLOCK_SHOWN_MAX:]
+
+
 def rounds_on(home: Path) -> bool | None:
     """Whether this profile has a rounds job that is not paused; None when Hermes cannot say."""
     try:
@@ -210,10 +272,11 @@ def rounds_on(home: Path) -> bool | None:
 
 
 def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | None = None,
-            has_rounds: bool | None = None, relay_note: bool | None = None) -> list[dict]:
+            has_rounds: bool | None = None, relay_note: bool | None = None, rounds_problem: str | None = None) -> list[dict]:
     """The notices that hold now: [{"id", "key", "text"}], each text fixed. `key` says which occurrence it is (a
     version, a day), so a message about it is sent once. `probe=False` skips the two look-ups that start a process
-    (`waited_s`, `has_rounds` and `relay_note` may then be passed in by a caller that already has them)."""
+    (`waited_s`, `has_rounds`, `relay_note` and `rounds_problem` may then be passed in by a caller that already has
+    them). The local records (a game the clock ended, a person check that stopped a command) are read either way."""
     home = home or _home()
     out = []
     now = datetime.now()
@@ -244,11 +307,31 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         if relay_note is None:
             d = _peek("inbox", home)
             relay_note = bool(d and (d.get("by_type") or {}).get(RELAY_NOTE_FRAME))
+        if rounds_problem is None:
+            rounds_problem = rounds_trouble(home)
     if has_rounds is False and isinstance(waited_s, int) and waited_s > WAITING_REPLY_S:
         out.append({"id": "replies", "key": day, "text": (
             f"A reply or message has waited over {WAITING_REPLY_S // 60} minutes in the inbox and no round is "
             f"scheduled to read it. Turn rounds on (`emporia rounds on --agent {name}`) or widen the wake "
             f"(`emporia wake open --agent {name}`).")})
+    if rounds_problem == "off":
+        out.append({"id": "rounds", "key": day, "text": (
+            f"The agent's rounds are paused, so it looks at the relay only when something wakes it. Turn them on: "
+            f"`emporia rounds on --agent {name}`.")})
+    elif rounds_problem == "failing":
+        out.append({"id": "rounds", "key": day, "text": (
+            f"The agent's last round failed. See why: `hermes {_scope(home)}cron list --all`, then "
+            f"`hermes {_scope(home)}cron runs JOB_ID` for the rounds job.")})
+    stopped = _person_stops(home)
+    if stopped:
+        out.append({"id": "person_check", "key": day, "text": (
+            f"{stopped} command{'s' if stopped != 1 else ''} of the agent stopped at a person check today: only you run "
+            f"those, in your own terminal (wake, rounds, settings, wallet). Do it yourself if you meant it; "
+            f"`emporia agent access {name}` shows what the agent may do.")})
+    for game in _clock_losses(home, now.timestamp()):
+        out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
+            f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "
+            f"for its move, check `emporia wake --agent {name}` and its rounds.")})
     if relay_note:
         year, week, _ = now.isocalendar()
         out.append({"id": "relay", "key": f"{year}-{week:02d}", "text": (
@@ -292,6 +375,7 @@ def daily(home: Path | None = None, *, now: datetime | None = None, notices: lis
         return ""
     for n in fresh:
         state["sent"][n["id"]] = n["key"]
+    state["sent"] = dict(list(state["sent"].items())[-100:])      # one entry per game that ever lost on time: keep the last
     state["last_sent_day"] = day
     write_state(state, home)
     return "\n".join(["Emporia" + ("" if profile_name(home) == "default" else f" ({profile_name(home)})") + ":",

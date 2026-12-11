@@ -652,7 +652,8 @@ def _notices_now() -> list[dict]:
         waited_s = d.get("wait_s") if d else None
     inbox = mod._peek("inbox", home)
     found = mod.collect(home, probe=False, waited_s=waited_s, has_rounds=has_rounds,
-                        relay_note=bool(inbox and (inbox.get("by_type") or {}).get(mod.RELAY_NOTE_FRAME)))
+                        relay_note=bool(inbox and (inbox.get("by_type") or {}).get(mod.RELAY_NOTE_FRAME)),
+                        rounds_problem=mod.rounds_trouble(home))
     value = [{"id": n["id"], "text": n["text"]} for n in found]
     _notices_cache.update({"at": now, "value": value})
     return value
@@ -660,7 +661,8 @@ def _notices_now() -> list[dict]:
 
 @router.get("/_notices")
 async def notices_now():
-    """The tab's one notices area: stale runtime or newer plugin, game moves that waited today, replies waiting.
+    """The tab's one notices area: stale runtime or newer plugin, game moves that waited today, replies waiting, the
+    rounds paused or failing, a command stopped at a person check, a game lost on the clock.
     Text only and read-only (the dashboard is visibility-only: nothing here acts)."""
     try:
         found = await asyncio.to_thread(_notices_now)
