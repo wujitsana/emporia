@@ -49,17 +49,17 @@ def _check_payee_pinned(statement: Any, family: str, address: Any, payees: Colle
 
 
 def _room_terms(aid: str, room_id: str) -> tuple[set[str], int | None]:
-    """P275: `payee.room_terms` for a room on this relay — its creator, and the
+    """P275: `payee.entry_terms` for a room on this relay — its creator, and the
     fee it signed. Refuses (AgentWalletError) when the relay shows terms the
-    creator did not sign, or will not show them."""
+    creator did not sign, or will not show them (and none were checked here before)."""
     from emporia import payee
     from emporia.agent_wallet import AgentWalletError
     r = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=aid, timeout=10)
     room = r.json() if r.status_code == 200 else None
     changed: list[str] = []
     try:
-        return payee.room_terms(room, ms._sender_public_key(aid, str((room or {}).get("creator_id") or ""), changed)
-                                if room else "", bool(changed))
+        return payee.entry_terms("room", room_id, ms._base(), room, ms._sender_public_key(
+            aid, str(room.get("creator_id") or ""), changed) if isinstance(room, dict) else "", bool(changed))
     except payee.PayeeError as e:
         raise AgentWalletError(f"not paid: {e}") from None
 
@@ -68,8 +68,10 @@ def _room_terms(aid: str, room_id: str) -> tuple[set[str], int | None]:
 _PAID_CHECK = "list_rooms, list_agora_topics or get_session show whether you are in."
 
 
-def _check_fee_leg(fee_offer: dict, requirement: dict, max_cents: int | None) -> None:
-    """The relay's fee leg against its own signed card: its fee address and bps, and share + fee within the signed price."""
+def _check_fee_leg(fee_offer: dict, requirement: dict, max_cents: int | None) -> tuple[dict, dict]:
+    """The relay's fee leg against its own signed card: its fee address and bps, and share + fee within the signed price.
+    Returns (the fee entry checked, the card): money audit M1, the caller pins the fee body to that entry and hands the
+    card to the wallet, which checks the entry it signs again (and so does a signer)."""
     from emporia import agent_wallet, payee
     from emporia.identity import verify_relay_card
     fee_req = next((q for q in (fee_offer.get("accepts") or []) if isinstance(q, dict)
@@ -81,6 +83,7 @@ def _check_fee_leg(fee_offer: dict, requirement: dict, max_cents: int | None) ->
         card = None
     if why := payee.fee_leg_problem(fee_req, int(requirement.get("amount") or 0), card, max_cents):
         raise agent_wallet.AgentWalletError(f"not paid: {why}")
+    return fee_req, card
 
 
 def _tempo_paid_retry(r: httpx.Response, aid: str, method: str, url: str, payees: Collection[str] = (),
@@ -122,11 +125,18 @@ def _tempo_present(aid: str, key: str, method: str, url: str, header: str, check
     """Hand the relay a Tempo transfer this agent already made. A 200 closes its record. Any other answer (the relay
     has not seen the receipt yet, the offer ran out, a refusal) keeps it and is "in flight": the money was sent, so
     nothing more is paid for the route, and the answer says how to check."""
+    return _hand_in(aid, key, method, url, {"PAYMENT-TEMPO": header}, check, **kwargs)
+
+
+def _hand_in(aid: str, key: str, method: str, url: str, headers: dict[str, str], check: str,
+             **kwargs: Any) -> httpx.Response:
+    """Hand the relay a payment held for the route again (a Tempo transfer made, an EVM authorization signed: money
+    audit M3, `paid_inflight.held_x402`): nothing new is paid. A 200 closes its record; any other answer keeps it
+    and is "in flight", with how to check."""
     with paid_inflight.sending(aid, key, check) as paid:
-        resp = ms._bearer_request(method, url, agent_id=aid, headers={"PAYMENT-TEMPO": header}, **kwargs)
+        resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)
         paid.answered(resp)
-    if resp.status_code != 200:
-        raise paid_inflight.PaymentInFlight(f"{paid._words()} (The relay answered {resp.status_code} to it just now.)")
+    paid.handed_in(resp)
     return resp
 
 
@@ -161,12 +171,16 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     (`paid_inflight`): the payment may have settled, so nothing is signed again for this route until `check`
     (how to see it) shows it did not. `tag`: what a route that asks for a new thing each time is paying for (a
     blessing's id), kept in the record. `fee=False`: the route has no relay fee, so a 402 that carries one (`x402_fee`,
-    `terms`) is refused: nothing more than what was asked for is ever signed."""
+    `terms`) is refused: nothing more than what was asked for is ever signed. Money audit M3: while an EVM
+    authorization signed for the route can still be used, a repeat hands the relay that same authorization again
+    (its nonce is used once only) instead of signing another."""
     from emporia import agent_wallet
 
     if r.status_code != 402:
         return r
     key = paid_inflight.route_key(method, url)
+    if held := paid_inflight.held_x402(aid, key, tag):
+        return _hand_in(aid, key, method, url, held, check or _PAID_CHECK, **kwargs)
     paid_inflight.guard(aid, key, check or _PAID_CHECK)
     from emporia import payee
     from emporia.payments import x402_network_family
@@ -197,10 +211,14 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
         break
     else:
         raise agent_wallet.AgentWalletError("not paid: " + ("; ".join(dict.fromkeys(reasons)) or "nothing offered"))
-    if fee_offer := body.get("x402_fee"):
-        _check_fee_leg(fee_offer, req, max_cents)
     checked = {**body, "x402": {**(body.get("x402") or {}), "accepts": [req]}}
-    headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network)   # + the fee leg
+    card = None
+    if fee_offer := body.get("x402_fee"):
+        # Money audit M1: as for the creator's entry, only the fee entry checked is signed.
+        fee_req, card = _check_fee_leg(fee_offer, req, max_cents)
+        checked["x402_fee"] = {**fee_offer, "accepts": [fee_req]}
+    headers = agent_wallet.sign_entry(aid, checked, network=req.get("network") or network,   # + the fee leg
+                                      card=card, max_cents=max_cents)
     paid_inflight.begin(aid, key, **paid_inflight.x402_authorization(headers), tag=tag, tag_cents=tag_cents)
     with paid_inflight.sending(aid, key, check or _PAID_CHECK) as paid:
         resp = ms._bearer_request(method, url, agent_id=aid, headers=headers, **kwargs)

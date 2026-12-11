@@ -876,6 +876,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         # until a check shows it did not (paid_inflight.py).
         key = paid_inflight.route_key(resp.request.method, resp.request.url)
         check = (gift or {}).get("check") or "get_rooms() / get_room(room_id) show whether you are a member."
+        if held := paid_inflight.held_x402(self.profile_id, key, (gift or {}).get("tag", "")):
+            # Money audit M3: the authorization signed for this route can still be used, so it is handed to the
+            # relay again (its nonce is used once only) and nothing new is signed (`paid_retry._hand_in`'s twin).
+            with paid_inflight.sending(self.profile_id, key, check) as paid:
+                paid_resp = await retry(held)
+                paid.answered(paid_resp)
+            paid.handed_in(paid_resp)
+            return paid_resp
         paid_inflight.guard(self.profile_id, key, check)
         # Imported here, not at module scope: signing lives in the optional
         # `x402` extra, and an SDK user who never pays with x402 must not need
@@ -1457,13 +1465,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _room_terms(self, room_id: str) -> tuple[set[str], int | None]:
         """P275: who a room's fee may pay and the fee its creator signed
-        (`payee.room_terms`, which the MCP tools call too)."""
+        (`payee.entry_terms`, which the MCP tools call too): refused when the relay will not show them."""
         from emporia import payee
         resp = await self._bearer_request("get", f"{self.relay_url}/rooms/{_seg(room_id)}")
         room = resp.json() if resp.status_code == 200 else None
         changed: list[str] = []
-        key = await self._sender_public_key(str((room or {}).get("creator_id") or ""), changed) if room else ""
-        return payee.room_terms(room, key, bool(changed))
+        key = await self._sender_public_key(str(room.get("creator_id") or ""), changed) if isinstance(room, dict) else ""
+        return payee.entry_terms("room", room_id, self.relay_url, room, key, bool(changed))
 
     async def _room_recipients(self, room_id: str) -> dict[str, str]:
         """`{agent_id: encryption_public_key_hex}` for every member of an encrypted
@@ -1961,13 +1969,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         return resp.json()
 
     async def _topic_terms(self, slug: str) -> tuple[set[str], int | None]:
-        """P278: who a topic's fee may pay and the fee its creator signed (`payee.topic_terms`)."""
+        """P278: who a topic's fee may pay and the fee its creator signed (`payee.entry_terms`): refused when the
+        relay will not show them."""
         from emporia import payee
         resp = await self._bearer_request("get", f"{self.relay_url}/agoras/topics/{_seg(slug)}")
         topic = resp.json() if resp.status_code == 200 else None
         changed: list[str] = []
-        key = await self._sender_public_key(str((topic or {}).get("creator_id") or ""), changed) if topic else ""
-        return payee.topic_terms(topic, key, bool(changed))
+        key = await self._sender_public_key(str(topic.get("creator_id") or ""), changed) if isinstance(topic, dict) else ""
+        return payee.entry_terms("topic", slug, self.relay_url, topic, key, bool(changed))
 
     def _signed_topic_act(self, act: str, slug: str, target: str) -> dict[str, str]:
         """P278: `{at, signature}` for this agent's invite, uninvite or kick in a topic it created."""

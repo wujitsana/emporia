@@ -43,7 +43,8 @@ def test_a_room_fee_pays_its_creator_at_most_the_fee_it_signed(client):
         payee.room_terms({**room, "entry_fee_cents": 900}, key)          # the relay raised the fee
     with pytest.raises(payee.PayeeError, match="did not sign"):
         payee.room_terms(room, identity.get_public_key_hex("someone_else_pb"))
-    assert payee.room_terms(None, "") == (set(), None)                   # not shown to this payer: as before
+    with pytest.raises(payee.PayeeError, match="would not show"):        # money audit M2: not shown, not paid
+        payee.room_terms(None, "")
     # A paid room's card, shown before joining, leaves out the game it is tied to — still its creator's.
     card = {k: v for k, v in room.items() if k != "linked_session_id"} | {"card_only": True}
     assert payee.room_terms(card, key) == ({"pb_owner"}, 150)
@@ -166,6 +167,7 @@ def test_mcp_pays_a_topic_fee_only_to_its_creator_within_the_signed_fee(wallet_e
     assert "PAYMENT-SIGNATURE" in ok.calls[-1]["headers"]
     for relay, why in ((relay_for("pt_owner2", 100, 2_500_000), "more than the 1.00"),
                        (relay_for("pt_owner3", 100, 1_000_000, payee_name="pt_relays_agent"), "not pt_owner3")):
+        (identity.KEY_DIR / "payee_pins.json").unlink(missing_ok=True)   # each a first visit: a topic keeps its creator
         out = subscribe(relay, f"pt_payer_{why[:4].strip()}")
         assert why in str(out), out
         assert not any("PAYMENT-SIGNATURE" in c["headers"] for c in relay.calls)

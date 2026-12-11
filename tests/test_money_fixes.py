@@ -255,13 +255,14 @@ def test_s6_a_fee_leg_through_the_signer_needs_the_creator_leg_it_signed(held): 
     assert r.status_code == 403 and "fee" in json.dumps(r.json()), r.text
 
 
-def test_s6_a_paid_entry_still_pays_both_legs_through_the_signer(held):  # noqa: F811 (the fixture imported above)
+def test_s6_a_paid_entry_still_pays_both_legs_through_the_signer(held, monkeypatch):  # noqa: F811 (the fixture imported above)
+    monkeypatch.setattr(identity, "verify_relay_card", lambda c: {"ok": True})
     body = _challenge_for(200)
     fee_to = Account.create().address
     fee = {"x402Version": 2, "resource": {"url": "http://relay/r"}, "accepts": [dict(
         body["x402"]["accepts"][0], amount=str(2 * 10_000), payTo=fee_to)]}
     body["x402_fee"] = fee
-    headers = agent_wallet.sign_entry(AGENT, body)
+    headers = agent_wallet.sign_entry(AGENT, body, card={"fee_bps": 100, "fee_address": fee_to})
     assert set(headers) == {"PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE"}
 
 

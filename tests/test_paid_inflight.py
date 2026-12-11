@@ -65,6 +65,11 @@ def _signatures(relay):
     return [c for c in relay.calls if "PAYMENT-SIGNATURE" in c["headers"]]
 
 
+def _authorizations(relay):
+    """The distinct authorizations handed to the relay: a repeat hands the same one in again (money audit M3)."""
+    return {c["headers"]["PAYMENT-SIGNATURE"] for c in _signatures(relay)}
+
+
 def test_a_timed_out_x402_entry_says_in_flight_and_a_repeat_signs_nothing(wallet_env):  # noqa: F811
     from emporia import agent_wallet as aw
     relay = _SettlesThenTimesOut(_creator_relay("pi_owner1", 100, 1_000_000))
@@ -78,7 +83,7 @@ def test_a_timed_out_x402_entry_says_in_flight_and_a_repeat_signs_nothing(wallet
     relay.forget_member()                      # the relay shows nothing yet (still settling): 402 again
     second = _join(relay, "pi_payer1", pay_with_x402=True)
     assert second["success"] is False and "in flight" in second["error"]
-    assert len(_signatures(relay)) == 1, "no second authorization was signed"
+    assert len(_authorizations(relay)) == 1, "no second authorization was signed: the same one was handed in"
     assert aw.ledger_spent("pi_payer1") == spent, "and nothing more was counted against the day's total"
 
 
@@ -94,8 +99,10 @@ def test_after_a_check_shows_membership_nothing_is_paid(wallet_env):  # noqa: F8
     assert paid_inflight._read("pi_payer2") == {}, "and the record is closed"
 
 
-def test_after_the_authorization_ran_out_unsettled_a_payment_is_allowed_again(wallet_env):  # noqa: F811
+def test_after_the_authorization_ran_out_unsettled_a_payment_is_allowed_again(wallet_env, monkeypatch):  # noqa: F811
+    """Money audit M3: the chain, not the clock, says it did not settle: its nonce unused, past its deadline."""
     from emporia import agent_wallet as aw
+    monkeypatch.setattr(paid_inflight, "_evm_read", lambda *a: (False, int(time.time()) + 10_000))
     relay = _SettlesThenTimesOut(_creator_relay("pi_owner3", 100, 1_000_000))
     aw.generate("pi_payer3")
     _join(relay, "pi_payer3", pay_with_x402=True)
@@ -105,7 +112,7 @@ def test_after_the_authorization_ran_out_unsettled_a_payment_is_allowed_again(wa
     entries[key]["expires"] = time.time() - 1   # the authorization's validBefore has passed
     paid_inflight._write("pi_payer3", entries)
     _join(relay, "pi_payer3", pay_with_x402=True)
-    assert len(_signatures(relay)) == 2, "a fresh payment was made"
+    assert len(_authorizations(relay)) == 2, "a fresh payment was made"
 
 
 def test_a_server_error_after_the_payment_is_in_flight_too(wallet_env):  # noqa: F811
@@ -122,7 +129,7 @@ def test_a_server_error_after_the_payment_is_in_flight_too(wallet_env):  # noqa:
     relay.__class__ = Broken
     assert "in flight" in _join(relay, "pi_payer4", pay_with_x402=True)["error"]
     assert "in flight" in _join(relay, "pi_payer4", pay_with_x402=True)["error"]
-    assert len(_signatures(relay)) == 1
+    assert len(_authorizations(relay)) == 1
 
 
 def _answering(relay, status, body):
@@ -136,13 +143,19 @@ def _answering(relay, status, body):
     return relay
 
 
-def test_a_refusal_from_the_relay_is_not_in_flight(wallet_env):  # noqa: F811
-    """The relay answered with a refusal (a 403): it said no to the payment, so a retry is its own question."""
+def test_a_refusal_from_the_relay_keeps_the_payment_until_the_chain_says(wallet_env):  # noqa: F811
+    """Money audit M3: a relay can settle a payment and then answer 403. Its word does not end the record: a repeat
+    hands it the same authorization (one nonce, paid once at most), and nothing new is signed or counted."""
     from emporia import agent_wallet as aw
     relay = _answering(_creator_relay("pi_owner5", 100, 1_000_000), 403, {"detail": "Room is full"})
     aw.generate("pi_payer5")
     assert _join(relay, "pi_payer5", pay_with_x402=True)["error"] == "Relay 403"
-    assert paid_inflight._read("pi_payer5") == {}
+    assert len(paid_inflight._read("pi_payer5")) == 1
+    spent = aw.ledger_spent("pi_payer5")
+    again = _join(relay, "pi_payer5", pay_with_x402=True)
+    assert again["success"] is False and "in flight" in again["error"] and "The relay answered 403" in again["error"]
+    assert len(_signatures(relay)) == 2 and len(_authorizations(relay)) == 1, "the same authorization, handed in again"
+    assert aw.ledger_spent("pi_payer5") == spent
 
 
 def test_a_402_to_the_paid_request_is_returned_but_a_repeat_is_held(wallet_env):  # noqa: F811
@@ -153,7 +166,7 @@ def test_a_402_to_the_paid_request_is_returned_but_a_repeat_is_held(wallet_env):
     assert _join(relay, "pi_payer6", pay_with_x402=True)["error"] == "payment_required"
     assert len(paid_inflight._read("pi_payer6")) == 1
     assert "in flight" in _join(relay, "pi_payer6", pay_with_x402=True)["error"]
-    assert len(_signatures(relay)) == 1
+    assert len(_authorizations(relay)) == 1
 
 
 def test_two_calls_cannot_both_sign_for_one_route(wallet_env):  # noqa: F811

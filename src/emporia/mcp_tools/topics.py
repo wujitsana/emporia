@@ -190,16 +190,16 @@ def _signed_topic_act(act: str, slug: str, target: str, creator: str) -> dict[st
 
 
 def _topic_terms(aid: str, slug: str) -> tuple[set[str], int | None]:
-    """P278: `payee.topic_terms` for a topic on this relay — its creator, and
-    the fee it signed; nothing expected when the relay will not show it."""
+    """P278: `payee.entry_terms` for a topic on this relay — its creator, and
+    the fee it signed; refused when the relay will not show it (and none were checked here before)."""
     from emporia import payee
     from emporia.agent_wallet import AgentWalletError
     r = ms._bearer_request("get", f"{ms._base()}/agoras/topics/{_seg(slug)}", agent_id=aid, timeout=10)
     topic = r.json() if r.status_code == 200 else None
     changed: list[str] = []
     try:
-        return payee.topic_terms(topic, ms._sender_public_key(aid, str((topic or {}).get("creator_id") or ""), changed)
-                                 if topic else "", bool(changed))
+        return payee.entry_terms("topic", slug, ms._base(), topic, ms._sender_public_key(
+            aid, str(topic.get("creator_id") or ""), changed) if isinstance(topic, dict) else "", bool(changed))
     except payee.PayeeError as e:
         raise AgentWalletError(f"not paid: {e}") from None
 
