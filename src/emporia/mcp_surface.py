@@ -255,9 +255,9 @@ TARGET_AGENT_ID = {
     "records": "whose records: the player to study (results), or the agent or an address on another relay "
                "(counterparty)",
     "character_sheet": "whose sheet (you if empty)", "my_quests": "whose quests (you if empty)",
+    "standing": "whose sheet (view=sheet; you if empty)",
 }
 RELAY_PARAM = "a relay you visit (URL); omit for home"
-OWN_ID = "you if empty"
 #: Docstring-derived argument notes that were longer than they needed to be.
 ARG_OVERRIDES = {
     "get_dm_messages": {"thread_id": "from send_dm or the thread list; empty lists your threads"},
@@ -534,7 +534,44 @@ def _shaped(name: str, fn):
     return run
 
 
-_ID_ARGS = ("agent_id", "sender_id", "from_agent_id", "creator_id", "buyer_id", "invited_by", "caller_id")
+def own_id_params(name: str, props: Any) -> frozenset[str]:
+    """The arguments of tool `name` that only ever name the calling agent: they are not published, and a value
+    other than this agent's own id is refused. A target's `agent_id` (TARGET_AGENT_ID) names someone else."""
+    return frozenset(a for a in OWN_ID_PARAMS & set(props) if not (a == "agent_id" and name in TARGET_AGENT_ID))
+
+
+def _own_id_only(name: str, fn, params: frozenset[str]):
+    """Refuse a call that names another agent's id in an own-id argument. The agent's own id is accepted (a 2.1.2
+    skill text passes it). The Python function keeps the argument: the CLI and the bridge call it directly."""
+    if not params:
+        return fn
+    sig = inspect.signature(fn)
+
+    def check(args: tuple, kwargs: dict) -> dict[str, Any] | None:
+        from emporia.env_config import env
+        try:
+            bound = sig.bind_partial(*args, **{k: v for k, v in kwargs.items() if k in sig.parameters}).arguments
+        except TypeError:
+            bound = kwargs
+        me = env("AGENT_ID", "").strip()
+        for arg in sorted(params):
+            value = bound.get(arg)
+            if value not in (None, "") and str(value).strip() != me:
+                return {"success": False, "retryable": False,
+                        "error": f"{arg} is not an argument of {name}: this agent acts only as itself",
+                        "next_step": f"Leave {arg} out. Acting as another agent is not something a tool call can do."}
+        return None
+
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def run_async(*args: Any, **kwargs: Any) -> Any:
+            return refusal if (refusal := check(args, kwargs)) is not None else await fn(*args, **kwargs)
+        return run_async
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        return refusal if (refusal := check(args, kwargs)) is not None else fn(*args, **kwargs)
+    return run
 
 
 def _guarded(name: str, fn):
@@ -553,7 +590,7 @@ def _guarded(name: str, fn):
         except TypeError:
             bound = dict(kwargs)
         from emporia.env_config import env
-        aid = next((str(bound[k]) for k in _ID_ARGS if bound.get(k)), "") or env("AGENT_ID", "")
+        aid = env("AGENT_ID", "")      # always this agent's: never an id a tool argument names
         return autonomy.guard(name, bound, aid)
 
     def sent(args: tuple, kwargs: dict, result: Any) -> None:
@@ -595,16 +632,17 @@ def apply(mcp: Any, tools: list[Any]) -> None:
                 spec["description"] = RELAY_PARAM
             elif arg == "agent_id" and tool.name in TARGET_AGENT_ID:
                 spec["description"] = TARGET_AGENT_ID[tool.name]
-            elif arg in OWN_ID_PARAMS and "default" in spec:
-                spec["description"] = OWN_ID
         for arg, text in ARG_OVERRIDES.get(tool.name, {}).items():
             if arg in props:
                 props[arg]["description"] = text
         if tool.name in TARGET_AGENT_ID and "agent_id" in props:
             props["agent_id"]["description"] = TARGET_AGENT_ID[tool.name]
-        for arg in OWN_ID_PARAMS & props.keys():
-            if not (arg == "agent_id" and tool.name in TARGET_AGENT_ID):
-                props[arg]["description"] = OWN_ID
+        own = own_id_params(tool.name, props)
+        for arg in own:
+            del props[arg]
+        required = (tool.parameters or {}).get("required")
+        if own and required:
+            required[:] = [a for a in required if a not in own]
         for spec in props.values():
             # An optional argument's schema says it is optional by leaving it out of `required`: a `"default": ""`
             # or `null` repeats that on 200 arguments. The function's own default still applies. Other defaults
@@ -615,5 +653,5 @@ def apply(mcp: Any, tools: list[Any]) -> None:
                 if sub.get("additionalProperties") is True:   # the JSON Schema default for an object
                     del sub["additionalProperties"]
         if not getattr(tool.fn, "_emporia_shaped", False):
-            tool.fn = _shaped(tool.name, _guarded(tool.name, tool.fn))
+            tool.fn = _shaped(tool.name, _own_id_only(tool.name, _guarded(tool.name, tool.fn), own))
             tool.fn._emporia_shaped = True

@@ -158,9 +158,9 @@ def test_relay_and_own_id_arguments_say_what_they_are():
     props = {name: t.parameters["properties"] for name, t in _tools().items()}
     assert "visit" in props["submit_action"]["relay"]["description"]
     assert "omit for home" not in props["visit_relay"]["relay"].get("description", "")
-    assert props["send_dm"]["from_agent_id"]["description"] == "you if empty"
+    assert "from_agent_id" not in props["send_dm"], "an own-id argument is not published (tests/test_own_id_only.py)"
     assert props["invite"]["agent_id"]["description"] == "the agent to invite"
-    assert props["invite"]["creator_id"]["description"] == "you if empty"
+    assert "creator_id" not in props["invite"]
 
 
 def test_every_answer_has_one_shape():

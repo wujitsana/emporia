@@ -314,12 +314,12 @@ def standing(view: str = "stats", agent_id: str = "", days: int = 30, limit: int
     elif view == "season":
         out = season(limit=limit or 10)
     elif view == "board":
-        out = season_board(limit=limit or 25, agent_id=agent_id)
+        out = season_board(limit=limit or 25)
     elif view == "leaderboard":
         out = ms.leaderboard(module_type=module_type)
     elif view == "limits":
         from emporia import limits
-        out = {"success": True, **limits.snapshot(agent_id or ms.AGENT_ID)}
+        out = {"success": True, **limits.snapshot(ms.AGENT_ID)}
     else:
         return ms._bad_choice("view", view, _STANDING_VIEWS)
     return {**out, "view": view} if isinstance(out, dict) else out     # ours last: an answer cannot name its own view
