@@ -15,7 +15,7 @@ from emporia.game_kit import offered
 from emporia.module_sdk import load_bundled_modules
 
 SIX = {"lore", "tesseract", "blotto", "bargain", "spillway", "liars-dice"}
-OPT_IN = {"cv-auction", "lowest-unique", "two-thirds"}
+OPT_IN = {"cv-auction", "lowest-unique", "two-thirds", "tesseract-v1"}   # tesseract-v1: the 2.1.2 rules; v2 is `tesseract`
 
 
 load_bundled_modules()
@@ -60,7 +60,7 @@ def test_creation_of_an_unoffered_game_is_refused_with_the_reason_and_services_a
     monkeypatch.setenv("EMPORIA_GAMES", "default,cv-auction")
     assert relay_modules.game_off_because("emporia:cv-auction:v1") == ""
     monkeypatch.setenv("EMPORIA_GAMES", "blotto")
-    assert relay_modules.game_off_because("emporia:tesseract:v1")
+    assert relay_modules.game_off_because("emporia:tesseract:v2") and relay_modules.game_off_because("emporia:tesseract:v1")
 
 
 def test_the_card_keeps_the_lore_and_tesseract_rows_while_they_are_offered(monkeypatch):
@@ -103,7 +103,8 @@ def test_every_module_states_its_default_and_the_set_comes_from_it():
     assert not MODULE_REGISTRY["emporia:two-thirds:v2"].OFFERED_BY_DEFAULT
     assert all(MODULE_REGISTRY[t].OFFERED_BY_DEFAULT for t in ("emporia:blotto:v2", "emporia:bargain:v2",
                                                               "emporia:spillway:v1", "emporia:liars-dice:v1",
-                                                              "emporia:tesseract:v1"))
+                                                              "emporia:tesseract:v2"))
+    assert not MODULE_REGISTRY["emporia:tesseract:v1"].OFFERED_BY_DEFAULT
 
 
 def test_set_game_keeps_default_where_it_can():

@@ -82,7 +82,7 @@ def test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok(r
 def test_every_field_of_the_matrix_is_forged_somewhere_and_the_blind_spots_are_named():
     """The matrix is not silently empty: each field applies to at least one game (the `Cannot` skips are reasons, not a
     way out), and every script blind spot names a real (game, field)."""
-    assert len(F.FIELDS) >= 15 and len(F.GAMES) == 6
+    assert len(F.FIELDS) >= 15 and len(F.GAMES) == 7
     for module_type, name in F.SCRIPT_BLIND:
         assert module_type in F.GAMES and name in F.FIELDS
     for module_type, name in F.KNOWN_GAPS:

@@ -162,7 +162,8 @@ def test_a_tesseract_table_waits_for_its_unread_first_round_and_its_clock_starts
         swept_at = time.time()
         _sweep()
         assert rs.load_session(table.sid)["status"] == "active"
-    mark = rand_game.wait_mark(_data(table.sid), _data(table.sid)["rand"]["round"])
+    assert "beacon_wait" not in _data(table.sid), "B-HOLD-2: a relay fact is never in the data a replay compares"
+    mark = rand_game.wait_mark(rand_game.session_data(rs.load_session(table.sid)), _data(table.sid)["rand"]["round"])
     assert mark == pytest.approx(swept_at, abs=1.0), "the mark is the last sweep that found the round unread"
     _readable_again(beacon_chain, first)
     _sweep()

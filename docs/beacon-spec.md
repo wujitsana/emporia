@@ -28,16 +28,17 @@ COMMIT (K), VOID, DRAW (D), GAME (G), TURN (T), HOLD (H), LOST (L), WITHHOLD, CL
   signature, or a drand round number fixed by signed data, and a relay timestamp never picks a round.
 - **Enforced by:** verifier (it must fail, or read "unverified", on any record where a relay-written field decided).
 - **Code:** `beacon_game.py:404` (`check_record`), `verify.py:49` (`verify_game`).
-- **Status:** gap (H1, M2, F1; P3 is closed: the players sign the settings, B-VERIFY-11)
+- **Status:** gap (M2; P3 is closed: the players sign the settings, B-VERIFY-11. H1 and F1 are closed: a Tesseract v2
+  draw reads no relay time, a mark or a flag, and a v1 record with a silent seat reads "unverified")
 
 The fields that break it today. Each is written by the relay, signed by nobody, and read by a draw or a result:
 
 | # | Field | What it decides | Read at | Finding | Rule |
 |---|---|---|---|---|---|
 | 1 | `state.data.rand.commits[p].seat` | every hidden draw's seat (dice, signals, targets) | `rand_game.py:197-206` | H2 (closed: `check_record` requires the state's copy to equal the signed one and reads only the signed copy) | B-COMMIT-4 |
-| 2 | `state.data.beacon_wait` | when a Tesseract phase starts, and so a silent round's drand round | `rand_game.py:317-319`, `modules/tesseract.py:109,145` | H1, F1 | B-TURN-5, B-HOLD-2 |
-| 3 | `state.data.phase_started_at`, each seal's and open's `at` | Tesseract's deadlines, and so a silent round's drand round | `modules/tesseract.py:109-145` | H1 | B-TURN-5 |
-| 4 | `state.metadata.seal_round` | which of two rules names a silent Tesseract round | `rand_game.py:239-243,279-286` | M1 | B-TURN-5, B-VERIFY-2 |
+| 2 | the wait mark (`state.metadata.beacon_wait`; never in `state.data`) | when a v1 Tesseract phase starts (a deadline); no draw reads it, and a v2 table's deadlines are drand rounds that read no mark | `rand_game.py` (`ruled`, `wait_mark`, `note_wait`), `modules/tesseract.py` (`flow`) | H1, F1 (closed: B-HOLD-2) | B-TURN-5, B-HOLD-2 |
+| 3 | `state.data.phase_started_at`, each seal's and open's `at` | Tesseract's deadlines. A v1 silent round's drand round also (a v1 record with a silent seat reads "unverified"); a v2 draw reads none of them | `modules/tesseract.py` (`flow`, `round_deadlines`) | H1 (closed for v2) | B-TURN-5 |
+| 4 | `state.metadata.seal_round` | which of two rules names a silent v1 Tesseract round (a v2 table sets none and reads none) | `rand_game.py` (`deadline_round`) | M1 | B-TURN-5, B-VERIFY-2 |
 | 5 | the stored moves in `state.data` (bids, offers, seals, opens, `rand.reveals`) | the result of Liar's dice, Bargain, the auction and Tesseract | `verify.py:121-125` (no replay) | H3 (closed: each game's `stored_moves_problem` ties them to the signed log, both ways) | B-REPLAY-3 |
 | 6 | an entry of `config.rand.commits` for someone who is not seated | the table's round | `beacon_game.py:457` | P1 | B-COMMIT-3 |
 | 7 | `config` (players, dice, battlefields, limits, `weights_round`, `practice`) | the rules every check runs under, and dealt Blotto's round | `beacon_game.py:504,537` | P3 (closed in 2.1.3: each player's signed settings claim, `game_settings.finding`; none signed reads "unverified") | B-ROUND-4, B-VERIFY-11 |
@@ -391,7 +392,8 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   seals of round *e* name.
 - **Enforced by:** relay, client, verifier.
 - **Code:** `modules/tesseract.py:164-201,310`.
-- **Status:** holds for a round every seat sealed (a silent seat: B-TURN-5; the opens: B-TURN-6)
+- **Status:** holds. In `emporia:tesseract:v2` the round of play *e* comes from the drand round the rules fix after the
+  opens' deadline (B-TURN-5, B-TURN-6); in v1 from the latest round its seals name (a silent seat reads "unverified")
 
 ### B-GAME-8
 - **Rule:** Dealt Blotto draws its public field weights (`blotto-weights`) from the round named at creation, with no
@@ -436,24 +438,37 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `round_gate.py:200-246`, `rand_client.py:410-457`, `beacon_game.py:375-389`.
 - **Status:** gap (known limit, `docs/protocol.md` "A draw per move"; table row 10 of B-ZERO-1): the relay's clock
   holds it and a client that looked while the turn was open stops, but the recorded time is the relay's, so a relay
-  working with one player passes the record check.
+  working with one player passes the record check. Evaluated for 2.1.3 (`docs/protocol.md`, "A draw per move"): no
+  rule closes it without a witness (another seat's signed statement of the latest round it had seen when it read the
+  move), and a witness exists only for a move another seat moves after; it needs a new signed field in every game's
+  moves, so a new version of each, and it was not built. For Tesseract v2 the limit is smaller than a draw per move's: no
+  seat names a round or chooses among draws, a late seal or open only lets that seat see a draw it could not alter, and the
+  client's sight (`turn_watch`) stops a table where it saw a seal or open still to come after its deadline round was
+  published. A record reads as before, never "unverified" for this.
 
 ### B-TURN-5
 - **Rule:** The drand round of a Tesseract round in which a seat did not seal is fixed by signed data (a round
   number the rules or the seals state), never by a relay time, a wait mark or a rule flag.
 - **Enforced by:** relay, client, verifier.
-- **Code:** `rand_game.py:239-243,279-286,317-319`, `modules/tesseract.py:101-150,461-463`.
-- **Status:** planned 2.1.4 (H1): today the round is `max(named, round_at(deadline) + 3)` with the deadline built
-  from relay times, and a record with a silent seat reads ok; it must read "unverified".
+- **Code:** `modules/tesseract.py` (`round_deadlines`, `_flow_v2`, `TesseractModuleV2`), `rand_game.py` (`deadline_round`, v1 only).
+- **Status:** holds for `emporia:tesseract:v2`: every phase of a round of play ends at a drand round fixed by the rules from the
+  round before it and the table's move limit (`round_deadlines`: the seal deadline *A* = the round before + `ceil(limit /
+  period)`, the open deadline *B* = *A* + the same, the draw = *B* + `MIN_TURN_LEAD_ROUNDS`), and the round's draw is that
+  one round whoever sealed, opened or stayed silent. Nothing is read from a relay time, a wait mark or a rule flag, and no seat
+  names a round. `emporia:tesseract:v1` keeps the deadline round (`max(named, round_at(deadline) + 3)`) for 2.1.2
+  clients, and a v1 record with a silent seat reads "unverified" (`relay_word_problem`).
 
 ### B-TURN-6
 - **Rule:** Every choice is fixed before its draw is public: no seat decides whether to open after it has seen the
   round's draw.
 - **Enforced by:** relay, verifier.
-- **Code:** `modules/tesseract.py:125,516-575`.
-- **Status:** planned 2.1.4 (M3): a Tesseract open is made after its round's draw is public. Until the draw comes
-  from a round after the opens, a record in which a sealed seat did not open must read "unverified" (2.1.3: it does,
-  `tesseract.relay_word_problem` flags a `late` seat as it flags a silent one).
+- **Code:** `modules/tesseract.py` (`round_deadlines`, `validate_action`, `TesseractModuleV2`).
+- **Status:** holds for `emporia:tesseract:v2`, as far as a relay's own clock holds a deadline (B-TURN-4): a seal is taken only
+  before round *A* is published and an open only before round *B*, the relay reading the beacon-corrected clock (a client
+  reads its own drand clock and sends nothing after), and the draw is the round *B* + 3, published only after the last
+  open was due. No seat chooses a round, so none chooses between draws: a seat that stays silent or opens late moves nothing.
+  A v1 table (M3) is as before: a seat could open after its round's draw was public, and a record with a seat that sealed and
+  did not open reads "unverified" (`tesseract.relay_word_problem`).
 
 ### B-TURN-7
 - **Rule:** The relay stores the signature of every round a turn used, under `rand.beacons`, once it is published
@@ -475,9 +490,10 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Rule:** The mark of a wait is the relay's fact: it is kept in `state.metadata`, never in `state.data`, and no
   draw or deadline reads it.
 - **Enforced by:** relay, verifier.
-- **Code:** `routes/sessions/sweeps.py:41-43`, `rand_game.py:317-334`, `modules/tesseract.py:109,145`.
-- **Status:** gap (F1, H1): a game that commits and is not replayed keeps the mark in `data` (Bargain, the auction,
-  Liar's dice, Tesseract), and Tesseract's clock reads it.
+- **Code:** `routes/sessions/sweeps.py:41-43`, `rand_game.py` (`note_wait`, `ruled`, `wait_mark`), `modules/tesseract.py` (`flow`).
+- **Status:** holds: every game keeps the mark in `metadata` (`note_wait` writes nowhere else), a mark found in `data`
+  is not read, and no draw reads one. Tesseract's phase clock (a deadline: who is late) reads the metadata's mark through
+  `rand_game.ruled`, so that the relay's own wait does not time a player out (B-HOLD-1).
 
 ### B-HOLD-3
 - **Rule:** Every game ends when the last round it waits on lands, by the same path the sweep takes.
@@ -914,11 +930,11 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-TURN-2 | `tests/test_rand_turns.py::test_a_turn_round_is_three_to_forty_rounds_ahead_and_the_error_says_what_to_send` | |
 | B-TURN-3 | `tests/test_beacon_record_check.py::test_a_turns_round_outside_its_window_is_found_from_the_declared_turn` | |
 | B-TURN-4 | MISSING | `tests/test_beacon_contract.py::test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop` (the client's part) |
-| B-TURN-5 | MISSING | `tests/test_beacon_refusals_seats.py::test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round` (today's rule) |
+| B-TURN-5 | `tests/test_tesseract_v2.py::test_the_round_of_a_v2_draw_is_the_same_whoever_acted` | the relay's times: `tests/test_tesseract_v2.py::test_the_relays_times_never_move_a_v2_draw`; v1's rule: `tests/test_beacon_refusals_seats.py::test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round`; a real v2 table and the H1 forgery: `tests/test_tesseract_v2.py::test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_the_draws_rest_on` |
 | B-TURN-6 | `tests/test_beacon_review_verifier.py::test_a_tesseract_round_with_a_seat_that_sealed_and_did_not_open_is_the_relays_word` | |
 | B-TURN-7 | `tests/test_rand_turns.py::test_the_gate_round_is_fetched_and_stored_under_beacons` | |
 | B-HOLD-1 | `tests/test_beacon_wait.py::test_a_game_waits_for_an_unread_beacon_round_and_then_completes` | |
-| B-HOLD-2 | MISSING | `tests/test_verify_safe_ends.py::test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifies` |
+| B-HOLD-2 | `tests/test_tesseract_v2.py::test_a_wait_mark_is_read_from_the_metadata_never_from_the_data` | a held Tesseract table: `tests/test_beacon_wait.py::test_a_tesseract_table_waits_for_its_unread_first_round_and_its_clock_starts_when_it_is_read`; `tests/test_verify_safe_ends.py::test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifies` |
 | B-HOLD-3 | MISSING | `tests/test_beacon_contract.py::test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_one_voids` |
 | B-HOLD-4 | `tests/test_beacon_contract.py::test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_one_voids` | |
 | B-HOLD-5 | MISSING | |

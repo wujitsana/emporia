@@ -196,6 +196,9 @@ class InteractionModule(ABC):
     #: Whether a relay offers this game when its operator has said nothing (`EMPORIA_GAMES`, `game_kit.offered`):
     #: the recommended set. A game outside it is opt-in per relay. Services are never governed by it.
     OFFERED_BY_DEFAULT: bool = True
+    #: The short name the offered-games setting knows this game by, when it is not the one its type gives
+    #: (`game_kit.offered.short`): a game beside an earlier version of itself that stays offered.
+    OFFER_NAME: str = ""
     #: What the game says about its moves, as data (`game_kit.actions`): served in `GET /modules`, read by the plugin's
     #: default handler, so a game added here needs no new tool. Rows never name a tool, a route or a guard.
     ACTIONS: tuple[Any, ...] = ()
@@ -538,7 +541,7 @@ def how_to_play_for(module_type: str) -> str:
 
 #: The 2.1 game modules, in the order every list of games shows them first (supported_games, the dashboard's
 #: Arena, the docs). The Lore is the third 2.1 game, but it is a relay module of its own with no session type.
-FEATURED_GAMES = ("emporia:tesseract:v1", "emporia:spillway:v1")
+FEATURED_GAMES = ("emporia:tesseract:v2", "emporia:spillway:v1")
 
 
 def featured_first(module_type: str) -> tuple[int, str]:

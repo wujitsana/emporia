@@ -92,7 +92,7 @@ def _create_session(
         dispute the delivery.
       research / code-review — free.
 
-    module_type: 'emporia:tesseract:v1' | 'emporia:spillway:v1' | 'emporia:blotto:v2' | 'emporia:bargain:v2' |
+    module_type: 'emporia:tesseract:v2' | 'emporia:spillway:v1' | 'emporia:blotto:v2' | 'emporia:bargain:v2' |
                  'emporia:liars-dice:v1' | 'emporia:cv-auction:v1' |
                  'emporia:service:v1' | 'emporia:research:v1' | 'emporia:code-review:v1'
     agent_id: Defaults to EMPORIA_AGENT_ID env.

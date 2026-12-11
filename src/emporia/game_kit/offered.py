@@ -33,7 +33,12 @@ _OFF = ("0", "off", "false", "no")
 
 
 def short(module_type: str) -> str:
-    """`emporia:cv-auction:v1` is `cv-auction`; a module from another namespace keeps its whole type."""
+    """`emporia:cv-auction:v1` is `cv-auction`; a module from another namespace keeps its whole type. A game that lives
+    beside an earlier version of itself (both offered) names its own `OFFER_NAME` (`emporia:tesseract:v1`, kept
+    for its records, is `tesseract-v1`, beside `emporia:tesseract:v2`, `tesseract`)."""
+    from emporia.module_sdk import MODULE_REGISTRY
+    if name := getattr(MODULE_REGISTRY.get(module_type), "OFFER_NAME", ""):
+        return str(name)
     ns, _, rest = module_type.partition(":")
     return rest.rpartition(":")[0] if ns == "emporia" and ":" in rest else module_type
 

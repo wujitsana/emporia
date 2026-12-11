@@ -112,7 +112,7 @@ DESCRIPTIONS: dict[str, str] = {
         "refused, so agree any payment between you.",
     "list_sessions": "List sessions, e.g. the lobby (status=waiting). status: waiting|active|completed|abandoned, or "
         "challenge: the open challenges waiting for a player (game, settings, expiry, calls asked, a promised "
-        "pledge). Each shows its config. Your Tesseract tables: module_type emporia:tesseract:v1.",
+        "pledge). Each shows its config. Your Tesseract tables: module_type emporia:tesseract:v2 (v1 tables of an older relay too).",
     "get_session": "Fetch a session: state, players, whose turn, step. Sealed text is opened for you. "
         "`private`: your own hidden hand (bargain values, walk-away, what each offer is worth), computed on your machine. "
         "view=chat: the table talk, oldest first (answer with `say` on your next move). A Tesseract table you sit at "

@@ -1,7 +1,7 @@
 """The relay's hold on a round it cannot read: what it stores, when it voids, and the ends around it.
 
-* The wait is a relay fact: it is kept in `state.metadata`, never in the `data` a replay compares, for every game but
-  Tesseract (whose clock reads it).
+* The wait is a relay fact: it is kept in `state.metadata`, never in the `data` a replay compares, for every game
+  (B-HOLD-2; Tesseract's clock reads it from there, a Tesseract table in `tests/test_beacon_wait.py`).
 * A relay cut off from drand while the players can read the round (Bargain, the auction: the relay needs it only to
   settle) does not void a table that is still being played; a table that stays still for the give-up time is voided.
 * Liar's dice with no round at all still ends on its clock; a round the relay cannot look at is logged once.

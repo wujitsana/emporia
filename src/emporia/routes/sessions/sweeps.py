@@ -36,14 +36,13 @@ def _hold_for_beacon(module, s: dict, state: SessionState, rnd: int, now_ts: flo
     """A round the game cannot go on without (`rnd`) is published but the relay cannot read it (drand or the network
     is down): note the wait in the stored game and start the players' move clock no earlier, so nobody is timed out
     for the relay's wait. The sweep asks again next time; the game ends only if the round stays lost and the table
-    stays still (`_still_for`). Relay facts go in `metadata`: the wait mark (`rand_game.note_wait`) and the hold
-    (`_hold_record`). Only a game whose own clock reads the mark keeps it in `data` (Tesseract's phases,
-    `rand_game.wait_mark`)."""
+    stays still (`_still_for`). Relay facts go in `metadata`, in every game (B-HOLD-2): the wait mark
+    (`rand_game.note_wait`) and the hold (`_hold_record`). A game whose own clock reads the mark (Tesseract's phases)
+    reads it from the metadata (`rand_game.ruled`, `rand_game.wait_mark`), and no draw reads it."""
     key = None if module.HAS_CLOCK_PHASE else next((k for k in ("turn_started_at", "phase_started_at") if state.data.get(k)), None)
-    in_meta = not module.HAS_CLOCK_PHASE
 
     def noted(data: dict, meta: dict) -> tuple[dict, dict]:
-        data, meta = rand_game.note_wait(data, meta, rnd, now_ts, key, in_meta)
+        data, meta = rand_game.note_wait(data, meta, rnd, now_ts, key)
         return data, {**meta, HOLD_KEY: _hold_record(meta.get(HOLD_KEY), rnd, state.step_number, now_ts)}
     data, meta = noted(s["state"]["data"], s["state"].get("metadata") or {})
     stored = {**s["state"], "data": data, "metadata": meta}

@@ -31,7 +31,7 @@ N_HONEST, N_FORGED, N_UNVERIFIED, N_LINE = 25, 25, 25, 15
 
 #: The field each game is forged in for the second walk: one whose forgery is consistent and signed by nobody.
 FORGED_IN = {F.DICE: "commit_seat", F.BARGAIN: "stored_move", F.AUCTION: "commit_seat", F.SPILLWAY: "stored_move",
-             F.TESSERACT: "stored_move", F.BLOTTO: "stored_move"}
+             F.TESSERACT: "stored_move", F.TESSERACT2: "stored_move", F.BLOTTO: "stored_move"}
 
 
 def _reordered(value, rng: random.Random):

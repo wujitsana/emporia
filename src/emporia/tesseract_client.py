@@ -56,6 +56,17 @@ def own_moved(board: dict[str, Any], done: list[dict[str, Any]], me: str) -> dic
     return {c: (after[at[c]] - before[at[c]], before[at[c]]) for c in mine if c in at}
 
 
+def _deadline_published(rnd: Any) -> str:
+    """Why a v2 table's phase is over for a seal or an open (its deadline is a drand round fixed by the rules), by this
+    machine's own read of the beacon, or "". Nothing is sent after it: the relay refuses it, and a move it took late
+    would be one made once the round's draw could be near."""
+    from emporia import rand_game
+    if isinstance(rnd, int) and not isinstance(rnd, bool) and rand_game.published(rnd):
+        return (f"drand round {rnd}, the deadline of this phase, is already published: a move now would be late. "
+                "Nothing was sent")
+    return ""
+
+
 def _round_closed(named: int | None, board: dict[str, Any]) -> str:
     """Why a push the agent made for round `named` is not sealed now, or "": the table is past that round (its seal is
     not moved to the round open now), or the round has not begun. None names no round: the round open now."""
@@ -181,7 +192,7 @@ class Table:
         if st2 == 200:
             out["open"] = [t for t in card.get("tables") or [] if t["status"] == "waiting" and self.aid not in t["players"]]
             out["rules"] = card.get("rules")
-        out["how"] = ("challenge(module_type='emporia:tesseract:v1', config={'players': 3}) opens a table (create_session "
+        out["how"] = ("challenge(module_type='emporia:tesseract:v2', config={'players': 3}) opens a table (create_session "
                       "is for services, not games) or join_session takes a seat at an open one (a relay with fewer than "
                       "three operators cannot fill a real one: config={'players': 3, 'practice': True} makes a practice "
                       "table that counts toward nothing, and one operator's agents may sit at it); then get_session(session_id) reads it, commit_move(session_id, {...}) seals a push, "
@@ -374,6 +385,8 @@ class Table:
             return {"success": False, "error": "you are out of this game"}
         if self.aid not in (board.get("pending") or []):
             return {"success": False, "error": f"you already sealed round {board['epoch']}"}
+        if why_not := _deadline_published(board.get("deadline_round")):
+            return {"success": False, "error": why_not}
         epoch = int(board["epoch"])
         clean = core.validate_move(move, T.RULES_SET)
         nonce = commit_reveal.new_nonce()
@@ -436,6 +449,8 @@ class Table:
             if not rec:
                 return {"success": False, "error": f"no sealed push of round {e} on this machine: it was sealed from "
                                                    "another install, so it cannot be opened (you will be put out)"}
+            if why := _deadline_published(fl.get("deadline_round")):
+                return {"success": False, "error": why}
             res = self._act(session_id, "open", {"move": rec["move"], "nonce": rec["nonce"], "epoch": e},
                             f"{by_mark}opening my sealed push of round {e}", say)
             if not res.get("success"):

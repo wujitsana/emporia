@@ -74,7 +74,7 @@ def _step(t: BC.Table, s: dict[str, Any], rng: random.Random, silent: set[str]) 
     if kind in (F.DICE, F.BARGAIN) and d.get("ended"):                 # the reveals come in a random order
         todo = BC._unrevealed(t, d)
         return t.move(rng.choice(todo), "submit_action", t.sid, "reveal", {}, BC.WHY) if todo else None
-    if kind == F.TESSERACT:
+    if kind in F.TESS:
         return _tess_step(t, rng, silent)
     return t.game.step(t, s)
 

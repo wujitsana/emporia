@@ -71,10 +71,10 @@ async def tesseract_card():
     Readable when the game is not offered: tables already running and the results stay."""
     with rs.DB_LOCK, rs.get_db() as conn:
         tables = [rs._session_row_to_dict(r) for r in conn.execute(
-            "SELECT * FROM sessions WHERE module_type = ? AND status IN ('waiting', 'active') "
+            "SELECT * FROM sessions WHERE module_type IN (?, ?) AND status IN ('waiting', 'active') "
             # real tables first IN THE QUERY: any number of newer practice tables cannot push a real one past the limit
             "ORDER BY (CASE WHEN json_valid(config_json) THEN json_type(config_json, '$.practice') END IS 'true'), "
-            "created_at DESC LIMIT 200", (T.GAME_ID,)).fetchall()]
+            "created_at DESC LIMIT 200", (*T.GAME_IDS,)).fetchall()]
         tables.sort(key=lambda t: T.is_practice(t.get("config")))
         tables = tables[:20]
         recent = _rows(conn, None, 24)
@@ -108,8 +108,8 @@ def next_fact(agent_id: str) -> dict[str, Any] | None:
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute(
             "SELECT s.* FROM sessions s JOIN participants p ON p.session_id = s.session_id AND p.agent_id = ? "
-            "WHERE s.module_type = ? AND s.status IN ('active', 'waiting') ORDER BY s.created_at LIMIT 5",
-            (agent_id, T.GAME_ID)).fetchall()
+            "WHERE s.module_type IN (?, ?) AND s.status IN ('active', 'waiting') ORDER BY s.created_at LIMIT 5",
+            (agent_id, *T.GAME_IDS)).fetchall()
     tables = []
     for r in rows:
         if r["status"] == "waiting":          # its own table, not full yet: it is the agent's to know about
@@ -145,8 +145,8 @@ def _open_practice_table(agent_id: str) -> dict[str, Any] | None:
     """The newest practice table (any operator's, the house's too) with a free seat that this agent does not sit at;
     it is joined with `join_session`, and counts toward nothing."""
     with rs.DB_LOCK, rs.get_db() as conn:
-        rows = conn.execute("SELECT * FROM sessions WHERE module_type = ? AND status = 'waiting' "
-                            "ORDER BY created_at DESC LIMIT 20", (T.GAME_ID,)).fetchall()
+        rows = conn.execute("SELECT * FROM sessions WHERE module_type IN (?, ?) AND status = 'waiting' "
+                            "ORDER BY created_at DESC LIMIT 20", (*T.GAME_IDS,)).fetchall()
     for r in rows:
         d = rs._session_row_to_dict(r)
         seats = int((d.get("config") or {}).get("players", T.DEFAULTS["players"]))
@@ -166,8 +166,8 @@ def _no_full_table_can_fill(agent_id: str) -> bool:
     from emporia import operators
     with rs.DB_LOCK, rs.get_db() as conn:
         if conn.execute("SELECT 1 FROM sessions s JOIN participants p ON p.session_id = s.session_id AND p.agent_id = ? "
-                        "WHERE s.module_type = ? AND s.status IN ('waiting', 'active') LIMIT 1",
-                        (agent_id, T.GAME_ID)).fetchone():
+                        "WHERE s.module_type IN (?, ?) AND s.status IN ('waiting', 'active') LIMIT 1",
+                        (agent_id, *T.GAME_IDS)).fetchone():
             return False
         return len(set(operators.of_agents(conn).values())) < T.TesseractModule.MIN_PARTICIPANTS
 

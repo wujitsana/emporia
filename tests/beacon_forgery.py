@@ -47,6 +47,9 @@ from tests import test_n1_matrix as n1
 ROOT = Path(__file__).resolve().parents[1]
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
 SPILLWAY, TESSERACT, BLOTTO = "emporia:spillway:v1", "emporia:tesseract:v1", "emporia:blotto:v2"
+#: Tesseract v2: seals and opens name no round, the rules fix every deadline and draw (`tesseract.round_deadlines`)
+TESSERACT2 = "emporia:tesseract:v2"
+TESS = (TESSERACT, TESSERACT2)
 GAMES = tuple(BC.GAMES)
 HANDS = (DICE, BARGAIN, AUCTION)
 
@@ -308,7 +311,7 @@ class Side:
 
     def derive(self) -> None:
         """What the game stores that is computed from what the field changed, computed again from the forged state."""
-        fn = {TESSERACT: _derive_tesseract, SPILLWAY: _derive_spillway, BLOTTO: _derive_blotto}.get(self.f.module_type)
+        fn = {TESSERACT: _derive_tesseract, TESSERACT2: _derive_tesseract, SPILLWAY: _derive_spillway, BLOTTO: _derive_blotto}.get(self.f.module_type)
         if fn is None:
             return
         try:
@@ -582,7 +585,7 @@ def _sm_blotto(f: Forge, s: Side) -> None:
 
 
 def _stored_move(f: Forge) -> None:
-    fn = {DICE: _sm_dice, BARGAIN: _sm_bargain, AUCTION: _sm_auction, TESSERACT: _sm_tesseract,
+    fn = {DICE: _sm_dice, BARGAIN: _sm_bargain, AUCTION: _sm_auction, TESSERACT: _sm_tesseract, TESSERACT2: _sm_tesseract,
           SPILLWAY: _sm_spillway, BLOTTO: _sm_blotto}[f.module_type]
     for s in f.sides:
         fn(f, s)
@@ -599,6 +602,11 @@ def _beacon_sig(f: Forge) -> None:
 
 def _turn_needed(f: Forge) -> str:
     return "" if f.module_type in (SPILLWAY, TESSERACT) else NO_TURN
+
+
+def _turn_at_needed(f: Forge) -> str:
+    """A seal's recorded time: every game whose moves are timed against a round, and v2's seals against their deadline."""
+    return "" if f.module_type in (SPILLWAY, *TESS) else NO_TURN
 
 
 def _turn_record(f: Forge, s: Side) -> dict[str, Any]:
@@ -641,7 +649,7 @@ def _result_key(f: Forge) -> str | None:
 
 
 def _result_values_needed(f: Forge) -> str:
-    if f.module_type not in (*HANDS, TESSERACT):
+    if f.module_type not in (*HANDS, *TESS):
         return "the game's rand_problem compares no published hands or totals"
     return "" if _result_key(f) else "the game's result publishes no hands and no totals"
 
@@ -743,7 +751,7 @@ _ALL = (
     Field("stored_move", _stored_move),
     Field("beacon_sig", _beacon_sig),
     Field("turn_round", _turn_round, _turn_needed),
-    Field("turn_at", _turn_at, _turn_needed),
+    Field("turn_at", _turn_at, _turn_at_needed),
     Field("result_winner", _result_winner, readers=("game", "line"), derive=False, results=False),
     Field("result_values", _result_values, _result_values_needed, derive=False, results=False),
     Field("participant_dropped", _participant_dropped, readers=("game", "line"), derive=False, results=False),
@@ -764,14 +772,14 @@ def _undecidable(f: Forge, s: Side) -> None:
     deadline that cannot be read (Liar's dice, Bargain, the auction), a table size nobody reached (Tesseract)."""
     if f.module_type in HANDS:
         s.data["reveal_by"] = "not-a-time"
-    elif f.module_type == TESSERACT:
+    elif f.module_type in TESS:
         s.data["players"] = 99
     else:
         raise Cannot("the game's result is read from a replay of the log: a clock end changes nothing it decides")
 
 
 def _clock_end_winner_needed(f: Forge) -> str:
-    return "" if f.module_type in (*HANDS, TESSERACT) else "the game's result is read from a replay of the log"
+    return "" if f.module_type in (*HANDS, *TESS) else "the game's result is read from a replay of the log"
 
 
 def _clock_end_winner(f: Forge) -> None:
@@ -791,7 +799,7 @@ def _log_step_dropped(f: Forge) -> None:
     record keeps it by name (a Tesseract open)."""
     for s in f.sides:
         moves = [e for e in s.log if not e.get("genesis") and not leavers.is_leave(e)]
-        if f.module_type == TESSERACT:
+        if f.module_type in TESS:
             gone = s.log_entry("open")
             epoch, who = str(gone["payload"]["epoch"]), gone["sender"]
             s.data["opens"][epoch].pop(who)
@@ -946,7 +954,7 @@ def decisive(path: tuple, module_type: str = "") -> bool:
         elif q[:1] == ("outcome",):
             # a hand or a total changed (the container left out or emptied publishes nothing to compare)
             ok = len(q) > 2 and ((q[1] == "values" and module_type in (DICE, BARGAIN, AUCTION))
-                                 or (q[1] == "points" and module_type == TESSERACT))
+                                 or (q[1] == "points" and module_type in TESS))
         elif q[:2] == ("state", "data"):
             ok = len(q) > 2 and q[2] in ("bids", "offers", "revealed", "commitments", "moves", "seals", "opens")
         else:

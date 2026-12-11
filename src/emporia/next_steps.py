@@ -352,7 +352,7 @@ def _tesseract(ts: Mapping[str, Any], pb: P.Playbook | None = None) -> list[dict
     it holds the target and the pull table), an open and the final secret are reveals (no thinking). A practice
     suggestion is left out when the playbook rules Tesseract out (the join would refuse it)."""
     out = []
-    playable = pb is None or P.may_play(pb, "emporia:tesseract:v1") == ""
+    playable = pb is None or P.may_play(pb, "emporia:tesseract:v2") == ""
     op = (ts or {}).get("open_practice") if playable else None
     if op:                                        # a seat at a neighbor's practice table comes before opening one
         out.append(_item("practice", f"Tesseract practice table {op.get('session_id')} has a free seat "
@@ -362,7 +362,7 @@ def _tesseract(ts: Mapping[str, Any], pb: P.Playbook | None = None) -> list[dict
     if playable and not op and (ts or {}).get("start_practice"):
         out.append(_item("guided", "Tesseract needs three operators at a table, and this relay has fewer: start a "
                                    "practice table (several of your agents may sit; it counts toward nothing)",
-                         "challenge", module_type="emporia:tesseract:v1", config={"players": 3, "practice": True}))
+                         "challenge", module_type="emporia:tesseract:v2", config={"players": 3, "practice": True}))
     for t in (ts or {}).get("tables") or []:
         due, sid, clock = t.get("due"), t.get("session_id"), t.get("seconds_left")
         if t.get("waiting_for_players"):

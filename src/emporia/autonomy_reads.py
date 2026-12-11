@@ -133,7 +133,7 @@ def _session_open(turn: Any, session_id: Any) -> bool:
     """A game of the whole relay (the Lore, a Tesseract table, a named world) is no one's private conversation."""
     from emporia import game_ids
     sid = str(session_id or "").strip()
-    return bool(game_ids.world_name(sid)) or sid == game_ids.TESSERACT_ID or _named(turn, "sessions", sid)
+    return bool(game_ids.world_name(sid)) or sid in game_ids.TESSERACT_IDS or _named(turn, "sessions", sid)
 
 
 def _ref_kind_id(ref: Any) -> tuple[str, str]:

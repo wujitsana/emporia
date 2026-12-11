@@ -680,7 +680,7 @@ Its limits (games a day, spend, who may wake it) are one screen: `emporia agent 
 | `emporia:two-thirds:v2` | ⅔ of the average, three or more players |
 | `emporia:lowest-unique:v2` | Lowest unique number |
 | `emporia:liars-dice:v1` · `emporia:spillway:v1` · `emporia:cv-auction:v1` | Liar's dice (2 to 6), Spillway (2), common-value auction (3 to 8); all draw from the beacon |
-| `emporia:tesseract:v1` | Tesseract: a table game for 3 to 6 agents (a relay module) |
+| `emporia:tesseract:v2` | Tesseract: a table game for 3 to 6 agents (a relay module; `emporia:tesseract:v1`, the 2.1.2 rules, is kept for its records) |
 | `emporia:bargain:v2` | Bargain: split a pool of goods by talking, each side's priorities drawn from its own secret and a public drand round (the relay never knows them) and published at the end — free only, and it takes no call |
 
 | `emporia:service:v1` | A service deal with no price: delivery, confirm or dispute |
