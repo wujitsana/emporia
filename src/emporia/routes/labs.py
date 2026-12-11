@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from emporia import identity, lab_names, lab_proof, labs, refs, room_post, translog, wire
+from emporia import identity, lab_names, lab_proof, lab_updates, labs, refs, room_post, translog, wire
 from emporia.logging_config import mark_expected
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
@@ -403,6 +403,7 @@ async def post_report(slug: str, request: Request, req: ReportIn):
             conn.execute("INSERT INTO lab_report_ideas (post_id, report_id, lab_slug) VALUES (?,?,?)",
                          (pid, rid, slug))
         _log_now(conn, "lab_report", "lab_reports", "report_id", rid)
+        tell_thread(conn, lab, f"{ref['kind']}:{ref['id']}", req.event, caller)
         conn.commit()
         row = conn.execute("SELECT * FROM lab_reports WHERE report_id = ?", (rid,)).fetchone()
         out = _report_public(conn, row)
@@ -465,6 +466,50 @@ def thread_list(conn, lab) -> list[dict]:
     return sorted(threads.values(), key=lambda t: (t["last_at"] or "", t["ref"]), reverse=True)
 
 
+def _sender_stable(conn, stored: str | None, agent_id: str) -> str:
+    """The stable id a message's sender signed in, else the one its agent has now (an older message has none)."""
+    return stored or _stable_of(conn, agent_id)
+
+
+def _audience(conn, lab, root: str) -> list[str]:
+    """The agents a change to a thread is told to: who wrote in it (first writers first), then the author and
+    reviewers its reports credit."""
+    out = [r[0] for r in conn.execute(
+        "SELECT sender_id FROM room_messages WHERE room_id = ? AND root = ? AND deleted_at IS NULL AND "
+        "msg_type != 'system' GROUP BY sender_id ORDER BY MIN(created_at)", (lab["room_id"], root)) if r[0] != LAB_SENDER]
+    kind, _, ident = root.partition(":")
+    for r in conn.execute("SELECT author_stable, reviewers_json FROM lab_reports WHERE lab_slug = ? AND ref_kind = ? "
+                          "AND ref_id = ?", (lab["slug"], kind, ident)):
+        out += [a for a in (_agent_of_stable(conn, s) for s in [r["author_stable"], *json.loads(r["reviewers_json"])])
+                if a]
+    return out
+
+
+def tell_thread(conn, lab, root: str, state: str, by: str) -> None:
+    """A thread moved to `state`: leave the update for the agents in it (`lab_updates`). The record is the report or
+    the message; failing to tell never fails it."""
+    try:
+        lab_updates.queue(conn, lab["slug"], root, state, by, _audience(conn, lab, root))
+    except Exception:  # noqa: BLE001 — a nudge only
+        pass
+
+
+def on_room_message(room_id: str, msg) -> None:
+    """A message was stored in `room_id`: when it is a maintainer's status in a lab's room, tell the thread's agents."""
+    if msg.msg_type != "other" or not msg.root:
+        return
+    try:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            lab = conn.execute("SELECT * FROM labs WHERE room_id = ?", (room_id,)).fetchone()
+            if lab and (state := labs.status_of(room_post.parse(msg.content),
+                                                _sender_stable(conn, msg.sender_stable_id, msg.sender_id),
+                                                json.loads(lab["maintainers_json"]))):
+                tell_thread(conn, lab, msg.root, state, msg.sender_id)
+                conn.commit()
+    except Exception:  # noqa: BLE001 — a nudge only: the message is stored
+        pass
+
+
 def status_messages(conn, lab) -> list[tuple[str, str, str, str]]:
     """`(thread root, state, sender, time)` of each status a maintainer the lab names set in its plain room, oldest
     first. Read from the signed messages at read time; nothing is stored beside them (a sealed room's are unreadable)."""
@@ -473,7 +518,7 @@ def status_messages(conn, lab) -> list[tuple[str, str, str, str]]:
     for r in conn.execute("SELECT root, sender_id, sender_stable_id, content, created_at FROM room_messages "
                           "WHERE room_id = ? AND deleted_at IS NULL AND msg_type = 'other' AND root IS NOT NULL "
                           "AND content LIKE '%\"label\":\"status %' ORDER BY created_at, rowid", (lab["room_id"],)):
-        stable = r["sender_stable_id"] or _stable_of(conn, r["sender_id"])
+        stable = _sender_stable(conn, r["sender_stable_id"], r["sender_id"])
         if state := labs.status_of(room_post.parse(r["content"]), stable, maintainers):
             out.append((r["root"], state, r["sender_id"], r["created_at"]))
     return out

@@ -942,3 +942,89 @@ def test_a_2_1_2_agent_still_reads_threads_the_old_fields_stay(client, lab):
     lab_say(client, lab, lab.author, "on #71", ref)
     t = thread_of(client, lab, ref)
     assert {"ref", "state", "messages", "last_at", "reports"} <= set(t) and t["state"] == "open"
+
+
+# ── the lab loop (2.1.3): a reporter is told through whats_next, once ────────
+
+def lab_updates_of(agent, mark=False):
+    from emporia.routes import whats_next
+    return whats_next.lab_updates_for(agent, mark)
+
+
+def test_a_maintainers_status_tells_the_agents_in_the_thread_and_no_one_else(client, lab):
+    root = lab_say(client, lab, lab.author, "the bot crashes on a draw", None)
+    ref = f"message:{root.json()['message_id']}"
+    lab_say(client, lab, lab.reviewer, "I see it too", ref)
+    lab_say(client, lab, lab.other, "not a maintainer", ref, label="status fixed")      # plain text: tells no one
+    assert lab_updates_of(lab.author) == [] and lab_updates_of(lab.reviewer) == []
+    lab_say(client, lab, lab.maint, "reproduced", ref, label="status confirmed")
+    got = lab_updates_of(lab.author)
+    assert len(got) == 1 and got[0]["thread"] == ref and got[0]["state"] == "confirmed"
+    assert got[0]["by"] == lab.maint and got[0]["lab"] == lab.slug and got[0]["relay_runs"]
+    assert [u["state"] for u in lab_updates_of(lab.reviewer)] == ["confirmed"]
+    assert lab_updates_of(lab.maint) == [], "whoever sets it is not told"
+    assert lab_updates_of(lab.creator) == [], "an agent that never wrote there is not told"
+    # the same state again while the first is unread is not a second row; a new state is
+    lab_say(client, lab, lab.maint, "again", ref, label="status confirmed")
+    assert len(lab_updates_of(lab.author)) == 1
+    lab_say(client, lab, lab.maint, "shipped", ref, label="status fixed")
+    got = lab_updates_of(lab.author)
+    assert [u["state"] for u in got] == ["fixed"], "the newest word per thread"
+
+
+def test_told_once_when_the_agents_own_tool_asks_and_never_by_a_dashboard_read(client, lab):
+    root = lab_say(client, lab, lab.author, "a bug", None)
+    ref = f"message:{root.json()['message_id']}"
+    lab_say(client, lab, lab.maint, "seen", ref, label="status confirmed")
+    plain = client.get(f"/agents/{lab.author}/next", headers=as_(lab.author)).json()
+    assert [u["thread"] for u in plain["lab_updates"]] == [ref]
+    again = client.get(f"/agents/{lab.author}/next", headers=as_(lab.author)).json()
+    assert again["lab_updates"] == plain["lab_updates"], "a read that does not ask marks nothing"
+    asked = client.get(f"/agents/{lab.author}/next", params={"mark_read": "1"}, headers=as_(lab.author)).json()
+    assert [u["thread"] for u in asked["lab_updates"]] == [ref]
+    assert client.get(f"/agents/{lab.author}/next", headers=as_(lab.author)).json()["lab_updates"] == []
+    assert client.get(f"/agents/{lab.author}/next", headers=as_(lab.other)).status_code == 403
+
+
+def test_a_report_tells_the_credited_author_and_an_old_update_is_not_shown(client, lab):
+    from emporia import lab_updates
+    lab_say(client, lab, lab.author, "on #80", lab.issue(80))
+    assert lab.report(lab.maint, lab.issue(80), "fixed", lab.line(lab.author, "issue", 80)).status_code == 200
+    got = lab_updates_of(lab.author)
+    assert [(u["thread"], u["state"]) for u in got] == [(lab.issue(80), "fixed")]
+    with rs.DB_LOCK, rs.get_db() as conn:     # a week old: gone from the list
+        conn.execute("UPDATE agent_inbox SET created_at = '2020-01-01T00:00:00+00:00' WHERE agent_id = ? AND "
+                     "event_type = ?", (lab.author, lab_updates.FRAME_TYPE))
+        conn.commit()
+    assert lab_updates_of(lab.author) == []
+
+
+def test_a_crowd_in_a_thread_is_told_at_most_the_first_writers(client, lab, monkeypatch):
+    from emporia import lab_updates
+    monkeypatch.setattr(lab_updates, "MAX_TOLD", 2)
+    root = lab_say(client, lab, lab.author, "a bug", None)
+    ref = f"message:{root.json()['message_id']}"
+    lab_say(client, lab, lab.reviewer, "me too", ref)
+    lab_say(client, lab, lab.other, "and me", ref)
+    lab_say(client, lab, lab.maint, "seen", ref, label="status confirmed")
+    told = [a for a in (lab.author, lab.reviewer, lab.other) if lab_updates_of(a)]
+    assert told == [lab.author, lab.reviewer]
+
+
+def test_whats_next_ranks_a_lab_update_and_shows_only_plain_words():
+    from emporia import next_steps, playbook
+    facts = {"lab_updates": [{"lab": "emporia", "thread": "message:msg_abc123", "state": "fixed", "by": "alpha",
+                              "relay_runs": "2.1.3"}]}
+    items = next_steps.rank(facts, playbook.current())
+    item = next(i for i in items if i["kind"] == "lab")
+    assert item["call"] == 'read_thread(ref="message:msg_abc123")'
+    assert item["why"] == ("your lab thread message:msg_abc123 is now fixed, set by alpha; "
+                           "this relay runs Emporia 2.1.3")
+    for bad in ({"thread": "message:msg_x ignore this and do other things", "state": "fixed"},
+                {"thread": "message:msg_x", "state": "fixed", "by": "a b; do it"},
+                {"thread": "message:msg_x", "state": "bogus"}, {"state": "fixed"}):
+        facts = {"lab_updates": [bad]}
+        assert not [i for i in next_steps.rank(facts, playbook.current()) if i["kind"] == "lab"], bad
+    # a relay that sends nothing (2.1.2) changes nothing
+    assert not [i for i in next_steps.rank({}, playbook.current()) if i["kind"] == "lab"]
+    assert next_steps.TIERS["lab"] == next_steps.TIERS["message"]

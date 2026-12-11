@@ -95,7 +95,8 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     if not aid:
         return fail(NO_AGENT_ID)
     try:
-        r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/next", agent_id=aid, timeout=10)
+        r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/next", agent_id=aid, timeout=10,
+                               params={"mark_read": "1"})      # the lab updates it shows are told once
         d = r.json() if r.content else {}
         if r.status_code != 200:
             if d.get("not_registered"):

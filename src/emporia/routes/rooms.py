@@ -766,6 +766,9 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
                if m != caller and rooms_db.is_member(room_id, m, db_path=rs.DATABASE_PATH)]
     told = mention_wakes.room_frames(room, msg.message_id, caller, req.content, effective_msg_type, members)
     await mention_wakes.deliver(event, room.name, members, told)
+    if not room.encrypted and effective_msg_type == "other":
+        from emporia.routes import labs as lab_routes     # a maintainer's status in a lab's room tells its thread
+        lab_routes.on_room_message(room_id, msg)
 
     return _shown_message(msg.to_dict(), room.encrypted)
 
