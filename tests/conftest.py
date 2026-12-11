@@ -590,10 +590,10 @@ def _signed_creation(request, named, at):
     body["signature"] = identity.sign(wire.signed_session_create_payload(
         wire.session_id_for(body["nonce"]), _derived_stable(named), str(body.get("module_type") or ""), at,
         wire.price_terms(body.get("payment_rules"))), named)
-    if SETTINGS_SIGNING and not _no_settings(body):
+    if SETTINGS_SIGNING and (effective := _effective(body, named)) is not None:
         # 2.1.3: the creator signs the settings it sends and the guards the game carries (`game_settings`)
         from emporia import game_settings
-        claim = settings_claim_for(body.get("module_type"), body.get("config") or {})
+        claim = settings_claim_for(body.get("module_type"), effective)
         body["settings"] = game_settings.signed_claim(claim, identity.sign(game_settings.settings_payload(
             True, wire.session_id_for(body["nonce"]), _derived_stable(named), str(body.get("module_type") or ""), at,
             wire.price_terms(body.get("payment_rules")), claim), named))
@@ -611,10 +611,14 @@ def _signed_creation(request, named, at):
 SETTINGS_SIGNING = True
 
 
-def _no_settings(body: dict) -> bool:
-    """A create whose settings the relay completes (a rematch copies the old game's) cannot be signed ahead."""
+def _effective(body: dict, me: str):
+    """The config the relay will store for this create (a rematch's settings are copied from the old game), or None when
+    it cannot be known."""
     from emporia import game_settings
-    return game_settings.unsignable(body.get("config"))
+    rid = game_settings.rematch_of(body.get("config"))
+    rs = sys.modules.get("emporia.relay_server")
+    old = rs.load_session(rid) if (rid and rs) else None
+    return game_settings.effective_config(body.get("config") or {}, old, me)
 
 
 def settings_claim_for(module_type, config: dict) -> dict:
@@ -732,9 +736,9 @@ def signed_session_body(creator: str, body: dict) -> dict:
     b["signature"] = identity.sign(wire.signed_session_create_payload(
         wire.session_id_for(b["nonce"]), _stable_of(creator), str(b.get("module_type") or ""), b["at"],
         wire.price_terms(b.get("payment_rules"))), creator)
-    if SETTINGS_SIGNING and not _no_settings(b):       # 2.1.3: and the settings it sends, with the guards the game carries
+    if SETTINGS_SIGNING and (effective := _effective(b, creator)) is not None:   # 2.1.3: and the settings it sends
         from emporia import game_settings
-        claim = settings_claim_for(b.get("module_type"), b.get("config") or {})
+        claim = settings_claim_for(b.get("module_type"), effective)
         b["settings"] = game_settings.signed_claim(claim, identity.sign(game_settings.settings_payload(
             True, wire.session_id_for(b["nonce"]), _stable_of(creator), str(b.get("module_type") or ""), b["at"],
             wire.price_terms(b.get("payment_rules")), claim), creator))

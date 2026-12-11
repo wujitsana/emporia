@@ -98,11 +98,30 @@ def kept_by(health: Any) -> bool:
     return isinstance(health, Mapping) and health.get(HEALTH_FLAG) is True
 
 
-def unsignable(config: Mapping[str, Any] | None) -> bool:
-    """A rematch takes its settings from the old game on the relay, so the client cannot sign them before it sends:
-    it signs the v1 entry, and the record reads "unverified" for its settings (never "fail")."""
+def rematch_of(config: Mapping[str, Any] | None) -> str:
+    """The id of the game a rematch is of ("" for any other game)."""
     ch = (config or {}).get("challenge")
-    return isinstance(ch, Mapping) and bool(ch.get("rematch_of"))
+    return str(ch.get("rematch_of") or "") if isinstance(ch, Mapping) else ""
+
+
+def effective_config(config: Mapping[str, Any] | None, old: Mapping[str, Any] | None,
+                     me: str) -> dict[str, Any] | None:
+    """The config the relay will store for a create with `config`. A rematch takes its settings from the game it is of
+    (what the relay copies: everything but `challenge.NOT_COPIED`), then the ones given, and names the other player
+    as the opponent; the client reads that game (`old`, the session as served) and signs the settings it will have.
+    None when the game is a rematch and `old` is not a game `me` played (the relay refuses it, or it cannot be read)."""
+    cfg = dict(config or {})
+    if not rematch_of(cfg):
+        return cfg
+    from emporia.challenges import NOT_COPIED
+    players = list((old or {}).get("participants") or [])
+    if not old or me not in players or len(players) != 2:
+        return None
+    out = {**{k: v for k, v in (old.get("config") or {}).items() if k not in NOT_COPIED},
+           **{k: v for k, v in cfg.items() if k != "challenge"}}
+    out["opponent"] = next(p for p in players if p != me)
+    out["challenge"] = cfg["challenge"]
+    return out
 
 
 def settings_payload(creator: bool, session_id: str, stable_id: str, module_type: str, at: str,
@@ -115,6 +134,39 @@ def settings_payload(creator: bool, session_id: str, stable_id: str, module_type
         return wire.signed_session_create_settings_payload(session_id, stable_id, module_type, at,
                                                            dict(terms) if terms else None, sha, guards)
     return wire.signed_session_join_settings_payload(session_id, stable_id, at, sha, guards)
+
+
+def creator_problem(session: Mapping[str, Any], mine: Mapping[str, Any], creator_key: Any) -> str:
+    """Why a client about to join `session` (as served) must not: on a relay that takes settings claims, the creator's
+    claim must be there, be the creator's own signature (under its pinned key, `creator_key`), and say the settings and the
+    guards the joiner is about to sign (`mine`, from `claim_of`). "" when it does. A relay that serves the creator's
+    entry with other settings, or none, gets no join: what the joiner signs is what the creator signed."""
+    from emporia import identity
+    players = list(session.get("participants") or [])
+    creation = session.get("creation") or {}
+    creator = str(creation.get("creator") or (players[0] if players else ""))
+    entry = (creation.get("joins") or {}).get(creator) or {}
+    claim = entry.get("settings")
+    if not claim:
+        return (f"{creator}, who made this game, signed no settings for it (a 2.1.2 client, or a relay that dropped them): "
+                "what its rules are is the relay's word, so nothing was joined")
+    if why := claim_problem(claim):
+        return f"the settings {creator} signed are malformed ({why}): nothing was joined"
+    if claim["sha256"] != mine["sha256"]:
+        return (f"the settings {creator} signed are not the ones this game shows ({session.get('session_id')}): the relay "
+                "states other rules than its creator agreed to, so nothing was joined")
+    if missing := sorted(set(mine["guards"]) - set(claim["guards"])):
+        return f"{creator} did not sign the guard(s) {', '.join(missing)} this game carries: nothing was joined"
+    at = str(entry.get("at") or "")
+    if not creator_key:
+        return f"no key of {creator}'s to check its signed settings with: nothing was joined"
+    key = identity.signing_key_for(creator_key, at) if at else creator_key
+    terms = (session.get("payment_rules") or {}).get("signed_terms")
+    payload = settings_payload(True, str(session.get("session_id") or ""), str(entry.get("stable_id") or ""),
+                               str(session.get("module_type") or ""), at, terms, claim)
+    if not (key and identity.verify(payload, str(claim["signature"]), key)):
+        return f"the settings {creator} is said to have signed do not verify under its key: nothing was joined"
+    return ""
 
 
 def _present(guard: str, player: str, module: Any, session: Mapping[str, Any], by_player: Mapping[str, Any]) -> bool:

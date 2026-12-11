@@ -704,8 +704,10 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `beacon_game.py` (`check_record`).
 - **Status:** holds (each player signs, beside its 2.1.2 entry signature, `{sha256, guards}` over the v3 create or
   v2 join payload; the verdict fails a hash that is not the record's settings and a signed guard (`commit`, `seen`,
-  `creation`) the record does not carry, and reads "unverified" for a player who signed none. A rematch's settings
-  are copied by the relay from the old game, so a client signs the 2.1.2 entry for it: "unverified")
+  `creation`) the record does not carry, and reads "unverified" for a player who signed none. A rematch's settings are
+  the old game's, copied by the relay: the creator reads that game and signs the settings the new one will have, and the
+  relay refuses a claim that is not what it stores. A joiner refuses to join a game whose creator's claim is missing,
+  over other settings, lacks a guard it expects or is not the creator's signature under its pinned key)
 
 ## Replay of the signed log
 

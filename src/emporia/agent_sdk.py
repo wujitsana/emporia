@@ -764,11 +764,18 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         config = extra.pop("config", dict(config or {}))
         # 2.1.3: against a relay that takes it, the creator also signs the settings it sends and the guards the game
         # carries (the 2.1.2 signature stays as it was)
-        claim = await self._settings_claim(config, commits="rand_commit" in extra, creation=named)
+        from emporia import game_settings
+        effective = config
+        if game_settings.rematch_of(config):       # a rematch's settings are the old game's: read it, sign what it will have
+            try:
+                old = await self.get_session(game_settings.rematch_of(config))
+            except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
+                old = None
+            effective = game_settings.effective_config(config, old, self.agent_id)
+        claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named)
         terms = price_terms(payment_rules)
         sid = session_id_for(nonce)
         if claim:
-            from emporia import game_settings
             claim = game_settings.signed_claim(claim, self._sign(
                 "session-create-settings", sid, self.agent_id, module_type, at, terms, claim["sha256"],
                 claim["guards"]))
@@ -977,6 +984,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None)
         if claim:
             from emporia import game_settings
+            creator = str((before.get("creation") or {}).get("creator") or (before.get("participants") or [""])[0])
+            if why := game_settings.creator_problem(before, claim, await self._sender_public_key(creator)):
+                raise ValueError(why)       # nothing is committed or sent
             body["settings"] = game_settings.signed_claim(claim, self._sign(
                 "session-join-settings", session_id, self.agent_id, at, claim["sha256"], claim["guards"]))
         # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
@@ -1094,9 +1104,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
         """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it
-        takes one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
+        takes one (a 2.1.2 relay)."""
         from emporia import game_settings
-        if config is None or game_settings.unsignable(config):
+        if config is None:
             return None
         try:
             if not game_settings.kept_by((await self._client().get(f"{self.relay_url}/health")).json()):

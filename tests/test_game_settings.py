@@ -75,9 +75,18 @@ def test_a_relay_says_it_takes_a_claim_on_health_and_a_2_1_2_relay_does_not():
     assert TestClient(app).get("/health").json()["settings_signing"] is True
 
 
-def test_a_rematch_is_not_signed_ahead_because_the_relay_copies_its_settings_from_the_old_game():
-    assert game_settings.unsignable({"challenge": {"rematch_of": "sess_1"}})
-    assert not game_settings.unsignable({"challenge": {"kind": "open"}}) and not game_settings.unsignable({})
+def test_a_rematchs_settings_are_the_old_games_as_the_relay_copies_them():
+    """A client reads the game a rematch is of and signs the settings the new game will have: the old rules (not the
+    relay's own keys), the ones given over them, and the other player as the opponent."""
+    old = {"participants": ["me", "you"], "config": {"players": 2, "dice": 5, "rand": {"scope": "x"}, "chat": True,
+                                                     "challenge": {"kind": "open"}, "opponent": "me", "practice": True}}
+    cfg = {"dice": 6, "challenge": {"rematch_of": "sess_old"}}
+    got = game_settings.effective_config(cfg, old, "me")
+    assert got["dice"] == 6 and got["players"] == 2 and got["practice"] is True and got["opponent"] == "you"
+    assert "rand" not in got and game_settings.rematch_of(cfg) == "sess_old"
+    assert game_settings.effective_config(cfg, old, "stranger") is None and game_settings.effective_config(cfg, None, "me") is None
+    plain = {"dice": 6}
+    assert game_settings.effective_config(plain, None, "me") == plain
 
 
 # ── the relay's door (B-VERIFY-11, B-N1-4) ───────────────────────────────────────────────────────────────────
@@ -275,3 +284,82 @@ def test_a_signed_guard_the_record_no_longer_carries_fails(relay, module_type): 
     forged = F.forge(played, relay.chain, F.Field("seen_dropped", drop_seen, derive=False, results=False))
     assert F.read_game(forged.rec).verdict == F.FAIL, F.read_game(forged.rec).why
     assert F.read_line(forged.line).verdict == F.FAIL, F.read_line(forged.line).why
+
+
+@pytestmark_real
+def test_a_rematch_between_2_1_3_clients_carries_signed_settings_on_both_seats(relay):  # noqa: F811
+    """The creator reads the old game and signs the settings the relay copies from it; the relay takes the claim (it
+    refuses one that is not the settings it stores), the joiner signs what it reads, and both claims are the stored
+    settings' hash."""
+    t = relay.table(BC.GAMES[F.DICE]).open().deal()
+    assert t.play()["status"] == "completed"
+    made = t.tool(t.agents[0], "challenge", F.DICE, rematch_of=t.sid)
+    assert made.get("success") is True, made
+    sid = made["session_id"]
+    got = t.tool(t.agents[1], "join_session", sid)
+    assert got.get("success") is True, got
+    session = rs.load_session(sid)
+    claims = session["payment_rules"]["signed_settings"]
+    assert set(claims) == set(t.agents)
+    assert {c["sha256"] for c in claims.values()} == {game_settings.settings_sha256(session["config"])}
+
+
+def test_a_leave_then_a_2_1_2_rejoin_drops_the_old_claim_and_the_record_reads_unverified(monkeypatch):
+    """B-N1-4: a seat left and taken again by a 2.1.2 client carries no claim; the claim of its first seat is not served
+    next to the new join (it would fail that signature), and the record is unverified for it, never ok on the old one."""
+    import time
+    from datetime import UTC, datetime
+
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    c = _client("lv_host", "lv_guest")
+    sid = c.post("/sessions", json={"module_type": "emporia:two-thirds:v2", "config": {}, "payment_rules": {"mode": "free"}},
+                 headers=_hdr("lv_host")).json()["session_id"]
+    first = conftest.signed_join_body(sid, "lv_guest")
+    assert first.get("settings"), "a 2.1.3 join carries its claim"
+    assert c.post(f"/sessions/{sid}/join", json=first, headers=_hdr("lv_guest")).status_code == 200
+    assert "lv_guest" in rs.load_session(sid)["payment_rules"]["signed_settings"]
+    at = datetime.now(UTC).isoformat()
+    leave = {"at": at, "signature": identity.sign(wire.signed_session_leave_payload(sid, _stable_of("lv_guest"), at), "lv_guest")}
+    assert c.post(f"/sessions/{sid}/leave", json=leave, headers=_hdr("lv_guest")).status_code == 200
+    time.sleep(0.01)
+    monkeypatch.setattr(conftest, "SETTINGS_SIGNING", False)
+    again = conftest.signed_join_body(sid, "lv_guest")
+    assert "settings" not in again
+    r = c.post(f"/sessions/{sid}/join", json=again, headers=_hdr("lv_guest"))
+    assert r.status_code == 200, r.text
+    rules = rs.load_session(sid)["payment_rules"]
+    assert "lv_guest" not in (rules.get("signed_settings") or {}) and "lv_host" in rules["signed_settings"]
+    served = c.get(f"/sessions/{sid}", headers=_hdr("lv_host")).json()
+    assert "settings" not in served["creation"]["joins"]["lv_guest"] and "settings" in served["creation"]["joins"]["lv_host"]
+    load_bundled_modules()
+    status, why = game_settings.finding(MODULE_REGISTRY["emporia:two-thirds:v2"](), served, None)
+    assert status == "unchecked" and "lv_guest" in why
+
+
+@pytestmark_real
+def test_a_relay_that_serves_the_creators_claim_over_other_settings_gets_no_join(relay):  # noqa: F811
+    """The joiner signs what the creator signed: a creator claim over other settings, none at all (on a relay that takes
+    them), or one that is not the creator's signature, and the client refuses to join and commits nothing."""
+    import json as _json
+    t = relay.table(BC.GAMES[F.DICE]).seat()
+    sid = t.tool(t.agents[0], "challenge", F.DICE, config=dict(t.game.config))["session_id"]
+    honest = rs.load_session(sid)["payment_rules"]
+
+    def serve(claims):
+        with rs.DB_LOCK, rs.get_db() as conn:
+            conn.execute("UPDATE sessions SET payment_rules_json = ? WHERE session_id = ?",
+                         (_json.dumps({**{k: v for k, v in honest.items() if k != "signed_settings"},
+                                       **({"signed_settings": claims} if claims else {})}), sid))
+            conn.commit()
+    creator = t.agents[0]
+    mine = honest["signed_settings"][creator]
+    for lie, why in (({creator: {**mine, "sha256": "5a" * 32}}, "not the ones this game shows"),
+                     ({creator: {**mine, "guards": ["commit"]}}, "did not sign the guard"),
+                     ({creator: {**mine, "signature": "ab" * 64}}, "do not verify"),
+                     ({}, "signed no settings")):
+        serve(lie)
+        got = t.tool(t.agents[1], "join_session", sid)
+        assert got.get("success") is not True and why in _json.dumps(got) and "nothing was joined" in _json.dumps(got), got
+        assert rs.load_session(sid)["participants"] == [creator]
+    serve(honest["signed_settings"])
+    assert t.tool(t.agents[1], "join_session", sid).get("success") is True

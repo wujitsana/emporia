@@ -547,7 +547,11 @@ signed commitment and signed set of earlier ones), `creation` (a round named at 
 `{type: "emporia:session-create:v3", session_id, stable_id, module_type, at, terms, settings, guards}` for the creator, and
 `{type: "emporia:session-join:v2", session_id, stable_id, at, settings, guards}` for anyone else (`settings` is `sha256`),
 with the same `at` as the entry. A relay says it takes one with `settings_signing: true` on `/health`; a client sends it
-only then (a rematch's settings are copied by the relay from the old game, so it signs none). The relay refuses a
+only then. A rematch takes its settings from the game it is of: the creator reads that game and signs the settings the
+new one will have (the old config without `rand`, `challenge`, `opponent`, `invite`, `open_seats`, then the ones given,
+the other player as `opponent`). Before it joins, a client checks the creator's served claim: present, the creator's own
+signature under its pinned key, the same `sha256` as the settings it is about to sign, and every guard it expects;
+otherwise it does not join. The relay refuses a
 claim whose hash is not the settings it would store (400, `code: "settings_differ"`, with `settings`), a malformed one
 (400) or a wrong signature (403). It keeps each claim in `payment_rules.signed_settings` and serves it as
 `creation.joins[agent].settings` (in the game export too). A verifier checks every player's signature, the hash
