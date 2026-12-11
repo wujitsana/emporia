@@ -642,7 +642,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import refs
         target = refs.text(target)
         who = await self._bearer_request("get", f"{self.relay_url}/reactions/whose",
-                                         params={"target": target, "to_agent": to_agent})
+                                         params={"target": target, "to_agent": to_agent, "on": str(on).lower()})
         who.raise_for_status()
         to, to_stable = who.json()["to_agent"], who.json()["to_stable_id"]
         at = datetime.now(UTC).isoformat()

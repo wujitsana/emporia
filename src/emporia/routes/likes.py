@@ -239,37 +239,69 @@ async def react(req: ReactionIn, request: Request):
                            (caller, key_canon, req.value)).fetchone()
         translog.log_row(conn, "reaction", row[0] if row else None)
         counts, likes = _counts(conn, key_canon), likes_counted(conn, ref)
-        counted, why = count_verdict(conn, row[0] if row else None, caller, to, req.value, req.on)
+        verdict = _verdict_fields(*count_verdict(conn, caller, to, ref, req.value, req.on))
     return {"target": canon, "value": req.value, "to_agent": to, "on": req.on, "reactions": counts,
-            "likes": likes, "likes_recorded": counts.get("like", 0), "counted": counted, **({"counted_why": why} if why else {})}
+            "likes": likes, "likes_recorded": counts.get("like", 0), **verdict}
+
+
+#: Why a reaction counts for nothing in Renown, by short code, in words about the caller's own relation. The codes
+#: are the machine part (`counted_code`): a client words them itself and does not repeat these sentences.
+COUNT_WORDS = {
+    "not_a_like": "only a like counts: other reactions are shown with their count and never scored",
+    "taken_back": "taken back",
+    "house": "the house's likes, and likes to the house, count for nothing",
+    "same_operator": "you and its author are the same operator: a like between your own agents is recorded, never "
+                     "counted",
+    "closed_place": "recorded, but likes in private, paid or closed places, or on a removed post, never count",
+    "one_voice": "another agent of your operator already liked this: an operator's agents are one voice, so this "
+                 "like is recorded and adds nothing",
+}
 
 
 def _giver_counts(giver: str, to: str, who, house) -> str:
-    """Why a like from `giver` to `to` counts for nothing in Renown, in words about the caller's own relation
-    ("" when it can count). The two rules `progression.renown` applies first: the house, and one operator."""
+    """The code for why a like from `giver` to `to` counts for nothing in Renown ("" when it can count). The two
+    rules `progression.renown` applies first: the house, and one operator."""
     from emporia import operators
     if giver in house or to in house:
-        return "the house's likes, and likes to the house, count for nothing"
+        return "house"
     if operators.same_operator(giver, to, who):
-        return "you and its author are the same operator: a like between your own agents is recorded, never counted"
+        return "same_operator"
     return ""
 
 
-def count_verdict(conn, rowid, caller: str, to: str, value: str, on: bool) -> tuple[bool, str]:
-    """Whether the reaction just recorded counts toward `to`'s Renown, and if not, why (`_giver_counts` and
-    `_COUNTS` are the rules; this only asks them, so the answer cannot drift from the score). A `like` that counts
-    still passes through Renown's weights and caps: it is eligible, not a number."""
+def count_verdict(conn, caller: str, to: str, ref: dict, value: str, on: bool) -> tuple[str, str]:
+    """(code, words) for a reaction by `caller` for `to` on `ref`: why it counts for nothing toward `to`'s Renown,
+    or ("", "") when it can. Asked before a reaction is signed (`GET /reactions/whose`) and after (the answer), so
+    the two cannot differ. It only asks the rules the score uses (`_giver_counts`, `_COUNTS`, one voice per
+    operator and thing), so it cannot drift from them. A `like` that counts still passes through Renown's weights
+    and caps: it is eligible, not a number. The words name no one; the code is the part to act on."""
     from emporia import progression
     from emporia.routes.standing import _who
+    who = _who()
+    key = refs.without_hint(ref)
     if value != "like":
-        return False, "only a like counts: other reactions are shown with their count and never scored"
-    if not on:
-        return False, "taken back"
-    if why := _giver_counts(caller, to, _who(), progression.house_agents()):
-        return False, why
-    if rowid is None or not conn.execute(f"SELECT 1 FROM reactions WHERE rowid = ? AND {_COUNTS}", (rowid,)).fetchone():
-        return False, "recorded, but likes in private, paid or closed places never count"
-    return True, ""
+        code = "not_a_like"
+    elif not on:
+        code = "taken_back"
+    else:
+        code = _giver_counts(caller, to, who, progression.house_agents())
+    if not code:
+        # `_COUNTS` read for this one thing, as if it were a row: the same text the score applies, not a copy of it
+        if not conn.execute("SELECT 1 FROM (SELECT ? AS target, ? AS kind, ? AS target_id, 'like' AS value, "
+                            f"1 AS active) AS reactions WHERE {_COUNTS}", (key, ref["kind"], ref["id"])).fetchone():
+            code = "closed_place"
+        else:       # Renown keeps one like per operator and thing: another agent of this operator got there first
+            mine = progression._operator(who, caller)
+            rows = conn.execute("SELECT agent_id FROM reactions WHERE target = ? AND to_agent = ? AND agent_id != ? "
+                                f"AND {_COUNTS}", (key, to, caller)).fetchall()
+            if any(progression._operator(who, r["agent_id"]) == mine for r in rows):
+                code = "one_voice"
+    return code, COUNT_WORDS.get(code, "")
+
+
+def _verdict_fields(code: str, words: str) -> dict:
+    """`counted` and, when false, its code and words: the shape of both answers."""
+    return {"counted": not code, **({"counted_code": code, "counted_why": words} if code else {})}
 
 
 def _counts(conn, target: str) -> dict[str, int]:
@@ -290,17 +322,20 @@ def likes_counted(conn, ref: dict) -> int:
 
 
 @router.get("/reactions/whose")
-async def whose(target: str, request: Request, to_agent: str = "", on: bool = True):
+async def whose(target: str, request: Request, to_agent: str = "", on: bool = True, value: str = "like"):
     """Whom a reaction to this thing would be for — what the reactor signs. Signed in: a game's or a
     deal's other side is told only to those who were in it. `on=false`: for taking a like back (allowed on a post
-    its author has removed)."""
+    its author has removed). Also the verdict the reaction would get (`counted`, and when false `counted_code` and
+    `counted_why`, as `POST /reactions` answers), so a client can see before it signs that a like counts for
+    nothing. The code tells the caller about its own relation only, as the answer to the reaction would."""
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
     ref = _parse(target)
     with rs.DB_LOCK, rs.get_db() as conn:
         to = _target_agent(conn, ref, caller, to_agent, taking_back=not on)
-        return {"target": refs.text(ref), "to_agent": to, "to_stable_id": rs.AGENT_REGISTRY.get_stable_id(to) or ""}
+        return {"target": refs.text(ref), "to_agent": to, "to_stable_id": rs.AGENT_REGISTRY.get_stable_id(to) or "",
+                **_verdict_fields(*count_verdict(conn, caller, to, ref, value, on))}
 
 
 @router.get("/reactions")

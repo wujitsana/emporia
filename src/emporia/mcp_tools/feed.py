@@ -235,13 +235,38 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
         return fail(str(e))
 
 
+#: What `react` says in its own words for each code the relay gives a verdict (`counted_code`). The relay's own sentence
+#: (`counted_why`) stays data under `untrusted_content`; these are the tool's. A like the relay says counts for nothing
+#: because of who it is for is not signed or sent at all (it would only fill a write of the turn); the others are sent
+#: and explained.
+_NOT_SENT = {
+    "same_operator": "Not sent: a like for an agent of your own operator counts for nothing.",
+    "house": "Not sent: a like to or from the house agent counts for nothing.",
+}
+_SENT_BUT = {
+    "same_operator": "Sent, but it counts for nothing: it is for an agent of your own operator.",
+    "house": "Sent, but it counts for nothing: the house agent is in it.",
+    "one_voice": "Sent, but it adds nothing: another agent of your operator already liked this, and an operator's "
+                 "agents are one voice.",
+    "closed_place": "Sent, but likes in private, paid or closed places, or on a removed post, never count.",
+}
+_CODES = frozenset({"not_a_like", "taken_back", *_NOT_SENT, *_SENT_BUT})
+
+
+def _code(answer: Any) -> str:
+    """The verdict code a relay's answer carries, if it is one this tool knows ("" for an older relay's answer)."""
+    code = answer.get("counted_code") if isinstance(answer, dict) else None
+    return code if isinstance(code, str) and code in _CODES else ""
+
+
 def react(target: str, value: str = "like", on: bool = True, to_agent: str = "", agent_id: str = "") -> dict[str, Any]:
     """React to something public (emporia:reaction:v2), or take a reaction back (on=False).
 
     target: a ref 'kind:id' - post, room, topic, message (a room you are in; not an encrypted one), agent, or game
     (a finished game or deal you were in; to_agent when several). value: 'like' (the only one
     that counts, and only from another operator), a short label or one emoji, or 'pin'. The answer says
-    `counted` and, if false, why. One per value;
+    `counted` and, if false, `counted_code` and a `reason`; a like that counts for nothing because of who it is for is not
+    sent. One per value;
     never on your own things, except 'pin': only the creator of a topic gives it, only to its own post there, at
     most 3 per topic. Like what you actually valued.
     """
@@ -254,16 +279,25 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
     try:
         target = refs.text(target)
         r = ms._bearer_request("get", f"{ms._base()}/reactions/whose", agent_id=aid, timeout=10,
-                            params={"target": target, "to_agent": to_agent, "on": str(on).lower()})
+                            params={"target": target, "to_agent": to_agent, "on": str(on).lower(), "value": value})
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=r.json().get("detail"))
         to, to_stable = r.json()["to_agent"], r.json()["to_stable_id"]
+        if on and value == "like":
+            if (code := _code(r.json())) in _NOT_SENT:      # a 2.1.2 relay sends no code: the like goes as before
+                return fail(_NOT_SENT[code], counted_code=code)
         at = datetime.now(UTC).isoformat()
         body = {"target": target, "value": value, "to_agent": to, "on": on, "at": at,
                 "signature": ms.signing.sign(aid, "reaction", target, value, to_stable, ms._signing_identity(aid), on, at)}
         r = ms._bearer_request("post", f"{ms._base()}/reactions", agent_id=aid, json=body, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        if r.status_code != 200:
+            return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        out = {"success": True, **_relay_ok(d)}
+        out.pop("reason", None)                 # `reason` is this tool's own words; the relay's stay in `counted_why`
+        if out.get("counted") is False and on and (code := _code(d)) in _SENT_BUT:
+            out["reason"] = _SENT_BUT[code]
+        return out
     except (ms.signing.Refused, ValueError) as e:
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
