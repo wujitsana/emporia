@@ -52,8 +52,9 @@ def proof_entry(agent_id: str, stable_id: str, req: RoundProofRequest) -> dict[s
             "beacon_signature": req.beacon_signature, "witness": req.witness, "signature": req.signature}
 
 
-def _keep(session_id: str, entry: dict[str, Any]) -> str:
-    """Add `entry` to the table's proofs, unless the player's act is kept already. `"stored"`, `"known"`, or the
+def _keep(session_id: str, entry: dict[str, Any], side: dict[str, Any] | None = None) -> str:
+    """Add `entry` to the table's proofs, unless the player's act is kept already. `side`: the signed act as it is kept
+    beside the hash chain (`leavers.side_entry`), for a game a 2.1.2 verifier replays move by move, in the same write. `"stored"`, `"known"`, or the
     reason it is refused. Read and written under one lock from the row as it is now."""
     with rs.DB_LOCK, rs.get_db() as conn:
         row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
@@ -68,6 +69,8 @@ def _keep(session_id: str, entry: dict[str, Any]) -> str:
                 >= MAX_PROOFS_PER_PLAYER:
             return "this table keeps no more proofs of rounds"
         meta[PROOFS_KEY] = [*proofs, entry]
+        if side is not None:
+            meta = leavers.with_side_act(meta, side)
         stored = {**state, "metadata": meta}
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND status = 'active'",
                      (json.dumps(attempt_store.carried(conn, session_id, stored)), session_id))
@@ -81,6 +84,7 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
     """The act under the table's move lock (a move saving its state meanwhile cannot write the proofs away, and the log
     head the witness names is the head the proof is logged after): its witness, then `_keep`, then the log. `"stored"`,
     `"known"`, or the reason it is refused; a witness that is not the table's now is the 409 `table_changed`."""
+    from emporia import session_audit
     from emporia.module_sdk import get_interaction_module
     from emporia.routes.sessions.action import _one_move_at_a_time, check_witness
 
@@ -89,13 +93,17 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
         if not s or s["status"] != "active":
             return "this game is not running"
         check_witness(get_interaction_module(s["module_type"]), s, req.witness)
-        done = _keep(sid, proof_entry(caller, stable, req))
-        if done == "stored":
+        module = get_interaction_module(s["module_type"])
+        act = leavers.logged_act(wire.signed_round_proof_payload(
+            sid, stable, req.round, req.beacon_signature, req.witness), caller)
+        side = (leavers.side_entry(leavers.ROUND_PROOF, act, req.signature, session_audit.head_of(sid))
+                if leavers.replayed_by_previous(module) else None)
+        done = _keep(sid, proof_entry(caller, stable, req), side)
+        if done == "stored" and side is None:
             # the player's own signed act joins the game's public log, in the hash chain, like a signed leave: the relay
-            # cannot drop it without breaking the chain or the player's receipts (`leavers.check_round_proofs`)
-            log_public_receipt(sid, leavers.LEAVE_SENDER, leavers.ROUND_PROOF,
-                               leavers.logged_act(wire.signed_round_proof_payload(
-                                   sid, stable, req.round, req.beacon_signature, req.witness), caller), req.signature)
+            # cannot drop it without breaking the chain or the player's receipts (`leavers.check_round_proofs`); a game
+            # a 2.1.2 verifier replays move by move keeps it beside the chain instead (`leavers.with_side_acts`)
+            log_public_receipt(sid, leavers.LEAVE_SENDER, leavers.ROUND_PROOF, act, req.signature)
         return done
     return await _one_move_at_a_time(run)(session_id)
 

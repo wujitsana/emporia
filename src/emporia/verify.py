@@ -72,9 +72,10 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
         findings.append({"check": check, "status": status, "detail": detail, **evidence})
 
     sid = session["session_id"]
+    chain_ok, why = verify_chain_entries(leavers.chain_of(log))
+    log = leavers.with_side_acts(session, log)      # the signed table acts kept beside the chain, in their place
     entries = [e for e in log if not e.get("genesis")]
 
-    chain_ok, why = verify_chain_entries(log)
     note("log_chain", OK if chain_ok else FAIL, why)
 
     moves: list[dict[str, Any]] = []        # each logged move and whether its signature is its player's

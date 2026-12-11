@@ -133,9 +133,12 @@ def prev_for(head: Any, session: Mapping[str, Any]) -> str:
 def expected_before(chain: list[dict[str, Any]], i: int, start: str) -> str:
     """The `prev` the act at `chain[i]` must name: the block hash of the entry just before it, or the table's start when
     only the genesis entry (or nothing) is."""
-    if i == 0 or chain[i - 1].get("genesis"):
+    j = i - 1
+    while j >= 0 and chain[j].get("side") is True:      # an act kept beside the chain is no block: look before it
+        j -= 1
+    if j < 0 or chain[j].get("genesis"):
         return start
-    return str(chain[i - 1].get("block_hash") or "")
+    return str(chain[j].get("block_hash") or "")
 
 
 # ── the relay ───────────────────────────────────────────────────────────────────────────────────────────────────

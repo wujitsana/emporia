@@ -28,7 +28,7 @@ from emporia.relay_server import app
 from emporia.routes import standing as ST
 from tests import beacon_chain as BC
 from tests.emporia_helpers import _leave_body, _leave_body_v2, _signed_action_body
-from tests.test_games_griefing import BLOTTO, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
+from tests.test_games_griefing import BLOTTO, DICE as DICE_MODULE, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
@@ -502,13 +502,26 @@ def _two_seat_forfeit(client):
     return sid, a, b
 
 
-def test_the_leave_is_logged_as_the_seats_signed_act_in_the_hash_chain(client):
+def test_the_leave_of_a_game_the_previous_verifier_replays_is_kept_beside_the_hash_chain(client):
+    """B-N1-4: Blotto is replayed move by move by a 2.1.2 verifier, which fails the game at a chain entry its rules do not
+    know. The seat's signed leave is kept in `metadata.table_acts` instead, with its witness (its place) and the
+    seat's own signature; the chain holds none."""
     sid, a, b = _two_seat_forfeit(client)
-    log = _record(client, sid, b)["log"]
-    (entry,) = [e for e in log if e.get("action") == "leave"]
-    assert entry["sender"] == leavers.LEAVE_SENDER and "stable_id" not in entry and "step_number" not in entry, \
-        "a 2.1.2 verifier cannot match the entry to a player: it says unchecked, never fail"
-    assert entry["payload"]["agent_id"] == a and entry["signature"]
+    rec = _record(client, sid, b)
+    assert not [e for e in rec["log"] if e.get("action") == "leave"], "no table act in the hash chain"
+    (entry,) = leavers.side_acts(rec["session"]["state"]["metadata"])
+    assert entry["sender"] == leavers.LEAVE_SENDER and entry["action"] == "leave" and "step_number" not in entry
+    assert entry["payload"]["agent_id"] == a and entry["signature"] and entry["payload"]["witness"]["prev"]
+    placed = leavers.with_side_acts(rec["session"], rec["log"])
+    assert leavers.leave_entries(placed) == [entry] and leavers.with_side_acts(rec["session"], placed) is placed
+
+
+def test_the_leave_of_a_game_with_commitments_stays_in_the_hash_chain(client):
+    """A game 2.1.2's verifier does not replay entry by entry (it uses commitments) keeps its table acts in the chain."""
+    from emporia.module_sdk import get_interaction_module
+    assert not leavers.replayed_by_previous(get_interaction_module(DICE_MODULE))
+    assert leavers.replayed_by_previous(get_interaction_module(BLOTTO))
+    assert leavers.replayed_by_previous(get_interaction_module(THIRDS))
 
 
 def test_verify_takes_an_honest_two_seat_forfeit(client):
@@ -569,9 +582,8 @@ def test_a_forged_forfeit_without_the_losing_seats_signed_leave_fails(client):
 def test_a_leave_entry_with_a_bad_signature_fails(client):
     sid, a, b = _two_seat_forfeit(client)
     rec = _record(client, sid, b)
-    entry = next(e for e in rec["log"] if e.get("action") == "leave")
+    entry = leavers.side_acts(rec["session"]["state"]["metadata"])[0]
     entry["signature"] = "A" * len(entry["signature"])
-    _rechain(rec["log"])
     report = _checked(rec)
     assert report["verdict"] == "fail"
     assert any(f["status"] == "fail" and "signature" in f["detail"] for f in _leave_findings(report))
@@ -771,3 +783,45 @@ def test_an_auction_leave_before_any_bid_is_sealed_keeps_the_bid_off_the_table()
     data = {**_auction_in_secrets(["b"]), "phase": "commit", "ended": None, "revealed": {}, "commitments": {"a": "1" * 64}}
     state = SessionState(data=data, current_agent="b", step_number=4, metadata={"participants": list("abc")})
     assert "owed" not in mod.seat_left(state, "b")
+
+
+# ── the leave kept beside the chain (B-N1-4): honest, dropped, moved ─────────────────────────────────────────
+
+def test_an_honest_forfeit_kept_beside_the_chain_reads_ok_in_the_game_check_and_the_exported_line(client):
+    """B-N1-4: the seat's signed leave is in the record's state, not in the chain; verify and the exported line both
+    read it ok."""
+    from emporia import game_export
+    from tests import test_n1_matrix as n1
+    sid, a, b = _two_seat_forfeit(client)
+    report = _checked(_record(client, sid, b))
+    assert report["verdict"] == "ok" and [f["status"] for f in _leave_findings(report)] == ["ok"], report["findings"]
+    line = n1._exported_line(client, BLOTTO, sid)
+    assert line is not None and not [e for e in line["moves"] if e.get("action") == "leave"]
+    checked = game_export.verify_line(line, line["referee"]["relay_public_key"])
+    assert checked["verdict"] == "ok", checked["findings"]
+
+
+def test_a_relay_that_drops_the_leave_kept_beside_the_chain_leaves_the_end_its_own_word(client):
+    """B-N1-4: the relay takes the signed leave out of the record, the mark with it, and says the game ended on the clock:
+    a timeout is the relay's word, so the record reads unverified (it cannot forge a leave, and cannot move one)."""
+    sid, a, b = _two_seat_forfeit(client)
+    rec = _record(client, sid, b)
+    meta = rec["session"]["state"]["metadata"]
+    meta.pop(leavers.SIDE_KEY)
+    meta.pop("left")
+    meta["clock_end"] = {"winner": b, "outcome_type": "won", "termination": "timeout", "reason": f"{a} did not commit in time"}
+    rec["relay_verdict"] = meta["clock_end"]
+    assert _checked(rec)["verdict"] == "unverified", _checked(rec)["findings"]
+    meta["left"] = {a: {"step": 0}}
+    assert _checked(rec)["verdict"] == "fail", "a mark with no signed leave behind it is a failure"
+
+
+def test_a_relay_that_moves_the_leave_kept_beside_the_chain_fails(client):
+    """B-N1-4, B-WITNESS-1: the leave's place is the `prev` of the witness its player signed; a relay that names another
+    place breaks the signature."""
+    sid, a, b = _two_seat_forfeit(client)
+    rec = _record(client, sid, b)
+    (entry,) = leavers.side_acts(rec["session"]["state"]["metadata"])
+    entry["payload"]["witness"]["prev"] = "0" * 64
+    report = _checked(rec)
+    assert report["verdict"] == "fail" and any(f["status"] == "fail" for f in _leave_findings(report)), report["findings"]
