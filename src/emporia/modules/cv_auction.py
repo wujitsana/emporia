@@ -112,7 +112,8 @@ joined later (the last seat first).
 Talk: table chat is on; say what you like about your signal, true or not. Clock: `move_time_limit_s` (default
 600) per phase. A seat that does not commit in time stops the table and counts as a walk-away. Leaving a started
 table: you are out, your bid and your part of the pot leave with you, and the others play on (with two seats
-still in, a forfeit: the other side wins); a walk-away either way. Points only; chance carries nothing of value.
+still in, a forfeit: the other side wins); a walk-away either way. Leaving once your bid is shown, with the secrets
+owed, is settled as a refused secret: your bid stays and costs you what refusing costs. Points only; chance carries nothing of value.
 """
 
     HOW_TO_PLAY = """
@@ -180,7 +181,10 @@ default 600). Every refuser scores minus the top bid, at least -1.
     def seat_left(self, state: SessionState, leaver: str, now_ts: float) -> dict[str, Any]:
         """A seat that leaves is out. When it was the only one the commit phase still waited on, the reveal phase opens
         at that moment (`sealed.reveal_mark`)."""
-        return sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+        mark = sealed.reveal_mark(state.data, {*leavers.out_of(state.metadata), leaver}, now_ts)
+        if state.data.get("phase") in ("reveal", "secrets") and leaver in (state.data.get("revealed") or {}):
+            mark["owed"] = True      # its bid is shown: it stays in the count, and the secret it owes is settled as a refusal
+        return mark
 
     def in_play(self, state: SessionState) -> SessionState:
         """The auction without the seats that left (`metadata["left"]`): nobody waits on them, their commitment, bid
@@ -192,10 +196,12 @@ default 600). Every refuser scores minus the top bid, at least -1.
             return state
         d = state.data
         r = d.get("rand") or {}
+        # a seat that left with its bid shown (`owed`) keeps that bid, its commitment and its secret in the count
+        drop = {p for p, m in gone.items() if not m.get("owed")}
         data = {**d, "pending": [p for p in d["pending"] if p not in gone],
-                "commitments": {p: c for p, c in d["commitments"].items() if p not in gone},
-                "revealed": {p: b for p, b in d["revealed"].items() if p not in gone},
-                "rand": {**r, "reveals": {p: v for p, v in (r.get("reveals") or {}).items() if p not in gone}}}
+                "commitments": {p: c for p, c in d["commitments"].items() if p not in drop},
+                "revealed": {p: b for p, b in d["revealed"].items() if p not in drop},
+                "rand": {**r, "reveals": {p: v for p, v in (r.get("reveals") or {}).items() if p not in drop}}}
         active = leavers.active(state.metadata.get("participants", []), state.metadata)
         if data["phase"] == "commit" and not data["pending"]:
             opened = next((m["reveal_opened_at"] for m in gone.values() if m.get("reveal_opened_at")), d["phase_started_at"])
@@ -369,11 +375,15 @@ default 600). Every refuser scores minus the top bid, at least -1.
     def _settle(self, data: dict[str, Any], participants: list[str],
                 metadata: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         r = data["rand"]
-        gone = leavers.left_of(metadata)               # a seat that left: no bid, no secret, no part of the pot
-        everyone, participants = participants, leavers.active(participants, metadata)
+        marks = leavers.left_of(metadata)
+        # a seat that left: no bid, no secret, no part of the pot. One that left with its bid shown (`owed`) stays in
+        # the count as a seat that has not revealed its secret: leaving is never better than refusing (B-WITHHOLD-6)
+        owed = {p for p, m in marks.items() if m.get("owed")}
+        gone = {p: m for p, m in marks.items() if p not in owed}
+        everyone, participants = participants, [p for p in participants if p not in gone]
         revealed = [p for p in participants if p in (r.get("reveals") or {})]
         late = clock.now() > datetime.fromisoformat(data["reveal_by"])
-        if len(revealed) < len(participants) and not late:
+        if [p for p in participants if p not in revealed and p not in owed] and not late:
             return False, {}
         bids = {p: b for p, b in data["revealed"].items() if p not in gone}
         base: dict[str, Any] = {"bids": bids}

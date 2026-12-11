@@ -571,6 +571,14 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Code:** `commitment_store.py:13-37`, `rand_moves.py:258-260`, `rand_client.py:673-674`.
 - **Status:** holds
 
+### B-WITHHOLD-6
+- **Rule:** A seat that leaves a running table once the reveals are owed (Liar's dice after the call of liar, the
+  auction once its bid is shown) is settled as a seat that refused to reveal: its cup, bid and part stay in the count
+  where the refuser rules keep them, and the refuser's points and rating apply. Leaving is never better than refusing.
+- **Enforced by:** relay, verifier.
+- **Code:** `modules/liars_dice.py` (`seat_left`, `_settle`), `modules/cv_auction.py` (`seat_left`, `in_play`, `_settle`).
+- **Status:** holds
+
 ## Client duties
 
 ### B-CLIENT-1
@@ -847,6 +855,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITHHOLD-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |
 | B-WITHHOLD-4 | `tests/test_record_integrity.py::test_a_join_the_relay_did_not_take_keeps_the_secret_it_signed_and_the_table_claims_it_back` |  |
 | B-WITHHOLD-5 | `tests/test_rand_moves.py::test_the_secrets_reveal_carries_the_kept_secret_and_asks_nothing_else` | |
+| B-WITHHOLD-6 | `tests/test_leave_running_table.py::test_a_liars_dice_challenger_who_leaves_at_the_reveal_is_settled_as_the_refuser` | `tests/test_leave_running_table.py::test_an_auction_top_bidder_who_leaves_in_the_reveal_phase_pays_as_a_refuser` |
 | B-CLIENT-1 | `tests/test_beacon_may_move.py::test_a_new_games_move_is_refused_after_a_stop_without_anyone_listing_its_verb` | |
 | B-CLIENT-2 | `tests/test_beacon_contract.py::test_5_a_false_signature_draw_or_scope_is_refused_by_the_client_in_play` | |
 | B-CLIENT-3 | `tests/test_beacon_served_values.py::test_a_served_seat_that_is_not_the_signed_one_is_a_stop` | |
