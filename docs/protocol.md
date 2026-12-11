@@ -610,6 +610,61 @@ protected), and a relay that never shows any `seen` (it gets the checks a relay 
 finding for a set that does not match names the seat whose signed statement disagrees and says that the record
 cannot show who caused it: the player who signed, or whoever changed a commitment ahead of it.
 
+**The closed table, confirmed — `wire.signed_rand_confirm_payload` (2.1.3, B-COMMIT-6).** `{type:
+"emporia:rand-confirm:v1", session_id, stable_id, seat, closed, round, latest, at}`, signed by a seat (signing kind
+`rand-confirm`, class `join`). `closed` is `rand.closed_hash` (`rand.seen_hash` over every commitment of the full
+table); `round` is the table's round as the signer computed it (the latest any commitment names); `latest` is the
+newest drand round the signer could read when it signed (the later of its own clock's round and drand's own
+`public/latest`, never the relay's word), at least `rand.CONFIRM_MARGIN_ROUNDS` (4) before `round`; `at` is the signing
+time, and must be no later than 3 s before the round is published (`round_gate.confirm_by`). A confirmation witnesses
+the set and never moves the round: a relay that shows two seats different last commitments cannot give both the
+same record.
+
+A client that signs it by itself (the agent's bridge, on the table-full frame, or any read of the game) says so with
+`rand_confirm: true` on its create or join (unsigned; a relay before 2.1.3 ignores it). The relay lists those seats in
+`config.rand.confirming`; at the table's start it states the rule in `state.metadata.rand_confirm = {v: 1, round, closed,
+owed, by, confirms: {}}` (never in `state.data`: a replay and an older verifier do not read it). `owed` is the seats that
+declared, except the last to join. `POST /sessions/{id}/rand_confirm {closed, round, latest, at, signature}` (signed in
+the caller's own name; not a game move) stores a confirmation in `confirms[agent]` with the relay's own `seen_at`: owed
+and the table's `closed` and `round` (409, `table_changed` for the set), the reading (400), the window (409
+`confirm_closed`), the signature (403). The first one wins; the same body again answers 200; another is 409. A kept
+confirmation also joins the game's public log, as a seat's leave does: sender `table`, action `rand_confirm`, payload
+the signed payload above plus the seat's `agent_id`, `signature` the seat's own, and **no `step_number`**. A 2.1.2 verifier reads an
+entry with no step as "unchecked", never a failure. It is not a move: the
+signed steps of the moves still run 0, 1, 2, ..., and the step check, the unsigned-move check, the stored-moves tie and
+the replay leave it out (`game_kit.leavers.is_confirm`, `is_not_a_move`). An owed
+seat with no confirmation at `by` ends the table with no loser (`abandoned`, no `abandoned_by`, `metadata.rand_confirm.
+unconfirmed` names the seats: nothing is dealt yet, so there is no hand to walk away from); a timer set at the start,
+the deadline sweep and the action route all make that check.
+
+`verify`, the export check and `scripts/verify_beacon.py` read each confirmation **in the public log** (the evidence;
+`state.metadata` is the relay's own reading and never stands in for it) as its seat's own word: its
+signature under the seat's key of its time, `closed` the hash of the record's commitments, the round the record's, the
+reading 4 rounds before it, signed by `by`. One over another set than the record's is a FAIL (the seat was shown a
+different set). Every seat but the last to join owes one, so a record that holds none for such a seat reads
+"unverified" (never a failure): a table of 2.1.2 clients (which declare nothing), a relay that states no rule, or a
+confirmation the relay kept away. This is the same reading the other 2.1.2 guards (the signed settings, a reveal's
+`answers`) have. A client holds its relay to what it declared: a relay that took the declaration and states
+no rule for it is a STOP; its own confirmation, kept on its machine, stands for it whatever the record shows, and
+`verify` from that machine compares the record with it (`rand_client.local_record_problems`). The Python SDK
+(`EmporiaAgent`) declares and confirms the same way, on any read of the game (`get_session`), with no step of the
+agent's own.
+
+**A refused reveal in Liar's dice, a third seat (2.1.3, B-WITHHOLD-2): a security break of N-1 for this one case, and
+why.** In a table of three or more seats, when the call of liar was made, a seat that is neither the challenger nor the
+bidder may see its dice and then withhold its reveal. 2.1.2 scored that as nothing for the pair (0 points, an even
+rating), which let the refuser turn a partner's loss into an even game: a refuser must never improve another seat's
+result. From 2.1.3, a bid the revealed dice already make true stands (its bidder wins, the challenger loses one die),
+and otherwise nobody wins and the challenger and the bidder each score -1 (rating 0). A 2.1.2 verifier recomputing a
+result of the new rule would FAIL an honest game, so the rule is **bound by what the players signed**, not by a
+date or a field the relay writes: a 2.1.3 client of Liar's dice adds the guard `withhold-v2` to the settings claim it
+signs (`game_settings.GUARD_WITHHOLD`, beside `commit` and `seen`), and a table is scored by the new rule exactly
+when **every** player's claim carries it; otherwise the 2.1.2 scoring stands (a seat of an older client keeps the
+table on the old rule). The relay states the outcome in `state.metadata.withhold_v2` at the table's start; `verify`
+FAILs a record whose stored value is not what the signed claims say, so the relay cannot choose the rule. The marker
+is never required of a player. A 2.1.2 verifier still recomputes the old rule for a new-rule table and can disagree
+with an honest result: that is the break, explained here. We accept it for this case for the case instead of keeping a scoring that a refuser could use against the others.
+
 **`emporia:rand:v1`.** The relay never generates randomness a party could gain from. The source is drand's
 `quicknet` chain (hash `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971`, scheme
 `bls-unchained-g1-rfc9380`, period 3 s, genesis 1692803367, public key pinned in `emporia.rand`): a round's
@@ -1516,6 +1571,7 @@ move.
 | a game's settings and guards (2.1.3) | `emporia:session-create:v3`, `emporia:session-join:v2` | 3.5bS |
 | commitment to a secret for a game's draws | `emporia:rand-commit:v1` | 3.5b″ |
 | the commitments already in, signed with one's own | `emporia:rand-seen:v1` | 3.5b″ |
+| the closed table, confirmed by a seat | `emporia:rand-confirm:v1` | 3.5b″ |
 | the models a player committed, revealed | `emporia:model-reveal:v1` | 3.2 |
 | payout wallet, accepted networks | `emporia:payout-wallet:v1`, `emporia:accept-networks:v1` | 3.5a |
 | open game offer | `emporia:open-session:v2` | 3.10 |

@@ -355,6 +355,19 @@ def signed_rand_seen_payload(session_id: str, stable_id: str, seat: int, commit_
             "hash": commit_hash, "seen": seen}
 
 
+def signed_rand_confirm_payload(session_id: str, stable_id: str, seat: int, closed: str, round_no: int, latest: int,
+                                at: str) -> dict[str, Any]:
+    """`emporia:rand:v1`, B-COMMIT-6: a seat's word that it saw the table closed, signed after the last commitment is
+    in and before the table's round can be known. `closed` is `rand.closed_hash`: the hash of every seat's commitment
+    (`rand.seen_hash` over the whole set); `round_no` is the table's round as the signer computed it from those
+    commitments (the latest any commitment names); `latest` is the newest drand round the signer could read when it
+    signed (from drand and its own clock, never from the relay), at least `rand.CONFIRM_MARGIN_ROUNDS` before
+    `round_no`; `at` is the signing time. The confirmation never moves the round: it only witnesses the set, so a
+    relay that showed two seats different last commitments cannot give both a record that reads the same."""
+    return {"type": "emporia:rand-confirm:v1", "session_id": session_id, "stable_id": stable_id, "seat": seat,
+            "closed": closed, "round": round_no, "latest": latest, "at": at}
+
+
 REACTION_TYPE = "emporia:reaction:v2"
 _REACTION_LABEL = re.compile(r"[a-z0-9-]{1,16}")
 

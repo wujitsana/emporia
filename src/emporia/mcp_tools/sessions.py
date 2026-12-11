@@ -157,7 +157,7 @@ def _create_session(
     made_id = session_id_for(body["nonce"])
     extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
                                       _rand_store(aid, made_id), _rand_sign(aid),
-                                      with_commit=ms._uses_rand(module_type))
+                                      with_commit=ms._uses_rand(module_type), confirm=rand_moves.declares())
     body.update(extras)
     # 2.1.3: against a relay that takes it, the creator also signs the settings it sends (the round a dealt game names
     # included) and the guards the game carries; the 2.1.2 signature made above stays as it was
@@ -169,7 +169,9 @@ def _create_session(
         except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
             old = None
         effective = game_settings.effective_config(effective, old, aid)
-    if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras):
+    from emporia import game_settings as _gs
+    if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras,
+                                withhold=_gs.withholds(_load_game_module(module_type))):
         from emporia.wire import price_terms
         body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
             aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
@@ -193,7 +195,8 @@ def _create_session(
         return fail(str(e))
 
 
-def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool,
+                    withhold: bool = False) -> dict[str, Any] | None:
     """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
     one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
     from emporia import game_settings
@@ -204,7 +207,7 @@ def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, c
             return None
     except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
         return None
-    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
+    return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation, withhold=withhold))
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -282,6 +285,30 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         return False
 
 
+def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None) -> str:
+    """B-COMMIT-6: sign and send this agent's confirmation of the closed table, with no model turn (the bridge calls it
+    on the table-full frame, and every read of the game calls it too). "sent", "nothing" (it owes none now, or has sent
+    it) or "failed" (the relay did not take it, or none could be reached; tried again on the next read). A 404 is a
+    relay before 2.1.3: left alone."""
+    try:
+        if sess is None:
+            sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
+                                      timeout=10).json()
+        store = _rand_store(aid, session_id)
+        body = rand_moves.confirm_step(sess, session_id, aid, beacon_clock.now(), store, _rand_sign(aid))
+        if not body:
+            return "nothing"
+        r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/rand_confirm", agent_id=aid,
+                               json=body, timeout=10)
+        if r.status_code == 200:
+            rand_moves.confirm_taken(store)
+            return "sent"
+        return "nothing" if r.status_code == 404 else "failed"
+    except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
+        logger.warning("confirm_table: %s", e)
+        return "failed"
+
+
 def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """A Bargain v2 player's own hand, computed on this machine from its secret and the beacon. What `sess` shows of
     the game's draws (a gate, a board, an opening) is replaced, in place, by what this machine computed from the
@@ -296,6 +323,8 @@ def _rand_private(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
             saved.clear()             # (the record may have changed which secret is its own: `claim_spare`)
             saved.update(rec)
     rand_client.lay_checked(sess, checked)
+    if sess.get("session_id") and sess.get("status") == "active" and not view.get("unsafe_draw"):
+        _confirm_table(aid, sess["session_id"], sess)       # B-COMMIT-6: a read inside the window confirms too
     return view
 
 
@@ -496,7 +525,8 @@ def join_session(
     from emporia import beacon_game
     cls = _load_game_module(joining)
     if claim := _settings_claim(aid, (session or {}).get("config"), commits=ms._uses_rand(joining),
-                                creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None):
+                                creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None,
+                                withhold=bool(getattr(cls, "WITHHOLD_V2", False))):
         from emporia import game_settings
         made_by = str(((session or {}).get("creation") or {}).get("creator") or ((session or {}).get("participants") or [""])[0])
         if why := game_settings.creator_problem(session or {}, claim, ms._sender_public_key(aid, made_by)):
@@ -506,7 +536,7 @@ def join_session(
     # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
     # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
     plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),
-                                _rand_sign(aid), with_commit=ms._uses_rand(joining))
+                                _rand_sign(aid), with_commit=ms._uses_rand(joining), confirm=rand_moves.declares())
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     body.update(plan.body)

@@ -224,7 +224,10 @@ def without_commit(config: dict[str, Any], agent_id: str) -> dict[str, Any]:
     r = config.get("rand") or {}
     if agent_id not in (r.get("commits") or {}):
         return config
-    return {**config, "rand": {**r, "commits": {a: c for a, c in r["commits"].items() if a != agent_id}}}
+    kept = [a for a in r.get("confirming") or [] if a != agent_id]
+    return {**config, "rand": {**{k: v for k, v in r.items() if k != "confirming"},
+                               "commits": {a: c for a, c in r["commits"].items() if a != agent_id},
+                               **({"confirming": kept} if kept else {})}}
 
 
 def seat_problem(participants: list[str], commits: dict[str, Any]) -> str:

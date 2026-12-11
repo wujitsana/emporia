@@ -93,7 +93,7 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
     # its step and rationale, so one without them is not an old entry but a move nobody can check
     signed_era = bool((session.get("creation") or {}).get("joins"))
     for i, e in enumerate(entries):
-        if leavers.is_round_proof(e):  # a player's round proof (B-LOST-4): checked apart, not a move
+        if leavers.is_round_proof(e) or leavers.is_confirm(e):  # a round proof (B-LOST-4) or a closed-table confirmation (B-COMMIT-6): checked apart, not a move
             continue
         if leavers.is_leave(e):       # a seat's signed leave (MP-D4): checked apart (`leavers.check_leaves`), replayed in place
             played.append(e)

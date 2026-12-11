@@ -557,6 +557,7 @@ class Table:
     agents: list[str] = field(default_factory=list)
     sid: str = ""
     last: Any = None              # the last answer that was not a move made: what a stuck game says
+    confirms: bool = True         # the seats declare and send the closed-table confirmation (a 2.1.3 client)
 
     def seat(self) -> Table:
         """Fresh agents, one operator each (a counted table seats one agent per operator)."""
@@ -591,12 +592,20 @@ class Table:
 
     def open(self) -> Table:
         """The first agent makes the table (an open challenge), the others join it."""
-        made = self.tool(self.agents[0], "challenge", self.game.module_type, config=dict(self.game.config))
-        assert made.get("success") is True, f"{self.game.module_type}: the table was not made: {made}"
-        self.sid = made["session_id"]
-        for a in self.agents[1:]:
-            got = self.tool(a, "join_session", self.sid)
-            assert got.get("success") is True, f"{self.game.module_type}: {a} did not join: {got}"
+        from emporia import rand_moves
+        was, rand_moves.DECLARE_CONFIRMATION = rand_moves.DECLARE_CONFIRMATION, self.confirms   # a 2.1.3 client declares
+        try:
+            made = self.tool(self.agents[0], "challenge", self.game.module_type, config=dict(self.game.config))
+            assert made.get("success") is True, f"{self.game.module_type}: the table was not made: {made}"
+            self.sid = made["session_id"]
+            for a in self.agents[1:]:
+                got = self.tool(a, "join_session", self.sid)
+                assert got.get("success") is True, f"{self.game.module_type}: {a} did not join: {got}"
+            if self.confirms and self.game.commits:
+                for a in self.agents:       # the table is full: each seat reads it once, before its round, and confirms
+                    self.view(a)
+        finally:
+            rand_moves.DECLARE_CONFIRMATION = was
         return self
 
     def state(self, agent: str | None = None) -> dict[str, Any]:

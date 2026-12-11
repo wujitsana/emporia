@@ -4179,6 +4179,9 @@ class CreateSessionRequest(BaseModel):
     # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments already in (none yet);
     # a set that is not this table's is refused (409 table_changed).
     rand_seen: dict[str, Any] | None = None
+    # 2.1.3 (B-COMMIT-6): true when this client will sign the closed-table confirmation by itself (its bridge or
+    # event loop). Its own declaration, unsigned: it only makes this seat owe one. A relay before 2.1.3 ignores it.
+    rand_confirm: bool | None = None
     # 2.1.3: the settings the creator signs the game under, `{sha256, guards}` (`game_settings.claim_of`), signed in
     # `wire.signed_session_create_settings_payload`; without it the signature is the 2.1.2 one.
     settings: dict[str, Any] | None = None
@@ -4197,6 +4200,8 @@ class JoinSessionRequest(BaseModel):
     # with it, optional: {seen, signature} over wire.signed_rand_seen_payload(...), the commitments the joiner saw in;
     # a set that is not this table's is refused (409 table_changed: read the table and join again).
     rand_seen: dict[str, Any] | None = None
+    # 2.1.3 (B-COMMIT-6): as on the create: this seat will sign the closed-table confirmation by itself.
+    rand_confirm: bool | None = None
     # 2.1.3: the settings the joiner signs the game under, `{sha256, guards}`, signed in
     # `wire.signed_session_join_settings_payload`; without it the signature is the 2.1.2 one.
     settings: dict[str, Any] | None = None

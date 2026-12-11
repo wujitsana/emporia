@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from emporia import rand_confirm
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
@@ -144,6 +145,9 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             raise HTTPException(400, why)
         if (again := _replayed(session_id, s, req)) is not None:
             return again
+    if s["status"] == "active" and rand_confirm.rule_of((s.get("state") or {}).get("metadata")) \
+            and await end_unconfirmed(session_id):       # the lazy twin of the table's timer (B-COMMIT-6)
+        raise HTTPException(400, "Session not active: abandoned (a seat did not confirm the closed table in time)")
     if s["status"] != "active":
         raise HTTPException(400, f"Session not active: {s['status']}")
     # P136: a simultaneous-move module (TURN_ORDER False) decides who may act.
@@ -447,7 +451,7 @@ def action_receipt(session_id: str, step_number: int, agent_id: str, action_type
 from emporia.routes.sessions.chat import _announce_chat, _check_chat, _require_sealed, _store_chat
 from emporia.routes.sessions.clocks import _CLOCK_TOLD, _watch_table
 from emporia.routes.sessions.finish import _finish_session
-from emporia.routes.sessions.rand_commits import _with_beacon
+from emporia.routes.sessions.rand_commits import _with_beacon, end_unconfirmed
 from emporia.routes.sessions.reminders import (
     _cancel_reminders,
     _draw_pending,

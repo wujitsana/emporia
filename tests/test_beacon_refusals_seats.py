@@ -46,13 +46,20 @@ def _reveals(refusers):
 
 # ── 1a, 1b: Liar's dice ──────────────────────────────────────────────────────────────────────────────────────
 
-def _dice_settled(refusers, challenger="a", bidder="b"):
-    """Three seats; `bidder` bid, `challenger` called; everyone but `refusers` revealed."""
+#: A table whose players did not all sign the `withhold-v2` marker, and one whose players all did (the relay states it
+#: in the metadata, and a verifier fails a record whose stored value is not what the signed claims say).
+OLD_TABLE = {}
+NEW_TABLE = {"withhold_v2": True}
+
+
+def _dice_settled(refusers, challenger="a", bidder="b", metadata=OLD_TABLE):
+    """Three seats; `bidder` bid, `challenger` called; everyone but `refusers` revealed. A table that started before
+    the new-rule marker unless `metadata` says otherwise."""
     data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
             "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
             "bids": [{"n": 1, "by": bidder, "quantity": 2, "face": 3}],
             "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
-    over, out = LD.LiarsDiceModule()._settle(data, list("abc"))
+    over, out = LD.LiarsDiceModule()._settle(data, list("abc"), metadata)
     assert over
     return out
 
@@ -99,10 +106,10 @@ def test_a_player_cannot_erase_the_top_bids_result_for_one_point():
 def test_the_rules_an_agent_reads_name_the_numbers_a_scored_refusal_gives():
     """Golden: each RULES sentence about a refused reveal is checked against a refusal the module scores."""
     dice, auction = (" ".join(m.RULES.split()) for m in (LD.LiarsDiceModule, CV.CommonValueAuctionModule))
-    pair, third = _dice_settled(["a"]), _dice_settled(["c"])
+    pair, third = _dice_settled(["a"]), _dice_settled(["c"], metadata=NEW_TABLE)
     assert pair["points"] == {"a": -1, "b": 1, "c": 0} and "each refuser scores -1" in dice
-    assert third["points"] == {"a": 0, "b": 0, "c": -1} and third["no_win"] is True
-    assert "if only a third seat refused, nobody gets a point and nobody wins" in dice
+    assert third["points"] == {"a": -1, "b": -1, "c": -1} and third["no_win"] is True      # B-WITHHOLD-2
+    assert "if only a third seat refused, a bid the revealed dice already make true stands" in dice
     low = _auction_settled(["a"])                    # the top bid is 200
     assert low["points"]["a"] == -200 and "every refuser scores minus the top bid (at least -1)" in auction
     zero = CV.CommonValueAuctionModule()._settle(
@@ -221,3 +228,43 @@ def test_a_third_seats_refusal_is_no_win_in_the_relays_records_and_a_forced_loss
     forced = _dice_settled(["a"])
     assert forced["no_win"] is False and counted_winner(forced) == "b"
     assert counted_winner({"winner": "x"}) == "x" and counted_winner(None) is None
+
+
+# ── B-WITHHOLD-2: a seat that withholds its reveal cannot improve another seat's result ──────────────────────
+
+def _dice_with(refusers, quantity, face, challenger="a", bidder="b", metadata=NEW_TABLE):
+    data = {"rand": {"scope": "s", "beacon_sig": _sig(7), "reveals": _reveals(refusers)},
+            "players": 3, "dice": 2, "ones_wild": False, "reveal_by": PAST,
+            "bids": [{"n": 1, "by": bidder, "quantity": quantity, "face": face}],
+            "ended": {"how": "liar", "by": challenger, "bid": 1, "bidder": bidder}}
+    over, out = LD.LiarsDiceModule()._settle(data, list("abc"), metadata)
+    assert over
+    return out
+
+
+def test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_or_the_bidder():
+    """B-WITHHOLD-2: the third seat (c) holds back after seeing its dice. Whatever c held, neither the bidder nor the
+    challenger scores better than it would have had c revealed: a bid the shown dice cannot make good is a loss for
+    both (c's dice might have made it good, or not), and one they already make good is the bidder's win."""
+    from emporia.game_kit.outcome import counted_winner
+    hopeless = _dice_with(["c"], quantity=6, face=3)       # six threes among two seats' four dice: unprovable
+    assert hopeless["points"]["a"] == -1 and hopeless["points"]["b"] == -1 and hopeless["points"]["c"] == -1
+    assert hopeless["rating_scores"]["a"] == 0.0 and hopeless["rating_scores"]["b"] == 0.0
+    assert hopeless["no_win"] is True and counted_winner(hopeless) is None
+    sure = _dice_with(["c"], quantity=0, face=3)           # a bid of nothing is made good by the dice shown
+    assert sure["winner"] == "b" and sure["no_win"] is False and counted_winner(sure) == "b"
+    assert sure["points"]["a"] == -1 and sure["points"]["c"] == -1 and sure["points"]["b"] == 1
+    assert sure["rating_scores"]["b"] == 1.0 and sure["rating_scores"]["a"] == 0.0
+    # a table whose players did not all sign the marker keeps the 2.1.2 scoring (a 2.1.2 verifier recomputes it): the
+    # pair gets nothing from a third seat's silence, the winner is declared as before, and the table is no win
+    for metadata in (OLD_TABLE, {"withhold_v2": False}, None):
+        old = _dice_with(["c"], quantity=0, face=3, metadata=metadata)
+        assert old["points"] == {"a": 0, "b": 0, "c": -1} and old["no_win"] is True
+    # the marker is the players' own: every claim must carry it, the relay's stored value must equal that, and a record
+    # that says otherwise fails
+    from emporia import game_settings as GS
+    claims = {p: {"guards": ["commit", "seen", GS.GUARD_WITHHOLD]} for p in "abc"}
+    assert GS.marked(claims, list("abc")) and not GS.marked({**claims, "c": {"guards": ["commit"]}}, list("abc"))
+    assert not GS.marked({"a": claims["a"]}, list("abc")) and not GS.marked(None, list("abc"))
+    # the refuser's own cost is unchanged, and a refusal by the challenger or the bidder is scored as before
+    assert _dice_settled(["a"])["points"] == {"a": -1, "b": 1, "c": 0}

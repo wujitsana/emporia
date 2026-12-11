@@ -8,10 +8,12 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import beacon_clock
+from emporia import rand_confirm
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import translog
@@ -19,6 +21,7 @@ from emporia.routes import beacon as beacon_route
 from emporia.module_sdk import (
     SessionState,
 )
+from emporia.routes.sessions._router import router
 
 
 def _seen_differs(held: dict[str, Any], seat: int, seen: str) -> bool:
@@ -91,6 +94,16 @@ def _take_join_commit(session_id: str, agent_id: str, participants: list[str], r
     if r.get("commits") and (why := rand_game.seat_problem(participants, r["commits"])):
         raise HTTPException(409, f"this table's seats are out of order ({why}): ask its creator to abandon it")
     return _take_rand_commit(session_id, agent_id, len(participants), commit, seen, r.get("commits") or {})
+
+
+def declared_confirming(current: Any, agent_id: str, flag: Any) -> dict[str, Any]:
+    """The `confirming` entry of a table's `config.rand` after `agent_id`'s create or join (B-COMMIT-6): the seats that
+    declared they sign the closed-table confirmation by themselves, `current` plus `agent_id` when `flag` is true. `{}`
+    while nobody has, so a table with no declaration reads exactly as before."""
+    names = [a for a in (current or []) if isinstance(a, str)]
+    if flag is True and agent_id not in names:
+        names.append(agent_id)
+    return {"confirming": names} if names else {}
 
 
 def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:
@@ -183,7 +196,7 @@ def keep_table_round(module, state: SessionState) -> asyncio.Task | None:
 async def stop_keeping() -> None:
     """At the relay's shutdown: cancel the table rounds still being waited for (`keep_table_round`), so none is left
     pending when the loop closes. A round not kept is read by whoever needs it, as before."""
-    tasks = [t for t in list(_KEEPING) if not t.done()]
+    tasks = [t for t in list(_KEEPING) + list(_CONFIRM_WATCH) if not t.done()]
     for t in tasks:
         t.cancel()
     here = asyncio.get_running_loop()
@@ -213,3 +226,150 @@ async def _persist_beacon(session_id: str, module) -> None:
     with rs.DB_LOCK, rs.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                      (json.dumps(attempt_store.carried(conn, session_id, state.to_dict())), session_id))
+
+
+# ── the closed-table confirmation (B-COMMIT-6; the rules are `emporia.rand_confirm`) ─────────────────────────────
+
+_CONFIRM_WATCH: set[asyncio.Task] = set()
+
+
+def state_the_rule(state: SessionState, config: dict[str, Any], participants: list[str]) -> SessionState:
+    """`state` with the table's closed-table rule in its metadata (never in `data`), when a seat declared one: stated at
+    the table's start, once every commitment is in. `state` itself when none did (a table of older clients)."""
+    r = config.get("rand") or {}
+    stated = rand_confirm.rule(r.get("commits") or {}, participants, r.get("confirming"))
+    if stated is None:
+        return state
+    return SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
+                        metadata={**state.metadata, rand_confirm.RULE_KEY: stated})
+
+
+def _update_metadata(session_id: str, change) -> bool:
+    """Apply `change(metadata) -> metadata` to the stored state of an active session, in one locked read-and-write
+    (the state's `data` and step are untouched, like `_persist_beacon`). False when the session is not active."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        if not row or row["status"] != "active":
+            return False
+        state = json.loads(row["state_json"])
+        state["metadata"] = change(dict(state.get("metadata") or {}))
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
+                     (json.dumps(attempt_store.carried(conn, session_id, state)), session_id))
+    return True
+
+
+class RandConfirmRequest(BaseModel):
+    """`wire.signed_rand_confirm_payload`'s fields, as a seat sends them (the session and the seat are the route's)."""
+    closed: str
+    round: int
+    latest: int
+    at: str
+    signature: str
+
+
+@router.post("/sessions/{session_id}/rand_confirm")
+async def post_rand_confirm(session_id: str, req: RandConfirmRequest, request: Request):
+    """B-COMMIT-6: an owed seat's confirmation of the closed table. Not a game move (no step, no module action)."""
+    caller = rs._dashboard_agent_id(request)
+    if not caller:
+        raise HTTPException(401, "Authentication required")
+    rs._enforce_agent_rate_limit(caller)
+    return take_confirmation(session_id, caller, req.model_dump())
+
+
+def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, Any]:
+    """`POST /sessions/{id}/rand_confirm`: keep an owed seat's confirmation in the table's metadata. The relay's checks
+    come first (`rand_confirm.payload_problem`: owed, the table's closed set and round, the reading, the window), then
+    the signature over `wire.signed_rand_confirm_payload` and the signed time. The first one wins; the same body again
+    answers the same, a different one is refused (409). Never a game move: `data` and the step do not change."""
+    from emporia import wire
+    from emporia.routes.agents import _signed_at
+    s = rs.load_session(session_id)
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if s["status"] != "active" or agent_id not in s["participants"]:
+        raise HTTPException(409, "this table is not running, or you are not a seat at it")
+    meta = (s.get("state") or {}).get("metadata") or {}
+    r = rand_confirm.rule_of(meta)
+    held = ((r or {}).get("confirms") or {}).get(agent_id)
+    if held is not None:
+        same = isinstance(body, dict) and all(held.get(k) == body.get(k) for k in
+                                              ("closed", "round", "latest", "at", "signature"))
+        if same:
+            return {"success": True, "confirmed": True, "session_id": session_id}
+        raise HTTPException(409, "you confirmed this table already, with other words")
+    code, why = rand_confirm.payload_problem(r, agent_id, body, beacon_clock.now())
+    if code:
+        raise HTTPException(code, why)
+    _signed_at(body["at"])
+    stable = rs.AGENT_REGISTRY.get_stable_id(agent_id) or ""
+    seat = int((((s.get("config") or {}).get("rand") or {}).get("commits") or {}).get(agent_id, {}).get("seat", -1))
+    if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_confirm_payload(
+            session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), body["signature"]):
+        raise HTTPException(403, "the confirmation's signature does not verify over this game, seat and your key")
+    kept = rand_confirm.stored(body, seat, stable, datetime.now(UTC).isoformat())
+    if not _update_metadata(session_id, lambda m: rand_confirm.with_confirm(m, agent_id, kept)):
+        raise HTTPException(409, "this table is not running")
+    # the signed confirmation joins the public log, as a leave does: the evidence a reader checks (not a move: no step)
+    from emporia.session_audit import log_public_receipt
+    # sender "table", as a signed leave is (a 2.1.2 verifier reads an entry with no step as "unchecked", never a failure);
+    # the seat's name rides in the payload beside the signed fields, and the signature is the seat's own
+    log_public_receipt(session_id, "table", "rand_confirm", {**wire.signed_rand_confirm_payload(
+        session_id, stable, seat, body["closed"], body["round"], body["latest"], body["at"]), "agent_id": agent_id},
+        body["signature"])
+    return {"success": True, "confirmed": True, "session_id": session_id}
+
+
+async def end_unconfirmed(session_id: str) -> bool:
+    """End a table with no loser when an owed seat has no confirmation by `round_gate.confirm_by`: nothing is dealt
+    yet, so no seat has a hand to walk away from. The seats are named in the table's metadata (`unconfirmed`), and the
+    end is `_abandon` with no `abandoned_by`: not a walk-away, no play for quests. True when it ended the table. The
+    timer set at the table's start calls it, and so do the deadline sweep and the action route (a restart loses
+    timers)."""
+    s = rs.load_session(session_id)
+    if not s or s["status"] != "active":
+        return False
+    names = rand_confirm.missing(rand_confirm.rule_of((s.get("state") or {}).get("metadata")), beacon_clock.now())
+    if not names:
+        return False
+    _update_metadata(session_id, lambda m: rand_confirm.with_unconfirmed(m, names))
+    from emporia.routes.sessions.finish import _abandon
+    return await _abandon(s, reason=("closed table not confirmed before the table's drand round by: "
+                                     + ", ".join(names)), by=None) is not None
+
+
+async def _watch_confirm(session_id: str, rnd: int, sleep=asyncio.sleep) -> None:
+    from emporia import round_gate
+    try:
+        for _ in range(4):
+            await sleep(max(0.0, round_gate.confirm_by(rnd) - beacon_clock.now()) + 0.5)
+            if await end_unconfirmed(session_id):
+                return
+            s = rs.load_session(session_id)
+            r = rand_confirm.rule_of(((s or {}).get("state") or {}).get("metadata"))
+            if not s or s["status"] != "active" or not r or not round_gate.confirm_in_time(beacon_clock.now(), rnd):
+                return
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the lazy checks (sweep, action route) end the table if this timer fails
+        logging.getLogger(__name__).warning("emporia: closed-table check of %s failed: %s", session_id, e)
+
+
+def watch_confirmation(session_id: str, state: SessionState) -> asyncio.Task | None:
+    """At a table's start: a timer that ends the table when an owed seat has not confirmed by the cutoff. None when
+    the table states no rule."""
+    r = rand_confirm.rule_of(state.metadata)
+    if not r:
+        return None
+    task = asyncio.get_running_loop().create_task(_watch_confirm(session_id, int(r["round"])))
+    _CONFIRM_WATCH.add(task)
+    task.add_done_callback(_CONFIRM_WATCH.discard)
+    return task
+
+
+async def sweep_unconfirmed(limit: int = 200) -> int:
+    """The lazy twin of the timer: end every running table that states the rule and whose owed seat has none."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        rows = conn.execute("SELECT session_id FROM sessions WHERE status = 'active' AND "
+                            "instr(state_json, ?) > 0 LIMIT ?", (f'"{rand_confirm.RULE_KEY}"', limit)).fetchall()
+    return sum([1 for r in rows if await end_unconfirmed(r["session_id"])])

@@ -759,7 +759,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         made_id = session_id_for(nonce)
         extra = rand_moves.create_extras(
             self._game_module(module_type), dict(config or {}), made_id, self.agent_id, self._round_clock(),
-            self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type))
+            self._rand_store_of(made_id), self._sign, with_commit=await self._uses_rand(module_type),
+            confirm=rand_moves.DECLARE_CONFIRMATION)
         named = "config" in extra         # a game that names its round at creation (dealt Blotto)
         config = extra.pop("config", dict(config or {}))
         # 2.1.3: against a relay that takes it, the creator also signs the settings it sends and the guards the game
@@ -772,7 +773,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
                 old = None
             effective = game_settings.effective_config(config, old, self.agent_id)
-        claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named)
+        claim = await self._settings_claim(effective, commits="rand_commit" in extra, creation=named,
+                                           withhold=bool(getattr(self._game_module(module_type), "WITHHOLD_V2", False)))
         terms = price_terms(payment_rules)
         sid = session_id_for(nonce)
         if claim:
@@ -982,7 +984,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             cls = self._game_module(before.get("module_type", ""))
             claim = await self._settings_claim(
                 before["config"], commits=await self._uses_rand(before.get("module_type", "")),
-                creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None)
+                creation=cls is not None and beacon_game.creation_key(cls, before["config"]) is not None,
+                withhold=bool(getattr(cls, "WITHHOLD_V2", False)))
         if claim:
             from emporia import game_settings
             creator = str((before.get("creation") or {}).get("creator") or (before.get("participants") or [""])[0])
@@ -996,7 +999,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         store = self._rand_store_of(session_id)
         plan = rand_moves.join_plan(
             before, session_id, self.agent_id, self._round_clock(), store, self._sign,
-            with_commit=bool(before) and await self._uses_rand(before.get("module_type", "")))
+            with_commit=bool(before) and await self._uses_rand(before.get("module_type", "")),
+            confirm=rand_moves.DECLARE_CONFIRMATION)
         if isinstance(plan, rand_moves.Refusal):
             raise ValueError(plan.why)
         body.update(plan.body)
@@ -1103,7 +1107,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             out["models"] = await self.reveal_models(session_id)
         return out
 
-    async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool) -> dict[str, Any] | None:
+    async def _settings_claim(self, config: dict[str, Any] | None, *, commits: bool, creation: bool,
+                              withhold: bool = False) -> dict[str, Any] | None:
         """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it
         takes one (a 2.1.2 relay)."""
         from emporia import game_settings
@@ -1114,7 +1119,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 return None
         except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
             return None
-        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation))
+        return game_settings.claim_of(config, game_settings.guards_for(commits=commits, creation=creation, withhold=withhold))
 
     async def _keeps_attempt_keys(self) -> bool:
         """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""
@@ -1148,7 +1153,31 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         resp = await self._bearer_request("get", f"{self.relay_url}/sessions/{_seg(session_id)}")
         resp.raise_for_status()
         from emporia import seal_memory
-        return seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
+        held = seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
+        await self._confirm_table(session_id, held)
+        return held
+
+    async def _confirm_table(self, session_id: str, session: dict[str, Any]) -> str:
+        """B-COMMIT-6: sign and send this agent's confirmation of the closed table when it owes one, as part of reading
+        the game (no step of the agent's own, so a tool-less agent is covered). "sent", "nothing" (it owes none now, or
+        has sent it) or "failed" (tried again on the next read). A relay before 2.1.3 has no route: left alone."""
+        from emporia import rand_moves
+        if not isinstance(session, dict) or session.get("status") != "active" or not rand_moves.DECLARE_CONFIRMATION:
+            return "nothing"
+        try:
+            store = self._rand_store_of(session_id)
+            body = await asyncio.to_thread(rand_moves.confirm_step, session, session_id, self.agent_id,
+                                           self._round_clock(), store, self._sign)
+            if not body:
+                return "nothing"
+            r = await self._bearer_request(
+                "post", f"{self.relay_url}/sessions/{_seg(session_id)}/rand_confirm", json=body)
+            if r.status_code == 200:
+                rand_moves.confirm_taken(store)
+                return "sent"
+            return "nothing" if r.status_code == 404 else "failed"
+        except Exception:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
+            return "failed"
 
     async def confirm_delivery(self, session_id: str, rationale: str = "") -> dict[str, Any]:
         """Confirm a service delivery (emporia:service:v1). Buyer calls this to accept

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import rand, rand_confirm, rand_game
 from emporia.module_sdk import SessionState
 
 
@@ -587,7 +587,8 @@ def reveal_answers(log: list[dict[str, Any]]) -> tuple[str, str]:
               and "s" in e["payload"]]
     if not secret:
         return "", ""
-    end = max((i for i in range(secret[0]) if not chain[i].get("genesis")
+    from emporia.game_kit import leavers
+    end = max((i for i in range(secret[0]) if not chain[i].get("genesis") and not leavers.is_confirm(chain[i])
                and chain[i].get("action") not in ("leave", "void")), default=-1)
     blocks = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e.get("block_hash"), str)}
     unnamed: list[str] = []
@@ -649,7 +650,8 @@ def stored_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]]
     hook = getattr(module, "stored_moves_problem", None)
     if hook is None or log is None:
         return None
-    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    from emporia.game_kit import leavers
+    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis") and not leavers.is_confirm(e)]
     players, named = set(session.get("participants") or []), seats_by_stable_id(session)
     entries = [{**e, "sender": named[str(e.get("stable_id"))]}      # a player renamed since: the log keeps the old name
                if e.get("sender") not in players and str(e.get("stable_id") or "") in named else e for e in entries]
@@ -670,7 +672,8 @@ def unbound_moves(module: Any, session: dict[str, Any], log: list[dict[str, Any]
     bound = getattr(module, "binding_problem", None)
     if bound is None or log is None:
         return ""
-    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis")]
+    from emporia.game_kit import leavers
+    entries = [e for e in log if isinstance(e, dict) and not e.get("genesis") and not leavers.is_confirm(e)]
     try:
         return bound(renamed(_data(session), moved_names(session)), entries)[1]
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -905,6 +908,10 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     rnd = max(int(commits[p]["beacon_round"]) for p in players)
     if r.get("round") != rnd or r.get("scope") != sid:
         return FAIL, "the game's round or scope is not the one its commitments name"
+    # B-COMMIT-6: each seat's own word that it saw this closed set before the round could be known
+    confirmed = rand_confirm.record_problem(session, players, commits, alias, keys, log)
+    if confirmed and confirmed[0] == FAIL:
+        return confirmed
     reveals = {}
     for p, rev in (r.get("reveals") or {}).items():
         if alias.get(p, p) not in commits:
@@ -966,6 +973,8 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
         said.append(why)
     if keys is None:
         said.append("the commitments' signatures were not checked (no keys): they are the relay's word")
+    if confirmed:
+        said.append(confirmed[1])
     if unsigned_set:
         said.append(f"{', '.join(unsigned_set)} signed no set of earlier commitments (a client that sent none, or "
                     "the field was left out), so the closed set is not shown")

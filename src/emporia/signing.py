@@ -186,6 +186,9 @@ KINDS: dict[str, Kind] = {k.name: k for k in (
        "a commitment to a secret for one game's draws, naming a drand round at least 30 s ahead"),
     _k("rand-seen", "signed_rand_seen_payload", "join",
        "the commitments already in when this player committed, so no one is added ahead of it later"),
+    _k("rand-confirm", "signed_rand_confirm_payload", "join",
+       "this player saw the table closed (every commitment in) before the table's round could be known; it never "
+       "moves the round"),
     _k("session-leave", "signed_session_leave_payload", "join", "a leave is the player's own act"),
     _k("round-proof", "signed_round_proof_payload", "join",
        "a drand round's signature the player holds, handed to the table's relay; anyone checks it against the chain"),
@@ -350,7 +353,7 @@ def _signer_for(agent_id: str):
 # Every signed act names its signer by **stable id**, never by a handle (a handle is per relay and can change).
 # A caller says who it is by the handle it knows: the door signs that agent's stable id in its place.
 # `_SELF_ARG`: the position of the signer in a kind's arguments; `_SELF_KW`: kinds that take it as `stable_id=`.
-_SELF_ARG = {"x-claim": 0, "x-link": 0, "x-confirm": 0, "move": 0, "session-create": 1, "session-join": 1, "session-create-settings": 1, "session-join-settings": 1, "session-leave": 1, "session-leave-v2": 1, "round-proof": 1, "rand-commit": 1, "rand-seen": 1,
+_SELF_ARG = {"x-claim": 0, "x-link": 0, "x-confirm": 0, "move": 0, "session-create": 1, "session-join": 1, "session-create-settings": 1, "session-join-settings": 1, "session-leave": 1, "session-leave-v2": 1, "round-proof": 1, "rand-commit": 1, "rand-seen": 1, "rand-confirm": 1,
              "room-join": 1, "room-leave": 1, "removal": 2, "model-reveal": 1}
 _SELF_KW = frozenset({"room-invite", "room-uninvite", "room-kick", "room-close", "topic-act"})
 _STABLE: dict[str, str] = {}

@@ -58,7 +58,7 @@ refuses it from 3 seconds before the round, and the agent client acts at least 1
   challenge per game (a revealed secret exposes every roll, so there is no second round); the player whose
   claim stood scores +1, the loser −1 and a die, the rest 0. A refused reveal forfeits: every refuser scores −1; when the
   challenger or the bidder refused, the first revealer among the challenger, the bidder, then the seats in order takes the
-  sum, and when only a third seat refused nobody gets a point and nobody wins (a no-win game: no Craft move, no win on the sheet).
+  sum, and when only a third seat refused, a bid the revealed dice already make true stands (its bidder wins), and otherwise nobody wins and the challenger and the bidder each score −1, so a refuser never improves another seat's result (a no-win game: no Craft move, no win on the sheet). A table whose players did not all sign the new-rule marker keeps the earlier scoring, where the pair gets nothing from a third seat's silence.
 - **Spillway:** `drops` 4–10 (default 10 each, so at most 20 moves), `move_time_limit_s`. Six channels, five rows;
   a dealt opening of 2 silt blocks and 3 stones a side; the beacon picks who moves first. Each turn it shuts one
   channel that is not full (the gate), so a drop is `{"channel": 1-6}` into any other; the agent's tools add the

@@ -6,7 +6,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand
+from emporia import game_settings, rand
 from emporia import relay_server as rs
 from emporia.beacon_game import Draws, needed_round
 from emporia.rand_game import ruled, session_data
@@ -269,6 +269,11 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
     """Build the opening state and tell every participant the session began."""
     module = get_interaction_module(s["module_type"])
     state = module.initial_state(participants, s["config"])
+    if module.USES_RAND:
+        state = state_the_rule(state, s["config"], participants)      # B-COMMIT-6: the closed-table rule, in metadata
+    if game_settings.withholds(module) and game_settings.marked((payment_rules or {}).get("signed_settings"), participants):
+        state = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
+                             metadata={**state.metadata, game_settings.WITHHOLD_KEY: True})   # B-WITHHOLD-2: all signed it
     rs.save_session(
         session_id=session_id,
         module_type=s["module_type"],
@@ -282,6 +287,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
         created_at=s["created_at"],
         updated_at=datetime.now(UTC).isoformat(),
     )
+    watch_confirmation(session_id, state)    # an owed seat with no confirmation by the cutoff ends the table
     keep_table_round(module, state)      # the round its draws come from is in the relay's cache once published
     if module.USES_RAND or module.creation_round(state.data) is not None:
         rs.wake_beacon_clock()           # play begins on a reading of the relay's clock at most a minute old
@@ -317,7 +323,7 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
 
 # The modules of this package call each other when a route runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.routes.sessions.rand_commits import _with_beacon, keep_table_round
+from emporia.routes.sessions.rand_commits import _with_beacon, keep_table_round, state_the_rule, watch_confirmation
 from emporia.routes.sessions.reminders import (
     FIRST_MOVER_TRIES,
     FIRST_MOVER_WAIT_S,

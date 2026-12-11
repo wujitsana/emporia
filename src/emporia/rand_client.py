@@ -41,7 +41,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import beacon, beacon_clock, rand, round_gate
+from emporia import beacon, beacon_clock, rand, rand_confirm, round_gate
 
 log = logging.getLogger(__name__)
 
@@ -195,8 +195,28 @@ def local_record_problems(sess: dict[str, Any], rec: dict[str, Any], agent_id: s
             out.append(f"the record holds a commitment from {p}, which this machine did not see when all were in")
     if isinstance(mine, dict) and (why := bound_problem(rec, signed, agent_id)):
         out.append(why)
+    out.extend(_own_confirmation_problems(sess, rec, signed, agent_id))
     if (why := _own_hand_problem(sess, rec, agent_id)):
         out.append(why)
+    return out
+
+
+def _own_confirmation_problems(sess: dict[str, Any], rec: dict[str, Any], signed: dict[str, Any],
+                               agent_id: str) -> list[str]:
+    """B-CLIENT-6: what the record holds against this player's own confirmation of the closed table (`rec["confirm"]`,
+    kept when it signed): the set the record's commitments give must be the one it confirmed, and the confirmation
+    the table holds for it (if any) must be the one it signed. [] when it kept none."""
+    kept = rec.get("confirm")
+    if not isinstance(kept, dict):
+        return []
+    out: list[str] = []
+    rows = [c for c in signed.values() if isinstance(c, dict) and "seat" in c and "hash" in c and "beacon_round" in c]
+    if len(rows) == len(signed) and kept.get("closed") != rand.closed_hash(rows):
+        out.append("the commitments the record holds are not the closed set this machine confirmed")
+    stored = (rand_confirm.rule_of((sess.get("state") or {}).get("metadata")) or {}).get("confirms") or {}
+    held = stored.get(agent_id)
+    if isinstance(held, dict) and any(held.get(k) != kept.get(k) for k in ("closed", "round", "latest", "at", "signature")):
+        out.append("the confirmation the table holds under your name is not the one this machine signed")
     return out
 
 
@@ -721,6 +741,106 @@ def stop_message(why: str) -> dict[str, str]:
                      "Tell your person, and the relay's operator", "unsafe_draw": why}
 
 
+# ── the closed-table confirmation (B-COMMIT-6): this player's own word that it saw the table closed ──────────────
+
+def latest_round(now: float, get: Callable[[str], dict | None] | None = None) -> int:
+    """The newest drand round this machine can read at `now`: the later of the round its own (beacon-corrected) clock
+    is in and the round drand itself answers as its latest. Asked of drand, never of the relay. Every source can only
+    raise the answer, and a higher reading is the safe direction (the player then declines to confirm, and the relay
+    ends the table with no loser), so nothing here needs a signature check; drand unreadable leaves the clock's."""
+    latest = rand.round_at(now)
+    get = get or beacon.http_get
+    for base in beacon.DRAND_URLS:
+        try:
+            d = get(f"{base.rstrip('/')}/{rand.CHAIN_HASH}/public/latest")
+        except Exception:  # noqa: BLE001 - an unreadable host is the next one, or the clock's own reading
+            continue
+        got = d.get("round") if isinstance(d, dict) else None
+        if isinstance(got, int) and not isinstance(got, bool) and got > 0:
+            return max(latest, got)
+    return latest
+
+
+def _confirm_ready(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: float) -> tuple[int, str, int] | None:
+    """`(round, closed, seat)` when this player owes a confirmation of this table and everything it checks of the closed
+    set holds (every seat in, the set pinned and bound as signed, its own commitment the one kept here, the rule the
+    relay states over the same set and round), else None: nothing is signed for a set this machine does not hold."""
+    commits = _commits(sess)
+    r = rand_confirm.rule_of((sess.get("state") or {}).get("metadata"))
+    if not r or agent_id not in (r.get("owed") or []) or sess.get("status") not in (None, "active") \
+            or len(commits) < need_of(sess) or agent_id not in commits:
+        return None
+    if not rec.get("hash") or commits[agent_id].get("hash") != rec["hash"]:
+        return None
+    note_other_seen(rec, sess, agent_id, now)
+    if pin_problem(rec, commits, agent_id) or bound_problem(rec, commits, agent_id):
+        return None
+    closed, rnd = rand.closed_hash(commits.values()), rand_confirm.table_round(commits)
+    if r.get("closed") != closed or r.get("round") != rnd:
+        return None
+    return rnd, closed, int(commits[agent_id]["seat"])
+
+
+def confirm_plan(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, now: float, latest: int,
+                 sign: Callable[..., str]) -> dict[str, Any] | None:
+    """The body of this player's confirmation of the closed table (`{closed, round, latest, at, signature}`), signed
+    and kept in `rec["confirm"]` (this machine's own proof, read by `private_view`), or None when it owes none now, or
+    cannot give one: its reading `latest` is less than `rand.CONFIRM_MARGIN_ROUNDS` before the table's round, so it
+    signs nothing and the relay ends the table with no loser at the cutoff. A confirmation already made is returned as
+    it was (the relay answers the same body the same) until `confirm_sent` says it was taken. `sign(kind, ...)`
+    signs `wire.signed_rand_confirm_payload` for this agent. Never moves the round: nothing here names one."""
+    if rec.get("confirm_sent"):
+        return None
+    ready = _confirm_ready(sess, rec, agent_id, now)
+    if ready is None:
+        return None
+    rnd, closed, seat = ready
+    kept = rec.get("confirm")
+    if isinstance(kept, dict) and kept.get("closed") == closed and kept.get("round") == rnd:
+        return dict(kept)
+    if latest + rand.CONFIRM_MARGIN_ROUNDS > rnd or not round_gate.confirm_in_time(now, rnd):
+        return None
+    at = datetime.fromtimestamp(now, UTC).isoformat()
+    body = {"closed": closed, "round": rnd, "latest": latest, "at": at,
+            "signature": sign("rand-confirm", sess.get("session_id", ""), agent_id, seat, closed, rnd, latest, at)}
+    rec["confirm"] = body
+    return body
+
+
+def confirm_sent(rec: dict[str, Any]) -> None:
+    """The relay took the confirmation kept in `rec`."""
+    rec["confirm_sent"] = True
+
+
+def _confirm_view(sess: dict[str, Any], rec: dict[str, Any], agent_id: str, commits: dict[str, Any], rnd: int,
+                  now: float) -> dict[str, Any]:
+    """What this player's own record says of the closed-table rule, for `private_view`: `{"confirmed": True}` when it
+    holds its own confirmation of this set (its proof, whatever the relay recorded), `{"stop": why}` when it declared
+    one and the relay states no rule for it, a rule over another set, or the round is near and it has no
+    confirmation, `{}` otherwise: a player that did not declare, the last to join, or a relay that never took the
+    declaration (older: the advice stands)."""
+    taken = ((sess.get("config") or {}).get("rand") or {}).get("confirming")
+    if not rec.get("declared_confirm") or taken is None:
+        return {}
+    if _seat(commits[agent_id]) >= len(commits) - 1:
+        return {}                                       # the last to join has seen every commitment itself
+    r = rand_confirm.rule_of((sess.get("state") or {}).get("metadata"))
+    if agent_id not in taken or r is None or agent_id not in (r.get("owed") or []):
+        return {"stop": "this relay took your declaration to confirm the closed table and states no such rule for "
+                        "you, so nothing shows the table was closed before its round"}
+    if r.get("closed") != rand.closed_hash(commits.values()) or r.get("round") != rnd:
+        return {"stop": "the rule this relay states for the closed table is over another set of commitments than "
+                        "the ones it shows"}
+    kept = rec.get("confirm")
+    if isinstance(kept, dict) and kept.get("closed") == r["closed"] and kept.get("round") == rnd \
+            and isinstance(kept.get("latest"), int) and kept["latest"] + rand.CONFIRM_MARGIN_ROUNDS <= rnd:
+        return {"confirmed": True}
+    if not round_gate.confirm_in_time(now, rnd):
+        return {"stop": "you owed a confirmation of the closed table and none was signed before the round could be "
+                        "known, and this relay did not end the table"}
+    return {}
+
+
 def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None,
                  relay_base: str | None = None, now: float | None = None,
                  fetch: Callable[..., str | None] = get_beacon,
@@ -753,6 +873,9 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     rnd = max(int(c["beacon_round"]) for c in commits.values())
     ready_at = rand.round_time(rnd)
     base = {"round": rnd, "ready_at": datetime.fromtimestamp(ready_at, UTC).isoformat()}
+    confirmed = _confirm_view(sess, rec, agent_id, commits, rnd, now)       # B-COMMIT-6
+    if confirmed.get("stop"):
+        return {**base, **stop_message(confirmed["stop"])}
     seen = round_gate.sight("set", rnd, rec.get("seen_all_at"), now)
     if seen.verdict == "void":
         return {**base, "void": "late_commit",
@@ -771,6 +894,8 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
         unverified = _skew_note(rec, rnd, opened.ahead)
     else:
         unverified = _late_set_note(rec, rnd, ready_at, commits, agent_id)
+    if confirmed.get("confirmed"):
+        unverified = {}       # this player saw the closed set before the round, and holds its own word for it
     if not round_gate.published(rnd, now):
         return {**base, "wait_s": round(ready_at - now, 1),
                 "note": "the draw is made when this drand round is published; moves wait for it"}

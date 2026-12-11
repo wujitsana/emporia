@@ -97,6 +97,16 @@ def is_leave(entry: Any) -> bool:
     return isinstance(entry, dict) and entry.get("action") == LEAVE and entry.get("sender") == LEAVE_SENDER
 
 
+#: The action of a seat's closed-table confirmation in the public log (B-COMMIT-6): the player is the sender and the
+#: signed `emporia:rand-confirm:v1` payload is the entry's payload. Like a leave it is not a move: no step, no replay.
+CONFIRM = "rand_confirm"
+
+
+def is_confirm(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("action") == CONFIRM and entry.get("sender") == LEAVE_SENDER \
+        and "step_number" not in entry and isinstance(entry.get("payload"), dict) and entry["payload"].get("type") == "emporia:rand-confirm:v1"
+
+
 def leave_entries(log: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [e for e in log if is_leave(e)]
 
@@ -113,9 +123,10 @@ def is_round_proof(entry: Any) -> bool:
 
 
 def not_a_move(entry: Any) -> bool:
-    """An entry of the log that is a player's own signed act about the table and not a move: a leave, a round proof.
-    The one predicate the move checks (`step_problem`, `unsigned_move`, `stored_moves`, the replay) skip by."""
-    return is_leave(entry) or is_round_proof(entry)
+    """An entry of the log that is a player's own signed act about the table and not a move: a leave, a round proof,
+    a closed-table confirmation. The one predicate the move checks (`step_problem`, `unsigned_move`, `stored_moves`,
+    the replay) skip by."""
+    return is_leave(entry) or is_round_proof(entry) or is_confirm(entry)
 
 
 def round_proof_entries(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -262,7 +273,7 @@ def _state_before(module: Any, session: dict[str, Any], prefix: list[dict[str, A
     data = (session.get("state") or {}).get("data") or {}
     meta = (session.get("state") or {}).get("metadata") or {}
     if (hook := getattr(module, "state_at_leave", None)) is not None:
-        return hook(data, meta, [e for e in prefix if not is_leave(e)], marks, step)
+                hook(data, meta, [e for e in prefix if not not_a_move(e)], marks, step)
     state = beacon_game.replay_start(module, session)
     final = data.get("rand") or {}
     if state is not None and not getattr(module, "REPLAY_WITH_RAND", False) and final.get("beacon_sig") \
@@ -272,6 +283,8 @@ def _state_before(module: Any, session: dict[str, Any], prefix: list[dict[str, A
         return None
     player = replaying(module, list(session.get("participants") or []))
     for e in prefix:
+        if is_confirm(e):
+            continue
         try:
             state = player.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                              action_type=e.get("action", ""),
