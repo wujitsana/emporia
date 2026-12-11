@@ -250,7 +250,7 @@ def _delivery_view(raw: Any) -> dict[str, str] | None:
     if status not in ("read", "not read yet"):
         return None
     return {"your_last_message": status, "as": "the relay reports it, unsigned",
-            **({"note": "it is waiting in their inbox; sending it again adds nothing"} if status == "not read yet" else {})}
+            **({"note": "they have not opened the thread or answered; sending it again adds nothing"} if status == "not read yet" else {})}
 
 
 def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") -> dict[str, Any]:

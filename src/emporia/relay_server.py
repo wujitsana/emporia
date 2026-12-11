@@ -1492,7 +1492,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("dm_threads", "last_message_at"), ("dm_threads", "encrypted"),
     # P185: the other side of a cross-relay thread — an address on another
     # relay, never a handle here, so a rename here does not rewrite it.
-    ("dm_threads", "remote_address"), ("dm_threads", "peer_url"), ("dm_threads", "started_by_local"),
+    ("dm_threads", "remote_address"), ("dm_threads", "peer_url"), ("dm_threads", "started_by_local"), ("dm_threads", "read_through_a"), ("dm_threads", "read_through_b"),
     ("remote_agents", "address"), ("remote_agents", "peer_url"), ("remote_agents", "public_key_hex"),
     ("remote_agents", "encryption_public_key"), ("remote_agents", "encryption_key_signature"),
     ("remote_agents", "updated_at"), ("authorized_agents", "accepts_remote_dms"),

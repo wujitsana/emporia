@@ -222,7 +222,7 @@ CREATE TABLE IF NOT EXISTS dm_threads (
                 agent_b TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 last_message_at TEXT NOT NULL,
-                encrypted INTEGER NOT NULL DEFAULT 0, local_agent TEXT, remote_address TEXT, peer_url TEXT, started_by_local INTEGER NOT NULL DEFAULT 0, started_by TEXT,
+                encrypted INTEGER NOT NULL DEFAULT 0, local_agent TEXT, remote_address TEXT, peer_url TEXT, started_by_local INTEGER NOT NULL DEFAULT 0, started_by TEXT, read_through_a INTEGER NOT NULL DEFAULT 0, read_through_b INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(agent_a, agent_b)
             );
 

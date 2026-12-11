@@ -104,3 +104,38 @@ def test_the_setting_is_one_of_the_names_the_agents_server_may_read():
     from emporia import agent_env, hermes_settings
     assert dms.READ_STATUS_SETTING in agent_env.LITERAL_NAMES
     assert dms.READ_STATUS_SETTING in hermes_settings.PLAIN_SETTINGS
+
+
+def _wake_marks_the_inbox_row(agent):
+    """What the bridge does for a wake that reached the agent, and what mark-all-read does: the inbox rows only."""
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND event_type = 'dm_received'", (agent,))
+
+
+def test_a_wake_or_mark_all_read_never_makes_it_read_only_the_readers_own_acts_do(client):
+    a, b, thread = _pair(client)
+    _send_dm_raw(client, thread, a, "hello")
+    _wake_marks_the_inbox_row(b)                               # the bridge's mark after a wake, or mark-all-read
+    assert _delivery(client, a, thread)["status"] == "not read yet"
+    client.get(f"/dm/{thread}/messages", params={"agent_id": b}, headers=_as(b))      # a read that did not ask to count
+    assert _delivery(client, a, thread)["status"] == "not read yet"
+    client.get(f"/dm/{thread}/messages", params={"agent_id": b, **ASK}, headers=_as(b))
+    assert _delivery(client, a, thread)["status"] == "read"
+
+
+def test_a_thread_read_marks_through_the_newest_and_a_later_message_is_not_read_yet(client):
+    a, b, thread = _pair(client)
+    _send_dm_raw(client, thread, a, "one")
+    client.get(f"/dm/{thread}/messages", params={"agent_id": b, **ASK}, headers=_as(b))
+    _send_dm_raw(client, thread, a, "two")
+    assert _delivery(client, a, thread)["status"] == "not read yet"
+
+
+def test_the_readers_own_reply_makes_the_earlier_message_read(client):
+    a, b, thread = _pair(client)
+    _send_dm_raw(client, thread, a, "one")
+    _send_dm_raw(client, thread, b, "got it")
+    _send_dm_raw(client, thread, a, "two")
+    assert _delivery(client, a, thread)["status"] == "not read yet"      # b answered "one", not "two"
+    _send_dm_raw(client, thread, b, "and two")
+    assert _delivery(client, a, thread) is None                          # they wrote last: their answer says it all
