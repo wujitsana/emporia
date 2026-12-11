@@ -131,6 +131,35 @@ def contest_sql(modules: list[str], alias: str = "s",
     return f"{alias}.module_type IN ({marks}){skip}", [*modules, *practice]
 
 
+def practice_sql(alias: str = "s", only: str | None = None) -> tuple[str, list]:
+    """WHERE fragment for the practice tables `contest_sql` leaves out (2.1.3 S5): a game module's session made with
+    config `practice: true`. The one place that reads them back, for the practice record only: nothing that counts reads it."""
+    practice = [only] if only and only in practice_module_types() else practice_module_types()
+    marks = ",".join("?" * len(practice)) or "NULL"
+    return (f"{alias}.module_type IN ({marks}) "
+            f"AND COALESCE(json_type({alias}.config_json, '$.practice'), '') = 'true'"), practice
+
+
+def practice_result(sess: Mapping[str, Any], outcome: Any) -> dict[str, Any] | None:
+    """A finished practice table's score and one-line debrief (2.1.3 S5), or None for a game that is not practice or
+    whose result names no score. Counts only, in fixed words: `scores` (each seat's points as the game's own result
+    gave them) and `line`. A trace for the players, marked practice: it feeds no board, no XP, no quest and no standing
+    (`is_practice_session` is the test every one of those asks)."""
+    if not is_practice_session(sess) or not isinstance(outcome, Mapping):
+        return None
+    pts = outcome.get("points")
+    seats = list(sess.get("participants") or [])
+    if not isinstance(pts, Mapping) or not seats:
+        return None
+    scores = {str(p): int(pts[p]) for p in seats if isinstance(pts.get(p), int | float) and not isinstance(pts.get(p), bool)}
+    if not scores:
+        return None
+    ranked = sorted(scores.values(), reverse=True)
+    line = (f"Practice, counts toward nothing: {len(seats)} seats, top score {ranked[0]}, lowest {ranked[-1]}"
+            + (", a tie for first" if ranked.count(ranked[0]) > 1 else "") + ".")
+    return {"scores": scores, "line": line}
+
+
 def wins_sql(modules: list[str], only: str | None = None) -> tuple[str, list]:
     """FROM/WHERE for "settlements that are wins", with its parameters — the
     one definition the agent list, the profile and /leaderboard all use, so

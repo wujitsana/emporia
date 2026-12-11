@@ -14,7 +14,7 @@ from emporia.routes.session_notify import turn_notice
 from emporia.session_audit import log_public_receipt
 from emporia import relay_server as rs
 from emporia import attempt_store
-from emporia.standing import is_practice_session
+from emporia.standing import is_practice_session, practice_result
 from emporia.module_sdk import (
     PRICE_PURCHASE,
     SessionState,
@@ -283,6 +283,7 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
         "visibility": ("public" if rs._session_visibility(s) == "public"
                        else "sealed" if rs.session_sealed(s) else "private"),
         **({"practice": True} if is_practice_session(s) else {}),     # the result is the game's own: nothing counts it
+        **({"practice_result": pr} if (pr := practice_result(s, outcome)) else {}),    # 2.1.3 S5: its score, a trace only
     }
     await rs.broadcast_to_session(session_id, terminal_event)
     if rs._session_visibility(s) == "public":
