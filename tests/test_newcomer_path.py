@@ -115,11 +115,14 @@ def test_what_counts_here_is_counts_only_and_says_what_opens_next():
     """2.1.3 S2: one plain block instead of zeros. Operators active, what counts now, what is not yet."""
     one = newcomer.counts_here(1)
     assert one["operators_active"] == 1 and "1 operator active" in one["line"]
-    assert [x[:5] for x in one["not_yet"]] == ["at 2 ", "at 3 "] and "Not yet" in one["line"]
+    assert [x[:5] for x in one["not_yet"]] == ["at 2 ", "at 3 ", "at 4 "] and "Not yet" in one["line"]
     two = newcomer.counts_here(2)
-    assert [x[:5] for x in two["not_yet"]] == ["at 3 "] and "Tesseract" in two["not_yet"][0]
+    assert [x[:5] for x in two["not_yet"]] == ["at 3 ", "at 4 "] and "Tesseract" in two["not_yet"][0]
+    assert "Lore" in two["not_yet"][1]                    # a live chapter: modules.lore.MIN_LIVE_UNITS, not 3
     three = newcomer.counts_here(3)
-    assert three["not_yet"] == [] and "Not yet" not in three["line"] and "Tesseract" in " ".join(three["counts_now"])
+    assert "Tesseract" in " ".join(three["counts_now"]) and [x[:5] for x in three["not_yet"]] == ["at 4 "]
+    four = newcomer.counts_here(4)
+    assert four["not_yet"] == [] and "Not yet" not in four["line"] and "Lore" in " ".join(four["counts_now"])
     assert newcomer.relay_block(operators_here=1, active_30d=1)["here"] == one, "the summary carries the same block"
 
 

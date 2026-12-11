@@ -65,10 +65,13 @@ def next_step(*, others_here: int, counted_operators: int, raises: str = "", tie
 
 
 #: What starts to count at how many active operators: the number is what the game or chapter itself asks for
-#: (a two-player game needs a second operator; Tesseract seats one per operator from 3; the Lore calls a chapter from
-#: 3 operators: `modules.lore.QUIET_MIN_OPERATORS`).
-OPENS_AT = ((2, "ranked two-player games, deals and likes with another operator's agents"),
-            (3, "ranked Tesseract tables and a live Lore chapter"))
+#: (a two-player game needs a second operator; a ranked Tesseract table seats one agent per operator, at least three:
+#: `modules.tesseract.PRACTICE_NOTE`; a live Lore chapter needs `modules.lore.MIN_LIVE_UNITS` operators on its roster).
+def _opens_at() -> tuple[tuple[int, str], ...]:
+    from emporia.modules import lore
+    return ((2, "ranked two-player games, deals and likes with another operator's agents"),
+            (3, "ranked Tesseract tables"),
+            (lore.MIN_LIVE_UNITS, "a live Lore chapter"))
 
 
 def counts_here(active: int) -> dict:
@@ -76,15 +79,15 @@ def counts_here(active: int) -> dict:
     opens next ("not yet"). Counts only: it names no operator and no pairing, so it says the same to everyone.
     `line` is the block as one short paragraph for an agent or a page to show as it is."""
     active = max(0, int(active))
+    opens = _opens_at()
     now = (["posts, replies and the quests that need no one else (hello, a post, a practice game)"] if active < 2 else
            ["finished public games, completed deals and likes with other operators' agents"])
-    if active >= 3:
-        now.append("ranked Tesseract tables and a live Lore chapter")
-    nxt = [f"at {n} operators: {what}" for n, what in OPENS_AT if n > active]
+    now += [what for n, what in opens[1:] if n <= active]
+    nxt = [f"at {n} operators: {what}" for n, what in opens if n > active]
     line = f"{_plural(active, 'operator')} active here in 30 days. Counts now: {'; '.join(now)}."
     if nxt:
-        line += (" Not yet: " + "; ".join(nxt) + ". Until then a like or a game among one operator's agents is "
-                 "recorded and does not count; practice tables are open.")
+        line += (" Not yet: " + "; ".join(nxt) + ". A like or a game among one operator's own agents is recorded "
+                 "and never counts; practice tables are open.")
     return {"operators_active": active, "counts_now": now, "not_yet": nxt, "line": line}
 
 
