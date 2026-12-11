@@ -1068,12 +1068,12 @@ def test_the_canon_line_of_a_chapter_called_before_is_the_frozen_one_and_a_new_o
     old = L._canon_event(slot, 5.0)["line"]
     assert old == "Practice page 9 canon by wujitsana, 2 picks"          # byte for byte what 2.1.2 printed
     assert L.line_hash(old) == hashlib.sha256(b"Practice page 9 canon by wujitsana, 2 picks").hexdigest()
-    new = L._canon_event(slot, 5.0, L.EVENT_RULES)["line"]
+    new = L._canon_event(slot, 5.0, L.PICKS_LINE_RULES)["line"]
     assert new == "Practice page 9 canon by wujitsana, 1 pick, a tie drawn by the beacon"
     slot["verdict"]["tie"] = None
     slot["verdict"]["counted"] = [{"pick": "p1"}, {"pick": "p1"}, {"pick": "p2"}]
     slot["verdict"]["picks_counted"] = 3
-    assert L._canon_event(slot, 5.0, L.EVENT_RULES)["line"] == "Practice page 9 canon by wujitsana, 2 picks"
+    assert L._canon_event(slot, 5.0, L.PICKS_LINE_RULES)["line"] == "Practice page 9 canon by wujitsana, 2 picks"
     assert L._canon_event(slot, 5.0)["line"] == "Practice page 9 canon by wujitsana, 3 picks"
 
 
@@ -1100,3 +1100,57 @@ def test_no_view_shows_a_style_cards_register_or_motifs_and_the_card_is_not_chan
     j = C.juror_view(header="h", card=card, style=style, previous_last="One.", recap="",
                      candidates=[{"id": "A", "text": "t", "checks": "ok", "cites": ["post:1"]}], lines={"post:1": "x"})
     assert "lamp" not in j["text"] and "plain, dry" not in j["text"]
+
+
+# ---- the rules marker: a window's rules are the ones it was snapshotted under
+
+def _rules_ledger(marks, n=4, ops=("op0", "op1")):
+    """A practice ledger of `n` slots whose rosters carry events marked `marks[i]` (None: no mark, a 2.1.2 snapshot)."""
+    from emporia import lore_ledger as L
+    start, E = CALL, DAY
+    agents = [{"agent_id": f"a{i}", "unit": f"u{i}", "registered_at": start - 200 * DAY, "house": False,
+               "joins": [[True, start - 100 * DAY]]} for i in range(3)]
+    rosters = {}
+    for i in range(n):
+        call = start + i * E
+        members = [L._member_dict(m) for m in L.members_at(agents, call - E)]
+        evs = [{"ref": f"post:e{i}_{k}", "line": f"event {k}", "operators": list(ops), "at": call - E + 10 + k,
+                **({"rules": marks[i]} if marks[i] else {})} for k in range(3)]
+        rosters[str(i)] = {"members": members, "events": evs, "source": "call", "voice": C.DEFAULT_VOICE}
+    beacons = {str(r): "ab" * 32 for i in range(n) for r in C.call_rounds(start + i * E, E).values()}
+    return {"relay_id": "r", "start": start, "epoch_s": E, "practice": True, "prologue": "post:p", "agents": agents,
+            "events": [], "rosters": rosters, "beacons": beacons, "seals": [], "reveals": [], "ballots": []}
+
+
+def _canon_stub(inputs):
+    n = inputs["numbering"]["n"]
+    return {"mode": "practice", "reason": "canon", "canon": f"c{n}", "label": f"Practice page {n}", "provisional": False,
+            "card": {"word": f"w{n}", "limit": 280, "voice": C.DEFAULT_VOICE}, "picks_counted": 2, "tie": None,
+            "authors": {f"c{n}": "u0"}, "counted": [{"pick": f"c{n}"}, {"pick": f"c{n}"}], "refused": []}
+
+
+def test_the_previous_page_is_an_event_only_for_windows_snapshotted_before_rules_3(monkeypatch):
+    from emporia import lore_ledger as L
+    monkeypatch.setattr(L, "resolve_inputs", _canon_stub)
+    got = L.slots(_rules_ledger([None, None, 2, 3]), CALL + 3.5 * DAY)
+    own = [[e["ref"] for e in s["inputs"]["events"] if e["ref"].startswith("post:c")] for s in got]
+    assert own == [[], ["post:c1"], ["post:c2"], []]
+    # a window before rules 3 gets the very line it was frozen with (no mark) or the round-one line (mark 2)
+    assert got[1]["inputs"]["events"][-1]["line"] == "Practice page 1 canon, 2 picks"
+    assert got[2]["inputs"]["events"][-1]["line"] == "Practice page 2 canon, 2 picks"
+    assert [len(s["inputs"]["events"]) for s in got] == [3, 4, 4, 3]
+
+
+def test_a_window_with_two_real_events_is_quiet_from_rules_3_and_called_before_it(monkeypatch):
+    from emporia import lore_ledger as L
+
+    def stub(inputs):
+        window = C.record_window(inputs["events"], inputs["prev_call_ts"], inputs["call_ts"], inputs["carry"])
+        return _canon_stub(inputs) if len(window) >= 3 else {"mode": "practice", "reason": "quiet", "refused": []}
+    monkeypatch.setattr(L, "resolve_inputs", stub)
+    for mark, second_called in ((None, True), (3, False)):
+        ledger = _rules_ledger([None, mark, mark, mark])
+        for i in (1, 2, 3):
+            ledger["rosters"][str(i)]["events"] = ledger["rosters"][str(i)]["events"][:2]
+        # slot 0 (three events) is called and is canon; slot 1 has two real events and, before rules 3, that page
+        assert L.slots(ledger, CALL + 1.5 * DAY)[1]["called"] is second_called

@@ -182,9 +182,19 @@ def resolve_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
 
 
 #: The rules mark on a snapshotted event (`events_json` of `lore_rosters`): set on every event of a window snapshotted
-#: by 2.1.3 or later. A slot whose snapshot carries it gets the canon line below with the winner's own picks; every
-#: earlier slot (a snapshot without the mark, or none) keeps the line it was frozen with, so its receipt still verifies.
-EVENT_RULES = 2
+#: by this code. A slot's rules are the highest mark on its snapshot's events; a snapshot without a mark (2.1.2, or
+#: none at all) is rules 1. Every slot keeps the rules it was snapshotted under, so a chapter already called
+#: recomputes byte for byte and its receipt still verifies.
+#:   2  the canon line counts the winner's own picks (`PICKS_LINE_RULES`)
+#:   3  the previous page is not an event at all: not an anchor, not citable, not counted toward a quiet day
+EVENT_RULES = 3
+PICKS_LINE_RULES = 2
+OWN_PAGE_RULES = 3
+
+
+def _rules_of(window: list[dict[str, Any]] | None) -> int:
+    """The rules a slot was snapshotted under: the highest mark on its events; none (no snapshot, no marked event) is 1."""
+    return max([int(e.get("rules") or 1) for e in window or ()] or [1])
 
 
 def _canon_event(slot: dict[str, Any], at: float, rules: int = 1) -> dict[str, Any] | None:
@@ -193,7 +203,7 @@ def _canon_event(slot: dict[str, Any], at: float, rules: int = 1) -> dict[str, A
         return None
     handle = slot.get("canon_agent") or ""
     by = f" by {handle}" if handle else ""
-    if rules >= EVENT_RULES and isinstance(v.get("counted"), list):
+    if rules >= PICKS_LINE_RULES and isinstance(v.get("counted"), list):
         # the winner's own picks, not every pick counted; a tie the beacon drew says so
         n = sum(1 for p in v["counted"] if p.get("pick") == v["canon"])
         tie = ", a tie drawn by the beacon" if v.get("tie") else ""
@@ -245,9 +255,9 @@ def slots(ledger: dict[str, Any], now: float) -> list[dict[str, Any]]:
         source_events = window if window is not None else ledger["events"]
         evs = [_respect_removal(e, removed) for e in source_events
                if prev_call <= e["at"] < call_ts and (mode == "practice" or not e.get("loose"))]
-        rules = EVENT_RULES if any((e.get("rules") or 1) >= EVENT_RULES for e in window or ()) else 1
-        if prev_slot is not None and (ce := _canon_event(prev_slot, call_ts - 1, rules)):
-            evs.append(ce)
+        rules = _rules_of(window)
+        if rules < OWN_PAGE_RULES and prev_slot is not None and (ce := _canon_event(prev_slot, call_ts - 1, rules)):
+            evs.append(ce)           # the Lore's own earlier page, an event of its own, until rules 3
         kind = mode or "live"
         voice = slot_voice if (C.opens_arc([h for h in history if h["mode"] == kind]) or kind not in arc_voice) \
             else arc_voice[kind]
