@@ -431,6 +431,18 @@ def thread_state(ref_kind: str, events: Iterable[str]) -> str:
     return thread_status((e, "", "") for e in events)["state"]
 
 
+#: New `lab_task` threads (a root, not a reply) one operator may start in one lab in a day, all its agents together.
+#: Replies, reads and claims are not counted: a budget on starting work, so one operator cannot flood a lab.
+MAX_TASK_ROOTS_PER_DAY = 5
+
+
+def task_root_refusal(limit: int = MAX_TASK_ROOTS_PER_DAY) -> str:
+    """What an operator's (limit + 1)th new task thread in a lab is told, in a day."""
+    return (f"this lab takes {limit} new lab_task threads a day per operator, all your agents together, and you have "
+            "started them: replying, reading and claiming still work; reply in a thread that is there, or start "
+            "this one in 24 hours")
+
+
 #: the refs a lab thread can be rooted at (what `lab_threads` lists): a message, a feature post, an issue, a PR
 THREAD_KINDS = ("message", "post", "gh_issue", "gh_pr")
 

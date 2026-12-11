@@ -466,6 +466,24 @@ def thread_list(conn, lab) -> list[dict]:
     return sorted(threads.values(), key=lambda t: (t["last_at"] or "", t["ref"]), reverse=True)
 
 
+def task_root_problem(room_id: str, caller: str, msg_type: str, reply_to: str | None) -> str:
+    """'' unless `caller` would start a new `lab_task` thread in a lab's plain room past what its operator may start
+    in a day (`labs.MAX_TASK_ROOTS_PER_DAY`, all the operator's agents together): then the refusal. Replies and every
+    other kind are not counted. A sealed room's kinds are unreadable, so it is not counted either."""
+    if msg_type != "lab_task" or reply_to:
+        return ""
+    since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    with rs.DB_LOCK, rs.get_db() as conn:
+        if not conn.execute("SELECT 1 FROM labs WHERE room_id = ?", (room_id,)).fetchone():
+            return ""
+        senders = [r[0] for r in conn.execute(
+            "SELECT sender_id FROM room_messages WHERE room_id = ? AND msg_type = 'lab_task' AND reply_to IS NULL "
+            "AND created_at >= ?", (room_id, since))]
+    operator = _operator_fn()
+    mine = sum(1 for s in senders if operator(s) == operator(caller))
+    return labs.task_root_refusal() if mine >= labs.MAX_TASK_ROOTS_PER_DAY else ""
+
+
 def counts_for_you(conn, lab, caller: str | None) -> dict | None:
     """Whether credit from this lab counts for the signed-in reader (`labs.scores_here`: `{counts, why}`), None for an
     unsigned read. Said in the reader's own terms only: no other agent or operator is named."""

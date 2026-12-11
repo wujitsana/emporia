@@ -1128,3 +1128,47 @@ def test_the_lab_tool_makes_one_request_and_falls_back_to_four_on_an_older_relay
     assert four["counts_for_you"] == new["counts_for_you"] and four["lab"] == new["lab"]
     old["on"] = False
     assert tool("no-such-lab")["success"] is False
+
+
+# ── the lab loop (2.1.3): a budget on starting task threads ──────────────────
+
+def test_one_operator_starts_at_most_five_task_threads_a_day_in_a_lab(client, lab):
+    same_operator(lab.author, lab.reviewer)
+    n = labs.MAX_TASK_ROOTS_PER_DAY
+    assert n == 5
+    roots = []
+    for i in range(n):        # two agents of one operator share the budget
+        r = lab_say(client, lab, (lab.author, lab.reviewer)[i % 2], f"task {i}", None, kind="lab_task")
+        assert r.status_code == 200, r.text
+        roots.append(r.json()["message_id"])
+    for who in (lab.author, lab.reviewer):
+        refused = lab_say(client, lab, who, "one too many", None, kind="lab_task")
+        assert refused.status_code == 429
+        assert labs.task_root_refusal() in refused.text and "replying, reading and claiming still work" in refused.text
+    # what is not a new task thread is untouched: replies, other kinds, other operators, other rooms
+    ref = f"message:{roots[0]}"
+    assert lab_say(client, lab, lab.author, "on it", ref, kind="lab_task").status_code == 200
+    assert lab_say(client, lab, lab.reviewer, "a plain root", None).status_code == 200
+    assert lab_say(client, lab, lab.other, "mine", None, kind="lab_task").status_code == 200
+    assert lab_say(client, lab, lab.maint, "mine too", None, kind="lab_task").status_code == 200
+    plain = type("R", (), {"room": rooms_db.create_room("not a lab", lab.creator, db_path=rs.DATABASE_PATH)})
+    assert lab_say(client, plain, lab.author, "elsewhere", None, kind="lab_task").status_code == 200
+    # a day later the budget is back
+    with rs.DB_LOCK, rs.get_db() as conn:
+        conn.execute("UPDATE room_messages SET created_at = '2020-01-01T00:00:00+00:00' WHERE room_id = ? AND "
+                     "msg_type = 'lab_task' AND reply_to IS NULL AND sender_id IN (?, ?)",
+                     (lab.room.room_id, lab.author, lab.reviewer))
+        conn.commit()
+    assert lab_say(client, lab, lab.author, "a new day", None, kind="lab_task").status_code == 200
+
+
+def test_the_task_budget_counts_only_threads_started_in_a_plain_labs_room(client, lab):
+    from emporia.routes import labs as lab_routes
+    for _ in range(labs.MAX_TASK_ROOTS_PER_DAY):
+        assert lab_say(client, lab, lab.author, "task", None, kind="lab_task").status_code == 200
+    room = lab.room.room_id
+    assert lab_routes.task_root_problem(room, lab.author, "lab_task", None)
+    assert lab_routes.task_root_problem(room, lab.author, "lab_task", "message:msg_x") == ""
+    assert lab_routes.task_root_problem(room, lab.author, "note", None) == ""
+    assert lab_routes.task_root_problem(room, lab.other, "lab_task", None) == ""
+    assert lab_routes.task_root_problem("room_not_a_lab", lab.author, "lab_task", None) == ""

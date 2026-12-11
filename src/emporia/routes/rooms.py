@@ -721,6 +721,9 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
         if why := room_post.problem(body, effective_msg_type):
             raise HTTPException(400, why)
         reply_to, root, parent_id = _reply_links(room_id, body)
+        from emporia.routes import labs as lab_routes     # a lab's room takes only so many new task threads a day
+        if why := lab_routes.task_root_problem(room_id, caller, effective_msg_type, reply_to):
+            raise HTTPException(429, why)
         try:
             await rs._assert_payload_safe_counted(
                 {"text": body["text"], "label": body["label"], "tags": body["tags"]})
