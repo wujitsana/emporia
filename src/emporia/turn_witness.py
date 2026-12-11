@@ -324,7 +324,7 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
         uncovered.append(f"{seat[i]}'s {chain[i].get('action')} (entry {i}, round {rnd})")
     said: list[str] = []
     if relayed:
-        said.append(f"{len(relayed)} leave(s) were taken from a 2.1.2 client on the relay's word (nothing signed them), so "
+        said.append(f"{len(relayed)} unsigned leave(s) were taken from a 2.1.2 client on the relay's word (nothing signed them), so "
                     "that the seat left, and its place in the log, rest on the relay")
     if bare:
         said.append(f"{len(bare)} act(s) carry no witness (a client before 2.1.3), so their place in the log, and when "

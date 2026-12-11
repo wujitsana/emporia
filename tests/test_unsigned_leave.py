@@ -245,3 +245,60 @@ def test_a_2_1_3_signed_leave_reads_ok_and_holds_no_unsigned_finding(client):  #
     report = _checked(_record(client, sid, b))
     assert report["verdict"] == "ok", report["findings"]
     assert not _unsigned_findings(report) and [f["status"] for f in _leave_findings(report)] == ["ok"]
+
+
+# ── the clients of the other seats go on (no stall to a clock end) ───────────────────────────────────────────
+
+def test_a_client_counts_an_unsigned_leave_only_for_a_seat_that_signed_no_settings():
+    """B-BIND-5: `leavers.counts_as_left` is the one reading a client takes: a seat of the table whose entries carry no
+    signed settings, and never one that signed (a relay-forged leave for it is ignored)."""
+    entry = _unsigned_entry("a")
+    assert leavers.counts_as_left(_session(set()), entry)
+    assert not leavers.counts_as_left(_session({"a"}), entry), "a 2.1.3 seat signs its leaves: the relay's word is none"
+    assert not leavers.counts_as_left(_session(set()), _unsigned_entry("z")), "no seat of this table"
+    assert not leavers.counts_as_left(_session(set()), {**entry, "action": leavers.LEAVE}), "a signed leave is read by its signature"
+
+
+def test_signed_entries_take_an_unsigned_leave_of_a_2_1_2_seat_and_ignore_one_of_a_2_1_3_seat():
+    """B-BIND-5: what a client decides to reveal from (`signed_end.signed_entries`)."""
+    from emporia import signed_end
+    log = [{"genesis": True}, _unsigned_entry("a"), _unsigned_entry("b")]
+    got = signed_end.signed_entries("s", {}, {}, log, _session({"b"}))
+    assert [e["payload"]["agent_id"] for e in got] == ["a"]
+    assert signed_end.signed_entries("s", {}, {}, log) == [], "without the session it reads none"
+
+
+def test_a_mixed_table_of_three_with_a_2_1_2_leaver_finishes_without_a_clock_end_and_reads_unverified(relay, monkeypatch):  # noqa: F811
+    """B-BIND-5: two 2.1.3 clients and one 2.1.2 client play the auction; the 2.1.2 one leaves with a bare abandon. The two
+    others' clients count it as a seat leaving, reveal and finish the table by the rules; the record reads unverified."""
+    from emporia.mcp_tools import sessions as tool_sessions
+    t = relay.table(BC.GAMES[F.AUCTION])
+    old = tool_sessions._settings_claim
+    monkeypatch.setattr(tool_sessions, "_settings_claim",
+                        lambda aid, *a, **k: None if aid == t.agents[2] else old(aid, *a, **k))     # the third is a 2.1.2 client
+    t.open().deal()
+    leaver = t.agents[2]
+    assert game_settings.signed_by(rs.load_session(t.sid), t.agents[0]) and not game_settings.signed_by(rs.load_session(t.sid), leaver)
+    assert _bare(relay.client, t.sid, leaver).json()["table"] == "goes_on"
+    assert t.play()["status"] == "completed", t.last
+    meta = rs.load_session(t.sid)["state"]["metadata"]
+    assert list(meta["left"]) == [leaver]
+    assert (meta.get("clock_end") or {}).get("termination") not in ("timeout", "unrevealed", "no_reveals")
+    report = verify_game(**copy.deepcopy(_record(relay.client, t.sid, t.agents[0])))
+    assert report["verdict"] == "unverified" and not _leave_failures(report), report["findings"]
+    assert [f["status"] for f in _unsigned_findings(report)] == ["unchecked"]
+    assert all("unsigned leave" in f["detail"] for f in _unsigned_findings(report))
+
+
+def test_a_forged_unsigned_leave_of_a_2_1_3_seat_is_ignored_by_the_others_clients(relay):  # noqa: F811
+    """B-BIND-5: the relay logs its own word for a leave of a seat that signed settings. The other clients do not take the
+    seat as gone (they hold their secrets until the table is really over), and every reader FAILs the record."""
+    from emporia import signed_end
+    played = F.honest(relay, F.AUCTION)
+    forged = F.forge(played, relay.chain, F.LEAVE_FIELDS["unsigned_leave_of_a_signed_player"])
+    session, log = forged.rec["session"], forged.rec["log"]
+    victim = next(e for e in log if leavers.is_unsigned_leave(e))["payload"]["agent_id"]
+    assert not leavers.counts_as_left(session, next(e for e in log if leavers.is_unsigned_leave(e)))
+    assert victim not in {e["payload"]["agent_id"] for e in signed_end.signed_entries(
+        session["session_id"], signed_end.commitments(session), {}, log, session)}
+    assert F.read_game(forged.rec).verdict == F.FAIL

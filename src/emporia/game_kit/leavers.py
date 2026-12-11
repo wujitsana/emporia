@@ -127,6 +127,21 @@ def is_any_leave(entry: Any) -> bool:
     return is_leave(entry) or is_unsigned_leave(entry)
 
 
+def counts_as_left(session: dict[str, Any], entry: Any) -> bool:
+    """The ONE reading a client takes before it lets an unsigned leave (`UNSIGNED_LEAVE`) release a secret or close a
+    phase: the entry is the relay's word for a 2.1.2 client's leave, and it counts only for a seat of this table whose
+    entries carry NO signed settings (`game_settings.signed_by`: a 2.1.3 client signs every leave it makes, so the relay
+    cannot claim one for it). A player's signed claim is the safe side of that reading: one the relay adds to a 2.1.2
+    player's entry only stops the leave from counting. A claim the relay strips from a 2.1.3 player's entry is the same
+    downgrade a 2.1.2 table already trusts the relay for, and the record reads "unverified" (`unsigned_findings`). A signed
+    leave is `is_leave`: the caller has checked its signature."""
+    from emporia import game_settings
+    if not is_unsigned_leave(entry) or not isinstance(entry.get("payload"), dict):
+        return False
+    who = str(entry["payload"].get("agent_id") or "")
+    return who in (session.get("participants") or []) and not game_settings.signed_by(session, who)
+
+
 def unsigned_payload(agent_id: str, step: int) -> dict[str, Any]:
     """The logged payload of an unsigned leave: the seat, the step the relay saw the table at, and the marker."""
     return {"agent_id": agent_id, "step": step, "unsigned": True, "by": "relay", "note": UNSIGNED_NOTE}
@@ -472,7 +487,7 @@ def unsigned_findings(session: dict[str, Any], log: list[dict[str, Any]] | None)
                                                    "settings: a 2.1.3 client signs its leave, so a leave of that seat "
                                                    "with no signature of its own is not one it made"))
         else:
-            out.append(("leave_unsigned", "unchecked", f"{who}'s leave is {UNSIGNED_NOTE}"))
+            out.append(("leave_unsigned", "unchecked", f"unsigned leave of {who}: {UNSIGNED_NOTE}"))
     return out
 
 
@@ -538,8 +553,8 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
     relayed = {str((e.get("payload") or {}).get("agent_id") or "") for e in unsigned_leave_entries(log)
                if isinstance(e.get("payload"), dict)} & set(session.get("participants") or [])
     for who in relayed & set(signed):
-        out.append(("leave_signature", "fail", f"the log holds both a signed leave of {who}'s and one the relay took on "
-                                               "its own word"))
+        out.append(("leave_signature", "fail", f"the log holds both a signed leave of {who}'s and an unsigned leave the "
+                                               "relay took on its own word"))
     for who in stored:
         if who not in signed and who not in relayed:
             out.append(("leave_signature", "fail", f"the record says {who} left the table, and its log holds no leave "

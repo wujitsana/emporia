@@ -344,7 +344,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         `entries` are the log's moves whose signatures this client checked (a seat's signed leave among them). The
         secrets are owed once every seat still in the game has a signed commit and a signed reveal of its bid: a
         phase that closed on the relay's clock for a seat that never acted is not an end this client takes."""
-        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_any_leave(e)}
         committed = {e["sender"] for e in entries if e.get("action") == "commit"}
         opened = {e["sender"] for e in entries
                   if e.get("action") == "reveal" and isinstance(e.get("payload"), dict) and "s" not in e["payload"]}
@@ -356,7 +356,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         """A player's client, before it opens its sealed bid (B-DRAW-6): why the reveal phase is not shown to have
         opened by the players' own moves, or "". Every seat that has not left has a signed commit in the log: a relay
         that serves the reveal phase before a partner has committed would otherwise learn the bid first."""
-        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        gone = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_any_leave(e)}
         committed = {e["sender"] for e in entries if e.get("action") == "commit"}
         missing = [p for p in seats if p not in gone and p not in committed]
         return (f"the signed log holds no commit of {', '.join(missing)}: the reveal phase is not shown to have "

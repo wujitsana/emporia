@@ -927,13 +927,20 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   move by move; its result counts like a clock end (counted, the relay's word). Every verifier (`verify_game`, the export
   check, `scripts/verify_beacon.py`, `beacon_game.check_record`, `turn_witness.read`) reads a game that holds one as
   "unverified", never "ok" (the seat's leave and what it caused are the relay's word), and as FAIL when it names a player
-  whose entries carry signed settings, a name that is no seat, or a seat that also has a signed leave. No client treats it
-  as a seat's leave when it decides to reveal a secret (`leavers.is_leave` alone: only a seat's own signed act).
+  whose entries carry signed settings, a name that is no seat, or a seat that also has a signed leave. A client that
+  decides to reveal a secret or to close a phase from the seat set (`signed_end.signed_entries`, `tesseract_client`, Liar's
+  dice, the auction) counts the entry as a seat leaving ONLY through `leavers.counts_as_left`: the seat is one of the
+  table's and its entries carry no signed settings. This is safe because the relay can only claim a leave for a seat that
+  signed nothing (a 2.1.2 client, which has no signature the relay could be forging past); for a seat that signed
+  settings the entry is ignored by the client and FAILs in every reader. A signed claim the relay adds to a 2.1.2 seat
+  only stops the leave from counting (the safe direction); a claim it strips from a 2.1.3 seat is the downgrade a 2.1.2
+  table already trusts the relay for, and the record reads "unverified" either way, which is the honest residual: a table
+  with a 2.1.2 leaver does not stall to a clock end, and no result of it is ever "ok".
 - **Enforced by:** relay, verifier.
 - **Code:** `routes/sessions/lifecycle.py` (`abandon_session`, `_leave_table`), `routes/sessions/finish.py`
   (`_leave_running`), `game_kit/leavers.py` (`UNSIGNED_LEAVE`, `is_unsigned_leave`, `is_any_leave`, `unsigned_findings`,
   `unsigned_status`, `check_leaves`, `replaying`), `game_settings.py` (`signed_by`), `beacon_game.py` (`check_record`),
-  `turn_witness.py` (`read`), `verify.py`.
+  `turn_witness.py` (`read`), `verify.py`, `signed_end.py` (`signed_entries`), `game_kit/leavers.py` (`counts_as_left`).
 - **Status:** holds (a 2.1.2 verifier reads the entry in the chain as a table entry it cannot match to a player:
   "unchecked", never a failure; the one kept in `metadata.table_acts` it does not read at all)
 
