@@ -75,6 +75,7 @@ from starlette.responses import JSONResponse
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
+from emporia import compat
 from emporia.config import database_path as _database_path
 
 from emporia.engine import guardrails
@@ -4389,6 +4390,9 @@ async def health(request: Request):
         "witness": True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
+        # B-WITNESS-9: true once every supported client signs a witness and a settings claim: a game that draws then takes
+        # no act without a witness and no create or join without a claim. False while a 2.1.2 client is supported.
+        "witness_required": compat.witness_required(),
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.

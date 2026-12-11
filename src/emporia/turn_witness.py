@@ -97,6 +97,33 @@ def without(payload: Any) -> Any:
     return payload
 
 
+#: The key a sealed move may carry for a later release (the timelock box of a value sealed in a phase). Nothing here reads it:
+#: the signer's own signed bytes, kept in the log, and left out of what the game's rules see (`as_played`).
+BOX_KEY = "box"
+BOX_MAX = 4096         # characters: a box is text, and a log entry stays small
+
+
+def box_problem(payload: Any) -> str:
+    """Why the `box` a move carries is not taken, or "": it is a string of at most `BOX_MAX` characters (a hex string, in the
+    release that makes one). Any game may carry one; no game reads it (B-ZERO-3)."""
+    if not isinstance(payload, dict) or BOX_KEY not in payload:
+        return ""
+    box = payload[BOX_KEY]
+    if isinstance(box, str) and 0 < len(box) <= BOX_MAX:
+        return ""
+    return f"`{BOX_KEY}` is a text of 1 to {BOX_MAX} characters (a later release seals a value in it); nothing reads it yet"
+
+
+def as_played(payload: Any) -> Any:
+    """`payload` as a game's own rules read it, in every place that applies a logged move (the relay, `verify`, the replay of
+    a leave's table): without the witness (the record's, `without`) and without a `box` (a later release's, which decides no
+    draw, no result and no clock: B-ZERO-3). A 2.1.3 game that refuses a key it does not know never sees either."""
+    out = without(payload)
+    if isinstance(out, dict) and BOX_KEY in out:
+        return {k: v for k, v in out.items() if k != BOX_KEY}
+    return out
+
+
 def readings(witness: Mapping[str, Any]) -> list[tuple[str, int]]:
     """Every `(head, round first read)` a (well-formed) witness states: its `prev` and its `sights`."""
     return [(witness["prev"], witness["seen"]), *dict(witness.get("sights") or {}).items()]

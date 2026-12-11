@@ -63,6 +63,20 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `verdict_words.py`.
 - **Status:** holds
 
+### B-ZERO-3
+- **Rule:** Every game takes a `box` key in the payload of a move and ignores it: a later release seals a value in a
+  timelock box, and a 2.1.3 relay must not refuse the key (Tesseract refuses a payload key it does not know). The key is a
+  text of 1 to `turn_witness.BOX_MAX` (4096) characters, else the relay answers 400; the relay and every reader that applies
+  a logged move give the game the payload without it, as without the witness (`turn_witness.as_played`). It cannot be
+  abused to decide a draw, a result or a clock (B-ZERO-1): no game reads it (a test plays three games with a box on every
+  act and finds none in any state), it sits inside the signer's own signed payload (a relay can neither add, change nor strip
+  one: the move's signature fails), and its size is bounded so that it cannot bloat the public log. Nothing in 2.1.3 makes a
+  box: this only keeps the door open. A 2.1.2 relay refuses a game's unknown key, so no client sends one there.
+- **Enforced by:** relay, verifier.
+- **Code:** `turn_witness.py` (`BOX_KEY`, `BOX_MAX`, `box_problem`, `as_played`), `routes/sessions/action.py`, `verify.py`,
+  `game_kit/leavers.py`.
+- **Status:** holds
+
 ## Chain and signature
 
 ### B-CHAIN-1
@@ -584,7 +598,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 ## Lost rounds
 
 ### B-LOST-1
-- **Rule:** A round is lost only when it is still unread six hours after it was published; then, and only then, the
+- **Rule:** A round is lost only when it is still unread 72 hours after it was published (it was six in 2.1.2; a longer wait only delays a void, and a held table's clocks stand still meanwhile, B-HOLD-*); then, and only then, the
   game ends as a void with no loser that names the round.
 - **Enforced by:** relay.
 - **Code:** `rand_game.py:297-314`, `round_gate.py:84-86`, `beacon_game.py:257-262`, `routes/sessions/sweeps.py:73-75`.
@@ -861,9 +875,16 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-REPLAY-4
 - **Rule:** A receipt a player holds is the relay's signature, and its move is in the log with the same content: a
-  move the relay accepted and dropped fails.
+  move the relay accepted and dropped fails. EVERY reader can be handed the receipts, and reads them the same way
+  (`beacon_game.receipt_findings`): `verify_game`, `beacon_game.check_record` (`receipts`, `relay_key`), the export check
+  (`game_export.verify_line(line, relay_key, receipts)`, read under the pinned key, else the key the line's referee names)
+  and `scripts/verify_beacon.py --receipts FILE` (under `--relay-key`, else the key and the handed-over keys the relay's
+  /health names). A receipt only ever adds an ok or a FAIL; a reader given none reads as it always did, so nothing
+  that read ok before reads FAIL for the lack of one. Receipts are kept by the tools, one JSON per line
+  (`mcp_tools/turns.py`, `verify.receipts_from_text` reads the file).
 - **Enforced by:** verifier.
-- **Code:** `verify.py:87-110`.
+- **Code:** `beacon_game.py` (`receipt_findings`, `check_record`), `verify.py` (`verify_game`, `receipts_from_text`),
+  `game_export.py` (`verify_line`), `scripts/verify_beacon.py`, `scripts/verify_export.py`.
 - **Status:** holds
 
 ### B-REPLAY-5
@@ -1053,7 +1074,8 @@ change a verdict, never a draw or a result.
 
 ### B-WITNESS-7
 - **Rule:** An act with no witness (a 2.1.2 client's) reads "unverified"; in a game no 2.1.2 client plays (Tesseract v2) it
-  is a FAIL, and the relay refuses it. `rand_confirm.unconfirmed` (the relay's note that a seat did not confirm the
+  is a FAIL, and the relay refuses it (and, once 2.1.3 is the oldest supported release, in every game that draws:
+  B-WITNESS-9). `rand_confirm.unconfirmed` (the relay's note that a seat did not confirm the
   closed table) is a FAIL for a game that was played. A seat that signed the `witness` guard is held to a witness on every act (B-WITNESS-8).
 - **Enforced by:** relay, verifier.
 - **Code:** `turn_witness.py` (`read`), `beacon_game.py` (`WITNESS_REQUIRED`), `rand_confirm.py` (`record_problem`).
@@ -1078,6 +1100,23 @@ change a verdict, never a draw or a result.
   `_leave_step`), `turn_witness.py` (`owed`, `note_claim`, `fill`), `mcp_tools/moves.py`, `rand_moves.py`, `signed_end.py`.
 - **Status:** holds
 
+### B-WITNESS-9
+- **Rule:** A relay takes no act without a witness, and no create or join without a signed settings claim, in ANY game that
+  draws from the beacon (practice tables included), once no supported client lacks them: when `compat.OLDEST_SUPPORTED` is
+  2.1.3 or later (`compat.witness_required`, one switch). The refusal is a 400 in plain words that name the update
+  (`compat.NO_WITNESS`, `compat.NO_CLAIM`); it covers every route that takes a signed act (`check_witness`: a move, a reveal,
+  a void, a leave, a confirmation, a round proof) and the create and the join. `/health` says `witness_required` (true once
+  the floor is up). A game that draws nothing is not asked for either. Until then (OLDEST_SUPPORTED 2.1.2) nothing changes:
+  the relay takes a 2.1.2 client's bare act and claim-less entry, and a record that holds one reads "unverified"
+  (B-WITNESS-7, B-N1-4), never fail. The refusal binds only what a relay will TAKE from now on; no record already made is
+  read differently, so a 2.1.2 checker never fails an honest 2.1.3 game for it, and 2.1.3 clients, which sign both with
+  everything they send, play on.
+- **Enforced by:** relay.
+- **Code:** `compat.py` (`WITNESS_FROM`, `witness_required`, `witness_refusal`, `claim_refusal`),
+  `routes/sessions/action.py` (`check_witness`), `routes/sessions/create.py`, `routes/sessions/join.py`, `relay_server.py`
+  (`/health`).
+- **Status:** holds (gated: off while 2.1.2 is the oldest supported release, `tests/test_witness_required.py`)
+
 ## Coverage
 
 One test for each rule. `MISSING` means no test covers the rule as written; the third column names a test that
@@ -1088,6 +1127,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 |---|---|---|
 | B-ZERO-1 | `tests/test_beacon_forger.py::test_a_consistent_forger_who_changes_a_field_cannot_make_any_reader_say_ok` | 22 fields x 6 games (the five `config_*` fields forge the settings: `practice`, a rule of the game, Liar's dice's dice count, the signed hash, an added guard; dealt Blotto's `weights_round` fails with them, B-ROUND-4); the script reads draws and the log tie only (`SCRIPT_BLIND`); a silent Tesseract seat's relay times: `tests/test_beacon_properties.py::test_a_seat_that_seals_nothing_reads_unverified_for_the_relays_clock_and_a_moved_clock_is_never_ok` |
 | B-ZERO-2 | `tests/test_unknown_acts.py::test_an_act_of_a_newer_version_reads_unverified_in_every_reader_of_every_game` | the closed list: `tests/test_unknown_acts.py::test_what_an_unknown_act_is_and_what_is_never_one`; the witness reading and its cover: `tests/test_unknown_acts.py::test_an_unknown_act_is_skipped_by_the_witness_reading_and_covers_nothing`; the client: `tests/test_unknown_acts.py::test_a_client_reading_the_log_takes_nothing_from_an_unknown_act` |
+| B-ZERO-3 | `tests/test_box_key.py::test_a_game_whose_every_move_carries_a_box_plays_and_reads_ok_and_no_game_stored_it` | `tests/test_box_key.py::test_a_box_that_is_not_bounded_text_is_refused_and_a_relay_cannot_change_one` |
 | B-CHAIN-1 | `tests/test_rand.py::test_the_pinned_chain_is_quicknet` | |
 | B-CHAIN-2 | `tests/test_rand.py::test_real_beacons_verify_in_pure_python_and_a_wrong_round_or_signature_does_not` | |
 | B-CHAIN-3 | `tests/test_rand.py::test_a_cache_that_lies_is_caught_by_the_client_and_bypassed` | |
@@ -1184,7 +1224,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-REPLAY-1 | `tests/test_verify.py::test_a_rewritten_move_is_caught_by_its_signature` | |
 | B-REPLAY-2 | `tests/test_record_integrity.py::test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fails_not_unchecked` | |
 | B-REPLAY-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |
-| B-REPLAY-4 | `tests/test_verify.py::test_a_dropped_move_is_caught_by_the_receipt` | |
+| B-REPLAY-4 | `tests/test_receipts_everywhere.py::test_a_relay_that_hid_a_move_is_caught_by_the_movers_receipt_in_every_reader` | `tests/test_verify.py::test_a_dropped_move_is_caught_by_the_receipt` |
 | B-REPLAY-5 | `tests/test_rand_turns.py::test_fill_move_adds_the_round_and_the_state_is_what_replay_starts_from` | |
 | B-N1-1 | `tests/test_turn_witness.py::test_a_client_sends_no_witness_to_a_relay_that_does_not_take_one` | `tests/test_beacon_contract.py::test_8_the_previous_release_plays_and_verifies_the_same_game`; the 2.1.2 verifier on 2.1.3 records: `tests/test_n1_matrix.py::test_a_spillway_game_whose_drops_carry_a_witness_verifies_under_the_previous_release` |
 | B-N1-2 | `tests/test_beacon_review9.py::test_a_game_recorded_from_the_previous_release_is_read_with_no_stop` | |
@@ -1203,3 +1243,4 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-WITNESS-6 | `tests/test_turn_witness.py::test_the_one_health_flag_replaces_three` | the forged and the older records: `tests/test_beacon_contract.py::test_9_a_client_names_a_witness_only_to_a_relay_that_says_it_takes_one`; `tests/test_beacon_contract.py::test_10_the_previous_releases_module_refuses_or_ignores_one_extra_payload_key` |
 | B-WITNESS-7 | `tests/test_turn_witness.py::test_a_2_1_2_style_record_reads_unverified_and_never_ok_or_fail` | `tests/test_turn_witness.py::test_a_game_no_2_1_2_client_plays_fails_without_a_witness`; the forged and the older records: `tests/test_beacon_metamorphic.py::test_taking_every_witness_out_turns_ok_into_unverified_and_never_into_a_failure`; `tests/test_beacon_contract.py::test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken_elsewhere`; `tests/test_beacon_forger.py::test_a_played_game_the_relay_marks_unconfirmed_fails_with_the_reason_the_spec_gives`; `tests/test_beacon_forger.py::test_a_relay_working_with_one_player_cannot_make_any_reader_say_ok_of_a_log_it_arranged` |
 | B-WITNESS-8 | `tests/test_witness_guard.py::test_acts_stripped_of_their_witness_under_the_signed_guard_fail_in_every_reader` | the guard signed: `tests/test_witness_guard.py::test_a_client_signs_the_witness_guard_only_where_it_will_sign_a_witness`; the honest game: `tests/test_witness_guard.py::test_an_honest_game_of_2_1_3_clients_signs_the_guard_and_reads_ok`; each seat: `tests/test_witness_guard.py::test_a_witness_less_act_of_a_seat_that_signed_the_guard_is_a_failure_and_for_any_other_seat_unverified`; the 2.1.2 relay: `tests/test_n1_matrix.py::test_a_client_signs_no_settings_claim_and_so_no_witness_guard_for_the_previous_relay` |
+| B-WITNESS-9 | `tests/test_witness_required.py::test_once_2_1_3_is_the_oldest_supported_a_game_that_draws_takes_no_unwitnessed_act_and_says_why` | `tests/test_witness_required.py::test_an_honest_game_of_2_1_3_clients_plays_and_reads_ok_under_the_floor` |

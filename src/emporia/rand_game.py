@@ -308,10 +308,10 @@ def int_config_problem(config: dict[str, Any], defaults: dict[str, int], bounds:
 # ── a beacon round the relay cannot read: wait, never void ───────────────────────────────────────────────────
 
 #: A published drand round the relay cannot read is waited for (the sweep asks again, the players' clocks stand
-#: still) until it is this long overdue: six hours. drand outages and a relay cut off from every host last minutes
-#: to a couple of hours; a round still unreadable after six is lost for good (a bad cache, a chain it cannot verify),
+#: still) until it is this long overdue: 72 hours. drand outages and a relay cut off from every host last minutes
+#: to a couple of hours, a host's bad weekend longer; a round still unreadable after three days is lost for good (a bad cache, a chain it cannot verify),
 #: and a game must not hang forever. Then, and only then, the game ends as a void that says so (`beacon_lost`).
-BEACON_GIVE_UP_S = 6 * 3600
+BEACON_GIVE_UP_S = 72 * 3600
 
 
 def beacon_lost(rnd: int | None, now_ts: float) -> bool:

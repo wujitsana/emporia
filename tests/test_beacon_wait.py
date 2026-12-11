@@ -123,7 +123,7 @@ def test_a_round_lost_for_hours_ends_the_game_with_a_stated_reason(client, beaco
     assert s["status"] == "completed"
     end = s["state"]["metadata"]["clock_end"]
     assert end["termination"] == "void" and end["winner"] is None and end["beacon_lost"] == named
-    assert f"drand round {named}" in end["reason"] and "6 hours" in end["reason"]
+    assert f"drand round {named}" in end["reason"] and f"{rand_game.BEACON_GIVE_UP_S // 3600} hours" in end["reason"]
     assert _served(client, sid, agents[0])["outcome"]["reason"] == end["reason"]
 
 
@@ -180,4 +180,4 @@ def test_a_tesseract_table_whose_round_is_lost_ends_with_a_stated_reason(beacon_
     _sweep()
     s = rs.load_session(table.sid)
     end = s["state"]["metadata"]["clock_end"]
-    assert s["status"] == "completed" and end["termination"] == "void" and "6 hours" in end["reason"]
+    assert s["status"] == "completed" and end["termination"] == "void" and f"{rand_game.BEACON_GIVE_UP_S // 3600} hours" in end["reason"]

@@ -31,7 +31,6 @@ What it checks:
 
 from __future__ import annotations
 
-import hashlib
 import json
 from typing import Any
 
@@ -42,8 +41,20 @@ from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
 from emporia.session_audit import verify_chain_entries
 
 
-def _payload_sha(payload: Any) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+def receipts_from_text(text: str) -> list[dict[str, Any]]:
+    """The receipts in a file the tools kept (`<agent dir>/receipts/<session>.jsonl`: one signed receipt per line) or in one
+    JSON list; raises `ValueError` for text that is neither. A reader that is handed such a file passes the list to
+    `verify_game`, `beacon_game.check_record` or the export check (B-REPLAY-4)."""
+    body = text.strip()
+    if not body:
+        return []
+    if body.startswith("["):
+        found = json.loads(body)
+    else:
+        found = [json.loads(line) for line in body.splitlines() if line.strip()]
+    if not isinstance(found, list) or not all(isinstance(r, dict) for r in found):
+        raise ValueError("receipts are signed objects, one per line (or a JSON list of them)")
+    return found
 
 
 def verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_keys: dict[str, str],
@@ -150,30 +161,8 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
     for found in leavers.check_round_proofs(session, log, public_keys, seats):
         note(*found)
 
-    by_hash = {e.get("block_hash"): e for e in entries}
-    for r in receipts:
-        if r.get("session_id") != sid:
-            continue
-        # P191: a relay that rotated its key signed older receipts with an older
-        # key in the chain the agent trusts; each receipt checks against its own.
-        trusted = [relay_key] if isinstance(relay_key, str) else list(relay_key or [])
-        named = r.get("relay_public_key")
-        signed_by_relay = identity.verify_action_receipt(r, named if named in trusted or not trusted else trusted[-1])
-        if not signed_by_relay:
-            note("receipt", FAIL, f"receipt for step {r.get('step_number')} is not signed by the relay key",
-                 receipt=r)
-            continue
-        if trusted and named not in trusted:
-            note("receipt", FAIL, "receipt signed by a different relay key than the one pinned", receipt=r)
-            continue
-        logged = by_hash.get(r.get("block_hash"))
-        if logged is None:
-            note("receipt", FAIL, (f"the relay accepted {r.get('agent_id')}'s {r.get('action_type')} at "
-                                   f"{r.get('accepted_at')} and its public log does not contain it"), receipt=r)
-        elif _payload_sha(logged.get("payload", {})) != r.get("payload_sha256"):
-            note("receipt", FAIL, "the logged move differs from the move the relay accepted", receipt=r)
-        else:
-            note("receipt", OK, f"{r.get('action_type')} accepted at {r.get('accepted_at')} is in the log")
+    for check, status, detail, evidence in beacon_game.receipt_findings(sid, entries, receipts, relay_key):
+        note(check, status, detail, **evidence)       # the one reading of a receipt (B-REPLAY-4), shared by every reader
 
     from emporia.module_sdk import load_bundled_modules
     load_bundled_modules()
@@ -345,7 +334,7 @@ def _replay_rand(module, session: dict[str, Any], entries: list[dict[str, Any]])
         try:
             state = module.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                              action_type=e.get("action", ""),
-                                                             payload=turn_witness.without(e.get("payload", {})))).new_state
+                                                             payload=turn_witness.as_played(e.get("payload", {})))).new_state
         except Exception as exc:  # noqa: BLE001
             return "replay", FAIL, f"the log's move {i} is not legal under the rules: {exc}"
     stored = (session.get("state") or {}).get("data") or {}
@@ -422,7 +411,7 @@ def _replay(module, session: dict[str, Any], entries: list[dict[str, Any]],
         try:
             res = module.apply_action(state, SessionAction(agent_id=e.get("sender", ""),
                                                            action_type=e.get("action", ""),
-                                                           payload=turn_witness.without(e.get("payload", {}))))
+                                                           payload=turn_witness.as_played(e.get("payload", {}))))
         except Exception as exc:  # noqa: BLE001 — any rule failure is a verdict of FAIL, not a raise
             return "verdict", FAIL, f"the log's move {i} is not legal under the rules: {exc}"
         state = res.new_state
