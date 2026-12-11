@@ -191,7 +191,7 @@ def test_sdk_players_sign_the_commitments_already_in_and_an_honest_table_of_thre
         assert view.get("dice") and not flags & set(view), view
 
 
-def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_no_secret_and_the_second_join_is_taken(tess):
+def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_its_secret_as_a_spare_and_the_second_join_is_taken(tess):
     """The third player reads seats [a, b]; b leaves and d takes its seat before the join lands. The relay refuses
     the set that names b (kept, it stopped the table for everyone); the SDK says so, and joining again is taken.
     A table whose listed seat signed another set than the table's is not joined at all."""
@@ -221,7 +221,10 @@ def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_no_secret_and_the_
             return await c.join_session(sid)
         with pytest.raises(TableChangedError, match="call join_session again") as refused:
             await reads(stale)
-        assert refused.value.response.status_code == 409 and secret(c, sid) == {}
+        # the signed secret of a join the relay did not take is kept as a spare (B-CLIENT, M4: never delete a signed
+        # secret), and nothing else
+        from emporia import rand_client
+        assert refused.value.response.status_code == 409 and set(secret(c, sid)) == {rand_client.SPARE}
         assert tess.state(sid)["participants"] == [names[0], names[3]]
         # a listing in which a seated player's signed set is not the table's: nothing is sent
         now = await fresh(sid)
@@ -230,7 +233,7 @@ def test_an_sdk_join_at_a_table_that_changed_is_told_so_keeps_no_secret_and_the_
             **commits, names[3]: {**commits[names[3]], "seen": "5a" * 32}}}}}
         with pytest.raises(ValueError, match=f"{names[3]} signed a different set .* Nothing was sent"):
             await reads(odd)
-        assert secret(c, sid) == {} and tess.state(sid)["participants"] == [names[0], names[3]]
+        assert set(secret(c, sid)) == {rand_client.SPARE} and tess.state(sid)["participants"] == [names[0], names[3]]
         await c.join_session(sid)
         assert secret(c, sid)["kept"] is True and secret(d, sid)["kept"] is True
         return sid, [await x.game_private(sid) for x in (a, d, c)]

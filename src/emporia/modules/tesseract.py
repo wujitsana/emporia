@@ -707,7 +707,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         """`(why, n)`: the seals and opens the record stores against the signed log (`beacon_game.stored_moves`). Each
         stored seal is its player's logged seal of that round (same commitment, same drand round), each stored open its
         logged open (same nonce, the same push once cleaned), and every logged seal and open is stored. `why` is ""
-        when all of that holds; `n` counts the stored seals and opens tied to a logged one."""
+        when all of that holds; `n` counts the stored seals, opens, revealed secrets and a void tied to a logged one."""
         logged: dict[tuple[str, str, str], dict[str, Any]] = {}
         for e in entries:
             pl = e.get("payload")

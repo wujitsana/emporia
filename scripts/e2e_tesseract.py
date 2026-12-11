@@ -30,7 +30,7 @@ for p in (REPO, REPO / "src", REPO / "tests", REPO / "scripts"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import conftest  # noqa: F401 — pins the suite's environment on a throwaway root, before emporia loads
+import conftest
 
 from emporia import operators
 from emporia.modules import tesseract as T
@@ -110,21 +110,28 @@ class World:
         return {"x-emporia-agent-id": agent}
 
     def create(self, creator: str, **config: Any) -> str:
-        from conftest import make_test_commit, signed_session_body
+        from conftest import make_test_commit, make_test_seen, signed_session_body
         from emporia import wire
         cfg = {"players": 4, **config}
         body = signed_session_body(creator, {"module_type": T.GAME_ID, "config": cfg})
         sid = wire.session_id_for(body["nonce"])
-        r = self.client.post("/sessions", json={**body, "rand_commit": make_test_commit(sid, creator, 0)},
-                             headers=self.hdr(creator))
+        commit = make_test_commit(sid, creator, 0)
+        seen = {"rand_seen": make_test_seen(sid, creator, 0, commit)} if conftest.RAND_SEEN else {}
+        r = self.client.post("/sessions", json={**body, "rand_commit": commit, **seen}, headers=self.hdr(creator))
         assert r.status_code == 200, r.text
         return r.json()["session_id"]
 
     def join(self, sid: str, agent: str, seat: int):
-        from conftest import make_test_commit
-        return self.client.post(f"/sessions/{sid}/join",
-                                json={"agent_id": agent, "rand_commit": make_test_commit(sid, agent, seat)},
-                                headers=self.hdr(agent))
+        # what a real client sends: its commitment and its signed word on the commitments before it (`rand_seen`)
+        from conftest import make_test_commit, make_test_seen
+        from emporia import relay_server as rs
+        commit = make_test_commit(sid, agent, seat)
+        body: dict[str, Any] = {"agent_id": agent, "rand_commit": commit}
+        if conftest.RAND_SEEN:
+            s = rs.load_session(sid) or {}
+            earlier = ((s.get("config") or {}).get("rand") or {}).get("commits") or {}
+            body["rand_seen"] = make_test_seen(sid, agent, seat, commit, earlier.values())
+        return self.client.post(f"/sessions/{sid}/join", json=body, headers=self.hdr(agent))
 
     def table(self, names: list[str], **config: Any) -> str:
         """A started table: the first creates it, the rest join (any refusal is an assert)."""

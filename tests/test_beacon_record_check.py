@@ -277,6 +277,13 @@ def _script_keeps(got: dict[str, Any], want: dict[str, Any]) -> None:
         assert got == want
         return
     lines, before = got["out"][:-1], want["out"][:-1]
+    # the one line the base printed that may go: an "ok" for a commitment the script now finds forged itself (the
+    # forger mirrors the settings' copy since B-COMMIT-4, so the script reads the forgery the base never saw); its
+    # FAIL line about the same commitment takes its place. A FAIL turning into ok is never accepted.
+    failed_now = {x.split("'s commitment", 1)[0][len("  FAIL "):] for x in lines
+                  if x.startswith("  FAIL ") and "'s commitment" in x}
+    before = [x for x in before if not (x.startswith("  ok   ") and "'s commitment" in x
+                                        and x.split("'s commitment", 1)[0][len("  ok   "):] in failed_now)]
     it = iter(lines)
     assert all(any(x == y for y in it) for x in before), f"a line the base printed is gone:\n{got['out']}\n{want['out']}"
     added = list((Counter(lines) - Counter(before)).elements())
@@ -312,6 +319,13 @@ def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monk
         return
     assert OUTPUTS.exists(), TO_RECORD
     want = json.loads(OUTPUTS.read_text())[module_type][case]
+    if case in ("window", "commitment") and any(f[0] == "rand" and f[1] == "fail" for f in got["verify"]):
+        # the base's forger changed one copy of the commitments, so the replay drew from the other and failed too; the
+        # forger mirrors both now (B-COMMIT-4), the signed moves do give the stored board, and the forged commitment
+        # still fails the record (the rand finding, unchanged). Only that replay line may differ, fail to ok.
+        replay_ok = ["replay", "ok"]
+        want = {**want, "verify": [g if (w[:2] == ["replay", "fail"] and g[:2] == replay_ok) else w
+                                   for w, g in zip(want["verify"], got["verify"], strict=False)] + want["verify"][len(got["verify"]):]}
     assert got["verify"] == want["verify"]
     assert got["export"] == want["export"]
     _script_keeps(got["script"], want["script"])

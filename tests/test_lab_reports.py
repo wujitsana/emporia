@@ -137,7 +137,9 @@ def test_verify_lists_every_move_with_whose_signature_it_is_and_ties_the_stored_
     assert seals and all(m["epoch"] == e["payload"]["epoch"] for m, e in
                          zip(seals, [e for e in logged if e["action"] == "seal"], strict=True))
     data = record["session"]["state"]["data"]
-    stored = sum(len(by) for key in ("seals", "opens") for by in data[key].values())
+    stored = (sum(len(by) for key in ("seals", "opens") for by in data[key].values())
+              + len((data.get("rand") or {}).get("reveals") or {}) + isinstance(data.get("voided"), dict))
+    # the seals and opens, and the revealed secrets and a void, which every beacon game ties the same way
     assert report["stored_moves"] == {"status": "ok",
                                       "detail": f"the {stored} move(s) the record stores are the ones signed in the log"}
     assert any("relay's clock" in x for x in report["not_checked"]), "what no record shows is said, not left to 'ok'"
@@ -367,7 +369,7 @@ def test_a_log_with_an_unchecked_move_is_not_replayed_in_part(game):  # noqa: F8
     r["public_keys"].pop(b)
     out = verify_game(**r)
     verdict = next(f for f in out["findings"] if f["check"] == "verdict")
-    assert out["verdict"] == "ok" and out["failures"] == 0, [f for f in out["findings"] if f["status"] == "fail"]
+    assert out["verdict"] == "unverified" and out["failures"] == 0, [f for f in out["findings"] if f["status"] == "fail"]
     assert verdict["status"] == "unchecked" and "was not replayed" in verdict["detail"], verdict
     assert out["result_checked"] is False
     assert out["moves_coverage"] == "incomplete" and b not in out["moves_checked"]
