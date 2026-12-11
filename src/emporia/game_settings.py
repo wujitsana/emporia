@@ -120,6 +120,68 @@ def kept_by(health: Any) -> bool:
     return isinstance(health, Mapping) and health.get(HEALTH_FLAG) is True
 
 
+def signed_by(session: Mapping[str, Any] | None, player: str) -> bool:
+    """Whether `player`'s entry into the game carries a signed settings claim: it is a 2.1.3 client. The ONE predicate that
+    tells a 2.1.3 player from a 2.1.2 one (a 2.1.2 client signs none): the relay reads it where it keeps the claims
+    (`payment_rules.signed_settings`), a verifier where the record serves them (`creation.joins`); either is enough."""
+    s = session or {}
+    served = ((s.get("creation") or {}).get("joins") or {}).get(player)
+    kept = ((s.get("payment_rules") or {}).get("signed_settings") or {}).get(player)
+    return bool((isinstance(served, Mapping) and served.get("settings")) or kept)
+
+
+PROVEN, REFUTED, UNKNOWN = "proven", "refuted", "unknown"
+
+
+def proven_unsigned(session: Mapping[str, Any], player: str, key: Any,
+                    log: list[dict[str, Any]] | None) -> tuple[str, str]:
+    """`(PROVEN | REFUTED | UNKNOWN, why)`: whether `player` is shown to be a 2.1.2 client, the only seat whose leave the
+    relay may take on its own word (`leavers.UNSIGNED_LEAVE`). THE one reading: the relay's acceptance, `leavers.counts_as_left`
+    (a client deciding to reveal) and the verifiers (`leavers.unsigned_findings`) all call it.
+
+    No signature can prove a seat is 2.1.2: a 2.1.3 client signs the 2.1.2 entry (the v1 create or join) as well as its
+    settings claim, so a v1 entry that verifies says only that the seat really entered (a relay cannot make one for a seat
+    that did not), and a relay can drop the claim it serves. What a relay can neither make nor change is what the seat
+    itself signed. So the seat is REFUTED (a 2.1.3 client, whatever is served) when it carries a settings claim, when its
+    served entry does not verify under `key` (the key the caller already checks that player's moves with), or when the log
+    holds an act only a 2.1.3 client signs: a witness in its payload, a closed-table confirmation or a round proof. It is
+    PROVEN when its v1 entry verifies, no claim is served, and it has signed no such act; UNKNOWN (never counted by a client,
+    "unchecked" in a verifier) when there is no served entry or key to read. PROVEN is evidence, not a signature: a 2.1.3
+    player that has signed nothing yet beyond its entry, with its claim stripped, cannot be told from a 2.1.2 one (see
+    B-BIND-5)."""
+    from emporia import identity, turn_witness, wire
+    from emporia.game_kit import leavers
+    if signed_by(session, player):
+        return REFUTED, f"{player}'s entries carry signed settings (a 2.1.3 client)"
+    creation = session.get("creation") or {}
+    j = (creation.get("joins") or {}).get(player) or {}
+    stable = str(j.get("stable_id") or "")
+    for e in log or []:
+        if not isinstance(e, dict) or e.get("genesis") or leavers.is_unsigned_leave(e):
+            continue
+        pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        by = str(pl.get("agent_id") or "") if leavers.not_a_move(e) else str(e.get("sender") or "")
+        if by != player and not (stable and str(e.get("stable_id") or pl.get("stable_id") or "") == stable):
+            continue
+        if leavers.is_confirm(e) or leavers.is_round_proof(e) or turn_witness.of(e) is not None:
+            return REFUTED, f"{player} signed an act only a 2.1.3 client signs ({e.get('action')})"
+    at, sig = str(j.get("at") or ""), str(j.get("signature") or "")
+    if not (at and sig and stable):
+        return UNKNOWN, f"the record serves no signed entry of {player}'s to read"
+    if not key:
+        return UNKNOWN, f"no key of {player}'s to check its entry with"
+    players = list(session.get("participants") or [])
+    creator = str(creation.get("creator") or (players[0] if players else ""))
+    sid = str(session.get("session_id") or "")
+    payload = (wire.signed_session_create_payload(sid, stable, str(session.get("module_type") or ""), at,
+                                                  (session.get("payment_rules") or {}).get("signed_terms"))
+               if player == creator else wire.signed_session_join_payload(sid, stable, at))
+    at_key = identity.signing_key_for(key, at)
+    if not (at_key and identity.verify(payload, sig, at_key)):
+        return REFUTED, f"{player}'s served entry is not its signature"
+    return PROVEN, ""
+
+
 def rematch_of(config: Mapping[str, Any] | None) -> str:
     """The id of the game a rematch is of ("" for any other game)."""
     ch = (config or {}).get("challenge")

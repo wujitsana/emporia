@@ -277,16 +277,22 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
     FAIL: a malformed witness; a `prev` that is not the entry just before (entries were put in, taken out, moved or
     swapped after the signer read the log: with a strict `prev` every later act of another seat pins the earlier
     entries); a `sights` head that is not a block before the act; an act whose own `seen` has reached the round it
-    names; with `required`, an act with no witness. "unchecked": acts with no witness (a 2.1.2 client), and a named
+    names; with `required`, an act with no witness. "unchecked": acts with no witness (a 2.1.2 client), a leave the relay
+    took on its own word for a 2.1.2 client (no seat signed it), and a named
     round no other seat's act covers (`covers`). OK otherwise."""
     from emporia.beacon_game import FAIL, OK, UNCHECKED
+    from emporia.game_kit import leavers
     block_at = {e["block_hash"]: i for i, e in enumerate(chain) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
     bare: list[int] = []
+    relayed: list[int] = []      # a leave the relay took on its own word (a 2.1.2 client's bare abandon): no seat signed it
     for i, e in enumerate(chain):
         if not isinstance(e, dict) or e.get("genesis"):
             continue
         w = of(e)
         what = f"entry {i} ({seat[i]} {e.get('action')})"
+        if leavers.is_unsigned_leave(e):
+            relayed.append(i)       # never a FAIL for a missing witness (`required`): no seat signed one to leave out
+            continue
         if w is None:
             bare.append(i)
             continue
@@ -317,6 +323,9 @@ def read(chain: list[dict[str, Any]], seat: list[str], start: str, named: Mappin
             continue
         uncovered.append(f"{seat[i]}'s {chain[i].get('action')} (entry {i}, round {rnd})")
     said: list[str] = []
+    if relayed:
+        said.append(f"{len(relayed)} unsigned leave(s) were taken from a 2.1.2 client on the relay's word (nothing signed them), so "
+                    "that the seat left, and its place in the log, rest on the relay")
     if bare:
         said.append(f"{len(bare)} act(s) carry no witness (a client before 2.1.3), so their place in the log, and when "
                     "they were taken, rests on the relay")

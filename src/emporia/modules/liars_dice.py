@@ -430,7 +430,7 @@ revealing forfeits (-1).
         called = False
         for e in entries:
             pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
-            if leavers.is_leave(e):
+            if leavers.is_any_leave(e):
                 gone.add(str(pl.get("agent_id") or ""))
                 continue
             action, who = e.get("action"), e.get("sender")
@@ -461,7 +461,7 @@ revealing forfeits (-1).
         else ends the play before the reveals), made in turn on legal signed bids (`turns_problem`)."""
         if why := self.turns_problem({**data, "seats": seats}, entries):
             return why
-        if not any(e.get("action") == "liar" and not leavers.is_leave(e) for e in entries):
+        if not any(e.get("action") == "liar" and not leavers.is_any_leave(e) for e in entries):
             return "the signed log holds no call of liar: nothing shows the play has ended"
         return ""
 

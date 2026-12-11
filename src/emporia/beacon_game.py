@@ -725,6 +725,14 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         return FAIL, why
     if found is None:
         return found
+    # a leave the relay took on its own word (a 2.1.2 client's bare abandon): a failure when it names a seat that signs its
+    # leaves, else the record is the relay's word for it and never "ok" (`leavers.unsigned_status`, B-LEAVE-6)
+    try:
+        unsigned = leavers.unsigned_status(session, log, keys)
+    except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+        return FAIL, f"the record is malformed and cannot be checked ({type(exc).__name__}: {exc})"
+    if unsigned is not None and unsigned[0] == FAIL:
+        return unsigned
     if found[0] != FAIL:      # the settings the record is checked under are signed by its players (game_settings)
         try:
             settled = _settings_finding(module, session, keys)
@@ -734,6 +742,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
             return settled      # a failure always; "unchecked" where everything else held (B-VERIFY-11, B-ROUND-4)
     if found[0] != OK:
         return found
+    if unsigned is not None:
+        return unsigned
     if lost_round_end_declared(session, published):
         return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
                            "the relay's word, and nothing here shows the round was out of its reach")

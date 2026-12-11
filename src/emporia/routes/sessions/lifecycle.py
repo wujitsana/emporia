@@ -171,6 +171,10 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
     if (s["status"] == "active" and caller in s["participants"]
             and get_interaction_module(s["module_type"]).leaves_by_forfeit()):
         at, signature = str((req or {}).get("at") or ""), str((req or {}).get("signature") or "")
+        if not (at or signature or (req or {}).get("witness") is not None):
+            # a 2.1.2 client's bare abandon (`{"agent_id": ...}`, its bearer token alone): taken on the relay's word, and
+            # only from a player whose entries carry no signed settings (`_leave_running` refuses a 2.1.3 client's)
+            return await _leave_table(session_id, caller, None, "", None, unsigned=True)
         if not (signature and (at or isinstance((req or {}).get("witness"), dict))):
             raise HTTPException(400, "A started game is left by the seat's own signed act, so that anyone holding the "
                                      "record can check who left: send `signature` with `at` (or, for a game that "
@@ -212,11 +216,12 @@ def _check_leave_signature(session_id: str, caller: str, at: str | None, signatu
 
 
 async def _leave_table(session_id: str, caller: str, at: str | None, signature: str,
-                       witness: dict | None = None) -> dict:
-    """The one path of a seat leaving a table that has started, for `/leave` (signed) and `/abandon`: under the table's
+                       witness: dict | None = None, unsigned: bool = False) -> dict:
+    """The one path of a seat leaving a table that has started, for `/leave` (signed) and `/abandon` (signed, or a 2.1.2
+    client's bare one with `unsigned`, taken on the relay's word: `leavers.UNSIGNED_LEAVE`): under the table's
     move lock (a move and a leave never write one table at once), `finish._leave_running`. The answer keeps the keys
     an `abandon` answered before (`status`, `session_id`, `holds_released`, `message`) and adds what happened."""
-    done = await _one_move_at_a_time(_leave_running)(session_id, caller, at, signature, witness)
+    done = await _one_move_at_a_time(_leave_running)(session_id, caller, at, signature, witness, unsigned=unsigned)
     if done is None:
         raise HTTPException(409, "The session changed meanwhile — load it again.")
     if done.get("table") == LEFT_REFUSED:
@@ -228,6 +233,9 @@ async def _leave_table(session_id: str, caller: str, at: str | None, signature: 
         note = "The table ended with your seat ranked last: a loss and a walk-away for you."
     else:
         note = "You are out: the table plays on without your seat. It counts as a loss and a walk-away for you."
+    if unsigned:
+        note += (" No signature of yours covers this leave, so the relay's word is all the record has of it: anyone who "
+                 "checks the game reads it as unverified.")
     return {"status": "left", "session_id": session_id, "holds_released": [], "message": note,
             "table": done["table"], "result": done["result"], "seats_in_play": done["seats_in_play"]}
 

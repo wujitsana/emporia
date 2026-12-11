@@ -156,7 +156,7 @@ class Table:
         if why:
             return signed_end.refusal(why)
         acted = {(e.get("action"), e.get("sender"), (e.get("payload") or {}).get("epoch")) for e in entries}
-        left = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_leave(e)}
+        left = {str((e.get("payload") or {}).get("agent_id") or "") for e in entries if leavers.is_any_leave(e)}
         watch = rec.get("watch") or {}
         limit = int(data.get("move_time_limit_s") or T.DEFAULTS["move_time_limit_s"])
 

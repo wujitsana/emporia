@@ -126,9 +126,10 @@ def pinned_keys(session_id: str, commits: dict[str, Any], agents: dict[str, dict
 
 
 def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any],
-                   log: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                   log: list[dict[str, Any]], session: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """The log's moves whose signature holds, in log order, each under its seat's name: a move is its player's
-    signature over what the relay logged (`beacon_game.move_signed`), and a leave is the seat's own signed leave.
+    signature over what the relay logged (`beacon_game.move_signed`), and a leave is the seat's own signed leave (or,
+    for a seat that signed no settings, the relay's unsigned one: `leavers.counts_as_left`).
     An entry that is anything else is left out (it proves nothing here)."""
     from emporia import beacon_game
     from emporia.game_kit import leavers
@@ -144,6 +145,9 @@ def signed_entries(session_id: str, commits: dict[str, Any], keys: dict[str, Any
                 key = keys.get(who)
                 if key and named.get(stable) == who and leavers.signed_ok(session_id, e, key)[0]:
                     out.append(e)
+                continue
+            if session is not None and leavers.counts_as_left(session, e, keys, log):     # a 2.1.2 seat's leave, the relay's word
+                out.append(e)
                 continue
             sender = e.get("sender") if e.get("sender") in commits else named.get(str(e.get("stable_id") or ""))
             if (sender in keys and named.get(str(e.get("stable_id") or "")) == sender and "rationale" in e
@@ -190,7 +194,7 @@ def signed_moves(sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str
     keys, why = pinned_keys(sid, commits, agents)
     if why:
         return [], [], why
-    return signed_entries(sid, commits, keys, log), seats, ""
+    return signed_entries(sid, commits, keys, log, sess), seats, ""
 
 
 def end_problem(cls: Any, sess: dict[str, Any], rec: dict[str, Any] | None, agent_id: str,
