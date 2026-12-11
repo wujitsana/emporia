@@ -65,6 +65,18 @@ def _keep_receipt(aid: str, session_id: str, receipt: dict) -> None:
         logger.warning("could not keep a receipt for %s: %s", session_id, e)
 
 
+def _kept_receipts(aid: str, session_id: str) -> list[dict] | None:
+    """Every receipt of the relay's this agent kept for the game (`_keep_receipt`); [] when it holds none, None when the
+    file exists and cannot be read (a reader that doubts refuses: B-DUE-4)."""
+    try:
+        path = _agent_dir(aid, "receipts", session_id, ".jsonl")
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return None
+
+
 def _commitments_file(aid: str, session_id: str):
     """Where this agent keeps its own moves and nonces until it reveals them
     (P132): next to its keys, 0600 — never sent anywhere before the reveal."""

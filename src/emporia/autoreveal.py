@@ -43,6 +43,8 @@ TESSERACT = "emporia:tesseract:v1"
 RATE_RETRIES, RATE_WAIT_MAX = 2, 20.0
 #: How old a local sealed value may be and still be looked at on a periodic pass (days), and how many tables at once.
 LOOK_BACK_DAYS, LOOK_AT_TABLES, LORE_LOOK_BACK_DAYS = 10, 6, 3
+#: The shortest time between two looks at the agent's held tables (B-LOST-4): one listing of its own running tables.
+HELD_LOOK_EVERY_S = 120.0
 _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 
@@ -170,13 +172,18 @@ class AutoReveal:
                  scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time,
                  confirm: Callable[[str], str] | None = None,
                  landed: Callable[[str], str] | None = None,
-                 reveal: Callable[[str], str] | None = None):
+                 reveal: Callable[[str], str] | None = None,
+                 lapse: Callable[[str], str] | None = None,
+                 held: Callable[[], int] | None = None):
         self.agent_id = agent_id
         self._table, self._lore, self._local = table, lore, local
         self._relays, self._local_for, self._scope = relays, local_for, scope
         self._confirm = confirm        # `confirm(session_id)`: the agent's own tool, `mcp_tools.sessions._confirm_table`
         self._landed = landed          # `landed(session_id)`: the agent's own tool, `mcp_tools.sessions._note_head`
         self._reveal = reveal          # `reveal(session_id)`: the agent's own tool, `mcp_tools.sessions._reveal_secret`
+        self._lapse = lapse            # `lapse(session_id)`: the agent's own tool, `mcp_tools.sessions._sign_lapse`
+        self._held = held              # `held()`: the agent's own tool, `mcp_tools.sessions._hand_over_held`
+        self._held_rest = 0.0          # no look at held tables before this time
         self._on, self._sleep, self._log = is_on, sleep, log
         self._clock = clock
         self._lore_rest: dict[str, float] = {}      # per relay: no Lore look before this time (the relay's own windows)
@@ -365,6 +372,49 @@ class AutoReveal:
                 return "done"
             return "failed" if done == "failed" else "nothing"
 
+    def sign_lapse(self, frame: dict[str, Any], relay: str = "") -> str:
+        """B-DUE-3: a game ended on the clock against this agent (the relay's `session_completed`, `clock_loss.lost_on_time`):
+        the agent's own tool signs its lapse when the miss was its own and hands it to the relay, with no model turn. "sent",
+        "nothing" or "failed". Never wakes or silences the model: the frame goes on as it always did. Done once per game."""
+        from emporia import clock_loss
+        if not self._on() or self._lapse is None:
+            return "nothing"
+        lost = clock_loss.lost_on_time(frame, self.agent_id)
+        if lost is None:
+            return "nothing"
+        sid = lost["session_id"]
+        tag = f"{relay}#{sid}" if relay else sid
+        with self._lock(tag), self._in(relay):
+            if (tag, "lapse", 0) in self._done:
+                return "nothing"
+            try:
+                done = self._lapse(sid)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the lapse is only a word
+                self._log("auto-lapse: table %s could not be signed (%s)", sid, type(e).__name__)
+                return "failed"
+            if done == "sent":
+                with self._guard:
+                    self._done.add((tag, "lapse", 0))
+                self._log("auto-lapse: table %s lapse signed and kept", sid)
+            return done
+
+    def hand_over_held(self) -> int:
+        """B-LOST-4: the tables of this agent that the relay holds for a round it cannot read get the round from this machine's
+        own read of drand (the agent's tool, `held`), with no model turn, so a held table goes on without anyone reading it
+        first. At most once per `HELD_LOOK_EVERY_S`: one listing of the agent's own running tables. Sends only a round the
+        relay says it holds and drand's own signature proves; never wakes or silences the model. Returns the rounds sent."""
+        if not self._on() or self._held is None or self._clock() < self._held_rest:
+            return 0
+        self._held_rest = self._clock() + HELD_LOOK_EVERY_S
+        try:
+            sent = int(self._held() or 0)
+        except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read hands it over
+            self._log("auto-hold: the held tables could not be looked at (%s)", type(e).__name__)
+            return 0
+        if sent:
+            self._log("auto-hold: %d held table(s) were handed their round", sent)
+        return sent
+
     @staticmethod
     def _sends_reveal(module_type: Any) -> bool:
         """Whether the game of this type has its end reveal sent by the bridge (`AUTO_REVEAL` on its module)."""
@@ -380,6 +430,9 @@ class AutoReveal:
         if isinstance(frame, dict) and frame.get("type") == "move_landed":
             self.landed(str(frame.get("session_id") or ""), relay)      # a read for the witness; never a model turn
             return True
+        if isinstance(frame, dict) and frame.get("type") == "session_completed":
+            self.sign_lapse(frame, relay)       # a word kept with the table when the clock ended it against this agent; the frame goes on
+            return False
         if isinstance(frame, dict) and frame.get("type") == "session_started":
             self.confirm_table(str(frame.get("session_id") or ""), relay)      # a step done for the agent; the frame still goes on
             return False
@@ -395,6 +448,7 @@ class AutoReveal:
         the middle of a round, a missed frame). It reads local files first and asks the relay only about those."""
         if not self._on():
             return
+        self.hand_over_held()          # a table held for a round only another machine can read (home relay)
         sessions, lore_waits = self._local()
         for sid in sessions:
             if sid not in self._over:

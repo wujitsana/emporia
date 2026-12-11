@@ -235,6 +235,8 @@ def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int
     (the first sight is the one that binds: a head already noted is left alone). Best effort."""
     if rec is None or not rand.is_hex(head, 32):
         return None
+    if not isinstance(rec.get(ATTEMPTS), list):
+        rec[ATTEMPTS] = []        # from the first read of the table this seat's record says what it tried to send (B-DUE-4)
     kept = rec.get("head_seen")
     if not isinstance(kept, dict):
         kept = rec["head_seen"] = {}
@@ -243,6 +245,51 @@ def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int
         while len(kept) > _KEPT:
             kept.pop(next(iter(kept)))
     return kept[head]
+
+
+#: The key, in this machine's record of a game (the kept secret's file), of every act this client ATTEMPTED to send for it
+#: (B-DUE-4): `[{"step", "kind", "at"}]`, written BEFORE the request goes out, whatever the answer. It is what lets a client
+#: tell "I never acted" from "I acted and the relay dropped, refused or never answered it": only the first may sign a lapse.
+ATTEMPTS = "attempts"
+#: Kinds of attempt that could have been the act a table waited on (a confirmation and a round proof never are, but are kept).
+ACT_KINDS = ("move", "reveal", "leave")
+_ATTEMPTS_KEPT = 64
+#: The step written for an attempt whose table step is not known: after every step, so it always blocks a lapse.
+UNKNOWN_STEP = 2 ** 31
+
+
+def note_attempt(store: Callable[[], Any], kind: str, step: Any, now: float | None = None) -> None:
+    """THE one place an attempt is recorded: call it before sending a move, a reveal, a leave, a confirmation or a round proof
+    for the table. `store`: the opener of this game's record (`lambda: Commitments(...)`, as `fill` takes). Best effort: a record
+    that cannot be written leaves no attempt, and a record with no `attempts` list signs no lapse (`attempt_problem`)."""
+    import time
+    s = step if isinstance(step, int) and not isinstance(step, bool) and step >= 0 else UNKNOWN_STEP
+    try:
+        with store() as saved:
+            kept = saved.get(ATTEMPTS)
+            kept = kept if isinstance(kept, list) else []
+            kept.append({"step": s, "kind": str(kind)[:24], "at": time.time() if now is None else now})
+            saved[ATTEMPTS] = kept[-_ATTEMPTS_KEPT:]
+    except Exception:  # noqa: BLE001 - a note that cannot be kept must not stop the act; the missing note blocks the lapse
+        return
+
+
+def attempt_problem(rec: Any, step: int, receipts: list[Any] | None) -> str:
+    """Why this seat may not sign a lapse for the act the table waited on at `step` ("" when it may): its record is missing or
+    unreadable, it ATTEMPTED an act (move, reveal, leave) at or after `step`, or it holds a receipt of the relay's at or after it
+    (the relay took an act the log does not hold). Any doubt (an entry that is not one) refuses."""
+    if not isinstance(rec, dict) or not isinstance(rec.get(ATTEMPTS), list):
+        return "this machine keeps no record of what this seat tried to send for this game"
+    for a in rec[ATTEMPTS]:
+        if not (isinstance(a, dict) and isinstance(a.get("step"), int) and isinstance(a.get("kind"), str)):
+            return "this machine's record of what this seat tried to send cannot be read"
+        if a["kind"] in ACT_KINDS and a["step"] >= step:
+            return "this seat sent an act for the step the table waited on (the relay may have dropped or refused it)"
+    for r in receipts or []:
+        n = r.get("step_number") if isinstance(r, dict) else None
+        if not isinstance(n, int) or isinstance(n, bool) or n >= step:
+            return "this seat holds the relay's receipt of an act at or after the step the table waited on"
+    return ""
 
 
 def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None) -> None:

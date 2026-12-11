@@ -1100,6 +1100,19 @@ takes the act with `round_proofs: true` on `/health`; a client sends it only to 
 route and never sees it). A reader of a finished record FAILs a lost-round void (`beacon_lost`) when the record or a round
 proof of the log carries the true signature of that round or of a later one (`beacon_game.lost_round_disproof`).
 
+### 3.5b⁷ The lapse — `wire.signed_lapse_payload`
+`{type: "emporia:lapse:v1", session_id, stable_id, ending, step, round, at}`, signed by a seat of a FINISHED game
+(`POST /sessions/{id}/lapse` with `ending`, `step`, `round`, `at`, `signature`; missing 401, not a seat 404, signature not the
+seat's 403, malformed 400, game not finished 409). `ending` "timeout": the table waited on my act at `step` (the number of
+moves it had) and I sent none; `round` is the drand round that act was due before, 0 for a table held to the relay's clock.
+`ending` "void": I agree to the void of this game for the lost round `round`. The relay keeps it in
+`state.metadata.lapses[agent_id]` (one per seat, the first standing), NOT in the hash chain and NOT in the log: it is no
+move and no table act, and changes no draw, no result and no clock. A reader (`emporia.lapse`) reads a timeout of a game of two
+seats as "ok" when the timed-out seat's own lapse is there and true (its signature, its step is where the log ends, it has no
+move at or after it, its round is the expected one); a forged one FAILs. Without one the timeout reads "unverified", as
+before. `/health` says `lapses: true`; a client sends it only to such a relay (an older relay has no route). A 2.1.2 checker
+never reads `metadata.lapses`.
+
 ### 3.5c Leaving a game — `wire.signed_session_leave_payload`
 `{type: "emporia:session-leave:v1", session_id, stable_id, at}` (P273), signed by the player, `at` near the
 relay's clock, on `POST /sessions/{id}/leave` (`at`, `signature`; missing 401, wrong 403). Allowed only

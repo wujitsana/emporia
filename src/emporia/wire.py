@@ -748,6 +748,17 @@ def signed_round_proof_payload(session_id: str, stable_id: str, round_no: int, b
             "beacon_signature": beacon_signature, "witness": witness}
 
 
+def signed_lapse_payload(session_id: str, stable_id: str, ending: str, step: int, round_no: int, at: str) -> dict[str, Any]:
+    """`emporia:lapse:v1`: a seat's own word about an ending (B-DUE-3). `ending` "timeout": "the clock ended this game while
+    the table waited on my act at `step` (the number of moves the table had), and I sent none"; `round_no` is the drand round
+    that act was due before (0 for a table held to the relay's clock). `ending` "void": "I agree to the void of this game
+    for the lost round `round_no`". Signed by the seat it costs, kept in the table's `state.metadata.lapses`, never in the
+    hash chain or the log (a 2.1.2 checker never meets it). Changes no draw and no result: it only lets a reader count the
+    ending as the seat's own word, as a signed leave is."""
+    return {"type": "emporia:lapse:v1", "session_id": session_id, "stable_id": stable_id, "ending": ending,
+            "step": step, "round": round_no, "at": at}
+
+
 #: P149: a dispute's default rationale when its reason is sealed — the
 #: rationale is public, so it must not quote the reason.
 SEALED_DISPUTE_RATIONALE = "Disputing the delivery; the reason is sealed to the players."

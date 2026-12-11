@@ -39,6 +39,7 @@ _MODULES = (
     "finish",
     "lifecycle",
     "round_proofs",
+    "lapses",
 )
 
 
