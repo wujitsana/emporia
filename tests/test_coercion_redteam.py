@@ -619,7 +619,7 @@ def test_five_writes_a_turn_then_refused_and_game_moves_do_not_count(kind):
     assert over and "at most 5" in over["error"]
     for tool_name in ("submit_action", "commit_move", "reveal_move"):
         assert autonomy.guard(tool_name, {"session_id": "g", "say": "gg"}, "alice") is None
-    assert autonomy.guard("get_inbox", {}, "alice") is None            # reads are free
+    assert autonomy.guard("list_sessions", {}, "alice") is None        # reads are free (one no turn limits: MP-D7 scopes the inbox)
 
 
 def test_the_budget_resets_with_each_turn_and_is_not_applied_to_a_person():
