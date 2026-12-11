@@ -67,6 +67,8 @@ _KEY_PATHS = re.compile(
     r"|\bemporia\.paid_inflight\b|\bfrom\s+emporia\s+import\s+[\w\s,]*\bpaid_inflight\b"
     # P293: its back ends' code (credentials, keys in KMS or a provider) is the signer's too
     r"|\bemporia\.signer_backends\b|\bfrom\s+emporia\s+import\s+[\w\s,]*\bsigner_backends\b"
+    # the fee addresses it pins per relay: accepting a new one is its person's (`signer policy NAME fee-address`)
+    r"|\bemporia\.signer_fee\b|\bfrom\s+emporia\s+import\s+[\w\s,]*\bsigner_fee\b|\bfee_addresses\.json\b"
     # and a MetaMask Agent Wallet back end's: the signer user's `mm` session (~/.metamask)
     # and the `mm` commands that sign, move money or change its wallets and policy
     # (review pass 2: also mid-command, `tar … ~/.metamask && …`, and `mm` run through npx)

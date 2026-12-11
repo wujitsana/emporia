@@ -363,7 +363,7 @@ Counted on 12-06, at 2.1.2's release candidate:
 - `policy_state()` and `check_ready()` on back ends, so a hosted wallet with no vendor policy is flagged.
 - Live tests in order: Privy (refusing an over-limit request by itself), then AWS KMS, then Turnkey as a thin client, then Coinbase Developer Platform and MetaMask Agent Wallet. Only the local back end has run live.
 - ERC-8004 consent and link through the signer. Register and set-wallet later.
-- Phase 2 (identity key behind the signer, per-kind rules) is on hold until the architecture is simpler.
+- Phase 2 (identity key behind the signer, per-kind rules) is built and in this release, opt-in on testnet. What remains: a live run with real agents and the apart install.
 
 ### UI and dashboard
 

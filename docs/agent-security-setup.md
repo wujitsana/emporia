@@ -330,6 +330,29 @@ to the trash folder it names. Approvals are answered on the signer's side only: 
 the agent's chat could have come from the agent. Every signer command but `emporia signer status` is a
 person's — Emporia's plugin blocks them, the signer's folder and its token from the agent's tools.
 
+**The relay's fee address is the signer's own record.** A paid entry is two payments: the creator's share and
+the relay's fee. The signer binds the fee's size (at most 3%) to the creator payment it signed, and the fee's address
+to what it learned itself from the cards of the relays you named for that agent (`EMPORIA_RELAY_URL`, a URL in
+`EMPORIA_HOME`, `EMPORIA_BACKUP_RELAYS`, `EMPORIA_VISIT_RELAYS`). It checks the one challenge it then signs, and signs a
+fee only to an address pinned for one of those relays (the agent cannot name an address, a relay or a card).
+The addresses are pinned when you add the agent (`emporia signer add NAME`, and `--identity`) and when you set one of the
+four relay lists with `emporia signer policy NAME set ...`: the signer reads each named relay's card right then, from
+where it runs (in its own container `127.0.0.1` may not be the relay the agent lists; the URL is used as listed), prints
+the fee address and the first 16 characters of the relay's key, and pins them. A relay it cannot read at that moment is
+listed as "not pinned yet" and nothing fails. Relays over https are also learned on first use, and so are loopback relays
+you pinned this way; plain http on any other host is pinned only at those steps or with the command below. This is trust
+on first use: the first card read is believed (about 10 seconds, 64 KiB, no redirects, no encoding; the card must be
+signed by the key it names, and its addresses must have an address's shape), each network family is pinned on its own, and
+the signer keeps them in its folder (`agents/<agent>/fee_addresses.json`, 0600, with the relay's key and id). When a fee
+names an address no pin holds, it reads the cards of the named relays that have no pin for that family (each at most once a
+minute, 20 seconds in all). If a relay cannot be reached, that fee is not signed (the relay needs both legs) and nothing is
+pinned. A closed relay answers its card only on its own machine, so a signer elsewhere cannot learn its address. A fee to
+any other address is refused and alerted (`emporia signer alerts`). If a relay really changed its fee address, accept the
+new one in your own terminal: `emporia signer policy NAME fee-address URL` (it shows the card it read and pins exactly
+that; without a URL it lists what the signer holds). It needs a terminal: in a signer container run it with
+`docker exec -it`. `signer policy NAME set` for `EMPORIA_RELAY_URL`, `EMPORIA_HOME`, `EMPORIA_BACKUP_RELAYS` and
+`EMPORIA_VISIT_RELAYS` also needs your terminal, since those lists decide who can be paid.
+
 **As a system service:**
 
 ```ini

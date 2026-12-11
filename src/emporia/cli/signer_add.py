@@ -106,6 +106,62 @@ def _mainnet_not_apart(name: str) -> bool:
     return False
 
 
+def _signer_fee_address(name: str, rest: list[str]) -> int:
+    """`emporia signer policy NAME fee-address [URL]`: the relay fee addresses the signer holds for this agent; with a
+    URL (a relay its person named), read that relay's card, show it, and on a typed yes pin exactly what was shown."""
+    from emporia import signer_fee
+    from emporia.agent_wallet import AgentWalletError, plain_text
+    if not rest:
+        for relay, p in signer_fee.pins(name).items():
+            print(f"  {plain_text(relay, 80)}  {p.get('fee_address') or '—'}  {p.get('fee_address_svm') or '—'}  "
+                  f"id {p.get('relay_id') or '—'}")
+        print(f"Accept a relay's fee address, in your own terminal: {signer_fee.ACCEPT_HOW.replace('NAME', name)}")
+        return 0
+    if not _persons_terminal():
+        print("signer policy fee-address: only a person accepts a relay's fee address, in their own terminal.")
+        return 1
+    try:
+        relay = signer_fee.listed_url(name, rest[0])       # a relay named for this agent, before anything is read
+        card = signer_fee.read_card(relay)
+    except AgentWalletError as e:
+        print(f"signer policy fee-address: {e}")
+        return 1
+    old = signer_fee.pins(name).get(signer_fee._origin(relay)) or {}
+    print(f"  {relay} (relay id {card.get('relay_id')}) publishes the fee address {card.get('fee_address') or '—'} "
+          f"(Solana {card.get('fee_address_svm') or '—'}); pinned now: {old.get('fee_address') or 'none'}.")
+    if not signer_fee.id_from_key(card):
+        print(f"  Relay key {str(card.get('relay_public_key'))[:16]}…")
+        print("  Note: this relay's id is not derived from its key (its operator set EMPORIA_RELAY_ID); the key above "
+              "is the one the card is signed by.")
+    if old and old.get("relay_public_key") != card.get("relay_public_key"):
+        print("  WARNING: this card is signed by a different relay key than the one pinned before.")
+    if prompt("Type yes to pay exactly these addresses as this relay's fee").strip().lower() != "yes":
+        print("Not changed.")
+        return 1
+    try:
+        signer_fee.accept(name, relay, card)
+    except AgentWalletError as e:
+        print(f"signer policy fee-address: {e}")
+        return 1
+    from emporia import signer
+    signer.audit({"agent": name, "op": "fee-address", "result": "accepted", "relay": plain_text(relay, 120)})
+    print(f"  {name}: {relay}'s fee address pinned (applies to its next payment).")
+    return 0
+
+
+def _pin_relays(name: str) -> None:
+    """The person's step is the moment to learn each named relay's fee address: show what was pinned. Never fails."""
+    from emporia import signer_fee
+    try:
+        lines = signer_fee.pin_listed(name)
+    except Exception as e:  # noqa: BLE001 - a setup step never fails for this
+        lines = [f"not pinned yet ({type(e).__name__})"]
+    if lines:
+        print("  Relay fee addresses (the signer pays a relay's fee only to these):")
+        for line in lines:
+            print(f"    {line}")
+
+
 def _signer_policy(args: argparse.Namespace) -> int:
 
     from emporia import relay_config, signer
@@ -150,11 +206,18 @@ def _signer_policy(args: argparse.Namespace) -> int:
         signer.save_policy(name, env)
         print(f"{name}: mainnet unlocked in the signer — {env['EMPORIA_X402_PAY_NETWORKS']}.")
         return 0
+    if rest[0] == "fee-address":
+        return _signer_fee_address(name, rest[1:])
     if rest[0] != "set" or len(rest) != 3 or rest[1] not in signer.POLICY_NAMES or rest[1] == "EMPORIA_X402_MAINNET":
         print(f"signer policy: set NAME VALUE, NAME one of {', '.join(n for n in signer.POLICY_NAMES if n != 'EMPORIA_X402_MAINNET')}"
               f"; mainnet with `emporia signer policy {name} mainnet`")
         return 1
     _, key, value = rest
+    if key in ("EMPORIA_RELAY_URL", "EMPORIA_BACKUP_RELAYS", "EMPORIA_VISIT_RELAYS", "EMPORIA_HOME") \
+            and not _persons_terminal():
+        print(f"signer policy: {key} decides which relays the signer reads and pays a fee to: only a person sets "
+              "it, in their own terminal.")
+        return 1
     if key in signer.SIGNING_POLICY:
         from emporia import signing
         try:
@@ -171,6 +234,8 @@ def _signer_policy(args: argparse.Namespace) -> int:
         env[key] = value
         signer.save_policy(name, env)
         print(f"  {name}: {key}={value} (applies to its next signature)")
+        if key in ("EMPORIA_RELAY_URL", "EMPORIA_BACKUP_RELAYS", "EMPORIA_VISIT_RELAYS", "EMPORIA_HOME"):
+            _pin_relays(name)
         return 0
     if key == "EMPORIA_X402_PAY_NETWORKS":
         from emporia.networks import pay_networks
@@ -285,6 +350,7 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
     seeded = {k: rules.get(k, "") for k in signer.POLICY_NAMES if k != "EMPORIA_X402_MAINNET"}
     signer.save_policy(name, seeded)
     _print_seeded_policy(name, seeded)
+    _pin_relays(name)
     token = signer.new_agent_token(name)
     signer.add_settings(dotenv)                # P206: the RPCs it paid through (named and shown above)
     if os.getuid() == 0:     # run as root in the signer's container: its files are the signer's user's
@@ -386,6 +452,7 @@ def _signer_add_identity(profile: Path, name: str) -> int:
     for f in (src, enc_src, enc_retired):   # overwrite, then unlink: the signer's copies are the only ones
         if f.is_file() and not f.is_symlink():
             _zero_and_unlink(f)
+    _pin_relays(name)
     print(f"{name}: its identity and encryption keys are now held by the signer; the profile keeps only their "
           f"public halves ({pub[:12]}…, {enc_pub[:12]}…). Every signature is the signer's, within its rules, and "
           f"every sealed message is opened there — emporia signer policy {name} shows the rules, "

@@ -1021,10 +1021,19 @@ def _x402(body: dict):
 
     def go(aid: str) -> str:
         creator, used = 0, None
+        challenge = None
         if fee_leg:
             creator, used = _creator_leg_for_fee(aid, body.get("network", ""))
-        header = agent_wallet.sign_exact(aid, body["body"], body.get("network", ""), fee_leg=fee_leg,
-                                         creator_amount=creator, card=body.get("card"),
+            # The fee address is the signer's own record of the relay's card, never the caller's word. The challenge is
+            # parsed once, here, and that same object is checked and signed.
+            from emporia import signer_fee, x402_payer
+            try:
+                challenge = x402_payer.payment_required_from(body["body"])
+            except (x402_payer.X402PayerError, TypeError, KeyError, AttributeError):
+                raise agent_wallet.AgentWalletError("not paid: the fee leg carries no x402 offer") from None
+            signer_fee.check(aid, dict(policy(aid).get("env", {})), challenge)
+        header = agent_wallet.sign_exact(aid, challenge if fee_leg else body["body"], body.get("network", ""),
+                                         fee_leg=fee_leg, creator_amount=creator, card=body.get("card"),
                                          max_cents=body.get("max_cents"))
         if fee_leg:
             with _LOCK:

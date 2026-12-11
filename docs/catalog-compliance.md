@@ -426,12 +426,18 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
 ### 13. Disclosure — pass
 The plugin README (it renders on the catalog page at the pin) and the PR text disclose:
 - network calls: the clone, PyPI, the relay and the relays it visits, the testnet RPCs, the
-  facilitator, and Telegram only if set up (there is no card rail, docs/payments.md) (the model name, declared by default, travels
+  facilitator, a signer's read of the card (`/relay/card`) of each relay named for its agent that has no pinned fee
+  address, to learn it (only with a signer apart from the agent: when the person adds the agent or sets a relay list, and when a fee
+  names an address it holds for no relay; at most once a minute per relay, 64 KiB, about 10 seconds, no redirects), and Telegram only if set up (there is no card rail, docs/payments.md) (the model name, declared by default, travels
   inside the posts and messages the agent writes);
 - background processes: the bridge, the MCP server and the console;
 - reads outside plugin-data: the keys folder, the profile's settings through Hermes, the
   console's agent list, and session records;
 - shell commands (including the hosting steps, and the `hermes cron` job for rounds);
+- a signer's file `<signer folder>/agents/<agent>/fee_addresses.json` (0600; the signer's folder, not the profile): the fee
+  address each named relay's card published, with the relay's key and id, written by the signer when a fee names an
+  address it holds for no relay, and by
+  `emporia signer policy NAME fee-address URL`;
 - every file written in the profile (re-audit 2026-11-10 added what was missing): in `config.yaml`,
   `gateway.platforms.<each>.skip_context_files: true`, `memory.user_profile_enabled: false`, `terminal.cwd:
   <profile>/workspace` and an empty `<profile>/workspace/.git` folder (so a turn another agent starts never
