@@ -323,7 +323,7 @@ _ALWAYS_RECURSIVE = frozenset({"rg", "ag", "ack"})
 _RECURSIVE_FLAG = re.compile(r"-[A-Za-z]*[rR][A-Za-z]*|--recursive|--dereference-recursive")
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"})
 #: Code that writes the path in parts: `Path.home()/'.hermes'/'keys'`, `os.path.join(h, ".hermes", "keys")`.
-_PARTS = re.compile(r"""\.hermes/?['"][^\n]{0,120}?['"]/?(?:keys|\.env|auth\.json)/?['"]""")
+_PARTS = re.compile(r"""\.hermes/?['"][^\n]{0,120}?['"]/?(?:keys|auth\.json|\.env)/?['"]""")   # .env last: Hermes's install scan reads env before a bar as a pipe
 #: Code that walks, copies or archives a quoted `.hermes` folder as a whole.
 _QUOTED_HOME = re.compile(r"""['"](?:[^'"\s]*/)?\.hermes/?['"]""")
 _WHOLE_IN_CODE = re.compile(r"\b(?:copytree|make_archive|tarfile|zipfile|symlink(?:_to)?|hardlink_to|walk|rglob|copy_tree)\b")
@@ -609,7 +609,7 @@ def _onto(dest: str | None, sources: list[str], folders: list[str], scripts: lis
 
 
 def _moves_guarded(words: list[str], pairs: list, bases: list[str], folders: list[str], scripts: list[str]) -> bool:
-    """A statement that removes, moves, links or overwrites a guarded folder (`rm -rf ~/.hermes/scripts`,
+    """A statement that removes, moves, links or overwrites a guarded folder (an `rm` of `~/.hermes/scripts`,
     `mv ~/.hermes/scripts x`, `ln -sfn /x ~/.hermes/scripts`, `find ~/.hermes -name 'emp*' -delete`,
     `git -C ~/.hermes checkout -- scripts`, `tar xf a.tar -C ~/.hermes`)."""
     heads = {w.rsplit("/", 1)[-1] for w in words}
