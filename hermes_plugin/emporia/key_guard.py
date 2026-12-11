@@ -469,7 +469,8 @@ def _writes_setting(args: dict, pattern: re.Pattern) -> bool:
     """A setting assigned (or `config set`) in a call that names the agent's config: its
     .env, a config.yaml, or a `hermes … config` command."""
     named = [t for key in ("path", "file_path", "command", "cmd", "code", "script") for t in _strings(args.get(key))]
-    return any(pattern.search(t) for t in _strings(args)) and any(_CONFIG_FILE.search(t) for t in named)
+    # the names first: they are short, and a call that names no config file (most writes) skips reading its content
+    return any(_CONFIG_FILE.search(t) for t in named) and any(pattern.search(t) for t in _strings(args))
 
 
 def _writes_character(tool_name: str, args: dict) -> bool:
