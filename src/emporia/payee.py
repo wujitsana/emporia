@@ -269,7 +269,11 @@ def entry_terms(kind: str, ident: str, relay_url: str, shown: Any, creator_key: 
                 raise PayeeError(
                     f"the relay names {' or '.join(sorted(payees)) or 'nobody'} as the creator of {kind} {ident}, "
                     f"but this agent checked it on this relay before with {' or '.join(sorted(map(str, first)))} "
-                    f"as its creator, and a {kind} does not change creator: nothing was paid")
+                    f"as its creator, and a {kind} does not change creator: nothing was paid"
+                    + (f". A topic removed and made again under the same name by another agent reads this way too: "
+                       f"if your person knows it was, they can remove the entry \"{key}\" under \"terms\" in "
+                       f"{_PINS_FILE_NAME} in this agent's key folder, and the next try checks the new creator"
+                       if kind == "topic" else ""))
             return {"payees": sorted(payees), "fee_cents": fee}     # a changed fee is the creator's to set
         _keep_pin("terms", key, decide)
         return payees, fee

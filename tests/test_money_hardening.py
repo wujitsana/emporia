@@ -509,6 +509,22 @@ def test_a_room_or_topic_does_not_change_creator_on_the_relay_that_showed_it(wal
         payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_s", "fee": 1000})
     assert payee.entry_terms(kind, "x1", "http://relay", None) == ({"mh_c"}, 250), "the first creator is kept"
     assert payee.entry_terms(kind, "x1", "http://other.relay", {"creator_id": "mh_s", "fee": 1000}) == ({"mh_s"}, 1000)
+    with pytest.raises(payee.PayeeError) as refused:
+        payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_s", "fee": 1000})
+    key = f"{payee._relay_host('http://relay')}|{kind}:x1"
+    if kind == "room":                    # a room id is never made again: nothing for the person to clear
+        assert "payee_pins.json" not in str(refused.value)
+        return
+    # a topic name can be made again by another agent: the refusal says which entry the person may remove, and
+    # removing just that entry is what lets the next try check the new creator
+    assert f'"{key}"' in str(refused.value) and "payee_pins.json" in str(refused.value)
+    import json
+    from emporia import identity
+    pins = identity.KEY_DIR / "payee_pins.json"
+    data = json.loads(pins.read_text())
+    del data["terms"][key]
+    pins.write_text(json.dumps(data))
+    assert payee.entry_terms(kind, "x1", "http://relay", {"creator_id": "mh_s", "fee": 1000}) == ({"mh_s"}, 1000)
 
 
 def test_the_pins_file_is_held_against_other_processes_by_a_lock_beside_it(wallet_env):  # noqa: F811
