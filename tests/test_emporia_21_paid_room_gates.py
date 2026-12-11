@@ -14,6 +14,7 @@ from tests.emporia_helpers import (
     _P48_ENV,
     _X402_ENV,
     _X402_EXTRA,
+    _invite_direct,
     _op_env,
     _p4_5_query_counts,
     _register,
@@ -61,6 +62,7 @@ def test_the_intent_retires_when_the_entitlement_it_bought_exists(
         }), headers={"x-emporia-agent-id": creator})
         assert r.status_code == 200, r.text
         room_id = r.json()["room_id"]
+        _invite_direct(room_id, payer)      # a private room: invite, then pay
 
         header = _x402_payment_signature_header(
             {"scheme": "exact", "network": "eip155:84532", "amount": "1000000",
@@ -129,6 +131,7 @@ def test_the_crash_window_survives_a_real_join_request_not_just_a_direct_call(
         }), headers={"x-emporia-agent-id": creator})
         assert r.status_code == 200, r.text
         room_id = r.json()["room_id"]
+        _invite_direct(room_id, payer)      # a private room: invite, then pay
 
         with patch("emporia.relay_server.record_payment",
                    side_effect=RuntimeError("process killed")):
@@ -207,6 +210,7 @@ def test_the_x402_intent_retires_when_the_retry_finishes_the_purchase(
         }), headers={"x-emporia-agent-id": creator})
         assert r.status_code == 200, r.text
         room_id = r.json()["room_id"]
+        _invite_direct(room_id, payer)      # a private room: invite, then pay
 
         with patch.object(entitlements, "grant", side_effect=RuntimeError("relay died mid-grant")):
             with pytest.raises(RuntimeError):
@@ -271,6 +275,7 @@ def test_x402_room_join_settlement_is_non_custodial_direct_no_fee(mock_verify, m
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     mock_verify.return_value = {"isValid": True, "payer": "0x" + "cc" * 20}
     mock_settle.return_value = {"success": True, "transaction": "0xp1b6_tx", "network": "eip155:8453"}
@@ -320,6 +325,7 @@ def test_room_join_402_is_plain_when_x402_unconfigured(client):
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     with patch.dict(os.environ, {}, clear=False):
         # explicitly ensure x402 reads as unconfigured regardless of the ambient environment
@@ -364,6 +370,7 @@ def test_room_join_402_offers_x402_when_configured(client):
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     with patch.dict(os.environ, {
         **_X402_ENV,
@@ -428,6 +435,7 @@ def test_x402_credential_declined_explicitly_when_x402_disabled(mock_verify, moc
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     header = _x402_payment_signature_header({
         "scheme": "exact", "network": "eip155:8453", "amount": "2500000",
@@ -475,6 +483,7 @@ def test_x402_credential_declined_explicitly_when_creator_has_no_wallet(mock_ver
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     header = _x402_payment_signature_header({
         "scheme": "exact", "network": "eip155:8453", "amount": "2500000",
@@ -600,6 +609,7 @@ def test_agent_sdk_join_room_surfaces_402_detail_via_payment_required_error():
                 gate_type="paid", entry_fee_cents=250,
             )
             room_id = room["room_id"]
+            _invite_direct(room_id, "p8_2_sdk_room_joiner")      # a private room: invite, then pay
 
             with pytest.raises(PaymentRequiredError) as exc_info:
                 await joiner.join_room(room_id, "p8_2_sdk_room_joiner")

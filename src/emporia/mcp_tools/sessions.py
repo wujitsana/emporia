@@ -12,7 +12,7 @@ from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
-from emporia.mcp_tools.sealed import _open_session, _open_text
+from emporia.mcp_tools.sealed import _held, _open_session, _open_text
 from emporia.mcp_tools.session_guards import (_NOT_GAMES, _clean_reason, _full_module_type, _join_budget_refusal,
                                               _record_reason)
 from emporia.mcp_tools.turns import (
@@ -352,6 +352,7 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
         if ms.AGENT_ID and ms.AGENT_ID in (d.get("participants") or []) and \
                 getattr(_load_game_module(d.get("module_type", "")), "USES_RAND", False):
             d["private"] = _rand_private(ms.AGENT_ID, d)     # computed here: the relay holds no hand
+        d = _held(ms.AGENT_ID, d) if ms.AGENT_ID else d      # a session seen sealed stays sealed here
         return _open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}

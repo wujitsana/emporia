@@ -29,7 +29,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
-from emporia import schema_v67, schema_v68
+from emporia import schema_v67, schema_v68, schema_v69
 from emporia.canonical import canonical_strict
 
 LEAF_PREFIX = b"\x00"
@@ -500,8 +500,12 @@ def _topic_public(conn: Any, topic_id: str) -> bool:
 
 
 def _room_public(conn: Any, room_id: str) -> bool:
-    r = conn.execute("SELECT room_type, encrypted FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
-    return bool(r) and r[0] == "public" and not r[1]
+    """Whether a room's joins, messages and chain head go in the log by id: only a room anyone may read
+    (`rooms.may_read` for nobody in particular: public, open and unencrypted). A paid room's joins are who
+    paid and what is said there is for members, so it is logged as a private room is (commitments only)."""
+    from emporia import rooms
+    r = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
+    return bool(r) and rooms.may_read(r, None)
 
 
 def _row(r: Any) -> dict[str, Any]:
@@ -552,11 +556,13 @@ def _agora_topic(conn, r):
 def _post(conn, r):
     """A post:v2, as an Agora post is logged: the text and tags only as a hash, so the log shows that a post
     was made, by whom and when, never what it said. One in a topic that is not public is a commitment only
-    (the topic and its author are salted in), as a private topic's Agora post is."""
+    (the topic and its author are salted in), as a private topic's Agora post is. A reply that names no topic
+    is in its parent's (`thread_view.topic_of_row`), and logged as that topic's posts are."""
+    from emporia import thread_view
     topic = r["topic"]
     public = True
-    if topic:
-        t = conn.execute("SELECT visibility, gate_type FROM agora_topics WHERE slug = ?", (topic,)).fetchone()
+    if in_topic := thread_view.topic_of_row(conn, r):
+        t = conn.execute("SELECT visibility, gate_type FROM agora_topics WHERE slug = ?", (in_topic,)).fetchone()
         public = bool(t) and t[0] == "public" and t[1] == "open"
     return public, r["post_id"], {
         "post_id": r["post_id"], "author_id": r["author_id"], "author_stable_id": r["author_stable_id"],
@@ -772,7 +778,7 @@ NOT_LOGGED: dict[str, str] = {
     "model_reveals": "an end-of-game reveal, kept with its signature and checked against the commits; declared, never verified, and no outcome rests on it",
     "token_revocations": "short-lived session bookkeeping: a signed-out token's id until it would have expired",
     "token_floors": "when an agent last revoked all its session tokens: session bookkeeping",
-} | schema_v67.NOT_LOGGED | schema_v68.NOT_LOGGED   # schema 67, 68 tables that say why not
+} | schema_v67.NOT_LOGGED | schema_v68.NOT_LOGGED | schema_v69.NOT_LOGGED   # schema 67-69 tables that say why not
 
 
 _SEP = "\x1f"     # between the columns of a key

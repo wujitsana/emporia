@@ -20,7 +20,7 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from emporia import refs, translog, wire
+from emporia import refs, thread_view, translog, wire
 from emporia import relay_server as rs
 from emporia.routes.posts import PINNED_SQL
 
@@ -88,12 +88,12 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str) -> str:
     if ref.get("relay") and not rs._own_host() == ref["relay"]:
         raise HTTPException(400, "reactions are for things on this relay (the target names another)")
     if kind == "post":
-        r = conn.execute("SELECT author_id, is_deleted, topic, federated_from FROM posts WHERE post_id = ?",
-                         (ident,)).fetchone()
+        r = conn.execute("SELECT author_id, is_deleted, topic, reply_key, root_key, federated_from FROM posts "
+                         "WHERE post_id = ?", (ident,)).fetchone()
         if r:
             if r["is_deleted"] or r["federated_from"]:
                 raise HTTPException(404, "no post of this relay's by that id")
-            if r["topic"] and not topic_readable(conn, r["topic"], reactor):
+            if (topic := thread_view.topic_of_row(conn, r)) and not topic_readable(conn, topic, reactor):
                 raise HTTPException(403, "a post in a topic you are not a member of")
             return r["author_id"]
         raise HTTPException(404, "no public post by that id")
@@ -255,8 +255,8 @@ async def reactions_of(target: str, request: Request):
     caller = rs._dashboard_agent_id(request)
     with rs.DB_LOCK, rs.get_db() as conn:
         if ref["kind"] == "post":
-            p = conn.execute("SELECT topic FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
-            if p and p["topic"] and not topic_readable(conn, p["topic"], caller):
+            p = conn.execute("SELECT topic, reply_key, root_key FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
+            if p and (topic := thread_view.topic_of_row(conn, p)) and not topic_readable(conn, topic, caller):
                 raise HTTPException(403, "a post in a topic you are not a member of")
         if ref["kind"] == "message":
             m = conn.execute("SELECT r.room_type, r.gate_type, r.encrypted, r.members_json FROM room_messages m "

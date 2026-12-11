@@ -433,6 +433,22 @@ def members_only(room) -> bool:
     return not (room.room_type == "public" and room.gate_type == "open" and not room.encrypted)
 
 
+def may_read_room(room, caller: str | None, db_path: Path | None = None) -> bool:
+    """Whether `caller` may read what is said in `room` (a `Room`): anyone in a room that is not members-only
+    (`members_only`), else a member whose access is active (`is_member`: a lapsed paid window is not
+    membership). The one read gate of `GET /rooms/{id}/messages` and the room socket, at its handshake and
+    on every frame it is sent."""
+    return not members_only(room) or bool(caller) and is_member(room.room_id, caller or "", db_path=db_path)
+
+
+def needs_invite(room) -> bool:
+    """Whether joining `room` takes a live invite of its creator's: an invite room, and every private room
+    whatever its gate (a private paid room is invite, then pay; a private room made with gate 'open' is
+    joined by invite too). Same rule as the client's (`wire.room_needs_invite`)."""
+    from emporia.wire import room_needs_invite
+    return room_needs_invite(room.room_type, room.gate_type)
+
+
 def may_read(row, caller: str | None, db_path: Path | None = None) -> bool:
     """Who may read a room, in one place (a row of `rooms`, or anything with the same keys): its members;
     and anyone, for a public open room that is not end-to-end encrypted. A private, paid, invite-only or

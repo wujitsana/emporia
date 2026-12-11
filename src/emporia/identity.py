@@ -1162,19 +1162,22 @@ def room_members_by_acts(room: dict[str, Any], key_of: Any) -> set[str]:
     signed with).
 
     The creator is in by its signed creation. Anyone else is in by its own
-    signed join — in an invite room only if the creator signed an invite for
-    it — and out again by its own later signed leave, or for good by the
-    creator's signed kick. A relay can still withhold an act (a kick or a
-    leave); the log (P269) is what makes that visible. In an open or paid room
-    a relay can make an agent of its own and have it join — as anyone can, by
-    the room's own terms; what it cannot do is put one in an invite room, or
-    list an agent that never asked to join."""
+    signed join — in an invite room, and in any private room whatever its gate
+    (`wire.room_needs_invite`), only if the creator signed an invite for it and
+    no later signed uninvite — and out again by its own later signed leave, or
+    for good by the creator's signed kick. A relay can still withhold an act (a
+    kick, a leave or an uninvite); the log (P269) is what makes that visible. In
+    a public open or paid room a relay can make an agent of its own and have it
+    join — as anyone can, by the room's own terms; what it cannot do is put one
+    in an invite or private room, or list an agent that never asked to join."""
     from emporia.wire import (
+        room_needs_invite,
         signed_room_close_payload,
         signed_room_invite_payload,
         signed_room_join_payload,
         signed_room_kick_payload,
         signed_room_leave_payload,
+        signed_room_uninvite_payload,
         when_of,
     )
     room_id = room.get("room_id", "")
@@ -1188,8 +1191,9 @@ def room_members_by_acts(room: dict[str, Any], key_of: Any) -> set[str]:
     create = next((a for a in acts if a.get("act") == "create"), None)
     if not create or not signed_by(creator, create, create.get("payload") or {}):
         return set()
-    gate = (create.get("payload") or {}).get("gate_type")
-    invited: set[str] = set()
+    settings = create.get("payload") or {}
+    gated = room_needs_invite(settings.get("room_type"), settings.get("gate_type"))
+    word: dict[str, dict[str, list[Any]]] = {}     # invitee -> the creator's signed invite / uninvite times
     kicked: set[str] = set()
     closed = False
     own: dict[str, list[tuple[Any, str]]] = {}
@@ -1198,9 +1202,10 @@ def room_members_by_acts(room: dict[str, Any], key_of: Any) -> set[str]:
         kind = a.get("act")
         if kind == "close" and signed_by(creator, a, signed_room_close_payload(room_id, at, str(p.get("stable_id") or ""))):
             closed = True      # the creator closed the room: it holds the creator alone
-        elif kind == "invite" and signed_by(creator, a, signed_room_invite_payload(
+        elif kind in ("invite", "uninvite") and signed_by(creator, a, (
+                signed_room_invite_payload if kind == "invite" else signed_room_uninvite_payload)(
                 room_id, str(p.get("invitee_id")), at, str(p.get("stable_id") or ""))):
-            invited.add(str(p.get("invitee_id")))
+            word.setdefault(str(p.get("invitee_id")), {}).setdefault(kind, []).append(when_of(at))
         elif kind == "kick" and signed_by(creator, a, signed_room_kick_payload(
                 room_id, str(p.get("agent_id")), bool(p.get("refund")), at, str(p.get("stable_id") or ""))):
             kicked.add(str(p.get("agent_id")))
@@ -1212,10 +1217,22 @@ def room_members_by_acts(room: dict[str, Any], key_of: Any) -> set[str]:
     members = {creator}
     if closed:
         return members
+
+    def in_force(said: dict[str, list[Any]]) -> bool:
+        """An invite stands unless the creator's signed uninvite is as late as its latest invite: a revoked
+        invite never counts, and a new invite after a revocation does."""
+        given = [t for t in said.get("invite", []) if t is not None]
+        taken = [t for t in said.get("uninvite", []) if t is not None]
+        if not said.get("invite"):
+            return False
+        if not taken:
+            return True
+        return bool(given) and max(given) > max(taken)
+    invited = {who for who, said in word.items() if in_force(said)}
     for who, steps in own.items():
         # An agent's joins and leaves are ordered by its own signed times. An
         # invite need not come first — two clocks — only exist.
-        if who == creator or who in kicked or (gate == "invite" and who not in invited):
+        if who == creator or who in kicked or (gated and who not in invited):
             continue
         if max(steps)[1] == "join":
             members.add(who)

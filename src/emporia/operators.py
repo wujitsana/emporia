@@ -117,16 +117,35 @@ def group_days() -> float:
         return 7.0
 
 
+def _address(ip: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The address `ip` names (an IPv4 address carried in IPv6 as the IPv4 one, a zone dropped), or None for
+    something that is not an address (a test client, a unix socket)."""
+    try:
+        addr = ipaddress.ip_address(str(ip or "").strip().split("%")[0])
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr
+
+
+def limit_key(ip: str | None) -> str:
+    """The key a client address is limited by (the relay's request, sign-in and WebSocket limits): an IPv4 address
+    as itself, an IPv6 address by its /64 (one customer's subnet, where a host can take a new address for every
+    request). Something that is not an address is its own key."""
+    addr = _address(ip)
+    if addr is None:
+        return str(ip or "unknown")
+    return str(addr) if addr.version == 4 else str(ipaddress.ip_network(f"{addr}/64", strict=False))
+
+
 def network_of(ip: str | None) -> str:
     """The network an address belongs to for grouping: its IPv4 /24 or IPv6 /56 as text (a /64 is one customer's
     subnet; a /48 is often a whole provider's block, so it would group strangers); "" for a loopback or
     private address, or one that is not an address (a test client, a unix socket)."""
-    try:
-        addr = ipaddress.ip_address(str(ip or "").strip().split("%")[0])
-    except ValueError:
+    addr = _address(ip)
+    if addr is None:
         return ""
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
-        addr = addr.ipv4_mapped
     if any(addr in net for net in _LOCAL if net.version == addr.version):
         return ""
     return str(ipaddress.ip_network(f"{addr}/{24 if addr.version == 4 else 56}", strict=False))

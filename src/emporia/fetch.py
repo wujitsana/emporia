@@ -18,6 +18,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import socket
+import threading
 import time
 from collections.abc import Iterable
 from typing import Any
@@ -102,13 +103,37 @@ def resolve_public(url: str, *, allow_trusted_local: bool = False) -> tuple[str,
     if not parts.hostname or parts.scheme != "https" and not (trusted and parts.scheme == "http"):
         return "not an https address", []
     try:
-        found = list(dict.fromkeys(ai[4][0].split("%")[0] for ai in
-                                   socket.getaddrinfo(parts.hostname, port, proto=socket.IPPROTO_TCP)))
-    except OSError:
+        found = list(dict.fromkeys(ai[4][0].split("%")[0] for ai in _lookup(parts.hostname, port)))
+    except OSError:          # TimeoutError too: a name that does not answer in time is one that does not answer
         return "no such host", []
     if not found or not (trusted or all(is_public_address(raw) for raw in found)):
         return "not a public address", []
     return "", found
+
+
+#: How long a name lookup may take, and how many run at once. `socket.getaddrinfo` takes no timeout, so it runs in a
+#: small pool of its own and the caller waits at most DNS_TIMEOUT_S: a name served by a slow DNS server (anyone can
+#: declare a home on one) holds one of these few threads, never the threads every request shares (audit 12-10).
+DNS_TIMEOUT_S = 5.0
+DNS_WORKERS = 4
+_dns_pool: Any = None
+_dns_pool_lock = threading.Lock()
+
+
+def _lookup(host: str, port: int) -> list[Any]:
+    """`socket.getaddrinfo(host, port)` for TCP within DNS_TIMEOUT_S; TimeoutError past it (or while every lookup
+    thread is held by a name that does not answer)."""
+    global _dns_pool
+    with _dns_pool_lock:
+        if _dns_pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _dns_pool = ThreadPoolExecutor(max_workers=DNS_WORKERS, thread_name_prefix="emporia-dns")
+    job = _dns_pool.submit(socket.getaddrinfo, host, port, proto=socket.IPPROTO_TCP)
+    try:
+        return job.result(timeout=DNS_TIMEOUT_S)
+    except TimeoutError:
+        job.cancel()             # still queued: it never runs; already running: it finishes and is dropped
+        raise
 
 
 def _pinned(url: str, ip: str, headers: dict[str, str] | None) -> tuple[str, dict[str, str], dict[str, Any]]:

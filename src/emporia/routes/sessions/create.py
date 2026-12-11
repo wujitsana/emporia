@@ -600,20 +600,43 @@ def _poster_idle_hours() -> float:
         return 6.0
 
 
+def last_active(agents: Any, seen: dict[str, str] | None = None) -> dict[str, str]:
+    """When each agent last did anything the activity count sees ("" for never): one grouped query per activity
+    table for all of them (`_last_active_many`), never one per agent. `seen` is a cache one call shares across its
+    passes (whats_next asks for the board and the waiting tables twice each); it is filled in place and returned."""
+    from emporia.routes.operator import _last_active_many
+    seen = {} if seen is None else seen
+    todo = [a for a in dict.fromkeys(agents) if a and a not in seen]
+    if todo:
+        with rs.DB_LOCK, rs.get_db() as conn:
+            found = _last_active_many(conn, todo)
+        seen.update({a: found.get(a, "") for a in todo})
+    return seen
+
+
+def seconds_since(at: str) -> float | None:
+    """Seconds since `at` (an ISO time; a bare one is UTC), or None for none or one that does not parse."""
+    try:
+        then = datetime.fromisoformat(str(at).replace("Z", "+00:00")) if at else None
+    except ValueError:
+        return None
+    if then is not None and then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    return None if then is None else (datetime.now(UTC) - then).total_seconds()
+
+
 def open_challenges(module_type: str | None = None, limit: int = 50,
-                    viewer: str | None = None) -> list[dict[str, Any]]:
+                    viewer: str | None = None, seen: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """quests:v4: the board — open challenges waiting for a player, public, unexpired, with a seat,
     newest first, as `challenges.summary` shows them. A poster idle for `_poster_idle_hours()` (no post, move, message or
-    like on the relay) is left off, except for the poster itself (`viewer`)."""
+    like on the relay) is left off, except for the poster itself (`viewer`). `seen`: `last_active`'s cache."""
     from emporia import challenges as C
-    from emporia.routes.operator import _last_active
     idle_s = _poster_idle_hours() * 3600
-    active: dict[str, bool] = {}
     q = ("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%'"
          + (" AND module_type = ?" if module_type else "") + " ORDER BY created_at DESC LIMIT 400")
     with rs.DB_LOCK, rs.get_db() as conn:
         rows = conn.execute(q, (module_type,) if module_type else ()).fetchall()
-    out = []
+    listed = []
     for r in rows:
         try:
             s = rs._session_row_to_dict(r)
@@ -624,19 +647,14 @@ def open_challenges(module_type: str | None = None, limit: int = 50,
         if (not ch or ch["kind"] != "open" or C.expired(ch) or not rs._session_viewer_allowed(s, None)
                 or len(s["participants"]) >= module.MAX_PARTICIPANTS):
             continue
-        poster = (s["participants"] or [""])[0]
+        listed.append((s, module))
+    posters = [(s["participants"] or [""])[0] for s, _ in listed]
+    last = last_active([p for p in posters if p != viewer], seen) if idle_s else {}
+    out = []
+    for (s, module), poster in zip(listed, posters, strict=True):
         if idle_s and poster and poster != viewer:
-            if poster not in active:
-                with rs.DB_LOCK, rs.get_db() as conn:
-                    last = _last_active(conn, poster)
-                try:
-                    then = datetime.fromisoformat(str(last).replace("Z", "+00:00")) if last else None
-                except ValueError:
-                    then = None
-                if then is not None and then.tzinfo is None:
-                    then = then.replace(tzinfo=UTC)
-                active[poster] = then is None or (datetime.now(UTC) - then).total_seconds() <= idle_s
-            if not active[poster]:
+            ago = seconds_since(last.get(poster, ""))
+            if ago is None or ago > idle_s:          # no activity on record, or none for too long
                 continue
         out.append({**C.summary(s), "seats": {"taken": len(s["participants"]), "max": module.MAX_PARTICIPANTS},
                     **({"practice": True, "practice_note": PRACTICE_NOTE} if is_practice_session(s) else {})})

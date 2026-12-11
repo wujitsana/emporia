@@ -35,6 +35,13 @@ def _session_recipients(aid: str, session_id: str) -> dict[str, str]:
     return session_recipients(session_id, r.json(), aid, aid, ms._base(), ms.RELAY_URL)
 
 
+def _held(aid: str, sess: Any) -> Any:
+    """The session as this agent must treat it: still sealed when it saw it sealed before, whatever the relay says
+    now (`seal_memory`, which the SDK applies too)."""
+    from emporia import seal_memory
+    return seal_memory.held(aid, ms._base(), sess)
+
+
 def _seal_text(text: str, recipients: dict[str, str], session_id: str, field: str,
                sender: str = "") -> str:
     from emporia import secret_guard

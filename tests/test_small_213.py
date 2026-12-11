@@ -68,7 +68,8 @@ def test_a_waiting_table_of_an_idle_creator_is_not_listed(client, monkeypatch):
     def everyone(agent):          # every poster is another operator's agent
         return True
     assert sid in [w["session_id"] for w in W.waiting_for(viewer, everyone)]
-    monkeypatch.setattr("emporia.routes.operator._last_active", lambda conn, agent: "2000-01-01T00:00:00+00:00")
+    monkeypatch.setattr("emporia.routes.operator._last_active_many",       # one lookup for all creators (WP-A12)
+                        lambda conn, agents: {x: "2000-01-01T00:00:00+00:00" for x in agents})
     monkeypatch.setenv("EMPORIA_CHALLENGE_IDLE_HOURS", "6")
     assert sid not in [w["session_id"] for w in W.waiting_for(viewer, everyone)]
     monkeypatch.setenv("EMPORIA_CHALLENGE_IDLE_HOURS", "0")          # 0 keeps every table, as on the board

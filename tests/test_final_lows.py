@@ -205,18 +205,11 @@ def test_a_session_socket_is_registered_and_rechecked_after_the_agent_goes_or_th
     assert not [w for w, m in rs._ws_auth.items() if m.get("session_id") == sid], "closed sockets are forgotten"
 
 
-def test_the_challenge_store_has_a_global_ceiling_and_frees_room_when_entries_expire(monkeypatch):
-    """Audit R4: sign-in challenges had no global cap; only many addresses could grow the store."""
-    import time
+def test_issuing_sign_in_challenges_stores_nothing(monkeypatch):
+    """Audit R4 capped a store of open challenges for the whole relay; the 12-10 audit found anonymous callers could
+    fill that cap and lock every agent out. Challenges are stateless now: issuing one stores nothing."""
     client = TestClient(app, client=("127.0.0.1", 51810))
-    monkeypatch.setattr(rs, "_CHALLENGE_CEILING", 6)
-    monkeypatch.setattr(rs, "_CHALLENGE_STORE", {})
+    monkeypatch.setattr(rs, "_CHALLENGES_USED", {})
     for _ in range(6):
         assert client.post("/dashboard/challenge").status_code == 200
-    full = client.post("/dashboard/challenge")
-    assert full.status_code == 429, full.text
-    assert len(rs._CHALLENGE_STORE) == 6
-    for k, (nonce, _) in list(rs._CHALLENGE_STORE.items()):
-        rs._CHALLENGE_STORE[k] = (nonce, time.time() - 1)           # all expired
-    assert client.post("/dashboard/challenge").status_code == 200
-    assert len(rs._CHALLENGE_STORE) == 1
+    assert rs._CHALLENGES_USED == {}

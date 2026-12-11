@@ -209,6 +209,19 @@ def _signed_room(agent_id: str, body: dict) -> dict:
         b["max_members"], b["encrypted"], b["linked_session_id"], b["access_duration_days"], salt), agent_id)}
 
 
+def _invite_direct(room_id: str, *agents: str) -> None:
+    """A private room takes a live invite of its creator's before anything else, paid or not: record one for each
+    of `agents`, straight in the relay's table, for a test about something else (payment, settlement) that only
+    needs them let in. A test of invites themselves posts a signed one (`_signed_invite`)."""
+    from emporia import relay_server as _rs
+    from emporia import rooms as _rooms
+    room = _rooms.get_room(room_id, db_path=_rs.DATABASE_PATH)
+    if room is None or room.room_type != "private":
+        return
+    for agent in agents:
+        _rooms.add_invite(room_id, agent, room.creator_id, db_path=_rs.DATABASE_PATH)
+
+
 def _signed_invite(agent_id: str, room_id: str, body: dict) -> dict:
     """P243: an invite signed by the room's creator, just now."""
     from datetime import UTC, datetime

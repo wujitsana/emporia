@@ -45,7 +45,7 @@ from typing import Any, TextIO
 from emporia import also_waiting as waiting_mod
 from emporia import limits as _LIMITS
 from emporia.plugins.platforms.emporia.frames import format_frame, frame_topic
-from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel
+from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
 
 LINE_PROTOCOL_VERSION = 1
 
@@ -279,6 +279,8 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             if not wake.admits(wake_mode, item["notice"].frame_type, item["notice"].sender, listed):
                 return
             if await deliver(item["frame"], item["notice"], item["relay"], key) and item["frame"].get("inbox_id"):
+                # remembered first: a replay of it after a refused mark does not wake the agent again
+                read_marks(item["url"], agent_id).remember(str(item["frame"]["inbox_id"]))
                 await _mark_read(item["url"], agent_id, profile_id, str(item["frame"]["inbox_id"]))
         finally:
             timers.pop(key, None)

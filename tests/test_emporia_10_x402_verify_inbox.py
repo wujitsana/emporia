@@ -13,6 +13,7 @@ from emporia.relay_server import app
 from tests.emporia_helpers import (
     _X402_ENV,
     _X402_EXTRA,
+    _invite_direct,
     _dashboard_jwt,
     _register,
     _register_keyed,
@@ -46,6 +47,7 @@ def test_x402_offer_skips_wallet_lookup_when_disabled(client):
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     call_count = {"n": 0}
     original_get_db = relay_server.get_db
@@ -655,6 +657,7 @@ def test_room_join_via_x402_credential_persists_rail_x402(mock_verify, mock_sett
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     mock_verify.return_value = {"isValid": True, "payer": "0x" + "cc" * 20}
     mock_settle.return_value = {"success": True, "transaction": "0xp1b5_e2e_tx", "network": "eip155:8453"}

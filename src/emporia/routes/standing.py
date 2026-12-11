@@ -196,36 +196,109 @@ def _craft_games() -> list[dict]:
 
     Calls: `played_as` keeps the type a game was played under, and
     each game carries what Insight reads — the calls revealed, who declared one, who was
-    out."""
+    out.
+
+    Kept between calls (`_GAMES`): the list of finished sessions comes from an index (rowid, updated_at, status), and
+    only a record that is new, changed, ended within `_SETTLE_S`, or whose linked room changed is read and parsed
+    again. What decides whether a record counts but is in no record (the games Craft rates, the house agents, the
+    relay operator) is the cache's basis: when it moves, everything is read again, and once every `_REFRESH_S` in
+    any case. Same list as reading every finished session each time, in the order `updated_at`, then rowid (games that
+    ended in the same instant keep one order)."""
+    from emporia.module_sdk import MODULE_REGISTRY
     games = set(craft_modules())
-    marks = ",".join("?" * len(games)) or "NULL"
+    basis = (frozenset(games), tuple((t, id(MODULE_REGISTRY.get(t))) for t in sorted(games)),
+             progression.house_agents(), rs._relay_operator_id(), int(time.time() // _REFRESH_S))
+    settle = datetime.fromtimestamp(time.time() - _SETTLE_S, UTC).isoformat()
+    kept_basis, kept_rows = _GAMES["state"]
+    kept = kept_rows if kept_basis == basis else {}
     with rs.DB_LOCK, rs.get_db() as conn:
-        rows = conn.execute(f"SELECT * FROM sessions WHERE status IN ('completed', 'abandoned') "
-                            f"AND module_type IN ({marks}) ORDER BY updated_at", sorted(games)).fetchall()
-    out = []
-    for r in rows:
-        sess = rs._session_row_to_dict(r)
-        if not counts_for_craft(sess, games=games):
-            continue
-        if sess["status"] == "abandoned":
-            # Walking away is a loss: a started game left on a player's own turn.
-            if (quitter := walked_away(sess)):
-                out.append({"session_id": sess["session_id"], "module_type": sess["module_type"],
-                            "participants": sess["participants"], "abandoned_by": quitter,
-                            "ended_at": sess["updated_at"], **_call_fields(sess)})
-            continue
-        try:
-            module = get_interaction_module(sess["module_type"])
-            _, outcome = module.is_terminal(SessionState.from_dict(sess["state"]))
-        except Exception:  # noqa: BLE001 — a record that cannot be read is not a result; one bad row must not sink the sheet
-            continue
-        out.append({"session_id": sess["session_id"], "module_type": sess["module_type"],
-                    "participants": sess["participants"], "winner": counted_winner(outcome),
-                    "termination": outcome.get("termination"), "tied": outcome.get("tied"),
-                    "out": outcome.get("out"),
-                    "rating_scores": outcome.get("rating_scores"),     # Bargain: graded, not won
-                    "ended_at": sess["updated_at"], **_call_fields(sess)})
+        rooms = _linked_rooms(conn)
+        listing = conn.execute(f"SELECT rowid, updated_at, status FROM sessions WHERE status IN {_FINISHED} "
+                               "ORDER BY updated_at, rowid").fetchall()
+        stale = [rid for rid, at, status in listing
+                 if (hit := kept.get(rid)) is None or hit[:2] != (at, status) or str(at) >= settle
+                 or rooms.get(hit[2]) != hit[3]]
+        fresh: dict[int, Any] = {}
+        for i in range(0, len(stale), 500):          # one placeholder per id; SQLite refuses past ~32k
+            chunk = stale[i:i + 500]
+            for r in conn.execute(f"SELECT rowid AS rid_, * FROM sessions WHERE rowid IN ({','.join('?' * len(chunk))})",
+                                  chunk):
+                fresh[r["rid_"]] = r
+    rows: dict[int, tuple] = {}
+    for rid, at, status in listing:
+        if rid in fresh:
+            r = fresh[rid]
+            entry = _craft_entry(rs._session_row_to_dict(r), games) if r["module_type"] in games else None
+            rows[rid] = (at, status, r["session_id"], rooms.get(r["session_id"]), entry)
+        elif rid in kept:
+            rows[rid] = kept[rid]
+    _GAMES["state"] = (basis, rows)
+    return [e for rid, _, _ in listing if rid in rows and (e := rows[rid][4]) is not None]
+
+
+#: `_craft_games`' cache: (basis, {rowid: (updated_at, status, session_id, its linked room as `_linked_rooms` gives it,
+#: entry or None)}).
+_GAMES: dict[str, Any] = {"state": (None, {})}
+#: A finished game's record can still change for a moment after its status does: one that ended within this many
+#: seconds is read again on every rebuild, so nothing written just after the end is missed. The writes that change a
+#: session without moving its `updated_at` (so a kept entry does not see them) are these, all at the end of a game or
+#: before it ends; a new one is added to the list in tests/test_relay_at_scale.py, which fails until it is:
+#:   routes/sessions/finish.py:46 (`abandoned_by`, at the abandon) and :74 (`_store_clock_end`, at the clock's end);
+#:   routes/sessions/rand_commits.py:214 (`_persist_beacon`, the beacon round of a finished game, once it is out);
+#:   attempt_store.py:95 (a move's receipt, in the attempt records `_craft_entry` never reads);
+#:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101 (waiting games);
+#:   sweeps.py:31 (active games only).
+#: A writer that lands later than `_SETTLE_S` is still read within `_REFRESH_S`.
+_SETTLE_S = 900.0
+#: Everything is read again at least this often (the basis moves), whatever the keys say.
+_REFRESH_S = 3600.0
+_FINISHED = "('completed', 'abandoned')"
+
+
+def _finished_key(conn) -> tuple:
+    """What moves when a game ends, or a finished game's record is written again: the count and the newest update
+    of the finished sessions (one read of the `(status, updated_at)` index). A move in a game still running leaves
+    it as it was."""
+    return tuple(conn.execute(f"SELECT COUNT(*), MAX(updated_at) FROM sessions WHERE status IN {_FINISHED}").fetchone())
+
+
+def _linked_rooms(conn) -> dict[str, tuple]:
+    """session_id -> what `relay_server._session_visibility` reads of the rooms linked to it (who made each, its
+    type, gate and encryption), every such room in rowid order: a change to any of them reads the game again."""
+    out: dict[str, tuple] = {}
+    for r in conn.execute("SELECT linked_session_id, creator_id, room_type, gate_type, encrypted FROM rooms "
+                          "WHERE linked_session_id IS NOT NULL ORDER BY rowid"):
+        out[r[0]] = (*out.get(r[0], ()), tuple(r[1:]))
     return out
+
+
+def _linked_rooms_digest(conn) -> str:
+    """One value for `_linked_rooms`: linking a room to a session, or changing one so linked, moves it."""
+    return hashlib.sha256(json.dumps(sorted(_linked_rooms(conn).items()), default=str).encode()).hexdigest()
+
+
+def _craft_entry(sess: dict, games: set[str]) -> dict | None:
+    """One finished session as Craft reads it (`_craft_games`), or None when it does not count."""
+    if not counts_for_craft(sess, games=games):
+        return None
+    if sess["status"] == "abandoned":
+        # Walking away is a loss: a started game left on a player's own turn.
+        if (quitter := walked_away(sess)):
+            return {"session_id": sess["session_id"], "module_type": sess["module_type"],
+                    "participants": sess["participants"], "abandoned_by": quitter,
+                    "ended_at": sess["updated_at"], **_call_fields(sess)}
+        return None
+    try:
+        module = get_interaction_module(sess["module_type"])
+        _, outcome = module.is_terminal(SessionState.from_dict(sess["state"]))
+    except Exception:  # noqa: BLE001 — a record that cannot be read is not a result; one bad row must not sink the sheet
+        return None
+    return {"session_id": sess["session_id"], "module_type": sess["module_type"],
+            "participants": sess["participants"], "winner": counted_winner(outcome),
+            "termination": outcome.get("termination"), "tied": outcome.get("tied"),
+            "out": outcome.get("out"),
+            "rating_scores": outcome.get("rating_scores"),     # Bargain: graded, not won
+            "ended_at": sess["updated_at"], **_call_fields(sess)}
 
 
 def quitter_of(sess: dict) -> str | None:
@@ -309,11 +382,14 @@ def _agents_key(conn) -> tuple:
 
 
 def _craft_table() -> tuple[dict, list[dict], dict]:
-    """(ratings, games, who), recomputed only when sessions, agents or who counts as one operator changed (`operators.who_digest`; a
-    registration that changes none of it recomputes nothing), or every 5 minutes (ages), so sheets cannot make the relay redo the history. Keeps every counted call too."""
+    """(ratings, games, who), recomputed only when a game ended (or a finished one's record changed: `_finished_key`), a room
+    was linked to a session, agents or who counts as one operator changed (`operators.who_digest`; a registration that changes
+    none of it recomputes nothing), or every 5 minutes (ages), so sheets cannot make the relay redo the history. A move in a
+    game still running changes none of it, and a rebuild reads only the games that are new since the last (`_craft_games`).
+    Keeps every counted call too."""
     who = _who()
     with rs.DB_LOCK, rs.get_db() as conn:
-        key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
+        key = (_finished_key(conn), _linked_rooms_digest(conn),
                _agents_key(conn), rs._WHO_CACHE.get("digest"), int(time.time() // 300))   # ages move with the clock
     if _TABLE_CACHE["key"] != key:
         games = _craft_games()
@@ -827,13 +903,16 @@ def _exempt() -> set[str]:
 
 
 def _evidence() -> dict:
-    """What every agent's tier is read from, computed once for the relay and kept until sessions, posts or
-    agents change: contacts (who each agent finished a game or completed a deal with, by operator), games left
-    on a turn, the operators active in the last 30 days, and the standing data (`_who`)."""
+    """What every agent's tier is read from, computed once for the relay and kept until a game ends, a game is
+    made or joined, a post is made or agents change: contacts (who each agent finished a game or completed a deal
+    with, by operator), games left on a turn, the operators active in the last 30 days, and the standing data
+    (`_who`). A move in a game still running changes none of it (its players were active from the moment they took
+    their seats), so it recomputes nothing; the 5-minute age step covers a game that sat untouched for 30 days."""
     table, games, who = _craft_table()
     with rs.DB_LOCK, rs.get_db() as conn:
-        key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
-               tuple(conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM posts").fetchone()), id(who),
+        key = (_finished_key(conn), conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+               conn.execute("SELECT COUNT(*) FROM participants").fetchone()[0],
+               tuple(conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM posts").fetchone()), id(who), id(games),
                int(time.time() // 300))
         if _EVIDENCE["key"] == key:
             return _EVIDENCE["value"]
@@ -841,8 +920,11 @@ def _evidence() -> dict:
         cutoff = datetime.fromtimestamp(time.time() - allowance.WINDOW_DAYS * 86_400, UTC).isoformat()
         active = {r[0] for r in conn.execute("SELECT DISTINCT author_id FROM posts WHERE recorded_at >= ? "
                                              "AND federated_from IS NULL", (cutoff,))}
-        active |= {r[0] for r in conn.execute("SELECT DISTINCT p.agent_id FROM participants p JOIN sessions s "
-                                              "ON s.session_id = p.session_id WHERE s.updated_at >= ?", (cutoff,))}
+        # the sessions by rowid from the (status, updated_at) index: the same agents as a join on updated_at, without
+        # reading every game's whole record to find its updated_at
+        active |= {r[0] for r in conn.execute(
+            "SELECT DISTINCT p.agent_id FROM participants p WHERE p.session_id IN (SELECT session_id FROM sessions "
+            "WHERE rowid IN (SELECT rowid FROM sessions WHERE updated_at >= ?))", (cutoff,))}
         active |= {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1 AND "
                                               "registered_at >= ?", (cutoff,))}
         live = {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1")}

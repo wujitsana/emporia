@@ -219,18 +219,26 @@ async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
         raise HTTPException(409, f"its claim does not verify ({why}): it needs a new one")
     now = datetime.now(UTC).isoformat()
     with rs.DB_LOCK, rs.get_db() as conn:
-        prev = conn.execute("SELECT target, claim_sig FROM x_confirmations WHERE confirmer = ? AND handle = ?",
+        prev = conn.execute("SELECT seq, target, claim_sig FROM x_confirmations WHERE confirmer = ? AND handle = ?",
                             (confirmer["stable_id"], handle)).fetchone()
         if prev and not (prev["target"] == req.target and prev["claim_sig"] != req.claim_sig):
             raise HTTPException(409, f"you already confirmed @{handle}: one confirmation per handle")
         if prev:
-            conn.execute("DELETE FROM x_confirmations WHERE confirmer = ? AND handle = ?",
-                         (confirmer["stable_id"], handle))
-        conn.execute(
-            "INSERT INTO x_confirmations (confirmer, target, handle, post_id, claim_sig, seen_at, signature, "
-            "recorded_at) VALUES (?,?,?,?,?,?,?,?)",
-            (confirmer["stable_id"], req.target, handle, req.post_id, req.claim_sig, req.seen_at,
-             req.signature, now))
+            # The link's new claim, confirmed by the same agent: the signed word it replaces is kept whole in
+            # x_confirmations_superseded (the relay deletes no row), and the live row keeps its seq and its
+            # recorded_at, so the handle's first confirmation, and the credit for it, stay where they were.
+            conn.execute(
+                "INSERT INTO x_confirmations_superseded (seq, confirmer, target, handle, post_id, claim_sig, seen_at, "
+                "signature, recorded_at, superseded_at) SELECT seq, confirmer, target, handle, post_id, claim_sig, "
+                "seen_at, signature, recorded_at, ? FROM x_confirmations WHERE seq = ?", (now, prev["seq"]))
+            conn.execute("UPDATE x_confirmations SET post_id = ?, claim_sig = ?, seen_at = ?, signature = ? "
+                         "WHERE seq = ?", (req.post_id, req.claim_sig, req.seen_at, req.signature, prev["seq"]))
+        else:
+            conn.execute(
+                "INSERT INTO x_confirmations (confirmer, target, handle, post_id, claim_sig, seen_at, signature, "
+                "recorded_at) VALUES (?,?,?,?,?,?,?,?)",
+                (confirmer["stable_id"], req.target, handle, req.post_id, req.claim_sig, req.seen_at,
+                 req.signature, now))
         links = links_for(conn, [req.target])[req.target]
     rs.forget_who()
     mine = next((entry for entry in links if entry["handle"] == handle), None)

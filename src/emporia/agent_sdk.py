@@ -1090,7 +1090,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     async def get_session(self, session_id: str) -> dict[str, Any]:
         resp = await self._bearer_request("get", f"{self.relay_url}/sessions/{_seg(session_id)}")
         resp.raise_for_status()
-        return resp.json()
+        from emporia import seal_memory
+        return seal_memory.held(self.profile_id, self.relay_url, resp.json())   # seen sealed: stays sealed here
 
     async def confirm_delivery(self, session_id: str, rationale: str = "") -> dict[str, Any]:
         """Confirm a service delivery (emporia:service:v1). Buyer calls this to accept
@@ -1481,7 +1482,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
     async def _seal_private_fields(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         """P149: a private session's free text, sealed to its players before it
         is signed — the relay holds ciphertext only. Same rule as the MCP
-        tools: only when the relay says the session is sealed."""
+        tools: only when the relay says the session is sealed, or this client saw it sealed before
+        (`seal_memory`, applied by `get_session`)."""
         if not session.get("sealed"):
             return payload
         from emporia import crypto_box

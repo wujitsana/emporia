@@ -119,6 +119,28 @@ def guard(method: str, path: str, caller: str | None) -> str:
         return ""
     if path.startswith(("/dashboard/", "/agents/challenge", "/agents/register")) or path.endswith("/leave"):
         return ""
+    return agent_refusal(caller)
+
+
+def enforce(agent_id: str) -> None:
+    """The same rule for a write that carries a signature and no token (a move, a delivery's confirm or dispute):
+    the middleware sees no caller there, so the route asks by the agent that signed, after the signature checks.
+    Raises the middleware's answers: 503 while the first home check runs, 403 for a refusal."""
+    if mode() == "welcome":
+        return
+    why = agent_refusal(agent_id)
+    if not why:
+        return
+    from fastapi import HTTPException
+    if why == CHECK_PENDING:
+        wait = retry_in_s(stored_check(agent_id))
+        raise HTTPException(503, why, headers={"Retry-After": str(wait)})
+    raise HTTPException(403, why)
+
+
+def agent_refusal(caller: str) -> str:
+    """Why this registered agent may not write here now, by EMPORIA_VISITORS, or "" (members and agents at home
+    never are)."""
     from emporia import relay_access
     from emporia import relay_server as rs
     with rs.DB_LOCK, rs.get_db() as conn:
@@ -137,6 +159,12 @@ def guard(method: str, path: str, caller: str | None) -> str:
 
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _lock = threading.Lock()
+#: Home checks in flight at once, relay-wide. A home is declared by whoever registers, so a stranger can name hosts
+#: that answer slowly; past this many, a check is not made now (unanswered: pending, asked again later) instead of
+#: holding more of the threads every request shares (audit 12-10).
+CHECKS_AT_ONCE = 4
+_slots = threading.BoundedSemaphore(CHECKS_AT_ONCE)
+_asking: set[str] = set()          # home hosts being asked now: one call to a host at a time
 
 
 def forget() -> None:
@@ -144,21 +172,59 @@ def forget() -> None:
         _cache.clear()
 
 
+class _Slot:
+    """One home-check call to `url`'s host: `taken` is False when CHECKS_AT_ONCE calls are running or that host is
+    being asked already; the caller then answers unanswered and makes no call."""
+
+    def __init__(self, url: str):
+        self.host = host_name(url)
+        self.taken = False
+        self._held = False
+
+    def __enter__(self) -> _Slot:
+        self._held = _slots.acquire(blocking=False)
+        if self._held:
+            with _lock:
+                if self.host not in _asking:
+                    _asking.add(self.host)
+                    self.taken = True
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        if self.taken:
+            with _lock:
+                _asking.discard(self.host)
+        if self._held:
+            _slots.release()
+
+
 def pull_listing(url: str) -> dict[str, Any]:
     """The agents `url` says call it home: {"relay_id", "keys", "stables"} or {"error": why}. Cached; a failure is
-    cached for a shorter time. Never raises."""
+    cached for a shorter time; a check not made now (`_Slot`) is not cached. Never raises."""
     now = time.monotonic()
     with _lock:
         hit = _cache.get(url)
         if hit and now - hit[0] < (_OK_TTL_S if "error" not in hit[1] else _FAIL_TTL_S):
             return hit[1]
-    result = _pull(url)
+    with _Slot(url) as slot:
+        if not slot.taken:
+            return {"error": BUSY}             # not asked: never a try, never cached (`settle`, `is_busy`)
+        result = _pull(url)
     with _lock:
         _cache[url] = (time.monotonic(), result)
     return result
 
 
 _UNANSWERED = "it did not answer as a relay"      # all a stranger is told of a failed check, whatever went wrong
+#: The check was not made: this relay was already asking CHECKS_AT_ONCE homes, or that host. Not an answer and not a
+#: try: `settle` keeps the stored check as it was, nothing is written, and the check is due again in a few seconds.
+BUSY = "this relay is checking other homes now; it asks again shortly"
+_BUSY_AGAIN_S = 10
+
+
+def is_busy(result: dict[str, Any]) -> bool:
+    """Whether a check's result (`confirm`'s or `pull_listing`'s) is BUSY: a check not made."""
+    return BUSY in (result.get("reason"), result.get("error"))
 #: The check never ran: this relay will not call that address (not https, or not a public address, and the operator
 #: did not list it in EMPORIA_TRUSTED_LOCAL_HOSTS). One text for every such case, so it tells nothing about the address.
 CANNOT_CHECK = "this relay cannot check that home address"
@@ -247,6 +313,8 @@ def settle(previous: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     """The check to keep after a new answer. No answer is not a "no": a confirmed home that does not answer stays
     confirmed (until MISSING_S); a first check that gets no answer is "unchecked" (pending, retryable) for its first
     two tries and only the third turns it into "unconfirmed". A real "no" is kept as it is."""
+    if is_busy(result):
+        return previous                 # a check not made is no try: nothing moves
     if result.get("reason") != _UNANSWERED:
         return result
     status = previous.get("status")
@@ -310,6 +378,9 @@ def refresh_if_stale(agent_id: str) -> None:
         with _lock:
             _cache.pop(home.get("url", ""), None)           # a fresh answer, not the cached one
         result = confirm(home, row["public_key_hex"] or "", row["stable_id"] or "")
+        if is_busy(result):             # not asked: nothing written, due again in a few seconds
+            _looked[agent_id] = time.monotonic() - 60 + _BUSY_AGAIN_S
+            return
         result = settle(check, result)      # no answer is not a "no": kept or pending, tried again later
         with rs.DB_LOCK, rs.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
@@ -403,11 +474,14 @@ def pull_standing(agent_id: str, home: dict[str, Any], public_key_hex: str) -> b
         remote = (got.get("ids") or {}).get((public_key_hex or "").lower())
         if "error" in got or not remote:
             return False
-        problem, addrs = _resolve(url)
-        if problem:
-            return False
         host_id = rs.relay_id()
-        r = _get_listing(f"{url}/agents/{quote(remote, safe='')}/standing-statement?audience={host_id}", addrs)
+        with _Slot(url) as slot:               # the same few calls at once as the home check
+            if not slot.taken:
+                return False
+            problem, addrs = _resolve(url)
+            if problem:
+                return False
+            r = _get_listing(f"{url}/agents/{quote(remote, safe='')}/standing-statement?audience={host_id}", addrs)
         if r.status_code != 200:
             return False
         statement = r.json()

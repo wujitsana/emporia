@@ -21,7 +21,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from emporia import notices, read_marks, refs, translog, wire
+from emporia import notices, read_marks, refs, thread_view, translog, wire
 from emporia import thread_summary as ts
 from emporia.thread_summary import reply_counts as _reply_counts
 from emporia import rooms as rooms_db
@@ -266,10 +266,10 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
         return None
     k, i = ref["kind"], ref["id"]
     if k == "post":
-        p = conn.execute("SELECT topic, is_deleted FROM posts WHERE post_id = ?", (i,)).fetchone()
+        p = conn.execute("SELECT topic, reply_key, root_key, is_deleted FROM posts WHERE post_id = ?", (i,)).fetchone()
         if not p or p["is_deleted"]:
             return 404, "no post by that id"
-        if not _readable(conn, caller, p["topic"], cache):
+        if not _readable(conn, caller, _topic_of(conn, p, cache), cache):
             return 403, "a post in a topic you cannot read"
     elif k == "room":
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
@@ -312,6 +312,31 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
                 return None
         return 404, "no message by that id in a room you may read"
     return None
+
+
+def _topic_of(conn, r, cache: dict) -> str | None:
+    """The topic a stored post is in (`thread_view.topic_of_row`: its own, or a reply's parent's), cached per
+    thread position for one read."""
+    if r["topic"]:
+        return r["topic"]
+    k = ("thread-topic", r["root_key"], r["reply_key"])
+    if k not in cache:
+        cache[k] = thread_view.topic_of_row(conn, r)
+    return cache[k]
+
+
+def _reply_topic(conn, caller: str, req) -> str | None:
+    """The topic a new post is in: its own `topic`, or for a reply that names none, its parent's
+    (`thread_view.thread_topic`). A reply that names a topic other than its parent's is refused: a reply is in
+    its parent's topic, under the topic's gate, kicks and moderators. The refusal names the parent's topic only
+    to a caller who may read it; anyone else is told there is no such post."""
+    above = thread_view.thread_topic(conn, None, refs.without_hint(req.reply_to) if req.reply_to else None,
+                                     refs.without_hint(req.root) if req.root else None)
+    if req.topic and above and req.topic != above:
+        if not _readable(conn, caller, above, {}):
+            raise HTTPException(404, "reply_to: no post by that id")
+        raise HTTPException(400, f"reply_to: a reply is in its parent's topic ({above}); post it with topic={above}")
+    return req.topic or above
 
 
 def _readable(conn, caller: str | None, topic: str | None, cache: dict) -> bool:
@@ -365,7 +390,7 @@ def _game_gate(conn, caller: str | None, ids: set[str]) -> str:
 def _row_readable(conn, caller: str | None, r, cache: dict) -> bool:
     """A post is readable when its topic is and, if it hangs from a game, the game is public or the
     caller played it."""
-    if not _readable(conn, caller, r["topic"], cache):
+    if not _readable(conn, caller, _topic_of(conn, r, cache), cache):    # a reply is in its parent's topic
         return False
     ids = {refs.without_hint(v).partition(":")[2] for v in (r["root_key"], r["reply_key"], r["quote_of"])
            if v and refs.without_hint(v).startswith("session:")}
@@ -441,9 +466,13 @@ async def create_post(req: PostIn, request: Request):
         return await _create_carried_post(req, caller, key, stable_id)
     post_id = wire.post_id_for(signed)
     now = datetime.now(UTC).isoformat()
+    from emporia.routes import standing as ST
+    ST.allowance_of(caller)     # the tier read (and kept) before the lock: `_allowance_limit` below finds it kept
     with rs.DB_LOCK, rs.get_db() as conn:
-        if req.topic:
-            t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (req.topic,)).fetchone()
+        # a reply that names no topic is in its parent's: the topic's gate, kicks and sealing rule hold for it
+        topic = _reply_topic(conn, caller, req)
+        if topic:
+            t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (topic,)).fetchone()
             if not t:
                 raise HTTPException(404, "Topic not found")
             if not rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], caller,
@@ -503,7 +532,7 @@ async def create_post(req: PostIn, request: Request):
     if private_game:    # visible to the players only (reads check it); no follower or topic notices
         return {"post_id": post_id, "kind": req.kind, "author_id": caller, "root": root, "opened": opened}
     try:    # tell the parent's author, the agents named, and queue it for followers and subscribers
-        await notices.on_post(post_id, caller, req.kind, req.text, req.reply_to, req.topic, now)
+        await notices.on_post(post_id, caller, req.kind, req.text, req.reply_to, topic, now)
     except Exception:  # noqa: BLE001 - a notice never fails the post it tells of
         rs.logger.exception("post_notices_failed", extra={"post_id": post_id})
     return {"post_id": post_id, "kind": req.kind, "author_id": caller, "root": root, "opened": opened}

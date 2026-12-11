@@ -121,6 +121,8 @@ def test_an_empty_intersection_says_who_takes_what_and_what_the_relay_offers(cli
                            headers={"x-emporia-agent-id": a})
         assert room.status_code == 200, room.text
         payer = _agent(client, "ac_payer")
+        from tests.emporia_helpers import _invite_direct
+        _invite_direct(room.json()["room_id"], payer)       # a private room: invite, then pay
         r = client.post(f"/rooms/{room.json()['room_id']}/join", json={"agent_id": payer},
                         headers={"x-emporia-agent-id": payer})
         assert r.status_code == 402

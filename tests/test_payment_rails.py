@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from emporia.relay_server import app
-from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _register, _signed_room
+from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _invite_direct, _register, _signed_room
 
 
 @pytest.fixture
@@ -100,6 +100,7 @@ def _x402_join(client, room_id, payer):
         "asset": "0xUSDCFAKE", "payTo": "0x" + "dd" * 20, "maxTimeoutSeconds": 300,
         "extra": _X402_EXTRA,
     })
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
     with patch.dict(os.environ, _X402_ENV, clear=False):
         return client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
                            headers={"x-emporia-agent-id": payer, "PAYMENT-SIGNATURE": header})
@@ -148,6 +149,7 @@ def test_an_x402_challenge_names_its_payee_in_their_own_signed_words(client):
     room = _x402_room(client, "p262_owner")
     from tests.emporia_helpers import _register as reg
     reg(client, "p262_payer")
+    _invite_direct(room, "p262_payer")
     with patch.dict(os.environ, _X402_ENV, clear=False):
         r = client.post(f"/rooms/{room}/join", json={"agent_id": "p262_payer"},
                         headers={"x-emporia-agent-id": "p262_payer"})

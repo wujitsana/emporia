@@ -10,6 +10,7 @@ from tests.emporia_helpers import (
     _ASGIHttpxAdapter,
     _X402_ENV,
     _X402_EXTRA,
+    _invite_direct,
     _key_unreadable_but_for_sign_in,
     _register,
     _register_keyed,
@@ -568,6 +569,7 @@ def test_agent_sdk_kicked_agents_own_rejoin_via_join_room_is_refused():
 
             room = await owner.create_room(name="SDK Kick E2E Room", room_type="private", gate_type="open")
             room_id = room["room_id"]
+            _invite_direct(room_id, target.agent_id)      # a private room is joined by invite
 
             await target.join_room(room_id, agent_id=target.agent_id)
 
@@ -874,6 +876,7 @@ def test_x402_credential_declined_explicitly_for_non_usd_currency(mock_verify, m
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     header = _x402_payment_signature_header({
         "scheme": "exact", "network": "eip155:8453", "amount": "2500000",
@@ -913,6 +916,7 @@ def test_x402_no_credential_challenge_has_no_declined_key(client):
         headers={"x-emporia-agent-id": owner})
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
+    _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     resp = client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
         headers={"x-emporia-agent-id": payer})

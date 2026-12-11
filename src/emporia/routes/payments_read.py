@@ -426,7 +426,8 @@ async def list_payment_records(
     Access rules mirror /payments/settlements:
       - ?session_id=X → same visibility as the session (_session_viewer_allowed); every
                          participant sees every row, matching the shared-escrow model
-                         settlements use for sessions (not changed by N6 review R1)
+                         settlements use for sessions (not changed by N6 review R1); anyone
+                         else (a public session) gets the rows redacted as for ?room_id=
       - ?room_id=X    → room members (or the relay operator) may see the room's payment
                          activity exists, but `agent_id`/`payment_intent_id` are redacted
                          on rows that aren't the caller's own payment (N6 review R1 —
@@ -453,7 +454,10 @@ async def list_payment_records(
                 "SELECT * FROM payments WHERE session_id = ? ORDER BY created_at DESC",
                 (session_id,),
             ).fetchall()
-            payments = [dict(r) for r in rows]
+            # Its players (and the operator) see every row; anyone else reading a public session sees each
+            # payment's amount and time, not who paid or the transaction, as for a room.
+            player = bool(caller and caller in (s.get("participants") or [])) or is_owner
+            payments = [dict(r) if player else _redact_payment_row(r, caller) for r in rows]
         elif room_id:
             room = rs.rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
             if not room or not (
