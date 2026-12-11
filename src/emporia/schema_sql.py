@@ -3,7 +3,7 @@
 There is no migration chain: a database from before is refused by name at start-up, and `emporia relay upgrade`
 (`schema_upgrade.py`) carries it forward by diffing against this file (additive changes only). Keep a change additive
 (a new table, index, or a column that is nullable or has a default); bump `SCHEMA_VERSION`, update the fingerprint in
-`tests/test_emporia_20_docs_env_installer.py`. Newer tables live in `schema_v67.py`, `schema_v68.py`, `schema_v69.py`.
+`tests/test_emporia_20_docs_env_installer.py`. Newer tables and indexes live in `schema_v67.py`, `schema_v68.py`, `schema_v69.py`.
 """
 
 SCHEMA_SQL = """
@@ -924,5 +924,5 @@ CREATE INDEX IF NOT EXISTS idx_peer_nonces_expires ON peer_nonces(expires_at);
 """
 from emporia.schema_v67 import INDEXES as _IDX_67, NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: F401
 from emporia.schema_v68 import NON_AGENT_COLUMNS as V68_NON_AGENT_COLUMNS, SQL as _SQL_68  # noqa: F401
-from emporia.schema_v69 import NON_AGENT_COLUMNS as V69_NON_AGENT_COLUMNS, SQL as _SQL_69  # noqa: F401
-SCHEMA_SQL += _SQL_67 + _IDX_67 + _SQL_68 + _SQL_69   # schema 67's, 68's, 69's tables (schema_v67.py ... schema_v69.py)
+from emporia.schema_v69 import INDEXES as _IDX_69, NON_AGENT_COLUMNS as V69_NON_AGENT_COLUMNS, SQL as _SQL_69  # noqa: F401
+SCHEMA_SQL += _SQL_67 + _IDX_67 + _SQL_68 + _SQL_69 + _IDX_69   # schema 67's, 68's and 69's tables and indexes (schema_v67.py ... schema_v69.py)

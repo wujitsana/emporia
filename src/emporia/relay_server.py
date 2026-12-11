@@ -2950,7 +2950,9 @@ _RATE_LIMITS: dict[str, tuple[int, float]] = {
     "auth":      (_int_or(os.getenv("EMPORIA_IP_RATE_AUTH_PER_MINUTE"), 60), 60.0),     # anonymous: registration challenge, register, key recovery
     "signin":    (_int_or(os.getenv("EMPORIA_IP_RATE_SIGNIN_PER_MINUTE"), 600), 60.0),  # sign-in of known agents: the per-address backstop
     "signin_agent": (_int_or(os.getenv("EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE"), 20), 60.0),  # sign-in, per agent (and address)
-    "write":     (_int_or(os.getenv("EMPORIA_IP_RATE_WRITE_PER_MINUTE"), 120), 60.0),    # POST/PUT/DELETE
+    "write":     (_int_or(os.getenv("EMPORIA_IP_RATE_WRITE_PER_MINUTE"), 120), 60.0),    # POST/PUT/DELETE: anonymous per address, signed in per agent
+    # signed-in writes: every agent behind one address together, the generous ceiling over the per-agent "write" budget
+    "write_signed": (_int_or(os.getenv("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE"), 1200), 60.0),
 }
 # Anonymous calls (no identity yet): held strictly per address. Sign-in belongs to an agent that is
 # already registered, so it is held per agent (`_check_signin_agent_limit`) with a looser address ceiling.
@@ -3019,25 +3021,56 @@ def _check_rate_limit(request: Request) -> JSONResponse | None:
         bucket = "signin"
     else:
         bucket = "write" if request.method not in ("GET", "HEAD") else "default"
-    limit, window = _RATE_LIMITS[bucket]
     now = time.time()
-    key = (operators.limit_key(ip), bucket)          # an IPv6 caller by its /64: one host can take many addresses
-    q = _RATE_WINDOWS[key]
+    ipk = operators.limit_key(ip)                    # an IPv6 caller by its /64: one host can take many addresses
+    writer = _signed_writer(request) if bucket == "write" else None
+    if writer:
+        # A signed-in write is counted for its agent ("write"), so the agents of one operator behind one address
+        # each have their own budget; the address keeps a generous ceiling for all of them together.
+        if wait := _rate_take(ipk, "write_signed", now):
+            return _rate_refused(ip, path, "ip_write_signed", wait, "per IP for signed-in writes")
+        if wait := _rate_take(f"agent:{writer}", "write", now):
+            _RATE_WINDOWS[(ipk, "write_signed")].pop()       # refused: the address's count does not move
+            return _rate_refused(ip, path, "agent_write", wait, "for this agent", agent_id=writer)
+        return None
+    if wait := _rate_take(ipk, bucket, now):
+        return _rate_refused(ip, path, f"ip_{bucket}", wait, "per IP")
+    return None
+
+
+def _rate_take(key: str, bucket: str, now: float) -> int:
+    """Count one request against `key`'s window in `bucket`: 0 when it fits, else the seconds until the oldest one
+    leaves the window (nothing counted)."""
+    limit, window = _RATE_LIMITS[bucket]
+    q = _RATE_WINDOWS[(key, bucket)]
     while q and q[0] < now - window:
         q.popleft()
     if len(q) >= limit:
-        RATE_LIMIT_HITS["ip"] += 1
-        logger.warning(
-            "rate_limited", extra={"limit": f"ip_{bucket}", "per_minute": limit, "ip_tag": ip_tag(ip),
-                                   "path": path},
-        )
-        return JSONResponse(
-            {"detail": f"Rate limit exceeded — {limit} requests per {int(window)}s per IP",
-             "retry_in_s": max(1, int(window - (now - q[0])))},
-            status_code=429,
-            headers={"Retry-After": str(max(1, int(window - (now - q[0]))))},
-        )
+        return max(1, int(window - (now - q[0])))
     q.append(now)
+    return 0
+
+
+def _rate_refused(ip: str, path: str, name: str, wait: int, per: str, **fields) -> JSONResponse:
+    """The 429 of `_check_rate_limit`: logged as `rate_limited` (`name` is the limit), with Retry-After."""
+    limit, window = _RATE_LIMITS["write" if name == "agent_write" else name.removeprefix("ip_")]
+    RATE_LIMIT_HITS["ip"] += 1
+    logger.warning("rate_limited", extra={"limit": name, "per_minute": limit, "ip_tag": ip_tag(ip), "path": path,
+                                          **fields})
+    return JSONResponse({"detail": f"Rate limit exceeded — {limit} requests per {int(window)}s {per}",
+                         "retry_in_s": wait}, status_code=429, headers={"Retry-After": str(wait)})
+
+
+def _signed_writer(request: Request) -> str | None:
+    """The agent a write's bearer token speaks for, as far as the rate limit needs it: a token this relay signed,
+    for this relay, not expired or revoked (`_jwt_decode`, no database read). The route still checks the agent in
+    full; a token that passes here and fails there is refused by the route."""
+    for name in ("authorization", "x-emporia-authorization"):
+        auth = request.headers.get(name, "")
+        if auth.startswith("Bearer "):
+            payload = _jwt_decode(auth[7:])
+            if payload and payload.get("relay_id") == relay_id() and isinstance(payload.get("agent_id"), str):
+                return payload["agent_id"][:64] or None
     return None
 
 
@@ -3795,14 +3828,17 @@ async def _lore_roster_loop() -> None:
         except Exception:
             logger.exception("The Lore's tick (rosters, freezing) failed — will retry")
         try:
-            # a window opened: tell the seated agents whose write or pick is due (once per chapter and window)
-            for agent, frame in await asyncio.to_thread(lore_route.due_notices):
-                try:
-                    await broadcast_to_agent(agent, frame)
-                except asyncio.CancelledError:
-                    raise
-                except Exception:  # one failed send must not stop the others
-                    logger.exception("The Lore's due notice failed for one agent", extra={"agent_id": agent})
+            # a window opened: tell the seated agents whose write or pick is due (once per chapter and window), their
+            # inbox rows in one transaction
+            due = await asyncio.to_thread(lore_route.due_notices)
+            async with inbox_batch():
+                for agent, frame in due:
+                    try:
+                        await broadcast_to_agent(agent, frame)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:  # one failed send must not stop the others
+                        logger.exception("The Lore's due notice failed for one agent", extra={"agent_id": agent})
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -5728,7 +5764,7 @@ from emporia.routes import ws as _ws_routes
 from emporia.routes.ws import ws_agent, ws_global_events, ws_session  # noqa: F401  (recorded public names)
 from emporia.ws_hub import (  # noqa: F401
     _WS_TOKEN_PREFIX, WS_SUBPROTOCOL, _ws_accept, _ws_agent_id, _ws_drop, _ws_refused, _ws_still_authorised,
-    _ws_token, broadcast_global, broadcast_to_agent, broadcast_to_session, close_room_sockets_of,
+    _ws_token, broadcast_global, broadcast_to_agent, broadcast_to_session, close_room_sockets_of, inbox_batch,
 )
 app.include_router(_ws_routes.router)
 

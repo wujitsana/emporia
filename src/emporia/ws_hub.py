@@ -10,8 +10,12 @@ these functions that tests patch, so a patch on `relay_server.<name>` still reac
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import uuid
+from collections import deque
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -73,12 +77,174 @@ def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -
 
 
 async def _ws_drop(key: str, ws: WebSocket) -> None:
+    """A socket whose authority lapsed: out of its set now, closed 1008 by a task of its own (a socket that stopped
+    reading holds up no broadcast, nor the move lock a broadcast may run under). The close starts before this
+    returns."""
+    _forget_socket(key, ws)
+    _close_later(ws, 1008, WS_SEND_TIMEOUT_S)
+    await asyncio.sleep(0)
+
+
+# ── the fan-out: each socket has its own queue, sent by its own task ──────────────────────────────────────────────
+#
+# A broadcast puts the frame in each socket's queue and returns; a task per socket sends its queue in order. So a
+# move never waits on a socket: a reader that stopped reading (its buffers full) holds up only its own queue, and
+# after `WS_SEND_TIMEOUT_S` on one frame, or `WS_SEND_QUEUE` frames waiting, it is closed and dropped. Each socket
+# still gets its frames in the order they were sent.
+
+#: Seconds one frame may take to reach one socket before the socket is closed as stalled.
+WS_SEND_TIMEOUT_S = 5.0
+#: Frames that may wait for one socket; one more and the socket is closed as stalled.
+WS_SEND_QUEUE = 256
+
+
+class _Outbox:
+    __slots__ = ("queue", "task")
+
+    def __init__(self) -> None:
+        self.queue: deque[tuple[str, dict[str, Any]]] = deque()
+        self.task: asyncio.Task | None = None
+
+
+_OUTBOXES: dict[Any, _Outbox] = {}
+
+
+def _post(key: str, ws: WebSocket, message: dict[str, Any]) -> None:
+    """Queue `message` for `ws` (registered under `key`); its sender starts at the caller's next await."""
+    box = _OUTBOXES.get(ws)
+    if box is None:
+        box = _OUTBOXES[ws] = _Outbox()
+    if len(box.queue) >= WS_SEND_QUEUE:
+        _stalled(key, ws, "queue")
+        return
+    box.queue.append((key, message))
+    if box.task is None or box.task.done():
+        box.task = asyncio.get_running_loop().create_task(_send_queue(ws, box))
+
+
+async def _send_queue(ws: WebSocket, box: _Outbox) -> None:
+    try:
+        while box.queue:
+            key, message = box.queue[0]
+            try:
+                async with asyncio.timeout(WS_SEND_TIMEOUT_S):
+                    await ws.send_json(message)
+            except TimeoutError:
+                _stalled(key, ws, "timeout")
+                return
+            except Exception:  # noqa: BLE001 — a socket that fails to send is dropped from the set
+                _forget_socket(key, ws)
+                return
+            box.queue.popleft()
+    finally:
+        if _OUTBOXES.get(ws) is box:
+            _OUTBOXES.pop(ws, None)
+
+
+def _forget_outbox(ws: Any) -> None:
+    box = _OUTBOXES.pop(ws, None)
+    if box is not None:
+        box.queue.clear()
+        if box.task is not None and not box.task.done() and box.task is not asyncio.current_task():
+            box.task.cancel()
+
+
+def _forget_socket(key: str, ws: Any) -> None:
     rs.ws_connections[key].discard(ws)
     rs._ws_auth.pop(ws, None)
+    _forget_outbox(ws)
+
+
+def _stalled(key: str, ws: Any, why: str) -> None:
+    """A socket that stopped reading: dropped from its set, its queue emptied, and closed in the background."""
+    _forget_socket(key, ws)
+    rs.logger.warning("ws_send_stalled", extra={"why": why, "channel": key.split(":", 1)[0] if ":" in key else "session"})
+    _close_later(ws, 1013, 1.0)
+
+
+def _close_later(ws: Any, code: int, timeout: float) -> None:
+    """Close `ws` with `code` in a task of its own, given at most `timeout` seconds."""
+    async def close() -> None:
+        try:
+            async with asyncio.timeout(timeout):
+                await ws.close(code=code)
+        except Exception:  # noqa: BLE001 - already gone, or too slow to say goodbye to: it is going either way
+            pass
+    _CLOSING.add(task := asyncio.get_running_loop().create_task(close()))
+    task.add_done_callback(_CLOSING.discard)
+
+
+_CLOSING: set[asyncio.Task] = set()
+
+
+async def _sent() -> None:
+    """Let the senders just queued start: a socket that reads takes its frame before the broadcast returns."""
+    await asyncio.sleep(0)
+
+
+# Inbox rows of a fan-out, written in one transaction (`inbox_batch`).
+_INBOX_SQL = ("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
+              "VALUES (?, ?, ?, ?, ?)")
+
+
+class _InboxBatch:
+    __slots__ = ("rows", "sends", "open")
+
+    def __init__(self) -> None:
+        self.rows: list[tuple] = []
+        self.sends: list[tuple[str, Any, dict[str, Any]]] = []
+        self.open = True
+
+
+_INBOX_BATCH: ContextVar[_InboxBatch | None] = ContextVar("emporia_inbox_batch", default=None)
+
+
+@contextlib.asynccontextmanager
+async def inbox_batch():
+    """Every `broadcast_to_agent` in the block stores its inbox row in ONE transaction when the block ends, and its
+    live frames are queued then, after the rows exist (a frame is never marked read before its row is stored).
+    Nested blocks write with the outermost. A task started inside the block and still running after it (a
+    reminder) writes its own rows as usual: a closed batch takes nothing."""
+    if (outer := _INBOX_BATCH.get()) is not None and outer.open:
+        yield
+        return
+    batch = _InboxBatch()
+    token = _INBOX_BATCH.set(batch)
     try:
-        await ws.close(code=1008)
-    except Exception:  # noqa: BLE001 - already gone
-        pass
+        yield
+    finally:
+        batch.open = False
+        _INBOX_BATCH.reset(token)
+        for key, ws, frame in batch.sends:
+            _post(key, ws, frame)
+        _store_batch(batch.rows)
+        if batch.sends:
+            await _sent()
+
+
+def _write_inbox(rows: list[tuple]) -> None:
+    if rows:
+        with rs.get_db() as conn:
+            conn.executemany(_INBOX_SQL, rows)
+
+
+def _store_batch(rows: list[tuple]) -> None:
+    """A batch's rows in one transaction; when that fails (logged `inbox_batch_write_failed`), each row on its own,
+    so one bad moment or one bad row loses no other notice of the move. A row that still fails is logged
+    (`inbox_rows_lost`, which `relay watch` counts); the live frame still goes."""
+    try:
+        _write_inbox(rows)
+        return
+    except Exception:  # noqa: BLE001 — the move is saved already; its notices are written one by one below
+        rs.logger.warning("inbox_batch_write_failed", extra={"rows": len(rows)}, exc_info=True)
+    lost = 0
+    for row in rows:
+        try:
+            _write_inbox([row])
+        except Exception:  # noqa: BLE001 — counted and logged below; the other rows still go in
+            lost += 1
+    if lost:
+        rs.logger.error("inbox_rows_lost", extra={"rows": lost, "of": len(rows)})
 
 
 async def close_room_sockets_of(room_id: str, agent_id: str) -> None:
@@ -93,20 +259,17 @@ async def broadcast_to_session(session_id: str, message: dict[str, Any]) -> None
     """Send to every socket under the key `session_id`: a game's id, or `room:<id>` for a room. The session is
     read once, and only when a signed-in session socket is there to re-check against it (a room's sockets are
     checked by token and membership and need no session)."""
-    dead: set[WebSocket] = set()
     watched = any((rs._ws_auth.get(w) or {}).get("session_id") for w in rs.ws_connections.get(session_id, ()))
     sess = rs.load_session(session_id) if watched else None
+    queued = False
     for ws in list(rs.ws_connections.get(session_id, set())):
         if ws in rs._ws_auth and not rs._ws_still_authorised(ws, sess):
             await rs._ws_drop(session_id, ws)
             continue
-        try:
-            await ws.send_json(message)
-        except Exception:  # noqa: BLE001 — a socket that fails to send is dropped from the set
-            dead.add(ws)
-    for ws in dead:
-        rs.ws_connections[session_id].discard(ws)
-        rs._ws_auth.pop(ws, None)
+        _post(session_id, ws, message)       # sent by the socket's own task: a stalled reader holds up no one
+        queued = True
+    if queued:
+        await _sent()
 
 
 async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type: str | None = None) -> None:
@@ -115,25 +278,25 @@ async def broadcast_to_agent(agent_id: str, message: dict[str, Any], event_type:
     # agent can mark it read; without it every event pushed live stayed unread
     # for ever (alpha and beta each held over 100 turn notices).
     inbox_id = f"ibx_{uuid.uuid4().hex[:12]}"
-    dead: set[WebSocket] = set()
+    frame = {**message, "inbox_id": inbox_id}
+    sockets = []
     for ws in list(rs.ws_connections.get(key, set())):
         if not rs._ws_still_authorised(ws):
             await rs._ws_drop(key, ws)
             continue
-        try:
-            await ws.send_json({**message, "inbox_id": inbox_id})
-        except Exception:  # noqa: BLE001 — a socket that fails to send is dropped from the set
-            dead.add(ws)
-    for ws in dead:
-        rs.ws_connections[key].discard(ws)
+        sockets.append(ws)
     # Persist to inbox so agents can poll even without a WS connection
-    now_iso = datetime.now(UTC).isoformat()
-    with rs.get_db() as conn:
-        conn.execute(
-            "INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message), now_iso),
-        )
+    row = (inbox_id, agent_id, event_type or message.get("type", "unknown"), json.dumps(message),
+           datetime.now(UTC).isoformat())
+    if (batch := _INBOX_BATCH.get()) is not None and batch.open:
+        batch.rows.append(row)                                  # stored, then sent, when the batch ends
+        batch.sends.extend((key, ws, frame) for ws in sockets)
+        return
+    for ws in sockets:
+        _post(key, ws, frame)    # queued only: nothing is sent before the row below is stored (no await between)
+    _write_inbox([row])
+    if sockets:
+        await _sent()
 
 
 async def _ws_refused(ws: WebSocket) -> bool:

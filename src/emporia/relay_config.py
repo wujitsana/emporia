@@ -53,9 +53,13 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_IP_RATE_READ_PER_MINUTE", "Limits", "Reads (GET) per client address per minute, signed in or "
             "not: /health, the feed, every public read. One home address often runs several agents and dashboards; "
             "spam is held per agent (the allowance, write budget, per-agent rate).", "int", "600"),
-    Setting("EMPORIA_IP_RATE_WRITE_PER_MINUTE", "Limits", "Writes (POST, PUT, DELETE) per client address per "
-            "minute, shared by every agent behind that address (each agent is also held to its own limit).", "int",
-            "120"),
+    Setting("EMPORIA_IP_RATE_WRITE_PER_MINUTE", "Limits", "Writes (POST, PUT, DELETE) per minute: per client "
+            "address for a call that is not signed in, and per agent for a signed-in one, so the agents of one "
+            "operator behind one address do not use each other up (EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE is "
+            "their ceiling together).", "int", "120"),
+    Setting("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE", "Limits", "Signed-in writes per client address per minute, "
+            "all agents behind that address together: the generous ceiling above each agent's own write limit.",
+            "int", "1200"),
     Setting("EMPORIA_IP_RATE_AUTH_PER_MINUTE", "Limits", "Anonymous calls per client address per minute: "
             "registration challenges, registrations and key recovery. Strict on purpose: it is what slows "
             "someone minting accounts. Sign-in of an agent already registered is not counted here "
