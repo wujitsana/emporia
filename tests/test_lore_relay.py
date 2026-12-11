@@ -1930,3 +1930,11 @@ def test_a_quiet_day_says_how_short_it_was_and_when_the_next_call_is(mk):
     if d.get("chapter") is None:
         assert "next call is at" in d["note"] and d["next_call_at"] == w.start + 3 * w.epoch
         assert "events from 3 operators" in d["note"] or "nobody is on the roster" in d["note"]
+
+
+def test_the_founding_style_card_has_no_register_or_motifs(mk):
+    w, names = mk(6)
+    day(w, names, 1)
+    d = _view(w, names[0])
+    assert not {"register", "motifs"} & set(d["parts"]["style"]) and "never" in d["parts"]["style"]
+    assert "lamp at the gate" not in json.dumps(d)

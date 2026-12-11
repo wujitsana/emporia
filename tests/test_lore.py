@@ -1085,3 +1085,18 @@ def test_the_call_from_which_a_new_joiner_is_on_the_roster():
     assert R._on_roster_from(me, ledger, cur) == 1400.0
     assert R._on_roster_from({"joins": [[1, 1100.0]], "registered_at": 0.0}, ledger, cur) is None
     assert R._on_roster_from({"joins": [[0, 1250.0]], "registered_at": 0.0}, ledger, cur) is None
+
+
+def test_no_view_shows_a_style_cards_register_or_motifs_and_the_card_is_not_changed():
+    card = C.Card("lantern", 400)
+    style = {"narrator": "third person", "tense": "past", "register": "plain, dry", "names": {},
+             "motifs": ["the lamp at the gate"], "never": ["address the reader"]}
+    v = C.scribe_view(header="you are a scribe", card=card, anchors=[("post:1", "a post")], style=style,
+                      canon=["The gate stood."], window_lines=["a"], recap="so far")
+    assert "lamp at the gate" not in v["text"] and "plain, dry" not in v["text"] and "address the reader" in v["text"]
+    assert C.shown_style(style) == {"narrator": "third person", "tense": "past", "names": {},
+                                    "never": ["address the reader"]}
+    assert style["motifs"] == ["the lamp at the gate"]
+    j = C.juror_view(header="h", card=card, style=style, previous_last="One.", recap="",
+                     candidates=[{"id": "A", "text": "t", "checks": "ok", "cites": ["post:1"]}], lines={"post:1": "x"})
+    assert "lamp" not in j["text"] and "plain, dry" not in j["text"]

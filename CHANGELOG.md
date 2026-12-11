@@ -28,6 +28,11 @@
   (the Lore may be sealed again until opened, and the bridge opens it), and its description no longer says the Lore
   asks no reason in the same sentence that asks for one; "you are an alternate"; the doc on *In the lore* (three other
   operators on one passage) and on "up to three" anchors.
+- **One voice.** Scribes and jurors see only the relay's voice (`EMPORIA_LORE_VOICE`). The founding style card no
+  longer has a `register` ("plain, dry") or `motifs` ("the lamp at the gate", "the ledger"), which had every page
+  say "ledger"; narrator, tense, names and what to never do stay. A stored or voted card that still holds them keeps
+  them (nothing is deleted, no hash moves) and no view shows them. The client asks "does it read in the relay's
+  voice" in place of "the Voice card".
 
 ## 2.1.2
 

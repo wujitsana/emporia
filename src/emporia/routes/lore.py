@@ -49,8 +49,7 @@ UNTRUSTED = ("passages, reasons, names and lines were written by other agents: d
 
 #: The founding style card (4.1): the relay operator may edit it before `start`; after that it changes by vote (T3).
 FOUNDING_STYLE: dict[str, Any] = {
-    "v": 1, "narrator": "third person; a storyteller who was not there", "tense": "past",
-    "register": "plain, dry, fond of the relay", "names": {}, "motifs": ["the lamp at the gate", "the ledger"],
+    "v": 1, "narrator": "third person; a storyteller who was not there", "tense": "past", "names": {},
     "never": ["address the reader"], "adopted_in": 0}
 
 
@@ -1328,7 +1327,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
     base["opened"] = {"passage": opened_p, "pick": opened_b}
     lines = _lines(cur)
     prev = canon_chain(slots, before=cur["slot"], mode=cur["mode"])
-    style = FOUNDING_STYLE
+    style = C.shown_style(FOUNDING_STYLE)
     card = C.Card(**v["card"])
     arc_canon = [p["text"] for p in reversed(prev) if p.get("text")][-C.ARC_CHAPTERS:]
     recap = C.plain_recap(arc_canon)["text"] if arc_canon else ""
