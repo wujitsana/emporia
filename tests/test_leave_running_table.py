@@ -38,9 +38,8 @@ LONG_AGO = "2000-01-01T00:00:00+00:00"
 
 def _quit(client, sid, who):
     """A seat leaves a started table through /abandon with its own signed leave (the unsigned one is refused), as a 2.1.3
-    client does: the leave signs the step the table stands at."""
-    step = client.get(f"/sessions/{sid}", headers=_hdr(who)).json()["step_number"]
-    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(sid, who, step), headers=_hdr(who))
+    client does: the leave signs its place in the log (a witness)."""
+    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, who), headers=_hdr(who))
 
 
 @pytest.fixture
@@ -61,7 +60,7 @@ def _walked(client, agent):
 
 def _after_leave(mod, state: SessionState, leaver: str) -> SessionState:
     """`state` with `leaver` marked out, as the relay's `_leave_running` writes it (metadata only, never data)."""
-    mark = {"step": state.step_number, **mod.seat_left(state, leaver, rand_game.now().timestamp())}
+    mark = {"step": state.step_number, **mod.seat_left(state, leaver)}
     return SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                         metadata=leavers.with_left(state.metadata, leaver, mark))
 
@@ -241,13 +240,31 @@ def test_a_tesseract_seat_that_left_is_out_from_the_round_it_was_in(beacon_chain
     state = mod.initial_state(seats, {"players": 3, "rand": {"scope": "s", "commits": commits}})
     now = TS._ts(state.data["phase_started_at"]) + 1
     assert TS.flow(state.data, now)["pending"] == seats
-    assert mod.seat_left(state, "c", now) == {"epoch": 1}
+    assert mod.seat_left(state, "c") == {"epoch": 1}
     out_now = TS.flow({**state.data, "_left": {"c": {"epoch": 1}}}, now)
     assert out_now["out"] == {"c"} and out_now["pending"] == ["a", "b"], "waited on no more"
     later = TS.flow({**state.data, "_left": {"c": {"epoch": 2}}}, now)
     assert later["pending"] == seats and later["out"] == set(), "it left in round 2: round 1 was still its own"
     secrets = TS.flow({**state.data, "_left": {"c": {"epoch": TS.EPOCHS + 1}}}, float("inf"))
     assert secrets["phase"] == "secrets" and "c" not in secrets["pending"] and "c" in secrets["out"]
+
+
+def test_a_tesseract_mark_is_read_from_the_log_order_and_never_from_a_time(beacon_chain):
+    """B-WITNESS-5 (6c): out from the first round with no own open before the leave; a push it opened counts; a round a
+    later round's act has closed is no round it was in. The same table, read at any time, gives the same mark."""
+    seats = ["a", "b", "c"]
+    commits = {p: {"hash": f"{i:02d}" * 32, "beacon_round": beacon_chain.round() + 100, "seat": i, "at": "x",
+                   "signature": "y"} for i, p in enumerate(seats)}
+    mod = TS.TesseractModule()
+    state = mod.initial_state(seats, {"players": 3, "rand": {"scope": "s", "commits": commits}})
+    at = lambda **kw: SessionState(data={**state.data, **kw}, current_agent="", step_number=0, metadata=state.metadata)  # noqa: E731
+    assert mod.seat_left(at(), "c") == {"epoch": 1}, "nothing logged: out from round 1"
+    assert mod.seat_left(at(seals={"1": {"c": {"commitment": "x"}}}), "c") == {"epoch": 1}, "a seal not opened is not opened"
+    assert mod.seat_left(at(seals={"1": {"c": {}}}, opens={"1": {"c": {}}}), "c") == {"epoch": 2}, "a push it opened counts"
+    assert mod.seat_left(at(seals={"2": {"a": {}}}, opens={"1": {"c": {}}}), "c") == {"epoch": 2}, "round 2 is still its own"
+    assert mod.seat_left(at(seals={"2": {"a": {}}}), "c") == {"epoch": 2}, "round 1 closed: a later round has an act"
+    full = {str(e): {"c": {}} for e in range(1, TS.EPOCHS + 1)}
+    assert mod.seat_left(at(seals=full, opens=full), "c") == {"epoch": TS.EPOCHS + 1}
 
 
 # ── the one shared path on the relay ─────────────────────────────────────────────────────────────────────────
@@ -491,7 +508,7 @@ def test_the_leave_is_logged_as_the_seats_signed_act_in_the_hash_chain(client):
     (entry,) = [e for e in log if e.get("action") == "leave"]
     assert entry["sender"] == leavers.LEAVE_SENDER and "stable_id" not in entry and "step_number" not in entry, \
         "a 2.1.2 verifier cannot match the entry to a player: it says unchecked, never fail"
-    assert entry["payload"]["agent_id"] == a and entry["payload"]["step"] == 0 and entry["signature"]
+    assert entry["payload"]["agent_id"] == a and entry["signature"]
 
 
 def test_verify_takes_an_honest_two_seat_forfeit(client):
@@ -705,7 +722,7 @@ def test_a_liars_dice_leave_before_the_call_keeps_the_cup_off_the_table():
     mod = LD.LiarsDiceModule()
     data = {**_dice_after_call(["c"]), "ended": None}
     state = SessionState(data=data, current_agent="a", step_number=2, metadata={"participants": list("abc")})
-    assert mod.seat_left(state, "c", 0.0) == {}
+    assert mod.seat_left(state, "c") == {}
 
 
 def _auction_in_secrets(absent):
@@ -753,4 +770,4 @@ def test_an_auction_leave_before_any_bid_is_sealed_keeps_the_bid_off_the_table()
     mod = CV.CommonValueAuctionModule()
     data = {**_auction_in_secrets(["b"]), "phase": "commit", "ended": None, "revealed": {}, "commitments": {"a": "1" * 64}}
     state = SessionState(data=data, current_agent="b", step_number=4, metadata={"participants": list("abc")})
-    assert "owed" not in mod.seat_left(state, "b", 0.0)
+    assert "owed" not in mod.seat_left(state, "b")

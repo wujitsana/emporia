@@ -15,12 +15,11 @@ rest of the suite states no rule).
 from __future__ import annotations
 
 import copy
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
-from emporia import beacon_clock, beacon_game, rand, rand_client, rand_confirm, rand_moves, signing
+from emporia import beacon_clock, beacon_game, rand, rand_client, rand_confirm, rand_moves, signing, turn_witness
 from tests import beacon_chain as BC
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -84,8 +83,8 @@ def _readings(p: F.Played, monkeypatch, capsys) -> dict[str, str]:
     return {k: v.verdict for k, v in got.items()}
 
 
-def _sign(agent: str, session_id: str, seat: int, closed: str, rnd: int, latest: int, at: str) -> str:
-    return signing.sign(agent, "rand-confirm", session_id, agent, seat, closed, rnd, latest, at)
+def _sign(agent: str, session_id: str, seat: int, closed: str, rnd: int, witness: dict[str, Any]) -> str:
+    return signing.sign(agent, "rand-confirm", session_id, agent, seat, closed, rnd, witness)
 
 
 def _body(relay, t: BC.Table, agent: str, **change: Any) -> dict[str, Any]:  # noqa: F811
@@ -95,10 +94,11 @@ def _body(relay, t: BC.Table, agent: str, **change: Any) -> dict[str, Any]:  # n
     rows = list(commits.values())
     rnd = change.get("round", max(c["beacon_round"] for c in rows))
     closed = change.get("closed", rand.closed_hash(rows))
-    latest = change.get("latest", rand.round_at(beacon_clock.now()))
-    at = change.get("at", datetime.fromtimestamp(beacon_clock.now(), UTC).isoformat())
-    return {"closed": closed, "round": rnd, "latest": latest, "at": at,
-            "signature": change.get("signature") or _sign(agent, t.sid, commits[agent]["seat"], closed, rnd, latest, at)}
+    seen = change.get("seen", rand.round_at(beacon_clock.now()))
+    head = relay.client.get(f"/sessions/{t.sid}", headers={"x-emporia-agent-id": agent}).json()
+    witness = {"prev": change.get("prev") or turn_witness.head_of_session(head), "seen": seen}
+    return {"closed": closed, "round": rnd, "witness": witness,
+            "signature": change.get("signature") or _sign(agent, t.sid, commits[agent]["seat"], closed, rnd, witness)}
 
 
 def _post(relay, t: BC.Table, agent: str, body: dict[str, Any]):  # noqa: F811
@@ -171,7 +171,7 @@ def test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader(r
     commits[t.agents[1]]["hash"] = "ab" * 32            # the last commitment, as seat 0 was shown it
     other = rand.closed_hash(commits.values())
     mine = _entry(played.record["log"], t.agents[0])["payload"]
-    sig = _sign(t.agents[0], t.sid, 0, other, mine["round"], mine["latest"], mine["at"])
+    sig = _sign(t.agents[0], t.sid, 0, other, mine["round"], mine["witness"])
 
     def shown_another(log):
         e = _entry(log, t.agents[0])
@@ -192,15 +192,14 @@ def test_a_confirmation_the_relay_kept_away_reads_unverified(relay, monkeypatch,
 
 
 def test_a_confirmation_that_is_not_its_seats_own_signature_or_too_late_or_about_another_round_fails(relay, monkeypatch):  # noqa: F811
-    """B-COMMIT-6: the signature, the reading (4 rounds before the round), the signing time (before the round could be
-    known) and the round are each checked."""
+    """B-COMMIT-6: the signature, the reading (`seen` more than the margin before the round, as every witness) and the
+    round are each checked; the time it was signed is the witness's, never an `at`."""
     t, played = _played(relay, monkeypatch)
     a0 = t.agents[0]
     mine = _entry(played.record["log"], a0)["payload"]
     cases = {
         "signature": {"signature": "00" * 64},
-        "reading": {"latest": mine["round"] - 3},
-        "late": {"at": datetime.fromtimestamp(rand.round_time(mine["round"]), UTC).isoformat()},
+        "reading": {"witness": {**mine["witness"], "seen": mine["round"] - 1}},
         "round": {"round": mine["round"] + 1},
     }
     for name, change in cases.items():
@@ -231,20 +230,22 @@ def test_the_route_keeps_a_good_confirmation_once_and_refuses_each_wrong_one(rel
     wrong = _post(relay, t, a0, _body(relay, t, a0, closed="ef" * 32))
     assert wrong.status_code == 409 and "table_changed" in wrong.text
     assert _post(relay, t, a0, _body(relay, t, a0, round=rnd + 1)).status_code == 409
-    assert _post(relay, t, a0, _body(relay, t, a0, latest=rnd - 3)).status_code == 400, "less than 4 rounds before"
+    assert _post(relay, t, a0, _body(relay, t, a0, seen=rnd - 1)).status_code == 400, "too near by its own reading"
+    stale = _post(relay, t, a0, _body(relay, t, a0, prev="ab" * 32, seen=rnd - 4))
+    assert stale.status_code == 409 and "table_changed" in stale.text, "B-WITNESS-1: strict prev"
     assert _post(relay, t, a0, _body(relay, t, a0, signature="00" * 64)).status_code == 403
     assert _rule(relay.raw(t.sid, a0))["confirms"] == {}, "nothing stored for a refused one"
     good = _body(relay, t, a0)
     assert _post(relay, t, a0, good).status_code == 200
     assert _post(relay, t, a0, good).status_code == 200, "the same body again answers the same"
-    other = _body(relay, t, a0, latest=rand.round_at(beacon_clock.now()) - 1)
+    other = _body(relay, t, a0, seen=rand.round_at(beacon_clock.now()) - 1)
     assert _post(relay, t, a0, other).status_code == 409, "a different one is refused"
     in_log = [e for e in relay.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": a0}).json()["chain"]
               if e.get("action") == "rand_confirm"]
     assert len(in_log) == 1 and in_log[0]["sender"] == "table" and in_log[0]["payload"]["agent_id"] == a0 and in_log[0]["signature"] == good["signature"], \
         "the confirmation joins the public log once, as the signed payload"
     held = _rule(relay.raw(t.sid, a0))["confirms"][a0]
-    assert held["closed"] == good["closed"] and held["latest"] == good["latest"] and "seen_at" in held
+    assert held["closed"] == good["closed"] and held["witness"] == good["witness"] and "seen_at" in held
 
 
 def test_the_route_takes_none_once_the_table_s_round_is_too_near(relay, monkeypatch):  # noqa: F811
@@ -306,12 +307,14 @@ def test_a_seat_that_confirmed_plays_on_whatever_the_relay_recorded(relay, monke
 
 
 def test_a_reading_too_near_the_round_signs_nothing():
-    """B-COMMIT-6: `confirm_plan` signs only when the newest round read is 4 rounds before the table's; never twice."""
+    """B-COMMIT-6: `confirm_plan` signs only when the newest round read covers the table's round (the one margin); the
+    same body is returned for the head it still reads, and signed again for another head (409 `table_changed`)."""
     rnd, now = 5000, rand.round_time(4990)
     commits = {"a": {"hash": "11" * 32, "beacon_round": rnd - 2, "seat": 0, "at": "x", "signature": "s"},
                "b": {"hash": "22" * 32, "beacon_round": rnd, "seat": 1, "at": "x", "signature": "s"}}
     rule = rand_confirm.rule(commits, ["a", "b"], ["a"])
-    sess = {"session_id": "s1", "module_type": DICE, "status": "active",
+    head = "ab" * 32
+    sess = {"session_id": "s1", "module_type": DICE, "status": "active", "log_head": head,
             "config": {"players": 2, "rand": {"commits": commits}},
             "state": {"data": {"rand": {"commits": commits}}, "metadata": {rand_confirm.RULE_KEY: rule}}}
     rec = {"hash": "11" * 32, "seat": 0}
@@ -320,13 +323,17 @@ def test_a_reading_too_near_the_round_signs_nothing():
     def sign(*args):
         signed.append(args)
         return "sig"
-    assert rand_client.confirm_plan(sess, rec, "a", now, latest=rnd - 3, sign=sign) is None and not signed
-    body = rand_client.confirm_plan(sess, rec, "a", now, latest=rnd - 4, sign=sign)
+    assert rand_client.confirm_plan(sess, rec, "a", now, sign, lambda: rnd - 1) is None and not signed
+    rec = {"hash": "11" * 32, "seat": 0}
+    body = rand_client.confirm_plan(sess, rec, "a", now, sign, lambda: rnd - 4)
     assert body and body["round"] == rnd and body["closed"] == rule["closed"] and len(signed) == 1
-    assert rand_client.confirm_plan(sess, rec, "a", now, latest=rnd - 4, sign=sign) == body and len(signed) == 1
+    assert body["witness"] == {"prev": head, "seen": rnd - 4} or body["witness"]["prev"] == head
+    assert rand_client.confirm_plan(sess, rec, "a", now, sign, lambda: rnd - 4) == body and len(signed) == 1
+    again = rand_client.confirm_plan({**sess, "log_head": "cd" * 32}, rec, "a", now, sign, lambda: rnd - 4)
+    assert again and again["witness"]["prev"] == "cd" * 32 and len(signed) == 2, "the log moved: signed again"
     rand_client.confirm_sent(rec)
-    assert rand_client.confirm_plan(sess, rec, "a", now, latest=rnd - 4, sign=sign) is None
-    assert rand_client.confirm_plan(sess, {"hash": "99" * 32}, "a", now, latest=rnd - 4, sign=sign) is None, "not its own"
+    assert rand_client.confirm_plan(sess, rec, "a", now, sign, lambda: rnd - 4) is None
+    assert rand_client.confirm_plan(sess, {"hash": "99" * 32}, "a", now, sign, lambda: rnd - 4) is None, "not its own"
 
 
 def test_the_latest_round_is_read_from_drand_and_the_clock_never_the_relay():
@@ -342,7 +349,7 @@ def test_a_confirmation_with_any_reading_never_changes_the_tables_round(relay, m
     """B-COMMIT-6: confirmations witness; the round stays the latest any commitment names."""
     t = _open(relay.table(BC.GAMES[DICE]), (True, True), monkeypatch)
     before = relay.raw(t.sid, t.agents[0])["state"]["data"]["rand"]["round"]
-    assert _post(relay, t, t.agents[0], _body(relay, t, t.agents[0], latest=1)).status_code == 200
+    assert _post(relay, t, t.agents[0], _body(relay, t, t.agents[0], seen=1)).status_code == 200
     assert relay.raw(t.sid, t.agents[0])["state"]["data"]["rand"]["round"] == before
 
 
@@ -351,7 +358,7 @@ def test_a_players_own_verify_catches_a_record_that_is_not_the_set_it_confirmed(
     confirmation the table holds under its name."""
     commits = {"a": {"hash": "11" * 32, "beacon_round": 5, "seat": 0}, "b": {"hash": "22" * 32, "beacon_round": 6, "seat": 1}}
     closed = rand.closed_hash(commits.values())
-    mine = {"closed": closed, "round": 6, "latest": 1, "at": "t", "signature": "s"}
+    mine = {"closed": closed, "round": 6, "witness": {"prev": "ab" * 32, "seen": 1}, "signature": "s"}
     sess = {"config": {"rand": {"commits": commits}},
             "state": {"metadata": {rand_confirm.RULE_KEY: {"confirms": {"a": dict(mine)}}}}}
     rec = {"hash": "11" * 32, "seat": 0, "confirm": mine}
@@ -360,7 +367,7 @@ def test_a_players_own_verify_catches_a_record_that_is_not_the_set_it_confirmed(
     swapped["config"]["rand"]["commits"]["b"]["hash"] = "33" * 32
     assert any("closed set this machine confirmed" in p for p in rand_client.local_record_problems(swapped, rec, "a"))
     changed = copy.deepcopy(sess)
-    changed["state"]["metadata"][rand_confirm.RULE_KEY]["confirms"]["a"]["latest"] = 2
+    changed["state"]["metadata"][rand_confirm.RULE_KEY]["confirms"]["a"]["witness"] = {"prev": "ab" * 32, "seen": 2}
     assert any("not the one this machine signed" in p for p in rand_client.local_record_problems(changed, rec, "a"))
 
 

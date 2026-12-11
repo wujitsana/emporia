@@ -215,7 +215,7 @@ def _own_confirmation_problems(sess: dict[str, Any], rec: dict[str, Any], signed
         out.append("the commitments the record holds are not the closed set this machine confirmed")
     stored = (rand_confirm.rule_of((sess.get("state") or {}).get("metadata")) or {}).get("confirms") or {}
     held = stored.get(agent_id)
-    if isinstance(held, dict) and any(held.get(k) != kept.get(k) for k in ("closed", "round", "latest", "at", "signature")):
+    if isinstance(held, dict) and any(held.get(k) != kept.get(k) for k in ("closed", "round", "witness", "signature")):
         out.append("the confirmation the table holds under your name is not the one this machine signed")
     return out
 

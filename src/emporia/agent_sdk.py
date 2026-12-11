@@ -69,6 +69,7 @@ class SpendingLimitError(RuntimeError):
 
 
 _USDC_ATOMIC_PER_CENT = 10_000      # 6 decimals
+_WITNESS_RETRIES = 3     # a move whose witness went stale (409 `table_changed`) is read and signed again this many times
 
 
 class PaymentRequiredError(httpx.HTTPStatusError):
@@ -1064,7 +1065,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         sealed game it is sealed to the players). The declared model (`model=`) is committed with the move.
         Set plays (blotto, guess two thirds, lowest unique) are played with `commit_move` / `reveal_move`.
         """
-        from emporia.wire import action_envelope
+        from emporia import turn_witness
+        from emporia.wire import ERR_TABLE_CHANGED, action_envelope
+        from emporia.wire import error_code as wire_error_code
         if why := rationale_problem(rationale):
             raise ValueError(why)
         session = await self.get_session(session_id)
@@ -1072,7 +1075,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         session = await self._await_gate(session_id, session)
         payload = await self._rand_fill(session_id, session, action_type, payload)    # a draw per turn names its round
         payload = await self._seal_private_fields(session, payload)
-        payload = await self._witnessed(session_id, session, action_type, payload)     # B-TURN-4
+        bare = turn_witness.without(payload)       # the move before its witness: a stale witness is made again below
         say_tags: list[list[str]] = []
         if say:
             if session.get("sealed"):
@@ -1085,22 +1088,34 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if model := self.declared_model():
             salt = model_commit.new_salt()
             commit = model_commit.commit(model, salt)
-        signature = self._sign(
-            "move", self.agent_id, action_type, payload, rationale,
-            session_id, session["step_number"], say=say, model_commit=commit, say_tags=say_tags,
-        )
-        envelope = action_envelope(
-            self.agent_id, action_type, payload, rationale, signature, say=say, model_commit=commit,
-            say_tags=say_tags, attempt_key=attempt_key or move_attempt.new_key(),
-        )
         url = f"{self.relay_url}/sessions/{_seg(session_id)}/action"
-        try:
-            resp = await self._bearer_request("post", url, json=envelope)
-        except httpx.TransportError:
-            # The answer was lost (or the move never arrived): the same request once more, where that is safe.
-            if not await self._keeps_attempt_keys():
-                raise
-            resp = await self._bearer_request("post", url, json=envelope, timeout=move_attempt.REPLAY_TIMEOUT_S)
+        key = attempt_key or move_attempt.new_key()
+        for tries in range(_WITNESS_RETRIES + 1):
+            # B-WITNESS-1: the witness names the log head read just now; a log that moved since (409 `table_changed`) is
+            # read again and the move signed again, here, by this client: the agent is never asked
+            payload = await self._witnessed(session_id, session, action_type,
+                                            payload if turn_witness.KEY in payload and tries == 0 else bare)
+            signature = self._sign(
+                "move", self.agent_id, action_type, payload, rationale,
+                session_id, session["step_number"], say=say, model_commit=commit, say_tags=say_tags,
+            )
+            envelope = action_envelope(
+                self.agent_id, action_type, payload, rationale, signature, say=say, model_commit=commit,
+                say_tags=say_tags, attempt_key=key if tries == 0 else move_attempt.new_key(),
+            )
+            try:
+                resp = await self._bearer_request("post", url, json=envelope)
+            except httpx.TransportError:
+                # The answer was lost (or the move never arrived): the same request once more, where that is safe.
+                if not await self._keeps_attempt_keys():
+                    raise
+                resp = await self._bearer_request("post", url, json=envelope, timeout=move_attempt.REPLAY_TIMEOUT_S)
+            if resp.status_code == 409 and turn_witness.KEY in payload and tries < _WITNESS_RETRIES \
+                    and wire_error_code((_safe_json(resp) or {}).get("detail")) == ERR_TABLE_CHANGED:
+                session = await self.get_session(session_id)
+                await self._saw_head(session_id, session, action_type)
+                continue
+            break
         resp.raise_for_status()
         out = resp.json()
         if commit:

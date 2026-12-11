@@ -42,7 +42,7 @@ def head_of(log: list[dict[str, Any]] | None) -> str:
     return head if len(head) == 64 else ""
 
 
-def witness_head(get: Any, log: list[dict[str, Any]] | None, sess: dict[str, Any]) -> str:
+def witness_head(get: Any, log: list[dict[str, Any]] | None) -> str:
     """The `prev` a reveal of the kept secret names (B-WITNESS-1), or "": the head of the log THIS client read and
     checked for the signed end (`head_of`; the table's start for a log with no entry), so the reveal's place in the log
     is after the end it was shown to follow (with a strict `prev`, a reveal can only follow what it read). Only for a
