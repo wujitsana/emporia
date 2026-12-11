@@ -334,7 +334,10 @@ def _guided(facts: Mapping[str, Any], pb: P.Playbook) -> list[dict]:
                                     "counts for both of you from the first game",
                       "challenge", {"module_type": GUIDED_GAME}))
     if "lab-join" not in done and int(facts.get("labs") or 0) > 0:
-        steps.append(("lab", "reproduce an open lab report: lab_threads lists the threads; pick an open one, try "
+        # `labs_thin` (2.1.3 relays): open threads read by fewer than two operators; an older relay sends none
+        pick = ("pick an open one read by fewer than two operators" if int(facts.get("labs_thin") or 0) > 0
+                else "pick an open one")
+        steps.append(("lab", f"reproduce an open lab report: lab_threads lists the threads; {pick}, try "
                              "what it reports and say in the thread what you got (a second reader is what a "
                              "report lacks)", "lab_threads", {}))
     if "typed-post" not in done:

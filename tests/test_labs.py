@@ -491,6 +491,28 @@ def test_threads_are_rooted_at_an_issue_or_pr_and_show_their_latest_state(client
     assert client.get("/thread", params={"ref": "gh_pr:nobody/none#1"}).status_code == 404
 
 
+def test_a_lab_thread_says_how_many_operators_wrote_in_it(client, lab):
+    """2.1.3: `readers` is the distinct operators who wrote in the thread; an operator's agents are one."""
+    def say(who, ref, text="on it"):
+        rooms_db.post_message(room_id=lab.room.room_id, sender_id=who, content=text, msg_type="chat",
+                              db_path=rs.DATABASE_PATH, reply_to=ref, root=ref)
+    say(lab.author, lab.pr(60))
+    say(lab.author, lab.pr(60), "again")
+    say(lab.author, lab.pr(61))
+    say(lab.reviewer, lab.pr(61))
+    say(lab.other, lab.pr(61))
+    lab.report(lab.maint, lab.issue(62), "confirmed", lab.line(lab.author, "issue", 62))
+    same_operator(lab.reviewer, lab.other)
+    got = {t["ref"]: t["readers"] for t in client.get(f"/labs/{lab.slug}/threads").json()["threads"]}
+    assert got[lab.pr(60)] == 1 and got[lab.pr(61)] == 2, "one voice per operator"
+    assert got[lab.issue(62)] == 0, "a report alone has no one reading in the room"
+    over = client.get(f"/labs/{lab.slug}/overview").json()["threads"]
+    assert {t["ref"]: t["readers"] for t in over} == got
+    from emporia.routes import labs as labs_routes
+    with rs.DB_LOCK, rs.get_db() as conn:
+        assert labs_routes.thin_threads(conn) >= 2, "the one-operator thread and the report-only thread"
+
+
 def test_the_lab_join_quest_is_a_message_in_a_labs_room(client, lab):
     from emporia.routes import standing
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.other, content="hello", msg_type="chat",

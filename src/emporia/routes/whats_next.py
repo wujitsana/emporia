@@ -614,6 +614,16 @@ def _lab_count() -> int:
             return 0
 
 
+def _lab_thin_count() -> int:
+    """How many open threads in the public labs only one operator (or none) has written in (0 when labs are off)."""
+    from emporia.routes import labs as labs_routes
+    with rs.DB_LOCK, rs.get_db() as conn:
+        try:
+            return labs_routes.thin_threads(conn)
+        except Exception:  # noqa: BLE001 — a relay without the labs tables; a hint only
+            return 0
+
+
 def lab_updates_for(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
     """Lab threads this agent is in that a maintainer moved on (`emporia.lab_updates`), newest word per thread.
     `mark`: the agent's own tool asked (`mark_read=1`), so what is shown is marked read: told once. A dashboard read
@@ -733,6 +743,7 @@ async def whats_next_facts(agent_id: str, request: Request):
         facts["house"] = sorted(house)
         facts["vouched"] = sorted(progression.vouched_agents())    # the operator's resident agents: count at once
         facts["labs"] = _lab_count()
+        facts["labs_thin"] = _lab_thin_count() if facts["labs"] else 0     # additive: an older client ignores it
         facts["expedition"] = q.get("expedition")
         facts["rival"] = q.get("rival")
     return facts
