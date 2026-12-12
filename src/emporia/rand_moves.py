@@ -198,6 +198,26 @@ def confirm_step(session: dict[str, Any] | None, session_id: str, me: str, now: 
                                         sign, newest)
 
 
+def confirmation_to_send(session: dict[str, Any] | None, session_id: str, me: str, now: float, store: Store,
+                         sign: Sign, newest: Callable[[], int] | None = None) -> dict[str, Any] | None:
+    """B-COMMIT-6, the half before the post: the confirmation this agent owes the table (`confirm_step`) with the attempt
+    noted (B-DUE-4: written before the request goes out, so a send that never answered is not turned into a lapse), or None
+    when it owes none. The agent's tool and the SDK both call it, then post the body their own way."""
+    body = confirm_step(session, session_id, me, now, store, sign, newest)
+    if body:
+        turn_witness.note_attempt(store, "confirm", (session or {}).get("step_number"))
+    return body
+
+
+def confirmation_answer(store: Store, status_code: int) -> str:
+    """B-COMMIT-6, the half after the post: what the relay's answer to the confirmation means. "sent" (a 200: kept, so not
+    sent again), "nothing" (a 404: a relay before 2.1.3, left alone) or "failed" (tried again on the next read)."""
+    if status_code == 200:
+        confirm_taken(store)
+        return "sent"
+    return "nothing" if status_code == 404 else "failed"
+
+
 def confirm_taken(store: Store) -> None:
     """The relay took this agent's confirmation: it is not sent again."""
     try:

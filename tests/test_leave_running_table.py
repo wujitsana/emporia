@@ -28,6 +28,7 @@ from emporia.relay_server import app
 from emporia.routes import standing as ST
 from tests import beacon_chain as BC
 from tests.emporia_helpers import _leave_body, _leave_body_v2, _signed_action_body
+from tests.helpers.records import rechain
 from tests.test_games_griefing import BLOTTO, DICE as DICE_MODULE, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
@@ -487,19 +488,7 @@ def _checked(record):
     return verify_game(**copy.deepcopy(record))
 
 
-def _rechain(log):
-    """The log with its hash chain recomputed after a test edited an entry (so only the edit is wrong)."""
-    import hashlib
-    import json
-    prev = "GENESIS"
-    for e in log:
-        if e.get("genesis"):
-            prev = "GENESIS"
-            continue
-        frame = f"{prev}:{e['sender']}:{e['action']}:{json.dumps(e['payload'], sort_keys=True)}:{e['signature']}"
-        e["parent_block_hash"], e["block_hash"] = prev, hashlib.sha256(frame.encode()).hexdigest()
-        prev = e["block_hash"]
-    return log
+_rechain = rechain       # one home: tests/helpers/records.py; other tests import this name from here
 
 
 def _leave_findings(report):

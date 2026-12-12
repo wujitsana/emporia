@@ -1,7 +1,5 @@
 """P144: checking a game without trusting the relay — and catching one that cheats."""
 import copy
-import hashlib
-import json
 import uuid
 
 import pytest
@@ -11,6 +9,7 @@ from emporia import calls, commit_reveal
 from emporia.relay_server import app
 from emporia.verify import verify_game
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.helpers.records import rechain
 
 
 @pytest.fixture(scope="module")
@@ -52,17 +51,7 @@ def _check(record):
     return verify_game(**record)
 
 
-def _rechain(log):
-    """What a careful rogue relay does after editing an entry: recompute every
-    hash so the chain itself still verifies."""
-    prev = "GENESIS"
-    for e in log:
-        if e.get("genesis"):
-            continue
-        frame = f"{prev}:{e['sender']}:{e['action']}:{json.dumps(e['payload'], sort_keys=True)}:{e['signature']}"
-        e["parent_block_hash"], e["block_hash"] = prev, hashlib.sha256(frame.encode()).hexdigest()
-        prev = e["block_hash"]
-    return log
+_rechain = rechain       # one home: tests/helpers/records.py; other tests import this name from here
 
 
 def test_an_honest_game_checks_out(game):

@@ -24,7 +24,6 @@ own key. What it cannot do is what only a player can: sign a commitment, a seat,
 from __future__ import annotations
 
 import copy
-import hashlib
 import importlib.util
 import json
 import random
@@ -44,6 +43,7 @@ from emporia.verify import _without_times, verify_game
 from tests import beacon_chain as BC
 from tests import test_beacon_contract as C
 from tests import test_n1_matrix as n1
+from tests.helpers.records import rechain, resign_move
 
 ROOT = Path(__file__).resolve().parents[1]
 BARGAIN, DICE, AUCTION = "emporia:bargain:v2", "emporia:liars-dice:v1", "emporia:cv-auction:v1"
@@ -209,20 +209,6 @@ def read_all(record: dict[str, Any], line: dict[str, Any] | None, played: Played
 
 
 # ── the log's hash chain and the referee, which a relay can remake ──────────────────────────────────────────
-
-
-def rechain(entries: list[dict[str, Any]]) -> None:
-    """The hash chain of `entries` recomputed in place (what a relay that rewrote a payload can do)."""
-    prev = "GENESIS"
-    for e in entries:
-        if e.get("genesis"):
-            prev = "GENESIS"
-            continue
-        frame = (f"{prev}:{e.get('sender', '')}:{e.get('action', '')}:"
-                 f"{json.dumps(e.get('payload', {}), sort_keys=True)}:{e.get('signature', '')}")
-        if "parent_block_hash" in e:
-            e["parent_block_hash"] = prev
-        e["block_hash"] = prev = hashlib.sha256(frame.encode("utf-8")).hexdigest()
 
 
 def resign_referee(line: dict[str, Any]) -> None:
@@ -875,14 +861,6 @@ def changed(played: Played, f: Forge) -> bool:
 def moves_of(s: Side) -> list[dict[str, Any]]:
     """The entries of the log that are moves (a player's signed step), in log order."""
     return [e for e in s.log if not e.get("genesis") and "step_number" in e and not leavers.not_a_move(e)]
-
-
-def resign_move(e: dict[str, Any], sid: str) -> None:
-    """The signature of the entry's own sender over its move as it now reads (the one place a move is signed again)."""
-    body = wire.signed_action_payload(e.get("stable_id", ""), e["action"], e["payload"], e.get("rationale", ""), sid,
-                                      e["step_number"], say=e.get("say", ""), model_commit=e.get("model_commit", ""),
-                                      say_tags=e.get("say_tags"))
-    e["signature"] = identity.sign(body, e["sender"])
 
 
 def _last_witness(f: Forge, change: Callable[[Side, dict[str, Any], dict[str, Any]], None]) -> None:

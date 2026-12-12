@@ -181,9 +181,9 @@ def _create_session(
                                 withhold=_gs.withholds(_load_game_module(module_type)),
                                 witness=turn_witness.wants(_load_game_module(module_type))):
         from emporia.wire import price_terms
-        body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
-            aid, "session-create-settings", made_id, aid, module_type, body["at"], price_terms(body["payment_rules"]),
-            claim["sha256"], claim["guards"]))
+        body["settings"] = game_settings.create_settings(
+            claim, lambda *parts: ms.signing.sign(aid, *parts), made_id, aid, module_type, body["at"],
+            price_terms(body["payment_rules"]))
         turn_witness.note_claim(_rand_store(aid, made_id), claim)       # owed from here on (B-WITNESS-8)
     try:
         r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
@@ -215,14 +215,10 @@ def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, c
         return None
     try:
         health = ms._bearer_request("get", f"{ms._base()}/health", agent_id=aid, timeout=10).json()
-        if not game_settings.kept_by(health):
-            return None
     except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
         return None
-    # the `witness` guard (B-WITNESS-8): signed only where this client will sign a witness with every act (the relay takes one)
-    return game_settings.claim_of(config, game_settings.guards_for(
-        commits=commits, creation=creation, withhold=withhold,
-        witness=witness and turn_witness.takes(lambda _path: health)))
+    return game_settings.claim_from_health(health, config, commits=commits, creation=creation, withhold=withhold,
+                                           witness=witness)
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -333,16 +329,12 @@ def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None
             sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,
                                       timeout=10).json()
         store = _rand_store(aid, session_id)
-        body = rand_moves.confirm_step(sess, session_id, aid, beacon_clock.now(), store, _rand_sign(aid))
+        body = rand_moves.confirmation_to_send(sess, session_id, aid, beacon_clock.now(), store, _rand_sign(aid))
         if not body:
             return "nothing"
-        turn_witness.note_attempt(store, "confirm", (sess or {}).get("step_number"))   # B-DUE-4
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/rand_confirm", agent_id=aid,
                                json=body, timeout=10)
-        if r.status_code == 200:
-            rand_moves.confirm_taken(store)
-            return "sent"
-        return "nothing" if r.status_code == 404 else "failed"
+        return rand_moves.confirmation_answer(store, r.status_code)
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
         logger.warning("confirm_table: %s", e)
         return "failed"
@@ -690,11 +682,12 @@ def join_session(
                                 creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None,
                                 withhold=bool(getattr(cls, "WITHHOLD_V2", False)), witness=turn_witness.wants(cls)):
         from emporia import game_settings
-        made_by = str(((session or {}).get("creation") or {}).get("creator") or ((session or {}).get("participants") or [""])[0])
-        if why := game_settings.creator_problem(session or {}, claim, ms._sender_public_key(aid, made_by)):
+        settings, why = game_settings.join_settings(
+            session, claim, session_id, aid, at, ms._sender_public_key(aid, game_settings.creator_of(session)),
+            lambda *parts: ms.signing.sign(aid, *parts))
+        if why:
             return fail("not joined: " + why)       # nothing is committed or sent
-        body["settings"] = game_settings.signed_claim(claim, ms.signing.sign(
-            aid, "session-join-settings", session_id, aid, at, claim["sha256"], claim["guards"]))
+        body["settings"] = settings
     # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
     # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
     plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),

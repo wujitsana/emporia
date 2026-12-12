@@ -20,7 +20,7 @@ result (`EXCLUDED`); a named opponent makes it a table of two (`players`: 2, as 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from emporia.canonical import canonical_lenient as canonical
@@ -120,6 +120,45 @@ def claim_of(config: Mapping[str, Any] | None, guards: list[str]) -> dict[str, A
 def signed_claim(claim: Mapping[str, Any], signature: str) -> dict[str, Any]:
     """`claim` with the player's signature over `settings_payload`: what a create or join sends as `settings`."""
     return {**claim, "signature": signature}
+
+
+def claim_from_health(health: Any, config: Mapping[str, Any] | None, *, commits: bool, creation: bool,
+                      withhold: bool = False, witness: bool = False) -> dict[str, Any] | None:
+    """The unsigned settings claim a create or join signs, from the relay's `/health` already read, or None: no
+    settings to sign (a rematch's are not stored yet), or the relay does not say it keeps claims (a 2.1.2 relay: the
+    2.1.2 entry is sent as it was). The `witness` guard (B-WITNESS-8) is signed only where this client will sign a witness
+    with every act, i.e. the relay takes one (`turn_witness.takes`). The one rule the agent's tools and the SDK share;
+    each reads /health its own way and passes the answer."""
+    from emporia import turn_witness
+    if config is None or not kept_by(health):
+        return None
+    return claim_of(config, guards_for(commits=commits, creation=creation, withhold=withhold,
+                                       witness=witness and turn_witness.takes(lambda _path: health)))
+
+
+def create_settings(claim: Mapping[str, Any], sign: Callable[..., str], session_id: str, creator: str,
+                    module_type: str, at: str, terms: Any) -> dict[str, Any]:
+    """The `settings` a create sends: `claim` signed with the creator's `session-create-settings` entry. `sign(*parts)`
+    signs for this agent."""
+    return signed_claim(claim, sign("session-create-settings", session_id, creator, module_type, at, terms,
+                                    claim["sha256"], claim["guards"]))
+
+
+def creator_of(session: Mapping[str, Any] | None) -> str:
+    """Who made the table `session` shows: the creation's creator, else the first seat."""
+    session = session or {}
+    return str((session.get("creation") or {}).get("creator") or (session.get("participants") or [""])[0])
+
+
+def join_settings(session: Mapping[str, Any] | None, claim: Mapping[str, Any], session_id: str, me: str, at: str,
+                  creator_key: Any, sign: Callable[..., str]) -> tuple[dict[str, Any] | None, str]:
+    """What a join sends as `settings`, as `(settings, "")`, or `(None, why)` when the creator's own claim does not agree
+    (`creator_problem`: nothing is committed or sent). `creator_key` is the public key of `creator_of(session)`, read by
+    the caller; `sign(*parts)` signs for this agent."""
+    if why := creator_problem(session or {}, claim, creator_key):
+        return None, why
+    return signed_claim(claim, sign("session-join-settings", session_id, me, at, claim["sha256"],
+                                    claim["guards"])), ""
 
 
 def claim_problem(claim: Any) -> str:

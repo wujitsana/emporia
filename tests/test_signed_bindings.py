@@ -26,18 +26,14 @@ from emporia.verify import verify_game
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
 from tests.emporia_helpers import _leave_body, _leave_body_v2, _stable_of
+from tests.helpers.records import resign_move
 from tests.test_games_griefing import BLOTTO, _agents, _create, _hdr, _join
 from tests.test_leave_running_table import _checked, _quit, _rechain, _record, _table, _two_seat_forfeit, client  # noqa: F401
 
 pytestmark = pytest.mark.real_beacon
 
 
-def _resign(entry: dict, sid: str) -> None:
-    """The player's own signature over a logged move as it now reads (what a relay with one player can have made)."""
-    body = wire.signed_action_payload(entry.get("stable_id", ""), entry["action"], entry["payload"],
-                                      entry.get("rationale", ""), sid, entry["step_number"], say=entry.get("say", ""),
-                                      model_commit=entry.get("model_commit", ""), say_tags=entry.get("say_tags"))
-    entry["signature"] = identity.sign(body, entry["sender"])
+_resign = resign_move
 
 
 def _read(record: dict) -> dict:

@@ -790,9 +790,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         terms = price_terms(payment_rules)
         sid = session_id_for(nonce)
         if claim:
-            claim = game_settings.signed_claim(claim, self._sign(
-                "session-create-settings", sid, self.agent_id, module_type, at, terms, claim["sha256"],
-                claim["guards"]))
+            claim = game_settings.create_settings(claim, self._sign, sid, self.agent_id, module_type, at, terms)
             turn_witness.note_claim(self._rand_store_of(sid), claim)       # owed from here on (B-WITNESS-8)
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/sessions",
@@ -1002,11 +1000,12 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 withhold=bool(getattr(cls, "WITHHOLD_V2", False)), witness=turn_witness.wants(cls))
         if claim:
             from emporia import game_settings
-            creator = str((before.get("creation") or {}).get("creator") or (before.get("participants") or [""])[0])
-            if why := game_settings.creator_problem(before, claim, await self._sender_public_key(creator)):
+            settings, why = game_settings.join_settings(
+                before, claim, session_id, self.agent_id, at,
+                await self._sender_public_key(game_settings.creator_of(before)), self._sign)
+            if why:
                 raise ValueError(why)       # nothing is committed or sent
-            body["settings"] = game_settings.signed_claim(claim, self._sign(
-                "session-join-settings", session_id, self.agent_id, at, claim["sha256"], claim["guards"]))
+            body["settings"] = settings
         # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
         # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
         from emporia import rand_moves
@@ -1159,14 +1158,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return None
         try:
             health = (await self._client().get(f"{self.relay_url}/health")).json()
-            if not game_settings.kept_by(health):
-                return None
         except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
             return None
-        # the `witness` guard (B-WITNESS-8): signed only where this client will sign a witness with every act
-        return game_settings.claim_of(config, game_settings.guards_for(
-            commits=commits, creation=creation, withhold=withhold,
-            witness=witness and turn_witness.takes(lambda _path: health)))
+        return game_settings.claim_from_health(health, config, commits=commits, creation=creation,
+                                               withhold=withhold, witness=witness)
 
     async def _keeps_attempt_keys(self) -> bool:
         """Whether this relay answers a move sent twice under one attempt key with its first receipt (/health)."""
@@ -1213,17 +1208,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             return "nothing"
         try:
             store = self._rand_store_of(session_id)
-            body = await asyncio.to_thread(rand_moves.confirm_step, session, session_id, self.agent_id,
+            body = await asyncio.to_thread(rand_moves.confirmation_to_send, session, session_id, self.agent_id,
                                            self._round_clock(), store, self._sign)
             if not body:
                 return "nothing"
-            turn_witness.note_attempt(store, "confirm", session.get("step_number"))      # B-DUE-4
             r = await self._bearer_request(
                 "post", f"{self.relay_url}/sessions/{_seg(session_id)}/rand_confirm", json=body)
-            if r.status_code == 200:
-                rand_moves.confirm_taken(store)
-                return "sent"
-            return "nothing" if r.status_code == 404 else "failed"
+            return await asyncio.to_thread(rand_moves.confirmation_answer, store, r.status_code)
         except Exception:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next read
             return "failed"
 
