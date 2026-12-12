@@ -7,6 +7,7 @@ import json
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.session_audit import (
     get_public_log,
@@ -23,7 +24,7 @@ async def get_session_actions(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
+    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
@@ -62,7 +63,7 @@ async def get_session_audit(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
+    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
     # P44: one read, not two. This used to call verify_chain(session_id) and
     # then get_public_log(session_id), reading and JSON-parsing the same file
