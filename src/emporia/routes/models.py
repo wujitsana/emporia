@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from emporia import model_commit as mc
 from emporia import setup_snapshot
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import wire
 from emporia import relay_state
@@ -55,7 +56,7 @@ def _joined_at(conn, session_id: str, agent: str, s: dict[str, Any]) -> str:
 @router.post("/sessions/{session_id}/model-reveal")
 async def reveal_models(session_id: str, req: ModelRevealRequest, request: Request):
     """A player's signed reveal of the models it committed with its moves, once the game is over."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
@@ -73,7 +74,7 @@ async def reveal_models(session_id: str, req: ModelRevealRequest, request: Reque
     if not rs.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_model_reveal_payload(session_id, stable, req.reveals, req.at), req.signature):
         raise HTTPException(403, "the reveal's signature does not verify against this agent's key")
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         commits = {r["step"]: r["model_commit"] for r in conn.execute(
             "SELECT step, model_commit FROM model_commits WHERE session_id = ? AND stable_id = ?",
@@ -98,7 +99,7 @@ async def game_models(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
+    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
     ended = s["status"] in _ENDED
     players: dict[str, Any] = {}
