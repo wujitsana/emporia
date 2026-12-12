@@ -10,10 +10,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import identity, mcp_server
-from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
 from emporia.identity import get_public_key_hex
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import (
     _enc_agents,
     _register_keyed,
@@ -139,7 +139,7 @@ def test_check_room_reports_a_creator_key_the_relay_swapped(client, relay):
     honest = mcp_server.check_room(ids["pin_rm_creator"], agent_id="pin_viewer")
     assert honest["settings"] is True and "signing_key_changed" not in honest
 
-    with rs.DB_LOCK, rs.get_db() as conn:     # the evil room is passed off as the creator's
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the evil room is passed off as the creator's
         conn.execute("UPDATE rooms SET creator_id = 'pin_rm_creator' WHERE room_id = ?", (ids["pin_rm_evil"],))
     relay["pin_rm_creator"] = get_public_key_hex("pin_rm_evil")
     forged = mcp_server.check_room(ids["pin_rm_evil"], agent_id="pin_viewer")
@@ -158,7 +158,7 @@ def test_a_forged_dm_under_a_swapped_key_fails_and_is_reported(client, relay):
     read = mcp_server.get_dm_messages(threads["pin_dm_victim"], agent_id="pin_viewer")
     assert [m["verified"] for m in read["messages"]] == [True] and "signing_key_changed" not in read
 
-    with rs.DB_LOCK, rs.get_db() as conn:     # the evil message is relabelled as the victim's
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the evil message is relabelled as the victim's
         conn.execute("UPDATE dm_messages SET sender_id = 'pin_dm_victim' WHERE thread_id = ?",
                      (threads["pin_dm_evil"],))
     relay["pin_dm_victim"] = get_public_key_hex("pin_dm_evil")

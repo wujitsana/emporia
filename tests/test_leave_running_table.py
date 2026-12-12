@@ -26,6 +26,7 @@ from emporia.modules import tesseract as TS
 from emporia.modules import two_thirds as TT
 from emporia.relay_server import app
 from emporia.routes import standing as ST
+from emporia import relay_state
 from tests import beacon_chain as BC
 from tests.emporia_helpers import _leave_body, _leave_body_v2, _signed_action_body
 from tests.test_games_griefing import BLOTTO, DICE as DICE_MODULE, THIRDS, _abandon, _agents, _create, _hdr, _join, _leave, _wins
@@ -337,7 +338,7 @@ def test_with_two_seats_it_is_a_forfeit_that_counts_for_the_other_side(client):
     end = s["state"]["metadata"]["clock_end"]
     assert (end["winner"], end["outcome_type"], end["termination"]) == (b, "forfeit", "forfeit")
     assert end["left"] == [a] and end["out"] == [a] and end["refused_by"] == [a]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT winner_id FROM settlements WHERE session_id = ?", (sid,)).fetchone()
     assert row["winner_id"] == b, "the forfeit is settled for the winner"
     assert _wins(client, b)[0] == (1, 1), "a forfeit is a win on the board, from another operator"
@@ -365,7 +366,7 @@ def test_a_signed_leave_does_the_same_for_a_running_table_and_the_creator_may_le
     r = _leave(client, sid, a)             # the creator: a waiting table is ended with abandon, a running one is left
     assert r.status_code == 200, r.text
     assert r.json()["table"] == "goes_on" and list(rs.load_session(sid)["state"]["metadata"]["left"]) == [a]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM session_leaves WHERE session_id = ?", (sid,)).fetchone()[0] == 0, \
             "the signed leave of a table not started is a different record"
     r = _leave(client, sid, b)             # two seats were left: this is the forfeit
@@ -658,7 +659,7 @@ def test_the_relay_writes_the_seat_that_did_not_commit_when_the_clock_ends_the_t
         r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(
             client, sid, who, "commit", {"commitment": calls.commitment(move, None, NONCE)}, "Reading these opponents closely"))
         assert r.status_code == 200, r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         import json
         st = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
         st["data"]["phase_started_at"] = LONG_AGO

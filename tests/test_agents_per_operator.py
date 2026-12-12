@@ -5,6 +5,7 @@ import pytest
 
 from emporia import operators as O
 from emporia import relay_server as rs
+from emporia import relay_state
 
 REG = rs.AGENT_REGISTRY
 
@@ -47,11 +48,11 @@ def test_a_shared_network_never_causes_a_refusal(monkeypatch):
     monkeypatch.setenv("EMPORIA_AGENTS_PER_OPERATOR", "1")
     first = f"net_{secrets.token_hex(3)}"
     REG.register(first, _key(), operator_label=_label())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET network_hash = 'same-net' WHERE agent_id = ?", (first,))
     second = f"net_{secrets.token_hex(3)}"
     REG.register(second, _key(), operator_label=_label())        # a different label from the same network
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET network_hash = 'same-net', network_group = ? "
                      "WHERE agent_id = ?", (first, second))
     REG.register(f"net_{secrets.token_hex(3)}", _key(), operator_label=_label())

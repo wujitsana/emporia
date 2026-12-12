@@ -23,6 +23,7 @@ import pytest
 from emporia import agent_init, event_loop, host_configs, operators, wire
 from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
+from emporia import relay_state
 
 ROOT = Path(__file__).resolve().parent.parent
 RELAY = "http://testserver"
@@ -55,7 +56,7 @@ def made(tmp_path, transport, host="openclaw", **kw):
 
 
 def card_of(name: str) -> dict:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT client_name, client_version, operator_label FROM authorized_agents "
                            "WHERE agent_id = ?", (name,)).fetchone()
     return dict(row)

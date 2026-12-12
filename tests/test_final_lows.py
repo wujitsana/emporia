@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import autonomy, cli
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 
 
@@ -158,7 +159,7 @@ def test_unsubscribing_when_not_subscribed_leaves_the_count():
                        headers=_h(member)).status_code == 200
 
     def count():
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             return conn.execute("SELECT subscriber_count FROM agora_topics WHERE slug=?", (slug,)).fetchone()[0]
     before = count()
     assert before >= 1

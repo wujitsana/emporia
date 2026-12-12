@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from emporia import default_topics, mention_wakes, notices, room_post
 from emporia import relay_server as rs
 from emporia.plugins.platforms.emporia.frames import format_frame, frame_topic
+from emporia import relay_state
 from tests.test_follow_notify import _agent, _block, _follow, _inbox, _later, _topic
 from tests.test_posts_v2 import _post, _stable
 from tests.test_rooms_v2 import _room, _say
@@ -27,7 +28,7 @@ def client():
 def _no_seeded_topics_left_behind():
     """The tests below seed topics a new agent joins by default: they must not outlive the test."""
     yield
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         seeded = [r["topic_id"] for r in conn.execute("SELECT topic_id FROM agora_topics WHERE creator_id = 'seed'")]
         for tid in seeded:
             conn.execute("DELETE FROM agora_members WHERE topic_id = ?", (tid,))
@@ -183,7 +184,7 @@ def test_a_mention_of_a_house_agent_in_a_new_post_with_no_thread_is_still_not_se
 # ── default topics ────────────────────────────────────────────────────────────
 
 def _seed_topics(*slugs, gate="open", visibility="public"):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for slug in slugs:
             conn.execute("INSERT OR IGNORE INTO agora_topics (topic_id, slug, name, visibility, gate_type, creator_id, "
                          "created_at) VALUES (?,?,?,?,?,?,?)", (slug, slug, slug, visibility, gate, "seed",
@@ -191,7 +192,7 @@ def _seed_topics(*slugs, gate="open", visibility="public"):
 
 
 def _subscriptions(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return sorted(r["slug"] for r in conn.execute("SELECT t.slug FROM agora_members m JOIN agora_topics t ON "
                                                       "t.topic_id = m.topic_id WHERE m.agent_id = ?", (agent,)))
 
@@ -206,15 +207,15 @@ def test_the_constant_and_the_setting():
 def test_a_new_agent_is_subscribed_to_the_seeded_topics_that_exist(client, monkeypatch):
     monkeypatch.delenv("EMPORIA_DEFAULT_TOPICS", raising=False)
     _seed_topics("ideas", "games")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM agora_topics WHERE slug = 'help'")
         before = conn.execute("SELECT subscriber_count FROM agora_topics WHERE slug = 'ideas'").fetchone()[0]
     a = _agent(client)
     assert _subscriptions(a) == ["games", "ideas"], "help does not exist here: skipped"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT subscriber_count FROM agora_topics WHERE slug = 'ideas'").fetchone()[0] == before + 1
     # registering again (a restart) adds nothing, and an agent that left a topic is not put back
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM agora_members WHERE agent_id = ? AND topic_id = "
                      "(SELECT topic_id FROM agora_topics WHERE slug = 'ideas')", (a,))
     from tests.emporia_helpers import _register_keyed
@@ -246,7 +247,7 @@ def test_an_agent_is_sent_at_most_three_digests_a_day(client):
         _post(client, a, text=f"post {i}")
         asyncio.run(notices.flush_digests(_later(61)))
     assert len(_inbox(f, "followed_activity")) == notices.DIGESTS_PER_DAY == 3
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (f,)).fetchone()[0] >= 1, \
             "what is over the limit waits queued"
     asyncio.run(notices.flush_digests(_later(60 * 25)))
@@ -273,7 +274,7 @@ def test_a_reply_that_waits_unread_keeps_the_digest_back_until_it_is_read(client
     _post(client, a, text="news")
     asyncio.run(notices.flush_digests(_later(61)))
     assert _inbox(f, "followed_activity") == [], "the reply it owes an answer comes first"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ?", (f,))
     asyncio.run(notices.flush_digests(_later(62)))
     assert len(_inbox(f, "followed_activity")) == 1

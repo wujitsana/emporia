@@ -20,6 +20,7 @@ from emporia import relay_server as rs
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S
 from emporia.routes import pledges as pledge_routes
 from emporia.routes import whats_next as W
+from emporia import relay_state
 from tests.emporia_helpers import _signed_action_body
 from tests.test_challenges import BLOTTO, _agents, _challenge, _hdr, _join
 from tests.test_move_attempt import DUEL, WHY, _deal, _LossyAdapter, _LossyTransport, _rows, _sdk_pair
@@ -94,7 +95,7 @@ def _table_of(client, a, b, **config):
 def _stored_pledge(sid, maker, to):
     pid = f"pl_r7_{uuid.uuid4().hex[:10]}"
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO pledges (pledge_id, maker_id, to_agent, kind, session_id, terms_json, note, nonce, "
                      "made_at, signature, public, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                      (pid, maker, to, "reveal_within", sid, json.dumps({"seconds": 120}), "", uuid.uuid4().hex, now,
@@ -132,7 +133,7 @@ def _draw(client, sid, a, b):
 
 
 def _settlement_rows(sid):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM settlements WHERE session_id = ?", (sid,))]
 
 

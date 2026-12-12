@@ -14,6 +14,7 @@ from emporia import next_steps as N
 from emporia import playbook as P
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.ids import house_env
 
@@ -34,7 +35,7 @@ def _agents(client, *tags, verified=True):
     for a in out:
         _register_keyed(client, a)
         if verified:
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?",
                              (f"op_{a}", a))
     return out
@@ -99,7 +100,7 @@ def test_an_expired_challenge_is_refused_and_swept_without_fault(client):
     s = rs.load_session(sid)
     cfg = {**s["config"], "challenge": {**s["config"]["challenge"],
                                          "expires_at": (datetime.now(UTC) - timedelta(seconds=1)).isoformat()}}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps(cfg), sid))
     assert sid not in [c["session_id"] for c in client.get("/challenges").json()["challenges"]]
     r = _join(client, sid, b)
@@ -137,7 +138,7 @@ def test_q11_the_board_cannot_be_flooded(client):
 
 def test_q9_a_ladder_challenge_to_your_own_agent_or_the_house_is_refused(client, monkeypatch):
     a, mine = _agents(client, "a", "mine")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (f"op_{a}", mine))
     house, = _agents(client, "house")
     house_env(monkeypatch, house)
@@ -163,7 +164,7 @@ def test_a_ladder_challenge_records_the_ranks_and_a_rematch_names_the_other_play
     lad = r.json()["config"]["challenge"]["ladder"]
     assert lad["rank_to"] < lad["rank_from"] and lad["places"] == lad["rank_from"] - lad["rank_to"]
     old = _session(BLOTTO, [a, others[0]], {"wins": {a: 1, others[0]: 0}, "history": [{}], "rounds": 1})
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps({"rounds": 1}), old))
     r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"challenge": {"rematch_of": old}}},
                     headers=_hdr(a))
@@ -243,7 +244,7 @@ def test_a_taken_open_challenge_completes_both_sides_steps_in_the_signed_quests(
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")
     a, b = _agents(client, "a", "b")
     sid = _session(BLOTTO, [a, b], {"wins": {a: 1, b: 0}, "history": [{}], "rounds": 1})
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?",
                      (json.dumps({"rounds": 1, "challenge": C.issue(C.parse({}, opponent=None, takes_calls=True))}),
                       sid))

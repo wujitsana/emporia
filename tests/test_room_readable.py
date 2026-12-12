@@ -5,16 +5,16 @@ import uuid
 
 import pytest
 
-from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.routes import posts as post_routes
 from emporia.routes import room_threads
+from emporia import relay_state
 
 MEMBER, STRANGER = "rd_member", "rd_stranger"
 
 
 def _room(**kw) -> str:
-    room = rooms_db.create_room(name=f"rd {uuid.uuid4().hex[:6]}", creator_id=MEMBER, db_path=rs.DATABASE_PATH, **kw)
+    room = rooms_db.create_room(name=f"rd {uuid.uuid4().hex[:6]}", creator_id=MEMBER, db_path=relay_state.DATABASE_PATH, **kw)
     return room.room_id
 
 
@@ -41,7 +41,7 @@ EXPECTED = {
 def test_both_readers_agree_on_who_may_read_a_room(name):
     room_id = _room(**CASES[name])
     for caller, expected in zip((MEMBER, STRANGER, ""), EXPECTED[name], strict=False):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             threads = room_threads._readable_room(conn, caller, room_id) is not None
             problem = post_routes._object_problem(conn, caller, {"kind": "room", "id": room_id}, {})
             row = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
@@ -53,7 +53,7 @@ def test_both_readers_agree_on_who_may_read_a_room(name):
 def test_a_labs_room_follows_the_same_rule():
     room_id = _room(room_type="private", gate_type="invite")
     repo = f"owner/repo-{uuid.uuid4().hex[:6]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         values = {"slug": uuid.uuid4().hex[:8], "name": "rd lab", "room_id": room_id, "subject_kind": "github_repo",
                   "subject_ref": repo, "branch": "main", "proof_commit": "0" * 40, "creator_id": MEMBER,
                   "creator_stable": "st", "signature": "sig", "signed_at": "2026-11-01T00:00:00+00:00",

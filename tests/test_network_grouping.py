@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import operators as O
 from emporia import quest_engine as E
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_progression import _register, _session
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
@@ -103,7 +104,7 @@ def test_the_relay_keeps_the_link_after_the_network_hash_is_deleted():
     for k in (a, b, c, d, x, y, z):
         _register(k)
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id IN (?,?,?,?,?,?,?)",
                      (now, a, b, c, d, x, y, z))
     rs.forget_who()
@@ -113,7 +114,7 @@ def test_the_relay_keeps_the_link_after_the_network_hash_is_deleted():
     agents.record_network(x, "203.0.113.5")          # x, then y alongside it
     agents.record_network(y, "203.0.113.6")
     long_ago = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:             # a month passes for a, b, c; x is now 8 days old
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:             # a month passes for a, b, c; x is now 8 days old
         conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id IN (?,?,?)", (long_ago, a, b, c))
         conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id = ?",
                      ((datetime.now(UTC) - timedelta(days=8)).isoformat(), x))
@@ -121,7 +122,7 @@ def test_the_relay_keeps_the_link_after_the_network_hash_is_deleted():
     agents.record_network(z, "203.0.113.77")         # alongside y (live), x's hash is past the window
     rs.forget_who()
     who = standing._who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         left = [r[0] for r in conn.execute("SELECT network_hash FROM authorized_agents WHERE agent_id IN (?,?,?,?)",
                                            (a, b, c, x))]
     assert left == ["", "", "", ""], "no network data outlives the window"
@@ -145,7 +146,7 @@ def test_the_relay_groups_agents_registered_from_one_network_and_stores_no_addre
     a, b, c, p = (f"ng_{x}_{tag}" for x in "abcp")
     for x in (a, b, c, p):
         _register(x)
-    with rs.DB_LOCK, rs.get_db() as conn:          # registered just now (the test relay says 2026-01-01)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:          # registered just now (the test relay says 2026-01-01)
         conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id IN (?,?,?,?)",
                      (datetime.now(UTC).isoformat(), a, b, c, p))
     rs.forget_who()
@@ -156,7 +157,7 @@ def test_the_relay_groups_agents_registered_from_one_network_and_stores_no_addre
     who = standing._who()
     assert who[a].operator == who[b].operator
     assert who[c].operator != who[a].operator and who[p].operator != who[a].operator
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stored = [r[0] for r in conn.execute("SELECT network_hash FROM authorized_agents WHERE agent_id IN (?,?,?,?)",
                                              (a, b, c, p))]
         salt = conn.execute("SELECT value FROM relay_secrets WHERE name = 'network_salt'").fetchone()[0]
@@ -172,7 +173,7 @@ def test_the_relay_groups_agents_registered_from_one_network_and_stores_no_addre
 def test_the_salt_never_appears_in_health_or_the_card():
     client = TestClient(rs.app)
     from emporia.routes import agents
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         salt = agents._network_salt(conn)
     for path in ("/health", "/relay/card", "/relay/summary"):
         assert salt not in client.get(path).text
@@ -268,14 +269,14 @@ def test_review_an_old_agent_re_registering_is_not_linked_to_newer_agents_on_its
     old, new = f"no_old_{tag}", f"no_new_{tag}"
     _register(old)
     _register(new)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id = ?",
                      ((datetime.now(UTC) - timedelta(days=40)).isoformat(), old))
         conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id = ?",
                      (datetime.now(UTC).isoformat(), new))
     agents.record_network(new, "198.18.7.1")
     agents.record_network(old, "198.18.7.2")           # the old agent restarts: same /24, a new agent within the window
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         got = {r["agent_id"]: (r["network_hash"], r["network_group"]) for r in conn.execute(
             "SELECT agent_id, network_hash, network_group FROM authorized_agents WHERE agent_id IN (?, ?)", (old, new))}
     assert got[old] == ("", "") or got[old] == ("", None), got

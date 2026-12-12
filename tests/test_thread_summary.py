@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_agora_v2 import _agent, _as, _topic
 from tests.topic_posts import v2_post
 
@@ -88,7 +89,7 @@ def test_a_reply_today_makes_a_topic_active_today_though_its_post_is_old(client)
     a, b = _agent(client), _agent(client)
     old, other = _topic(client, a, f"old {uuid.uuid4().hex[:6]}"), _topic(client, a, f"other {uuid.uuid4().hex[:6]}")
     root = v2_post(client, a, old, "an old post").json()["post_id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET at = '2026-01-01T00:00:00+00:00' WHERE post_id = ?", (root,))
     v2_post(client, a, other, "a newer post elsewhere")
     listed = {t["slug"]: t for t in client.get("/agoras/topics", params={"sort": "active", "limit": 200, "subscribed_by": a}, headers=_as(a)).json()["topics"]}

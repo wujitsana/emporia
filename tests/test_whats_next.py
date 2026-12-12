@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from emporia import next_steps as N
 from emporia import playbook as P
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.test_pledges import _drop_made_sessions, as_, make, session  # noqa: F401 — the fixture applies here too
 
@@ -176,7 +177,7 @@ def _agents(client, *tags):
 
 
 def _inbox(agent, event_type, payload):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
                      "VALUES (?,?,?,?,?)", (f"ibx_{uuid.uuid4().hex[:10]}", agent, event_type,
                                             json.dumps({"type": event_type, **payload}),
@@ -250,7 +251,7 @@ def test_the_relay_offers_threads_with_no_replies_and_threads_it_is_in_with_new_
     post("p_home", "sibling", "more")                              # its own operator's: not offered
     post("p_house", "house", "more")
     post("p_old", "pal3", "more", ago=72 * 3600)                   # too old
-    monkeypatch.setattr(wn.rs, "get_db", lambda: db)
+    monkeypatch.setattr(relay_state, "get_db", lambda: db)
     others = lambda a: a in ("pal", "pal2", "pal3")
     out = wn.talk_for("me", others)
     assert [(r["post_id"], r["why"]) for r in out["replies"]] == [

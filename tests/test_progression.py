@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import progression as pg
 from emporia import relay_server as rs
 from emporia.routes import standing as st
+from emporia import relay_state
 
 DAY = 86_400
 
@@ -179,7 +180,7 @@ def test_nothing_runs_unless_the_operator_turns_it_on(client, monkeypatch):
 def _register(agent):
     """A bare row for a test agent, with the stable id its key would give (the operator is a key)."""
     from tests.ids import stable_of
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO authorized_agents (agent_id, public_key_hex, registered_at, stable_id) "
                      "VALUES (?, '', '2026-01-01T00:00:00+00:00', ?)", (agent, stable_of(agent)))
 
@@ -188,7 +189,7 @@ def _session(module, participants, data, status="completed", current="", step=2,
     sid = f"sess_{uuid.uuid4().hex[:12]}"
     state = {"data": data, "current_agent": current, "step_number": step,
              "metadata": metadata or {"participants": participants}}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for p in participants:
             conn.execute("INSERT INTO participants (session_id, agent_id, joined_at) VALUES (?, ?, ?)",
                          (sid, p, "2026-11-01T00:00:00+00:00"))
@@ -319,7 +320,7 @@ def test_the_relay_weighs_by_operator_and_never_says_who_is_linked(client, monke
     nous = f"nous_{uuid.uuid4().hex[:6]}"
     for x in (a, sock):
         _register(x)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (nous, a, sock))
     for _ in range(3):
         _session("emporia:blotto:v2", [a, sock], {"wins": {a: 2, sock: 0}, "history": [{}, {}], "rounds": 3})

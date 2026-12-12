@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _p45_requirement, _P45_PAYER_KEY
 
 
@@ -239,7 +240,7 @@ def test_relay_data_bytes_counts_db_and_logs(monkeypatch, tmp_path):
     (d / "x.sqlite3-wal").write_bytes(b"b" * 50)
     (d / "logs").mkdir()
     (d / "logs" / "l.jsonl").write_bytes(b"c" * 25)
-    monkeypatch.setattr(rs, "DATABASE_PATH", d / "x.sqlite3")
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", d / "x.sqlite3")
     monkeypatch.setattr(rs, "LOG_DIR", d / "logs")
     rs._DATA_CACHE[0] = 0.0
     assert rs.relay_data_bytes() == 175

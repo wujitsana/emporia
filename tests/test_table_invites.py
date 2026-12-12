@@ -15,6 +15,7 @@ from emporia import relay_server as rs
 from emporia import table_invites as TI
 from emporia.plugins.platforms.emporia.frames import format_frame
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.ids import house_env
 from tests.test_challenges import _agents, _hdr, _join
 
@@ -45,7 +46,7 @@ def _invites(client, agent):
 
 
 def _one_operator(*agents):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for a in agents:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?",
                          (f"op_{agents[0]}", a))

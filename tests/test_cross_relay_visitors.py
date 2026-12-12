@@ -21,6 +21,7 @@ import e2e_tesseract as E
 from emporia import identity, identity_card, operators, passport, signing, visitors, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.fetch_helpers import use_real_fetch
 
 HOME = "http://home-relay.test"
@@ -364,7 +365,7 @@ def w():
 
 
 def mark_visitor(w, agent: str) -> None:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET home_json = ? WHERE agent_id = ?",
                      (json.dumps(visiting(), sort_keys=True), agent))
         conn.commit()
@@ -379,7 +380,7 @@ def test_a_visitor_fills_a_tesseract_table_and_the_operator_dedupe_still_holds(w
     twin = w.register(f"cv{tag}_twin", operator=a)               # a visitor of the same operator as a
     for who in (v, twin):
         mark_visitor(w, who)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         ops = operators.of_agents(conn)
     assert len({ops[x] for x in (a, b, v)}) == 3                  # the visitor is one more operator
     assert ops[twin] == ops[a]                                    # and the same operator is still one
@@ -405,7 +406,7 @@ def carried(counted: int = 4) -> dict:
 def test_the_passport_has_identity_statements_and_an_unweighted_reach(client):
     a = name("pp")
     register(client, a, "none")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET carried_records_json = ? WHERE agent_id = ?",
                      (json.dumps([carried()]), a))
         conn.commit()
@@ -441,7 +442,7 @@ def test_a_passport_counts_for_nothing_here(client):
     register(client, viewer)
     before = client.get(f"/agents/{a}/quests", headers=_hdr(viewer)).json() if client.get(
         f"/agents/{a}/quests", headers=_hdr(viewer)).status_code == 200 else None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET carried_records_json = ? WHERE agent_id = ?",
                      (json.dumps([carried(500)]), a))
         conn.commit()
@@ -601,7 +602,7 @@ def test_a_blip_on_the_first_check_is_a_retryable_503_then_the_write_works(clien
     # (the guard reads the stored answer: pending, so a 503 with seconds, never the 403 "register again")
     assert r.status_code == 503 and r.json()["retry_in_s"] >= visitors.RETRY_IN_S
     fake_home(monkeypatch, [pub_of(a)])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
                      (json.dumps({"status": "unchecked", "tries": 1, "reason": visitors._UNANSWERED,
                                   "at": "2026-01-01T00:00:00+00:00"}), a))

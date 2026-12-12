@@ -11,6 +11,7 @@ import pytest
 
 from emporia import relay_server as rs
 from emporia import session_rows, translog
+from emporia import relay_state
 from tests.emporia_helpers import _op_env, _register
 from tests.test_translog import _check_in_log, _state
 
@@ -41,14 +42,14 @@ def _session(conn, sid, module_type, status="completed", rules=None, at=OLD):
 
 
 def _count(table, sid, col="session_id"):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {col} = ?", (sid,)).fetchone()[0]
 
 
 @pytest.fixture
 def world(client):
     _register(client, "prune_op")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _session(conn, "sess_pt_gone1", GONE)
         _session(conn, "sess_pt_gone2", GONE, status="abandoned")
         _session(conn, "sess_pt_other", OTHER)
@@ -63,7 +64,7 @@ def world(client):
                      "signature, recorded_at) VALUES ('pl_pt', 'pa', 'pb', 'k', 'sess_pt_gone1', 'n', ?, 's', ?)",
                      (OLD, OLD))
     yield
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for t in ("participants", "actions", "game_chat", "game_watches", "rand_results", "session_leaves"):
             conn.execute(f"DELETE FROM {t} WHERE session_id LIKE 'sess_pt_%'")
         conn.execute("DELETE FROM sessions WHERE session_id LIKE 'sess_pt_%'")
@@ -124,7 +125,7 @@ def test_a_real_run_removes_only_the_right_games_and_all_their_rows(client, worl
 def test_a_game_counted_in_a_signed_season_final_is_kept(client, world):
     body = {"season": "prune-test", "window": {"started_at": "2001-04-01T00:00:00+00:00",
                                                "ends_at": "2001-06-01T00:00:00+00:00"}}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO season_finals (season, body_json, signature, frozen_at) VALUES ('prune-test', ?, 's', ?)",
                      (json.dumps(body), OLD))
     t = _prune(client, dry=False).json()["types"][GONE]
@@ -134,13 +135,13 @@ def test_a_game_counted_in_a_signed_season_final_is_kept(client, world):
 
 
 def test_the_log_records_each_row_gone_and_still_verifies(client, world):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
     before = _state(client)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = translog.size(conn)
     assert _prune(client, dry=False).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
         added = [e["record"]["kind"] for e in translog.entries(conn, n, limit=1000)]
     assert {"session_gone", "participant_gone", "session_action_gone"} <= set(added)
@@ -187,7 +188,7 @@ def _post_on(conn, sid, post_id="post_pt_1"):
 
 def test_a_members_only_game_with_posts_is_kept_and_its_posts_stay_gated(client, world):
     from emporia.routes import posts
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _post_on(conn, "sess_pt_gone1")
     try:
         d = _prune(client, dry=False).json()
@@ -195,40 +196,40 @@ def test_a_members_only_game_with_posts_is_kept_and_its_posts_stay_gated(client,
         assert t["deleted"] == 1 and _count("sessions", "sess_pt_gone1") == 1 and _count("sessions", "sess_pt_gone2") == 0
         assert {"session_id": "sess_pt_gone1", "reason": "kept: posts are attached to this members-only game"} in t["skipped"]
         assert _count("posts", "post_pt_1", "post_id") == 1                 # the post is untouched
-        with rs.DB_LOCK, rs.get_db() as conn:                              # and still closed to a stranger
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:                              # and still closed to a stranger
             assert posts._game_gate(conn, None, {"sess_pt_gone1"}) != ""
             assert posts._game_gate(conn, "pa", {"sess_pt_gone1"}) == ""
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
 
 
 def test_posts_name_a_game_by_root_reply_or_quote_with_or_without_an_author_hint(client, world):
     hint = "#" + "a" * 64
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _post_on(conn, "sess_pt_gone1")
         conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, nonce, "
                      "kind, text, at, signature, recorded_at, root_key, reply_key, quote_of) VALUES ('post_pt_2', 'pa', 'pa', "
                      "'k', 'r', 'n2', 'note', 'x', ?, 's', ?, 'post:other', ?, ?)",
                      (OLD, OLD, "session:sess_pt_gone2" + hint, "session:sess_pt_open"))
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             got = session_rows.sessions_with_posts(conn)
         assert {"sess_pt_gone1", "sess_pt_gone2", "sess_pt_open"} <= got and "sess_pt_other" not in got
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id IN ('post_pt_1', 'post_pt_2')")
 
 
 def test_a_public_game_with_posts_is_pruned(client, world, monkeypatch):
     monkeypatch.setattr(session_rows, "_is_public", lambda row: True)     # a game a player's public room linked
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _post_on(conn, "sess_pt_gone1")
     try:
         assert _prune(client, dry=False).json()["types"][GONE]["deleted"] == 2
         assert _count("sessions", "sess_pt_gone1") == 0 and _count("posts", "post_pt_1", "post_id") == 1
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
 
 
@@ -286,7 +287,7 @@ def test_every_session_keyed_table_is_decided():
 
 
 def test_the_single_delete_keeps_a_members_only_game_with_posts_and_says_why(client, world):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _post_on(conn, "sess_pt_gone1")
     try:
         with patch.dict(os.environ, {**_op_env("prune_op")}):
@@ -298,19 +299,19 @@ def test_the_single_delete_keeps_a_members_only_game_with_posts_and_says_why(cli
         with patch.dict(os.environ, {**_op_env("prune_op")}):
             assert client.delete("/admin/sessions/sess_pt_gone2", headers=H).status_code == 200    # no posts: deleted
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
 
 
 def test_the_single_delete_removes_a_public_game_with_posts(client, world, monkeypatch):
     monkeypatch.setattr(session_rows, "_is_public", lambda row: True)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _post_on(conn, "sess_pt_gone1")
     try:
         with patch.dict(os.environ, {**_op_env("prune_op")}):
             assert client.delete("/admin/sessions/sess_pt_gone1", headers=H).status_code == 200
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id = 'post_pt_1'")
 
 

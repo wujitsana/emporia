@@ -21,6 +21,7 @@ from emporia import autonomy, blessing, blessing_db, blessing_local, paid_inflig
 from emporia import autonomy_origins as origins
 from emporia import mcp_server as ms
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_blessing import WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic
 from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY  # noqa: F401
 from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
@@ -231,7 +232,7 @@ def test_five_requests_to_one_recipient_sent_together_give_one_blessing(client, 
     assert pay.settle.await_count == 1 and len([r for r in _rows() if r["recipient_stable"]]) >= 1
     ok = next(r for r in answers if r.status_code == 200)
     assert [x["blessing_id"] for x in _rows() if x["blessing_id"] == ok.json()["blessing"]["blessing_id"]]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM blessing_holds").fetchone()[0] == 0, "every slot is freed"
 
 
@@ -250,7 +251,7 @@ def test_a_slot_is_freed_when_the_payment_does_not_settle_and_when_it_is_only_a_
     pay.verify.return_value = {"isValid": False, "invalidReason": "insufficient_funds"}
     for _ in range(4):                                                          # four refused payments hold nothing
         assert _bless(client, a, b, 5)[0].status_code == 402
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM blessing_holds").fetchone()[0] == 0
     pay.verify.return_value = {"isValid": True}
     assert _bless(client, a, b, 5)[0].status_code == 200, "the giver's three a day are all still there"
@@ -259,7 +260,7 @@ def test_a_slot_is_freed_when_the_payment_does_not_settle_and_when_it_is_only_a_
 
 def test_a_crashed_requests_slot_frees_itself_after_a_while(client, pay, monkeypatch):
     a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()[0]
         bstable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (b,)).fetchone()[0]
         blessing_db.reserve(conn, stable, bstable, "bls_crashed0000001")
@@ -438,7 +439,7 @@ def test_a_recipient_that_declares_the_givers_paying_wallet_cannot_lock_the_give
         body = {"blessing_id": "bls_" + uuid.uuid4().hex[:16], "amount_cents": 3, "record": record}
         r = client.post(f"/agents/{eve}/blessings", json=body, headers={**_as(a), "PAYMENT-SIGNATURE": credential})
         assert r.status_code == 403 and r.json()["detail"] == blessing.SAME_PURSE, "still refused, in its own words"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COALESCE(SUM(n), 0) FROM blessing_refusals WHERE payer_stable = (SELECT stable_id FROM "
                             "authorized_agents WHERE agent_id = ?)", (a,)).fetchone()[0] == 0, "none of them was counted"
     assert _bless(client, a, honest, 3)[0].status_code == 200, "and the giver can still bless anyone else"
@@ -449,7 +450,7 @@ def test_a_shared_operator_is_still_counted_and_still_refused(client, pay):
     op = "op" + uuid.uuid4().hex[:6]
     a, s = _agent(client, "a", operator=op), _agent(client, "s", operator=op, wallet=WALLET)
     assert _bless(client, a, s, 3, paid=False)[0].json()["detail"] == blessing.SAME_OPERATOR
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COALESCE(SUM(n), 0) FROM blessing_refusals WHERE payer_stable = (SELECT stable_id FROM "
                             "authorized_agents WHERE agent_id = ?)", (a,)).fetchone()[0] == 1
 
@@ -560,7 +561,7 @@ def _signed(agent: str, ref: str, kind: str, item: str | None = None, at: str | 
 
     from emporia import identity
     at = at or datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
     return {"at": at, "signature": identity.sign(wire.signed_delete_payload(kind, item or ref, stable, at), agent)}
 

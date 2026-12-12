@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from emporia import game_settings, identity, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests import beacon_chain as BC
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
@@ -347,7 +348,7 @@ def test_a_relay_that_serves_the_creators_claim_over_other_settings_gets_no_join
     honest = rs.load_session(sid)["payment_rules"]
 
     def serve(claims):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE sessions SET payment_rules_json = ? WHERE session_id = ?",
                          (_json.dumps({**{k: v for k, v in honest.items() if k != "signed_settings"},
                                        **({"signed_settings": claims} if claims else {})}), sid))

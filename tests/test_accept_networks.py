@@ -11,6 +11,7 @@ from conftest import give_wallet
 from emporia import accept_networks as A, cli, identity, mcp_server as m, networks as N, setup_choices as sc, wire
 from emporia import relay_server as rs
 from emporia.relay_server import AGENT_REGISTRY, app
+from emporia import relay_state
 
 BASE, SOL, TEMPO = "eip155:84532", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "eip155:42431"
 EVM, SVM = "0x" + "ab" * 20, "So11111111111111111111111111111111111111112"
@@ -31,7 +32,7 @@ def _agent(client, name):
 
 
 def _body(agent, networks, key_profile=""):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         sid = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()["stable_id"]
     at = datetime.now(UTC).isoformat()
     sig = identity.sign(wire.signed_accept_networks_payload(sid, networks, at), key_profile or agent)

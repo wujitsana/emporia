@@ -22,6 +22,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes import beacon as beacon_route
 from emporia.routes import sessions
+from emporia import relay_state
 from tests import beacon_chain as BC
 from tests.test_beacon_contract import BARGAIN, DICE, SPILLWAY, _table_round, relay  # noqa: F401  (the fixture)
 
@@ -108,7 +109,7 @@ def test_a_round_the_relay_cannot_look_at_is_logged_once_per_session(monkeypatch
     backstop."""
     warned: list = []
     monkeypatch.setattr(sessions, "_UNREAD_FAILED", set())
-    monkeypatch.setattr(sessions.rs.logger, "warning", lambda msg, *a, **k: warned.append((msg, k.get("extra"))))
+    monkeypatch.setattr(relay_state.logger, "warning", lambda msg, *a, **k: warned.append((msg, k.get("extra"))))
     module = get_interaction_module(BARGAIN)
     broken = {"module_type": BARGAIN, "state": "not a state"}
     for _ in range(3):

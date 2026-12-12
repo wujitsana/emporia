@@ -29,6 +29,7 @@ from emporia import field, field_db, identity, lore_ledger, omens, omens_db, ope
 from emporia import recognition_db as D
 from emporia import relay_server as rs
 from emporia.identity import get_public_key_hex
+from emporia import relay_state
 
 DAY, file, moment = TR.DAY, TR.file, TR.moment
 intend, seal_the_day, the_day = TF.intend, TF.seal_the_day, TF.the_day
@@ -44,7 +45,7 @@ def relabel(w, agent, *, aged=True):
     r = w.client.post("/agents/register", json={"agent_id": agent, "public_key_hex": get_public_key_hex(agent),
                                                 "operator_label": label})
     assert r.status_code == 200, r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id, registered_at FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
         if aged:
             conn.execute("UPDATE operator_log SET recorded_at = ? WHERE stable_id = ?", (row["registered_at"], row["stable_id"]))
@@ -108,7 +109,7 @@ def test_a_new_label_does_not_give_one_operator_a_second_intention_a_day(field_w
 
 def _session(w, sid, players, module="research", status="completed"):
     now = w.clock.iso()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
                      "current_agent, step_number, status, participants_json, created_at, updated_at) "
                      "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -131,7 +132,7 @@ def test_a_post_hung_from_a_private_game_is_no_moment(world):
 def test_an_expired_post_is_no_moment(world):
     w, n = world
     post = w.post(n["alice"], "gone soon")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET expires_at = ? WHERE post_id = ?", (int(w.clock.t) - 10, post))
         conn.commit()
     assert moment(w, post).status_code == 404
@@ -141,7 +142,7 @@ def test_a_mark_marks_a_real_finished_public_game_and_names_its_seats(world):
     w, n = world
     sid = "sess_sec_public_1"
     _session(w, sid, [n["alice"], n["dave"]], module="emporia:duel:v1")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
     m = w.client.get(f"/witness/moment?ref=session:{sid}")
     assert m.status_code == 200, m.text
@@ -165,7 +166,7 @@ def test_a_mark_on_a_post_later_removed_or_made_private_still_shows_and_names_no
     post = w.post(n["alice"], "x")
     mid = file(w, n["bob"], post).json()["mark_id"]
     assert w.client.get("/witness").json()["marks"][0]["moments"][0]["in_it"] == [n["alice"]]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (post,))
         conn.commit()
     marks = w.client.get("/witness").json()["marks"]
@@ -189,7 +190,7 @@ def _omen_day(w, n):
     w.clock.at(omens.day_start(day) - 12 * 3600)
     posts = [w.post(n["alice"], "a moment"), w.post(n["bob"], "another"), w.post(n["carol"], "a third"),
              w.post(n["dave"], "a fourth")]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET recorded_at = ? WHERE post_id IN (?,?,?,?)",
                      (datetime.fromtimestamp(omens.day_start(day) - 6 * 3600, UTC).isoformat(), *posts))
         translog.fold_all(conn)
@@ -222,7 +223,7 @@ def test_a_post_hung_from_a_private_game_never_reaches_an_omens_window(world):
     _session(w, sid, [n["alice"], n["carol"]])
     private = w.post(n["alice"], "the private deliverable", reply_to=f"session:{sid}")
     public = w.post(n["bob"], "a public one")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET recorded_at = ? WHERE post_id IN (?,?)",
                      (datetime.fromtimestamp(omens.day_start(day) - 6 * 3600, UTC).isoformat(), private, public))
         translog.fold_all(conn)
@@ -237,12 +238,12 @@ def test_a_deletion_after_the_round_neither_moves_the_draw_nor_fails_the_verifie
     w, n = world
     day, posts = _omen_day(w, n)
     sig = bytes.fromhex(E.fake_beacon_sig(omens.day_round(day)))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cut = omens_db.log_cut(conn, day)
         before = omens.make_window(cut, omens_db.gather(conn, day, cut))
     ref_before = omens.draw(rs.relay_id(), sig, before)
     for victim in posts:                                   # what each single author could get by removing its post now
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (victim,))
             translog.fold_all(conn)
             win = omens.make_window(cut, omens_db.gather(conn, day, cut))
@@ -254,7 +255,7 @@ def test_a_deletion_after_the_round_neither_moves_the_draw_nor_fails_the_verifie
     other = next(p for p in posts if f"post:{p}" != o["ref"])
     get = lambda p: w.client.get(p).json()
     ok = _skip(VO.verify(get, bls=False, drand=lambda rnd: E.fake_beacon_sig(rnd), today=day))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (other,))
         translog.fold_all(conn)
         conn.commit()
@@ -265,7 +266,7 @@ def test_a_deletion_after_the_round_neither_moves_the_draw_nor_fails_the_verifie
 def test_a_post_removed_before_the_cut_is_not_in_the_window(world):
     w, n = world
     day, posts = _omen_day(w, n)
-    with rs.DB_LOCK, rs.get_db() as conn:                 # removed, and logged so, before the state the window is cut at
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                 # removed, and logged so, before the state the window is cut at
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (posts[0],))
         translog.fold_all(conn)
         _state(conn, rand.round_time(omens.day_round(day)) - 30)
@@ -279,7 +280,7 @@ def test_a_post_removed_before_the_cut_is_not_in_the_window(world):
 def test_a_late_draw_still_finds_the_state_before_the_round(world):
     w, n = world
     day, posts = _omen_day(w, n)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         want = omens_db.log_cut(conn, day)
         t = rand.round_time(omens.day_round(day))
         try:
@@ -299,7 +300,7 @@ def test_a_window_names_its_units_by_a_token_of_its_own_for_the_day(world):
     w, n = world
     day, posts = _omen_day(w, n)
     who = D._who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cut = omens_db.log_cut(conn, day)
         win = omens.make_window(cut, omens_db.gather(conn, day, cut))
         other = omens_db.gather(conn, omens.previous_day(day), cut)          # the same operators, another day
@@ -315,7 +316,7 @@ def test_omens_draw_posts_only_a_finished_public_game_is_never_in_a_window(world
     w, n = world
     day, posts = _omen_day(w, n)
     sid = "sess_sec_public_2"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         t = omens.day_start(day) - 7 * 3600
         conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, current_agent, "
                      "step_number, status, participants_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -335,11 +336,11 @@ def test_commitments_are_logged_in_one_hash_ordered_batch_after_the_cutoff_and_t
     w, n = field_world
     day = the_day(w)
     sealed = {k: intend(w, n[k], b)[0].json()["commitment"] for k, b in (("alice", 1), ("bob", 0), ("carol", 1))}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
         assert all(translog.entries(conn, ref=f"field_commitment:{c}") == [] for c in sealed.values())   # none at call time
     seal_the_day(w, day)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         idx = {c: translog.entries(conn, ref=f"field_commitment:{c}")[0]["index"] for c in sealed.values()}
         stamps = [translog.entries(conn, ref=f"field_commitment:{c}")[0]["record"]["logged_at"] for c in sealed.values()]
     ordered = sorted(sealed.values())
@@ -361,7 +362,7 @@ def test_a_commitment_added_after_the_cut_does_not_count_and_the_verifier_says_s
     late_nonce = uuid.uuid4().hex + uuid.uuid4().hex
     w.clock.at(omens.day_start(day) + 60)                 # after the round the relay has seen the bit: a late guess
     bit = 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cur = conn.execute("INSERT INTO field_commitments (day, token, commitment, committed_at, unit, stable_id, bit, nonce, "
                            "signed_at, signature, batched) VALUES (?,?,?,?,?,?,?,?,?,?,1)",
                            (day, "ulate", field.commitment(day, bit, late_nonce), w.clock.t, "ulate", "x", bit, late_nonce,
@@ -379,14 +380,14 @@ def test_the_opened_days_request_is_blanked_and_the_open_day_still_works(field_w
     w, n = field_world
     day = the_day(w)
     intend(w, n["alice"], 1)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = conn.execute("SELECT * FROM field_commitments WHERE day = ?", (day,)).fetchone()
     assert mine["stable_id"] and mine["signature"] and mine["signed_at"]
     assert w.client.get("/field/mine", headers=w.token(n["alice"])).json()["intended"] is True
     seal_the_day(w, day)
     w.clock.at(omens.day_start(day) + 3600)
     field_db.catch_up()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM field_commitments WHERE day = ?", (day,)).fetchone()
     assert (row["stable_id"], row["signature"], row["signed_at"]) == ("", "", "") and row["unit"] == row["token"]
     nxt = w.client.get("/field/mine", headers=w.token(n["bob"])).json()
@@ -432,11 +433,11 @@ def test_a_public_read_never_draws_or_opens_anything(field_world):
     w.clock.at(omens.day_start(day) + 3600)
     for path in ("/field", "/field/days", "/omens", "/omens/days", "/witness"):
         assert w.client.get(path).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM field_days").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM omens").fetchone()[0] == 0
     field_db.sweep()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM field_days").fetchone()[0] >= 1
 
 
@@ -452,7 +453,7 @@ def test_a_second_catch_up_while_one_runs_returns_at_once(field_world, module, l
         t.start()
         t.join(timeout=5)
         assert done == [1]
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             assert conn.execute("SELECT COUNT(*) FROM " + ("field_days" if module is field_db else "omens")).fetchone()[0] == 0
     finally:
         held.release()
@@ -620,7 +621,7 @@ def test_a_sibling_that_relabels_first_still_shares_the_windows_one_mark(world):
 def test_two_agents_merged_by_network_stay_one_operator_when_one_relabels(world):
     w, n = world
     p1, p2 = w.post(n["alice"], "one"), w.post(n["alice"], "two")
-    with rs.DB_LOCK, rs.get_db() as conn:                  # dave and carol registered alongside each other: merged for good
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                  # dave and carol registered alongside each other: merged for good
         conn.execute("UPDATE authorized_agents SET network_group = ? WHERE agent_id = ?", (w.stable(n["carol"]), n["dave"]))
         conn.commit()
     rs.forget_who()
@@ -633,7 +634,7 @@ def test_two_agents_merged_by_network_stay_one_operator_when_one_relabels(world)
 def test_an_agents_first_label_does_not_restart_its_thirty_days(world):
     w, n = world
     post = w.post(n["carol"], "x")
-    with rs.DB_LOCK, rs.get_db() as conn:                  # bob, an agent that never had a label
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                  # bob, an agent that never had a label
         conn.execute("UPDATE authorized_agents SET operator_label = '' WHERE agent_id = ?", (n["bob"],))
         conn.commit()
     rs.forget_who()
@@ -664,7 +665,7 @@ def test_a_relay_that_names_an_older_state_to_drop_a_day_is_caught_by_the_log_sc
     w, n = field_world
     w.clock.at(w.clock.t + 165 * DAY)
     day = the_day(w)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
         early = conn.execute("SELECT MAX(size) FROM translog_states WHERE size <= ?", (translog.size(conn),)).fetchone()[0] or 0
     for k, b in (("alice", 1), ("bob", 0)):

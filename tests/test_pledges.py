@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia import identity, pledges as PL, playbook as P, progression, quests as Q, signing, wire
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 
 T0 = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
@@ -321,7 +322,7 @@ def agents(client, *tags):
 
 
 def same_operator(*names):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         nous = f"nous_{uuid.uuid4().hex[:6]}"
         for n in names:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (nous, n))
@@ -332,7 +333,7 @@ def session(module, players, data, status="active", current=""):
     state = {"data": data, "current_agent": current or players[0], "step_number": 1,
              "metadata": {"participants": players}}
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for p in players:
             conn.execute("INSERT INTO participants (session_id, agent_id, joined_at) VALUES (?, ?, ?)", (sid, p, now))
         conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
@@ -355,13 +356,13 @@ def _drop_made_sessions():
     made, _MADE[:] = list(_MADE), []
     if made:
         marks = ",".join("?" * len(made))
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             for table in ("actions", "participants", "sessions"):
                 conn.execute(f"DELETE FROM {table} WHERE session_id IN ({marks})", made)
 
 
 def set_session(sid, status, data, current=""):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()
         state = json.loads(row[0])
         state["data"] = data
@@ -371,7 +372,7 @@ def set_session(sid, status, data, current=""):
 
 
 def record_action(sid, agent, kind, move=None, when=None):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO actions (action_id, session_id, agent_id, action_type, payload_json, created_at) "
                      "VALUES (?,?,?,?,?,?)", (f"act_{uuid.uuid4().hex[:10]}", sid, agent, kind,
                                               json.dumps({"move": move} if move is not None else {}),

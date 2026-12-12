@@ -31,6 +31,7 @@ from emporia.standing import (
     is_practice_session,
     practice_module_types,
 )
+from emporia import relay_state
 from tests.emporia_helpers import _signed_action_body
 from tests.test_challenges import _agents, _challenge, _hdr, _join
 from tests.test_follow_notify import _inbox
@@ -77,7 +78,7 @@ def _credit(client, agent):
     _, craft_games, _ = ST._craft_table()                  # Craft ratings, the ladder, the season's Craft boards
     sheet = client.get(f"/agents/{agent}/sheet").json()
     record = client.get(f"/agents/{agent}/record").json()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         won = conn.execute("SELECT COUNT(*) FROM settlements WHERE winner_id = ?", (agent,)).fetchone()[0]
     return {
         "leaderboard": board.get(agent, (0, 0)),
@@ -96,7 +97,7 @@ def _credit(client, agent):
 
 
 def _settlements(sid):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT COUNT(*) FROM settlements WHERE session_id = ?", (sid,)).fetchone()[0]
 
 
@@ -118,7 +119,7 @@ def test_the_sql_rule_and_the_python_rule_agree_on_what_practice_is():
     """`contest_sql` (wins, the leaderboard's entries, `/results`) leaves out exactly what `is_practice_session` does."""
     made = {}
     at = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for label, config in (("true", {"practice": True}), ("one", {"practice": 1}), ("text", {"practice": "true"}),
                               ("false", {"practice": False}), ("none", {})):
             sid = made[label] = f"sess_{uuid.uuid4().hex[:12]}"
@@ -153,7 +154,7 @@ def test_a_practice_game_changes_no_credit_anywhere_and_the_same_game_counted_do
     assert sessions_route.games_today_with(a, b) == today, "nor does it use up the games of the day"
     assert _settlements(sid) == 0, "no settlement row, so no win"
     assert client.get("/results", params={"session_id": sid}).json()["results"] == []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert public_records.public_game(conn, sid) is None, "no mark of recognition is given on it"
     # its result stays in the game's own record, and its end says it was practice
     kept = rs.load_session(sid)
@@ -184,7 +185,7 @@ def test_a_practice_game_changes_no_credit_anywhere_and_the_same_game_counted_do
 def test_games_today_leaves_practice_games_out(client):
     me, them = _agents(client, "me", "them")
     at = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for config in ({}, {"practice": True}, {"practice": True}, {"practice": False}):
             sid = f"sess_{uuid.uuid4().hex[:12]}"
             for p in (me, them):
@@ -310,7 +311,7 @@ def test_practice_challenges_and_counted_ones_are_counted_apart(client, monkeypa
         assert r.status_code == 200, r.text
     r = _challenge(client, a, config={"practice": True})
     assert r.status_code == 400 and f"{C.MAX_OPEN} practice challenge(s) waiting" in r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         used = ST.usage(conn, ST.operator_agents(a))
     assert used["challenges"] == C.MAX_OPEN and used["open_games"] == C.MAX_OPEN, "the practice ones use no allowance"
     # under an allowance a practice table has its own small cap, per operator, whatever the game

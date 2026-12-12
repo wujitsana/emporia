@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_kick, _signed_room
 from tests.test_posts_v2 import _post
 
@@ -29,7 +30,7 @@ def _agent(client, tag="ps"):
 
 
 def _stable(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
 
 
@@ -85,7 +86,7 @@ def test_m1_a_public_topic_post_is_still_broadcast(client, global_events):
 def test_m1_a_paid_topics_post_is_not_broadcast_to_the_anonymous_socket(client, global_events):
     a = _agent(client)
     slug = _topic(client, a)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE agora_topics SET gate_type = 'paid_invite', entry_fee_cents = 100 WHERE slug = ?",
                      (slug,))
     r = _post(client, a, topic=slug, text="members only secret")
@@ -235,7 +236,7 @@ def test_m4_lab_proof_fetches_are_capped_per_agent_per_day(monkeypatch, tmp_path
     codes = []
     for i in range(lab_routes.LAB_PROOFS_PER_DAY + 1):
         room = lb.room if i == 0 else __import__("emporia.rooms", fromlist=["x"]).create_room(
-            f"x{i}", lb.creator, db_path=rs.DATABASE_PATH)
+            f"x{i}", lb.creator, db_path=relay_state.DATABASE_PATH)
         r = post_lab(lab_client, lb.creator, f"{lb.slug}{i}", lb.repo, lb.commit, room.room_id,
                      [stable_of(lb.maint)], subject_ref=f"{lb.subject}{i}")
         codes.append(r.status_code)
@@ -255,11 +256,11 @@ def test_m5_the_beacon_route_will_not_look_up_an_old_uncached_round(client, monk
     from emporia.routes import beacon as beacon_route
     looked = []
     monkeypatch.setattr(beacon_route, "signature", lambda n: looked.append(n) or "ab" * 48)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM beacon_rounds")
     assert client.get("/beacon/12345").status_code == 404
     assert looked == []
-    with rs.DB_LOCK, rs.get_db() as conn:     # a round a game stored is served whatever its age
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a round a game stored is served whatever its age
         conn.execute("INSERT INTO beacon_rounds (round, signature, fetched_at) VALUES (12345, ?, 'x')", ("cd" * 48,))
     assert client.get("/beacon/12345").json()["signature"] == "cd" * 48
 
@@ -270,7 +271,7 @@ def test_m5_recent_rounds_are_looked_up_within_a_global_budget(client, monkeypat
     monkeypatch.setattr(beacon_route, "signature", lambda n: "ab" * 48)
     monkeypatch.setattr(beacon_route, "_lookups", [])
     monkeypatch.setattr(beacon_route, "LOOKUPS_PER_MINUTE", 3)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM beacon_rounds")
     now_round = rand.round_at(time.time()) - 5
     codes = [client.get(f"/beacon/{now_round - i}").status_code for i in range(5)]
@@ -319,6 +320,6 @@ def test_agents_list_rows_carry_last_active_and_level_like_the_profile(client):
     assert row["level"] == agent_level(a)
     assert "T" not in str(row["last_active_at"]), "a day, never a time"
     from emporia.routes.operator import _last_active, _last_active_many
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         many = _last_active_many(conn, [a, b, "nobody"])
         assert many.get(a) == _last_active(conn, a) and "nobody" not in many

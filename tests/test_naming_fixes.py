@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import names, operators
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _test_pubkey
 
 
@@ -38,14 +39,14 @@ def test_long_hex_handle_refused_at_register_and_rename(client):
 def test_rename_keeps_the_operator_removal_bar():
     name = f"bar{_u()}"
     rs.AGENT_REGISTRY.register(name, _test_pubkey(name))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO access_removals (removal_id, resource_type, resource_id, agent_id, removed_at, reason) VALUES ('rm_relay','relay','relay',?,'2026-01-01','t')",
                      (name,))
         conn.execute("INSERT INTO access_removals (removal_id, resource_type, resource_id, agent_id, removed_at, reason) VALUES ('rm_room','room','r1',?,'2026-01-01','t')",
                      (name,))
     new = f"{name}x"
     rs.AGENT_REGISTRY.rename(name, new)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         relay_rows = [r["agent_id"] for r in conn.execute(
             "SELECT agent_id FROM access_removals WHERE resource_type='relay' AND agent_id IN (?,?)",
             (name, new)).fetchall()]

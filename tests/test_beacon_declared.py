@@ -37,6 +37,7 @@ from emporia.module_sdk import (
     register_module,
 )
 from emporia.relay_server import app
+from emporia import relay_state
 from tests import game_golden_driver as D
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 
@@ -354,7 +355,7 @@ def _served(client, sid: str, who: str) -> dict[str, Any]:
 
 def _stored_bytes(sid: str) -> bytes:
     """The state exactly as the relay's database holds it."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()
     return row["state_json"].encode()
 

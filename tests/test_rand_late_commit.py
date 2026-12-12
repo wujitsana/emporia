@@ -37,6 +37,7 @@ from emporia.module_sdk import get_interaction_module
 from emporia.modules import liars_dice as LD
 from emporia.relay_server import app
 from emporia.verify import verify_game
+from emporia import relay_state
 from tests import test_games_pack as GP
 from tests.emporia_helpers import _register_keyed
 from tests.test_leaving import _signed
@@ -616,7 +617,7 @@ def test_the_relay_checks_the_signature_of_a_set_and_that_it_is_the_tables(clien
         assert "seat 1" in r.json()["detail"]["message"]
     s = rs.load_session(sid)
     assert s["participants"] == [a] and set(s["config"]["rand"]["commits"]) == {a} and s["status"] == "waiting"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM rand_commits WHERE session_id = ? AND agent_id = ?",
                             (sid, b)).fetchone()[0] == 0
     # the table's own set is taken, and the game starts

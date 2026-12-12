@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from emporia import tempo
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _invite_direct, _register_keyed, _signed_room
 
 TOKEN = "0x20c0000000000000000000000000000000000000"
@@ -173,7 +174,7 @@ def test_a_late_transfer_lets_the_payer_in_once_at_the_route(monkeypatch):
     _late_chain(monkeypatch, offer, expires - 30)
     paid = join(**{"PAYMENT-TEMPO": _cred(offer, h)})
     assert paid.status_code == 200, paid.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT rail FROM settlements WHERE session_id = ? AND payer_id = ?",
                             (room, payer)).fetchall()
     assert [tuple(r) for r in rows] == [("tempo",)]
@@ -202,7 +203,7 @@ def test_a_room_entry_paid_on_tempo_is_direct_and_cannot_be_replayed(chain, monk
     paid = client.post(f"/rooms/{room}/join", json={"agent_id": payer},
                        headers={"x-emporia-agent-id": payer, "PAYMENT-TEMPO": _cred(offer, h)})
     assert paid.status_code == 200, paid.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT rail, transfer_status, platform_fee_cents FROM settlements "
                            "WHERE session_id = ? AND payer_id = ?", (room, payer)).fetchone()
     assert tuple(row) == ("tempo", "direct", 0), "nothing held, nothing transferred, no cut"

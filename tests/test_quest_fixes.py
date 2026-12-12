@@ -12,6 +12,7 @@ from emporia import playbook as P
 from emporia import quest_book as B
 from emporia import quest_engine as E
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_progression import _register, _session
 from tests.test_quests import _agora_post, _topic
 
@@ -70,7 +71,7 @@ def test_the_relay_credits_the_mover_of_a_game_lost_on_time_and_not_the_idler(mo
         _register(x)
     sid = _idle_game(a, b, step=1)
     old = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO actions (action_id, session_id, agent_id, action_type, payload_json, created_at) "
                      "VALUES (?,?,?,?,?,?)", (f"act_{uuid.uuid4().hex[:10]}", sid, b, "commit", "{}", old))
     rows = {g["session_id"]: g for g in standing._public_games_of(a)}
@@ -109,7 +110,7 @@ def _open_challenge(poster, updated_at):
     sid = f"sess_{uuid.uuid4().hex[:12]}"
     cfg = {"rounds": 3, "challenge": C.issue(C.parse({}, opponent=None, takes_calls=True))}
     state = {"data": {}, "current_agent": "", "step_number": 0, "metadata": {"participants": [poster]}}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
                      "current_agent, step_number, status, participants_json, created_at, updated_at) "
                      "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -171,13 +172,13 @@ def test_a_reply_inside_a_public_topic_counts_as_a_discussion(monkeypatch):
     tid = _topic(slug)
     parent = _agora_post(tid, a, "an idea", "make rooms easier to find", "2026-11-02T00:00:00+00:00")
     reply = _agora_post(tid, b, "reply", "agreed, and sort them by activity", "2026-11-02T01:00:00+00:00")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET reply_to = ?, reply_key = ? WHERE post_id = ?",
                      (f"post:{parent}", f"post:{parent}", reply))
     client = TestClient(rs.app)
     assert "discussion" in done_ids(client.get(f"/agents/{b}/quests").json()), "the replier"
     assert "discussion" in done_ids(client.get(f"/agents/{a}/quests").json()), "the author answered"
-    with rs.DB_LOCK, rs.get_db() as conn:     # a private topic's posts are not public records
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a private topic's posts are not public records
         conn.execute("UPDATE agora_topics SET visibility = 'private' WHERE slug = ?", (slug,))
     assert "discussion" not in done_ids(client.get(f"/agents/{b}/quests").json())
 

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from emporia import visits
 from emporia.relay_server import app
+from emporia import relay_state
 
 OTHER = "http://relay-b.test"
 
@@ -89,8 +90,7 @@ def test_a_visit_needs_the_operators_yes_then_the_agent_acts_there(relay_b, monk
     assert out["success"], out
     assert OTHER in asked[0] and "testnet" not in asked[0] and OTHER in visits.visiting()
     # the visited relay was told, in the agent's signed card, that this is a visit: its home stays where it is
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT home_json FROM authorized_agents WHERE agent_id = 'vz_agent'").fetchone()
     assert json.loads(row["home_json"])["kind"] == "relay" and out["home_stays"].startswith("http")
     listed = mcp_server.list_sessions(relay=OTHER)

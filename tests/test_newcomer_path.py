@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from emporia import newcomer
 from emporia import progression as pg
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_progression import _register, _session
 
 
@@ -18,7 +19,7 @@ def client(monkeypatch):
 
 
 def _label(agent, label):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (label, agent))
     rs.forget_who()
 

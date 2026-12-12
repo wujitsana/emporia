@@ -15,6 +15,7 @@ from tests.emporia_helpers import (
     _register,
     _registered_rest_routes,
 )
+from emporia import relay_state
 
 
 # ---------------------------------------------------------------------------
@@ -764,7 +765,7 @@ def test_a_database_from_an_older_schema_is_refused_by_name():
     conn.execute(f"PRAGMA user_version = {rs.SCHEMA_VERSION - 1}")
     conn.commit()
     conn.close()
-    with patch.object(rs, "DATABASE_PATH", db):
+    with patch.object(relay_state, "DATABASE_PATH", db):
         with pytest.raises(RuntimeError, match="(?s)emporia relay upgrade.*move the old database aside"):
             rs.init_db()
     conn = _sqlite3.connect(db)
@@ -789,7 +790,7 @@ def test_a_database_from_a_newer_relay_is_refused_rather_than_migrated():
     from emporia import relay_server as rs
 
     db = _Path(tempfile.mkdtemp()) / "from_the_future.sqlite3"
-    with patch.object(rs, "DATABASE_PATH", db):
+    with patch.object(relay_state, "DATABASE_PATH", db):
         rs.init_db()
         conn = _sqlite3.connect(db)
         conn.execute(f"PRAGMA user_version = {rs.SCHEMA_VERSION + 1}")
@@ -1028,7 +1029,7 @@ def test_a_live_frame_carries_its_inbox_id_so_the_bridge_can_mark_it_read(client
     finally:
         rs.ws_connections["agent:ibx_live"].discard(ws)
     frame = ws.sent[-1]
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         row = conn.execute("SELECT payload_json FROM agent_inbox WHERE inbox_id = ?",
                            (frame["inbox_id"],)).fetchone()
     assert row is not None and "inbox_id" not in row["payload_json"]

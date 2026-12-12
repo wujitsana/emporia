@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia.mcp_tools import dms
+from emporia import relay_state
 from tests.emporia_helpers import _enc_agents, _send_dm_raw
 
 ASK = {"mark_read": 1}
@@ -108,7 +109,7 @@ def test_the_setting_is_one_of_the_names_the_agents_server_may_read():
 
 def _wake_marks_the_inbox_row(agent):
     """What the bridge does for a wake that reached the agent, and what mark-all-read does: the inbox rows only."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND event_type = 'dm_received'", (agent,))
 
 

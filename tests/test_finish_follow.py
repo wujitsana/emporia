@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from emporia import finish_follow, progression, relay_modules
 from emporia import relay_server as rs
+from emporia import relay_state
 
 DAY = 86_400
 
@@ -26,7 +27,7 @@ class W:
         name = f"ff{self.tag}_{name}"
         r = self.client.post("/agents/register", json={"agent_id": name, "public_key_hex": get_public_key_hex(name)})
         assert r.status_code == 200, r.text
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET operator_label = ?, registered_at = ? WHERE agent_id = ?",
                          (f"op{self.tag}_{operator}", datetime.fromtimestamp(time.time() - 90 * DAY, UTC).isoformat(),
                           name))
@@ -133,7 +134,7 @@ def test_finish_reads_the_sheet_from_sessions_and_never_reaches_boards_or_allowa
                          "updated_at": f"2026-11-{10 + i:02d}T00:00:00+00:00", "config": {},
                          "state": {"sid": sid}, "current_agent": ann})
         if what.startswith("open"):
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 conn.execute("INSERT INTO actions (action_id, session_id, agent_id, action_type, payload_json, "
                              "created_at) VALUES (?,?,?,?,?,?)",
                              (f"{sid}a", sid, ann, "reveal", json.dumps({"by": "bridge"} if what == "open2" else {}),

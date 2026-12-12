@@ -26,6 +26,7 @@ from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia.routes import standing as ST
 from emporia.routes.sessions.create import untaken_today
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.ids import stable_of
 from tests.test_table_invites import _one_operator
@@ -50,7 +51,7 @@ def _agents(client, *tags):
     out = [f"gg_{t}_{uuid.uuid4().hex[:6]}" for t in tags]
     for a in out:
         _register_keyed(client, a)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (f"op_{a}", a))
     rs.forget_who()
     return out
@@ -87,7 +88,7 @@ def test_a_game_naming_its_opponent_waits_under_the_challenge_rules(client):
     assert direct.status_code == 400 and f"already have a challenge waiting for {b}" in direct.text, \
         "a waiting named game holds the opponent's one slot for a challenge too"
     # and it counts toward the operator's waiting challenges, in the limits view as at the cap
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert ST.usage(conn, ST.operator_agents(a))["challenges"] == 1
 
 
@@ -259,7 +260,7 @@ def test_leaving_and_joining_again_does_not_move_the_idle_clock(client):
     sid = _create(client, host, THIRDS, players=4).json()["session_id"]
     assert _join(client, sid, x).status_code == 200
     old = (datetime.now(UTC) - timedelta(hours=30)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?", (old, sid))
     assert _leave(client, sid, x).status_code == 200
     assert rs.load_session(sid)["updated_at"] == old, "a leave is no step toward the start"
@@ -294,7 +295,7 @@ def test_a_win_over_your_own_operators_agent_is_no_leaderboard_win(client):
     a, mine, other = _agents(client, "a", "mine", "other")
     _one_operator(a, mine)
     sid = _play_blotto(client, a, mine)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM settlements WHERE session_id = ? AND winner_id = ?",
                             (sid, a)).fetchone()[0] == 1, "the game's own result is kept"
     assert _wins(client, a) == ((0, 0), 0, 0), "one operator playing itself wins nothing on the board"

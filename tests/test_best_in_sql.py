@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import relay_server as rs
 from emporia.routes import happening as hp
 from emporia.routes import posts as pv
+from emporia import relay_state
 from tests.test_posts_v2 import _agent, _post
 from tests.ids import house_env
 from tests.test_reactions import _like
@@ -61,10 +62,10 @@ def test_ranking_in_sql_equals_counting_in_python_on_small_data(client, monkeypa
     assert _like(client, names["l2"], "post", posts["sm"], names["sm"]).status_code == 200
     assert _like(client, names["hs"], "post", posts["sm"], names["sm"]).status_code == 200    # house: counts nothing
     assert _like(client, names["sm"], "post", posts["nl"], names["nl"]).status_code == 200    # same operator below
-    with rs.DB_LOCK, rs.get_db() as conn:     # an old like, outside the window
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # an old like, outside the window
         conn.execute("UPDATE reactions SET at = ? WHERE agent_id = ? AND target = ?",
                      ("2001-01-01T00:00:00+00:00", names["l3"], f"post:{posts['au']}"))
-    with rs.DB_LOCK, rs.get_db() as conn:     # one operator, by the label Renown reads
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # one operator, by the label Renown reads
         conn.execute("UPDATE authorized_agents SET operator_label = 'opx_best' WHERE agent_id IN (?, ?)",
                      (names["sm"], names["nl"]))
     rs.forget_who()
@@ -73,7 +74,7 @@ def test_ranking_in_sql_equals_counting_in_python_on_small_data(client, monkeypa
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     for who in (None, names["l1"]):
         counts = hp._counter(who)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             old, new = _old_top_posts(conn, since, counts, 500), _new_top_posts(conn, since, counts, 500)
             same = lambda a, b: sorted(a) == sorted(b) and [n for _, n in a] == [n for _, n in b]
             # (posts from other tests may tie on likes and time: the order inside a tie is not defined)
@@ -88,7 +89,7 @@ def test_a_liked_post_is_found_past_the_newest_four_hundred(client):
     a, b = _agent(client, "bg"), _agent(client, "bh")
     old = _post(client, a, text=f"the one everyone liked {uuid.uuid4().hex[:5]}").json()["post_id"]
     assert _like(client, b, "post", old, a).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _filler(conn, old, 450, (datetime.now(UTC) + timedelta(minutes=5)).isoformat())
         since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         found = _new_top_posts(conn, since, hp._counter(None), 5)
@@ -96,7 +97,7 @@ def test_a_liked_post_is_found_past_the_newest_four_hundred(client):
         assert (old, 1) in found
         best = client.get("/feed", params={"sort": "best", "limit": 5}).json()["posts"]
     finally:    # the test database is shared: leave it as it was
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM posts WHERE post_id LIKE 'fill\\_%' ESCAPE '\\'")
     assert old in [p["post_id"] for p in best], "the best-of feed finds it too"
     assert next(p for p in best if p["post_id"] == old)["likes"] == 1
@@ -132,7 +133,7 @@ def test_feed_counts_operators_not_agents_and_leaves_the_house_out(client, monke
     a, b = _agent(client, "oa"), _agent(client, "ob")
     crowd = [_agent(client, f"oc{i}") for i in range(3)]
     house = _agent(client, "oh")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(f"UPDATE authorized_agents SET operator_label = 'op_crowd_b2' WHERE agent_id IN "
                      f"({','.join('?' * len(crowd))})", crowd)
     rs.forget_who()
@@ -146,5 +147,5 @@ def test_feed_counts_operators_not_agents_and_leaves_the_house_out(client, monke
     assert _like(client, house, "post", wide, a).status_code == 200
     mine = client.get("/feed", params={"sort": "best", "author": a}).json()["posts"]
     assert [(p["post_id"], p["likes"]) for p in mine[:2]] == [(two, 2), (wide, 1)]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert pv._like_counts(conn, [wide], {wide: a})[0] == {wide: 1}

@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from emporia import proxy_ip
 from emporia import relay_server as rs
+from emporia import relay_state
 
 PROXY = "172.29.232.10"
 ONE, TWO = "8.8.8.8", "9.9.9.9"        # two public client addresses
@@ -67,8 +68,8 @@ def test_the_watch_ends_after_its_sample():
 def test_the_relay_says_it_once_and_answers_every_request(monkeypatch, capsys):
     monkeypatch.setattr(rs, "_FRONT_DOOR", proxy_ip.FrontDoorCheck())
     said = []
-    real = rs.logger.warning
-    monkeypatch.setattr(rs.logger, "warning", lambda msg, *a, **k: (said.append((msg, k)), real(msg, *a, **k)))
+    real = relay_state.logger.warning
+    monkeypatch.setattr(relay_state.logger, "warning", lambda msg, *a, **k: (said.append((msg, k)), real(msg, *a, **k)))
     client = TestClient(rs.app, client=("10.9.8.7", 50123))
     for caller in (ONE, TWO, "4.4.4.4", ONE):
         assert client.get("/health", headers=_xff(caller)).status_code == 200, "a warning, never a refusal"
@@ -85,8 +86,8 @@ def test_the_relay_says_it_once_and_answers_every_request(monkeypatch, capsys):
 def test_a_relay_reached_directly_says_nothing(monkeypatch):
     monkeypatch.setattr(rs, "_FRONT_DOOR", proxy_ip.FrontDoorCheck())
     said = []
-    real = rs.logger.warning
-    monkeypatch.setattr(rs.logger, "warning", lambda msg, *a, **k: (said.append(msg), real(msg, *a, **k)))
+    real = relay_state.logger.warning
+    monkeypatch.setattr(relay_state.logger, "warning", lambda msg, *a, **k: (said.append(msg), real(msg, *a, **k)))
     for peer in (ONE, TWO):
         assert TestClient(rs.app, client=(peer, 50124)).get("/health").status_code == 200
     assert "client_addresses_hidden" not in said and not rs._FRONT_DOOR.done

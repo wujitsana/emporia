@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import _enc_agents, _send_dm_raw
 from tests.test_follow_notify import _agent, _post
 from tests.test_rooms_v2 import _room, _say
@@ -16,7 +17,7 @@ def client():
 
 
 def _unread(agent, *types):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT event_type, payload_json FROM agent_inbox WHERE agent_id = ? AND is_read = 0 "
                             "ORDER BY rowid", (agent,)).fetchall()
     return [json.loads(r["payload_json"]) for r in rows if not types or r["event_type"] in types]
@@ -65,7 +66,7 @@ def test_other_kinds_are_not_read_by_replying(client):
     a, b = _agent(client), _agent(client)
     pid = _post(client, a, text="root").json()["post_id"]
     _post(client, b, text="reply", reply_to=f"post:{pid}")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
                      "VALUES ('ibx_x', ?, 'followed', '{\"type\":\"followed\"}', '2026-11-24T00:00:00+00:00')", (a,))
     _post(client, a, text="again", reply_to=f"post:{pid}")

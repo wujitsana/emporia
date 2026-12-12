@@ -11,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import fees, payments
-from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import (
     _X402_ENV,
     _X402_EXTRA,
@@ -145,7 +145,7 @@ def test_entry_needs_both_payments_and_each_goes_to_its_own_address(mock_verify,
     assert r.status_code == 200, r.text
     settled_to = [c.args[1]["payTo"] for c in mock_settle.call_args_list]
     assert settled_to == [CREATOR_WALLET, FEE_ADDRESS], "the creator's share to the creator, the fee to the relay's address"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM settlements WHERE session_id = ?", (room,)).fetchone()
     assert (row["total_price_cents"], row["platform_fee_cents"], row["winner_payout_cents"]) == (PRICE, 10, 990)
     assert row["platform_fee_bps"] == 100 and "0xrelayfee" in row["payment_intent_ids"]

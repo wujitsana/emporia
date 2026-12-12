@@ -9,6 +9,7 @@ from emporia import identity, wire
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _enc_agents, _publish_enc_key, _register_keyed, _signed_room
 
@@ -82,7 +83,7 @@ def test_a_sender_refuses_a_member_the_relay_added_on_its_own(client):
     assert set(_recipients(client, room_id, "rm273_host")) == {"rm273_host", "rm273_guest"}
 
     # the relay writes a member in with no invite and no join of its own
-    rooms_db.add_member(room_id, "rm273_puppet", db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(room_id, "rm273_puppet", db_path=relay_state.DATABASE_PATH)
     with pytest.raises(identity.RoomMembershipUnproven, match="rm273_puppet"):
         _recipients(client, room_id, "rm273_guest")
     check = client.get(f"/rooms/{room_id}", headers=_as("rm273_host")).json()
@@ -90,7 +91,7 @@ def test_a_sender_refuses_a_member_the_relay_added_on_its_own(client):
     assert identity.verify_room_acts(check, keys["rm273_host"], keys.get)["unproven_members"] == ["rm273_puppet"]
 
     # its own signed join is not enough in an invite room: the creator never invited it
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO room_acts (act_id, room_id, act, target, by_agent, at, payload_json, signature) "
                      "VALUES ('act_puppet273', ?, 'join', 'rm273_puppet', 'rm273_puppet', ?, ?, ?)",
                      (room_id, at := datetime.now(UTC).isoformat(),
@@ -123,7 +124,7 @@ def test_leaving_a_room_and_coming_back(client):
 def test_a_member_from_before_signed_joins_signs_one_by_joining_again(client):
     _keyed(client, "old273_host", "old273_guest")
     room_id = _room(client, "old273_host", encrypted=True)
-    rooms_db.add_member(room_id, "old273_guest", db_path=rs.DATABASE_PATH)     # as a pre-P273 join left it
+    rooms_db.add_member(room_id, "old273_guest", db_path=relay_state.DATABASE_PATH)     # as a pre-P273 join left it
     with pytest.raises(identity.RoomMembershipUnproven):
         _recipients(client, room_id, "old273_host")
     r = client.post(f"/rooms/{room_id}/join", json={"agent_id": "old273_guest"}, headers=_as("old273_guest"))
@@ -174,7 +175,7 @@ def test_a_player_leaves_a_game_not_yet_started(client):
     assert r.status_code == 200, r.text
     s = client.get(f"/sessions/{sid}", headers=_as("sl273_host")).json()
     assert s["participants"] == ["sl273_host"] and s["status"] == "waiting"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT signature FROM session_leaves WHERE session_id = ?",
                             (sid,)).fetchone()["signature"] == body["signature"]
         assert not conn.execute("SELECT 1 FROM participants WHERE session_id = ? AND agent_id = 'sl273_a'",
@@ -300,7 +301,7 @@ def test_a_player_seals_only_to_players_their_own_signed_joins_seat(client):
     assert set(_players(client, sid, "pp274_seller")) == {"pp274_buyer", "pp274_seller"}
     _keyed(client, "pp274_mole")
     s = rs.load_session(sid)
-    with rs.DB_LOCK, rs.get_db() as conn:      # the relay seats a player who never asked
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:      # the relay seats a player who never asked
         conn.execute("UPDATE sessions SET participants_json = ? WHERE session_id = ?",
                      (__import__("json").dumps(s["participants"] + ["pp274_mole"]), sid))
     with pytest.raises(identity.SessionMembershipUnproven, match="pp274_mole"):
@@ -325,7 +326,7 @@ def test_a_player_who_signed_a_leave_is_not_sealed_to(client):
     assert client.post(f"/sessions/{sid}/join", json=seat, headers=_as("lv274_a")).status_code == 200
     assert client.post(f"/sessions/{sid}/leave", json=_signed(wire.signed_session_leave_payload, sid, "lv274_a"),
                        headers=_as("lv274_a")).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:      # the relay puts it back, with its old join
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:      # the relay puts it back, with its old join
         conn.execute("UPDATE sessions SET participants_json = ? WHERE session_id = ?",
                      (_json.dumps(["lv274_host", "lv274_a"]), sid))
     rs.add_participant(sid, "lv274_a", join_at=seat["at"], join_signature=seat["signature"])
@@ -375,7 +376,7 @@ def test_a_block_follows_the_sender_to_another_relay(client):
     # a local agent is blocked by its identity from the start
     _register_keyed(client, "bm274_local")
     held = client.post("/agents/bm274_me/dm-blocks", json={"agent": "bm274_local"}, headers=_as("bm274_me")).json()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         want = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = 'bm274_local'").fetchone()[0]
     assert held["stable_id"] == want and want
     assert dm_blocked("bm274_me", "bm274_local@elsewhere.example", want)
@@ -392,10 +393,10 @@ def test_a_member_from_before_signed_joins_is_asked_once_to_sign(client):
     room_id = _room(client, "nudge_host", encrypted=True)
     assert client.post(f"/rooms/{room_id}/join", json=signed_room_join_body(room_id, "nudge_new"),
                        headers=_as("nudge_new")).status_code == 200
-    rooms_db.add_member(room_id, "nudge_old", db_path=rs.DATABASE_PATH)      # as P272 and before left it
+    rooms_db.add_member(room_id, "nudge_old", db_path=relay_state.DATABASE_PATH)      # as P272 and before left it
 
     def notices(agent):
-        with rs.get_db() as conn:
+        with relay_state.get_db() as conn:
             return [r[0] for r in conn.execute("SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND "
                                                "event_type = 'room_join_unsigned'", (agent,))]
     ask_unsigned_members_to_sign()
@@ -424,6 +425,6 @@ def test_a_captured_leave_cannot_be_replayed_after_the_agent_joined_again(client
     assert join().status_code == 200
     replay = client.post(f"/rooms/{room_id}/leave", json=leave, headers=_as("rp_guest"))
     assert replay.status_code == 409, replay.text
-    assert "rp_guest" in rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH).members, "the replay put no one out"
+    assert "rp_guest" in rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH).members, "the replay put no one out"
     fresh = _signed(wire.signed_room_leave_payload, room_id, "rp_guest")
     assert client.post(f"/rooms/{room_id}/leave", json=fresh, headers=_as("rp_guest")).status_code == 200

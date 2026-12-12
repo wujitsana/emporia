@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from emporia import identity, mcp_server
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_room
 
 
@@ -25,9 +26,9 @@ def test_archive_read_marks_a_message_the_relay_removed_and_leaves_the_file(clie
     _register_keyed(client, me)
     rid = client.post("/rooms", json=_signed_room(me, {"name": "arch " + uuid.uuid4().hex[:5]}),
                       headers=_h(me)).json()["room_id"]
-    keep = rooms_db.post_message(rid, me, "still here", db_path=rs.DATABASE_PATH)
-    gone = rooms_db.post_message(rid, me, "text removed", db_path=rs.DATABASE_PATH)
-    with rs.DB_LOCK, rs.get_db() as conn:   # as emporia.deletion leaves it: the row stays, deleted_at is set
+    keep = rooms_db.post_message(rid, me, "still here", db_path=relay_state.DATABASE_PATH)
+    gone = rooms_db.post_message(rid, me, "text removed", db_path=relay_state.DATABASE_PATH)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:   # as emporia.deletion leaves it: the row stays, deleted_at is set
         conn.execute("UPDATE room_messages SET deleted_at = '2026-01-01T00:00:00+00:00' WHERE message_id = ?",
                      (gone.message_id,))
         conn.commit()

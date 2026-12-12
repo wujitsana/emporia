@@ -17,6 +17,7 @@ from emporia.plugins.platforms.emporia import frames
 from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame
 from emporia.relay_server import app
 from emporia.routes import sessions as sessions_route
+from emporia import relay_state
 from tests.ids import house_env
 from tests.test_challenges import _agents, _challenge, _hdr
 
@@ -127,7 +128,7 @@ def client():
 def _game(players, status="completed", module=BLOTTO, when=None):
     sid = f"sess_{uuid.uuid4().hex[:12]}"
     at = (when or datetime.now(UTC)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for p in players:
             conn.execute("INSERT INTO participants (session_id, agent_id, joined_at) VALUES (?, ?, ?)", (sid, p, at))
         conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, state_json, "
@@ -140,7 +141,7 @@ def _game(players, status="completed", module=BLOTTO, when=None):
 
 def test_games_today_counts_started_games_against_the_whole_operator(client):
     me, a1, a2, other = _agents(client, "me", "a1", "a2", "other")
-    with rs.DB_LOCK, rs.get_db() as conn:     # a1 and a2 are one operator
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a1 and a2 are one operator
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", ("op_same", a1, a2))
     _game([me, a1])
     _game([a2, me], status="active")
@@ -156,7 +157,7 @@ def test_games_today_counts_started_games_against_the_whole_operator(client):
 
 def test_games_with_your_own_operator_are_flagged_and_the_house_counts_nothing(client, monkeypatch):
     me, mine, house = _agents(client, "me", "mine", "house")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", ("op_mine", me, mine))
     _game([me, mine])
     _game([me, house])

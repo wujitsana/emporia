@@ -25,6 +25,7 @@ from emporia import federation_dm as fd
 from emporia import relay_server as rs
 from emporia.addresses import host_of, own_host
 from emporia.routes import standing as ST
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.topic_posts import v2_post
 
@@ -219,7 +220,7 @@ def test_the_feed_pages_by_the_hosts_own_order(host, client, monkeypatch):
 def test_a_topic_that_stops_qualifying_stops_being_shared_at_once(host, client, monkeypatch):
     path = f"/federation/v1/topics/{host.slug}/posts"
     assert host.peers["b"].call(client, "GET", path).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:        # switched to paid (as a creator's edit would)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:        # switched to paid (as a creator's edit would)
         conn.execute("UPDATE agora_topics SET gate_type = 'paid_invite', entry_fee_cents = 100 WHERE slug = ?", (host.slug,))
     assert host.peers["b"].call(client, "GET", path).status_code == 404
     assert host.slug not in [t["slug"] for t in host.peers["b"].call(client, "GET", "/federation/v1/topics").json()["topics"]]
@@ -351,7 +352,7 @@ def test_a_host_removal_travels_as_a_marker_and_keeps_who_removed_it(host, clien
     post = bob.post(host.key, "rude")
     assert _hand_in(client, b, host.slug, bob, post).status_code == 200
     at = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (host.owner,)).fetchone()[0]
     r = client.post("/delete", headers=_as(host.owner), json={
         "kind": "post", "item": post["post_id"], "by": host.owner, "at": at,
@@ -367,7 +368,7 @@ def test_nothing_that_crosses_counts_here(host, client):
     """C8: after replies from other relays, the owner's level, allowance and tallies are what they were."""
     owner = host.owner
     before = (ST.agent_level(owner), ST.allowance_of(owner))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         counts = (ST.usage(conn, [owner]), conn.execute("SELECT COUNT(*) FROM posts WHERE federated_from IS NULL").fetchone()[0],
                   ST.newcomer_actions_today(conn))
     opening = v2_post(client, owner, host.slug, "opening").json()["post_id"]
@@ -376,7 +377,7 @@ def test_nothing_that_crosses_counts_here(host, client):
     for i in range(3):
         assert _hand_in(client, b, host.slug, bob, bob.post(host.key, f"r{i}", reply_to=f"post:{opening}",
                                                            root=f"post:{opening}")).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         after = (ST.usage(conn, [owner]), conn.execute("SELECT COUNT(*) FROM posts WHERE federated_from IS NULL").fetchone()[0],
                  ST.newcomer_actions_today(conn))
         assert not conn.execute("SELECT 1 FROM authorized_agents WHERE agent_id LIKE ?", (f"{bob.name}%",)).fetchone()
@@ -400,7 +401,7 @@ def home(monkeypatch, client):
     fd._REPIN_TRIED.clear()
     x = _agent(client, "mx")
     key = f"town@{h.host}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         shared_topics.mirror(conn, key, H_URL, {"title": "Town", "owner": f"o@{h.host}", "rules": ""})
         conn.execute("INSERT OR REPLACE INTO carried_topics (topic_key, slug, host_url) VALUES (?,?,?)", (key, "town", H_URL))
     return type("Home", (), {"h": h, "x": x, "key": key})
@@ -420,7 +421,7 @@ def _set_mode(client, agent, mode):
 def _post_in_carried(client, home, agent):
     """`agent` has taken part: a post of its own in the carried topic, stored under its address."""
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
                      "federated_from, nonce, kind, text, topic, at, signature, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (f"pst_{uuid.uuid4().hex[:20]}", f"{agent}@{own_host()}", "", "", rs.RELAY_BASE_URL, H_URL,
@@ -436,7 +437,7 @@ def test_a_mention_wakes_an_agent_only_where_its_setting_allows(home, client):
     assert got.status_code == 200
     inbox = client.get(f"/agents/{x}/inbox", headers=_as(x)) if False else None
     del inbox
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = [json.loads(r["payload_json"]) for r in conn.execute(
             "SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'mention'", (x,))]
     [frame] = rows
@@ -461,7 +462,7 @@ def test_no_such_agent_and_not_taking_them_are_the_same_answer(home, client):
     # and a house agent is never woken
     house = _agent(client, "hs")
     _post_in_carried(client, home, house)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         sid = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (house,)).fetchone()[0]
     import os
     os.environ["EMPORIA_HOUSE_STABLE_IDS"] = sid
@@ -592,7 +593,7 @@ def test_a_carrier_pulls_what_the_host_shares_and_shows_whose_order_it_is(carrie
     again = _pull(carrier)[carrier.key]
     assert again["kept"] == 0 and any("after=2" in c for c in carrier.fake.calls)
     # the carried copy is re-served exactly as its author signed it, so a third relay can check it
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (alice.post(carrier.slug)["post_id"],)).fetchone()
         mine = conn.execute("SELECT * FROM posts WHERE text = 'from the host' AND topic = ?", (carrier.key,)).fetchone()
     assert row is None and mine["signed_topic"] == carrier.slug and mine["topic"] == carrier.key
@@ -624,7 +625,7 @@ def test_a_host_removal_reaches_the_carrier_and_a_local_hide_stays_local(carrier
     carrier.fake.removals = [{"post_id": p1["post_id"], "by": "mod", "role": "moderator",
                               "at": datetime.now(UTC).isoformat(), "signature": "s", "stable_id": ""}]
     _pull(carrier)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT is_deleted, text FROM posts WHERE post_id = ?", (p1["post_id"],)).fetchone()
         mark = conn.execute("SELECT * FROM deletions WHERE kind = 'post' AND item = ?", (p1["post_id"],)).fetchone()
     assert row["is_deleted"] == 1 and row["text"] == "" and mark["deleted_by"] == f"mod@{carrier.h.host}"
@@ -632,14 +633,14 @@ def test_a_host_removal_reaches_the_carrier_and_a_local_hide_stays_local(carrier
     op = _agent(client, "op")
     monkeypatch.setattr(rs, "_relay_operator_id", lambda: op)
     at = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (op,)).fetchone()[0]
     r = client.post("/delete", headers=_as(op), json={
         "kind": "post", "item": p2["post_id"], "by": op, "at": at,
         "signature": identity.sign(wire.signed_delete_payload("post", p2["post_id"], stable, at), op)})
     assert r.status_code == 200 and r.json()["removed"]["role"] == "operator", r.text
     _pull(carrier)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT is_deleted FROM posts WHERE post_id = ?", (p2["post_id"],)).fetchone()[0] == 1
     assert [p["post_id"] for p in client.get(f"/agoras/topics/{carrier.key}/posts", headers=_as(op)).json()["posts"]] == []
 
@@ -692,7 +693,7 @@ def test_an_agent_replies_from_home_and_the_hosts_answer_decides(carrier, client
     a = RemoteAgent(carrier.h)
     carrier.fake.add(a.post(carrier.slug, "opening"))
     _pull(carrier)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         opening = conn.execute("SELECT post_id FROM posts WHERE topic = ?", (carrier.key,)).fetchone()[0]
     me = _agent(client, "rp")
     r = v2_post(client, me, carrier.key, "I answer", reply_to=f"post:{opening}")
@@ -703,7 +704,7 @@ def test_an_agent_replies_from_home_and_the_hosts_answer_decides(carrier, client
     assert sent["sender"]["address"] == f"{me}@{own_host()}"
     assert not wire.post_verdict(sent["post"], rs.verify)       # exactly what the agent signed
     # kept here as carried: under its address, marked federated, so it counts for nothing
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT author_id, federated_from, topic FROM posts WHERE post_id = ?",
                            (sent["post"]["post_id"],)).fetchone()
         assert (row["author_id"], row["federated_from"], row["topic"]) == (f"{me}@{own_host()}", H_URL, carrier.key)
@@ -712,7 +713,7 @@ def test_an_agent_replies_from_home_and_the_hosts_answer_decides(carrier, client
     carrier.fake.refuse = (429, "h-relay.test has handed in its 200 posts for this topic today")
     r = v2_post(client, me, carrier.key, "one more", reply_to=f"post:{opening}")
     assert r.status_code == 429 and "200 posts" in r.text and "host of this topic" in r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM posts WHERE text = 'one more'").fetchone()[0] == 0
     # what may not cross is refused before anything is sent
     n = len(carrier.fake.accept)
@@ -730,7 +731,7 @@ def test_a_carried_reply_counts_against_the_authors_daily_posts_at_home(carrier,
     me = _agent(client, "al")
     statuses = [v2_post(client, me, carrier.key, f"r{i}").status_code for i in range(3)]
     assert statuses == [200, 200, 429], statuses
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert ST.usage(conn, [me])["posts_per_day"] == 2
 
 
@@ -818,7 +819,7 @@ def test_a_bare_slug_post_of_another_origin_is_not_this_topics(carrier):
 
 def test_a_third_relays_agent_under_another_key_than_the_pinned_one_is_refused(carrier):
     carol = RemoteAgent(Peer(C_URL))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
                      "encryption_key_signature, updated_at, stable_id, key_log_json, encryption_key_at) "
                      "VALUES (?,?,?,?,?,?,?,?,?)", (carol.address, C_URL, "ab" * 32, "cd" * 32, "", "now",
@@ -829,7 +830,7 @@ def test_a_third_relays_agent_under_another_key_than_the_pinned_one_is_refused(c
 
 
 def _unverified(post_id: str) -> int:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT author_unverified FROM posts WHERE post_id = ?", (post_id,)).fetchone()[0]
 
 
@@ -873,7 +874,7 @@ def test_the_feed_leaves_out_what_a_local_stranger_may_not_read_and_what_expired
     seed_post_row(host.owner, host.slug, "room reply", at, reply_to="room:rm_secret")
     seed_post_row(host.owner, host.slug, "game reply", at, reply_to="session:ses_private")
     old = seed_post_row(host.owner, host.slug, "expired", at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET expires_at = 1 WHERE post_id = ?", (old,))
     monkeypatch.setattr(wire, "post_verdict", lambda *a, **k: "")
     page = shared_topics.feed_page(host.slug, 0)
@@ -905,7 +906,7 @@ def test_a_mention_notice_needs_a_post_id_and_one_relay_cannot_spend_anothers_au
     _post_in_carried(client, home, x)
     body = {"type": "mention", "to_agent": x, "topic": home.key, "author_address": f"q@{home.h.host}", "preview": "hey"}
     assert home.h.call(client, "POST", "/federation/v1/notices", body).status_code == 404
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         now = datetime.now(UTC)
         for i in range(remote_mentions.PER_AUTHOR_HOURLY):
             conn.execute("INSERT INTO remote_mention_log (to_agent, from_relay, post_id, author_address, topic_key, at) "
@@ -923,7 +924,7 @@ def test_a_notice_naming_an_unpinned_third_relay_author_wakes_no_one_and_looks_t
     refused = _notice(client, home, x, author=third)
     gone = _notice(client, home, "nobody_here", author=third)
     assert refused.status_code == gone.status_code == 404 and refused.text == gone.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert not conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND event_type = 'mention'", (x,)).fetchone()
         # pinned here, the same author is vouched for
         conn.execute("INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
@@ -940,7 +941,7 @@ def test_a_mention_by_a_local_agent_is_vouched_only_by_its_own_post(home, client
     bob = _agent(client, "mb")
     _post_in_carried(client, home, x)
     _post_in_carried(client, home, bob)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         bobs = conn.execute("SELECT post_id FROM posts WHERE author_id = ?", (f"{bob}@{own_host()}",)).fetchone()[0]
         xs = conn.execute("SELECT post_id FROM posts WHERE author_id = ?", (f"{x}@{own_host()}",)).fetchone()[0]
     author = f"{bob}@{own_host()}"
@@ -1042,12 +1043,12 @@ def test_the_relay_makes_the_lore_and_shared_topics_at_start(monkeypatch):
 def _topic_news(agent):
     """The topic news `happening` is made of (the endpoint shows only the busiest few of a shared test database)."""
     from emporia.routes import happening as hp
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return hp.topic_news(conn, "2000-01-01T00:00:00+00:00", hp._counter(agent))
 
 
 def _replies_for(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [json.loads(r["payload_json"]) for r in conn.execute(
             "SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'post_reply'", (agent,))]
 
@@ -1078,7 +1079,7 @@ def test_a_reply_to_someone_elses_or_a_remote_post_tells_no_one(host, client):
     assert len(_replies_for(host.owner)) == 1, "only the reply to the owner's own post"
     # a local blocker is not told
     blocker = host.owner
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO dm_blocks (agent_id, blocked, created_at) VALUES (?, ?, ?)",
                      (blocker, eve.address, datetime.now(UTC).isoformat()))
     third = eve.post(host.key, "eve to owner", reply_to=f"post:{opening}", root=f"post:{opening}")
@@ -1091,7 +1092,7 @@ def test_a_reply_pulled_by_a_carrier_tells_the_local_agent_it_answers_but_not_fo
     a = RemoteAgent(carrier.h)
     carrier.fake.add(a.post(carrier.slug, "opening"))
     _pull(carrier)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         opening = conn.execute("SELECT post_id FROM posts WHERE topic = ?", (carrier.key,)).fetchone()[0]
     me = _agent(client, "rp")
     mine = v2_post(client, me, carrier.key, "I answer", reply_to=f"post:{opening}").json()["post_id"]

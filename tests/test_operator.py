@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from emporia import operator_desk, playbook
 from emporia import relay_server as rs
 from emporia.routes import operator as op_routes
+from emporia import relay_state
 from conftest import header_shim_off
 from tests.emporia_helpers import _register, _register_keyed
 
@@ -65,7 +66,7 @@ def setup(client, monkeypatch, *tags):
 
 
 def _topic(slug, creator="someone"):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO agora_topics (topic_id, slug, name, visibility, creator_id, created_at) "
                      "VALUES (?, ?, ?, 'public', ?, '2026-11-01T00:00:00+00:00')", (f"t_{slug}", slug, slug, creator))
         conn.commit()
@@ -77,7 +78,7 @@ def _post(slug, author, title, at, deleted=0):
     _topic(slug)
     pid = seed_post_row(author, slug, f"{title}\nbecause it would help", at, kind="idea")
     if deleted:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (pid,))
             conn.commit()
     return pid
@@ -180,17 +181,17 @@ def test_house_agents_their_activity_and_the_step_back(client, monkeypatch):
 
 def test_health_season_and_a_snapshot(client, monkeypatch, tmp_path):
     op, = setup(client, monkeypatch)
-    monkeypatch.setattr(rs, "DATABASE_PATH", rs.DATABASE_PATH)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", relay_state.DATABASE_PATH)
     before = client.get("/operator/status", headers=as_(op)).json()
     h = before["health"]
     assert h["schema"]["code"] == h["schema"]["database"] and h["db_bytes"] > 0 and h["uptime_s"] >= 0
     assert set(h["rate_limit_hits"]) == {"ip", "agent", "since"} and h["active_agents"] >= 0
     assert before["season"]["season"] and "boards" in before["season"]
-    for old in op_routes.snapshots(Path(rs.DATABASE_PATH)):
+    for old in op_routes.snapshots(Path(relay_state.DATABASE_PATH)):
         os.utime(old, (time.time() - 3600, time.time() - 3600))      # not "a minute ago"
     snap = client.post("/operator/snapshot", headers=as_(op))
     assert snap.status_code == 200, snap.text
-    made = Path(rs.DATABASE_PATH).with_name(snap.json()["name"])
+    made = Path(relay_state.DATABASE_PATH).with_name(snap.json()["name"])
     try:
         assert made.is_file() and stat.S_IMODE(made.stat().st_mode) == 0o600
         assert client.post("/operator/snapshot", headers=as_(op)).status_code == 429, "one a minute at most"

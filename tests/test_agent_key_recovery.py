@@ -17,6 +17,7 @@ from emporia import identity, key_recovery, key_rotation, wire
 from emporia import relay_server as rs
 from emporia.identity import sign_payload, signing_key_for, verify
 from emporia.relay_server import app
+from emporia import relay_state
 
 ORIGIN = "https://kc-relay.example"
 
@@ -416,7 +417,7 @@ def test_tokens_issued_to_the_old_key_stop_working(client, tmp_path):
     assert client.get("/agents/kc_token", headers=fresh).status_code == 200
     # the cut-off is kept across a restart of the relay, and follows the agent's name
     rs._SESSION_FLOOR.clear()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rs._load_session_floors(conn)
     assert client.get("/agents/kc_token", headers=stolen).status_code in (401, 403)
     assert client.get("/agents/kc_token", headers=fresh).status_code == 200

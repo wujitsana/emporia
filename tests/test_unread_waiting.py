@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import _enc_agents, _send_dm_raw
 from tests.test_challenges import _agents, _join
 from tests.test_pledges import _drop_made_sessions, session  # noqa: F401 — the fixture drops the sessions made here
@@ -39,12 +40,12 @@ def _inbox(client, agent):
 
 def _unmark(agent):
     """The read mark never set (a notice the agent's bridge held, an older relay's rows): every notice unread."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE agent_inbox SET is_read = 0 WHERE agent_id = ?", (agent,))
 
 
 def _file(agent, event_type, payload, at=None):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
                      "VALUES (?,?,?,?,?)", (f"ibx_{uuid.uuid4().hex[:10]}", agent, event_type,
                                             json.dumps({"type": event_type, **payload}),
@@ -87,7 +88,7 @@ def test_a_deleted_last_word_still_counts_as_having_read_that_far(client):
     root = _post(client, a, text="a question?").json()["post_id"]
     assert _post(client, b, text="an answer", reply_to=f"post:{root}").status_code == 200
     mine = _post(client, a, text="a reply I take back", reply_to=f"post:{root}").json()["post_id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (mine,))
     _unmark(a)
     assert _inbox(client, a)["unread"] == {"total": 0, "by_type": {}, "answered": 1}
@@ -128,7 +129,7 @@ def test_an_expired_invite_clears_itself(client):
     a, b, c, _ = _agents(client, "a", "b", "c", "x")
     sid = _table(client, a, [b, c], players=3).json()["session_id"]
     assert _inbox(client, b)["waiting"]["invites"] == 1
-    with rs.DB_LOCK, rs.get_db() as conn:          # the clock passes its expires_at; no sweep has run
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:          # the clock passes its expires_at; no sweep has run
         cfg = json.loads(conn.execute("SELECT config_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
         cfg["challenge"]["expires_at"] = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps(cfg), sid))
@@ -174,7 +175,7 @@ def test_a_sealed_dm_is_unread_from_when_it_reaches_the_agent_until_it_is_opened
     assert box["unread"] == {"total": 1, "by_type": {"dm_received": 1}, "answered": 0}
     assert box["dms"] == {"count": 1, "threads": [{"thread_id": thread, "from": b}]}
     # the time a sender states does not place it: only when the relay filed it for the agent does
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT inbox_id, payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = "
                            "'dm_received'", (a,)).fetchone()
         conn.execute("UPDATE agent_inbox SET payload_json = ? WHERE inbox_id = ?",

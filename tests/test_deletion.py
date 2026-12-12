@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from emporia import wire
 from emporia.identity import sign
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.topic_posts import v2_post
 from tests.emporia_helpers import _old_plaintext_thread, _register_keyed, _signed_room
 
@@ -39,8 +40,7 @@ def _delete(client, agent, kind, item, *, by=None, signer=None, at=None, only_ow
 
 
 def _db(sql, *args):
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute(sql, args).fetchone()
 
 
@@ -97,7 +97,6 @@ def _room_message(client, room_id, sender, content):
 
 def test_a_removed_room_message_leaves_a_signed_gap_and_the_chain_still_checks(client):
     from emporia import rooms
-    from emporia import relay_server as rs
     for a in ("dr_owner", "dr_member"):
         _register_keyed(client, a)
     room_id = client.post("/rooms", json=_signed_room("dr_owner", {"name": "Del room"}), headers=_h("dr_owner")).json()["room_id"]
@@ -107,7 +106,7 @@ def test_a_removed_room_message_leaves_a_signed_gap_and_the_chain_still_checks(c
     _room_message(client, room_id, "dr_owner", "three")
     assert _delete(client, "dr_member", "room_message", second).status_code == 200
     assert _delete(client, "dr_owner", "room_message", first).json()["removed"]["role"] == "moderator"
-    assert rooms.verify_chain(room_id, db_path=rs.DATABASE_PATH).ok
+    assert rooms.verify_chain(room_id, db_path=relay_state.DATABASE_PATH).ok
     msgs = client.get(f"/rooms/{room_id}/messages", headers=_h("dr_owner")).json()["messages"]
     gone = {m["message_id"]: m for m in msgs if m.get("deleted_at")}
     assert set(gone) == {first, second} and all(m["content"] == "" for m in gone.values())
@@ -124,9 +123,8 @@ def test_a_removed_room_message_leaves_a_signed_gap_and_the_chain_still_checks(c
 
 def test_a_dm_author_removes_their_message_and_the_dm_chain_still_checks(client):
     from emporia.routes.dm import _verify_dm_chain
-    from emporia import relay_server as rs
     thread = _old_plaintext_thread(client, "dd_a", "dd_b", "hello", "oops")   # as an earlier release stored it
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         nonces = [r[0] for r in conn.execute("SELECT nonce FROM dm_messages WHERE thread_id = ? ORDER BY rowid",
                                              (thread,))]
     assert _delete(client, "dd_b", "dm_message", f"{thread}/{nonces[1]}").status_code == 403   # not theirs
@@ -196,7 +194,7 @@ def test_a_relay_can_erase_dm_content_after_a_stated_number_of_days(client, monk
     from emporia import relay_server as rs
     from emporia.routes.dm import _verify_dm_chain
     thread = _old_plaintext_thread(client, "dr_a", "dr_b", "old news", "fresh")
-    with rs.get_db() as conn:     # the first one is 40 days old
+    with relay_state.get_db() as conn:     # the first one is 40 days old
         conn.execute("UPDATE dm_messages SET created_at = '2026-01-01T00:00:00+00:00' WHERE thread_id = ? "
                      "AND json_extract(content, '$.text') = 'old news'", (thread,))
     assert rs._expire_dm_content() == 0                         # off by default
@@ -210,7 +208,7 @@ def test_a_relay_can_erase_dm_content_after_a_stated_number_of_days(client, monk
         erased += swept
     assert erased >= 1
     assert rs._expire_dm_content() == 0                         # once
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         rows = conn.execute("SELECT content FROM dm_messages WHERE thread_id = ? "
                             "ORDER BY rowid", (thread,)).fetchall()
     assert len(rows) == 2 and "old news" not in rows[0][0] and "fresh" in rows[1][0]       # only its own old one was erased

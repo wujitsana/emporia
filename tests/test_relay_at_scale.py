@@ -29,6 +29,7 @@ from emporia import relay_server as rs
 from emporia import relay_watch, ws_hub
 from emporia.plugins.platforms.emporia import tunnel
 from emporia.routes import standing as ST
+from emporia import relay_state
 from tests.emporia_helpers import _register
 from tests.test_relay_update_script import env, run  # noqa: F401  (the fake docker and curl, as a fixture)
 
@@ -55,7 +56,7 @@ def _game(client) -> tuple[str, str, str]:
 
 
 def _set(sid: str, **cols) -> None:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(f"UPDATE sessions SET {', '.join(f'{k} = ?' for k in cols)} WHERE session_id = ?",
                      (*cols.values(), sid))
 
@@ -77,7 +78,7 @@ def _full_read() -> list[dict]:
     """What `_craft_games` gave before it kept anything: every finished session read and parsed."""
     games = set(ST.craft_modules())
     marks = ",".join("?" * len(games)) or "NULL"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT * FROM sessions WHERE status IN ('completed', 'abandoned') "
                             f"AND module_type IN ({marks}) ORDER BY updated_at, rowid", sorted(games)).fetchall()
     return [e for r in rows if (e := ST._craft_entry(rs._session_row_to_dict(r), games)) is not None]
@@ -117,7 +118,7 @@ def test_a_rebuild_reads_only_the_new_finished_game_and_gives_what_a_full_read_g
     monkeypatch.setattr(rs, "_session_row_to_dict", lambda row: (parsed.append(row["session_id"]), real(row))[1])
     games = ST._craft_games()
     now = _now()
-    with rs.DB_LOCK, rs.get_db() as conn:                     # rows other tests dated in the future are read each time
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                     # rows other tests dated in the future are read each time
         future = {r[0] for r in conn.execute("SELECT session_id FROM sessions WHERE status IN "
                                              "('completed', 'abandoned') AND updated_at >= ?", (now,))}
     assert second in parsed and set(parsed) <= {second} | future, parsed
@@ -151,7 +152,7 @@ def test_everything_is_read_again_once_an_hour_whatever_the_keys_say(client, mon
     clock.time = lambda: now[0]
     monkeypatch.setattr(ST, "time", clock)
     assert [g["abandoned_by"] for g in ST._craft_games() if g["session_id"] == sid] == [b]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         state = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
     state.setdefault("metadata", {})["abandoned_by"] = a
     _set(sid, state_json=json.dumps(state))                  # late, and updated_at as it was
@@ -187,7 +188,7 @@ def test_a_record_written_just_after_the_end_is_read_again(client):
     """The abandon writes `abandoned_by` after the status (without moving updated_at); the clock's end writes its
     result the same way. A game that ended within `_SETTLE_S` is read again on every rebuild, so neither is missed."""
     sid, a, b = _game(client)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         state = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
     state["data"]["commitments"] = {a: "0" * 64}
     state["current_agent"], state["step_number"] = b, 1
@@ -222,7 +223,7 @@ def test_a_room_linked_to_a_finished_game_reads_that_game_again(client, monkeypa
     sid, a, _ = _walked(client)
     assert sid in {g["session_id"] for g in ST._craft_games()}
     table = ST._craft_table()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO rooms (room_id, name, room_type, creator_id, linked_session_id, created_at, "
                      "updated_at) VALUES (?, ?, 'private', ?, ?, ?, ?)",
                      (f"room_{uuid.uuid4().hex[:10]}", "side room", a, sid, _now(), _now()))
@@ -479,7 +480,7 @@ def test_a_fan_out_writes_its_inbox_rows_in_one_transaction_before_any_frame(mon
         await asyncio.sleep(0.01)
     asyncio.run(go())
     assert writes == [4], "four rows, one transaction"
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         for a in agents:
             frame = sockets[a].got[-1]
             row = conn.execute("SELECT agent_id FROM agent_inbox WHERE inbox_id = ?", (frame["inbox_id"],)).fetchone()
@@ -514,13 +515,13 @@ def test_a_failed_batch_write_falls_back_to_one_row_at_a_time(monkeypatch):
             for a in agents:
                 await rs.broadcast_to_agent(a, {"type": "your_turn"})
     seen = _Seen()
-    rs.logger.addHandler(seen)
+    relay_state.logger.addHandler(seen)
     try:
         asyncio.run(go())
     finally:
-        rs.logger.removeHandler(seen)
+        relay_state.logger.removeHandler(seen)
     assert calls == [3, 1, 1, 1]
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         stored = {r[0] for r in conn.execute(f"SELECT agent_id FROM agent_inbox WHERE agent_id IN ({','.join('?' * 3)})",
                                              agents)}
     assert stored == {agents[0], agents[2]}, "the rows that can be written are, each on its own"
@@ -573,7 +574,7 @@ def test_a_task_that_outlives_its_batch_stores_its_own_row(monkeypatch):
         await asyncio.sleep(0.01)
     asyncio.run(go())
     frame = sock.got[-1]
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         assert conn.execute("SELECT 1 FROM agent_inbox WHERE inbox_id = ?", (frame["inbox_id"],)).fetchone()
 
 
@@ -585,7 +586,7 @@ INDEXES_69 = ("idx_inbox_agent_created", "idx_sessions_status_updated")
 def test_schema_69_has_the_two_indexes():
     from emporia.schema import SCHEMA_VERSION
     assert SCHEMA_VERSION >= 69
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
         assert set(INDEXES_69) <= have
         plan = " ".join(str(r[-1]) for r in conn.execute(

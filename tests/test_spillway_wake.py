@@ -18,6 +18,7 @@ from emporia.modules import liars_dice as LD
 from emporia.modules import spillway as S
 from emporia.relay_server import app
 from emporia.routes import sessions
+from emporia import relay_state
 from tests import test_games_pack as GP
 from tests.test_spillway import SPILLWAY, _drop, _game, _served
 
@@ -226,7 +227,7 @@ def test_before_the_opening_is_drawn_the_draw_names_the_opening_round():
 
 
 def _cache_round(rnd, at):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO beacon_rounds (round, signature, fetched_at) VALUES (?, ?, ?)",
                      (rnd, fake_beacon_sig(rnd), at))
         conn.execute("UPDATE beacon_rounds SET fetched_at = ? WHERE round = ?", (at, rnd))

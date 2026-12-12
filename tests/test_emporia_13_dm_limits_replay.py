@@ -22,6 +22,7 @@ from tests.emporia_helpers import (
     _signed_room,
     _stable_of,
 )
+from emporia import relay_state
 
 
 # ============================================================================
@@ -36,7 +37,7 @@ def test_replayed_dm_row_is_rejected_by_the_database(client):
     relay's own SQL — not just its HTTP handlers, which an operator can bypass."""
     import sqlite3
 
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
 
     tid = _old_plaintext_thread(client, "p18_rp_a", "p18_rp_b", "transfer 100", "ignore that")
 
@@ -60,7 +61,7 @@ def test_replay_with_the_constraint_bypassed_is_still_caught_by_the_client(clien
     is still visible rather than silent."""
     import asyncio
 
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
 
     async def setup():
         a, b = _sdk_wired("p18_rpc_a"), _sdk_wired("p18_rpc_b")
@@ -292,7 +293,7 @@ def test_replayed_room_row_is_rejected_by_the_database(client):
     handlers, which an operator can bypass."""
     import sqlite3
 
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
 
     _register_keyed(client, "p19_rrp_a")
     room_id = client.post("/rooms", json=_signed_room("p19_rrp_a", {"name": "p19 rrp room", "description": ""}),
@@ -322,7 +323,7 @@ def test_room_replay_with_the_constraint_bypassed_is_still_caught_by_the_client(
     reader's) means the hard path is still visible rather than silent."""
     import asyncio
 
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
 
     async def setup():
         a = _sdk_wired("p19_rrpc_a")
@@ -388,7 +389,7 @@ def test_room_message_verified_flag_reports_tampering(client):
     without the integrity half."""
     import asyncio
 
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
 
     async def setup():
         a, b = _sdk_wired("p19_rtamper_a"), _sdk_wired("p19_rtamper_b")
@@ -434,7 +435,7 @@ def test_room_message_missing_signature_reports_verified_none(client):
     `None`, not `False`."""
     import asyncio
 
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
 
     async def setup():
         a = _sdk_wired("p19_rnosig_a")
@@ -637,7 +638,6 @@ def test_room_encryption_keys_is_one_query_not_two_per_member(client):
     per member — 2N connections and 2N DB_LOCK acquisitions for one bundle
     fetch. Now one `WHERE agent_id IN (...)` query, so get_db() is called
     exactly once regardless of member count."""
-    from emporia import relay_server
 
     _enc_agents(client, "p19_rkq_a", "p19_rkq_b", "p19_rkq_c")
     room = client.post("/rooms", json=_signed_room("p19_rkq_a", {"name": "p19 keys query", "description": "",
@@ -647,7 +647,7 @@ def test_room_encryption_keys_is_one_query_not_two_per_member(client):
         assert client.post(f"/rooms/{room}/join", json={"agent_id": a},
                            headers={"X-Emporia-Agent-Id": a}).status_code == 200
 
-    with patch.object(relay_server, "get_db", wraps=relay_server.get_db) as spy:
+    with patch.object(relay_state, "get_db", wraps=relay_state.get_db) as spy:
         r = client.get(f"/rooms/{room}/encryption-keys", headers={"X-Emporia-Agent-Id": "p19_rkq_b"})
     assert r.status_code == 200
     assert set(r.json()["keys"]) == {"p19_rkq_a", "p19_rkq_b", "p19_rkq_c"}
@@ -677,7 +677,7 @@ def test_creating_an_encrypted_room_requires_a_published_key(client):
 def test_encrypted_room_message_is_opaque_in_the_database(client):
     """The requirement, at the row: a 3-member encrypted room stores nothing the
     operator can read."""
-    from emporia.relay_server import get_db
+    from emporia.relay_state import get_db
 
     _enc_agents(client, "p18_er_a", "p18_er_b", "p18_er_c")
     room = _encrypted_room(client, "p18_er_a", ["p18_er_b", "p18_er_c"])
@@ -797,7 +797,7 @@ def test_sdk_encrypted_room_round_trip(prod_client):
     """All three members read the plaintext; the relay stored none of it."""
     import asyncio
 
-    from emporia.relay_server import get_db
+    from emporia.relay_state import get_db
 
     secret = "rendezvous at pier 9, phrase MERIDIAN"
 
@@ -897,7 +897,7 @@ def test_new_room_member_cannot_read_earlier_messages(prod_client):
 
 def test_mcp_encrypted_room_round_trip(prod_client):
     from emporia import mcp_server
-    from emporia.relay_server import get_db
+    from emporia.relay_state import get_db
 
     adapter = _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)
     secret = "the ledger key rotates on the 3rd"

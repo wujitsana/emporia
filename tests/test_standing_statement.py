@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from emporia import identity, passport
 from emporia import relay_server as rs
 from emporia import standing_statement as ss
+from emporia import relay_state
 
 SECRET = b"s" * 32
 AGENT_KEY = "ab" * 32
@@ -259,7 +260,7 @@ def client(monkeypatch):
 def _keyed(client, agent):
     from tests.test_quest_knobs import _register_keyed
     _register_keyed(client, agent)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT public_key_hex FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
 
 
@@ -282,7 +283,7 @@ def test_the_relay_issues_a_statement_bound_to_the_agents_key_and_its_own_id(cli
 def test_a_vouched_tier_is_never_exported(client, monkeypatch):
     a = f"ss_{uuid.uuid4().hex[:6]}"
     _keyed(client, a)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()[0]
     monkeypatch.setenv("EMPORIA_VOUCHED_STABLE_IDS", stable)
     sheet = client.get(f"/agents/{a}/sheet").json()

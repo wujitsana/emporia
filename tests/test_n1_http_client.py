@@ -18,6 +18,7 @@ import pytest
 
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.test_n1_matrix import prev  # noqa: F401  (the module's fixture: the tag's code in a temp folder)
 
 #: Runs inside the subprocess, on the 2.1.2 code. One JSON request in, one JSON object out.
@@ -195,6 +196,6 @@ def test_the_previous_client_enters_a_paid_room_with_a_fee_leg_over_http(live_re
     assert out["unpaid"]["type"] == "PaymentRequiredError" and out["unpaid"]["fee_legs"] == 1
     assert out["unpaid"]["terms"]["fee_cents"] == 5 and out["unpaid"]["terms"]["creator_cents"] == 495
     assert [c.args[1]["payTo"] for c in settle.call_args_list] == [wallet, fee_address], "the share, then the fee"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM settlements WHERE session_id = ?", (out["room_id"],)).fetchone()
     assert (row["total_price_cents"], row["platform_fee_cents"], row["winner_payout_cents"]) == (price, 5, 495)

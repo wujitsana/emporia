@@ -13,6 +13,7 @@ import pytest
 from emporia import relay_config, relay_modules, settings_registry
 from emporia.game_kit import offered
 from emporia.module_sdk import load_bundled_modules
+from emporia import relay_state
 
 SIX = {"lore", "tesseract", "blotto", "bargain", "spillway"}      # the default set (five now; the name is kept)
 OPT_IN = {"cv-auction", "liars-dice", "two-thirds", "tesseract-v1", "spillway-v1"}   # the -v1 names: the 2.1.2 rules; v2 is `tesseract` / `spillway`
@@ -178,7 +179,6 @@ def test_no_older_version_is_listed_to_agents(monkeypatch):
 
 
 def test_all_modules_asks_the_sessions_table_only_about_games_left_out(monkeypatch):
-    from emporia import relay_server as rs
     from emporia.module_sdk import list_available_modules
     asked: list[str] = []
 
@@ -196,7 +196,7 @@ def test_all_modules_asks_the_sessions_table_only_about_games_left_out(monkeypat
                 def fetchone(self):
                     return None
             return _Row()
-    monkeypatch.setattr(rs, "get_db", lambda: _Conn())
+    monkeypatch.setattr(relay_state, "get_db", lambda: _Conn())
     mods = [m for m in list_available_modules() if not m.get("retired_for")]
     monkeypatch.setenv("EMPORIA_GAMES", ",".join(offered.universe()))
     relay_modules.served(mods, every=True)

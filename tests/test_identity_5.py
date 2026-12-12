@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from emporia import operators as O
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.ids import stable_of
 from tests.test_identity_4 import _agents, _star, _who, as_
 
@@ -18,7 +19,7 @@ def client():
 
 
 def _age_hashes(*names):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.executemany("UPDATE authorized_agents SET network_hash = '' WHERE agent_id = ?", [(n,) for n in names])
 
 
@@ -44,7 +45,7 @@ def test_a_newcomer_after_the_hub_left_links_to_a_live_agent(client, monkeypatch
     assert client.post("/operator/ungroup", json={"a": x, "b": a}, headers=as_(op)).status_code == 200
     (d,) = _agents(client, "d")
     agents.record_network(d, net + ".7")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         link = conn.execute("SELECT network_group FROM authorized_agents WHERE agent_id = ?", (d,)).fetchone()[0]
     assert link in (stable_of(a), stable_of(b)), "never the agent that left"
     _age_hashes(x, a, b, d)
@@ -79,7 +80,7 @@ def test_a_label_change_inside_30_days_keeps_the_label_and_stores_the_rest(clien
         assert body["operator_label"] == l2 and "30 days" in body["label_note"] and "next allowed" in body["label_note"]
         assert body["display_name"] == "Renamed Agent" and body["about"] == "a new bio"
         assert body["client"] == {"name": "sdk", "version": "9.9"}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT operator_label FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()[0] == l2
         assert conn.execute("SELECT COUNT(*) FROM operator_log WHERE stable_id = ?", (stable_of(a),)).fetchone()[0] == 2
     held = _reg(client, a, l2).json()

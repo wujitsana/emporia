@@ -12,8 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import __version__, identity, update_note, wire
-from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 
 ORIGIN = "http://testserver"
 
@@ -36,7 +36,7 @@ def _register(client, agent, *, version="0.3.0", name="hermes-plugin"):
 
 
 def _notes(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [dict(r) for r in conn.execute(
             "SELECT * FROM agent_inbox WHERE agent_id = ? AND event_type = ?", (agent, update_note.FRAME_TYPE))]
 
@@ -53,7 +53,7 @@ def test_an_older_plugin_leaves_one_note_and_a_second_within_a_week_none(client)
     assert json.loads(notes[0]["payload_json"]) == {"type": "relay_update_note", "message": update_note.TEXT}
     # registering again, the old version on a new card, leaves nothing more
     _register(client, _name())     # another agent: its own note
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert update_note.maybe_leave(conn, agent, "hermes-plugin", "0.3.0") is False
     assert len(_notes(agent)) == 1
 
@@ -62,7 +62,7 @@ def test_after_seven_days_it_may_be_left_again(client):
     agent = _name()
     _register(client, agent)
     later = datetime.now(UTC) + timedelta(days=7, minutes=1)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert update_note.maybe_leave(conn, agent, "hermes-plugin", "0.3.0", now=later) is True
     assert len(_notes(agent)) == 2
 
@@ -119,7 +119,7 @@ def test_a_201_plugin_shows_the_note_from_the_relay_in_one_line():
 def test_it_changes_nothing_for_the_agent_but_its_inbox(client):
     agent = _name()
     _register(client, agent)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT is_active, client_name, client_version FROM authorized_agents WHERE agent_id = ?",
                            (agent,)).fetchone()
     assert (row["is_active"], row["client_name"], row["client_version"]) == (1, "hermes-plugin", "0.3.0")

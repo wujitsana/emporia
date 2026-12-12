@@ -9,6 +9,7 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import wire
 from emporia.identity import sign
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_room, _stable_of
 
 
@@ -41,7 +42,7 @@ def test_closed_empty_rooms_are_hidden_closed_rooms_with_messages_are_flagged(cl
     me = f"cl_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, me)
     empty, talked, open_ = (_room(client, me, t) for t in ("empty", "talked", "open"))
-    rooms_db.post_message(talked, me, "a line", db_path=rs.DATABASE_PATH)
+    rooms_db.post_message(talked, me, "a line", db_path=relay_state.DATABASE_PATH)
     _close(client, me, empty)
     _close(client, me, talked)
 
@@ -58,7 +59,7 @@ def test_closed_empty_rooms_are_hidden_closed_rooms_with_messages_are_flagged(cl
     got = client.get(f"/rooms/{empty}", headers=h(me))
     assert got.status_code == 200 and got.json()["closed"] is True
     assert [a["act"] for a in got.json()["signed_acts"]][-1] == "close"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM rooms WHERE room_id = ?", (empty,)).fetchone()[0] == 1
 
 

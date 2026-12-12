@@ -6,8 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import signed_wallet_body
-from emporia import identity, relay_server as rs, wire
+from emporia import identity, wire
 from emporia.relay_server import AGENT_REGISTRY, app
+from emporia import relay_state
 
 EVM = "0x" + "ab" * 20
 
@@ -24,7 +25,7 @@ def _agent(client, name):
 
 def _hold(agent, address, at, key_profile):
     """A wallet statement held with `at`, signed as `key_profile` (another name's key stands in for an old key)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         sid = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()["stable_id"]
     sig = identity.sign(wire.signed_payout_wallet_payload(sid, "evm", address, at), key_profile)
     AGENT_REGISTRY.set_x402_pay_to(agent, "evm", address, {"at": at, "signature": sig})

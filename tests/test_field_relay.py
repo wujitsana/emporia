@@ -20,6 +20,7 @@ import verify_field as VF
 
 from emporia import field, field_db, identity, omens, omens_db, rand, recognition_db as D, translog, wire
 from emporia import relay_server as rs
+from emporia import relay_state
 
 DAY = 86_400
 
@@ -35,7 +36,7 @@ def world(monkeypatch):
     for mod in (D, omens_db, field_db):
         monkeypatch.setattr(mod, "now", w.clock)
     monkeypatch.setattr(omens_db, "beacon_available", lambda: True)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for t in ("field_commitments", "field_openings", "field_days", "omens"):
             conn.execute(f"DELETE FROM {t}")
         # the suite's clock runs months before the real start day: the recorded start day is long before it
@@ -74,7 +75,7 @@ def seal_the_day(w, day):
     dated before the round, as the suite's clock is not the log's)."""
     w.clock.at(field.closes_at(day) + 60)
     field_db.log_due()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
         conn.execute("DELETE FROM translog_states WHERE size = ?", (translog.size(conn),))      # a log signs a size once
         state = {"type": translog.STATE_TYPE, "relay_public_key": identity.get_relay_public_key_hex(),
@@ -95,7 +96,7 @@ def test_an_intention_is_sealed_and_only_the_commitment_reaches_the_log(world):
     assert set(body) == {"day", "closes", "commitment"} and body["day"] == day
     assert body["commitment"] == field.commitment(day, 1, nonce)
     ref = f"/log/entries?ref=field_commitment:{body['commitment']}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
     assert w.client.get(ref).json()["entries"] == []         # at call time nothing is logged: one batch, after the cutoff
     seal_the_day(w, day)
@@ -132,14 +133,14 @@ def test_what_is_refused_and_why_in_plain_words(world):
                                                 "signature": "00"})
     assert anon.status_code == 401
     assert w.client.get("/field/mine").status_code == 401
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM field_commitments").fetchone()[0] == 0
 
 
 def test_a_visitor_or_a_nomad_is_refused_it_has_no_home_here(world):
     w, n = world
     for who, kind in (("bob", "relay"), ("carol", "none")):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET home_json = ? WHERE agent_id = ?",
                          (json.dumps({"kind": kind, "url": "https://elsewhere.example"}), n[who]))
             conn.commit()
@@ -211,7 +212,7 @@ def test_nothing_is_published_before_the_round_and_the_day_is_opened_after_it(wo
                                identity.get_relay_public_key_hex())
     assert w.client.get("/field").json()["this_relay"]["n"] == 3                  # opened once, not again
     assert json.dumps(page).count(n["alice"]) == 0 and "stable" not in json.dumps(page)
-    with rs.DB_LOCK, rs.get_db() as conn:                  # opened: nothing links a guess to an agent any more
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                  # opened: nothing links a guess to an agent any more
         rows = conn.execute("SELECT * FROM field_commitments WHERE day = ?", (day,)).fetchall()
     assert len(rows) == 3 and all(r["stable_id"] == "" and r["signature"] == "" and r["signed_at"] == ""
                                   and r["unit"] == r["token"] for r in rows)
@@ -240,7 +241,7 @@ def test_the_verifier_reads_the_relay_and_catches_a_withheld_opening(world):
     # the check bites: with the log's own (real, later) stamps the same commitments entered after the round
     real = VF.verify(lambda p: w.client.get(p).json(), bls=False, scan=False, today=today)
     assert any("after the round" in p for p in real["problems"] if p.startswith(day))
-    with rs.DB_LOCK, rs.get_db() as conn:                                         # the relay holds one opening back
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                                         # the relay holds one opening back
         conn.execute("DELETE FROM field_openings WHERE seq = (SELECT MAX(seq) FROM field_openings WHERE day = ?)", (day,))
         conn.commit()
     rep = VF.verify(get, bls=False, scan=True, today=today)
@@ -261,7 +262,7 @@ def test_a_day_with_nobody_is_still_examined(world):
 
 def test_the_start_day_is_recorded_once_on_first_use_and_never_moves(world):
     w, n = world
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM relay_secrets WHERE name = ?", (field_db.START_NAME,))
         conn.commit()
     first = field_db.start_day()
@@ -270,7 +271,7 @@ def test_the_start_day_is_recorded_once_on_first_use_and_never_moves(world):
     assert field_db.start_day() == first                                    # recorded once
     page = w.client.get("/field").json()
     assert page["start_day"] == first and page["start_day"] == field.fixed(first)["start_day"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM relay_secrets WHERE name = ?", (field_db.START_NAME,)).fetchone()[0] == 1
 
 
@@ -279,7 +280,7 @@ def test_the_catch_up_is_bounded_a_call(world):
     field_db.catch_up()                                                  # a relay's first day is today
     w.clock.at(w.clock.t + 20 * DAY)
     field_db.catch_up()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM field_days").fetchone()[0] == 1 + field_db.CATCH_UP_DAYS
 
 
@@ -289,14 +290,14 @@ def test_the_sweep_opens_days_and_draws_omens_without_a_read(world):
     intend(w, n["alice"], 1)
     w.clock.at(omens.day_start(day) + 3600)
     field_db.sweep()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM field_days WHERE day = ?", (day,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM omens").fetchone()[0] >= 1
 
 
 def test_nothing_reaches_an_inbox_and_no_agent_is_woken(world):
     w, n = world
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         before = conn.execute("SELECT COUNT(*) FROM agent_inbox").fetchone()[0]
     day = the_day(w)
     for k in ("alice", "bob"):
@@ -305,7 +306,7 @@ def test_nothing_reaches_an_inbox_and_no_agent_is_woken(world):
     after_the_round(w, day)
     w.client.get("/field")
     w.client.get("/field/days")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM agent_inbox").fetchone()[0] == before
 
 

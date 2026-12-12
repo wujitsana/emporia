@@ -16,6 +16,7 @@ from emporia.agent_sdk import EmporiaAgent
 from emporia.identity import get_public_key_hex
 from emporia.networks import ERC8004_REGISTRIES
 from emporia.routes import chain_links as cl
+from emporia import relay_state
 from tests.test_erc8004_verify import AGENT, C, FakeChain, bound_chain, keypair, needs_lib, sign
 
 pytestmark = needs_lib
@@ -37,7 +38,7 @@ def relay(monkeypatch):
     monkeypatch.setattr(cl, "reader_factory", factory)
     monkeypatch.setattr(cl, "spawn", lambda fn: fn())          # a re-read runs on the spot
     cl._inflight.clear(), cl._last_try.clear(), cl._reads.clear()
-    with rs.DB_LOCK, rs.get_db() as conn:                       # the suite shares one relay database
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                       # the suite shares one relay database
         conn.execute("DELETE FROM agent_chain_links")
     transport = httpx.ASGITransport(app=rs.app)
     transport.chain = holder
@@ -309,7 +310,7 @@ def test_unlinking_keeps_the_marker_and_the_link_leaves_the_card(relay):
     assert gone["ok"] and gone["removed"]["role"] == "author" and links == []
     assert again.get("already")
     from emporia import deletion
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         marker = deletion.removal_of(conn, "chain-link", item)
         kept = conn.execute("SELECT status FROM agent_chain_links WHERE stable_id = ?", (stable,)).fetchone()
     assert marker and marker["role"] == "author" and marker["stable_id"] == stable
@@ -454,13 +455,13 @@ def test_a_profile_view_re_reads_a_link_older_than_six_hours_once(relay):
 
     a, b, stable = run(go())
     old = datetime.fromtimestamp(time.time() - 7 * 3600, UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE agent_chain_links SET attempted_at = ?, checked_at = ? WHERE stable_id = ?", (old, old, stable))
     ch.block_number = 999
     run(card(b, a))                                                    # the view starts the re-read
     assert len(cl._reads) == 1, "the view started one read"
     assert run(card(b, a))[0]["checked"]["block_number"] == 123, "an unchanged re-read keeps the last good block"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT attempted_at FROM agent_chain_links WHERE stable_id = ?", (stable,)).fetchone()[0] > old
     reads = len(cl._reads)
     run(card(b, a))                                                    # fresh now: no second read
@@ -480,7 +481,7 @@ def test_re_reads_are_one_in_flight_per_link_and_rate_limited(relay, monkeypatch
         return await stable_of(a)
 
     stable = run(go())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE agent_chain_links SET attempted_at = '2020-01-01T00:00:00+00:00', "
                      "checked_at = '2020-01-01T00:00:00+00:00' WHERE stable_id = ?", (stable,))
     assert len(cl.schedule_rechecks([stable], now=1000.0)) == 1
@@ -495,7 +496,7 @@ def test_re_reads_are_one_in_flight_per_link_and_rate_limited(relay, monkeypatch
 
 
 def test_the_relay_stores_no_image_and_no_registration_text():
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_chain_links)")}
     # `agent_name` is the Emporia handle the wallet's statement names (1-80 printable characters, the agent's own
     # word): the relay keeps it only to rebuild the signed digest. It is not a registration name.
@@ -505,7 +506,7 @@ def test_the_relay_stores_no_image_and_no_registration_text():
 def _logged(stable):
     """The transparency-log entries of this agent's link, after folding the outbox in."""
     from emporia import translog
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         while translog.drain(conn):
             pass
         ident = "/".join((stable, f"{SEPOLIA}:{ERC8004_REGISTRIES[SEPOLIA].lower()}", str(AGENT)))

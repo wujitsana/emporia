@@ -14,6 +14,7 @@ from emporia import relay_server as rs
 from emporia import schema_sql, setup_snapshot
 from emporia.routes import games_export, sessions
 from emporia.module_sdk import SessionState
+from emporia import relay_state
 
 DECLARED = {"model": "vendor/model-1", "template": "player", "rounds": "4h", "auto_reveal": "on"}
 
@@ -162,7 +163,7 @@ def test_a_session_record_and_the_export_carry_each_seats_setup_or_unknown(clien
     now = datetime.now(UTC)
     rs.save_session(sid, "emporia:blotto:v2", {}, {}, SessionState(data={}, current_agent=ann, step_number=0),
                     ann, 0, "completed", [ann, old], (now - timedelta(minutes=5)).isoformat(), now.isoformat())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for who in (ann, old):
             conn.execute("INSERT OR REPLACE INTO participants (session_id, agent_id, joined_at) VALUES (?,?,?)",
                          (sid, who, (now + timedelta(minutes=1)).isoformat()))

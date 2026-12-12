@@ -7,6 +7,7 @@ import re
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+from emporia import relay_state
 
 
 def _stable_of(agent: str) -> str:
@@ -213,13 +214,12 @@ def _invite_direct(room_id: str, *agents: str) -> None:
     """A private room takes a live invite of its creator's before anything else, paid or not: record one for each
     of `agents`, straight in the relay's table, for a test about something else (payment, settlement) that only
     needs them let in. A test of invites themselves posts a signed one (`_signed_invite`)."""
-    from emporia import relay_server as _rs
     from emporia import rooms as _rooms
-    room = _rooms.get_room(room_id, db_path=_rs.DATABASE_PATH)
+    room = _rooms.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if room is None or room.room_type != "private":
         return
     for agent in agents:
-        _rooms.add_invite(room_id, agent, room.creator_id, db_path=_rs.DATABASE_PATH)
+        _rooms.add_invite(room_id, agent, room.creator_id, db_path=relay_state.DATABASE_PATH)
 
 
 def _signed_invite(agent_id: str, room_id: str, body: dict) -> dict:
@@ -462,7 +462,7 @@ def _p4_5_query_counts(session_id: str) -> dict[str, int]:
     reports on, for P4-5's cascade-delete tests."""
     import sqlite3
 
-    from emporia.relay_server import DATABASE_PATH
+    from emporia.relay_state import DATABASE_PATH
     conn = sqlite3.connect(DATABASE_PATH)
     try:
         return {
@@ -487,7 +487,8 @@ def _settlement_matrix_room(client, room_type, gate_type):
     there is no public+paid cell to cover; see
     test_settlement_matrix_public_paid_room_is_unconstructible.
     """
-    from emporia.relay_server import record_settlement, DATABASE_PATH
+    from emporia.relay_server import record_settlement
+    from emporia.relay_state import DATABASE_PATH
     from emporia import rooms as rooms_db
     tag = f"{room_type}_{gate_type}"
     owner = f"n6mat_rm_{tag}_owner"
@@ -695,7 +696,7 @@ def _old_plaintext_thread(client, a: str, b: str, *texts: str) -> str:
 
     from emporia import rooms as rooms_db
     from emporia.identity import sign
-    from emporia.relay_server import DB_LOCK, get_db
+    from emporia.relay_state import DB_LOCK, get_db
     from emporia.routes.dm import _dm_last_chain_hash
     from emporia.wire import new_message_nonce, signed_dm_thread_payload
 

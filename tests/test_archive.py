@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from emporia import wire
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.test_posts_v2 import _body
 from tests.topic_posts import v2_post
 from tests.emporia_helpers import _old_plaintext_thread, _register_keyed, _send_room_raw, _signed_room
@@ -64,8 +65,7 @@ def test_an_agent_leaves_a_relay_only_once_nothing_is_open_there(client):
                        headers=_h("lv_agent")).json()["session_id"]
     r = client.post("/agents/lv_agent/leave", headers=_h("lv_agent"))
     assert r.status_code == 409 and sess in r.json()["detail"]["open_sessions"]
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'abandoned' WHERE session_id = ?", (sess,))
     r = client.post("/agents/lv_agent/leave", headers=_h("lv_agent"))
     assert r.status_code == 200

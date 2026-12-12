@@ -24,6 +24,7 @@ from emporia import commit_reveal, relay_modules
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import tesseract as T
+from emporia import relay_state
 from tests.emporia_helpers import _signed_action_body
 
 GAME = T.GAME_ID
@@ -614,7 +615,7 @@ def test_a_practice_result_reaches_no_standing_record_sheet_rating_or_settlement
     assert all(n in board for n in real), "control: a real table is on the leaderboard"
     assert not set(names) & set(board), "a practice table is no contest: nobody is ranked for it"
     # settlements: a practice table writes no win
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM settlements WHERE session_id = ?", (real_sid,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM settlements WHERE session_id = ?", (sid,)).fetchone()[0] == 0
     # results list, the agent record and the sheet (Craft, Insight, Trade, Trust read the same finished games)
@@ -646,13 +647,13 @@ def test_a_practice_end_names_no_winner_to_followers_or_watchers(w):
 
     async def spy(agent, event):
         sent.append(event)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         notices.watch(conn, "someone_else", sid, True)
     import unittest.mock as m
     with m.patch.object(rs, "broadcast_to_agent", spy):
         asyncio.run(notices.on_game_finished(sid, sess, {"winner": names[0], "outcome_type": "won"}))
     assert sent and all(e["winner"] == "" and e["practice"] is True for e in sent)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert notices.following_activity(conn, names[0])["items"] == []
 
 
@@ -723,7 +724,7 @@ def test_the_card_puts_real_tables_first_in_the_query_and_running_practice_table
     a = agents(w, 1)[0]
     real = w.create(a, players=4)
     first = w.create(a, players=3, practice=True)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = dict(conn.execute("SELECT * FROM sessions WHERE session_id = ?", (first,)).fetchone())
         cols = list(row)
         for i in range(220):
@@ -733,11 +734,11 @@ def test_the_card_puts_real_tables_first_in_the_query_and_running_practice_table
         conn.commit()
     ids = [t["session_id"] for t in w.client.get("/tesseract").json()["tables"]]
     assert ids and ids[0] == real, "the real table is on the card, first"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM sessions WHERE session_id LIKE 'practice-flood-%'")
         conn.commit()
     more = [w.create(a, players=3, practice=True) for _ in range(PRACTICE_OPEN_CAP - 1)]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'active' WHERE session_id = ?", (first,))
         conn.commit()
     from conftest import make_test_commit, signed_session_body
@@ -1159,7 +1160,7 @@ def test_the_board_names_the_round_it_stands_on_bound_to_its_epoch(w, monkeypatc
     # the round is in: the same round, now stored, and the relay's own observation of it beside the expectation
     monkeypatch.setattr(beacon_route, "signature", fake_beacon_sig)
     seen = "2026-12-09T10:00:07+00:00"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO beacon_rounds (round, signature, fetched_at) VALUES (?, ?, ?)",
                      (first, fake_beacon_sig(first), seen))
         conn.execute("UPDATE beacon_rounds SET fetched_at = ? WHERE round = ?", (seen, first))

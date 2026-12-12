@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from emporia.plugins.platforms.emporia.bridge import LINE_PROTOCOL_VERSION, notice_line
 from emporia.plugins.platforms.emporia.frames import RELAY_SENDER, format_frame
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 REPO = Path(__file__).resolve().parent.parent
@@ -178,8 +179,7 @@ def client():
 
 
 def _agent_events(agent_id, event_type):
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT payload_json FROM agent_inbox WHERE agent_id = ? AND "
                             "event_type = ? ORDER BY created_at", (agent_id, event_type)).fetchall()
     return [json.loads(r[0]) for r in rows]
@@ -532,7 +532,7 @@ def test_an_idle_game_is_abandoned_and_every_stake_released(client, monkeypatch)
     idle, white, black = _game(client)
     fresh, _, _ = _game(client)
     _move(client, idle, white, "e2e4")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET updated_at = ? WHERE session_id = ?",
                      ((datetime.now(UTC) - timedelta(hours=25)).isoformat(), idle))
     assert asyncio.run(routes.sweep_idle_sessions())["idle_abandoned"] >= 1

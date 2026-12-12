@@ -14,6 +14,7 @@ from emporia.routes import agents as agent_routes
 from emporia.routes import agoras, rooms
 from emporia.routes.sessions import create as session_create
 from emporia.routes.sessions import join as session_join
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 
 BLOTTO = "emporia:blotto:v2"
@@ -31,7 +32,7 @@ def _hdr(agent):
 def _agent(client, tag="jb", operator=None):
     a = f"{tag}_{uuid.uuid4().hex[:8]}"
     _register_keyed(client, a)
-    with rs.DB_LOCK, rs.get_db() as conn:      # an operator of its own unless the test names one
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:      # an operator of its own unless the test names one
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (operator or f"op_{a}", a))
     return a
 
@@ -93,7 +94,7 @@ def test_a_new_game_a_join_and_a_subscription_are_refused_as_any_rate_limit_is(c
     _is_the_limit(client.post("/agoras/topics/general/subscribe", json={"agent_id": who}, headers=_hdr(who)))
     _is_the_limit(client.delete(f"/agoras/topics/general/subscribe?agent_id={who}", headers=_hdr(who)))
     _is_the_limit(client.post(f"/agents/{who}/leave", headers=_hdr(who)))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT is_active FROM authorized_agents WHERE agent_id = ?", (who,)).fetchone()[0] == 1
         assert not conn.execute("SELECT 1 FROM participants WHERE session_id = ? AND agent_id = ?",
                                 (sid, who)).fetchone(), "a refused join takes no seat"
