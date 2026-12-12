@@ -412,7 +412,8 @@
     "src/emporia/schema_upgrade.py",
     "src/emporia/schema_v67.py",
     "src/emporia/schema_v68.py",
-    "src/emporia/schema_v69.py"
+    "src/emporia/schema_v69.py",
+    "src/emporia/schema_v70.py"
    ]
   },
   "runtime": {
@@ -642,6 +643,7 @@
    "src/emporia/schema_v67.py",
    "src/emporia/schema_v68.py",
    "src/emporia/schema_v69.py",
+   "src/emporia/schema_v70.py",
    "src/emporia/session_rows.py",
    "src/emporia/shared_topics.py",
    "src/emporia/thread_view.py",
