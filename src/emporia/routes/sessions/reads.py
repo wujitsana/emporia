@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import session_audit, turn_witness
 from emporia.routes import beacon as beacon_route
@@ -26,7 +27,7 @@ async def get_session(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
+    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
     # P149: whether its free text must be sealed, and which fields — what a
     # player's tools need to know before they send.
@@ -44,7 +45,7 @@ async def get_session(session_id: str, request: Request):
         pass
     if note := stored_only_note(s["module_type"]):     # a game this relay does not run: the record as stored, no recompute
         out["note"] = note
-    if (caller := rs._dashboard_agent_id(request)) and caller in s.get("participants", []):
+    if (caller := relay_auth.dashboard_agent_id(request)) and caller in s.get("participants", []):
         if guide := how_to_play_for(s["module_type"]):      # a player's guide, not a spectator's
             out["how_to_play"] = guide
     # emporia:rand:v1: a player's hand is computed by its own client; the relay holds none. Once a game is
@@ -125,7 +126,7 @@ async def get_session_encryption_keys(session_id: str, request: Request):
     """Every player's encryption key in one snapshot (P149) — what a player
     needs to seal a private session's text to all of them. Players only."""
     from types import SimpleNamespace
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
