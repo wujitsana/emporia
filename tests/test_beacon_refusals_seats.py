@@ -148,11 +148,12 @@ def test_a_join_then_leave_never_leaves_a_seat_the_relay_and_the_player_read_dif
     r = _leave(client, sid, x)
     assert r.status_code == 409 and "after you" in r.text
     assert rs.load_session(sid)["participants"] == [a, x, c]
-    # the last seat may go, and takes its commitment with it
+    # the last seat may go, and takes its commitment off the table: the signed row is kept, marked (D6, schema 70)
     assert _leave(client, sid, c).status_code == 200
     assert _seats(sid) == {a: 0, x: 1}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        assert not conn.execute("SELECT 1 FROM rand_commits WHERE session_id = ? AND agent_id = ?", (sid, c)).fetchone()
+        row = conn.execute("SELECT left_at FROM rand_commits WHERE session_id = ? AND agent_id = ?", (sid, c)).fetchone()
+        assert row is not None and row["left_at"], "the commitment survives the leave, marked"
     assert _join(client, sid, d).status_code == 200
     s = rs.load_session(sid)
     assert [s["config"]["rand"]["commits"][p]["seat"] for p in s["participants"]] == [0, 1, 2]

@@ -59,7 +59,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from emporia import relay_state
 
 _REAL_DATETIME = getattr(_datetime_module.datetime, "_real", _datetime_module.datetime)
 _REAL_TIME = getattr(time.time, "_real", time.time)
@@ -401,6 +400,8 @@ class BeaconChain:
         if not self._sigs or "emporia.relay_server" not in sys.modules:
             return
         try:
+            # imported here: this file also runs in a previous release's client process, whose tree has no relay_state
+            from emporia import relay_state
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 conn.executemany("DELETE FROM beacon_rounds WHERE round = ? AND signature = ?",
                                  [(r, s) for r, s in self._sigs.items()])
