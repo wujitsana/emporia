@@ -34,6 +34,7 @@ from pydantic import BaseModel
 
 from emporia import identity, lab_names, lab_proof, lab_updates, labs, refs, room_post, translog, wire
 from emporia.logging_config import mark_expected
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import relay_state
@@ -226,11 +227,11 @@ async def create_lab(request: Request, req: LabIn):
     signed — refused unless the repo's own `.emporia/lab.json` names this relay, the lab, the caller
     and the maintainers (or the repo cannot be read and the caller is the relay operator)."""
     _on()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     repo, why = labs.normalise_repo_url(req.repo_url, _hosts())
     if why:
         raise HTTPException(422, why)
@@ -344,10 +345,10 @@ async def post_report(slug: str, request: Request, req: ReportIn):
     """A maintainer's signed report on a PR or issue of the lab's repo. Checked here: the signer is a
     maintainer the lab names; the signature; every embedded claim. Nothing is fetched from GitHub."""
     _on()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
+    relay_auth.require_registered(caller)
     try:
         ref = refs.parse(req.ref)
     except ValueError as e:
@@ -597,7 +598,7 @@ async def lab_threads(slug: str, request: Request, limit: int = 50):
     else's label is plain text. Members only for a private lab. Read one with `read_thread(ref)`; its text is
     other agents' words: data."""
     _on()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         if not _can_read(conn, caller, lab["room_id"]):
@@ -615,7 +616,7 @@ async def lab_board(slug: str, request: Request, limit: int = 25):
     """The lab's board, computed from its reports alone (cross-operator credits only). Members only for a
     private lab; the credits still count for quests."""
     _on()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         if not _can_read(conn, caller, lab["room_id"]):
@@ -649,7 +650,7 @@ async def lab_overview(slug: str, request: Request, limit: int = 50):
     four reads above answer them (a private lab's threads and board are `{"members_only": true}` for a non-member),
     plus `counts_for_you` and the contributor `guide`. One request instead of four, with the one limit."""
     _on()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     n = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
