@@ -181,12 +181,14 @@ def test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader(r
     assert status == beacon_game.FAIL and "different set" in why, (status, why)
 
 
-def test_a_confirmation_the_relay_kept_away_reads_unverified(relay, monkeypatch, capsys):  # noqa: F811
-    """B-COMMIT-6: an owed seat with no confirmation in the log is not shown to have seen the closed set (the table's
-    own metadata does not stand in for the log)."""
+def test_a_confirmation_the_relay_took_out_of_the_log_fails_and_its_metadata_never_stands_in(relay, monkeypatch, capsys):  # noqa: F811
+    """B-COMMIT-6, B-WITNESS-1: a confirmation taken out of the log after the next act was signed is caught by that act's
+    witness (its strict `prev` names the confirmation): FAIL, not merely unverified (a log that never held one reads
+    unverified: `test_a_2_1_2_client_plays_on_this_relay_and_its_table_reads_unverified`). The table's own metadata does not
+    stand in for the log."""
     t, played = _played(relay, monkeypatch)
     status, why = _check(played, lambda log: log.__setitem__(slice(None), [e for e in log if e.get("action") != "rand_confirm"]))
-    assert status == beacon_game.UNCHECKED and "owed a confirmation" in why
+    assert status == beacon_game.FAIL and "taken out" in why, (status, why)
     status, why = _check(played, rule_change=lambda r: r["confirms"].clear())
     assert status == beacon_game.OK, "the log, not the table's metadata, is the evidence"
 
@@ -239,7 +241,8 @@ def test_the_route_keeps_a_good_confirmation_once_and_refuses_each_wrong_one(rel
     assert _post(relay, t, a0, good).status_code == 200
     assert _post(relay, t, a0, good).status_code == 200, "the same body again answers the same"
     other = _body(relay, t, a0, seen=rand.round_at(beacon_clock.now()) - 1)
-    assert _post(relay, t, a0, other).status_code == 409, "a different one is refused"
+    assert _post(relay, t, a0, other).status_code == 200, "another body for the same set: answered as taken, the first stands"
+    assert _post(relay, t, a0, _body(relay, t, a0, closed="cd" * 32)).status_code == 409, "a different set is refused"
     in_log = [e for e in relay.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": a0}).json()["chain"]
               if e.get("action") == "rand_confirm"]
     assert len(in_log) == 1 and in_log[0]["sender"] == "table" and in_log[0]["payload"]["agent_id"] == a0 and in_log[0]["signature"] == good["signature"], \

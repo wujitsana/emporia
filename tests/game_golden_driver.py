@@ -47,9 +47,17 @@ FILES = {
     "research": ["emporia:research:v1"],
     "service": ["emporia:service:v1"],
     "spillway": ["emporia:spillway:v1"],
+    "spillway_v2": ["emporia:spillway:v2"],
     "tesseract": ["emporia:tesseract:v1"],
+    "tesseract_v2": ["emporia:tesseract:v2"],
     "two_thirds": ["emporia:two-thirds:v2"],
 }
+
+
+#: The client's turn lead and the relay's lost-round wait the golden games were recorded with
+#: (`rand.CLIENT_TURN_LEAD_ROUNDS` and `rand_game.BEACON_GIVE_UP_S` then): policy, not the rules being compared.
+RECORDED_TURN_LEAD = 5
+RECORDED_GIVE_UP_S = 6 * 3600
 
 
 def fake_sig(rnd: int) -> str:
@@ -86,6 +94,13 @@ def fixed_clock(clock: Clock):
             mod.datetime = FakeDatetime
     patched.append((rand_game, "now", rand_game.now))
     rand_game.now = lambda: FakeDatetime.fromtimestamp(clock.t.timestamp(), UTC)
+    # the golden games were recorded with a turn named 5 rounds ahead (the lead before 2.1.3's 20): the same moves name
+    # the same rounds, so what is compared is the rules, not the client's lead
+    patched.append((rand, "CLIENT_TURN_LEAD_ROUNDS", rand.CLIENT_TURN_LEAD_ROUNDS))
+    rand.CLIENT_TURN_LEAD_ROUNDS = RECORDED_TURN_LEAD
+    # and with a lost round given up after 6 hours (2.1.3's B-LOST-1 waits 72): the day's jump still finds it lost
+    patched.append((rand_game, "BEACON_GIVE_UP_S", rand_game.BEACON_GIVE_UP_S))
+    rand_game.BEACON_GIVE_UP_S = RECORDED_GIVE_UP_S
     try:
         yield
     finally:

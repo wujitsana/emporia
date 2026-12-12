@@ -68,7 +68,7 @@ def test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signatu
     assert cr.end_problem(300, 300, **ok) == ""
     assert "fixes round 300" in cr.end_problem(299, 300, **ok)                         # another round named
     assert "fixes round 300" in cr.end_problem(None, 300, **ok)
-    assert "fixes round 300" in cr.end_problem(True, 1, **ok)
+    assert "fixes round 1" in cr.end_problem(True, 1, **ok)                            # a boolean is no round
     assert "no true signature" in cr.end_problem(300, 300, due_signature_ok=False, awaited_act_in_log=False)
     assert "holds it" in cr.end_problem(300, 300, due_signature_ok=True, awaited_act_in_log=True)
     assert cr.act_late_problem(300, 299) == "" and cr.act_late_problem(300, 300) and cr.act_late_problem(300, 400, "b")

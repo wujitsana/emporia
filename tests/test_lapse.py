@@ -227,14 +227,15 @@ def test_every_attempt_is_kept_before_the_request_and_a_first_read_starts_the_re
 # ── a real table ended on the clock ──────────────────────────────────────────────────────────────────────────
 
 def _timed_out(rel):
-    """A Bargain table played through the agents' tools for two moves, then nobody moves: the sweep ends it on the clock."""
+    """A Bargain table played through the agents' tools for one move (an offer: the harness's second move is an accept,
+    which ends the deal), then nobody moves: the sweep ends it on the clock, against the seat whose turn it was."""
     t = rel.table(BC.GAMES[F.BARGAIN]).open().deal()
     asked = {"n": 0}
 
-    def two_moves(_t) -> bool:
+    def one_move(_t) -> bool:
         asked["n"] += 1
-        return asked["n"] > 2
-    t.play(until=two_moves)
+        return asked["n"] > 1
+    t.play(until=one_move)
     rel.chain.advance(600.0 + 60.0)
     rel.sweep()
     stored = rel.raw(t.sid, t.agents[0])
@@ -298,16 +299,18 @@ def test_a_lapse_of_the_winner_or_a_forged_lapse_never_makes_a_timeout_read_ok(r
                       theirs["step"], 0, theirs["at"], theirs["signature"])
     assert F.read_game(stored(won, winner).record).verdict == F.UNVERIFIED
     at = datetime.now(UTC).isoformat()
+    won_stable = played.record["session"]["creation"]["joins"][winner]["stable_id"]
+    # (who it is stored for, its stable id, step, round, signature); the winner made the one move, step 0
     forged = {
-        "other key": identity.sign(wire.signed_lapse_payload(t.sid, stable, lapse.TIMEOUT, step, 0, at), winner),
-        "a round named": signing.sign(loser, "lapse", t.sid, loser, lapse.TIMEOUT, step, 12345, at),
-        "a step it took": signing.sign(loser, "lapse", t.sid, loser, lapse.TIMEOUT, 0, 0, at),
+        "other key": (loser, stable, step, 0,
+                      identity.sign(wire.signed_lapse_payload(t.sid, stable, lapse.TIMEOUT, step, 0, at), winner)),
+        "a round named": (loser, stable, step, 12345,
+                          signing.sign(loser, "lapse", t.sid, loser, lapse.TIMEOUT, step, 12345, at)),
+        "a step it took": (winner, won_stable, 0, 0, signing.sign(winner, "lapse", t.sid, winner, lapse.TIMEOUT, 0, 0, at)),
     }
-    rounds = {"other key": 0, "a round named": 12345, "a step it took": 0}
-    steps = {"other key": step, "a round named": step, "a step it took": 0}
-    for what, sig in forged.items():
-        entry = lapse.entry(loser, stable, lapse.TIMEOUT, steps[what], rounds[what], at, sig)
-        p = stored(entry, loser)
+    for what, (who, sid_of, at_step, rnd, sig) in forged.items():
+        entry = lapse.entry(who, sid_of, lapse.TIMEOUT, at_step, rnd, at, sig)
+        p = stored(entry, who)
         assert F.read_game(p.record).verdict == F.FAIL, what
         assert F.read_line(p.line).verdict == F.FAIL, what
 
