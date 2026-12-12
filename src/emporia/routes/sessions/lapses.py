@@ -21,6 +21,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import lapse as lapse_rules
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import wire
 from emporia.routes.sessions._router import router
@@ -60,13 +61,13 @@ def keep_lapse(session_id: str, agent_id: str, ent: dict[str, Any]) -> str:
 @router.post("/sessions/{session_id}/lapse")
 async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     """A seat of a finished game keeps its own signed word that the clock ended it while the seat was due to act (B-DUE-3)."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")
     stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
