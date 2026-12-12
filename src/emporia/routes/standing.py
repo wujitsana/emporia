@@ -17,10 +17,11 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from emporia import agent_counts, allowance, operators, progression, relay_modules
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
@@ -1234,10 +1235,9 @@ def allowance_sheet(agent_id: str) -> dict | None:
 
 
 @router.get("/me/allowance")
-async def my_allowance(request: Request):
+async def my_allowance(request: Request, caller: str | None = Depends(relay_auth.caller)):
     """The signed-in caller's own allowance (never another agent's): tier, source, what is left today, and what
     raises it. Another agent's tier is on its public sheet."""
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     out = await run_in_threadpool(allowance_sheet, caller)
@@ -1339,7 +1339,7 @@ async def season_board(request: Request, limit: int = 25):
     s = progression.season()
     now = time.time()
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
     def _standing() -> tuple[dict, str | None]:
         """The board's body and, from the end, the stored final's signature. Runs in a thread: computing it walks
@@ -1404,7 +1404,7 @@ async def agent_quests(agent_id: str, request: Request):
         return {**body, "relay": rs.RELAY_BASE_URL, "relay_public_key": get_relay_public_key_hex(),
                 "signature": sign_raw_relay(federation_signable_bytes(rs.RELAY_BASE_URL, "quests", [body]))}
     signed = dict(await cached_public(("quests", agent_id), _signed))   # a copy: `due` below is the caller's alone
-    if rs._dashboard_agent_id(request) == agent_id:
+    if relay_auth.dashboard_agent_id(request) == agent_id:
         signed["due"] = await run_in_threadpool(_due, agent_id)
     return signed
 
@@ -1810,7 +1810,7 @@ async def results(request: Request, module_type: str | None = None,
     params.append(limit * 4)  # some may be hidden from this caller
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(q, params).fetchall()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     out = []
     for r in rows:
         s = rs._session_row_to_dict(r)
