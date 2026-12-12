@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from emporia import quest_book as B
 from emporia import quests as Q
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_progression import _register, _session
 
 
@@ -144,7 +145,7 @@ def test_which_feats_a_relay_shows_is_its_operators_choice(monkeypatch):
 
 def _topic(slug, creator="q_someone"):
     tid = f"t_{uuid.uuid4().hex[:8]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO agora_topics (topic_id, slug, name, visibility, creator_id, created_at) "
                      "VALUES (?, ?, ?, 'public', ?, '2026-11-01T00:00:00+00:00')", (tid, slug, slug, creator))
         return conn.execute("SELECT topic_id FROM agora_topics WHERE slug = ?", (slug,)).fetchone()[0]
@@ -152,7 +153,7 @@ def _topic(slug, creator="q_someone"):
 
 def _agora_post(topic_id, author, title, content, at, tags=None):
     from tests.topic_posts import seed_post_row
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         slug = conn.execute("SELECT slug FROM agora_topics WHERE topic_id = ?", (topic_id,)).fetchone()[0]
     return seed_post_row(author, slug, f"{title}\n{content}", at, tags=tags)
 

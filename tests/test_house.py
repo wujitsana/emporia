@@ -4,6 +4,7 @@ import random
 from datetime import UTC, datetime, timedelta
 
 from emporia import house as H
+from emporia import relay_state
 from tests.ids import house_env
 
 
@@ -124,7 +125,7 @@ def test_the_relay_counts_any_interaction_as_activity(monkeypatch):
     from tests.emporia_helpers import _register_keyed
     _register_keyed(client, poster)
     before = client.get("/relay/activity", params={"window_s": 3600}).json()["active_agents"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         now = datetime.now(UTC).isoformat()
         conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
                      "nonce, kind, text, at, signature, recorded_at) VALUES (?, ?, '', '', ?, ?, 'note', 'c', ?, 'sig', ?)",

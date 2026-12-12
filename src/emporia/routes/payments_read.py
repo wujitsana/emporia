@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from emporia import relay_server as rs
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -49,7 +50,7 @@ def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, co
     s = rs.load_session(resource_id)
     if s:
         return rs._session_viewer_allowed(s, caller)
-    room = rs.rooms_db.get_room(resource_id, db_path=rs.DATABASE_PATH)
+    room = rs.rooms_db.get_room(resource_id, db_path=relay_state.DATABASE_PATH)
     if room:
         # N5 review R3: this used to require membership unconditionally, stricter than
         # the room's own read rule (rooms.py / list_rooms filtering, room_type=="public"
@@ -58,7 +59,7 @@ def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, co
         # gate_type), so this widening carries no payment-leak risk.
         if not rs.rooms_db.members_only(room):
             return True
-        return bool(caller and rs.rooms_db.is_member(resource_id, caller, db_path=rs.DATABASE_PATH))
+        return bool(caller and rs.rooms_db.is_member(resource_id, caller, db_path=relay_state.DATABASE_PATH))
     topic = conn.execute(
         "SELECT visibility, gate_type, entry_fee_cents, topic_id FROM agora_topics WHERE topic_id=?",
         (resource_id,),
@@ -84,7 +85,7 @@ def _caller_participant_session_ids(caller: str | None, conn: Any) -> set[str]:
     """The set of session_ids `caller` participates in, prefetched once per
     request rather than resolved per settlement row. N7 review R2: the previous
     per-row ownership check called rs.load_session() for every row, and
-    rs.load_session() opens a brand-new sqlite3.Connection (rs.get_db() → connect +
+    rs.load_session() opens a brand-new sqlite3.Connection (relay_state.get_db() → connect +
     PRAGMA journal_mode=WAL) on every call — an N-row settlement response cost up
     to N fresh DB connections, the exact class of N+1 N3-3 (O1) fixed once already
     for GET /agents."""
@@ -327,7 +328,7 @@ async def list_settlements(
         if dashboard_id != agent_id and dashboard_id != owner:
             raise HTTPException(403, "Cannot view another agent's settlements")
 
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if session_id:
             if not _settlement_resource_viewer_allowed(session_id, dashboard_id, conn):
                 raise HTTPException(403, "Not authorized to view this resource's settlement")
@@ -402,7 +403,7 @@ async def get_settlement(session_id: str, request: Request, limit: int = 50):
     (N7 review R3 — previously read every row for a resource with no cap at all)."""
     caller = rs._dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not _settlement_resource_viewer_allowed(session_id, caller, conn):
             raise HTTPException(403, "Not authorized to view this resource's settlement")
         rows, has_more = rs._fetch_page(
@@ -438,7 +439,7 @@ async def list_payment_records(
     caller = rs._dashboard_agent_id(request)
     owner = rs._relay_operator_id()
     is_owner = bool(owner and caller == owner)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if mine:
             if not caller:
                 raise HTTPException(401, "Authentication required")
@@ -459,9 +460,9 @@ async def list_payment_records(
             player = bool(caller and caller in (s.get("participants") or [])) or is_owner
             payments = [dict(r) if player else _redact_payment_row(r, caller) for r in rows]
         elif room_id:
-            room = rs.rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+            room = rs.rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
             if not room or not (
-                is_owner or (caller and rs.rooms_db.is_member(room_id, caller, db_path=rs.DATABASE_PATH))
+                is_owner or (caller and rs.rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH))
             ):
                 raise HTTPException(403, "Not authorized to view this room's payment records")
             rows = conn.execute(

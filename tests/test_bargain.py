@@ -18,6 +18,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import bargain as B
 from emporia.relay_server import app
+from emporia import relay_state
 from conftest import RAND_SECRETS, fake_beacon_sig, make_test_commit
 from tests.emporia_helpers import _register_keyed, _signed_action_body, _signed_client_action_body
 
@@ -145,7 +146,7 @@ def test_the_relays_stored_state_of_a_live_game_holds_no_hand_and_no_walk_away(c
     s = rs.load_session(sid)
     assert s["status"] == "active"
     blob = json.dumps(s)
-    with rs.DB_LOCK, rs.get_db() as conn:     # and nothing else the relay keeps about this game
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # and nothing else the relay keeps about this game
         for table in ("sessions", "session_actions", "game_chat", "participants"):
             try:
                 rows = conn.execute(f"SELECT * FROM {table} WHERE session_id = ?", (sid,)).fetchall()
@@ -246,7 +247,7 @@ def test_the_game_uses_the_latest_round_named(client):
     sid, a, b = _game(client)
     rounds = [c["beacon_round"] for c in rs.load_session(sid)["config"]["rand"]["commits"].values()]
     assert rs.load_session(sid)["state"]["data"]["rand"]["round"] == max(rounds)
-    with rs.DB_LOCK, rs.get_db() as conn:     # the signed commitments are rows, and so in the transparency log
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the signed commitments are rows, and so in the transparency log
         got = conn.execute("SELECT agent_id, seat FROM rand_commits WHERE session_id = ? ORDER BY seat", (sid,)).fetchall()
     assert [(r["agent_id"], r["seat"]) for r in got] == [(a, 0), (b, 1)]
 
@@ -743,7 +744,7 @@ def test_two_simultaneous_moves_for_one_step_do_not_overwrite_each_other(client,
     failed = [r for r in results if isinstance(r, HTTPException)]
     assert len(failed) == 1 and failed[0].status_code in (403, 409), results
     assert rs.load_session(sid)["step_number"] == step + 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = conn.execute("SELECT COUNT(*) FROM actions WHERE session_id=? AND action_type='reveal'", (sid,)).fetchone()[0]
     assert n == 1
 

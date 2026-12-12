@@ -16,6 +16,7 @@ from emporia.modules import liars_dice as LD
 from emporia.modules import tesseract as T
 from emporia.quest_engine import _payable
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests import beacon_chain as BC
 from tests.test_leaving import _signed
@@ -161,7 +162,7 @@ def test_a_join_then_leave_never_leaves_a_seat_the_relay_and_the_player_read_dif
     # the last seat may go, and takes its commitment with it
     assert _leave(client, sid, c).status_code == 200
     assert _seats(sid) == {a: 0, x: 1}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert not conn.execute("SELECT 1 FROM rand_commits WHERE session_id = ? AND agent_id = ?", (sid, c)).fetchone()
     assert _join(client, sid, d).status_code == 200
     s = rs.load_session(sid)
@@ -173,7 +174,7 @@ def test_a_table_whose_seats_are_out_of_order_takes_no_more_joins(client):
     assert _join(client, sid, x).status_code == 200
     s = rs.load_session(sid)
     s["config"]["rand"]["commits"][x]["seat"] = 5
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps(s["config"]), sid))
     r = _join(client, sid, c)
     assert r.status_code == 409 and "out of order" in r.text

@@ -41,6 +41,7 @@ from fastapi import HTTPException, Request
 
 from emporia.addresses import address, canonical_host, host_of, own_host, same_host, split_address
 from emporia.identity import federation_signable_bytes, follow_key_log, normalize_peer_url, sign_raw_relay, verify_raw
+from emporia import relay_state
 
 SETTING = "EMPORIA_FEDERATED_DMS"
 #: P267: when each peer's key was last re-checked after a bad signature
@@ -180,8 +181,7 @@ def _remembered(peer: str) -> dict[str, float]:
         return seen
     seen = _SEEN_NONCES[peer] = {}
     try:
-        from emporia import relay_server as rs
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("DELETE FROM peer_nonces WHERE expires_at <= ?", (time.time(),))
             seen.update({r["nonce"]: r["expires_at"] for r in
                          conn.execute("SELECT nonce, expires_at FROM peer_nonces WHERE peer = ?", (peer,))})
@@ -206,8 +206,7 @@ def _first_use(peer: str, nonce: str) -> str:
     seen[nonce] = expires = now + 2 * WINDOW_SECONDS
     global _LAST_PRUNE
     try:
-        from emporia import relay_server as rs
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             if now - _LAST_PRUNE >= 60:         # expired rows leave the table while the relay runs, not only at a start
                 _LAST_PRUNE = now
                 conn.execute("DELETE FROM peer_nonces WHERE expires_at <= ?", (now,))
@@ -327,7 +326,7 @@ def agent_record(agent_id: str) -> dict[str, Any] | None:
     and the signed key log that leads to the current one. Nothing else — no
     wallets, no operator label, no activity."""
     from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT agent_id, public_key_hex, stable_id, encryption_public_key, encryption_key_signature, "
             "encryption_key_at FROM authorized_agents WHERE agent_id = ? AND is_active = 1", (agent_id,)).fetchone()
@@ -342,8 +341,7 @@ def agent_record(agent_id: str) -> dict[str, Any] | None:
 
 
 def accepts(agent_id: str) -> bool:
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT accepts_remote_dms FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     return bool(row and row["accepts_remote_dms"])
@@ -408,7 +406,7 @@ def pin_remote(peer: str, record: dict[str, Any]) -> dict[str, Any]:
     windows = wire.key_log_windows(stable_id, log, rs.verify, pub)
     if not windows or windows[-1]["key"] != pub:
         raise HTTPException(422, f"{addr}'s key log does not lead from its stable id to the key it presents")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id, key_log_json, encryption_public_key, "
                            "encryption_key_at FROM remote_agents WHERE address = ?", (addr,)).fetchone()
     if row and row["public_key_hex"] != pub:
@@ -429,7 +427,7 @@ def pin_remote(peer: str, record: dict[str, Any]) -> dict[str, Any]:
         held_at = wire.when_of(row["encryption_key_at"] or "")
         if not enc_at or (held_at is not None and (wire.when_of(enc_at) or held_at) <= held_at):
             raise HTTPException(409, f"{addr} presents another encryption key, not bound after the pinned one")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
             "encryption_key_signature, updated_at, stable_id, key_log_json, encryption_key_at) "
@@ -455,8 +453,7 @@ def visible_pin(caller: str, addr: str) -> dict[str, Any] | None:
     travel with the post anyway). Otherwise None, as when no pin exists, since whether a pin exists says who here
     talks to whom. Every lookup is by an index: the pin by its address, the thread by the caller's
     (`idx_dm_threads_local`), the post by its author (`idx_posts_author`)."""
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM remote_agents WHERE address = ?", (addr,)).fetchone()
         if not row:
             return None
@@ -473,8 +470,7 @@ def visible_pin(caller: str, addr: str) -> dict[str, Any] | None:
 
 
 def remote(addr: str) -> dict[str, Any] | None:
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM remote_agents WHERE address = ?", (addr,)).fetchone()
     return dict(row) if row else None
 

@@ -47,6 +47,7 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import sweep_service_deadlines
 from emporia.standing import game_module_types
+from emporia import relay_state
 from tests import test_games_pack as GP
 from tests import test_platform_bridge as PB
 from tests.previous_release import PREVIOUS_TAG
@@ -717,7 +718,7 @@ def test_a_game_played_with_attempt_keys_reads_the_same_under_the_previous_relea
             again = client.post(f"/sessions/{sid}/action", json=body)
             assert again.status_code == 200 and again.json()["replay"] is True, again.text
     assert rs.load_session(sid)["status"] == "completed"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         raw = json.loads(conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0])
     kept = raw["metadata"][attempt_store.META_KEY]
     assert len(kept) == len(players) and all(r["action_type"] == "reveal" for r in kept.values())

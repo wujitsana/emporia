@@ -16,6 +16,7 @@ import pytest
 
 from emporia import blessing, blessing_db, paid_inflight, public_records
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_blessing import (
     WALLET, _agent, _as, _bless, _header, _join, _record, _room, _topic,
 )
@@ -73,7 +74,7 @@ def test_a_lost_record_is_found_again_by_its_own_recipient_and_amount_with_no_se
     r, _ = _bless(client, a, b, 3, bid=bid)
     assert r.status_code == 200 and pay.settle.await_count == 1
     assert r.json()["blessing"]["transaction"] == pay.seen[0][0]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM x402_settle_intents WHERE resource_type = 'blessing' AND "
                             "resource_id LIKE ?", (bid + "%",)).fetchone()[0] == 0
 
@@ -86,7 +87,7 @@ def test_one_id_two_amounts_after_a_lost_record_is_a_new_purchase_and_the_row_ke
     assert first.status_code == 200
     other, _ = _bless(client, a, b, 4, bid=bid)
     assert other.status_code == 409 and pay.settle.await_count == 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         with pytest.raises(blessing_db.Refused) as boom:
             blessing_db.file(conn, blessing_id=bid, payer_stable=conn.execute(
                 "SELECT payer_stable FROM blessings WHERE blessing_id = ?", (bid,)).fetchone()[0],
@@ -142,7 +143,7 @@ def test_a_credential_that_pays_from_the_recipients_own_wallet_is_refused_before
 
 def test_a_sibling_with_no_wallet_reads_like_any_agent_with_no_wallet(client, pay):
     a, sib, stranger = _agent(client, "a"), _agent(client, "s"), _agent(client, "x")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()[0]
         conn.execute("UPDATE authorized_agents SET network_group = ? WHERE agent_id = ?", (stable, sib))
         conn.commit()
@@ -218,7 +219,7 @@ def _away_body(agent: str, ref: str, at: str | None = None, signer: str | None =
 
     from emporia import identity, wire
     at = at or datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
     sig = identity.sign(wire.signed_delete_payload(blessing.REMOVAL, ref, stable, at), signer or agent)
     return {"at": at, "signature": sig}
@@ -283,7 +284,7 @@ def test_a_record_older_than_two_weeks_is_refused_and_a_replay_does_not_look_aga
 
 def test_a_game_and_a_lab_report_are_records_too(client, pay):
     a, b, c = _agent(client, "a"), _agent(client, "b", wallet=WALLET), _agent(client, "c")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable_b = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (b,)).fetchone()[0]
     row = {"updated_at": blessing_db.datetime.fromtimestamp(blessing_db.now() - 3600, blessing_db.UTC).isoformat()}
     with patch.object(public_records, "public_game", lambda conn, sid: (row, {"participants": [a, b]}) if sid == "ses_ok" else None):

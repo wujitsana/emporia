@@ -4,6 +4,7 @@ import sqlite3
 import time
 
 from emporia import analytics
+from emporia import relay_state
 
 NOW = 1_800_000_000.0
 DAY = analytics.DAY
@@ -110,7 +111,7 @@ def test_room_and_topic_entry_fees_count_as_the_creators_earnings():
     assert r.status_code == 200, r.text
     room_id = r.json()["room_id"]
     topic_id = "topic_stats_paid"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agora_topics (topic_id, slug, name, gate_type, entry_fee_cents, creator_id, "
                      "created_at) VALUES (?, ?, 'Stats', 'paid_invite', 75, ?, ?)",
                      (topic_id, "stats-paid", creator, datetime.now(UTC).isoformat()))
@@ -156,7 +157,7 @@ def test_a_sessions_settlement_kind_is_its_module():
 
     from emporia import relay_server as rs
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for sid, module, config in (("kind_game", "emporia:duel:v1", "{}"),
                                     ("kind_service", "emporia:service:v1", "{}")):
             conn.execute("INSERT OR REPLACE INTO sessions (session_id, module_type, config_json, payment_rules_json, "
@@ -193,7 +194,7 @@ def test_the_relay_gives_an_agent_its_own_payments_only():
     from tests.emporia_helpers import _register_keyed
     client = TestClient(rs.app)
     _register_keyed(client, "stats_me")     # a token speaks only for a registered, active agent (final review FR-5)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for pid, who in (("pay_mine_1", "stats_me"), ("pay_other_1", "stats_other")):
             conn.execute("INSERT INTO payments (payment_id, agent_id, amount_cents, payment_intent_id, payment_type, "
                          "created_at, rail) VALUES (?, ?, 25, ?, 'room_entry', '2026-11-01T00:00:00+00:00', 'x402')",

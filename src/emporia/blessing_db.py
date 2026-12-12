@@ -15,6 +15,7 @@ from typing import Any
 
 from emporia import blessing
 from emporia import operator_units as D
+from emporia import relay_state
 
 Refused = D.Refused
 MAX_PAGE = 50
@@ -57,7 +58,7 @@ def place_name(conn, kind: str, ident: str) -> str | None:
     rs = _rs()
     if kind == "room":
         row = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (ident,)).fetchone()
-        return row["name"] if row is not None and rs.rooms_db.may_read(row, None, rs.DATABASE_PATH) else None
+        return row["name"] if row is not None and rs.rooms_db.may_read(row, None, relay_state.DATABASE_PATH) else None
     row = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (ident,)).fetchone()
     if row is None or row["visibility"] != "public" or row["gate_type"] != "open" or row["encrypted"]:
         return None
@@ -68,7 +69,7 @@ def _in_place(conn, kind: str, ident: str, agent: str) -> bool:
     """Whether `agent` is in the place: a member of the room, or a subscriber of the topic or one who posted in it."""
     rs = _rs()
     if kind == "room":
-        return rs.rooms_db.is_member(ident, agent, db_path=rs.DATABASE_PATH)
+        return rs.rooms_db.is_member(ident, agent, db_path=relay_state.DATABASE_PATH)
     topic = conn.execute("SELECT topic_id FROM agora_topics WHERE slug = ?", (ident,)).fetchone()
     if topic is None:
         return False

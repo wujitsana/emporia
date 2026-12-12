@@ -15,6 +15,7 @@ from emporia import quest_engine as E
 from emporia import quest_knobs as K
 from emporia import relay_server as rs
 from emporia.routes import standing as ST
+from emporia import relay_state
 from tests.test_challenges import _agents, _challenge
 from tests.emporia_helpers import _register_keyed
 from tests.test_posts_v2 import _agent, _post
@@ -120,7 +121,7 @@ _ONE_OP = "op_" + "a" * 26
 
 
 def _same_operator(*agents):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for a in agents:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (_ONE_OP, a))
 
@@ -154,7 +155,7 @@ def test_the_house_agent_does_not_use_up_its_operators_allowances(client, monkey
     challenge used up their Newcomer allowance. The house is exempt from the allowance, so it counts for none."""
     monkeypatch.setenv("EMPORIA_ALLOWANCE_POSTS_PER_DAY", "2,2,2")
     h, a = _agent(client, "hs"), _agent(client, "hs")
-    with rs.DB_LOCK, rs.get_db() as conn:      # an operator of their own: the shared test DB has others on _ONE_OP
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:      # an operator of their own: the shared test DB has others on _ONE_OP
         for x in (h, a):
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", ("op_" + "h" * 26, x))
         sid = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (h,)).fetchone()[0]
@@ -201,7 +202,7 @@ def test_farm_on_one_relay_move_to_another_and_the_new_relay_still_shows_level_o
     from tests.emporia_helpers import bearer_for
     agent = f"mv_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, agent)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = conn.execute("SELECT public_key_hex FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
     farm = _signed_record_from_another_relay(agent, key, "https://relay-a.example")
     # a record is taken only from a linked relay, checked with the key pinned for it (naming review F4)

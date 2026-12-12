@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, SessionState, stored_only_note
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 
 GONE = "gone-game"
@@ -175,7 +176,7 @@ def test_with_the_idle_sweep_off_an_unfinished_game_of_a_type_it_does_not_offer_
     assert rs.load_session(other)["status"] == "active"
     assert asyncio.run(sweep_idle_sessions()) == {"idle_abandoned": 0}
     # These rows are of an `emporia:` type no code registers, which the prune counts: leave none for its tests.
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM sessions WHERE session_id IN (?, ?, ?)", (live, waiting, done))
 
 

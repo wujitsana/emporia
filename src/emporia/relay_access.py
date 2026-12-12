@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from emporia import relay_state
 
 MODES = ("open", "read-only", "closed")
 SETTING = "EMPORIA_RELAY_ACCESS"
@@ -90,7 +91,7 @@ def is_member(agent_id: str | None) -> bool:
     from emporia import relay_server as rs
     if agent_id == rs._relay_operator_id():
         return True
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     return bool(row) and is_member_key(row["public_key_hex"] or "")

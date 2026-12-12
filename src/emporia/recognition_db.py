@@ -18,6 +18,7 @@ from emporia import relay_server as rs
 from emporia import wire_recognition as W
 from emporia.operator_units import (  # noqa: F401 - re-exported: the names this module always had
     Refused, _who, name_of, operators_held, stable_of, unit_of, units_held)
+from emporia import relay_state
 
 
 def now() -> float:
@@ -47,7 +48,7 @@ def age_start(conn, stable: str, registered_at: float | None, before: float | No
 def witness_of(agent: str) -> recognition.Witness:
     from emporia.routes.standing import allowance_of
     who = _who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = stable_of(conn, agent)
         units = units_held(conn, who, agent)
         w = who.get(agent)
@@ -257,7 +258,7 @@ def window_state(agent: str) -> dict[str, Any]:
     lo, hi = recognition.window_bounds(win)
     w = witness_of(agent)
     who = _who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         past = past_marks(conn, win)
     spent = any(p.win == win and (p.unit in w.units or p.units & w.units or p.stable_id == w.stable_id) for p in past)
     why = recognition.refusal(w, [recognition.Moment("", "", frozenset(), frozenset())], past, win, t,

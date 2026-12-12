@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from conftest import give_wallet, payee_for, signed_wallet_body
 from emporia import identity, payee, wire
 from emporia.relay_server import AGENT_REGISTRY, app
+from emporia import relay_state
 
 WALLET = "0x" + "ab" * 20
 
@@ -52,8 +53,7 @@ def test_a_payer_refuses_a_wallet_the_relay_swapped_in(client):
     give_wallet(a, "evm", WALLET)
     import json
 
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:          # what a hostile relay, or its database, can do
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:          # what a hostile relay, or its database, can do
         conn.execute("UPDATE authorized_agents SET x402_pay_to_json = ? WHERE agent_id = ?",
                      (json.dumps({"evm": "0x" + "66" * 20}), a))
     statement = AGENT_REGISTRY.payee_statement(a)

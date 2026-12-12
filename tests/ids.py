@@ -1,6 +1,7 @@
 """Test helper: the stable id of a test agent that never rotated (the hash of its key), which is how a
 relay under test is told who its operator is (`EMPORIA_OPERATOR_STABLE_ID`)."""
 from __future__ import annotations
+from emporia import relay_state
 
 
 def stable_of(agent: str) -> str:
@@ -21,10 +22,10 @@ def house_env(monkeypatch, *agents: str) -> None:
     """Make these registered agents the relay's house agents: the one setting is their stable ids
     (`EMPORIA_HOUSE_STABLE_IDS`), looked up from the relay's own table; none: unset."""
     import sys
-    rs = sys.modules["emporia.relay_server"]
+    sys.modules["emporia.relay_server"]   # the relay under test is loaded
     ids = []
     for agent in agents:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
         ids.append(row["stable_id"] if row else stable_of(agent))
     if ids:

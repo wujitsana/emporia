@@ -11,6 +11,7 @@ from emporia import calls, commit_reveal
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 BLOTTO = "emporia:blotto:v2"
@@ -138,7 +139,7 @@ def test_one_unreadable_session_does_not_stop_the_deadline_sweep(client, caplog)
     # Two bad rows of the same game, older (so the sweep meets them first): one whose JSON
     # does not parse, one that parses but is no state the module can read.
     bad = [f"sess_bad_{uuid.uuid4().hex[:8]}" for _ in range(2)]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for sid_bad, state_json in zip(bad, ("{not json", "[]"), strict=False):
             conn.execute("INSERT INTO sessions (session_id, module_type, config_json, payment_rules_json, "
                          "state_json, current_agent, step_number, status, participants_json, created_at, "
@@ -155,7 +156,7 @@ def test_one_unreadable_session_does_not_stop_the_deadline_sweep(client, caplog)
         logged = " ".join(r.getMessage() for r in caplog.records)
         assert "deadline_sweep_unreadable_session" in logged and "deadline_sweep_skipped_session" in logged
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.executemany("DELETE FROM sessions WHERE session_id = ?", [(x,) for x in bad])
             conn.commit()
 

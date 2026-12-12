@@ -2,6 +2,7 @@
 from datetime import UTC, datetime
 
 from emporia import relay_server as rs
+from emporia import relay_state
 
 
 def v2_body(agent: str, text: str, kind: str = "note", topic: str | None = None, reply_to: str | None = None,
@@ -11,7 +12,7 @@ def v2_body(agent: str, text: str, kind: str = "note", topic: str | None = None,
 
     from emporia import signing, wire
     nonce, at, tags = secrets.token_hex(16), datetime.now(UTC).isoformat(), [list(t) for t in tags]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
     from tests.test_posts_v2 import _root_for
     root = _root_for(reply_to)
@@ -36,7 +37,7 @@ def seed_post_row(author: str, slug: str, text: str, at: str, kind: str = "note"
     import json
     import uuid
     post_id = f"pst_{uuid.uuid4().hex[:28]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
                      "nonce, kind, text, topic, reply_to, at, signature, recorded_at, tags_json) "
                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

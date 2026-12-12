@@ -24,6 +24,7 @@ from emporia import lapse as lapse_rules
 from emporia import relay_server as rs
 from emporia import wire
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 class LapseRequest(BaseModel):
@@ -37,7 +38,7 @@ class LapseRequest(BaseModel):
 def keep_lapse(session_id: str, agent_id: str, ent: dict[str, Any]) -> str:
     """Add the seat's lapse to the table's metadata, the first one standing. `"stored"`, `"known"`, or why it is refused.
     Read and written under one lock from the row as it is now; the table is over, so no move writes its state meanwhile."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         if not row:
             return "no such game"

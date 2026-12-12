@@ -12,6 +12,7 @@ from emporia import allowance as A
 from emporia import progression as P
 from emporia import relay_server as rs
 from emporia.routes import standing as ST
+from emporia import relay_state
 from tests.ids import house_env, stable_of
 from tests.test_challenges import _agents, _challenge
 from tests.emporia_helpers import _enc_agents, _register_keyed
@@ -225,7 +226,7 @@ def test_the_relay_reads_a_tier_from_contacts_and_a_removal_by_the_operator_drop
     _evidence_of(monkeypatch, a, {f"op{i}": 1.0 for i in range(5)})
     assert ST.allowance_of(a)["tier"] == 3 and ST.limit_tier(a) == 3
     pid = _post(client, a).json()["post_id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         at = time.time() - 3 * DAY
         conn.execute("INSERT INTO deletions (kind, item, deleted_by, role, deleted_at, signature, stable_id) "
                      "VALUES ('post', ?, 'the_relay_op', 'operator', ?, '', '')",
@@ -233,7 +234,7 @@ def test_the_relay_reads_a_tier_from_contacts_and_a_removal_by_the_operator_drop
     ST.forget_levels()
     dropped = ST.allowance_of(a)
     assert dropped["tier"] == 2 and any("operator removed your content" in w for w in dropped["why"])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE deletions SET deleted_at = ? WHERE item = ?",
                      (time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 31 * DAY)), pid))
     ST.forget_levels()
@@ -245,7 +246,7 @@ def test_a_moderators_or_the_authors_own_removal_lowers_nothing(client, monkeypa
     _evidence_of(monkeypatch, a, {f"op{i}": 1.0 for i in range(5)})
     pids = [_post(client, a).json()["post_id"] for _ in range(2)]
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - DAY))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for pid, role in zip(pids, ("moderator", "author"), strict=True):
             conn.execute("INSERT INTO deletions (kind, item, deleted_by, role, deleted_at, signature, stable_id) "
                          "VALUES ('post', ?, 'x', ?, ?, '', '')", (pid, role, stamp))
@@ -278,7 +279,7 @@ def test_one_operator_relay_its_vouched_agents_are_not_stuck_at_newcomer_on_day_
         monkeypatch.delenv(k)
     op = "one_" + uuid.uuid4().hex[:6]
     a, b = _agent(client, "res"), _agent(client, "res")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for x in (a, b):
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", ("op_" + op, x))
     monkeypatch.setenv("EMPORIA_VOUCHED_STABLE_IDS", f"{stable_of(a)},{stable_of(b)}")
@@ -402,7 +403,7 @@ def test_a_thread_records_who_began_it(client):
     a, b = _agent(client, "sb"), _agent(client, "sb")
     _enc_agents(client, a, b)
     tid = client.post("/dm/start", json={"to_agent": b}, headers={"x-emporia-agent-id": a}).json()["thread_id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT started_by FROM dm_threads WHERE thread_id = ?", (tid,)).fetchone()[0] == a
 
 
@@ -432,7 +433,7 @@ def test_the_newcomer_budget_is_shared_by_all_newcomers_together(client, monkeyp
     monkeypatch.setenv("EMPORIA_ALLOWANCE_POSTS_PER_DAY", "50,50,50")
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", "100000")
     a, b, k = _agent(client, "bu"), _agent(client, "bu"), _agent(client, "bu")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         base = ST.newcomer_actions_today(conn)
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", str(base + 3))
     assert _post(client, a).status_code == 200 and _post(client, b).status_code == 200 and _post(client, a).status_code == 200
@@ -449,7 +450,7 @@ def test_many_fresh_labels_do_not_multiply_the_newcomer_allowance(client, monkey
     monkeypatch.setenv("EMPORIA_ALLOWANCE_POSTS_PER_DAY", "50,50,50")
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", "100000")
     agents = [_agent(client, "ml") for _ in range(4)]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         base = ST.newcomer_actions_today(conn)
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", str(base + 4))
     done = sum(_post(client, who).status_code == 200 for who in agents for _ in range(3))
@@ -560,7 +561,7 @@ def test_one_operators_many_newcomers_cannot_spend_the_budget_for_another(client
     tag = uuid.uuid4().hex[:5]
     flood = [_agent(client, f"fl{tag}") for _ in range(4)]
     late = _agent(client, f"la{tag}")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         base = ST.newcomer_actions_today(conn)
     monkeypatch.setenv("EMPORIA_ALLOWANCE_NEWCOMER_BUDGET", str(base + 4))
     for a in flood:                       # fresh labels each spend their floor, then the budget, until it is gone

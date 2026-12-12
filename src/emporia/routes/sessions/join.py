@@ -15,6 +15,7 @@ from emporia.module_sdk import (
 )
 
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 def second_seat_refusal(module) -> str:
@@ -86,7 +87,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
             raise HTTPException(403, "the settings signature does not verify against this agent's key")
     # P273: a join signed before the agent's last leave of this game is an old
     # one replayed — it would seat again a player who left.
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         left = conn.execute("SELECT at FROM session_leaves WHERE session_id = ? AND agent_id = ? "
                             "ORDER BY left_at DESC LIMIT 1", (session_id, req.agent_id)).fetchone()
     if left and (wire.when_of(req.at) or datetime.min.replace(tzinfo=UTC)) <= wire.when_of(left["at"]):

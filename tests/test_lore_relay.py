@@ -25,6 +25,7 @@ from emporia import lore_ledger as L
 from emporia import relay_modules, wire
 from emporia import relay_server as rs
 from emporia.modules import lore as C
+from emporia import relay_state
 
 DAY = 86_400
 _timeline = E.__dict__.setdefault("_worlds_made", itertools.count(1))   # one per run: this file is imported twice
@@ -170,7 +171,7 @@ def test_three_chapters_with_six_scripted_agents_and_verify_agrees_with_the_rela
     # the book is a reply chain: each chapter's passage replies to the one before it (the prologue for the first)
     state = w.get("/lore").json()
     posts = {}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for pid in seen:
             r = conn.execute("SELECT reply_to, root, label, topic FROM posts WHERE post_id = ?", (pid,)).fetchone()
             posts[pid] = dict(r)
@@ -189,7 +190,7 @@ def test_verify_notices_a_pick_rewritten_after_the_chapter_was_frozen(mk):
     day(w, names, 1)
     day(w, names, 2)
     verified(w)
-    with rs.DB_LOCK, rs.get_db() as conn:                       # a relay operator quietly rewrites a juror's pick
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                       # a relay operator quietly rewrites a juror's pick
         conn.execute("UPDATE lore_ballots SET pick = 'none' WHERE chapter = '1'")
         conn.commit()
     rep = V.verify(lambda p: w.get(p).json(), bls=False)
@@ -740,7 +741,7 @@ def test_a_tool_stops_a_hard_failure_before_anything_is_sealed_and_a_third_try_i
         assert {h["rule"] for h in r2["hard"]} >= {"cites"} and r2["tries_left"] == 0
         r3 = t.write(E.scripted_passage(card), cites)
         assert not r3["success"] and "two tries" in r3["error"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM lore_seals WHERE chapter = '1' AND agent_id = ?",
                             (scr,)).fetchone()[0] == 0
 
@@ -769,7 +770,7 @@ def test_a_flag_needs_a_change_or_confirm_and_the_voice_note_stays_on_the_agents
         assert v["voice_note"] == "dry, short" and "dry, short" in v["view"]
         assert len(t.lore()["view"]) <= C.SCRIBE_CAP
     # the note is local: nothing the relay stores holds it
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert not conn.execute("SELECT 1 FROM lore_seals WHERE commitment LIKE '%dry%'").fetchone()
 
 
@@ -1144,7 +1145,7 @@ def test_re_registering_keeps_the_first_registered_at_and_the_member_stays_on_th
     w, names = mk(6)
 
     def stamp(n):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             return conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (n,)).fetchone()[0]
     before = {n: stamp(n) for n in names}
     w.clock.at(w.start + 0.1 * w.epoch)
@@ -1161,7 +1162,7 @@ def test_re_registering_keeps_the_first_registered_at_and_the_member_stays_on_th
 
 def _relabel(w: E.World, agent: str, label: str) -> None:
     """What re-registering with a new operator label does to the row (`registered_at` is kept), and forget the caches."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (label, agent))
         conn.commit()
     rs.forget_who()
@@ -1205,7 +1206,7 @@ def test_an_unrelated_agent_from_the_same_network_after_the_call_changes_nothing
     stranger = f"stranger_{uuid.uuid4().hex[:5]}"
     r = w.client.post("/agents/register", json={"agent_id": stranger, "public_key_hex": get_public_key_hex(stranger)})
     assert r.status_code == 200, r.text
-    with rs.DB_LOCK, rs.get_db() as conn:     # registered from the same network as a member: a permanent link to it,
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # registered from the same network as a member: a permanent link to it,
         conn.execute("UPDATE authorized_agents SET operator_label = '', network_group = ? WHERE agent_id = ?",
                      (w.stable(names[0]), stranger))       # and `key:` sorts below `label:`, so the merged set is renamed
         conn.commit()
@@ -1233,13 +1234,13 @@ def test_a_roster_is_taken_at_the_call_and_marked_by_when(mk):
     w, names = mk(6)
     w.clock.at(w.start + w.epoch + 1)                 # a second after chapter 1's call, before its call round is out (3 s)
     w.route.take_rosters()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         src = {r["call_ts"]: r["source"] for r in conn.execute("SELECT call_ts, source FROM lore_rosters "
                                                                "WHERE epoch_s = ?", (w.epoch,))}
     assert src[w.start + w.epoch] == "call" and src[w.start] == "late"      # slot 0 was first resolved a day after its call
     w.clock.at(w.start + 3.5 * w.epoch)               # a slot first resolved long after its call is marked late
     w.route.take_rosters()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         late = conn.execute("SELECT source FROM lore_rosters WHERE epoch_s = ? AND call_ts = ?",
                             (w.epoch, w.start + 3 * w.epoch)).fetchone()[0]
     assert late == "late"
@@ -1257,7 +1258,7 @@ def test_a_ledger_without_snapshots_still_resolves_from_the_present_grouping_and
     new = [s for s in L.slots(ledger, w.clock()) if s["called"]]
     assert all(s["inputs"]["roster"] in ("call", "late") for s in new)
     # a database whose snapshots were never taken: they are taken on the next read (marked late), and the chapter reads
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM lore_rosters")
         conn.commit()
     w.route._SEQ.update(key=None, value=None)
@@ -1290,7 +1291,7 @@ def test_siblings_of_one_declared_base_are_ordered_by_the_beacon_not_by_registra
     draw among an operator's own agents. The act rank is the beacon's: the counted seal is the beacon's top sealer."""
     w, names = mk(5, per_op=2)
     later = [n for n in names if n.endswith("_1")]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for n in later:
             conn.execute("UPDATE authorized_agents SET registered_at = ? WHERE agent_id = ?",
                          (datetime.fromtimestamp(w.start - 50 * DAY, UTC).isoformat(), n))
@@ -1320,7 +1321,7 @@ def test_a_network_merged_agent_with_another_label_ranks_after_the_declared_orig
     merged = f"merged_{uuid.uuid4().hex[:5]}"
     r = w.client.post("/agents/register", json={"agent_id": merged, "public_key_hex": get_public_key_hex(merged)})
     assert r.status_code == 200, r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = 'opmerged', network_group = ?, registered_at = ? "
                      "WHERE agent_id = ?", (w.stable(victim), datetime.fromtimestamp(w.start - 60 * DAY, UTC).isoformat(),
                                             merged))
@@ -1355,7 +1356,7 @@ def test_agents_in_a_past_chapters_events_who_regroup_later_move_nothing(mk):
     stranger = f"stranger_{uuid.uuid4().hex[:5]}"
     r = w.client.post("/agents/register", json={"agent_id": stranger, "public_key_hex": get_public_key_hex(stranger)})
     assert r.status_code == 200, r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = '', network_group = ? WHERE agent_id = ?",
                      (w.stable(names[1]), stranger))
         conn.commit()
@@ -1412,7 +1413,7 @@ def test_removing_the_post_that_anchored_a_window_moves_no_chapter_and_withdraws
     ref = next(a for a in before["1"]["anchors"] if a.startswith("post:"))
     original = next(e["line"] for e in chapter(w, "1", include="inputs")["inputs"]["events"] if e["ref"] == ref)
     assert original != L.REMOVED_LINE
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET text = '[removed]', label = '', tags_json = '[]', is_deleted = 1 WHERE post_id = ?",
                      (ref[5:],))
         conn.commit()
@@ -1433,7 +1434,7 @@ def test_a_withdrawn_like_and_a_deleted_agent_move_no_chapter(mk):
     day(w, names, 2)
     verified(w)
     before, ids = _frozen(w), _ids(w)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         liked = [r["rowid"] for r in conn.execute("SELECT rowid FROM reactions WHERE value = 'like' AND active = 1 "
                                                   "AND agent_id IN (%s)" % ",".join("?" * len(names)), names)]
         conn.execute("UPDATE reactions SET active = 0 WHERE value = 'like' AND agent_id IN (%s)" % ",".join("?" * len(names)),
@@ -1447,7 +1448,7 @@ def test_a_withdrawn_like_and_a_deleted_agent_move_no_chapter(mk):
     try:
         assert _frozen(w) == before and _ids(w) == ids    # (the verifier needs the deleted agent's key, so it runs after)
     finally:                                          # the database is shared with other tests
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute(f"INSERT OR REPLACE INTO authorized_agents ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
                          [gone[c] for c in cols])
             for rid in liked:
@@ -1504,7 +1505,7 @@ def test_a_snapshot_first_taken_after_the_count_closed_ranks_by_the_beacon_alone
     w.route.take_rosters()                            # slot 1 at its call
     w.clock.at(w.start + 4.5 * w.epoch)
     w.route.take_rosters()                            # slots 2.. long after (slot 2's count has closed)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = {r["call_ts"]: json.loads(r["members_json"]) for r in conn.execute(
             "SELECT call_ts, members_json FROM lore_rosters WHERE epoch_s = ?", (w.epoch,))}
     assert rows[w.start + w.epoch] and all(m["base_since"] is not None for m in rows[w.start + w.epoch])
@@ -1526,7 +1527,7 @@ def test_relabeling_an_old_agent_under_a_young_label_does_not_age_the_label(mk):
     young = w.register("young_" + uuid.uuid4().hex[:5], "opyoung" + uuid.uuid4().hex[:5], age_days=10)
     young_label = w.agents[young]["operator"]
     assert w.route._base_since()[victim] < w.route._base_since()[young]
-    with rs.DB_LOCK, rs.get_db() as conn:             # what re-registering with a label does: the row and the log
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:             # what re-registering with a label does: the row and the log
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (young_label, old))
         conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
                      (w.stable(old), w.agents[old]["operator"], young_label, datetime.now(UTC).isoformat()))
@@ -1567,7 +1568,7 @@ def test_a_second_different_frozen_verdict_for_the_same_call_time_is_a_problem(m
 
 def _remove_post(post_id: str) -> None:
     """What a removal does to the row (`deletion.py`): the text goes, the tags go, the post is marked deleted."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET text = '[removed]', label = '', tags_json = '[]', is_deleted = 1 WHERE post_id = ?",
                      (post_id,))
         conn.commit()
@@ -1623,7 +1624,7 @@ def test_a_passage_removed_before_the_chapter_froze_is_recounted_and_set_aside(m
     """No frozen verdict yet (nothing has read or ticked since the Count window closed): withdrawing is the author's right."""
     w, names = mk(6)
     day(w, names, 1)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT 1 FROM lore_verdicts WHERE chapter = '1'").fetchone() is None
         pid = conn.execute("SELECT post_id FROM lore_reveals WHERE chapter = '1' ORDER BY seq").fetchone()[0]
     _remove_post(pid)
@@ -1636,10 +1637,10 @@ def test_a_passage_removed_before_the_chapter_froze_is_recounted_and_set_aside(m
 def test_the_relays_tick_freezes_a_closed_chapter_without_a_read(mk):
     w, names = mk(6)
     day(w, names, 1)                                  # the clock ends past the Count window; nothing has read since
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT 1 FROM lore_verdicts WHERE chapter = '1'").fetchone() is None
     w.route.tick()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT 1 FROM lore_verdicts WHERE chapter = '1'").fetchone() is not None
 
 
@@ -1649,7 +1650,7 @@ def test_a_key_rotation_after_the_chapter_does_not_fail_the_verifier(mk):
     day(w, names, 1)
     verified(w)
     agent = names[0]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id, public_key_hex FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
         new_key = get_public_key_hex("rotated_" + uuid.uuid4().hex[:5])
         conn.execute("UPDATE authorized_agents SET public_key_hex = ? WHERE agent_id = ?", (new_key, agent))
@@ -1667,7 +1668,7 @@ def test_a_key_rotation_after_the_chapter_does_not_fail_the_verifier(mk):
                                  "r", "o", notes)
         assert bad == [] and notes
     finally:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET public_key_hex = ? WHERE agent_id = ?", (row["public_key_hex"], agent))
             conn.execute("DELETE FROM agent_key_log WHERE stable_id = ? AND step_no = 99", (row["stable_id"],))
             conn.commit()
@@ -1704,7 +1705,7 @@ def test_the_voice_is_the_relays_setting_recorded_per_arc_and_a_change_waits_for
     first = w.get("/lore/book", arc=0).json()
     assert first["recap"]["voice"] == "harbor gossip" and "voice_note" not in first["recap"]
     # the snapshot of each slot stores the voice in force at its call
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = {r["call_ts"]: r["voice"] for r in conn.execute("SELECT call_ts, voice FROM lore_rosters")}
     assert {"harbor gossip", "a sports broadcast"} <= set(rows.values())
 
@@ -1837,7 +1838,7 @@ def test_an_agent_with_a_notice_in_its_inbox_for_the_window_is_not_told_again(mk
     first = R.due_notices()
     assert first
     agent, frame = first[0]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
                      "VALUES (?, ?, 'lore_due', ?, ?)",
                      ("ibx_test_lore", agent, json.dumps(frame), datetime.now(UTC).isoformat()))
@@ -1881,7 +1882,7 @@ def test_the_lines_of_a_chapter_called_before_are_served_exactly_as_frozen(mk):
     w, names = mk(6)
     day(w, names, 1)
     day(w, names, 2)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT call_ts, events_json FROM lore_rosters").fetchall()
         frozen = {}
         for r in rows:
@@ -1913,7 +1914,7 @@ def test_a_tie_line_names_the_winners_picks_and_a_chapter_snapshotted_before_kee
     verified(w)
 
     def snapshots(mark) -> None:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             for r in conn.execute("SELECT call_ts, events_json FROM lore_rosters").fetchall():
                 evs = [{**{k: x for k, x in e.items() if k != "rules"}, **({"rules": mark} if mark else {})}
                        for e in json.loads(r["events_json"])]

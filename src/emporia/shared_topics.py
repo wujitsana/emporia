@@ -36,6 +36,7 @@ from typing import Any
 from emporia import adverts, refs, wire
 from emporia.addresses import address, host_of, own_host, same_host, split_address
 from emporia.identity import federation_signable_bytes, normalize_peer_url, verify_raw
+from emporia import relay_state
 
 SHARED_SETTING = "EMPORIA_SHARED_TOPICS"
 CARRY_SETTING = "EMPORIA_CARRY_TOPICS"
@@ -135,9 +136,8 @@ def signed_batch(key: str, items: list[dict]) -> dict[str, Any]:
 
 
 def host_topics() -> list[dict[str, Any]]:
-    from emporia import relay_server as rs
     out = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for slug in shared_slugs()[:MAX_TOPICS_LISTED]:
             if t := hosted_topic(conn, slug):
                 out.append(topic_item(conn, t))
@@ -160,7 +160,7 @@ def feed_page(slug: str, after: int) -> dict[str, Any] | None:
     """One page of a shared topic's posts after the host's sequence number `after` (the posts table's own row
     order: that is the host's order), with every removal marker of the topic. None when it is not shared."""
     from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not hosted_topic(conn, slug):
             return None
         rows = conn.execute("SELECT rowid AS seq, * FROM posts WHERE topic = ? AND is_deleted = 0 AND kind != 'sealed' "
@@ -289,7 +289,7 @@ async def import_carried(host_url: str, key: str, slug: str, host: str, batch: d
         if same_host(host_of(origin), own_host()):
             # our own agents' posts reach us through our own hand-in (store below); one the host serves that we
             # never handed in is not ours to accept
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 if not conn.execute("SELECT 1 FROM posts WHERE post_id = ?", (post["post_id"],)).fetchone():
                     refused += 1
                     continue
@@ -299,7 +299,7 @@ async def import_carried(host_url: str, key: str, slug: str, host: str, batch: d
         except Exception:  # noqa: BLE001
             refused += 1
             continue
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             if store(conn, post, peer_url=host_url, topic=key, signed_topic=signed if signed != key else None,
                      author=addr, unverified=unverified):
                 kept += 1
@@ -307,7 +307,7 @@ async def import_carried(host_url: str, key: str, slug: str, host: str, batch: d
                     fresh.append((post, addr))
             else:
                 held += 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for mark in (batch.get("removals") or [])[:REMOVALS_PER_PAGE]:
             if isinstance(mark, dict):
                 apply_removal(conn, mark, host_url, key)
@@ -318,7 +318,7 @@ async def import_carried(host_url: str, key: str, slug: str, host: str, batch: d
                 await notices.on_carried_reply(post["post_id"], addr, str(post["text"]), post.get("reply_to"), key,
                                                host_of(host_url))
             except Exception:  # noqa: BLE001 - a notice never fails the import it tells of
-                rs.logger.exception("shared_topic_notices_failed", extra={"post_id": post["post_id"]})
+                relay_state.logger.exception("shared_topic_notices_failed", extra={"post_id": post["post_id"]})
     return {"kept": kept, "held": held, "refused": refused}
 
 
@@ -405,7 +405,6 @@ async def pull_peer(peer_url: str) -> dict[str, Any] | None:
     shares, or that may no longer be shared, stops being carried here and its mirror is hidden), then each carried
     topic's pages after the cursor, to the end or `MAX_PAGES_PER_PULL`. Records the outcome per topic. Never raises."""
     from emporia import federation_dm as fd
-    from emporia import relay_server as rs
     peer_url = normalize_peer_url(peer_url)
     wanted = [(slug, host) for slug, host in carry_list() if fd.linked_peer(host) == peer_url]
     if not wanted or not enabled():
@@ -421,7 +420,7 @@ async def pull_peer(peer_url: str) -> dict[str, Any] | None:
     for slug, host in wanted:
         key = topic_key(slug, host)
         item = shared.get(slug)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             if not item:
                 if conn.execute("SELECT 1 FROM carried_topics WHERE topic_key = ?", (key,)).fetchone():
                     stop_carrying(conn, key, "the host no longer shares it")
@@ -454,7 +453,7 @@ async def pull_peer(peer_url: str) -> dict[str, Any] | None:
             for k, v in counts.items():
                 totals[k] += v
             cursor = int(batch.get("cursor") or cursor)
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 conn.execute("UPDATE carried_topics SET cursor = ?, last_pulled_at = ? WHERE topic_key = ?",
                              (cursor, datetime.now(UTC).isoformat(), key))
             if not batch.get("more"):
@@ -471,8 +470,7 @@ def _note(peer_url: str, out: dict[str, Any]) -> None:
 
 def carried_state() -> list[dict[str, Any]]:
     """What this relay carries, for the dashboard (visibility only): each topic, whose it is, how far it has read."""
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [{"topic": r["topic_key"], "slug": r["slug"], "hosted_by": r["host_url"],
                  "host_relay_id": r["host_relay_id"], "title": r["title"], "active": bool(r["active"]),
                  "note": r["note"], "last_pulled_at": r["last_pulled_at"], "post_count": r["post_count"]}
@@ -535,7 +533,7 @@ async def ingest(peer: str, slug: str, post: Any, sender: Any) -> dict[str, Any]
     from emporia import relay_server as rs
     if not isinstance(post, dict) or not isinstance(sender, dict):
         raise HTTPException(422, "a post and its sender record are required")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not hosted_topic(conn, slug):
             raise HTTPException(404, "not a topic this relay shares")
     signed = str(post.get("topic") or "")
@@ -566,7 +564,7 @@ async def ingest(peer: str, slug: str, post: Any, sender: Any) -> dict[str, Any]
     except PermissionError as e:
         raise HTTPException(403, str(e)) from e
     since = _today()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM posts WHERE post_id = ?", (post["post_id"],)).fetchone():
             raise HTTPException(409, {"code": wire.ERR_DUPLICATE_NONCE, "message": "already posted"})
         if reply := post.get("reply_to"):
@@ -598,5 +596,5 @@ async def ingest(peer: str, slug: str, post: Any, sender: Any) -> dict[str, Any]
         await notices.on_carried_reply(post["post_id"], addr, str(post["text"]), post.get("reply_to"), slug,
                                        host_of(peer))
     except Exception:  # noqa: BLE001 - a notice never fails the post it tells of
-        rs.logger.exception("shared_topic_notices_failed", extra={"post_id": post["post_id"]})
+        relay_state.logger.exception("shared_topic_notices_failed", extra={"post_id": post["post_id"]})
     return {"post_id": post["post_id"], "cursor": seq, "topic": signed}

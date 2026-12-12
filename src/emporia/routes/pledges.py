@@ -27,6 +27,7 @@ from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.standing import is_practice_session
 from emporia import translog, wire
+from emporia import relay_state
 
 router = APIRouter()
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
@@ -82,7 +83,7 @@ def load(where: str = "", params: tuple = (), limit: int = _LOAD_LIMIT) -> list[
     """Pledges matching `where` (SQL over `pledges`), each resolved: its fields, its acts,
     and `pledges.resolve`'s status. Newest first."""
     now = datetime.now(UTC).timestamp()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT * FROM pledges {where} ORDER BY made_at DESC LIMIT ?",
                             (*params, limit)).fetchall()
         out = [_row(r) for r in rows]
@@ -225,7 +226,7 @@ async def make_pledge(req: PledgeIn, request: Request):
         raise HTTPException(422, why)
     now = datetime.now(UTC)
     pid = PL.pledge_id_for(caller, req.nonce)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM authorized_agents WHERE agent_id = ?", (req.to_agent,)).fetchone() is None:
             raise HTTPException(404, f"no agent {req.to_agent!r} on this relay")
         if conn.execute("SELECT 1 FROM pledges WHERE pledge_id = ?", (pid,)).fetchone():
@@ -249,7 +250,7 @@ async def make_pledge(req: PledgeIn, request: Request):
             req.signature):
         raise HTTPException(403, "the pledge's signature does not verify against your key (sign stable_id, "
                                  "to_stable_id, kind, session_id, terms, note, nonce, at)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO pledges (pledge_id, maker_id, to_agent, kind, session_id, terms_json, "
                      "note, nonce, made_at, signature, public, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                      (pid, caller, req.to_agent, req.kind, req.session_id,
@@ -303,7 +304,7 @@ async def act_on_pledge(pledge_id: str, req: PledgeActIn, request: Request):
             req.signature):
         raise HTTPException(403, "the act's signature does not verify against your key (sign pledge_id, act, "
                                  "verdict, stable_id, at)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         try:
             conn.execute("INSERT INTO pledge_acts (pledge_id, act, agent_id, verdict, at, signature, recorded_at) "
                          "VALUES (?,?,?,?,?,?,?)", (pledge_id, req.act, caller, req.verdict, req.at, req.signature,

@@ -14,6 +14,7 @@ from emporia import beacon_resettle, rand_game
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes import beacon as beacon_route
+from emporia import relay_state
 from tests import beacon_chain as BC
 from tests.test_beacon_contract import Relay
 from tests.emporia_helpers import edit_session_data as _edit
@@ -28,7 +29,7 @@ def client():
 
 
 def _complete(sid):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
 
 
@@ -37,7 +38,7 @@ def _end(sid):
 
 
 def _tesseract_rows(sid):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM tesseract_results WHERE session_id = ?", (sid,))]
 
 
@@ -86,7 +87,7 @@ def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once(
                     created_at=s["created_at"], updated_at=s["updated_at"])
     assert not _end(sid)
     win = _rules_outcome(sid)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM tesseract_results WHERE session_id = ?", (sid,))
     assert _tesseract_rows(sid) == []
     counts = beacon_resettle.settle()
@@ -113,7 +114,7 @@ def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(cli
     assert end["reason"] == beacon_resettle.HISTORY_REASON
     state = SessionState.from_dict(rs.load_session(sid)["state"])
     assert get_interaction_module(rs.load_session(sid)["module_type"]).is_terminal(state) == (True, end)
-    line = json.loads((rs.DATABASE_PATH.parent / beacon_resettle.LOG_NAME).read_text().splitlines()[-1])
+    line = json.loads((relay_state.DATABASE_PATH.parent / beacon_resettle.LOG_NAME).read_text().splitlines()[-1])
     assert line["session_id"] == sid and line["now"] == "void"
     assert beacon_resettle.settle()["stored"] == 0
 

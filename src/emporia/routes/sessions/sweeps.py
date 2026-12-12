@@ -19,6 +19,7 @@ from emporia.module_sdk import (
     get_interaction_module,
 )
 from emporia.routes import beacon as beacon_route
+from emporia import relay_state
 
 
 async def _round_out(module, state: SessionState, *, relay_only: bool = False) -> int | None:
@@ -46,7 +47,7 @@ def _hold_for_beacon(module, s: dict, state: SessionState, rnd: int, now_ts: flo
         return data, {**meta, HOLD_KEY: _hold_record(meta.get(HOLD_KEY), rnd, state.step_number, now_ts)}
     data, meta = noted(s["state"]["data"], s["state"].get("metadata") or {})
     stored = {**s["state"], "data": data, "metadata": meta}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
                      (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"],
                       s["step_number"]))
@@ -132,7 +133,7 @@ async def _end_on_time(module, s: dict) -> str:
     except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
         # gamify-all review: the first timed session the sweep could not read raised out
         # of it, so no later session (of this game or any after it) was ever ended on time.
-        rs.logger.warning("deadline_sweep_skipped_session",
+        relay_state.logger.warning("deadline_sweep_skipped_session",
                           extra={"session_id": s.get("session_id"), "module_type": s.get("module_type"),
                                  "error": f"{type(e).__name__}: {e}"})
         return SKIPPED
@@ -194,7 +195,7 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
 async def _sweep_expired_challenges(limit: int) -> int:
     """quests:v4: end challenges nobody took before they expired — unstarted, so no fault, holds released."""
     from emporia import challenges as C
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%' "
                             "ORDER BY created_at LIMIT ?", (limit,)).fetchall()
     n = 0
@@ -218,7 +219,7 @@ async def end_priced_deals(agent_id: str | None = None) -> int:
     if agent_id:
         sql += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)"
         args += (agent_id,)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(sql + " ORDER BY s.created_at", args).fetchall()
     n = 0
     for r in rows:
@@ -228,7 +229,7 @@ async def end_priced_deals(agent_id: str | None = None) -> int:
             continue
         if is_priced(s.get("payment_rules") or {}) and await _abandon(s, reason="this relay does not take priced deals") is not None:
             n += 1
-            rs.logger.info("priced_deal_ended", extra={"session_id": s["session_id"]})
+            relay_state.logger.info("priced_deal_ended", extra={"session_id": s["session_id"]})
     return n
 
 
@@ -267,7 +268,7 @@ async def _end_unoffered_games(limit: int) -> int:
     nothing can finish it. It goes through `_abandon` like any ended game (a status change, never a delete), so
     a members-only game with posts keeps its row, which is what holds those posts closed to others."""
     from emporia.session_rows import PRUNABLE_PREFIX
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status IN ('waiting', 'active', 'awaiting_funding') "
                             "AND module_type LIKE ? ORDER BY updated_at", (PRUNABLE_PREFIX + "%",)).fetchall()
     n = 0

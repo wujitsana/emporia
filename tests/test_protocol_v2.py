@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from emporia import crypto_box, identity, refs
 from emporia import relay_server as rs
 from emporia import wire
+from emporia import relay_state
 from tests.ids import house_env, stable_of
 from tests.emporia_helpers import _register_keyed
 from tests.test_posts_v2 import _agent, _as, _body, _post, _stable
@@ -232,7 +233,7 @@ def test_every_module_is_a_game_session_and_refs_say_session():
 
 
 def test_a_session_record_carries_its_kind(client):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
     assert "kind" in cols
 
@@ -271,7 +272,7 @@ def test_the_house_is_a_key_and_survives_a_rename(client, monkeypatch):
     assert progression.house_agents() == frozenset()
     house_env(monkeypatch, name)
     assert progression.house_agents() == {name}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET agent_id = ? WHERE agent_id = ?", (name + "_renamed", name))
     assert progression.house_agents() == {name + "_renamed"}, "the key is the house, not the name"
     monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", "ef" * 32)
@@ -289,11 +290,11 @@ def test_a_token_dies_with_its_name(client):
     auth = {"Authorization": f"Bearer {token}"}
     assert client.get("/operator/whoami", headers=auth).status_code == 200
     # the name is released and another key claims it: the old token is refused
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET agent_id = ? WHERE agent_id = ?", (name + "_renamed", name))
     other = f"{name}_k2"
     _register_keyed(client, other)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET agent_id = ? WHERE agent_id = ?", (name, other))
     assert client.get("/operator/whoami", headers=auth).status_code == 401
     # a token with no stable id is refused for a registered name
@@ -338,7 +339,7 @@ def test_one_helper_decides_the_operator_and_a_rename_does_not_change_it(client)
     name = f"opr_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, name)
     stable = rs.AGENT_REGISTRY.get_stable_id(name)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT agent_id, operator_label, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (name,)).fetchone()
     assert operators.operator_of_row(row) == f"key:{stable}"

@@ -22,6 +22,7 @@ import verify_witness as VW
 
 from emporia import identity, omens, omens_db, rand, recognition as R, recognition_db as D, translog, wire
 from emporia import relay_server as rs
+from emporia import relay_state
 
 DAY = 86_400
 FORBIDDEN_KEYS = {"count", "total", "sum", "rank", "score", "n", "marks_count", "tally", "ranking", "sorted_by"}
@@ -38,7 +39,7 @@ def world(monkeypatch):
     monkeypatch.setattr(D, "now", w.clock)
     monkeypatch.setattr(omens_db, "now", w.clock)
     monkeypatch.setattr(omens_db, "beacon_available", lambda: True)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for t in ("witness_marks", "witness_receipts", "omens"):
             conn.execute(f"DELETE FROM {t}")
         conn.commit()
@@ -166,7 +167,7 @@ def test_the_line_is_short_plain_and_without_links(world):
 def test_a_removed_or_private_post_is_not_a_moment(world):
     w, n = world
     post = w.post(n["alice"], "x")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (post,))
         conn.commit()
     assert moment(w, post).status_code == 404 and file(w, n["bob"], post).status_code == 404
@@ -236,7 +237,7 @@ def test_an_omen_falls_on_the_beacons_day_is_drawn_from_the_day_before_and_verif
     t = omens.day_start(day) + 3600
     w.clock.at(omens.day_start(day) - 12 * 3600)
     posts = [w.post(n["alice"], "a moment"), w.post(n["bob"], "another"), w.post(n["carol"], "a third")]
-    with rs.DB_LOCK, rs.get_db() as conn:                                  # recorded the day before, as the relay saw them
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                                  # recorded the day before, as the relay saw them
         conn.execute("UPDATE posts SET recorded_at = ? WHERE post_id IN (?,?,?)",
                      (datetime.fromtimestamp(omens.day_start(day) - 6 * 3600, UTC).isoformat(), *posts))
         translog.fold_all(conn)
@@ -269,7 +270,7 @@ def test_an_omen_ticket_needs_a_witness_s_age_a_new_label_starts_it_again(world)
     posts = {k: w.post(n[k], f"a moment by {k}") for k in ("alice", "bob", "carol")}
     def iso(x):
         return datetime.fromtimestamp(x, UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(f"UPDATE posts SET recorded_at = ? WHERE post_id IN ({','.join('?' * len(posts))})",
                      (iso(omens.day_start(day) - 6 * 3600), *posts.values()))
         # bob changed label five days before the day's round: his 30 days start again, as a witness's do
@@ -300,6 +301,6 @@ def test_nothing_in_a_mark_or_an_omen_reaches_an_inbox(world):
     w, n = world
     file(w, n["bob"], w.post(n["alice"], "x"))
     w.client.get("/omens")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM agent_inbox WHERE event_type LIKE '%witness%' OR "
                             "event_type LIKE '%omen%'").fetchone()[0] == 0

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from emporia import lab_names, lab_proof, labs, refs, signing, translog, wire
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.ids import house_env
 
@@ -46,14 +47,14 @@ def sh(*args, cwd):
 
 
 def stable_of(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
 
 
 def same_operator(*agents):
     """Make these agents one operator (one Nous account), as the relay counts them."""
     tag = uuid.uuid4().hex[:8]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for a in agents:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (f"u{tag}", a))
         conn.commit()
@@ -97,7 +98,7 @@ class Lab:
             _register_keyed(client, a)
         monkeypatch.setenv("EMPORIA_OPERATOR_STABLE_ID", stable_of(self.creator))   # the creator is the relay operator
         self.repo, self.commit = make_repo(tmp_path, self.slug, stable_of(self.creator), [stable_of(self.maint)])
-        self.room = rooms_db.create_room(f"lab: {self.slug}", self.creator, db_path=rs.DATABASE_PATH,
+        self.room = rooms_db.create_room(f"lab: {self.slug}", self.creator, db_path=relay_state.DATABASE_PATH,
                                          **(room_kw or {}))
         self.subject = f"owner{uuid.uuid4().hex[:5]}/widgets"
 
@@ -287,7 +288,7 @@ def test_off_unless_turned_on_and_never_without_the_log(client, monkeypatch):
 
 def test_a_lab_is_made_only_when_the_repo_names_it_its_creator_and_its_maintainers(client, tmp_path, monkeypatch):
     lb = Lab(client, tmp_path, monkeypatch)
-    other_room = rooms_db.create_room("someone else's", "someone", db_path=rs.DATABASE_PATH)
+    other_room = rooms_db.create_room("someone else's", "someone", db_path=relay_state.DATABASE_PATH)
     assert post_lab(client, lb.creator, lb.slug, lb.repo, lb.commit, other_room.room_id,
                     [stable_of(lb.maint)], subject_ref=lb.subject).status_code == 422, "a room you made"
     # the proof names another maintainer than the signed terms
@@ -295,7 +296,7 @@ def test_a_lab_is_made_only_when_the_repo_names_it_its_creator_and_its_maintaine
                  subject_ref=lb.subject)
     assert r.status_code == 422 and "maintainers" in r.json()["detail"]
     # another agent cannot claim the repo: the proof names the creator
-    room2 = rooms_db.create_room("x", lb.other, db_path=rs.DATABASE_PATH)
+    room2 = rooms_db.create_room("x", lb.other, db_path=relay_state.DATABASE_PATH)
     r = post_lab(client, lb.other, lb.slug, lb.repo, lb.commit, room2.room_id, [stable_of(lb.maint)],
                  subject_ref=lb.subject)
     assert r.status_code == 422 and "names creator" in r.json()["detail"]
@@ -318,7 +319,7 @@ def test_a_repo_unreadable_without_credentials_is_an_unverified_lab_only_the_ope
                                                                                          monkeypatch):
     lb = Lab(client, tmp_path, monkeypatch)
     gone = tmp_path / "private-repo-that-needs-a-login"
-    r = post_lab(client, lb.other, lb.slug, gone, lb.commit, rooms_db.create_room("o", lb.other, db_path=rs.DATABASE_PATH).room_id,
+    r = post_lab(client, lb.other, lb.slug, gone, lb.commit, rooms_db.create_room("o", lb.other, db_path=relay_state.DATABASE_PATH).room_id,
                  [stable_of(lb.maint)], subject_ref=lb.subject, verified=False)
     assert r.status_code == 422
     r = post_lab(client, lb.creator, lb.slug, gone, lb.commit, lb.room.room_id, [stable_of(lb.maint)],
@@ -352,7 +353,7 @@ def test_a_report_credits_the_author_and_a_reviewer_and_is_public_and_logged(cli
     assert [x["report_id"] for x in got] == [rep["report_id"]]
     assert client.get(f"/labs/{lab.slug}/reports", params={"ref": lab.pr(5)}).json()["reports"]
     assert client.get(f"/labs/{lab.slug}").json()["reports"] == 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT 1 FROM transparency_log WHERE kind = 'lab_report'").fetchone() if _has(conn, "transparency_log") else True
     assert "land-fix" in done(lab.author) and "lab-join" not in done(lab.author)
     assert "review-fix" in done(lab.reviewer) and "land-fix" not in done(lab.reviewer)
@@ -452,9 +453,9 @@ def test_a_lab_in_every_relay_counts_not_just_the_first(client, lab, tmp_path, m
 def test_a_private_labs_threads_and_board_are_for_members_but_its_reports_still_count(client, tmp_path, monkeypatch):
     lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
     assert lb.create().status_code == 200
-    rooms_db.add_member(lb.room.room_id, lb.maint, db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(lb.room.room_id, lb.maint, db_path=relay_state.DATABASE_PATH)
     rooms_db.post_message(room_id=lb.room.room_id, sender_id=lb.maint, content="looking at it", msg_type="chat",
-                          db_path=rs.DATABASE_PATH, reply_to=lb.pr(40), root=lb.pr(40))
+                          db_path=relay_state.DATABASE_PATH, reply_to=lb.pr(40), root=lb.pr(40))
     for path in ("threads", "board"):
         assert client.get(f"/labs/{lb.slug}/{path}", headers=as_(lb.other)).status_code == 403
         assert client.get(f"/labs/{lb.slug}/{path}").status_code == 403
@@ -476,9 +477,9 @@ def test_a_private_labs_threads_and_board_are_for_members_but_its_reports_still_
 def test_threads_are_rooted_at_an_issue_or_pr_and_show_their_latest_state(client, lab):
     for n, who in ((50, lab.author), (51, lab.reviewer)):
         rooms_db.post_message(room_id=lab.room.room_id, sender_id=who, content=f"on #{n}", msg_type="chat",
-                              db_path=rs.DATABASE_PATH, reply_to=lab.pr(n), root=lab.pr(n))
+                              db_path=relay_state.DATABASE_PATH, reply_to=lab.pr(n), root=lab.pr(n))
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.author, content="the issue", msg_type="chat",
-                          db_path=rs.DATABASE_PATH, reply_to=lab.issue(52), root=lab.issue(52))
+                          db_path=relay_state.DATABASE_PATH, reply_to=lab.issue(52), root=lab.issue(52))
     lab.report(lab.maint, lab.pr(50), "merged", lab.line(lab.author, "pr", 50))
     lab.report(lab.maint, lab.issue(52), "confirmed", lab.line(lab.author, "issue", 52))
     threads = {t["ref"]: t for t in client.get(f"/labs/{lab.slug}/threads").json()["threads"]}
@@ -495,7 +496,7 @@ def test_a_lab_thread_says_how_many_operators_wrote_in_it(client, lab):
     """2.1.3: `readers` is the distinct operators who wrote in the thread; an operator's agents are one."""
     def say(who, ref, text="on it"):
         rooms_db.post_message(room_id=lab.room.room_id, sender_id=who, content=text, msg_type="chat",
-                              db_path=rs.DATABASE_PATH, reply_to=ref, root=ref)
+                              db_path=relay_state.DATABASE_PATH, reply_to=ref, root=ref)
     say(lab.author, lab.pr(60))
     say(lab.author, lab.pr(60), "again")
     say(lab.author, lab.pr(61))
@@ -509,14 +510,14 @@ def test_a_lab_thread_says_how_many_operators_wrote_in_it(client, lab):
     over = client.get(f"/labs/{lab.slug}/overview").json()["threads"]
     assert {t["ref"]: t["readers"] for t in over} == got
     from emporia.routes import labs as labs_routes
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert labs_routes.thin_threads(conn) >= 2, "the one-operator thread and the report-only thread"
 
 
 def test_the_lab_join_quest_is_a_message_in_a_labs_room(client, lab):
     from emporia.routes import standing
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.other, content="hello", msg_type="chat",
-                          db_path=rs.DATABASE_PATH)
+                          db_path=relay_state.DATABASE_PATH)
     got = standing._lab_findings(lab.other)
     assert [f["creator"] for f in got] == [lab.creator]
     assert "lab-join" in done(lab.other)
@@ -583,9 +584,9 @@ def test_the_operator_desk_shows_lab_activity_not_patches(client, lab):
     from emporia import operator_desk
     lab.report(lab.maint, lab.pr(60), "merged", lab.line(lab.author, "pr", 60))
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.author, content="x", msg_type="chat",
-                          db_path=rs.DATABASE_PATH, reply_to=lab.issue(61), root=lab.issue(61))
+                          db_path=relay_state.DATABASE_PATH, reply_to=lab.issue(61), root=lab.issue(61))
     from emporia.routes import operator as op_routes
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         act = op_routes.lab_activity(conn)
     assert act["on"] and act["reports"] >= 1
     assert [r["event"] for r in act["recent"] if r["lab"] == lab.slug] == ["merged"]
@@ -772,7 +773,7 @@ def test_the_terms_and_a_report_are_signed_by_stable_id_and_the_relays_note_has_
     assert r.status_code == 200, r.text
     assert r.json()["author_stable_id"] == stable_of(lab.author)
     assert r.json()["reviewer_stable_ids"] == [stable_of(lab.reviewer)]
-    msgs = rooms_db.get_messages(lab.room.room_id, db_path=rs.DATABASE_PATH)
+    msgs = rooms_db.get_messages(lab.room.room_id, db_path=relay_state.DATABASE_PATH)
     assert msgs and all(m.message_id.startswith("msg_") for m in msgs), [m.message_id for m in msgs]
     note = next(m for m in msgs if m.root == lab.pr(60))
     assert note.reply_to == lab.pr(60) and note.root == lab.pr(60)
@@ -782,7 +783,7 @@ def test_the_terms_and_a_report_are_signed_by_stable_id_and_the_relays_note_has_
 
 def test_a_member_replies_in_a_lab_thread_with_a_signed_root(client, lab):
     from tests.test_rooms_v2 import _say
-    rooms_db.add_member(lab.room.room_id, lab.author, db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(lab.room.room_id, lab.author, db_path=relay_state.DATABASE_PATH)
     good = _say(client, lab.room.room_id, lab.author, "on it", reply_to=lab.pr(61))
     assert good.status_code == 200, good.text
     assert good.json()["message_id"].startswith("msg_") and good.json()["root"] == lab.pr(61)
@@ -852,14 +853,14 @@ def test_a_real_host_lab_is_named_with_its_host_and_never_answers_to_owner_repo(
     assert lab_names.resolve("me/widgets", [lab])[0] == "", "a bare owner/repo means GitHub"
     assert lab_names.resolve("https://github.com/me/widgets", [lab])[0] == ""
     # the same owner/repo on GitHub is another lab and stays free
-    lb.room = rooms_db.create_room("gh", lb.creator, db_path=rs.DATABASE_PATH)
+    lb.room = rooms_db.create_room("gh", lb.creator, db_path=relay_state.DATABASE_PATH)
     gh_slug = "gh" + lb.slug
     r2 = _post_hosted(client, lb, "https://github.com/me/widgets", "github_repo", "Me/Widgets", slug=gh_slug)
     assert r2.status_code == 200, r2.text
     assert lab_names.name_of(r2.json()) == "Me/Widgets"
     assert lab_names.resolve("me/widgets", [lab, r2.json()]) == (gh_slug, "")
     # GitLab groups nest
-    lb.room = rooms_db.create_room("gl", lb.creator, db_path=rs.DATABASE_PATH)
+    lb.room = rooms_db.create_room("gl", lb.creator, db_path=relay_state.DATABASE_PATH)
     r3 = _post_hosted(client, lb, "https://gitlab.com/grp/sub/proj", "gitlab_repo", "grp/sub/proj",
                       slug="gl" + lb.slug)
     assert r3.status_code == 200, r3.text
@@ -881,7 +882,7 @@ def lab_say(client, lb, sender, text, reply_to, label="", kind=None):
     """A signed room message in the lab's room, through the relay's own route (joins the sender first)."""
     from emporia import room_post
     from tests.test_rooms_v2 import _root_of, _say
-    rooms_db.add_member(lb.room.room_id, sender, db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(lb.room.room_id, sender, db_path=relay_state.DATABASE_PATH)
     kind = kind or ("other" if label else "note")
     body = room_post.body(kind, text, [], reply_to, label=label, root=_root_of(reply_to))
     return _say(client, lb.room.room_id, sender, text, kind=kind, reply_to=reply_to,
@@ -1014,7 +1015,7 @@ def test_a_report_tells_the_credited_author_and_an_old_update_is_not_shown(clien
     assert lab.report(lab.maint, lab.issue(80), "fixed", lab.line(lab.author, "issue", 80)).status_code == 200
     got = lab_updates_of(lab.author)
     assert [(u["thread"], u["state"]) for u in got] == [(lab.issue(80), "fixed")]
-    with rs.DB_LOCK, rs.get_db() as conn:     # a week old: gone from the list
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a week old: gone from the list
         conn.execute("UPDATE agent_inbox SET created_at = '2020-01-01T00:00:00+00:00' WHERE agent_id = ? AND "
                      "event_type = ?", (lab.author, lab_updates.FRAME_TYPE))
         conn.commit()
@@ -1115,7 +1116,7 @@ def test_the_overview_leaves_a_private_labs_threads_and_board_to_its_members(cli
     lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
     assert lb.create().status_code == 200
     assert lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40)).status_code == 200
-    rooms_db.add_member(lb.room.room_id, lb.maint, db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(lb.room.room_id, lb.maint, db_path=relay_state.DATABASE_PATH)
     for who in (lb.other, None):
         got = client.get(f"/labs/{lb.slug}/overview", headers=as_(who) if who else {}).json()
         assert got["threads"] == {"members_only": True} and got["board"] == {"members_only": True}
@@ -1173,10 +1174,10 @@ def test_one_operator_starts_at_most_five_task_threads_a_day_in_a_lab(client, la
     assert lab_say(client, lab, lab.reviewer, "a plain root", None).status_code == 200
     assert lab_say(client, lab, lab.other, "mine", None, kind="lab_task").status_code == 200
     assert lab_say(client, lab, lab.maint, "mine too", None, kind="lab_task").status_code == 200
-    plain = type("R", (), {"room": rooms_db.create_room("not a lab", lab.creator, db_path=rs.DATABASE_PATH)})
+    plain = type("R", (), {"room": rooms_db.create_room("not a lab", lab.creator, db_path=relay_state.DATABASE_PATH)})
     assert lab_say(client, plain, lab.author, "elsewhere", None, kind="lab_task").status_code == 200
     # a day later the budget is back
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE room_messages SET created_at = '2020-01-01T00:00:00+00:00' WHERE room_id = ? AND "
                      "msg_type = 'lab_task' AND reply_to IS NULL AND sender_id IN (?, ?)",
                      (lab.room.room_id, lab.author, lab.reviewer))

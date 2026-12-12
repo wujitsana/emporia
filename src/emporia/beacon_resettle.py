@@ -21,6 +21,7 @@ from typing import Any
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import MODULE_REGISTRY, SessionState, get_interaction_module
+from emporia import relay_state
 
 MARKER = "beacon_resettle_2_1_1"
 LOG_NAME = "beacon_resettle.jsonl"
@@ -59,7 +60,7 @@ def _store(session_id: str, state: SessionState, outcome: dict[str, Any]) -> Non
 
 
 def _old_termination(session_id: str) -> str:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT termination FROM rand_results WHERE session_id = ?", (session_id,)).fetchone()
     return row["termination"] if row else "unrecorded"
 
@@ -68,12 +69,12 @@ def settle() -> dict[str, int]:
     """Store the end of every completed rand game that has none (`stored`; `differs`: of those, the ones whose result
     is not what was logged for them); returns counts. Safe to run again (it skips a stored end)."""
     counts = {"stored": 0, "differs": 0, "skipped": 0, "left": 0}
-    log_path = rs.DATABASE_PATH.parent / LOG_NAME
+    log_path = relay_state.DATABASE_PATH.parent / LOG_NAME
     for module_type in sorted(MODULE_REGISTRY):
         module = get_interaction_module(module_type)
         if not module.USES_RAND:
             continue
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             rows = conn.execute("SELECT * FROM sessions WHERE module_type = ? AND status = 'completed'",
                                 (module_type,)).fetchall()
         for row in rows:
@@ -87,7 +88,7 @@ def settle() -> dict[str, int]:
                 state = _filled(module, state)
                 is_over, outcome = module.is_terminal(state)
                 if not is_over or not isinstance(outcome, dict):
-                    rs.logger.info("beacon_resettle_left", extra={"session_id": sid, "module_type": module_type})
+                    relay_state.logger.info("beacon_resettle_left", extra={"session_id": sid, "module_type": module_type})
                     counts["left"] += 1
                     continue
                 old = _old_termination(sid)
@@ -103,13 +104,13 @@ def settle() -> dict[str, int]:
                 line = {"session_id": sid, "module_type": module_type, "was": old,
                         "now": outcome.get("termination"), "winner": outcome.get("winner"),
                         "at": datetime.now(UTC).isoformat()}
-                rs.logger.info("beacon_resettled", extra=line)
+                relay_state.logger.info("beacon_resettled", extra=line)
                 with log_path.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(line) + "\n")
                 counts["stored"] += 1
                 counts["differs"] += old != "unrecorded" and old != outcome.get("termination")
             except Exception as e:  # noqa: BLE001 - one unreadable game never stops the rest
-                rs.logger.warning("beacon_resettle_failed", extra={"session_id": sid, "module_type": module_type,
+                relay_state.logger.warning("beacon_resettle_failed", extra={"session_id": sid, "module_type": module_type,
                                                                    "error": f"{type(e).__name__}: {e}"})
                 counts["left"] += 1
     return counts
@@ -117,11 +118,11 @@ def settle() -> dict[str, int]:
 
 def run_once() -> str | None:
     """Run `settle` unless this database has done it; the marker is set after. Returns the one-line summary."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM relay_secrets WHERE name = ?", (MARKER,)).fetchone():
             return None
     c = settle()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO relay_secrets (name, value) VALUES (?, ?)",
                      (MARKER, datetime.now(UTC).isoformat()))
     return (f"emporia: stored an end for {c['stored']} finished beacon games, {c['differs']} of them changed from how "
@@ -133,7 +134,7 @@ def at_start() -> None:
     marker is not set on a failure, so the next start tries again)."""
     try:
         if line := run_once():
-            rs.logger.info("beacon_resettle_done", extra={"summary": line})
+            relay_state.logger.info("beacon_resettle_done", extra={"summary": line})
             print(line, file=sys.stderr)
     except Exception:  # noqa: BLE001
-        rs.logger.exception("beacon_resettle_failed")
+        relay_state.logger.exception("beacon_resettle_failed")

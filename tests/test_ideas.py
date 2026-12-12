@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import ideas, labs, progression, signing, translog, wire
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.test_labs import Lab, as_, done, name, same_operator
 from tests.topic_posts import seed_post_row
@@ -35,7 +36,7 @@ def lab(client, tmp_path, monkeypatch):
 
 
 def _topic(slug="ideas", visibility="public"):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO agora_topics (topic_id, slug, name, visibility, creator_id, created_at) "
                      "VALUES (?, ?, ?, ?, 'op', '2026-11-01T00:00:00+00:00')", (f"t_{slug}", slug, slug, visibility))
     return slug
@@ -129,7 +130,7 @@ def test_a_cross_operator_idea_in_a_merged_report_credits_its_author(client, lab
     assert labboard[thinker]["idea_adopted"] == 1
     listed = client.get(f"/labs/{lab.slug}/reports").json()["reports"]
     assert listed[0]["ideas"] == [ref], "public with the report"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
         rec = [e["record"] for e in translog.entries(conn, 0, ref=f"lab_report:{r.json()['report_id']}", limit=10)]
     assert rec and "ideas_json" in str(rec), "the log carries the ideas"
@@ -175,7 +176,7 @@ def test_only_a_live_public_idea_of_this_relay_is_named(client, lab):
     r = merged(lab, 8, "post:pst_" + "0" * 28)
     assert r.status_code == 422 and "no post" in r.json()["detail"]
     gone = idea(lab.other)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (gone.split(":")[1],))
         conn.commit()
     assert merged(lab, 8, gone).status_code == 422

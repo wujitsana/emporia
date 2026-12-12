@@ -11,7 +11,9 @@ A router reaches shared relay state through the *module object*:
     ...
     with rs.DB_LOCK, rs.get_db() as conn:
 
-not `from emporia.relay_server import DB_LOCK, get_db`. The difference is when
+not `from emporia.relay_server import DB_LOCK, get_db`. (The database, its lock and the logger live in
+`relay_state`, which imports nothing from the relay: read them as `relay_state.get_db()`, never through `rs`,
+and a test patches `relay_state`.) The difference is when
 the name resolves. A module-scope `from ... import` binds the value once at
 import; `rs.NAME` looks it up on every call. The suite has 43 sites that patch
 `emporia.relay_server.<name>` — `_assert_payload_safe_counted`,

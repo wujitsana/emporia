@@ -5,11 +5,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import relay_server as rs
 from emporia.identity import get_public_key_hex, sign, verify_room_acts
 from emporia.relay_server import app
 from tests.ids import stable_of
 from emporia.wire import signed_room_invite_payload
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_kick, _signed_room
 
 
@@ -46,7 +46,7 @@ def test_a_member_can_tell_when_the_relay_changed_a_rooms_settings(client):
     key = get_public_key_hex("sr_honest")
     room = client.get(f"/rooms/{room_id}", headers=_as("sr_honest")).json()
     assert verify_room_acts(room, key)["settings"] is True
-    with rs.DB_LOCK, rs.get_db() as conn:          # the relay quietly makes it a paid room
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:          # the relay quietly makes it a paid room
         conn.execute("UPDATE rooms SET gate_type = 'paid', entry_fee_cents = 900 WHERE room_id = ?", (room_id,))
     room = client.get(f"/rooms/{room_id}", headers=_as("sr_honest")).json()
     assert verify_room_acts(room, key)["settings"] is False

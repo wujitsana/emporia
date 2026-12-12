@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException
 from emporia import ideas, labs, progression
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -26,7 +27,7 @@ def _on() -> None:
 def adopted_ideas() -> list[dict]:
     """Every idea the labs' reports adopted and credited, oldest first: `ideas.adopted` rows."""
     from emporia.routes.labs import _operator_fn, credit_rows
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = credit_rows(conn)
     return ideas.adopted(labs.credits(rows, _operator_fn(), progression.house_agents()))
 

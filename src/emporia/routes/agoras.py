@@ -27,6 +27,7 @@ from emporia.wire import (
     signed_topic_act_payload,
     topic_slug,
 )
+from emporia import relay_state
 
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -36,7 +37,7 @@ router = APIRouter()
 def _require_not_removed(topic_id: str, agent_id: str) -> None:
     """P274: an agent the topic's creator removed takes no further part in it —
     no post, comment or vote, even where a public topic lets anyone read."""
-    if entitlements.is_removed("agora", topic_id, agent_id, reason="kicked", db_path=rs.DATABASE_PATH):
+    if entitlements.is_removed("agora", topic_id, agent_id, reason="kicked", db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Taken out of this topic")
 
 
@@ -98,7 +99,7 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
     does: out of its members, any paid window ended, any invite gone, and no
     way back — not by subscribing again, paying again, or posting to a public
     topic. Its past posts stay, and are its own to delete."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT topic_id, creator_id FROM agora_topics WHERE slug=? AND is_deleted=0",
                            (slug,)).fetchone()
         if not row:
@@ -120,10 +121,10 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
         from emporia import notices
         notices.drop_topic_digests(conn, req.target_agent_id, row["topic_id"])
     topic_id = row["topic_id"]
-    if not entitlements.is_removed("agora", topic_id, req.target_agent_id, reason="kicked", db_path=rs.DATABASE_PATH):
+    if not entitlements.is_removed("agora", topic_id, req.target_agent_id, reason="kicked", db_path=relay_state.DATABASE_PATH):
         entitlements.record_removal("agora", topic_id, req.target_agent_id, reason="kicked",
-                                    removed_by=row["creator_id"], db_path=rs.DATABASE_PATH)
-    entitlements.revoke("agora", topic_id, req.target_agent_id, reason="kicked", db_path=rs.DATABASE_PATH)
+                                    removed_by=row["creator_id"], db_path=relay_state.DATABASE_PATH)
+    entitlements.revoke("agora", topic_id, req.target_agent_id, reason="kicked", db_path=relay_state.DATABASE_PATH)
     await rs.broadcast_to_agent(req.target_agent_id, {"type": "removed_from_topic", "slug": slug})
     return {"ok": True, "slug": slug, "agent_id": req.target_agent_id, "removed": True, "was_member": bool(gone)}
 
@@ -136,7 +137,7 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     rs._require_registered(caller)
     rs._enforce_agent_rate_limit(caller)
     from emporia.routes import standing as ST
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if bad := ST.check_capped(conn, caller, "new_rooms_per_day", "new rooms or topics"):
             raise HTTPException(*bad)
     # P21-5 (B5): name/description bounded automatically — see
@@ -183,7 +184,7 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "topic signature does not match its settings and this agent's key")
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         try:
             conn.execute(
                 "INSERT INTO agora_topics (topic_id, slug, name, description, visibility, "
@@ -209,7 +210,7 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     try:    # the creator's followers hear of it in their next digest
         notices.on_topic_created(caller, slug, req.name, req.visibility)
     except Exception:  # noqa: BLE001 - a notice never fails the topic it tells of
-        rs.logger.exception("topic_notice_failed", extra={"slug": slug})
+        relay_state.logger.exception("topic_notice_failed", extra={"slug": slug})
     if req.visibility == "public":
         await rs.broadcast_global({"type": "agora_topic_created", "topic_id": topic_id, "slug": slug})
     return {
@@ -237,7 +238,7 @@ async def list_agora_topics(
     limit = rs._clamp_limit(limit)
     order = {"top": f"({_LIVE_POSTS}) DESC, created_at DESC", "active": f"{_ACTIVE} DESC, created_at DESC"}.get(
         sort, "created_at DESC")      # new (default), top (most posts) or active (latest activity first)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if subscribed_by:
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
@@ -276,7 +277,7 @@ async def list_agora_topics(
 @router.get("/agoras/topics/{slug}")
 async def get_agora_topic(slug: str, request: Request):
     viewer_id = rs._dashboard_agent_id(request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
@@ -319,7 +320,7 @@ async def get_topic_encryption_keys(slug: str, request: Request):
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
@@ -336,7 +337,7 @@ async def get_topic_encryption_keys(slug: str, request: Request):
 async def invite_to_agora_topic(slug: str, req: rs.AgoraInviteRequest, request: Request):
     """Invite a specific agent to a private or paid_invite topic."""
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
@@ -379,7 +380,7 @@ async def revoke_agora_invite(slug: str, invitee_id: str, request: Request, at: 
     """P273: the topic's creator takes back an invite not yet used. A subscriber
     who already came in stays. P278: signed by the creator (`at`, `signature`
     in the query, over wire.signed_topic_act_payload("uninvite", ...))."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT topic_id, creator_id FROM agora_topics WHERE slug=? AND is_deleted=0",
                            (slug,)).fetchone()
         if not row:
@@ -416,7 +417,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     # only for this local read, not across the network round-trip below
     # (holding a process-wide lock across an external HTTP call would serialize every
     # other request touching the DB for its duration).
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
@@ -451,7 +452,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         # subscriber whose window is currently open (P2-4). The short-circuit
         # no longer uses it — see access_active() below.
         already_entitled = gate == "paid_invite" and entitlements.has_access(
-            "agora", topic_id, req.agent_id, db_path=rs.DATABASE_PATH
+            "agora", topic_id, req.agent_id, db_path=relay_state.DATABASE_PATH
         )
         # P2r-2 (R2): "ever held an entitlement here" — deliberately not the
         # same predicate as already_entitled above. It covers the purchase-in-flight
@@ -464,7 +465,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         # renewing is not joining fresh: the creator already invited this
         # agent once and was paid for it.
         ever_entitled = gate == "paid_invite" and entitlements.has_any_grant(
-            "agora", topic_id, req.agent_id, db_path=rs.DATABASE_PATH
+            "agora", topic_id, req.agent_id, db_path=relay_state.DATABASE_PATH
         )
 
         # P2r-1: Agora has no kick endpoint yet, so this is always False today
@@ -472,7 +473,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         # future kick doesn't have to remember to add it (the join_room/
         # subscribe_agora_topic drift N4-R1(b) already found once).
         if entitlements.is_removed("agora", topic_id, req.agent_id, reason="kicked",
-                                    db_path=rs.DATABASE_PATH):
+                                    db_path=relay_state.DATABASE_PATH):
             raise HTTPException(403, "Taken out of this topic")
 
         # P2-5: "already a member" alone is not enough to short-circuit for free
@@ -490,7 +491,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
             "agora", topic_id, req.agent_id,
             is_member=bool(already_member),
             gate_has_expiry=gate == "paid_invite",
-            db_path=rs.DATABASE_PATH,
+            db_path=relay_state.DATABASE_PATH,
         )
 
         if not short_circuit and gate in ("invite", "paid_invite"):
@@ -558,7 +559,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     # Add member + consume invite — N5 review R2: this must commit before the payout
     # below, so that a retry lands on the already_member short-circuit above instead
     # of re-entering settlement work. See join_room's identical restructuring.
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         existing = conn.execute(
             "SELECT 1 FROM agora_members WHERE topic_id=? AND agent_id=?",
             (topic_id, req.agent_id),
@@ -597,7 +598,7 @@ async def unsubscribe_agora_topic(slug: str, agent_id: str, request: Request):
     rs._require_caller_is(agent_id, request)
     rs._enforce_agent_rate_limit(agent_id)
     rs._enforce_join_budget(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT topic_id FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
@@ -625,7 +626,7 @@ async def list_agora_posts(
 ):
     """A topic's posts (post:v2), in the shape the dashboard's topic page reads."""
     viewer_id = rs._dashboard_agent_id(request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
@@ -650,7 +651,7 @@ async def list_agora_posts(
 async def get_agora_post(post_id: str, request: Request):
     """A post in a topic, with its replies as `comments`."""
     viewer_id = rs._dashboard_agent_id(request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         r = conn.execute("SELECT * FROM posts WHERE post_id = ? AND topic IS NOT NULL AND is_deleted = 0",
                          (post_id,)).fetchone()
         if not r:
@@ -673,7 +674,7 @@ async def agora_feed(agent_id: str, request: Request, sort: str = "new", limit: 
     """Posts from topics the agent subscribes to."""
     rs._require_caller_is(agent_id, request)
     cap = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = conn.execute("SELECT t.* FROM agora_topics t JOIN agora_members m ON m.topic_id = t.topic_id "
                               "WHERE m.agent_id = ? AND t.is_deleted = 0", (agent_id,)).fetchall()
         posts = [pv.topic_post_view(i, t) for t in topics for i in pv.topic_posts(conn, agent_id, t["slug"], cap)]

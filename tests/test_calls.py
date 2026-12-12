@@ -16,6 +16,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, list_available_modules
 from emporia.modules.blotto import BlottoModule
 from emporia.modules.two_thirds import TwoThirdsModule
+from emporia import relay_state
 
 BLOTTO = "emporia:blotto:v2"
 
@@ -414,7 +415,7 @@ def _session(module, participants, data, updated, step=4):
     sid = f"sess_{uuid.uuid4().hex[:12]}"
     state = {"data": data, "current_agent": participants[0], "step_number": step,
              "metadata": {"participants": participants}}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for p in participants:
             conn.execute("INSERT INTO participants (session_id, agent_id, joined_at) VALUES (?, ?, ?)",
                          (sid, p, "2026-11-01T00:00:00+00:00"))

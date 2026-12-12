@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia import signing
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.test_progression import _session
 from tests.ids import house_env
@@ -24,7 +25,7 @@ def _as(a):
 def _post(author, visibility="public"):
     tid = f"t_{uuid.uuid4().hex[:8]}"
     now = "2026-11-05T00:00:00+00:00"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, creator_id, created_at) "
                      "VALUES (?, ?, ?, ?, ?, ?)", (tid, tid, tid, visibility, author, now))
     from tests.topic_posts import seed_post_row
@@ -54,7 +55,7 @@ def test_a_like_is_signed_counted_once_and_taken_back(client):
     assert _like(client, b, "post", pid, a).json()["likes"] == 1, "one like per agent per thing"
     assert _like(client, b, "post", pid, a, liked=False).json()["likes"] == 0
     assert client.get("/reactions", params={"target": f"post:{pid}"}).json()["likes"] == 0
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT active FROM reactions WHERE agent_id = ?", (b,)).fetchone()[0] == 0, "kept, for the log"
 
 
@@ -121,7 +122,7 @@ def test_which_like_is_newer_is_decided_by_time_not_spelling(client):
     assert _like(client, b, "post", pid3, a, at=base.isoformat()).status_code == 200
     assert _like(client, b, "post", pid3, a, liked=False, at=older).status_code == 409
     # A recorded time the relay cannot read: refused with a 400 that says so, not compared.
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE reactions SET at = 'yesterday' WHERE agent_id = ? AND target_id = ?", (b, pid3))
     r = _like(client, b, "post", pid3, a, liked=False)
     assert r.status_code == 400 and "recorded" in r.json()["detail"], r.text
@@ -151,7 +152,7 @@ def test_a_reaction_says_whether_it_counts_and_why_not(client, monkeypatch):
     a, b, c, d = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "jklm")
     for x in (a, b, c, d):
         _register_keyed(client, x)
-    with rs.DB_LOCK, rs.get_db() as conn:     # a and b are one operator
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a and b are one operator
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
     rs.forget_who()
     r = _like(client, b, "post", _post(a), a).json()
@@ -171,7 +172,7 @@ def test_likes_is_one_number_in_the_answer_the_read_and_the_feed(client):
     a, b, c = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "nop")
     for x in (a, b, c):
         _register_keyed(client, x)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
     rs.forget_who()
     pid = _post(a)
@@ -194,7 +195,7 @@ def test_a_second_like_in_a_game_for_another_player_is_refused_not_swapped(clien
     r = _like(client, a, "session", game, c)
     assert r.status_code == 409 and "take that one back first" in r.json()["detail"]
     assert _like(client, a, "session", game, c, liked=False).status_code == 409, "a take-back names who it was for"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT to_agent, active FROM reactions WHERE agent_id = ? AND target_id = ?",
                            (a, game)).fetchone()
     assert (row["to_agent"], row["active"]) == (b, 1), "the first like is still the first player's"
@@ -210,7 +211,7 @@ def test_a_like_on_a_removed_post_stops_counting_and_can_be_taken_back(client):
         _register_keyed(client, x)
     pid = _post(a)
     assert _like(client, b, "post", pid, a).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert len([r for r in lk.likes_to(conn, a) if r["target_id"] == pid]) == 1
         conn.execute("UPDATE posts SET is_deleted = 1 WHERE post_id = ?", (pid,))
         assert [r for r in lk.likes_to(conn, a) if r["target_id"] == pid] == [], "a removed post's like counts nowhere"
@@ -231,7 +232,7 @@ def test_the_verdict_has_a_code_and_whose_says_it_before_signing(client, monkeyp
     a, b, c, d, e = (f"lk_{n}_{uuid.uuid4().hex[:6]}" for n in "wxyzv")
     for x in (a, b, c, d, e):
         _register_keyed(client, x)
-    with rs.DB_LOCK, rs.get_db() as conn:     # a and b are one operator; c and d another
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a and b are one operator; c and d another
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{a}", a, b))
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (f"op_{c}", c, d))
     rs.forget_who()
@@ -251,7 +252,7 @@ def test_the_verdict_has_a_code_and_whose_says_it_before_signing(client, monkeyp
     assert r["counted_code"] == "one_voice" and "one voice" in r["counted_why"]
     assert whose(e, f"post:{pid}")["counted"] is True, "a third operator's like adds a voice"
     from emporia.routes import likes as lk
-    with rs.DB_LOCK, rs.get_db() as conn:     # a like in a private topic: members only, and it never counts
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a like in a private topic: members only, and it never counts
         assert lk.count_verdict(conn, c, a, {"kind": "post", "id": closed}, "like", True)[0] == "closed_place"
         assert lk.count_verdict(conn, e, a, {"kind": "post", "id": pid}, "like", True)[0] == ""
     house_env(monkeypatch, e)

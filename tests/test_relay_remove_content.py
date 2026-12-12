@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import cli, deletion
-from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.test_deletion import _room_message
 from tests.emporia_helpers import _register_keyed, _signed_room
 from tests.topic_posts import v2_post
@@ -20,7 +20,7 @@ def _h(a):
 
 
 def _db(sql, *args):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute(sql, args).fetchall()
 
 
@@ -44,7 +44,7 @@ def world(monkeypatch):
     sid = client.post("/sessions", json={"module_type": "emporia:duel:v1", "creator_agent_id": ok},
                       headers=_h(ok)).json()["session_id"]
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for mid, who, text in ((f"gc_s_{tag}", spam, "pills in chat"), (f"gc_o_{tag}", ok, "gg")):
             conn.execute("INSERT INTO game_chat (message_id, session_id, agent_id, content, created_at) "
                          "VALUES (?,?,?,?,?)", (mid, sid, who, text, now))
@@ -71,7 +71,7 @@ def test_delete_content_erases_posts_messages_and_game_chat(world):
         assert c.get(f"/agoras/posts/{p}", headers=_h(w["ok"])).status_code == 404
         row = _db("SELECT text, is_deleted FROM posts WHERE post_id = ?", p)[0]
         assert (row["text"], row["is_deleted"]) == ("", 1)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             rec = deletion.removal_of(conn, "post", p)
         assert rec["role"] == "operator" and rec["by"] == "operator"
     topic = c.get(f"/agoras/topics/{w['slug']}/posts", headers=_h(w["ok"])).json()

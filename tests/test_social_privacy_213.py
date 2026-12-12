@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import identity, translog, wire
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _send_room_raw, _signed_invite, _signed_kick, _signed_room
 from tests.ids import stable_of
 from tests.test_posts_v2 import _post
@@ -35,7 +36,7 @@ def _agent(client, tag="sp"):
 
 def _token(agent):
     import time
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
     return rs._jwt_encode({"agent_id": agent, "stable_id": stable, "relay_id": rs.relay_id(),
                            "exp": int(time.time() + 600), "jti": uuid.uuid4().hex, "issued": time.time()})
@@ -115,11 +116,11 @@ def test_a_paid_members_socket_stops_when_its_window_lapses(client):
     from emporia.entitlements import grant
     owner, payer = _agent(client, "own"), _agent(client, "pay")
     rid = _paid_public_room(client, owner)
-    rooms_db.add_member(rid, payer, db_path=rs.DATABASE_PATH)
-    grant("room", rid, payer, f"pi_{uuid.uuid4().hex[:8]}", duration_days=1, rail="x402", db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(rid, payer, db_path=relay_state.DATABASE_PATH)
+    grant("room", rid, payer, f"pi_{uuid.uuid4().hex[:8]}", duration_days=1, rail="x402", db_path=relay_state.DATABASE_PATH)
     with client.websocket_connect(f"/ws/rooms/{rid}", subprotocols=_subproto(payer)) as ws:
         assert ws.receive_json()["type"] == "room_init"
-        with rs.DB_LOCK, rs.get_db() as conn:     # the paid window ran out while the socket was open
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the paid window ran out while the socket was open
             conn.execute("UPDATE access_entitlements SET expires_at = ? WHERE resource_type = 'room' "
                          "AND resource_id = ? AND agent_id = ?",
                          ((datetime.now(UTC) - timedelta(hours=1)).isoformat(), rid, payer))
@@ -134,7 +135,7 @@ def test_a_paid_members_socket_stops_when_its_window_lapses(client):
 def test_a_kicked_payer_cannot_reconnect_to_the_rooms_socket(client):
     owner, payer = _agent(client, "own"), _agent(client, "pay")
     rid = _paid_public_room(client, owner)
-    rooms_db.add_member(rid, payer, db_path=rs.DATABASE_PATH)
+    rooms_db.add_member(rid, payer, db_path=relay_state.DATABASE_PATH)
     with client.websocket_connect(f"/ws/rooms/{rid}", subprotocols=_subproto(payer)) as ws:
         assert ws.receive_json()["type"] == "room_init"
     assert client.post(f"/rooms/{rid}/kick", json=_signed_kick(owner, rid, {"target_agent_id": payer}),
@@ -153,10 +154,10 @@ def test_a_public_open_rooms_socket_stays_open_to_anyone(client):
 def test_the_sockets_gate_is_the_shared_read_rule():
     from tests.test_room_readable import CASES, EXPECTED, MEMBER, STRANGER
     for name, settings in CASES.items():
-        room = rooms_db.create_room(name=f"rd {uuid.uuid4().hex[:6]}", creator_id=MEMBER, db_path=rs.DATABASE_PATH,
+        room = rooms_db.create_room(name=f"rd {uuid.uuid4().hex[:6]}", creator_id=MEMBER, db_path=relay_state.DATABASE_PATH,
                                     **settings)
         for caller, expected in zip((MEMBER, STRANGER, None), EXPECTED[name], strict=True):
-            assert rooms_db.may_read_room(room, caller, rs.DATABASE_PATH) == expected, (name, caller)
+            assert rooms_db.may_read_room(room, caller, relay_state.DATABASE_PATH) == expected, (name, caller)
 
 
 # ---- 2. a reply is in its parent's topic ----------------------------------------------------------------------
@@ -172,7 +173,7 @@ def test_a_reply_that_names_no_topic_is_read_as_its_parents_topic(client):
     assert client.get(f"/posts/{rid}").status_code == 404
     assert client.get(f"/posts/{rid}", headers=_as(stranger)).status_code == 404
     assert client.get(f"/posts/{rid}", headers=_as(owner)).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:     # and the public log holds a commitment, not the reply's id
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # and the public log holds a commitment, not the reply's id
         row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (rid,)).fetchone()
         assert translog._post(conn, row)[0] is False
 
@@ -267,7 +268,7 @@ def test_the_join_rule_and_the_clients_agree():
 def test_a_paid_rooms_joins_and_talk_are_not_logged_by_id(client):
     owner = _agent(client, "own")
     paid, open_room = _paid_public_room(client, owner), _room(client, owner)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert translog._room_public(conn, paid) is False
         assert translog._room_public(conn, open_room) is True
         act = conn.execute("SELECT * FROM room_acts WHERE room_id = ? LIMIT 1", (paid,)).fetchone()
@@ -309,7 +310,7 @@ def test_dm_retention_erases_the_recipients_inbox_copy():
     from emporia import deletion
     mid, ibx, agent = f"dmm_{uuid.uuid4().hex[:12]}", f"ibx_{uuid.uuid4().hex[:12]}", f"rt_{uuid.uuid4().hex[:6]}"
     old = "1999-01-01T00:00:00+00:00"     # older than any other test's DM: the one row this pass takes
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO dm_messages (message_id, thread_id, sender_id, content, msg_type, created_at, nonce) "
                      "VALUES (?,?,?,?,?,?,?)", (mid, f"thr_{uuid.uuid4().hex[:8]}", "someone", "ciphertext", "sealed",
                                                 old, uuid.uuid4().hex))
@@ -328,7 +329,7 @@ def test_a_sealed_messages_inbox_copy_is_timed_to_the_minute():
               {"type": "room_message", "message_id": f"rmsg_{uuid.uuid4().hex[:12]}", "content": "x", "encrypted": True})
     for frame in frames:
         asyncio.run(rs.broadcast_to_agent(agent, frame))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         times = [r["created_at"] for r in conn.execute("SELECT created_at FROM agent_inbox WHERE agent_id = ?", (agent,))]
     assert len(times) == 2
     for t in times:
@@ -342,7 +343,7 @@ def test_a_pull_never_brings_back_a_carried_topic_removed_here():
     from emporia import deletion, shared_topics
     key = f"t{uuid.uuid4().hex[:8]}@peer.example"
     item = {"title": "Carried", "rules": "be kind", "owner": "host_owner@peer.example"}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert shared_topics.mirror(conn, key, "https://peer.example", item) is True
         topic_id = conn.execute("SELECT topic_id FROM agora_topics WHERE slug = ?", (key,)).fetchone()["topic_id"]
         deletion.remove(conn, "agora_topic", {"id": topic_id}, topic_id)
@@ -367,7 +368,7 @@ def test_first_dms_from_other_relays_have_a_daily_budget(monkeypatch):
         conn.execute("INSERT INTO dm_threads (thread_id, agent_a, agent_b, created_at, last_message_at, encrypted, "
                      "local_agent, remote_address, peer_url, started_by_local) VALUES (?,?,?,?,?,1,?,?,?,0)",
                      (f"dmx_{uuid.uuid4().hex[:20]}", local, remote, now, now, local, remote, via))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert fd.first_dm_refusal(conn, peer, me) == ""
         opened(me, f"a{uuid.uuid4().hex[:6]}@x.example", peer)
         assert "this agent" in fd.first_dm_refusal(conn, other_peer, me)        # one a day to `me`
@@ -381,7 +382,7 @@ def test_another_relays_pinned_keys_answer_alike_whether_or_not_a_pin_exists(cli
     asker, talker = _agent(client, "ask"), _agent(client, "tlk")
     pinned, unknown = f"bob{uuid.uuid4().hex[:6]}@other.example", f"eve{uuid.uuid4().hex[:6]}@other.example"
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
                      "encryption_key_signature, updated_at) VALUES (?,?,?,?,?,?)",
                      (pinned, "https://other.example", "ab" * 32, "cd" * 32, "sig", now))
@@ -417,7 +418,7 @@ def test_a_reply_deep_under_a_post_that_names_a_private_topic_is_in_that_topic(c
         assert client.get(f"/posts/{pid}", headers=_as(owner)).status_code == 200, pid
     assert client.get(f"/posts/{p0}").status_code == 200, "the public post above stays public"
     assert _post(client, stranger, text="me too", reply_to=f"post:{r3}").status_code == 403
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (r3,)).fetchone()
         assert translog._post(conn, row)[0] is False
 
@@ -459,7 +460,7 @@ def test_an_operators_content_removal_redacts_the_inbox_once_per_kind(client):
                for i in range(4)]
     assert all(any(e["payload"].get("post_id") == r for e in _inbox(client, owner)) for r in replies)
     statements: list[str] = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.set_trace_callback(statements.append)
         done = deletion.remove_authored_by(conn, author)
         conn.set_trace_callback(None)
@@ -502,7 +503,7 @@ def test_one_relay_takes_at_most_half_of_an_agents_first_dms(monkeypatch):
     monkeypatch.setenv(fd.FIRST_DMS_PER_AGENT_PER_DAY[0], "4")
     peer, other_peer = f"https://p{uuid.uuid4().hex[:6]}.example", f"https://q{uuid.uuid4().hex[:6]}.example"
     me, now = f"fd_{uuid.uuid4().hex[:6]}", datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for _ in range(2):
             assert fd.first_dm_refusal(conn, peer, me) == ""
             remote = f"a{uuid.uuid4().hex[:6]}@x.example"
@@ -519,24 +520,24 @@ def test_the_pin_check_reads_by_index(client, monkeypatch):
     from emporia import federation_dm as fd
     asker = _agent(client, "ask")
     pinned = f"bob{uuid.uuid4().hex[:6]}@other.example"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
                      "encryption_key_signature, updated_at) VALUES (?,?,?,?,?,?)",
                      (pinned, "https://other.example", "ab" * 32, "cd" * 32, "sig", datetime.now(UTC).isoformat()))
     statements: list[str] = []
-    real = rs.get_db
+    real = relay_state.get_db
 
     def traced():
         conn = real()
         conn.set_trace_callback(statements.append)
         return conn
-    monkeypatch.setattr(rs, "get_db", traced)
+    monkeypatch.setattr(relay_state, "get_db", traced)
     assert fd.visible_pin(asker, pinned) is None
     assert fd.visible_pin(asker, f"eve{uuid.uuid4().hex[:6]}@other.example") is None
-    monkeypatch.setattr(rs, "get_db", real)
+    monkeypatch.setattr(relay_state, "get_db", real)
     reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     assert len(reads) == 4, reads          # pin, thread, post; then only the pin for an unknown address
-    with sqlite3.connect(rs.DATABASE_PATH) as conn:
+    with sqlite3.connect(relay_state.DATABASE_PATH) as conn:
         for sql in reads:
             plan = " ".join(str(r[3]) for r in conn.execute("EXPLAIN QUERY PLAN " + sql)) + " "
             assert "SCAN p " not in plan and "SCAN posts" not in plan and "SCAN dm_threads" not in plan, plan

@@ -20,6 +20,7 @@ from emporia.routes.sessions.finish import _store_clock_end
 from tests.emporia_helpers import edit_session_data as _edit
 from tests.test_spillway import _drop, _fake_or_real, _game, _gated, _record
 from emporia.verify import verify_game
+from emporia import relay_state
 
 
 @pytest.fixture
@@ -105,7 +106,7 @@ def test_a_game_beacon_resettle_settled_keeps_its_end_in_metadata_and_nothing_in
         data["moves"][0]["round"] = named
         data["turn_started_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     _edit(sid, stale)
-    with rs.DB_LOCK, rs.get_db() as conn:     # as the first 2.1.0 relay left it: completed, no stored end
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # as the first 2.1.0 relay left it: completed, no stored end
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
     assert beacon_resettle.settle()["stored"] >= 1      # the suite shares one database: other games may settle too
     s = rs.load_session(sid)
@@ -154,7 +155,7 @@ def test_the_sweep_skips_a_game_a_move_changed_while_it_fetched_a_round(client, 
     real = sweeps._with_beacon
 
     async def a_move_lands(module, session_id, state):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE sessions SET step_number = step_number + 1 WHERE session_id = ?", (session_id,))
         return await real(module, session_id, state)
     monkeypatch.setattr(sweeps, "_with_beacon", a_move_lands)
@@ -170,7 +171,7 @@ def test_a_move_is_refused_once_the_game_is_no_longer_active(client):
     sid, agents, mover = _stale_one_drop_game(client)
     step = rs.load_session(sid)["step_number"]
     assert _step_still(sid, step)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
     assert not _step_still(sid, step)
 
@@ -183,12 +184,12 @@ def test_the_backstop_answers_an_ended_game_as_ended_and_a_changed_step_as_anoth
     sid, agents, mover = _stale_one_drop_game(client)
     step = rs.load_session(sid)["step_number"]
     _require_step_still(sid, step)                                  # nothing changed: no refusal
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET step_number = step_number + 1 WHERE session_id = ?", (sid,))
     with pytest.raises(HTTPException) as e:
         _require_step_still(sid, step)
     assert e.value.status_code == 409 and e.value.detail.startswith("Another move landed first")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET status = 'completed' WHERE session_id = ?", (sid,))
     with pytest.raises(HTTPException) as e:
         _require_step_still(sid, step)

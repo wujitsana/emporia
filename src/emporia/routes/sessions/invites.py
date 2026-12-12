@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from emporia import relay_server as rs
 from emporia import table_invites
+from emporia import relay_state
 
 
 def _seats(module, config: dict[str, Any]) -> int:
@@ -83,7 +84,7 @@ async def _decline_invite(s: dict[str, Any], caller: str, reason: str) -> dict[s
     if caller in (s.get("participants") or []):
         raise HTTPException(400, "you are seated at this table: leave_session gives the seat up")
     problem = ""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT status, state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         try:
             state = json.loads(row["state_json"]) if row else None

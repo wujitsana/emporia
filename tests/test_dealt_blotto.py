@@ -11,6 +11,7 @@ from emporia import relay_server as rs
 from emporia.modules import blotto as BL
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 BLOTTO = "emporia:blotto:v2"
@@ -75,7 +76,7 @@ def test_a_battlefield_scores_its_weight(client):
     [h] = s["state"]["data"]["history"]
     assert s["state"]["data"]["weights"] == w and h["weights"] == w
     assert h["battlefields_won"] == {a: w[heavy], b: w[light]}
-    with rs.DB_LOCK, rs.get_db() as conn:     # the round used and the result are in the transparency log's tables
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the round used and the result are in the transparency log's tables
         row = conn.execute("SELECT * FROM rand_results WHERE session_id = ?", (sid,)).fetchone()
     assert row["beacon_round"] == rs.load_session(sid)["config"]["weights_round"] and row["termination"] == "rounds"
     assert h["winner"] == (a if w[heavy] > w[light] else None if w[heavy] == w[light] else b)

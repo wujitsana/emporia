@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import operators as O
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _register_keyed
 
@@ -55,13 +56,13 @@ def _ungroup(client, op, a, b):
 
 
 def _label(name, label):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (label, name))
     rs.forget_who()
 
 
 def _log(name, previous, label, days_ago=60):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
                      (stable_of(name), previous, label, (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()))
     rs.forget_who()
@@ -78,14 +79,14 @@ def test_ungroup_takes_the_named_agent_out_of_its_network_group_and_touches_no_o
     who = _who()
     assert who[a].operator not in (who[x].operator, who[b].operator), "a left network grouping"
     assert who[b].operator == who[x].operator, "b and x stay grouped: only a was named"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = {r["agent_id"]: r for r in conn.execute("SELECT * FROM authorized_agents")}
     assert rows[b]["network_group"] == stable_of(x) and rows[b]["network_hash"], "b's own link and hash are untouched"
 
 
 def test_ungroup_still_works_when_the_hashes_have_aged_out(client, monkeypatch):
     op, x, a, b, _ = _star(client, monkeypatch)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET network_hash = '' WHERE agent_id IN (?,?,?)", (x, a, b))
     assert _who()[a].operator == _who()[b].operator
     r = _ungroup(client, op, a, b)
@@ -101,7 +102,7 @@ def test_a_restart_inside_the_window_does_not_group_the_agent_again(client, monk
     agents.record_network(a, f"{net}.2")            # a registers again (every start does)
     who = _who()
     assert who[a].operator not in (who[x].operator, who[b].operator)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = conn.execute("SELECT network_hash, network_group FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()
     assert mine["network_hash"] == "" or mine["network_group"] != stable_of(b), "never linked afresh"
 
@@ -207,7 +208,7 @@ def test_a_second_label_change_inside_30_days_keeps_the_held_label(client):
     r = reg(l3)
     assert r.status_code == 200 and r.json()["operator_label"] == l2, "round 5: the held label is kept, not a 403"
     assert "30 days" in r.json()["label_note"] and "label" in r.json()["label_note"]
-    with rs.DB_LOCK, rs.get_db() as conn:     # a month later the next change is allowed
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a month later the next change is allowed
         conn.execute("UPDATE operator_log SET recorded_at = ? WHERE stable_id = ?",
                      ((datetime.now(UTC) - timedelta(days=31)).isoformat(), stable_of(a)))
     assert reg(l3).status_code == 200

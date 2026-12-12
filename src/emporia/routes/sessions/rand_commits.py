@@ -22,6 +22,7 @@ from emporia.module_sdk import (
     SessionState,
 )
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 def _seen_differs(held: dict[str, Any], seat: int, seen: str) -> bool:
@@ -108,7 +109,7 @@ def declared_confirming(current: Any, agent_id: str, flag: Any) -> dict[str, Any
 
 def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:
     """Keep each player's signed commitment as a row, so it is logged like every other signed act."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for agent, c in (((config or {}).get("rand") or {}).get("commits") or {}).items():
             conn.execute("INSERT OR IGNORE INTO rand_commits (session_id, agent_id, seat, hash, beacon_round, at, "
                          "signature) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -123,7 +124,7 @@ def _record_rand_result(session_id: str, outcome: Any) -> None:
     data = (s.get("state") or {}).get("data") or {}
     r = data.get("rand") or {}
     r = {**r, "round": r.get("round") or data.get("weights_round")}     # dealt Blotto names its round at creation
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO rand_results (session_id, beacon_round, beacon_signature, termination, "
                      "winner, outcome_hash, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                      (session_id, int(r.get("round") or 0), r.get("beacon_sig") or "",
@@ -223,7 +224,7 @@ async def _persist_beacon(session_id: str, module) -> None:
         return
     state = SessionState(data={**state.data, "rand": {**state.data["rand"], "beacon_sig": sig}},
                          current_agent=state.current_agent, step_number=state.step_number, metadata=state.metadata)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                      (json.dumps(attempt_store.carried(conn, session_id, state.to_dict())), session_id))
 
@@ -247,7 +248,7 @@ def state_the_rule(state: SessionState, config: dict[str, Any], participants: li
 def _update_metadata(session_id: str, change) -> bool:
     """Apply `change(metadata) -> metadata` to the stored state of an active session, in one locked read-and-write
     (the state's `data` and step are untouched, like `_persist_beacon`). False when the session is not active."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         if not row or row["status"] != "active":
             return False
@@ -374,7 +375,7 @@ def watch_confirmation(session_id: str, state: SessionState) -> asyncio.Task | N
 
 async def sweep_unconfirmed(limit: int = 200) -> int:
     """The lazy twin of the timer: end every running table that states the rule and whose owed seat has none."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT session_id FROM sessions WHERE status = 'active' AND "
                             "instr(state_json, ?) > 0 LIMIT ?", (f'"{rand_confirm.RULE_KEY}"', limit)).fetchall()
     return sum([1 for r in rows if await end_unconfirmed(r["session_id"])])

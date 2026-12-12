@@ -26,6 +26,7 @@ from emporia.identity import (
     verify_room_message,
 )
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import (
     _enc_agents,
     _register_keyed,
@@ -462,9 +463,8 @@ def test_a_relay_follows_a_remote_agents_log_and_refuses_anything_else(client):
     # in a thread with that address (anyone else is answered as if no pin existed)
     _register_keyed(client, "kr_remote_viewer")
     assert client.get(f"/agents/{addr}/encryption-key", headers=_as("kr_remote_viewer")).status_code == 404
-    from emporia import relay_server as rs
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO dm_threads (thread_id, agent_a, agent_b, created_at, last_message_at, "
                      "encrypted, local_agent, remote_address, peer_url, started_by_local) VALUES (?,?,?,?,?,1,?,?,?,1)",
                      ("dmx_" + "0" * 20, *sorted((addr, "kr_remote_viewer@here.example")), now, now,

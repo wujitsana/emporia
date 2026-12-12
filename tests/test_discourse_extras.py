@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from emporia import agents_txt, features, mcp_server
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
+from emporia import relay_state
 from tests.test_labs import client as _labs_client
 from tests.test_labs import lab as _lab
 from tests.test_rooms_v2 import _agent, _room, _say
@@ -49,12 +50,12 @@ def test_the_move_refusal_says_the_move_may_already_be_recorded_by_another_turn(
 
 def test_a_lab_rooms_message_with_no_reply_is_a_thread_of_its_own(client, lab):
     first = rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.author, content="a thought",
-                                  msg_type="chat", db_path=rs.DATABASE_PATH, root="self")
+                                  msg_type="chat", db_path=relay_state.DATABASE_PATH, root="self")
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.other, content="an answer", msg_type="chat",
-                          db_path=rs.DATABASE_PATH, reply_to=f"message:{first.message_id}",
+                          db_path=relay_state.DATABASE_PATH, reply_to=f"message:{first.message_id}",
                           root=f"message:{first.message_id}", parent_message_id=first.message_id)
     rooms_db.post_message(room_id=lab.room.room_id, sender_id=lab.author, content="another thread", msg_type="chat",
-                          db_path=rs.DATABASE_PATH, root="self")
+                          db_path=relay_state.DATABASE_PATH, root="self")
     threads = {t["ref"]: t for t in client.get(f"/labs/{lab.slug}/threads").json()["threads"]}
     assert threads[f"message:{first.message_id}"]["messages"] == 2
     assert sum(1 for ref in threads if ref.startswith("message:")) == 2
@@ -67,12 +68,12 @@ def test_summary_and_card_count_the_same_agents(client, monkeypatch):
     a, b, house, gone = _agent(client), _agent(client), _agent(client), _agent(client)
     house_env(monkeypatch, house)
     rs.forget_who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET is_active = 0 WHERE agent_id = ?", (gone,))
     summary = client.get("/relay/summary").json()["agents"]
     card = client.get("/relay/card").json()["agents"]
     assert summary == card, "one answer for the dashboard's Home and the signed card"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         active = {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1")}
     assert summary == len(active - progression.house_agents()) and {a, b} <= active
     assert house in progression.house_agents() and gone not in active

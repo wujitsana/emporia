@@ -22,6 +22,7 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.relay_server import app
 from emporia.routes import whats_next as W
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body, _signed_room
 from tests.test_x_link import agent as x_agent
 from tests.test_x_link import relay  # noqa: F401 — the fixture, used by the X link test
@@ -151,7 +152,7 @@ def test_a_public_room_a_player_linked_after_the_join_on_an_older_relay_unseals_
         _register_keyed(client, x)
     sid = _service(client, buyer, seller)
     rooms_db.create_room(name="linked before the fix", creator_id=seller, room_type="public", gate_type="open",
-                         linked_session_id=sid, linked_session_salt="ab" * 16, db_path=rs.DATABASE_PATH)
+                         linked_session_id=sid, linked_session_salt="ab" * 16, db_path=relay_state.DATABASE_PATH)
     assert rs._session_visibility(rs.load_session(sid)) == "participants"
     assert client.get(f"/sessions/{sid}").status_code == 403
 
@@ -339,7 +340,7 @@ def test_a_home_check_not_made_for_lack_of_a_slot_is_never_a_try(client, monkeyp
         a = _name("busy")
         _register_keyed(client, a)
         from emporia.routes import agents as agent_routes
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
                          (json.dumps(pending), a))
         agent_routes._check_home(a, home, "ab" * 32, rs.AGENT_REGISTRY.get_stable_id(a) or "")
@@ -433,7 +434,7 @@ def test_a_public_sessions_payment_rows_name_no_payer_to_strangers(client):
     r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"rounds": 1}}, headers=_hdr(payer))
     sid = r.json()["session_id"]
     tx = "0x" + "ab" * 32
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO payments (payment_id, session_id, agent_id, amount_cents, currency, payment_intent_id, "
                      "payment_type, status, created_at, rail) VALUES (?,?,?,?,?,?,?,?,?,?)",
                      (f"pay_{uuid.uuid4().hex[:8]}", sid, payer, 100, "usd", tx, "session_price", "confirmed",
@@ -468,7 +469,7 @@ def test_confirming_a_new_claim_keeps_the_old_word_and_the_first_confirmation(re
     a, b, c, again = asyncio.run(scenario())
     assert again["link"]["confirmed_by"] == 1
     sa, sb, sc = (rs.AGENT_REGISTRY.get_stable_id(x) for x in (a, b, c))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         live = conn.execute("SELECT seq, confirmer, post_id FROM x_confirmations WHERE target = ? AND handle = ? "
                             "ORDER BY seq", (sa, handle)).fetchall()
         kept = conn.execute("SELECT seq, confirmer, post_id, superseded_at FROM x_confirmations_superseded "

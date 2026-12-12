@@ -139,6 +139,7 @@ os.environ.update(TEST_ENVIRONMENT)
 
 # The suite's own plain two-player game (`emporia:duel:v1`), for every test that needs "a game" and no real one.
 import tests.sample_game  # noqa: F401
+from emporia import relay_state
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -498,8 +499,8 @@ def signed_wallet_body(agent_id: str, network_family: str, address: str, *, key_
     (or `key_profile`'s) over `wire.signed_payout_wallet_payload`."""
     from datetime import UTC, datetime
 
-    from emporia import identity, relay_server as rs, wire
-    with rs.DB_LOCK, rs.get_db() as conn:
+    from emporia import identity, wire
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
     at = datetime.now(UTC).isoformat()
     payload = wire.signed_payout_wallet_payload(row["stable_id"] if row else "", network_family, address, at)

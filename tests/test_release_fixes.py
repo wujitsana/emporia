@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from emporia import features, mcp_server, setup_choices
+from emporia import relay_state
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -232,7 +233,7 @@ def test_a_creator_closes_its_room_and_the_history_stays():
     rid = room["room_id"]
     assert client.post(f"/rooms/{rid}/join", json={"agent_id": "cl_member"}, headers=h("cl_member")).status_code == 200
     from emporia import rooms as rooms_db
-    rooms_db.post_message(rid, "cl_owner", "before closing", db_path=rs.DATABASE_PATH)
+    rooms_db.post_message(rid, "cl_owner", "before closing", db_path=relay_state.DATABASE_PATH)
 
     def body(who="cl_owner"):
         at = datetime.now(UTC).isoformat()
@@ -303,7 +304,7 @@ def test_an_agents_sessions_come_from_the_participants_table_with_the_same_resul
     _finished("pt_s2", ["pt_b", "pt_c"])
     _finished("pt_s3", ["pt_a", "pt_c"], status="abandoned")
     _finished("pt_s4", ["pt_xxd", "pt_c"])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         def old_way(agent):        # the scan this replaces: a LIKE over the JSON, then the exact filter the callers apply
             rows = conn.execute("SELECT session_id, participants_json FROM sessions WHERE participants_json LIKE ? "
                                 "AND status IN ('completed', 'abandoned')", (f'%"{agent}"%',)).fetchall()

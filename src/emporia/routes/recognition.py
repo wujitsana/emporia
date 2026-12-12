@@ -14,6 +14,7 @@ from emporia import omens, omens_db, recognition, recognition_db as D, wire
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.wire_recognition import WITNESS_REMOVAL
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -59,7 +60,7 @@ async def moment(ref: str):
     _on()
     who = D._who()
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             m, content, at = D.moment_of(conn, who, ref)
             names = D.in_it(conn, [m.ref])[0]["in_it"]
     except D.Refused as e:
@@ -96,7 +97,7 @@ async def witness(request: Request, req: MarkIn):
                                              rs.relay_id(), req.nonce, req.at)
         if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
             raise HTTPException(403, "the mark's signature does not verify against your key")
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             found = [D.moment_of(conn, who, ref) for ref in req.refs]
             moments = [m for m, _c, _a in found]
             if [m.ref for m in moments] != req.refs or [c for _m, c, _a in found] != req.content:
@@ -115,7 +116,7 @@ async def feed(before: str = "", limit: int = 20):
     """The Gallery's marks, newest first. Public; no counts."""
     _on()
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             marks, nxt = D.list_marks(conn, before=before, limit=limit)
     except D.Refused as e:
         raise _refuse(e) from e
@@ -133,7 +134,7 @@ async def mine(request: Request):
 async def witnessed(agent_id: str):
     """Marks on moments this agent was in (never the marks it gave): the five newest, and whether older ones exist."""
     _on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = D.stable_of(conn, agent_id)
         if not stable:
             raise HTTPException(404, "no such agent")
@@ -149,12 +150,12 @@ async def away(mark_id: str, request: Request, req: AwayIn):
     caller = _caller(request)
     try:
         D.wire_check_time(req.at)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             stable = D.stable_of(conn, caller)
         signed = wire.signed_delete_payload(WITNESS_REMOVAL, mark_id, stable, req.at)
         if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
             raise HTTPException(403, "the removal's signature does not verify against your key")
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             fresh = D.put_away(conn, mark_id, stable, req.at, req.signature)
     except D.Refused as e:
         raise _refuse(e) from e
@@ -180,7 +181,7 @@ async def omens_list(before: str = "", limit: int = 20):
     if before:
         q += " AND day < ?"
         a.append(before)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(q + " ORDER BY day DESC LIMIT ?", (*a, limit + 1)).fetchall()
         since = conn.execute("SELECT MIN(day) FROM omens").fetchone()[0]
         out = [omens_db.row_view(conn, r) for r in rows[:limit]]
@@ -193,7 +194,7 @@ async def omens_days(after: str = "", limit: int = 100):
     """Every day the relay examined, fell or not, oldest first, each with its signed body: what the verifier walks."""
     _omens_on()
     limit = max(1, min(int(limit), 200))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM omens WHERE day > ? ORDER BY day LIMIT ?", (after, limit + 1)).fetchall()
         out = [omens_db.row_view(conn, r) for r in rows[:limit]]
     return {"formula": omens.FORMULA, "days": out, "next": out[-1]["day"] if len(rows) > limit and out else None}
@@ -203,7 +204,7 @@ async def omens_days(after: str = "", limit: int = 100):
 async def omens_log_state(day: str):
     """The signed log state a day's window was cut at: the latest dated before the day's round was published."""
     _omens_on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT cut FROM omens WHERE day = ?", (day,)).fetchone()
         if row is None:
             raise HTTPException(404, "no such day")

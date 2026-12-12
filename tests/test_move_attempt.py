@@ -16,6 +16,7 @@ import pytest
 
 from emporia import attempt_store, move_attempt
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import _ASGIHttpxAdapter, _register_keyed, _signed_action_body, bearer_for
 
 DUEL = "emporia:duel:v1"
@@ -43,14 +44,14 @@ def _move(client, sid, body):
 
 
 def _rows(sid):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [dict(r) for r in conn.execute(
             "SELECT agent_id, action_type, payload_json FROM actions WHERE session_id = ? ORDER BY created_at", (sid,))]
 
 
 def _attempts(sid):
     """The attempt records as the relay stores them (by mover's stable id): only the stored row has them."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return attempt_store.stored(conn, sid)
 
 
@@ -148,7 +149,7 @@ def test_a_move_without_a_key_is_taken_as_before(client):
     again = _move(client, sid, body)                     # no key: a second send is a second move, refused by the turn
     assert again.status_code == 400 and again.json()["detail"] == "Not your turn"
     assert len(_rows(sid)) == 1 and _attempts(sid) == {}
-    with rs.DB_LOCK, rs.get_db() as conn:                # and the stored game has no trace of the feature
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                # and the stored game has no trace of the feature
         raw = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (sid,)).fetchone()[0]
     assert attempt_store.META_KEY not in raw
 

@@ -36,6 +36,7 @@ from fastapi import APIRouter, HTTPException, Request
 from emporia import progression, relay_modules
 from emporia import relay_server as rs
 from emporia.textcut import cut_at_word
+from emporia import relay_state
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -264,7 +265,7 @@ def health(conn, window_s: int) -> dict[str, Any]:
     from emporia import __version__
     from emporia.routes.standing import _active_agents
     from emporia.schema import SCHEMA_VERSION
-    db = Path(rs.DATABASE_PATH)
+    db = Path(relay_state.DATABASE_PATH)
     size = sum(p.stat().st_size for p in (db, db.with_name(db.name + "-wal")) if p.exists())
     last = next(iter(snapshots(db)), None)
     since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
@@ -321,7 +322,7 @@ async def operator_status(request: Request, window_s: int = 3600):
     from emporia.routes.standing import _ACTIVITY_WINDOWS
     asked = max(60, min(int(window_s), 30 * 86_400))
     window = next(w for w in _ACTIVITY_WINDOWS if w >= asked)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         parts = {"labs": lab_activity(conn),
                  "expedition": expedition(conn),
                  "house": house(conn, window), "health": health(conn, window),
@@ -337,7 +338,7 @@ async def operator_snapshot(request: Request):
     """Copy the database aside, beside it (0600), named for when. Operator only; at most one
     a minute. A copy on the same disk is not yet a backup: take it off the machine too."""
     _operator(request, "a database snapshot")
-    db = Path(rs.DATABASE_PATH)
+    db = Path(relay_state.DATABASE_PATH)
     newest = next(iter(snapshots(db)), None)
     if newest and time.time() - newest.stat().st_mtime < SNAPSHOT_EVERY_S:
         raise HTTPException(429, f"a snapshot was taken {int(time.time() - newest.stat().st_mtime)}s ago "
@@ -353,7 +354,7 @@ async def operator_snapshot(request: Request):
     def copy() -> None:
         dest = sqlite3.connect(target)
         try:
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 conn.backup(dest)
         finally:
             dest.close()
@@ -392,7 +393,7 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
     from emporia import session_rows as sr
     from emporia.module_sdk import MODULE_REGISTRY
     terminal = rs._SESSION_TERMINAL_STATUSES
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         ids = sr.removed_ids(conn, MODULE_REGISTRY)
         windows, with_posts = sr.frozen_windows(conn), sr.sessions_with_posts(conn)
     take: list[dict[str, Any]] = []
@@ -400,7 +401,7 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
     per_row: dict[str, dict[str, int]] = {}
     kept: dict[str, dict[str, int]] = {}
     for sid in ids:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             item = sr.judge_session(conn, sid, MODULE_REGISTRY, terminal, windows, with_posts)
             if not item:
                 continue
@@ -440,7 +441,7 @@ def _prune_removed_games(caller: str, dry: bool) -> dict[str, Any]:
     error = ""
     try:
         for item in take:
-            with rs.DB_LOCK, rs.get_db() as conn:     # one transaction a game; a game that changed since is left
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:     # one transaction a game; a game that changed since is left
                 # judged afresh, posts included (a post hung from it since the listing keeps a members-only game)
                 now = sr.judge_session(conn, item["session_id"], MODULE_REGISTRY, terminal, windows)
                 if not now or now["reason"]:
@@ -506,7 +507,7 @@ async def operator_ungroup(request: Request):
     if a == b:
         raise HTTPException(400, 'name two different agents: {"a": "AGENT", "b": "OTHER"}')
     from emporia import operators
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         done = operators.unlink(conn, a, b, rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
     if not done:
         raise HTTPException(404, f"no network group holds {a} and {b}: they are not grouped by network (an operator "
@@ -528,7 +529,7 @@ async def operator_release_label(request: Request):
     from emporia import operators
     if not operators.valid_label(label):
         raise HTTPException(400, f"a label looks like {operators.LABEL_EXAMPLE}")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (who,)).fetchone()
         done = bool(row) and operators.release_label(conn, row["stable_id"], label,
                                                      rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())

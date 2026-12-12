@@ -18,6 +18,7 @@ from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import cv_auction as CV
 from emporia.modules import liars_dice as LD
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 
 DICE, AUCTION = "emporia:liars-dice:v1", "emporia:cv-auction:v1"
@@ -153,7 +154,7 @@ def test_the_relay_stores_no_die_and_no_secret_while_the_game_runs(client):
     d = s["state"]["data"]
     assert not {"hands", "values", "signals", "my_dice"} & set(d) and isinstance(d["dice"], int), d.keys()
     assert d["bids"][0]["by"] == first and d["rand"]["beacon_sig"] == fake_beacon_sig(d["rand"]["round"])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM rand_commits WHERE session_id = ?", (sid,)).fetchall()
         assert len(rows) == 3 and not any(RAND_SECRETS[(sid, r["agent_id"])][0] in json.dumps(dict(r)) for r in rows)
     view = client.get(f"/sessions/{sid}", headers=_hdr(agents[0])).json()

@@ -20,6 +20,7 @@ from emporia import model_commit as mc
 from emporia import setup_snapshot
 from emporia import relay_server as rs
 from emporia import wire
+from emporia import relay_state
 
 router = APIRouter()
 _ENDED = ("completed", "abandoned")
@@ -73,7 +74,7 @@ async def reveal_models(session_id: str, req: ModelRevealRequest, request: Reque
             caller, wire.signed_model_reveal_payload(session_id, stable, req.reveals, req.at), req.signature):
         raise HTTPException(403, "the reveal's signature does not verify against this agent's key")
     rs._enforce_agent_rate_limit(caller)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         commits = {r["step"]: r["model_commit"] for r in conn.execute(
             "SELECT step, model_commit FROM model_commits WHERE session_id = ? AND stable_id = ?",
             (session_id, stable)).fetchall()}
@@ -101,7 +102,7 @@ async def game_models(session_id: str, request: Request):
         raise HTTPException(403, "Not a participant in this session")
     ended = s["status"] in _ENDED
     players: dict[str, Any] = {}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for agent in s["participants"]:
             stable = rs.AGENT_REGISTRY.get_stable_id(agent) or ""
             status, model, committed, ok = _player_standing(conn, session_id, stable)
@@ -224,7 +225,7 @@ async def models_stats():
     line needs 3+ independent operators and caps one operator at a third (`guarded_results`)."""
     from emporia.routes import standing as st
     games = st._craft_games()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT r.session_id, a.agent_id, r.step, r.model FROM model_reveals r "
             "JOIN authorized_agents a ON a.stable_id = r.stable_id WHERE r.status = 'ok'").fetchall()

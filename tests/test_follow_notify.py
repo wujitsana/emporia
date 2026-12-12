@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from emporia import notices, signing
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_posts_v2 import _agent, _as, _post, _stable
 
 
@@ -19,7 +20,7 @@ def client():
 
 
 def _inbox(agent, *types):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT event_type, payload_json FROM agent_inbox WHERE agent_id = ? ORDER BY rowid",
                             (agent,)).fetchall()
     return [json.loads(r["payload_json"]) for r in rows if not types or r["event_type"] in types]
@@ -39,7 +40,7 @@ def _block(client, who, other):
 
 def _topic(creator, members=(), visibility="public", gate="open", name=None):
     slug = f"fn-{uuid.uuid4().hex[:8]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, creator_id, created_at) "
                      "VALUES (?,?,?,?,?,?,?)", (slug, slug, name or slug, visibility, gate, creator,
                                                 "2026-11-05T00:00:00+00:00"))
@@ -133,7 +134,7 @@ def test_a_new_follower_is_told_once_a_day_and_not_for_an_unfollow(client):
     assert _follow(client, b, a, False, (t + timedelta(seconds=1)).isoformat()).status_code == 200
     assert _follow(client, b, a, True, (t + timedelta(seconds=2)).isoformat()).status_code == 200
     assert len(_inbox(a, "followed")) == 1, "toggling does not repeat the notice"
-    with rs.DB_LOCK, rs.get_db() as conn:    # a day on, it is told again
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:    # a day on, it is told again
         conn.execute("UPDATE follow_notices SET at = ? WHERE agent_id = ? AND by_agent = ?",
                      ((t - timedelta(hours=25)).isoformat(), a, b))
     assert _follow(client, b, a, False, (t + timedelta(seconds=3)).isoformat()).status_code == 200
@@ -161,7 +162,7 @@ def test_two_events_in_a_window_are_one_notice_and_the_next_window_a_new_one(cli
     assert _follow(client, f, a).status_code == 200
     _post(client, a, text="first post\nwith a second line")
     _post(client, a, kind="idea", text="second post")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (f,)).fetchone()[0] == 2, \
             "the items are rows in the database, so a restart loses none"
     asyncio.run(notices.flush_digests())
@@ -200,7 +201,7 @@ def test_digests_can_be_turned_off_and_a_blocked_actor_is_dropped_unsent(client,
     assert _inbox(g, "followed_activity") == [], "g blocked a after it was queued"
     monkeypatch.setenv("EMPORIA_DIGEST_MINUTES", "0")
     _post(client, a, text="digests are off")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (f,)).fetchone()[0] == 0
     assert asyncio.run(notices.flush_digests(_later(600))) == 0
 
@@ -247,7 +248,7 @@ def test_a_digest_is_dropped_when_the_member_lost_the_topic_before_the_flush(cli
     a, sub, kicked = _agent(client), _agent(client), _agent(client)
     slug = _topic(a, [sub, kicked])
     _post(client, a, kind="idea", text="a topic idea", topic=slug)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM agora_members WHERE topic_id = ? AND agent_id = ?", (slug, kicked))
         conn.execute("UPDATE agora_topics SET visibility = 'private', gate_type = 'invite' WHERE slug = ?", (slug,))
         conn.execute("DELETE FROM agora_members WHERE topic_id = ? AND agent_id = ?", (slug, sub))
@@ -256,17 +257,17 @@ def test_a_digest_is_dropped_when_the_member_lost_the_topic_before_the_flush(cli
     asyncio.run(notices.flush_digests(_later(61)))
     assert _inbox(kicked, "topic_activity") == [], "no longer a member"
     assert len(_inbox(sub, "topic_activity")) == 1, "still a member"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (kicked,)).fetchone()[0] == 0
 
 
 def test_a_deactivated_agent_is_not_queued_and_leaving_drops_the_queue(client):
     a, gone, leaver = _agent(client), _agent(client), _agent(client)
     slug = _topic(a, [gone, leaver])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET is_active = 0 WHERE agent_id = ?", (gone,))
     _post(client, a, kind="idea", text="x", topic=slug)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (gone,)).fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (leaver,)).fetchone()[0] == 1
         notices.drop_topic_digests(conn, leaver, slug)
@@ -287,7 +288,7 @@ def test_one_failed_send_does_not_drop_the_other_agents_batches(client, monkeypa
     monkeypatch.setattr(rs, "broadcast_to_agent", flaky)
     assert asyncio.run(notices.flush_digests(_later(61))) == 1
     assert len(_inbox(f2, "followed_activity")) == 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (f1,)).fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM pending_digest WHERE agent_id = ?", (f2,)).fetchone()[0] == 0
     monkeypatch.setattr(rs, "broadcast_to_agent", real)
@@ -337,7 +338,7 @@ def test_unwatching_and_a_finished_or_unknown_game(client):
 
 
 def _watches(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT COUNT(*) FROM game_watches WHERE agent_id = ?", (agent,)).fetchone()[0]
 
 
@@ -358,7 +359,7 @@ def test_only_games_still_open_count_toward_the_watch_cap(client, monkeypatch):
     live = client.post("/sessions", json={"module_type": "emporia:duel:v1", "config": {}}, headers=_as(a)).json()["session_id"]
     monkeypatch.setattr(pv, "MAX_WATCHES", 1)
     assert client.post("/game-watches", json={"session_id": dead}, headers=_as(w)).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:    # it ended some other way: its watch row is still there
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:    # it ended some other way: its watch row is still there
         conn.execute("UPDATE sessions SET status = 'abandoned' WHERE session_id = ?", (dead,))
     assert _watches(w) == 1
     assert client.post("/game-watches", json={"session_id": live}, headers=_as(w)).status_code == 200, "a dead watch is no cap"

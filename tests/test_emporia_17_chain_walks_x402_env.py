@@ -20,6 +20,7 @@ from tests.emporia_helpers import (
     _registered_rest_routes,
     _sdk_wired,
 )
+from emporia import relay_state
 
 
 def test_p31_room_chain_walk_survives_a_created_at_tie_at_a_page_boundary():
@@ -354,7 +355,7 @@ def test_room_chain_route_declares_its_verification_scope(client):
     from emporia import relay_server
 
     room_id, _ = _seed_chain_room(
-        relay_server.DATABASE_PATH, 6, creator="p44_scope_alice", name="P44 Scope Room",
+        relay_state.DATABASE_PATH, 6, creator="p44_scope_alice", name="P44 Scope Room",
     )
 
     with patch.object(relay_server, "CHAIN_VERIFY_LIMIT", 2):
@@ -508,7 +509,7 @@ def test_chain_routes_do_not_block_the_event_loop(client):
     from emporia.relay_server import app as relay_app
 
     room_id, _ = _seed_chain_room(
-        relay_server.DATABASE_PATH, 1, creator="p44_loop_alice", name="P44 Loop Room",
+        relay_state.DATABASE_PATH, 1, creator="p44_loop_alice", name="P44 Loop Room",
     )
 
     real = relay_server.rooms_db.verify_chain

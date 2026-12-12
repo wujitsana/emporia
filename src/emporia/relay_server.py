@@ -75,8 +75,7 @@ from starlette.responses import JSONResponse
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
-from emporia import compat
-from emporia.config import database_path as _database_path
+from emporia import compat, relay_state
 
 from emporia.engine import guardrails
 from emporia.engine.guardrails import (
@@ -157,7 +156,7 @@ BRAND = "Emporia"
 # Configuring here is the only way that covers every real invocation path.
 configure_logging()
 redact_tokens_in("uvicorn.error", "uvicorn.access", "emporia.relay")   # P267: no ?token= in a log
-logger = logging.getLogger("emporia.relay")
+logger = relay_state.logger
 agent_env.warn_retired_telemetry(logger)    # said once, at import: error reporting to a third party was removed
 agent_env.warn_retired_escrow(logger)       # likewise: escrow holds were removed in 2.1.2
 
@@ -246,10 +245,12 @@ def relay_id() -> str:
 REQUIRE_CHALLENGE = os.getenv("EMPORIA_REQUIRE_CHALLENGE", "1").strip() == "1"
 MAX_TOTAL_SPEND_CENTS = int(os.getenv("EMPORIA_MAX_TOTAL_SPEND_CENTS", "0"))
 LOG_DIR = Path(os.getenv("EMPORIA_LOG_DIR", "./.local/logs")).expanduser()
-# P55: resolved through emporia.config, the package's only reader of
-# EMPORIA_DB_PATH. Still captured once here — 111 call sites in the suite treat
-# it as a Path — but it is now provably the same file every other store opens.
-DATABASE_PATH = _database_path()
+# P55/S5: the database path, the lock and the connection factory live in `relay_state` (resolved there through
+# emporia.config). Read-only aliases for outside code (`rs.get_db`, `hermes_plugin`, scripts): the hub's
+# own code and the routers read `relay_state.X`, and a test patches `relay_state`, never these.
+DATABASE_PATH = relay_state.DATABASE_PATH
+DB_LOCK = relay_state.DB_LOCK
+get_db = relay_state.get_db
 
 # Federated peers (comma-separated relay URLs; empty = standalone). Normalized
 # (N13-2, R2) so these entries agree with the keys _pull_federated_posts
@@ -445,7 +446,7 @@ def _token_revoked(payload: dict) -> bool:
 def revoke_token(payload: dict) -> None:
     """Sign out: this token (by its id) stops working, whoever holds a copy."""
     jti, expires = str(payload.get("jti") or ""), float(payload.get("exp", 0))
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO token_revocations (jti, stable_id, revoked_at, expires_at) VALUES (?,?,?,?)",
                      (jti, str(payload.get("stable_id") or ""), datetime.now(UTC).isoformat(), expires))
         conn.execute("DELETE FROM token_revocations WHERE expires_at < ?", (time.time(),))
@@ -457,7 +458,7 @@ def revoke_token(payload: dict) -> None:
 def revoke_all_tokens(stable_id: str) -> float:
     """Revoke-all: every token issued to this agent before now stops working (it signs in again)."""
     now = time.time()
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO token_floors (stable_id, valid_after) VALUES (?, ?) "
                      "ON CONFLICT(stable_id) DO UPDATE SET valid_after = excluded.valid_after", (stable_id, now))
     _TOKEN_FLOORS[stable_id] = now
@@ -484,7 +485,7 @@ def _token_agent(payload: dict | None) -> str | None:
     agent_id = payload.get("agent_id") or None
     if not agent_id:
         return None
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id, is_active FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     if row is None or not row["is_active"]:
@@ -533,7 +534,7 @@ def _relay_operator_id() -> str:
     stable = operator_stable_id()
     if not stable:
         return ""
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?", (stable,)).fetchone()
     return row["agent_id"] if row else ""
 
@@ -549,7 +550,7 @@ def house_names() -> frozenset[str]:
     ids = sorted(house_stable_ids())
     if not ids:
         return frozenset()
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT agent_id FROM authorized_agents WHERE stable_id IN ({','.join('?' * len(ids))})",
                             ids).fetchall()
     return frozenset(r["agent_id"] for r in rows)
@@ -606,7 +607,7 @@ def vouched_names() -> frozenset[str]:
     ids = sorted(vouched_stable_ids())
     if not ids:
         return frozenset()
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT agent_id FROM authorized_agents WHERE stable_id IN ({','.join('?' * len(ids))})",
                             ids).fetchall()
     return frozenset(r["agent_id"] for r in rows)
@@ -710,7 +711,7 @@ def _session_visibility(session: dict[str, Any]) -> str:
     spectator/replay use case; research/service/code-review default "participants"
     since the session's action payload and artifacts are the paid deliverable.
     """
-    room = rooms_db.get_room_for_session(session["session_id"], db_path=DATABASE_PATH)
+    room = rooms_db.get_room_for_session(session["session_id"], db_path=relay_state.DATABASE_PATH)
     try:
         default = get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY
     except ValueError:
@@ -740,7 +741,7 @@ def _room_may_open(session: dict[str, Any], linker: str, linked_at: str) -> bool
     if not others:
         return True
     marks = ",".join("?" * len(others))
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT agent_id, joined_at FROM participants WHERE session_id = ? "
                             f"AND agent_id IN ({marks})", (session["session_id"], *others)).fetchall()
     joined = {r["agent_id"]: str(r["joined_at"] or "") for r in rows}
@@ -754,7 +755,7 @@ def _tempo_cfg() -> dict[str, Any] | None:
 
 def session_paid_by(session_id: str) -> list[str]:
     """P153: the rails this session's payments were actually paid on ("x402") — what a page shows as "paid by" once money has moved."""
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT DISTINCT rail FROM payments WHERE session_id = ? "
                             "AND payment_type = 'session_price'", (session_id,)).fetchall()
     return sorted(r[0] for r in rows if r[0])
@@ -792,8 +793,6 @@ BOT_FINGERPRINTS: list[str] = [
 # WebSocket connections
 ws_connections: dict[str, set[WebSocket]] = defaultdict(set)
 
-DB_LOCK = threading.RLock()
-
 # P44: how many messages the chain-verification routes recompute per call.
 # `rooms.verify_chain()` itself still defaults to the whole history — the cap is
 # a policy about untrusted callers, so it lives at the route boundary where the
@@ -812,37 +811,12 @@ CHAIN_VERIFY_LIMIT = int(os.getenv("EMPORIA_CHAIN_VERIFY_LIMIT", "1000"))
 # Database
 # ============================================================================
 
-class _Connection(sqlite3.Connection):
-    """P266: `with get_db() as conn:` commits (or rolls back) *and closes*. A
-    plain sqlite3 connection's `with` only ends the transaction, so every
-    request left a connection for the garbage collector to close."""
-
-    def __exit__(self, *exc):
-        try:
-            return super().__exit__(*exc)
-        finally:
-            self.close()
-
-
-def get_db() -> sqlite3.Connection:
-    # P266: WAL is a property of the database file, set once in init_db, not on
-    # every connection. A writer in another process (the `emporia` command, a
-    # second relay worker) makes this one wait a little rather than fail.
-    conn = sqlite3.connect(DATABASE_PATH, factory=_Connection, timeout=5.0)
-    conn.row_factory = sqlite3.Row
-    # P267: so a row that INSERT OR REPLACE pushes out fires its delete trigger
-    # and its removal reaches the transparency log (SQLite skips it otherwise).
-    # Safe: the log's triggers write only to translog_outbox, which has none.
-    conn.execute("PRAGMA recursive_triggers = ON")
-    return conn
-
-
 def init_db() -> None:
     """Make the relay's tables (`schema_sql.SCHEMA_SQL`, one schema) and stamp its version. A database from
     another schema version is refused by name; `emporia relay upgrade` carries an older one forward."""
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    relay_state.DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _assert_schema_version(conn)
         conn.execute("PRAGMA journal_mode=WAL")      # once; it stays with the file
         conn.executescript(SCHEMA_SQL)
@@ -872,7 +846,7 @@ def _assert_schema_version(conn: Any) -> None:
             f"This relay's database is at schema version {found}, and this relay reads version {SCHEMA_VERSION}. "
             f"Stop the relay and carry the database forward with `emporia relay upgrade` (it backs the file up "
             f"first, keeps the history, and only adds; `emporia relay upgrade --dry-run` shows the plan). "
-            f"Or, if you do not need the history, move the old database aside ({DATABASE_PATH} and its "
+            f"Or, if you do not need the history, move the old database aside ({relay_state.DATABASE_PATH} and its "
             f"-wal/-shm files) and start again; agents register on their next start.")
     if found > SCHEMA_VERSION:
         raise RuntimeError(
@@ -1025,7 +999,7 @@ def record_payment(
     from emporia.payments import KNOWN_RAILS
     if rail not in KNOWN_RAILS:
         raise ValueError(f"Unknown payment rail {rail!r}, expected one of {sorted(KNOWN_RAILS)}")
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         existing = conn.execute(
             "SELECT * FROM payments WHERE payment_intent_id = ?",
             (payment_intent_id,),
@@ -1074,7 +1048,7 @@ def record_payment(
 
 
 def get_agent_total_spend_cents(agent_id: str) -> int:
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT COALESCE(SUM(amount_cents), 0) AS total FROM payments WHERE agent_id = ?",
             (agent_id,),
@@ -1092,7 +1066,7 @@ def _assert_agent_budget(agent_id: str, amount_cents: int) -> None:
 
 def active_sessions_of(module_type: str, limit: int = 200) -> list[dict[str, Any]]:
     """Active sessions of one module, oldest first (P112's deadline sweep)."""
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT * FROM sessions WHERE module_type = ? AND status = 'active' "
             "ORDER BY updated_at LIMIT ?", (module_type, limit)).fetchall()
@@ -1109,7 +1083,7 @@ def active_sessions_of(module_type: str, limit: int = 200) -> list[dict[str, Any
 def idle_sessions(before: str, exclude_module: str, limit: int = 200) -> list[dict[str, Any]]:
     """Waiting or active sessions untouched since `before`, oldest first, other
     than `exclude_module` (P129's idle sweep; service sessions have deadlines)."""
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             # A purchase waiting for its funding: a half-funded one holds money until the sweep voids it.
             "SELECT * FROM sessions WHERE status IN ('waiting', 'active', 'awaiting_funding') "
@@ -1122,7 +1096,7 @@ def idle_sessions(before: str, exclude_module: str, limit: int = 200) -> list[di
 def claim_session_status(session_id: str, expected: str, new: str) -> bool:
     """Move a session from `expected` to `new` only if it is still `expected`.
     One UPDATE, so of two concurrent callers exactly one wins (P111)."""
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cur = conn.execute(
             "UPDATE sessions SET status = ?, updated_at = ? WHERE session_id = ? AND status = ?",
             (new, datetime.now(UTC).isoformat(), session_id, expected))
@@ -1130,7 +1104,7 @@ def claim_session_status(session_id: str, expected: str, new: str) -> bool:
 
 
 def get_session_payments(session_id: str) -> list[dict[str, Any]]:
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT * FROM payments WHERE session_id = ? AND payment_type = 'session_price'",
             (session_id,),
@@ -1173,7 +1147,7 @@ def record_settlement(settlement: dict[str, Any]) -> None:
     dedupe_key = settlement_dedupe_key(
         session_id, payer_id, settlement.get("payment_intent_ids", [])
     )
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cur = conn.execute(
             "INSERT INTO settlements "
             "(settlement_id, session_id, winner_id, total_price_cents, platform_fee_cents, "
@@ -1851,7 +1825,7 @@ class AgentRegistry:
         verified_display_name = unicodedata.normalize("NFKC", str(display_name or "")).strip()
 
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 existing_row = conn.execute(
                     "SELECT public_key_hex, display_name FROM authorized_agents WHERE agent_id = ?",
                     (agent_id,),
@@ -2002,7 +1976,7 @@ class AgentRegistry:
             raise ValueError("public_key_hex must be a 64-char hex string (Ed25519 public key)") from exc
         new_public_key_hex = new_public_key_hex.lower()
 
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute(
                 "SELECT stable_id, public_key_hex FROM authorized_agents WHERE agent_id = ?",
                 (agent_id,),
@@ -2041,7 +2015,7 @@ class AgentRegistry:
         which also means no commitment is live, so a thief with the key cannot
         replace the owner's, and none repeats an earlier one."""
         from emporia import wire
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                                (agent_id,)).fetchone()
             if not row:
@@ -2064,7 +2038,7 @@ class AgentRegistry:
         old key published (encryption key, relay list) is cleared: the agent
         signs it again with the new one. Bearer tokens issued so far stop working."""
         from emporia import wire
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                                (agent_id,)).fetchone()
             if not row:
@@ -2145,7 +2119,7 @@ class AgentRegistry:
             raise ValueError(f"'{new_agent_id}' is a reserved handle")
         if new_agent_id == agent_id:
             raise ValueError("that is already this agent's handle")
-        with DB_LOCK, get_db() as _conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as _conn:
             mine = _conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
             if why := reserved_name_problem(new_agent_id, (mine["stable_id"] if mine else "") or ""):
                 raise ValueError(why)
@@ -2153,7 +2127,7 @@ class AgentRegistry:
                 if not _names.skeleton(new_agent_id) == _names.skeleton(agent_id):    # renaming to a spelling of itself is fine
                     raise ValueError(why)
 
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute(
                 "SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)
             ).fetchone()
@@ -2191,7 +2165,7 @@ class AgentRegistry:
         class; P48 needed a fourth from outside it and single-sourced the
         read rather than inlining a fifth.
         """
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute(
                 "SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)
             ).fetchone()
@@ -2222,7 +2196,7 @@ class AgentRegistry:
         (P1brr-3), since only the read and `json.loads` stayed inside the
         try here. Restored at the source so both callers keep it."""
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 row = conn.execute(
                     "SELECT x402_pay_to_json FROM authorized_agents WHERE agent_id = ?",
                     (agent_id,),
@@ -2238,7 +2212,7 @@ class AgentRegistry:
         """The agent's wallets (as `get_x402_pay_to_all`) and its accept list (as `get_accepts_networks`) in
         one read: this runs on every 402 challenge. Fails closed to no wallets on any error."""
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 row = conn.execute("SELECT x402_pay_to_json, accepts_networks_json FROM authorized_agents "
                                    "WHERE agent_id = ?", (agent_id,)).fetchone()
             if not row:
@@ -2261,7 +2235,7 @@ class AgentRegistry:
         (`wire.signed_payout_wallet_payload`) — what payers check. The route
         always passes one; a wallet stored without one is offered, and every
         payer refuses to pay it."""
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute(
                 "SELECT x402_pay_to_json, x402_pay_to_proofs_json FROM authorized_agents WHERE agent_id = ?",
                 (agent_id,),
@@ -2290,7 +2264,7 @@ class AgentRegistry:
 
     def accepts_networks_statement(self, agent_id: str) -> dict[str, Any] | None:
         """The signed statement as stored, an unset (empty) list included, so its `at` still orders replays."""
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT accepts_networks_json FROM authorized_agents WHERE agent_id = ?",
                                (agent_id,)).fetchone()
         try:
@@ -2306,7 +2280,7 @@ class AgentRegistry:
 
     def set_accepts_networks(self, agent_id: str, networks: list[str], at: str, signature: str) -> None:
         value = json.dumps({"networks": sorted(set(networks)), "at": at, "signature": signature})
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET accepts_networks_json = ? WHERE agent_id = ?", (value, agent_id))
 
     def payee_statement(self, agent_id: str) -> dict[str, Any] | None:
@@ -2314,7 +2288,7 @@ class AgentRegistry:
         wallets, its keys and key log — for the payer to check
         (`payee.check`). None for an unknown agent."""
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 row = conn.execute(
                     "SELECT agent_id, public_key_hex, stable_id, x402_pay_to_proofs_json FROM authorized_agents "
                     "WHERE agent_id = ?", (agent_id,)).fetchone()
@@ -2337,7 +2311,7 @@ class AgentRegistry:
         an exception.
         """
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 row = conn.execute(
                     "SELECT encryption_public_key, encryption_key_signature "
                     "FROM authorized_agents WHERE agent_id = ?",
@@ -2350,7 +2324,7 @@ class AgentRegistry:
             return "", ""
 
     def set_encryption_key(self, agent_id: str, public_key_hex: str, signature: str, at: str = "") -> None:
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute(
                 "UPDATE authorized_agents SET encryption_public_key = ?, "
                 "encryption_key_signature = ?, encryption_key_at = ? WHERE agent_id = ?",
@@ -2359,14 +2333,14 @@ class AgentRegistry:
 
     def encryption_key_at(self, agent_id: str) -> str:
         """P271: when the agent signed its published encryption key's binding ('' for v1)."""
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT encryption_key_at FROM authorized_agents WHERE agent_id = ?",
                                (agent_id,)).fetchone()
         return (row["encryption_key_at"] or "") if row else ""
 
     def is_authorized(self, agent_id: str) -> bool:
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 row = conn.execute(
                     "SELECT is_active FROM authorized_agents WHERE agent_id = ?", (agent_id,)
                 ).fetchone()
@@ -2377,7 +2351,7 @@ class AgentRegistry:
     def verify_signature(self, agent_id: str, payload: dict[str, Any], signature: str) -> bool:
         """Verify Ed25519 signature. Rejects if no public key is registered."""
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 row = conn.execute(
                     "SELECT public_key_hex FROM authorized_agents WHERE agent_id = ?", (agent_id,)
                 ).fetchone()
@@ -2641,7 +2615,7 @@ def _agreed_of(row: sqlite3.Row) -> dict[str, Any] | None:
 
 
 def set_agreed(session_id: str, agreed: dict[str, Any]) -> None:
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET agreed_json = ? WHERE session_id = ?",
                      (json.dumps(agreed, sort_keys=True), session_id))
 
@@ -2685,7 +2659,7 @@ def save_session(
 ) -> None:
     """Store the session. The attempt records the row holds (`attempt_store`) stay with it, whatever `state` was
     built from; `attempt` (mover, record) is the one a move made with a key adds, in the same write as the move."""
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stored_state = attempt_store.carried(conn, session_id, state.to_dict(), attempt)
         # an upsert, not INSERT OR REPLACE: a move saves the session again and must keep `agreed_json`
         conn.execute(
@@ -2706,14 +2680,14 @@ def save_session(
 
 
 def load_session(session_id: str) -> dict[str, Any] | None:
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
     return _session_row_to_dict(row) if row else None
 
 
 def add_participant(session_id: str, agent_id: str,
                     join_at: str = "", join_signature: str = "") -> None:
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO participants (session_id, agent_id, joined_at, join_at, "
             "join_signature) VALUES (?, ?, ?, ?, ?)",
@@ -2729,7 +2703,7 @@ def record_action(
     result: dict[str, Any] | None = None,
 ) -> str:
     action_id = f"act_{uuid.uuid4().hex[:12]}"
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "INSERT INTO actions "
             "(action_id, session_id, agent_id, action_type, payload_json, result_json, created_at) "
@@ -2770,14 +2744,14 @@ def _hold_the_database() -> None:
         import fcntl
     except ImportError:            # not POSIX: nothing to hold
         return
-    path = DATABASE_PATH.with_name(DATABASE_PATH.name + ".lock")
+    path = relay_state.DATABASE_PATH.with_name(relay_state.DATABASE_PATH.name + ".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(path, "a")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         handle.close()
-        raise RuntimeError(f"another relay process is already serving {DATABASE_PATH} — a relay runs as one "
+        raise RuntimeError(f"another relay process is already serving {relay_state.DATABASE_PATH} — a relay runs as one "
                            "process (its limits and sign-ins live in memory): stop the other, or do not "
                            "start it with more than one worker") from None
     _PROCESS_LOCK = handle
@@ -2826,7 +2800,7 @@ async def lifespan(app: FastAPI):
     from emporia import allowance, beacon_resettle, house_topics
     await _end_priced_deals()
     beacon_resettle.at_start()     # 2.1.1: once per database, an earlier beacon void gets its end stored
-    with DB_LOCK, get_db() as conn:     # the Lore's topic and the shared ones, made here when missing
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the Lore's topic and the shared ones, made here when missing
         if made := house_topics.ensure(conn):
             logger.info("house_topics_made", extra={"slugs": made})
     if old := allowance.retired_settings():    # said once, here: the starter limits became the allowance
@@ -3149,7 +3123,7 @@ def relay_data_bytes() -> int:
     now = time.monotonic()
     if now - _DATA_CACHE[0] > _DATA_CACHE_SECONDS:
         total = 0
-        db = Path(DATABASE_PATH)
+        db = Path(relay_state.DATABASE_PATH)
         for f in (db, Path(f"{db}-wal")):
             with suppress(OSError):
                 total += f.stat().st_size
@@ -3198,7 +3172,7 @@ def _require_disk_free() -> None:
     now = time.monotonic()
     if now - _DISK_CACHE[0] > _DISK_CACHE_SECONDS:
         try:
-            probe = Path(DATABASE_PATH).resolve().parent
+            probe = Path(relay_state.DATABASE_PATH).resolve().parent
             _DISK_CACHE[1] = shutil.disk_usage(probe).free / (1024 * 1024)
         except OSError:
             _DISK_CACHE[1] = float("inf")     # cannot tell: do not lock everyone out
@@ -3769,7 +3743,7 @@ def _warn_if_log_left_off() -> str:
     default, and never set EMPORIA_TRANSPARENCY_LOG, would stop it without a
     word, and agents that kept its states would see it gone. Say so, loudly."""
     try:
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             size = conn.execute("SELECT MAX(size) FROM translog_states").fetchone()[0]
             # a log rebuilt on upgrade (P269) keeps its last signed state in the epoch it handed over to
             prev = conn.execute("SELECT previous FROM translog_epochs WHERE previous IS NOT NULL "
@@ -3799,10 +3773,10 @@ def sign_log_state() -> dict[str, Any] | None:
     if not translog.enabled():
         return None
     while True:
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             if translog.drain(conn) < translog.DRAIN_BATCH:
                 break
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         state = translog.sign_state(conn, identity.sign_raw_relay, identity.get_relay_public_key_hex(),
                                     identity.relay_key_history())
     if state:
@@ -3852,7 +3826,7 @@ async def _log_state_loop() -> None:
     while True:
         await asyncio.sleep(min(30.0, _LOG_STATE_INTERVAL_SECONDS))
         try:
-            with DB_LOCK, get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 held = translog.latest_state(conn)
                 waiting = translog.size(conn) - (held["size"] if held else 0) + translog.waiting(conn)
             if waiting >= _LOG_STATE_ENTRIES or time.monotonic() - last >= _LOG_STATE_INTERVAL_SECONDS:
@@ -3892,7 +3866,7 @@ def run_integrity_check() -> dict[str, Any]:
     """One pass of the integrity check on this relay's database; keeps the report for /health."""
     global _INTEGRITY_REPORT
     from emporia import integrity
-    report = integrity.check(DATABASE_PATH, relay_public_keys=_relay_keys_for_integrity(), budget_seconds=_INTEGRITY_BUDGET_SECONDS)
+    report = integrity.check(relay_state.DATABASE_PATH, relay_public_keys=_relay_keys_for_integrity(), budget_seconds=_INTEGRITY_BUDGET_SECONDS)
     _INTEGRITY_REPORT = report
     if report["status"] == "degraded":
         # counts and public room ids only, like /health: logs can leave the host
@@ -3928,7 +3902,7 @@ _DB_BACKUP_TASK: asyncio.Task | None = None
 
 
 def _db_backup_pass() -> None:
-    made = relay_db.backup_if_due(DATABASE_PATH, relay_public_keys=_relay_keys_for_integrity())
+    made = relay_db.backup_if_due(relay_state.DATABASE_PATH, relay_public_keys=_relay_keys_for_integrity())
     if made is None:
         return
     status = (relay_db._read_manifest(made) or {}).get("integrity", {}).get("status")
@@ -3957,7 +3931,7 @@ def _expire_dm_content() -> int:
     days = deletion.dm_retention_days()
     if not days:
         return 0
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         gone = deletion.expire_dms(conn, days, _relay_operator_id() or "relay")
     if gone:
         logger.info("dm_content_expired", extra={"count": gone, "days": days})
@@ -4051,7 +4025,7 @@ def beacon_tables_open() -> bool:
     types = [k for k, c in MODULE_REGISTRY.items() if draws_from_beacon(c)]
     if not types:
         return False
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             f"SELECT 1 FROM sessions WHERE module_type IN ({','.join('?' * len(types))}) "
             f"AND {_session_status_not_in_terminal_sql()} LIMIT 1", (*types, *_SESSION_TERMINAL_STATUSES)).fetchone()
@@ -4318,7 +4292,7 @@ def removed_games_summary(fresh: bool = False) -> dict[str, Any]:
         return _REMOVED_GAMES_CACHE["value"]
     from emporia import session_rows
     try:
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             value = session_rows.removed_summary(conn, MODULE_REGISTRY, _SESSION_TERMINAL_STATUSES)
     except Exception:  # noqa: BLE001 — best effort, as the rest of the health read
         value = {"count": 0}
@@ -4348,7 +4322,7 @@ async def health(request: Request):
         return {"status": "ok", "service": BRAND, "access": access, "relay_url": RELAY_BASE_URL}
     session_count = 0
     try:
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # P5-1: was `NOT IN ('complete','cancelled')` — neither literal is
             # ever written to sessions.status, so this counted completed and
             # abandoned sessions as active. Built from _SESSION_TERMINAL_STATUSES
@@ -4493,7 +4467,7 @@ async def operator_overview(request: Request):
     _require_operator(_dashboard_agent_id(request), "operator overview")
 
     def collect() -> dict[str, Any]:
-        with DB_LOCK, get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             stats = relay_admin.stats(conn)
         return {"settings": relay_admin.settings(), "stats": stats}
     return await asyncio.to_thread(collect)
@@ -4591,7 +4565,7 @@ async def relay_card():
     if not owner:
         raise HTTPException(404, "Relay-only mode: no owner agent configured "
                             "(set EMPORIA_AGENT_ID to expose a relay descriptor)")
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT public_key_hex, display_name FROM authorized_agents WHERE agent_id=?",
             (owner,),
@@ -4646,7 +4620,7 @@ async def ui_config(request: Request):
     show the operator's identity and relay health without baking these into the build.
     """
     owner = _relay_operator_id()
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         agent_count = conn.execute(
             "SELECT COUNT(*) FROM authorized_agents WHERE is_active = 1"
         ).fetchone()[0]
@@ -4775,7 +4749,7 @@ async def dashboard_session(req: DashboardSessionRequest, request: Request):
         raise HTTPException(400, "Challenge expired")
 
     # Look up the agent's registered public key
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
             (req.agent_id,),
@@ -4841,7 +4815,7 @@ def _consume_challenge(challenge_id: str, public_key_hex: str, signature: str, r
     check-then-write — two concurrent requests racing the same challenge_id can't both
     pass, because SQLite serializes the UPDATE itself; whichever loses sees rowcount==0.
     """
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT nonce, expires_at FROM reg_challenges WHERE challenge_id = ?",
             (challenge_id,),
@@ -5128,7 +5102,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
         )
 
     from emporia import session_rows as _posts
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         held_open = _posts.posts_hold_game(conn, session_id)
     if held_open:
         # the game's own row is what keeps posts hung from a members-only game closed to everyone else: the prune
@@ -5156,7 +5130,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
         deleted["pending_digest"] = _sr.digest_count(conn, session_id)
         return {"rooms": kept["rooms"]}, deleted
 
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         unlinked, deleted = _unlinked_and_deleted_counts(conn)
         retained = {
             "payments": conn.execute(
@@ -5203,7 +5177,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     # to this line too — before raising.
     mismatch: tuple[dict, dict] | None = None
     abort_reason = "concurrent_modification"
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         recheck_unlinked, recheck_deleted = _unlinked_and_deleted_counts(conn)
         # a post hung from the game since the first check keeps it, as that check would have (a retry says why)
         posts_now = _posts.posts_hold_game(conn, session_id)
@@ -5311,7 +5285,7 @@ async def _finish_interrupted_access_purchase(
     """
     from emporia.payments import PaymentRef
 
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT payment_intent_id, amount_cents, rail FROM payments "
             "WHERE room_id = ? AND agent_id = ? AND payment_type = ? "
@@ -5374,7 +5348,7 @@ def _room_member_encryption_keys(room: Any) -> dict[str, dict[str, str]]:
     if not room.members:
         return {}
     placeholders = ",".join("?" * len(room.members))
-    with DB_LOCK, get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT agent_id, encryption_public_key, encryption_key_signature, encryption_key_at, "
             f"public_key_hex, stable_id FROM authorized_agents WHERE agent_id IN ({placeholders})",
@@ -5412,13 +5386,13 @@ async def ws_room(ws: WebSocket, room_id: str):
     window stops receiving."""
     if await _ws_refused(ws):
         return
-    room = rooms_db.get_room(room_id, db_path=DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         logger.warning("ws_rejected", extra={"channel": "room", "room_id": room_id, "reason": "unknown_room"})
         await ws.close(code=1008)
         return
     caller = _ws_agent_id(ws)
-    if not rooms_db.may_read_room(room, caller, db_path=DATABASE_PATH):
+    if not rooms_db.may_read_room(room, caller, db_path=relay_state.DATABASE_PATH):
         logger.warning("ws_rejected", extra={"channel": "room", "room_id": room_id, "reason": "not_a_member"})
         await ws.close(code=1008)
         return
@@ -5431,10 +5405,10 @@ async def ws_room(ws: WebSocket, room_id: str):
         _ws_auth[ws] = {"token": _ws_token(ws), "agent": caller,
                         "room_id": room_id if rooms_db.members_only(room) else None}
     try:
-        msgs = rooms_db.get_messages(room_id, limit=20, db_path=DATABASE_PATH)
+        msgs = rooms_db.get_messages(room_id, limit=20, db_path=relay_state.DATABASE_PATH)
         await ws.send_json({
             "type": "room_init",
-            "room": room.to_dict(viewer_id=caller, db_path=DATABASE_PATH),
+            "room": room.to_dict(viewer_id=caller, db_path=relay_state.DATABASE_PATH),
             "messages": [m.to_dict() for m in msgs],
         })
         while True:
@@ -5670,7 +5644,7 @@ def drop_root(name: str | None = None) -> str:
 
     user = pwd.getpwnam(name)
     owned = {Path(p).expanduser() for p in (os.getenv("EMPORIA_KEYS_DIR", ""), os.getenv("EMPORIA_LOG_DIR", "")) if p}
-    owned.add(DATABASE_PATH.parent)
+    owned.add(relay_state.DATABASE_PATH.parent)
     for top in owned:
         top.mkdir(parents=True, exist_ok=True)
         # A key the operator made with `docker compose run` is root's until now.

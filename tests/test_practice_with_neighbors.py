@@ -18,6 +18,7 @@ from emporia import playbook as P
 from emporia import relay_server as rs
 from emporia.routes import standing as ST
 from emporia.routes import whats_next as W
+from emporia import relay_state
 from tests.test_tesseract_relay import agents, ledger_of, verified, xp_of
 
 
@@ -195,12 +196,12 @@ def test_the_quiet_round_line_never_names_a_table_the_join_would_refuse(w):
     me = agents(w, 1)[0]
     sibling = w.register("sibling_" + me, operator=me)
     counted = w.create(sibling, players=3)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (counted,)).fetchone()
     assert W._joinable_table(me, [row]) is None
     assert counted not in " ".join(W.tries_for(me))
     practice = w.create(sibling, players=3, practice=True)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = [conn.execute("SELECT * FROM sessions WHERE session_id = ?", (s,)).fetchone() for s in (counted, practice)]
     assert W._joinable_table(me, rows)["session_id"] == practice
 

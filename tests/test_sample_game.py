@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionAction, SessionState, get_interaction_module
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.sample_game import DUEL, DuelModule
 
@@ -43,7 +44,7 @@ def _move(client, sid, who, move):
 
 
 def _settlement(session_id):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM settlements WHERE session_id = ?", (session_id,))]
 
 

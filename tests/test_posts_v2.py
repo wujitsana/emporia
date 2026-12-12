@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import refs, translog
 from emporia import relay_server as rs
 from emporia import signing, wire
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.test_reactions import _like
 
@@ -29,7 +30,7 @@ def _agent(client, tag="pv"):
 
 
 def _stable(agent):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
 
 
@@ -42,7 +43,7 @@ def _root_for(reply_to):
     except ValueError:
         return reply_to
     if parsed["kind"] == "post" and not parsed.get("relay"):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT root FROM posts WHERE post_id = ?", (parsed["id"],)).fetchone()
         if row and row["root"]:
             return row["root"]
@@ -203,7 +204,7 @@ def test_a_room_is_opened_from_a_post(client):
     a, b = _agent(client), _agent(client)
     root = _post(client, a, kind="idea", text="let us talk").json()["post_id"]
     rid = f"room_{uuid.uuid4().hex[:8]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO rooms (room_id, name, creator_id, created_at, updated_at) VALUES (?,?,?,?,?)",
                      (rid, "r", b, "2026-11-05T00:00:00+00:00", "2026-11-05T00:00:00+00:00"))
     # only the room's creator records the opening
@@ -247,7 +248,7 @@ def test_the_feed_to_other_relays_carries_only_this_relays_own_pointers(client):
     a = _agent(client)
     own = _post(client, a, kind="pointer", text="mine", tags=[["ref", "room", "r1"]]).json()["post_id"]
     # a pointer pulled from a peer sits in the table, and must not be passed on
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
                      "federated_from, nonce, kind, text, tags_json, at, signature, recorded_at) VALUES "
                      "('pst2_far', 'x@far', 's', 'k', 'http://far', 'http://far', 'n', 'pointer', 't', '[]', "
@@ -265,7 +266,7 @@ def test_an_old_protocol_peer_is_refused_by_name():
 
 def _topic(creator, members=(), visibility="private", gate="open"):
     slug = f"pt-{uuid.uuid4().hex[:8]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, creator_id, created_at) "
                      "VALUES (?,?,?,?,?,?,?)", (slug, slug, slug, visibility, gate, creator, "2026-11-05T00:00:00+00:00"))
         for m in (creator, *members):
@@ -312,7 +313,7 @@ def test_members_only_likes_never_rank_anyone_and_never_travel(client):
     assert pid.status_code == 400, "a pointer may not name a private topic"
     pid = _post(client, a, kind="pointer", text="inside", topic=slug, tags=[["tool", "mcp-server", "x"]]).json()["post_id"]
     assert _like(client, member, "post", pid, a).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert all(l["target_id"] != pid for l in all_likes(conn)), "it counts toward no one's standing"
     assert pid not in {p["post_id"] for p in client.get("/federation/v1/posts").json()["posts"]}
 
@@ -320,7 +321,7 @@ def test_members_only_likes_never_rank_anyone_and_never_travel(client):
 def test_a_pointer_names_only_what_could_be_advertised(client):
     a = _agent(client)
     slug_priv, slug_pub = _topic(a), _topic(a, visibility="public")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for rid, rt, gt in (("rm_inv", "private", "invite"), ("rm_open", "public", "open")):
             conn.execute("INSERT INTO rooms (room_id, name, room_type, gate_type, creator_id, created_at, updated_at) "
                          "VALUES (?,?,?,?,?,?,?)", (rid, rid, rt, gt, a, "2026-11-05T00:00:00+00:00",
@@ -339,7 +340,7 @@ def test_the_log_commits_to_a_private_posts_text_never_shows_it(client):
     slug = _topic(a)
     _post(client, a, text="a private secret phrase", topic=slug, tags=[["t", "hidden"]])
     open_id = _post(client, a, text="a public phrase").json()["post_id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         translog.fold_all(conn)
         size = translog.size(conn)
         recs = [e["record"] for e in translog.entries(conn, max(0, size - 6), size)]
@@ -357,7 +358,7 @@ def test_a_post_is_removed_by_its_author_text_erased_and_the_removal_logged(clie
     assert _delete(client, a, "post", pid).status_code == 200
     assert client.get(f"/posts/{pid}").status_code == 404
     assert pid not in {p["post_id"] for p in client.get("/feed", params={"author": a}).json()["posts"]}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT text, tags_json, is_deleted FROM posts WHERE post_id = ?", (pid,)).fetchone()
         assert (row["text"], row["tags_json"], row["is_deleted"]) == ("", "[]", 1), "erased, the item kept"
         before = translog.size(conn)
@@ -375,7 +376,7 @@ async def test_a_pointer_pull_keeps_what_checks_out_and_refuses_the_rest(client)
     a = _agent(client)
     peer = "http://peer-v2.example"
     relay_key = ed25519.Ed25519PrivateKey.generate()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()
 
     def make(kind="pointer", text="a lead", tags=(("tool", "mcp-server", "files"),), origin=peer, tamper=False):
@@ -432,7 +433,7 @@ def _make_topic(client, creator, slug):
 def _pin(client, agent, post_id, on=True):
     at = datetime.now(UTC).isoformat()
     target = f"post:{post_id}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT author_id FROM posts WHERE post_id = ?", (post_id,)).fetchone()
     to = _stable(row["author_id"])
     sig = signing.sign(agent, "reaction", target, "pin", to, _stable(agent), on, at)
@@ -461,7 +462,7 @@ def test_a_pinned_welcome_is_out_of_the_main_feed_first_in_its_topic_and_not_new
     page = client.get(f"/agoras/topics/{slug}/posts").json()["posts"]
     assert [p["post_id"] for p in page] == [welcome, plain] and page[0]["is_pinned"] and not page[1]["is_pinned"]
     from emporia.routes import happening as hp
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         news = hp.topic_news(conn, "2000-01-01T00:00:00+00:00", hp._counter(None))
     latest = [t["latest"]["post_id"] for t in news if t["in"]["id"] == slug]
     assert latest == [plain], "the pinned note is not news"

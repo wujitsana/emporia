@@ -18,8 +18,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from emporia import relay_server as rs
 from emporia import tempo
+from emporia import relay_state
 from tests.emporia_helpers import _invite_direct, _register_keyed, _signed_room, _x402_payment_signature_header
 
 GOLDEN = Path(__file__).parent / "fixtures" / "rails_402_golden.json"
@@ -112,7 +112,7 @@ class _World:
         return {"status": resp.status_code, "keys": list(body), "body": body, "payment_headers": decoded}
 
     def recorded(self):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT rail, transfer_status, platform_fee_cents FROM settlements "
                                "WHERE session_id = ? AND payer_id = ?", (self.room, self.payer)).fetchone()
             pays = conn.execute("SELECT rail, payment_intent_id FROM payments WHERE room_id = ? AND agent_id = ? "

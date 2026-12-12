@@ -11,6 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 from emporia import identity, model_commit, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _register, _register_keyed, _test_pubkey, bearer_for
 
@@ -160,7 +161,7 @@ def test_a_commitment_is_checked_at_the_end_and_a_bad_reveal_is_shown_never_scor
     assert shown[p["w"]]["status"] == "revealed" and shown[p["w"]]["model"] == "nous/hermes-4"
     assert shown[p["b"]]["status"] == "mismatch"
     # the outcome is the board's, whatever was revealed
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT winner_id FROM settlements WHERE session_id = ?", (sid,)).fetchone()["winner_id"] == p["b"]
     # a stranger cannot reveal, and a reveal needs the player's own signature
     _register_keyed(client, "mstranger")
@@ -242,7 +243,7 @@ def test_registration_verifies_the_signed_card_and_refuses_a_tampered_one(client
 
 def test_a_line_sent_with_a_move_carries_the_declared_model_tag(client):
     sid, p = _duel_game(client)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         s = rs.load_session(sid)
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?",
                      (__import__("json").dumps({**s["config"], "chat": True}), sid))

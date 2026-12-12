@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register, _register_keyed
 from tests.test_posts_v2 import _body
 
@@ -23,8 +24,7 @@ def remote():
 
 
 def _key(agent_id: str) -> str:
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT public_key_hex FROM authorized_agents WHERE agent_id = ?",
                             (agent_id,)).fetchone()[0]
 
@@ -108,10 +108,9 @@ def test_access_changes_apply_from_the_env_file_without_a_restart(tmp_path, monk
 
 
 def test_an_agents_operator_label_is_shown_to_itself_and_the_operator_only(client, monkeypatch):
-    from emporia import relay_server as rs
     _register(client, "ra_nous_owner")
     _register(client, "ra_nous_other")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = 'op_privatelabel1' "
                      "WHERE agent_id = 'ra_nous_owner'")
     assert client.get("/agents/ra_nous_owner", headers=_as("ra_nous_owner")).json()["operator_label"] == "op_privatelabel1"

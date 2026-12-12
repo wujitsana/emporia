@@ -7,7 +7,7 @@ wake (the bridge left it unread, or a brake held it) no longer counts in what `w
 is waiting once the agent has spoken there. Nothing else changes: other conversations and kinds stay unread, and
 a failure here never fails the send it follows.
 
-Reading is `read_marks.py`: the same marks, by the ids a read returned. Each function takes the open connection of the caller (inside `rs.DB_LOCK`) and returns how many rows it marked.
+Reading is `read_marks.py`: the same marks, by the ids a read returned. Each function takes the open connection of the caller (inside `relay_state.DB_LOCK`) and returns how many rows it marked.
 """
 
 from __future__ import annotations

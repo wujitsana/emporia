@@ -14,6 +14,7 @@ import pytest
 
 from emporia import blessing
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.topic_posts import v2_post
 from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _register_keyed, _signed_room, _x402_payment_signature_header
 
@@ -89,7 +90,7 @@ def _agent(client, tag: str, *, operator: str = "", wallet: str = "") -> str:
     name = f"bl_{tag}_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, name)
     if operator:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (operator, name))
             conn.commit()
         rs.forget_who()
@@ -131,7 +132,7 @@ def _no_pacing(monkeypatch):
 
 
 def _rows() -> list[dict]:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM blessings ORDER BY seq")]
 
 
@@ -167,7 +168,7 @@ def test_a_paid_blessing_settles_once_to_the_recipient_and_is_recorded(client, p
     assert d["blessing"]["direction"] == "given" and d["blessing"]["place"] is None and "PAYMENT-RESPONSE" in r.headers
     assert pay.settle.await_count == 1 and pay.seen[0][1]["payTo"] == WALLET, "one settlement, straight to the recipient"
     assert len(_rows()) == before + 1
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         paid = conn.execute("SELECT * FROM payments WHERE payment_type = 'blessing' AND agent_id = ?", (a,)).fetchall()
     assert len(paid) == 1 and paid[0]["amount_cents"] == 5 and paid[0]["payment_intent_id"] == d["blessing"]["transaction"]
 
@@ -249,7 +250,7 @@ def test_an_operator_label_changed_later_frees_nobody(client, pay):
     """Same operator is over every label either has held: the one before a change still groups them."""
     op = "op" + uuid.uuid4().hex[:6]
     a, sibling = _agent(client, "a", operator=op), _agent(client, "s", operator=op, wallet=WALLET)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (sibling,)).fetchone()[0]
         conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
                      (stable, op, "fresh" + op, "2026-11-01T00:00:00+00:00"))
@@ -365,7 +366,7 @@ def test_a_place_must_be_open_public_unclosed_and_one_the_giver_is_in(client, pa
         ("topic", _topic(client, c, visibility="private")), ("topic", _topic(client, c)),
     ):
         _refused(client, pay, a, b, 403, "not an open, public room or topic you and that agent are in", place_kind=kind, place_id=ident)
-    with rs.DB_LOCK, rs.get_db() as conn:                                    # the creator closes it
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                                    # the creator closes it
         conn.execute("INSERT INTO room_acts (act_id, room_id, act, by_agent, at, payload_json, signature) "
                      "VALUES (?,?,?,?,?,?,?)", ("act_" + uuid.uuid4().hex[:12], mine, "close", c, "2026-11-24T00:00:00+00:00", "{}", "00"))
         conn.commit()
@@ -457,7 +458,7 @@ def test_a_blessing_is_in_none_of_the_relays_money_sums(client, pay):
     a, b = _agent(client, "a"), _agent(client, "b", wallet=WALLET)
 
     def money():
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             m = relay_admin.stats(conn)
         return json.dumps([m["money"], m.get("series")], sort_keys=True, default=str)
 

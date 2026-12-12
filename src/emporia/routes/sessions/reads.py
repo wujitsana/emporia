@@ -18,6 +18,7 @@ from emporia.module_sdk import (
 )
 
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 @router.get("/sessions/{session_id}")
@@ -96,7 +97,7 @@ def _signed_creation(s: dict[str, Any]) -> dict[str, Any]:
     creator = s["participants"][0] if s.get("participants") else ""
     if not creator:
         return {}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ?",
                             (s["session_id"],)).fetchall()
     signed = {r["agent_id"]: r for r in rows if r["join_signature"]}
@@ -134,7 +135,7 @@ async def get_session_encryption_keys(session_id: str, request: Request):
         raise HTTPException(403, "Only a player in this session")
     # P274: with each player's signed join and the signed leaves, so a player
     # seals only to those its own signature seats (identity.session_recipients).
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         joins = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ?",
                              (session_id,)).fetchall()
         leaves = conn.execute("SELECT agent_id, at, signature FROM session_leaves WHERE session_id = ?",

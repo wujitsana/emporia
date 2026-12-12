@@ -20,6 +20,7 @@ from emporia import autonomy, blessing, blessing_local, features, mcp_server as 
 from emporia import autonomy_origins as origins
 from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
+from emporia import relay_state
 from tests.test_sdk_parity import agent
 
 GUARD = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "money_guard.py"
@@ -419,7 +420,7 @@ def test_an_sdk_agent_blesses_once_to_the_recipients_wallet_with_no_relay_fee(re
     assert [b["direction"] for b in mine["blessings"]] == ["given"] and [b["direction"] for b in theirs["blessings"]] == ["received"]
     assert theirs["blessings"][0]["note"] == "thanks for the game" and "untrusted" in theirs
     assert theirs["blessings"][0]["for"] == owner.record, "what it is for is shown to the two agents in it"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM x402_settle_intents WHERE resource_type = 'blessing' AND "
                             "resource_id LIKE ?", (got["blessing_id"] + "%",)).fetchone()[0] == 0, "retired once recorded"
 

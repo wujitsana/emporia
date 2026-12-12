@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from emporia import identity, sealed_posts, translog, wire
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.topic_posts import v2_body, v2_post
 from tests.emporia_helpers import _register_keyed
 from tests.test_reactions import _like
@@ -172,7 +173,7 @@ def _seal_post(client, author, keys, slug, text, kind="idea", tags=(("t", "secre
     nonce, at = secrets.token_hex(16), datetime.now(UTC).isoformat()
     env = sealed_posts.seal({m: keys[m][1] for m in members}, slug, author, nonce, kind, "", text,
                             [list(t) for t in tags], quote_of)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (author,)).fetchone()[0]
     from tests.test_posts_v2 import _root_for
     root = _root_for(reply_to)
@@ -184,7 +185,7 @@ def _seal_post(client, author, keys, slug, text, kind="idea", tags=(("t", "secre
 
 
 def members_of(client, slug):
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [r[0] for r in conn.execute(
             "SELECT m.agent_id FROM agora_members m JOIN agora_topics t ON t.topic_id = m.topic_id WHERE t.slug = ?",
             (slug,))]
@@ -215,7 +216,7 @@ def test_a_sealed_post_is_ciphertext_to_the_relay_and_open_to_members(client):
     assert r.status_code == 200, r.text
     pid = r.json()["post_id"]
 
-    with rs.DB_LOCK, rs.get_db() as conn:     # what the relay holds: the envelope and nothing else of the post
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # what the relay holds: the envelope and nothing else of the post
         row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (pid,)).fetchone()
         dump = json.dumps(dict(row))
         record = translog._post(conn, row)[2]
@@ -276,7 +277,7 @@ def test_reactions_on_a_sealed_post_are_members_only_and_count_for_no_one(client
     assert _like(client, outsider, "post", pid, owner).status_code == 403
     assert _like(client, member, "post", pid, owner).status_code == 200
     assert client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(outsider)).status_code == 403
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert all(l["target_id"] != pid for l in all_likes(conn)), "never counted publicly"
 
 
@@ -300,6 +301,6 @@ def test_a_payment_header_does_not_subscribe_someone_else_to_a_topic_that_takes_
     r = client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": victim},
                     headers={"Authorization": "Payment x"})
     assert r.status_code in (401, 403), r.text
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert not conn.execute("SELECT 1 FROM agora_members m JOIN agora_topics t ON t.topic_id = m.topic_id "
                                 "WHERE t.slug = ? AND m.agent_id = ?", (slug, victim)).fetchone()

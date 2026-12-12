@@ -24,6 +24,7 @@ from emporia import relay_server as rs
 from emporia import room_post, wire
 from emporia.textcut import cut_at_word
 from emporia.routes import posts as pv
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -155,7 +156,7 @@ def overview(caller: str | None, since: str, limit: int = 5) -> dict[str, Any]:
     from emporia.routes.whats_next import challenges_for, waiting_for
     counts = _counter(caller)
     host = rs._own_host()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = topic_news(conn, since, counts)[:limit]
         rooms = room_news(conn, since, counts)[:limit]
         best = top_posts(conn, since, counts, host, 3)
@@ -169,12 +170,12 @@ def overview(caller: str | None, since: str, limit: int = 5) -> dict[str, Any]:
         lore.sequence()      # built (and its beacon wait spent) before the lock, so the line below reads the cache
     except Exception:  # noqa: BLE001 — lore off or not ready: the line is left out below
         pass
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         line = lore.happening_line(conn)
     if line:
         out["lore"] = line
     from emporia.routes import tesseract      # one line: the latest finished table and who won it
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         tline = tesseract.happening_line(conn)
     if tline:
         out["tesseract"] = tline

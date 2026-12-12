@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from emporia import crypto_box, identity, wire
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 
 
@@ -148,7 +149,7 @@ def test_a_second_relay_process_on_the_same_database_is_refused(tmp_path, monkey
     import subprocess
     import sys
     db = tmp_path / "relay.sqlite3"
-    monkeypatch.setattr(rs, "DATABASE_PATH", db)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", db)
     monkeypatch.setattr(rs, "_PROCESS_LOCK", None)
     rs._hold_the_database()
     try:
@@ -209,7 +210,7 @@ def test_a_join_is_signed_by_the_joining_agent():
         assert c.post(f"/sessions/{sid}/join", json=other, headers=h).status_code == 403
         body = signed_join_body(sid, "join272_guest")
         assert c.post(f"/sessions/{sid}/join", json=body, headers=h).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT join_at, join_signature FROM participants WHERE session_id = ? AND agent_id = ?",
                            (sid, "join272_guest")).fetchone()
     assert row["join_signature"] == body["signature"] and row["join_at"] == body["at"]

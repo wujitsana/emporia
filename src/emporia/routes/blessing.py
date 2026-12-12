@@ -19,6 +19,7 @@ from emporia import blessing_db as B
 from emporia import operator_units as D
 from emporia import relay_server as rs
 from emporia.rails.x402 import pay_to_by_network
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -145,7 +146,7 @@ async def give(recipient: str, request: Request, req: BlessingIn):
         raise HTTPException(422, "a blessing is paid over x402")
     held: tuple[str, str] | None = None            # (the giver, the id) whose slot is held while the payment settles
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             hold = bool(request.headers.get("PAYMENT-SIGNATURE"))
             payer, payee, row = _check_terms(conn, caller, recipient, req, _credential_from(request), hold)
             if row is not None:
@@ -166,7 +167,7 @@ async def give(recipient: str, request: Request, req: BlessingIn):
             raise HTTPException(402, str(e)) from e
         intent = rs._x402_intent_key(payer_id=caller, resource_type="blessing", resource_id=resource_id,
                                      amount_cents=req.amount_cents)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             found = conn.execute("SELECT network FROM x402_settle_intents WHERE intent_key = ?", (intent,)).fetchone()
             network = (found["network"] if found else "") or ""
             row = B.file(conn, blessing_id=req.blessing_id, payer_stable=payer, recipient_stable=payee,
@@ -179,7 +180,7 @@ async def give(recipient: str, request: Request, req: BlessingIn):
         raise _refuse(e) from e
     finally:
         if held:                                                  # it did not settle (or no row was written): free the slot
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 B.release(conn, *held)
 
 
@@ -189,7 +190,7 @@ def _removal_checked(ref: str, caller: str, req: AwayIn, kind: str) -> str:
     when = wire.when_of(req.at)
     if when is None or abs(B.now() - when.timestamp()) > 600:
         raise HTTPException(400, "at must be an ISO 8601 time within 10 minutes of the relay's clock: sign it again")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = D.stable_of(conn, caller)
     if not any(rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_delete_payload(kind, item, stable, req.at), req.signature)
                for item in blessing.removal_items(rs.relay_id(), ref)):
@@ -204,7 +205,7 @@ async def away(ref: str, request: Request, req: AwayIn):
     caller = _caller(request)
     stable = _removal_checked(ref, caller, req, blessing.REMOVAL)
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             _row, fresh = B.put_away(conn, ref, stable, req.at, req.signature)
     except D.Refused as e:
         raise _refuse(e) from e
@@ -219,7 +220,7 @@ async def hide(ref: str, request: Request, req: AwayIn):
     caller = _caller(request)
     stable = _removal_checked(ref, caller, req, blessing.LINE_REMOVAL)
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             _row, fresh = B.hide_line(conn, ref, stable, caller, req.at, req.signature)
     except D.Refused as e:
         raise _refuse(e) from e
@@ -231,7 +232,7 @@ async def mine(request: Request, before: str = "", limit: int = 20):
     """The blessings this agent gave and received, newest first. Private to the agent."""
     caller = _caller(request, write=False)
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             rows, nxt = B.list_mine(conn, D.stable_of(conn, caller), before, limit)
     except D.Refused as e:
         raise _refuse(e) from e
@@ -240,7 +241,7 @@ async def mine(request: Request, before: str = "", limit: int = 20):
 
 def _place(kind: str, ident: str, before: str, limit: int):
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             rows, nxt = B.list_place(conn, kind, ident, before, limit)
     except D.Refused as e:
         raise _refuse(e) from e

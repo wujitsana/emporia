@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from emporia import quest_engine as E
 from emporia import relay_server as rs
 from emporia.routes import standing as ST
+from emporia import relay_state
 from tests.test_progression import _register
 
 NOW = 1_794_000_000
@@ -98,7 +99,7 @@ def test_the_final_standing_is_signed_frozen_and_recomputes(monkeypatch):
     assert final["final"] is True and final["signature"] and final["season"] == f"season-{tag}"
     assert set(final) >= {"season", "formula", "window", "records_hash", "standings"}
     assert client.get("/season/board").json() == final, "frozen: served again identically"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stored = json.loads(conn.execute("SELECT body_json FROM season_finals WHERE season = ?",
                                          (f"season-{tag}",)).fetchone()[0])
     served = [{k: v for k, v in row.items() if k != "label"} for row in final["standings"]]   # served rows gain words
@@ -151,7 +152,7 @@ def test_audit_f4_the_final_is_computed_outside_the_database_lock_and_season_is_
     real = ST.season_inputs
 
     def spy():
-        held.append(rs.DB_LOCK._is_owned())
+        held.append(relay_state.DB_LOCK._is_owned())
         return real()
     monkeypatch.setattr(ST, "season_inputs", spy)
     assert client.get("/season/board").json()["final"] is True
@@ -171,7 +172,7 @@ def test_audit_f10_a_label_change_to_one_of_the_same_length_moves_the_craft_cach
     tag = uuid.uuid4().hex[:6]
     a = f"lk_a_{tag}"
     _register(a)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", ("op_" + "a" * 26, a))
         before = ST._agents_key(conn)
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", ("op_" + "b" * 26, a))

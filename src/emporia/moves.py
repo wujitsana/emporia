@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from emporia import relay_state
 
 FORWARD_DAYS = 90
 # What GET /agents/{id}/record adds around the record its relay signed.
@@ -31,7 +32,7 @@ def moved_to(agent_id: str) -> str:
     from emporia import relay_server as rs
     from emporia.addresses import address, host_of
     from emporia.identity import normalize_peer_url
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT relay_list_json FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     if not row or not row["relay_list_json"]:

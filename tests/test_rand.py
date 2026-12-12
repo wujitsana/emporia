@@ -5,9 +5,9 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from emporia import beacon, rand, rand_client
-from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
+from emporia import relay_state
 
 # Recorded from api.drand.sh on 2026-11-06 (chain 52db9b..., quicknet).
 R1000 = {"round": 1000, "randomness": "fe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd",
@@ -115,7 +115,7 @@ def test_the_beacon_route_serves_a_verified_round_and_caches_it(monkeypatch):
         calls.append(url)
         return recorded_get(url)
     monkeypatch.setattr(beacon_route, "_FETCH", counting)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM beacon_rounds")
     assert sig_fn(1000) == R1000["signature"] and len(calls) == 1
     assert sig_fn(1000) == R1000["signature"] and len(calls) == 1, "second read is from the cache"

@@ -14,6 +14,7 @@ import pytest
 
 from emporia import integrity, relay_db
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.test_integrity import _db, _room
 
 
@@ -170,7 +171,7 @@ def test_backup_if_due_is_daily_and_opt_in(tmp_path, monkeypatch):
 def test_the_relay_loop_backs_up_and_survives_a_failure(tmp_path, monkeypatch):
     db = _db(tmp_path)
     monkeypatch.setenv("EMPORIA_DB_BACKUP_DIR", str(tmp_path / "bk"))
-    monkeypatch.setattr(rs, "DATABASE_PATH", db)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", db)
     rs._db_backup_pass()
     assert len(relay_db.list_backups(tmp_path / "bk")) == 1
     calls = []
@@ -261,7 +262,7 @@ def test_cli_restore_refuses_while_running(tmp_path, capsys):
 def test_the_command_is_wired(tmp_path, monkeypatch, capsys):
     from emporia import cli
     db = _db(tmp_path)
-    monkeypatch.setattr(rs, "DATABASE_PATH", db)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", db)
     args = Namespace(action="db", url="check", names=[], dir="", yes=False)
     assert cli.cmd_relay(args) == 0
     assert "status: ok" in capsys.readouterr().out
@@ -392,7 +393,7 @@ def test_the_relay_pass_hands_its_keys_to_the_backup(tmp_path, monkeypatch, log_
     from tests.test_integrity import _PUB, _log
     db = _db(tmp_path)
     _log(db)
-    monkeypatch.setattr(rs, "DATABASE_PATH", db)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", db)
     monkeypatch.setenv("EMPORIA_DB_BACKUP_DIR", str(tmp_path / "bk"))
     monkeypatch.setattr(rs, "_relay_keys_for_integrity", lambda: [_PUB])
     rs._db_backup_pass()
@@ -485,16 +486,16 @@ def test_the_degraded_report_in_the_log_names_no_private_id(tmp_path, monkeypatc
     conn.execute("UPDATE room_messages SET content = 'x' WHERE room_id IN ('secret-room', 'pub-room') AND message_id LIKE '%-0'")
     conn.commit()
     conn.close()
-    monkeypatch.setattr(rs, "DATABASE_PATH", db)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", db)
     monkeypatch.setattr(rs, "_relay_keys_for_integrity", lambda: [])
     records = []
     handler = logging.Handler()
     handler.emit = records.append
-    rs.logger.addHandler(handler)
+    relay_state.logger.addHandler(handler)
     try:
         rs.run_integrity_check()
     finally:
-        rs.logger.removeHandler(handler)
+        relay_state.logger.removeHandler(handler)
     (rec,) = [r for r in records if r.getMessage() == "integrity_degraded"]
     text = json.dumps(rec.report)
     assert "secret-room" not in text and "pub-room" in text and rec.report["rooms_broken"] == 2

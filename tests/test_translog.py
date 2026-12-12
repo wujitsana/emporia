@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import identity, translog
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _rotate_keyed
 
 # RFC 6962 / 9162 reference tree (the certificate-transparency test data): eight
@@ -71,7 +72,7 @@ def _check_in_log(client, index: int, state: dict) -> None:
 
 def test_a_key_change_is_in_the_log_and_provably_so(client):
     rs.sign_log_state()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         before = translog.size(conn)          # the suite's log is long by now: read from here
     _register_keyed(client, "tl-alpha")
     _rotate_keyed(client, "tl-alpha")
@@ -102,7 +103,7 @@ def test_a_later_state_is_consistent_with_an_earlier_one(client):
 
 def test_a_payment_goes_in_as_a_commitment_its_holder_can_find(client):
     pay = rs.record_payment("pi_tl_1", "tl-payer", 250, "room_entry", room_id="room_tl", rail="x402")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM payments WHERE payment_id = ?", (pay["payment_id"],)).fetchone()
         c = translog.commitment_for(conn, "payment", pay["payment_id"], {k: row[k] for k in translog.PAYMENT_FIELDS})
     # P263: salted — the fields alone, which a guesser could know, do not give it
@@ -115,7 +116,7 @@ def test_a_payment_goes_in_as_a_commitment_its_holder_can_find(client):
 
 
 def test_chain_heads_are_folded_in_once_per_change_public_by_id_private_by_commitment():
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         now = "2026-10-31T00:00:00+00:00"
         for rid, kind in (("room_tl_pub", "public"), ("room_tl_priv", "private")):
             conn.execute("INSERT INTO rooms (room_id, name, room_type, creator_id, created_at, updated_at) "
@@ -165,7 +166,7 @@ def test_posts_listings_moves_and_removals_are_folded_in_once(client):
     slug = client.post("/agoras/topics", json={"name": "tl gamma topic", "visibility": "public"},
                        headers={"x-emporia-agent-id": "tl-gamma"}).json()["slug"]
     now = "2026-10-31T00:00:00+00:00"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
                      "nonce, kind, label, text, tags_json, topic, at, signature, recorded_at) "
                      "VALUES ('post_tl', 'tl-gamma', 'sid', '', 'o', 'n', 'note', 'hello', 'world', '[]', ?, ?, 'sig', ?)",
@@ -201,7 +202,7 @@ def test_entries_are_found_by_ref(client):
     _register_keyed(client, "tl-delta")
     _rotate_keyed(client, "tl-delta")
     stable_id = client.get("/agents/tl-delta", headers={"x-emporia-agent-id": "tl-delta"}).json()["stable_id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         at = conn.execute("SELECT at FROM agent_key_log WHERE stable_id = ? AND step_no = 0", (stable_id,)).fetchone()[0]
         [step] = translog.entries(conn, ref=f"agent_key:{stable_id}:0:{at}")
         assert step["record"]["stable_id"] == stable_id and step["record"]["step"]["by"] == "key"
@@ -209,7 +210,7 @@ def test_entries_are_found_by_ref(client):
 
 
 def test_a_changed_profile_and_a_withdrawn_offer_are_new_entries():
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO authorized_agents (agent_id, public_key_hex, stable_id, registered_at) "
                      "VALUES ('tl-eps', ?, 'sid_eps', '2026-10-31')", ("cd" * 32,))
         conn.execute("INSERT INTO session_offers (session_id, stable_id, public_key_hex, signature, offered_at) "
@@ -247,18 +248,18 @@ def test_a_relay_used_without_a_log_starts_one_with_everything_it_holds(tmp_path
 
 def test_turned_off_the_relay_logs_nothing_and_says_so(client, monkeypatch):
     monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "off")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         before = translog.size(conn)
     rs.record_payment("pi_tl_off", "tl-payer", 100, "room_entry", room_id="room_tl", rail="x402")
     assert rs.sign_log_state() is None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert translog.size(conn) == before
     assert client.get("/log/state").status_code == 404
     assert "log" not in client.get("/health").json()["relay_modules"]
     # turned on again, what it missed is folded in from where it stopped
     monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "on")
     assert rs.sign_log_state() is not None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert any(e["record"]["kind"] == "payment" for e in translog.entries(conn, before))
 
 
@@ -274,7 +275,7 @@ def test_setup_log_turns_it_off_and_on_in_the_relay_profile(tmp_path, monkeypatc
 
 
 def test_every_table_is_logged_or_says_why_not():
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
     covered = ({t for t, _, _, _ in translog.SOURCES.values()} | {t for t, _ in translog.CHAINS.values()}
                | set(translog.NOT_LOGGED))
@@ -490,7 +491,7 @@ def test_a_row_with_no_key_is_refused_not_silently_left_out(tmp_path):
 def test_every_logged_key_column_is_guarded_on_the_relays_own_schema():
     """Every SOURCES key column is NOT NULL in the relay's schema or caught by the trigger."""
     import sqlite3
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for kind, (table, _b, _c, cols) in translog.SOURCES.items():
             info = {r[1]: r for r in conn.execute(f"PRAGMA table_info({table})")}
             assert all(c in info for c in cols), (kind, cols)

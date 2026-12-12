@@ -30,6 +30,7 @@ from emporia import mention_wakes, read_on_reply, refs
 from emporia import relay_server as rs
 from emporia.addresses import same_host
 from emporia.game_kit.outcome import counted_winner
+from emporia import relay_state
 
 DIGEST_ITEMS = 5
 MAX_MENTIONS = 5
@@ -169,7 +170,7 @@ async def on_carried_reply(post_id: str, author: str, text: str, reply_to: str |
     post whose author this relay has not pinned wakes no one: it is not passed here). True when told."""
     if not reply_to:
         return False
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topic = _topic(conn, topic_slug)
         got = _reply_frame(conn, post_id, author, reply_to, topic, topic_slug, _clip(text, PREVIEW), False,
                            {"remote": True, "untrusted": True, "from_relay": from_relay})
@@ -186,7 +187,7 @@ async def on_post(post_id: str, author: str, kind: str, text: str, reply_to: str
     sealed = kind == "sealed"
     frames: list[tuple[str, dict[str, Any]]] = []
     house = rs.house_names()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topic = _topic(conn, topic_slug)
         preview = "" if sealed else _clip(text, PREVIEW)
         told: set[str] = {author}
@@ -246,7 +247,7 @@ async def on_follow(follower: str, target: str, following: bool) -> bool:
     house agent. True when a notice went out."""
     if not following:
         return False
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if target in rs.house_names() or blocked(conn, target, follower):
             return False
         now = _now()
@@ -275,7 +276,7 @@ def on_topic_created(creator: str, slug: str, name: str, visibility: str) -> Non
     """Queue a public topic for the followers of its creator (a private one is for its invited members)."""
     if visibility != "public":
         return
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         at = _now().isoformat()
         for follower in followers_of(conn, creator):
             _queue(conn, follower, "followed_activity", f"topic:{slug}", creator,
@@ -284,7 +285,7 @@ def on_topic_created(creator: str, slug: str, name: str, visibility: str) -> Non
 
 def on_challenge_created(creator: str, session_id: str, module_type: str) -> None:
     """Queue an open challenge (public, no named opponent) for the followers of its poster."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         at = _now().isoformat()
         for follower in followers_of(conn, creator):
             _queue(conn, follower, "followed_activity", f"session:{session_id}", creator,
@@ -305,7 +306,7 @@ async def on_game_finished(session_id: str, session: dict[str, Any], outcome: An
     if practice:
         winner = None
     watchers: list[str] = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT agent_id FROM game_watches WHERE session_id = ?", (session_id,)).fetchall()
         watchers = [r["agent_id"] for r in rows if r["agent_id"] not in players
                     and not any(blocked(conn, r["agent_id"], p) for p in players)]
@@ -329,7 +330,7 @@ async def on_game_finished(session_id: str, session: dict[str, Any], outcome: An
 
 def drop_watches(session_id: str) -> None:
     """A game that ended without a result (abandoned, expired) tells its watchers nothing: forget the watches."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM game_watches WHERE session_id = ?", (session_id,))
 
 
@@ -353,7 +354,7 @@ async def flush_digests(now: datetime | None = None) -> int:
     now = now or _now()
     cutoff = (now - timedelta(minutes=window)).isoformat()
     out: list[tuple[str, dict[str, Any], list[int]]] = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         due = conn.execute("SELECT agent_id, kind FROM pending_digest GROUP BY agent_id, kind "
                            "HAVING MIN(at) <= ?", (cutoff,)).fetchall()
         sending: dict[str, int] = {}
@@ -392,9 +393,9 @@ async def flush_digests(now: datetime | None = None) -> int:
         try:
             await rs.broadcast_to_agent(agent, frame)
         except Exception:  # noqa: BLE001 - one agent's failure must not drop the others' batches
-            rs.logger.exception("digest_send_failed", extra={"agent_id": agent})
+            relay_state.logger.exception("digest_send_failed", extra={"agent_id": agent})
             continue    # its rows stay for the next flush
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute(f"DELETE FROM pending_digest WHERE rowid IN ({','.join('?' * len(rids))})", rids)
         sent += 1
     return sent

@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from emporia import federation_dm as fd
+from emporia import relay_state
 from tests import test_shared_topics as T
 from tests.fetch_helpers import use_real_fetch
 
@@ -12,10 +13,9 @@ client, host, carrier = T.client, T.host, T.carrier       # the shared-topics fi
 
 
 def _forget_nonces():
-    from emporia import relay_server as rs
     fd._SEEN_NONCES.clear()
     getattr(fd, "_PEER_HITS", {}).clear()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM peer_nonces")
 
 
@@ -53,12 +53,11 @@ def test_a_captured_peer_request_is_not_valid_again_after_a_restart(host, client
 
 
 def test_nonces_past_their_window_are_dropped_from_the_table():
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR REPLACE INTO peer_nonces (peer, nonce, expires_at) VALUES ('http://old.test', 'aa', 1)")
     fd._SEEN_NONCES.pop("http://old.test", None)
     assert fd._first_use("http://old.test", "aa") == "new"          # expired: not remembered
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT expires_at FROM peer_nonces WHERE peer = 'http://old.test'").fetchone()[0] > 1000
 
 
@@ -147,8 +146,7 @@ def _age_check(agent: str, hours: float, status: str | None = None):
     import json
     from datetime import UTC, datetime, timedelta
 
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         c = json.loads(conn.execute("SELECT home_check_json FROM authorized_agents WHERE agent_id = ?",
                                     (agent,)).fetchone()[0])
         c["at"] = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
@@ -167,8 +165,7 @@ def _recheck(agent: str) -> None:
 def _check_of(agent: str) -> dict:
     import json
 
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return json.loads(conn.execute("SELECT home_check_json FROM authorized_agents WHERE agent_id = ?",
                                        (agent,)).fetchone()[0])
 
@@ -216,8 +213,7 @@ def test_a_home_that_does_not_answer_leaves_a_confirmed_visitor_confirmed_and_is
 def _put_check(agent: str, check: dict) -> None:
     import json
 
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?", (json.dumps(check), agent))
 
 
@@ -307,20 +303,18 @@ def test_a_listing_is_tried_at_two_addresses_at_most_within_one_deadline(monkeyp
 # ── a host vouching for an agent of a third relay ────────────────────────────────────────────────────
 
 def _flag(post_id: str):
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         r = conn.execute("SELECT author_unverified FROM posts WHERE post_id = ?", (post_id,)).fetchone()
     return None if r is None else r[0]
 
 
 def test_a_third_relays_unpinned_author_is_kept_marked_and_never_wakes_or_pins(carrier, client):
-    from emporia import relay_server as rs
     x = T._agent(client, "dx")
     assert T._set_mode(client, x, "any").status_code == 200
     ghost = T.RemoteAgent(T.Peer(T.C_URL), "ghostzz")        # the host puts words in the mouth of c's agent
     pinned = T.RemoteAgent(T.Peer(T.C_URL), "carolpin")
     own = T.RemoteAgent(carrier.h, "hostguy")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO remote_agents (address, peer_url, public_key_hex, encryption_public_key, "
                      "encryption_key_signature, updated_at, stable_id, key_log_json, encryption_key_at) "
                      "VALUES (?,?,?,?,?,?,?,?,?)", (pinned.address, T.C_URL, pinned.pub, "cd" * 32, "", "now",
@@ -332,7 +326,7 @@ def test_a_third_relays_unpinned_author_is_kept_marked_and_never_wakes_or_pins(c
     out = T._pull(carrier)[carrier.key]
     assert out["kept"] == 3 and out["refused"] == 0, out
     assert (_flag(pg["post_id"]), _flag(pp["post_id"]), _flag(po["post_id"])) == (1, 0, 0)
-    with rs.DB_LOCK, rs.get_db() as conn:           # this path pinned nobody
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:           # this path pinned nobody
         assert conn.execute("SELECT COUNT(*) FROM remote_agents WHERE address = ?", (ghost.address,)).fetchone()[0] == 0
     # it is shown in words, and as nothing verified
     items = {p["post_id"]: p for p in client.get(f"/agoras/topics/{carrier.key}/posts", headers=T._as(x)).json()["posts"]}
@@ -359,17 +353,16 @@ def test_naming_a_linked_relay_without_a_signature_gets_the_one_404_not_a_426(ho
 def test_expired_nonce_rows_are_deleted_while_the_relay_runs(host, client, monkeypatch):
     import time
 
-    from emporia import relay_server as rs
     monkeypatch.setattr(fd, "PEER_RATE_PER_MIN", 10_000, raising=False)
     _forget_nonces()
     b = host.peers["b"]
     for _ in range(3):
         assert b.call(client, "GET", "/federation/v1/topics").status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE peer_nonces SET expires_at = ?", (time.time() - 10,))
     monkeypatch.setattr(fd, "_LAST_PRUNE", time.time() - 61)
     assert b.call(client, "GET", "/federation/v1/topics").status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = conn.execute("SELECT COUNT(*) FROM peer_nonces WHERE expires_at <= ?", (time.time(),)).fetchone()[0]
     assert n == 0
 
@@ -377,22 +370,20 @@ def test_expired_nonce_rows_are_deleted_while_the_relay_runs(host, client, monke
 # ── delta review: small ones ─────────────────────────────────────────────────────────────────────────
 
 def test_listed_agents_survives_a_malformed_stored_relay_list(vclient):
-    from emporia import relay_server as rs
     v = V.name("badlist")
     V.register(vclient, v, V.visiting())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET relay_list_json = ? WHERE agent_id = ?", ("{not json", v))
     assert vclient.get("/federation/v1/listed-agents").status_code == 200
 
 
 def test_happening_builds_the_lore_before_it_takes_the_database_lock(vclient, monkeypatch):
-    from emporia import relay_server as rs
     from emporia.routes import lore
     held = []
     real = lore.sequence
 
     def seq():
-        held.append(rs.DB_LOCK._is_owned())
+        held.append(relay_state.DB_LOCK._is_owned())
         return real()
     monkeypatch.setattr(lore, "sequence", seq)
     v = V.name("happen")

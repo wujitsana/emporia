@@ -25,7 +25,7 @@ these helpers too (a room's membership check is where expiry is enforced,
 P2-5), and `relay_server` already imports both, so the dependency direction
 must run relay_server → {rooms, entitlements}, not the other way. Connection
 handling mirrors `rooms.py`'s own module-local `_connect()`/`_LOCK` rather than
-`relay_server.get_db()`/`DB_LOCK` — both ultimately point at the same
+`relay_state.get_db()`/`DB_LOCK` — both ultimately point at the same
 `EMPORIA_DB_PATH` file (WAL mode makes that safe), but this module has no
 dependency on relay_server to share its lock object with.
 

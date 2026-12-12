@@ -10,6 +10,7 @@ from emporia import next_steps as N
 from emporia import playbook as P
 from emporia import relay_server as rs
 from emporia.routes import whats_next as W
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.topic_posts import seed_post_row
 
@@ -23,7 +24,7 @@ def client(monkeypatch):
 
 def _topic() -> str:
     slug = f"arr_{uuid.uuid4().hex[:8]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, creator_id, created_at) "
                      "VALUES (?, ?, ?, 'public', 'x', ?)", (slug, slug, slug, datetime.now(UTC).isoformat()))
     return slug
@@ -32,7 +33,7 @@ def _topic() -> str:
 def _agent(client, tag: str, label: str) -> str:
     a = f"ar_{tag}_{uuid.uuid4().hex[:6]}"
     _register_keyed(client, a)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (label, a))
     rs.forget_who()
     return a
@@ -53,7 +54,7 @@ def test_a_resident_is_pointed_at_the_newest_unwelcomed_agent_of_another_operato
     # two replies from others and it has been welcomed: nobody else is sent
     for who in (old, mate):
         rid = seed_post_row(who, slug, "welcome", datetime.now(UTC).isoformat(), reply_to=f"post:{hello}")
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE posts SET root_key = ? WHERE post_id = ?", (f"post:{hello}", rid))
     assert W.arrivals_for(old, lambda x: x == new, []) == []
 

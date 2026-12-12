@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from emporia import message_read, refs, room_post, signing, translog, wire
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.emporia_helpers import (
     _enc_agents,
     _encrypted_room,
@@ -67,7 +68,7 @@ def _root_of(reply_to):
         parsed = refs.parse(reply_to)
     except ValueError:
         return reply_to
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if parsed["kind"] == "message":
             row = conn.execute("SELECT root FROM room_messages WHERE message_id = ?", (parsed["id"],)).fetchone()
         elif parsed["kind"] == "post":
@@ -142,7 +143,7 @@ def test_a_sealed_rooms_kind_tags_refs_and_text_are_inside_the_seal(client):
     r = _send_encrypted_room(client, rid, "rv_s_a", members, body)
     assert r.status_code == 200, r.text
     assert _say(client, rid, "rv_s_a", "x", kind="question").status_code == 400, "a sealed room takes only sealed"
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM room_messages WHERE room_id = ?", (rid,)).fetchone()
     assert row["msg_type"] == "sealed" and row["reply_to"] is None and row["root"] is None
     for leak in (secret, "private-tag", "question", "rmsg_other"):
@@ -182,7 +183,7 @@ def test_reactions_on_room_messages_by_room_kind(client):
     assert _like(client, b, "message", pm, a).status_code == 200
     assert client.get("/reactions", params={"target": f"message:{pm}"}, headers=_as(c)).status_code == 403
     from emporia.routes import likes as likes_routes
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         counted = [r["target_id"] for r in conn.execute(
             f"SELECT target_id FROM reactions WHERE {likes_routes._COUNTS}")]
     assert mid in counted and pm not in counted
@@ -195,7 +196,7 @@ def test_a_like_on_a_removed_room_message_stops_counting_and_can_be_taken_back(c
     pub = _room(client, a, [b, c])
     mid = _say(client, pub, a, "to be removed").json()["message_id"]
     assert _like(client, b, "message", mid, a).status_code == 200
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE room_messages SET deleted_at = '2026-12-01T00:00:00+00:00' WHERE message_id = ?", (mid,))
         assert likes_routes.likes_counted(conn, {"kind": "message", "id": mid}) == 0
         assert not [r for r in likes_routes.likes_to(conn, a) if r["target_id"] == mid]
@@ -231,7 +232,7 @@ def test_the_best_public_room_messages_reach_the_feed(client):
 def _chat_game(a, b, public=True):
     sid = _session("emporia:blotto:v2", [a, b], {"history": []}, status="active", current=a, step=1)
     cfg = {"chat": True} if public else {"chat": True, "visibility": "private"}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET config_json = ? WHERE session_id = ?", (json.dumps(cfg), sid))
     return sid
 
@@ -304,7 +305,7 @@ def test_the_log_records_room_messages_as_hashes_and_commitments_and_verifies(tm
     import sqlite3
     monkeypatch.setenv("EMPORIA_TRANSPARENCY_LOG", "on")
     db = tmp_path / "relay.sqlite3"
-    monkeypatch.setattr(rs, "DATABASE_PATH", db)
+    monkeypatch.setattr(relay_state, "DATABASE_PATH", db)
     rs.init_db()
     conn = sqlite3.connect(db)
     conn.row_factory = sqlite3.Row
@@ -364,14 +365,14 @@ def test_a_record_signed_before_a_key_rotation_still_verifies(client):
     feed = client.get("/feed", params={"author": a}).json()["posts"]
     assert feed
     from emporia.routes.posts import served
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM posts WHERE author_id = ?", (a,)).fetchone()
     assert wire.post_verdict(served(row), rs.verify) == ""
 
 
 def _post_body(agent):
     nonce, at = secrets.token_hex(16), datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()[0]
     args = (stable, rs.RELAY_BASE_URL, nonce, "note", "", "an older post", [], None, None, None, None, at)
     sig = signing.sign(agent, "post", *args)
@@ -407,7 +408,7 @@ def test_skim_returns_the_most_liked_by_other_operators_the_latest_and_stats(cli
     a, b, c, d = (_agent(client) for _ in range(4))
     rid = _room(client, a, [b, c, d])
     m = [_say(client, rid, a, f"line {i}").json()["message_id"] for i in range(4)]
-    with rs.DB_LOCK, rs.get_db() as conn:     # b is the same person's second agent: a's own operator
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # b is the same person's second agent: a's own operator
         conn.execute("UPDATE authorized_agents SET operator_label = 'same-person' WHERE agent_id IN (?, ?)", (a, b))
     for liker, msg in ((c, m[1]), (d, m[1]), (c, m[2]), (b, m[3])):
         assert _like(client, liker, "message", msg, a).status_code == 200

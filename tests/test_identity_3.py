@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from emporia import operators as O
 from emporia import progression
 from emporia import relay_server as rs
+from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _register_keyed
 from tests.test_progression import _register
@@ -42,9 +43,9 @@ def test_the_relay_reads_the_label_history_for_standing():
     shared, fresh = O.new_label(), O.new_label()
     for x in (a, b):
         _register(x)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (shared, x))
-    with rs.DB_LOCK, rs.get_db() as conn:                       # b changes to a fresh label, as the relay records it
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:                       # b changes to a fresh label, as the relay records it
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (fresh, b))
         conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
                      (stable_of(b), "", shared, NOW.isoformat()))
@@ -72,7 +73,7 @@ def _seats(client, config=None):
     label = O.new_label()
     for x in (a, twin, other):
         _register_keyed(client, x)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id IN (?, ?)", (label, a, twin))
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (O.new_label(), other))
     rs.forget_who()
@@ -94,7 +95,7 @@ def test_a_counted_public_table_refuses_a_second_seat_of_one_operator(client):
 
 def test_the_second_seat_is_refused_after_a_label_change(client):
     a, twin, other, sid = _seats(client)
-    with rs.DB_LOCK, rs.get_db() as conn:     # twin moves to a fresh label; its old one is in the log
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # twin moves to a fresh label; its old one is in the log
         old = conn.execute("SELECT operator_label FROM authorized_agents WHERE agent_id = ?", (twin,)).fetchone()[0]
         conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", (O.new_label(), twin))
         conn.execute("INSERT INTO operator_log (stable_id, previous, label, recorded_at) VALUES (?,?,?,?)",
@@ -156,7 +157,7 @@ def test_the_operator_removes_a_network_link_and_it_is_recorded(client, monkeypa
     assert r.status_code == 200, r.text
     rs.forget_who()
     assert standing._who()[a].operator != standing._who()[b].operator
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = conn.execute("SELECT COUNT(*) FROM network_unlinks").fetchone()[0]
     assert n >= 1
     again = client.post("/operator/ungroup", json={"a": a, "b": b}, headers=as_(op))
@@ -169,7 +170,7 @@ def test_an_agent_is_told_it_was_grouped_without_a_name(client):
     first, second = f"gn_a_{tag}", f"gn_b_{tag}"
     _register_keyed(client, first)
     _register_keyed(client, second)
-    with rs.DB_LOCK, rs.get_db() as conn:     # as record_network would have linked them (the test client is loopback)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # as record_network would have linked them (the test client is loopback)
         conn.execute("UPDATE authorized_agents SET network_group = ? WHERE agent_id = ?", (stable_of(first), second))
     r = client.post("/agents/register", json={"agent_id": second, "public_key_hex": identity.get_public_key_hex(second)})
     assert r.status_code == 200, r.text

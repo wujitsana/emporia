@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import (
     _X402_ENV,
     _X402_EXTRA,
@@ -33,7 +34,6 @@ def test_x402_offer_skips_wallet_lookup_when_disabled(client):
     N-networks case (one read instead of N) and made the zero-network
     default case worse (1 read instead of 0). Counted directly, not
     timed, must fail pre-fix at 1."""
-    from emporia import relay_server
 
     owner = "p4_1_disabled_owner"
     payer = "p4_1_disabled_payer"
@@ -50,7 +50,7 @@ def test_x402_offer_skips_wallet_lookup_when_disabled(client):
     _invite_direct(room_id, payer)      # a private room: invite, then pay
 
     call_count = {"n": 0}
-    original_get_db = relay_server.get_db
+    original_get_db = relay_state.get_db
 
     def counting_get_db():
         call_count["n"] += 1
@@ -58,7 +58,7 @@ def test_x402_offer_skips_wallet_lookup_when_disabled(client):
 
     with patch.dict(os.environ, {}, clear=False):
         os.environ.pop("EMPORIA_X402_ENABLED", None)
-        with patch.object(relay_server, "get_db", side_effect=counting_get_db):
+        with patch.object(relay_state, "get_db", side_effect=counting_get_db):
             resp = client.post(f"/rooms/{room_id}/join", json={"agent_id": payer},
                 headers={"x-emporia-agent-id": payer})
 
@@ -95,7 +95,8 @@ def test_get_x402_pay_to_fails_closed_on_corrupted_wallet_blob(client):
     with AttributeError, not just a wrong return value."""
     import sqlite3
 
-    from emporia.relay_server import AGENT_REGISTRY, DATABASE_PATH
+    from emporia.relay_server import AGENT_REGISTRY
+    from emporia.relay_state import DATABASE_PATH
 
     owner = "p4_2_corrupt_owner"
     _register(client, owner)
@@ -142,11 +143,10 @@ def test_x402_pay_to_by_network_reads_wallets_once_not_per_network(client):
     configured meant N connections for one lookup, on every 402 challenge
     and (since P1br-1) every x402 payment attempt.
 
-    Counted directly (relay_server.get_db patched with a counting wrapper),
+    Counted directly (relay_state.get_db patched with a counting wrapper),
     not timed: two networks (evm + svm) configured, both wallets
     registered, connection count must be 1 and must not grow with the
     network count. Must fail pre-fix with count == 2."""
-    from emporia import relay_server
     from emporia.relay_server import _x402_pay_to_by_network
 
     creator = "p1brr3_walletcount_creator"
@@ -155,7 +155,7 @@ def test_x402_pay_to_by_network_reads_wallets_once_not_per_network(client):
     __import__("conftest").give_wallet(creator, "svm", "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp")
 
     call_count = {"n": 0}
-    original_get_db = relay_server.get_db
+    original_get_db = relay_state.get_db
 
     def counting_get_db():
         call_count["n"] += 1
@@ -163,7 +163,7 @@ def test_x402_pay_to_by_network_reads_wallets_once_not_per_network(client):
 
     with patch.dict(os.environ, {
         "EMPORIA_X402_NETWORKS": "eip155:8453,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
-    }), patch.object(relay_server, "get_db", side_effect=counting_get_db):
+    }), patch.object(relay_state, "get_db", side_effect=counting_get_db):
         result = _x402_pay_to_by_network(creator)
 
     assert result == {
@@ -673,7 +673,7 @@ def test_room_join_via_x402_credential_persists_rail_x402(mock_verify, mock_sett
             headers={"x-emporia-agent-id": payer, "PAYMENT-SIGNATURE": header})
     assert resp.status_code == 200, resp.text
 
-    from emporia.relay_server import get_db
+    from emporia.relay_state import get_db
     with get_db() as conn:
         row = conn.execute(
             "SELECT rail, payment_intent_id FROM payments WHERE payment_intent_id=?",

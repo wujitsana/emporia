@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from emporia import agreed, calls, commit_reveal
 from emporia import relay_server as rs
 from emporia.relay_server import app
+from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_results import _blotto
 
@@ -81,6 +82,6 @@ def test_the_note_and_with_call_are_compared_in_words():
 
 def test_an_old_game_without_the_record_reads_as_null(client):
     sid, a, b = _blotto(client, [30, 30, 30, 5, 5], [20] * 5)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET agreed_json = NULL WHERE session_id = ?", (sid,))
     assert client.get(f"/sessions/{sid}").json()["agreed"] is None

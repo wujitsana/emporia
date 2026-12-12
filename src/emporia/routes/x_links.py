@@ -23,6 +23,7 @@ from pydantic import BaseModel
 
 from emporia import operators, refs, wire, x_link
 from emporia import relay_server as rs
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -141,7 +142,7 @@ async def record_link(agent_id: str, req: LinkIn, request: Request):
     if why := wire.x_proof_problem(req.post_id):
         raise HTTPException(400, why)
     _fresh(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = _agent_row(conn, agent_id)
     if not row:
         raise HTTPException(404, f"no agent {agent_id} on this relay")
@@ -158,7 +159,7 @@ async def record_link(agent_id: str, req: LinkIn, request: Request):
         raise HTTPException(403, "the link's signature does not verify against your key (sign stable_id, handle, "
                                  "post_id, claim, at)")
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         have = conn.execute("SELECT handle FROM agent_links WHERE stable_id = ? AND site = 'x'",
                             (row["stable_id"],)).fetchall()
         if handle not in {h["handle"] for h in have} and len(have) >= MAX_LINKS:
@@ -188,7 +189,7 @@ async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
     if not refs.is_stable_id(req.target):
         raise HTTPException(400, "target is the claimant's stable id (64 hex characters)")
     _fresh(req.seen_at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         confirmer = _agent_row(conn, caller)
         target = conn.execute("SELECT agent_id, public_key_hex, stable_id, operator_label FROM authorized_agents "
                               "WHERE stable_id = ? AND is_active = 1", (req.target,)).fetchone()
@@ -218,7 +219,7 @@ async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
     if why := current_claim_ok(target, link["claim"], handle):
         raise HTTPException(409, f"its claim does not verify ({why}): it needs a new one")
     now = datetime.now(UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         prev = conn.execute("SELECT seq, target, claim_sig FROM x_confirmations WHERE confirmer = ? AND handle = ?",
                             (confirmer["stable_id"], handle)).fetchone()
         if prev and not (prev["target"] == req.target and prev["claim_sig"] != req.claim_sig):
