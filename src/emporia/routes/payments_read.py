@@ -288,7 +288,7 @@ async def list_settlements(
                           Capped by `limit` (default 50) with `has_more` in the response
                           (N7 review R3 — this read every row for a resource with no cap
                           at all, unlike every other list endpoint after N3-6/N4-5).
-      - ?agent_id=X    → requires dashboard auth (localhost or JWT); scoped to settlement rows
+      - ?agent_id=X    → requires a bearer token (JWT); scoped to settlement rows
                           X actually owns — X's own room/Agora payer_id, or a session X
                           participated in (N5 review R3 fixed the original "no path to your own
                           receipt" gap; N6 review R1 found that fix's resource-level join leaked

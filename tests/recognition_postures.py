@@ -2,7 +2,7 @@
 not call yet. The route guards
 (`tests/test_emporia_03_route_guards.py`, `tests/test_emporia_20_docs_env_installer.py`) merge these in, which keeps those files under their size baselines."""
 
-# Signed in (`_caller`: `_dashboard_agent_id`, 401 without it), and each write carries the agent's own signature.
+# Signed in (`relay_auth.resolve_signed_in`: 401 without it), and each write carries the agent's own signature.
 AUTHENTICATED = {
     ("POST", "/witness"),                      # the mark is signed by the witness and bound to the caller
     ("GET", "/witness/mine"),                  # the caller's own window: spent or not

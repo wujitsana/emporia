@@ -343,7 +343,7 @@ async def invite_to_agora_topic(slug: str, req: rs.AgoraInviteRequest, request: 
             raise HTTPException(404, "Topic not found")
         relay_auth.require_caller_is(row["creator_id"], request)
         relay_auth.enforce_agent_rate_limit(row["creator_id"])
-        # N3-8 ordering nit (R7, low): _require_registered(req.invitee_id) used to run
+        # N3-8 ordering nit (R7, low): relay_auth.require_registered(req.invitee_id) used to run
         # before the topic lookup / caller check above — an unauthenticated caller could
         # distinguish a registered invitee_id (403 "not creator") from an unregistered one
         # (404 "not registered") without ever proving they own the topic. Now runs after

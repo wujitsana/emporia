@@ -36,7 +36,7 @@ async def trigger_federation_sync(_operator: str = Depends(relay_auth.operator_f
     N5 review R5: on a default install EMPORIA_AGENT_ID is unset, so this — like the
     other two operator-only actions in this file — was unreachable by anyone,
     including whoever would become the operator by setting it, and said so with the
-    same generic message a wrong-identity caller gets. See _require_operator.
+    same generic message a wrong-identity caller gets. See relay_auth.require_operator.
     """
     return {"synced": await rs._sync_all_federated_peers()}
 def _peer_log_summary(entry: dict | None) -> dict | None:

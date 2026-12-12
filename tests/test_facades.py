@@ -447,7 +447,6 @@ RELAY_SERVER_PATCHED = [
     "AUDIT_LOG_MAX_BYTES",
     "CHAIN_VERIFY_LIMIT",
     "CLIENT_IP_HEADER",
-    "DATABASE_PATH",
     "FEDERATED_RELAYS",
     "LOG_DIR",
     "MAX_FEDERATION_RESPONSE_BYTES",
@@ -494,7 +493,6 @@ RELAY_SERVER_PATCHED = [
     "broadcast_global",
     "broadcast_to_agent",
     "drop_root",
-    "get_db",
     "get_session_payments",
     "in_container",
     "live_money",
@@ -882,3 +880,31 @@ def test_the_lists_are_not_empty_and_sorted():
         for names in lists:
             assert names == sorted(set(names)), module
         assert len(lists[0]) > 20 and len(lists[1]) > 5, module
+
+
+# Names `relay_server` keeps only as read-only aliases of the homes that moved them (`relay_auth`, `relay_state`):
+# the code and the routes read the home, so patching or assigning the alias changes nothing and the test passes
+# for the wrong reason. Patch the home (`relay_auth.dashboard_agent_id`, `relay_state.get_db`) instead.
+HUB_READ_ONLY_ALIASES = ("bearer_payload", "_token_agent", "_dashboard_agent_id", "_require_caller_is",
+                         "_require_registered", "_require_operator", "get_db", "DB_LOCK", "DATABASE_PATH")
+
+
+def test_no_test_patches_a_hub_alias():
+    import re
+    from pathlib import Path
+
+    names = "|".join(HUB_READ_ONLY_ALIASES)
+    hub = r"(?:rs|relay_server|emporia\.relay_server)"
+    patterns = [
+        re.compile(rf"""(?:setattr|delattr|patch\.object)\(\s*{hub}\s*,\s*["'](?:{names})["']"""),
+        re.compile(rf"""patch\(\s*["']emporia\.relay_server\.(?:{names})["']"""),
+        re.compile(rf"""\b{hub}\.(?:{names})\s*=(?!=)"""),
+    ]
+    found = []
+    for path in sorted(Path(__file__).parent.rglob("*.py")):
+        if path == Path(__file__):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if any(p.search(line) for p in patterns):
+                found.append(f"{path.name}:{number}: {line.strip()}")
+    assert not found, "patch the home of the name, not the hub's read-only alias:\n" + "\n".join(found)

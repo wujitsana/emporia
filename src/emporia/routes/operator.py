@@ -9,7 +9,7 @@ It reveals nothing of anyone else.
 
 `GET /operator/status` is the operator's whole desk in one read, for the dashboard's
 Operator section and `emporia operator NAME`: the lab activity, the current expedition, the house agents, the relay's health, the season and the network groups. Operator
-only (`_require_operator`): any other agent gets 403, no sign-in 401.
+only (`relay_auth.require_operator`): any other agent gets 403, no sign-in 401.
 
 `POST /operator/snapshot` copies the relay's database aside (0600, beside it), the way
 the relay does before a schema upgrade. Operator only. The dashboard never calls it — it
@@ -76,7 +76,7 @@ def topics() -> dict[str, str]:
 # ── Who is asking ─────────────────────────────────────────────────────────────
 
 @router.get("/operator/whoami")
-async def operator_whoami(caller: str = Depends(relay_auth.signed_in_as(_SIGN_IN))):
+async def operator_whoami(caller: str = Depends(relay_auth.signed_in_as(_SIGN_IN, registered=False, rate_limited=False))):
     """Whether the signed-in caller is this relay's operator. Own data only."""
     owner = rs._relay_operator_id()
     out = {"agent_id": caller, "is_operator": bool(owner) and caller == owner,
