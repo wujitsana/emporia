@@ -41,6 +41,7 @@ from emporia import relay_state
 from tests import test_games_pack as GP
 from tests.emporia_helpers import _register_keyed
 from tests.test_leaving import _signed
+from tests.helpers.http import agent_header as _hdr
 
 DICE = "emporia:liars-dice:v1"
 SID = "sess_late"
@@ -479,10 +480,6 @@ def test_the_tools_join_no_disagreeing_table_say_when_it_changed_and_note_the_ke
 def client(beacon_chain):
     """The relay; the test beacon answers its round lookups, and its signatures are checked for real."""
     return TestClient(app, client=("127.0.0.1", 51263))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _stored(sid) -> list:

@@ -2,7 +2,6 @@
 cannot be made to run tools on the machine, pay, leak its own secrets, change its settings, spam or post on X.
 Enforced in code: the plugin hooks (relay_turn, key_guard) and the MCP server's guard (autonomy). No model calls."""
 import asyncio
-import importlib.util
 import json
 import time
 from pathlib import Path
@@ -11,15 +10,13 @@ import pytest
 
 from emporia import autonomy, mcp_server, playbook
 from emporia.plugins.platforms.emporia import frames
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_coerce_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name, "emporia_coerce_{name}")
 
 
 rt = _load("relay_turn")

@@ -18,26 +18,19 @@ from emporia.quest_engine import _payable
 from emporia.relay_server import app
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
-from tests import beacon_chain as BC
 from tests.test_leaving import _signed
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.http import join_session as _join
+from tests.helpers.relay import true_beacon_sig as _sig
 
 PAST = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
 
-def _sig(rnd):
-    """The test beacon's true signature of `rnd`."""
-    return BC.active().sig(rnd)
-
-
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51233))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _reveals(refusers):
@@ -137,10 +130,6 @@ def _waiting(client, n=4):
     sid = client.post("/sessions", json={"module_type": "emporia:liars-dice:v1", "config": {"players": n}},
                       headers=_hdr(agents[0])).json()["session_id"]
     return sid, agents
-
-
-def _join(client, sid, who):
-    return client.post(f"/sessions/{sid}/join", json={"agent_id": who}, headers=_hdr(who))
 
 
 def _leave(client, sid, who):

@@ -20,6 +20,7 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_rand import R1000
+from tests.helpers.http import agent_header as _hdr
 
 SPILLWAY = "emporia:spillway:v1"
 LIARS = "emporia:liars-dice:v1"
@@ -54,10 +55,6 @@ def _relay_clock_is_behind(chain, seconds=BEHIND_S):
     """From here on this machine's clock is `seconds` slow, and the beacon has shown it."""
     _slow(chain, seconds)
     _proven(seconds)
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 # ── the clock itself ─────────────────────────────────────────────────────────────────────────────────────────

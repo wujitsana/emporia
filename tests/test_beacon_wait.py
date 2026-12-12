@@ -5,7 +5,6 @@ round lost for hours (`rand_game.BEACON_GIVE_UP_S`) ends a game, as a void that 
 Played under the real round rules on the test beacon (`tests/beacon_chain.py`): drand is late by withholding the
 round (`withhold`), time passes by moving the chain's one clock, and the relay looks rounds up for real (its cache,
 its remembered misses and the signature check)."""
-import asyncio
 import random
 import time
 
@@ -18,10 +17,10 @@ from emporia.game_kit import clock
 from emporia.modules import tesseract as T
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
-from emporia.routes.sessions import sweep_service_deadlines
 from tests import beacon_chain as BC
 from tests.test_beacon_contract import Relay
 from tests.test_spillway import _drop, _game, _gated, _served
+from tests.helpers.relay import sweep_deadlines as _sweep
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
@@ -29,10 +28,6 @@ pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51243))
-
-
-def _sweep():
-    asyncio.run(sweep_service_deadlines())
 
 
 def _dealt_game(client, chain):

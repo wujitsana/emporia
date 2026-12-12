@@ -10,6 +10,7 @@ from tests.test_posts_v2 import _body
 
 
 from tests.ids import stable_of
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
@@ -27,10 +28,6 @@ def _key(agent_id: str) -> str:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT public_key_hex FROM authorized_agents WHERE agent_id = ?",
                             (agent_id,)).fetchone()[0]
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def test_an_open_relay_is_as_before(client):

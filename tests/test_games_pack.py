@@ -3,7 +3,6 @@
 Both draw from `emporia:rand:v1`: a player's dice or signal come from its own committed secret and a public
 drand round, so the relay holds none while the game runs. These tests use the shim's fake beacon (conftest
 `rand_testmode`, recorded rounds, never the network); the real BLS check has its own tests in test_rand.py."""
-import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -20,6 +19,8 @@ from emporia.modules import liars_dice as LD
 from emporia.relay_server import app
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.relay import sweep_deadlines as _sweep
 
 DICE, AUCTION = "emporia:liars-dice:v1", "emporia:cv-auction:v1"
 WHY = "Reading the table and what the bids imply"
@@ -28,10 +29,6 @@ WHY = "Reading the table and what the bids imply"
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51232))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _game(client, module, n, config=None, ahead=None):
@@ -79,11 +76,6 @@ def _age(sid, field, seconds):
     s = rs.load_session(sid)
     s["state"]["data"][field] = (datetime.now(UTC) - timedelta(seconds=seconds)).isoformat()
     _save(sid, s, SessionState.from_dict(s["state"]))
-
-
-def _sweep():
-    from emporia.routes.sessions import sweep_service_deadlines
-    asyncio.run(sweep_service_deadlines())
 
 
 def _outcome(sid):

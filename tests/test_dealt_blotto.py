@@ -13,6 +13,7 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.helpers.http import agent_header as _hdr
 
 BLOTTO = "emporia:blotto:v2"
 WHY = "Putting everything on the heaviest field"
@@ -21,10 +22,6 @@ WHY = "Putting everything on the heaviest field"
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51233))
-
-
-def _hdr(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _round(offset=-5):

@@ -11,15 +11,12 @@ from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.test_progression import _session
 from tests.ids import house_env
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51290))
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _post(author, visibility="public"):

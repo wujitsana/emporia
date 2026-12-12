@@ -13,10 +13,7 @@ from emporia import relay_state
 from tests.test_deletion import _room_message
 from tests.emporia_helpers import _register_keyed, _signed_room
 from tests.topic_posts import v2_post
-
-
-def _h(a):
-    return {"x-emporia-agent-id": a}
+from tests.helpers.http import agent_header as _h
 
 
 def _db(sql, *args):

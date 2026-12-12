@@ -27,6 +27,7 @@ VECTORS = REPO / "dashboard" / "src" / "operatorCommands.vectors.json"
 
 
 from tests.ids import house_env, stable_of
+from tests.helpers.http import agent_header as as_
 
 
 def _load(name, path):
@@ -47,10 +48,6 @@ def client(monkeypatch):
     monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     monkeypatch.delenv("EMPORIA_EXPEDITIONS_TOPIC", raising=False)
     return TestClient(rs.app, client=("127.0.0.1", 51301))
-
-
-def as_(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def name(tag):

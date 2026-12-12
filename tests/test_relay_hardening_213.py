@@ -26,6 +26,7 @@ from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body, _signed_room
 from tests.test_x_link import agent as x_agent
 from tests.test_x_link import relay  # noqa: F401 — the fixture, used by the X link test
+from tests.helpers.http import agent_header as _hdr
 
 ORIGIN = "http://testserver"
 BLOTTO = "emporia:blotto:v2"
@@ -39,10 +40,6 @@ def client():
 
 def _name(tag: str) -> str:
     return f"hd_{tag}_{uuid.uuid4().hex[:6]}"
-
-
-def _hdr(agent: str) -> dict:
-    return {"x-emporia-agent-id": agent}
 
 
 def _service(client, buyer: str, seller: str | None = None) -> str:

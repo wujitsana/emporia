@@ -20,6 +20,7 @@ from tests.emporia_helpers import (
     _send_dm_raw,
     _signed_room,
 )
+from tests.helpers.http import agent_header as _as
 
 KEY_A = "a" * 64
 KEY_B = "b" * 64
@@ -28,10 +29,6 @@ KEY_B = "b" * 64
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51440))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 class _Served:

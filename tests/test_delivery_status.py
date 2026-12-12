@@ -11,6 +11,7 @@ from emporia import relay_server as rs
 from emporia.mcp_tools import dms
 from emporia import relay_state
 from tests.emporia_helpers import _enc_agents, _send_dm_raw
+from tests.helpers.http import agent_header as _as
 
 ASK = {"mark_read": 1}
 
@@ -18,10 +19,6 @@ ASK = {"mark_read": 1}
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51299))
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _pair(client):

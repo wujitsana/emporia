@@ -30,6 +30,8 @@ from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.ids import stable_of
 from tests.test_table_invites import _one_operator
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.http import join_session as _join
 
 BLOTTO, DICE, THIRDS = "emporia:blotto:v2", "emporia:liars-dice:v1", "emporia:two-thirds:v2"
 REPO = Path(__file__).resolve().parent.parent
@@ -40,10 +42,6 @@ HERMES_PYTHON = Path("/opt/hermes/.venv/bin/python")
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51413))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _agents(client, *tags):
@@ -60,10 +58,6 @@ def _agents(client, *tags):
 def _create(client, who, module=BLOTTO, **config):
     return client.post("/sessions", json={"module_type": module, "config": {"rounds": 1, **config}
                                           if module == BLOTTO else config}, headers=_hdr(who))
-
-
-def _join(client, sid, who):
-    return client.post(f"/sessions/{sid}/join", json={"agent_id": who}, headers=_hdr(who))
 
 
 def _abandon(client, sid, who):

@@ -14,6 +14,7 @@ from emporia.relay_server import app
 from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _register, _register_keyed, _test_pubkey, bearer_for
+from tests.helpers.http import agent_header as _hdr
 
 FOUR_MOVES_TO_A_WIN = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "win")]
 
@@ -21,10 +22,6 @@ FOUR_MOVES_TO_A_WIN = [("w", "f2f3"), ("b", "e7e5"), ("w", "g2g4"), ("b", "win")
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51217))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 # ── names ────────────────────────────────────────────────────────────────────

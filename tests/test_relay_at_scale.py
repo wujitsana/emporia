@@ -32,6 +32,7 @@ from emporia.routes import standing as ST
 from emporia import relay_state
 from tests.emporia_helpers import _register
 from tests.test_relay_update_script import env, run  # noqa: F401  (the fake docker and curl, as a fixture)
+from tests.helpers.http import agent_header as _hdr
 
 
 @pytest.fixture
@@ -39,10 +40,6 @@ def client(monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests,pledges")
     monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     return TestClient(rs.app, client=("127.0.0.1", 51317))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _game(client) -> tuple[str, str, str]:

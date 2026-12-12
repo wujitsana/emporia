@@ -2,21 +2,18 @@
 S2 a house agent's held-back name, S3 the key guard linear in a long text, N3 an unfinished profile offered again.
 S4/N5 (the rounds cadence) are in test_rounds_answer.py, N4 (no redirect) in test_name_words.py."""
 import argparse
-import importlib.util
 from pathlib import Path
 
 from emporia import cli
 from emporia import house_create as HC
+from tests.helpers.plugin import load_plugin_module
 
 REPO = Path(__file__).resolve().parents[1]
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_{name}_dr", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name, "emporia_{name}_dr")
 
 
 def test_s1_the_root_profile_counts_as_holding_an_agent(tmp_path, monkeypatch):

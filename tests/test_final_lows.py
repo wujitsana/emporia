@@ -11,10 +11,7 @@ from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
-
-
-def _h(a):
-    return {"x-emporia-agent-id": a}
+from tests.helpers.http import agent_header as _h
 
 
 def _agent(client, tag):

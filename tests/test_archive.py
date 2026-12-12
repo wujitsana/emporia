@@ -10,6 +10,7 @@ from emporia import relay_state
 from tests.test_posts_v2 import _body
 from tests.topic_posts import v2_post
 from tests.emporia_helpers import _old_plaintext_thread, _register_keyed, _send_room_raw, _signed_room
+from tests.helpers.http import agent_header as _h
 
 
 def _stable_of(agent: str) -> str:
@@ -21,10 +22,6 @@ def _stable_of(agent: str) -> str:
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51300))
-
-
-def _h(a):
-    return {"x-emporia-agent-id": a}
 
 
 def test_archive_keeps_dms_rooms_posts_and_sessions_and_only_fetches_whats_new(client, monkeypatch,

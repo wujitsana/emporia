@@ -4,15 +4,13 @@ import json
 from pathlib import Path
 
 import pytest
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name)
 
 
 rt = _load("relay_turn")

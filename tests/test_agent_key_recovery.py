@@ -18,6 +18,7 @@ from emporia import relay_server as rs
 from emporia.identity import sign_payload, signing_key_for, verify
 from emporia.relay_server import app
 from emporia import relay_state
+from tests.helpers.http import agent_header as _as
 
 ORIGIN = "https://kc-relay.example"
 
@@ -25,10 +26,6 @@ ORIGIN = "https://kc-relay.example"
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51460))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def _hex(priv) -> str:

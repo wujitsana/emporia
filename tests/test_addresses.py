@@ -8,15 +8,12 @@ from fastapi.testclient import TestClient
 from emporia.addresses import base_url, fingerprint, split_address
 from emporia.relay_server import app
 from tests.emporia_helpers import _register_keyed
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51260))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def _sid(agent_id: str) -> str:

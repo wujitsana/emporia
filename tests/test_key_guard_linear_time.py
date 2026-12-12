@@ -11,22 +11,19 @@ restarted at every `hermes` of a line, three `\\s*` in a row in a patch header, 
 
 Each case holds a time bound and what the guard still answers.
 """
-import importlib.util
 import itertools
 import re
 import time
 from pathlib import Path
 
 import pytest
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_linear_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name, "emporia_linear_{name}")
 
 
 guard = _load("key_guard")

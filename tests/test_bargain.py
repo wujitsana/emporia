@@ -21,6 +21,8 @@ from emporia.relay_server import app
 from emporia import relay_state
 from conftest import RAND_SECRETS, fake_beacon_sig, make_test_commit
 from tests.emporia_helpers import _register_keyed, _signed_action_body, _signed_client_action_body
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.relay import sweep_deadlines as _sweep
 
 BARGAIN = "emporia:bargain:v2"
 POOL = (3, 2, 1)
@@ -30,10 +32,6 @@ WHY = "Reading what they asked for and what they gave up"
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51231))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _game(client, config=None):
@@ -83,11 +81,6 @@ def _expire(sid, seconds_late=1, field="turn_started_at", window=None):
                     state=SessionState.from_dict(state), current_agent=s["current_agent"],
                     step_number=s["step_number"], status="active", participants=s["participants"],
                     created_at=s["created_at"], updated_at=datetime.now(UTC).isoformat())
-
-
-def _sweep():
-    from emporia.routes.sessions import sweep_service_deadlines
-    asyncio.run(sweep_service_deadlines())
 
 
 def _outcome(sid):

@@ -12,6 +12,7 @@ from emporia import agent_env, features, mcp_server
 from emporia import relay_modules as rm
 from emporia.relay_server import app
 from tests.emporia_helpers import _register
+from tests.helpers.http import agent_header as _h
 
 SERVICE = "emporia:service:v1"
 RETIRED = {"EMPORIA_ESCROW_NETWORK": "eip155:84532", "EMPORIA_ESCROW_CONTRACT": "0xabc",
@@ -21,10 +22,6 @@ RETIRED = {"EMPORIA_ESCROW_NETWORK": "eip155:84532", "EMPORIA_ESCROW_CONTRACT": 
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51261))
-
-
-def _h(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _deal(client, buyer, seller, **extra):

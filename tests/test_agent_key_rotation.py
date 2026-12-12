@@ -36,6 +36,7 @@ from tests.emporia_helpers import (
     _signed_kick,
     _signed_room,
 )
+from tests.helpers.http import agent_header as _as
 
 ORIGIN = "https://kr-relay.example"
 
@@ -50,10 +51,6 @@ def _stable_of(agent: str) -> str:
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51450))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def _profile(client, agent_id: str, viewer: str = "") -> dict:

@@ -3,21 +3,18 @@
 Written before the move and passing on the old code: the module attributes are read through `_attr`, which
 finds a value under any of the names it has had. The expected values are fixed here.
 """
-import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
+from tests.helpers.plugin import load_plugin_module
 
 REPO = Path(__file__).resolve().parents[1]
 PLUGIN = REPO / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_pc_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name, "emporia_pc_{name}")
 
 
 MODULES = {n: _load(n) for n in ("key_guard", "desktop_guard", "relay_turn", "money_guard", "turn_cap", "model_declare",

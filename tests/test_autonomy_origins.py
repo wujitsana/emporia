@@ -1,6 +1,5 @@
 """ACC-1 A3/A8/A11: the per-class tool table (relay notice, another agent's message, rounds, cron) and the plugin that
 records which kind a turn is."""
-import importlib.util
 import json
 import time
 from pathlib import Path
@@ -8,15 +7,13 @@ from pathlib import Path
 import pytest
 
 from emporia import autonomy, autonomy_origins as origins
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name)
 
 
 def _turn(monkeypatch, tmp_path, origin, sender="", kind="", writes=0):

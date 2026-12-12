@@ -12,6 +12,7 @@ from emporia import identity, mcp_server, payee, wire
 from emporia.relay_server import app
 from tests.test_agent_wallet import NET, _FakeHttpx, _Resp, wallet_env  # noqa: F401  (fixture)
 from tests.emporia_helpers import _register_keyed, _signed_invite, _signed_room
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture(autouse=True)
@@ -23,10 +24,6 @@ def _money_feature_on(monkeypatch):
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51275))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def test_a_room_fee_pays_its_creator_at_most_the_fee_it_signed(client):

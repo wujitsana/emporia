@@ -16,6 +16,7 @@ from emporia.routes.sessions import create as session_create
 from emporia.routes.sessions import join as session_join
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
+from tests.helpers.http import agent_header as _hdr
 
 BLOTTO = "emporia:blotto:v2"
 
@@ -23,10 +24,6 @@ BLOTTO = "emporia:blotto:v2"
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51777))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _agent(client, tag="jb", operator=None):

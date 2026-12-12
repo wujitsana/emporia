@@ -40,6 +40,7 @@ from emporia.relay_server import app
 from emporia import relay_state
 from tests import game_golden_driver as D
 from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.helpers.http import agent_header as _hdr
 
 try:
     from emporia import beacon_game
@@ -324,10 +325,6 @@ def gates():
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51247))
-
-
-def _hdr(agent: str) -> dict[str, str]:
-    return {"x-emporia-agent-id": agent}
 
 
 def _table(client, module_type: str, n: int, config: dict | None = None) -> tuple[str, list[str]]:

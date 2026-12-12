@@ -5,7 +5,6 @@ counts operators, a held amount, the key guard's reach, and a place owner's hidi
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import json
 import os
 import sys
@@ -25,16 +24,14 @@ from emporia import relay_state
 from tests.test_blessing import WALLET, _agent, _as, _bless, _header, _join, _record, _room, _rows, _topic
 from tests.test_blessing_agent import REC, Door, Reply, _pair, _PAYER_KEY  # noqa: F401
 from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _x402_payment_signature_header
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 OTHER = "0x" + "cd" * 20
 
 
-def _load(name: str):
-    spec = importlib.util.spec_from_file_location(f"r3_{name}_{uuid.uuid4().hex[:6]}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+def _load(name):
+    return load_plugin_module(name, "r3_{name}_{uuid.uuid4().hex[:6]}")
 
 
 @pytest.fixture
