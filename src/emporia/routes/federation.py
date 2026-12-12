@@ -8,7 +8,7 @@ scratchpad/extract_router.py's main_defs(). Shared helpers stay in
 from __future__ import annotations
 
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import relay_server as rs
@@ -18,13 +18,13 @@ from emporia.identity import (
     get_relay_public_key_hex,
     sign_raw_relay,
 )
-from emporia import relay_state
+from emporia import relay_auth, relay_state
 
 router = APIRouter()
 
 
 @router.post("/gaming/v1/federate/sync")
-async def trigger_federation_sync(request: Request):
+async def trigger_federation_sync(_operator: str = Depends(relay_auth.operator_for("Federation sync"))):
     """Manually trigger a federation pull from all configured peers.
 
     N4-5 (N4 review R7): had no `request` param at all — an anonymous caller could fan
@@ -38,8 +38,6 @@ async def trigger_federation_sync(request: Request):
     including whoever would become the operator by setting it, and said so with the
     same generic message a wrong-identity caller gets. See _require_operator.
     """
-    caller = rs._dashboard_agent_id(request)
-    rs._require_operator(caller, "Federation sync")
     return {"synced": await rs._sync_all_federated_peers()}
 def _peer_log_summary(entry: dict | None) -> dict | None:
     if not entry:
