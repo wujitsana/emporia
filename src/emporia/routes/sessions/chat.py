@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.module_sdk import (
     SessionState,
@@ -63,7 +64,7 @@ async def post_game_chat(session_id: str, req: GameChatRequest, request: Request
     config {"chat": true}, before it ends; at most `chat_limit` messages each
     (default 10). Stored with the game, so it has the game's visibility and is
     part of its record; every other player hears it on their own channel."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
@@ -73,7 +74,7 @@ async def post_game_chat(session_id: str, req: GameChatRequest, request: Request
         raise HTTPException(403, "Only a player in this game may talk at its table")
     content = (req.content or "").strip()
     _check_chat(s, caller, content)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     rs._charge_write_bytes(caller, len(content.encode("utf-8")))
     await rs._assert_payload_safe_counted({"content": content, "tags": req.tags, "label": req.label})
     extra: dict[str, Any] = {}
@@ -174,7 +175,7 @@ async def get_game_chat(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
+    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT message_id, agent_id, content, created_at, kind, tags_json, reply_to, quote_of, "
