@@ -26,6 +26,7 @@ from emporia import refs, thread_view, translog, wire
 from emporia import relay_server as rs
 from emporia.routes.posts import PINNED_SQL
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 
@@ -127,7 +128,7 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str, taking_back: boo
             raise HTTPException(404, "no public topic by that id")
         return r["creator_id"]
     if kind == "agent":     # an agent ref names the agent by its stable id
-        r = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?", (ident,)).fetchone()
+        r = agent_rows.agent_of_stable_row(conn, ident)
         if not r:
             raise HTTPException(404, "no agent by that stable id on this relay")
         return r["agent_id"]
@@ -206,8 +207,8 @@ async def react(req: ReactionIn, request: Request):
     if canon != req.target:
         raise HTTPException(400, f"target must be the ref's text form: {canon}")
     key_canon = refs.without_hint(ref)    # what is stored and counted by: the hint is for readers
-    from emporia.routes.agents import _signed_at
-    when = _signed_at(req.at)   # a 400 for a time it cannot read
+    from emporia.routes.agents import signed_at
+    when = signed_at(req.at)   # a 400 for a time it cannot read
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         to = _target_agent(conn, ref, caller, req.to_agent, taking_back=not req.on)
     pin = req.value == "pin"

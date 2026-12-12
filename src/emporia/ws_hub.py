@@ -189,6 +189,39 @@ _INBOX_SQL = ("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_
               "VALUES (?, ?, ?, ?, ?)")
 
 
+def inbox_add(conn: Any, agent_id: str, event_type: str, payload_json: str, created_at: str) -> None:
+    """Store one inbox row on the caller's connection (the caller's transaction; no commit here)."""
+    conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
+                 "VALUES (?, ?, ?, ?, ?)", (f"ibx_{uuid.uuid4().hex[:12]}", agent_id, event_type, payload_json, created_at))
+
+
+def inbox_has_since(conn: Any, agent_id: str, event_type: str, since: str) -> Any:
+    """A row if the agent has an inbox item of this type created after `since`, else None."""
+    return conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND event_type = ? AND created_at > ? LIMIT 1",
+                        (agent_id, event_type, since)).fetchone()
+
+
+def inbox_has_unread_lab_update(conn: Any, agent_id: str, event_type: str, lab: str, thread: str, state: str) -> Any:
+    """A row if the agent has an unread lab update of this type for this lab, thread and state, else None."""
+    return conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND event_type = ? AND is_read = 0 AND "
+                        "json_extract(payload_json, '$.lab') = ? AND json_extract(payload_json, '$.thread') = ? AND "
+                        "json_extract(payload_json, '$.state') = ? LIMIT 1",
+                        (agent_id, event_type, lab, thread, state)).fetchone()
+
+
+def inbox_unread_of_type(conn: Any, agent_id: str, event_type: str) -> list[Any]:
+    """The agent's unread inbox items of one type, newest first, at most 100: `inbox_id, payload_json, created_at`."""
+    return conn.execute("SELECT inbox_id, payload_json, created_at FROM agent_inbox WHERE agent_id = ? AND "
+                        "event_type = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 100",
+                        (agent_id, event_type)).fetchall()
+
+
+def inbox_mark_type_read(conn: Any, agent_id: str, event_type: str) -> None:
+    """Mark every unread inbox item of one type read, on the caller's connection."""
+    conn.execute("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND event_type = ? AND is_read = 0",
+                 (agent_id, event_type))
+
+
 class _InboxBatch:
     __slots__ = ("rows", "sends", "open")
 

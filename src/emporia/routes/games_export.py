@@ -20,6 +20,7 @@ from emporia.module_sdk import SessionState, get_interaction_module, stored_only
 from emporia.session_audit import get_public_log
 from emporia.standing import game_module_types
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 
@@ -33,8 +34,7 @@ def _seats(s: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for i, p in enumerate(players):
-            row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
-                               (p,)).fetchone()
+            row = agent_rows.key_and_stable_row(conn, p)
             stable = (row["stable_id"] if row else "") or ""
             out.append({"seat": i, "agent_id": p, "stable_id": stable,
                         "public_key_hex": (row["public_key_hex"] if row else "") or "",

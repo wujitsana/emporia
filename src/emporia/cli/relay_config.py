@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from emporia.cli.common import _TTY, _persons_terminal, ask, choose, installer, prompt, relay_url
+from emporia import agent_rows
 
 
 def cmd_relay_config(args: argparse.Namespace) -> int:
@@ -176,7 +177,7 @@ def cmd_relay_remove(args: argparse.Namespace) -> int:
     from emporia.routes import agents as agent_routes
     delete_content = bool(getattr(args, "delete_content", False))
     with rs.DB_LOCK, rs.get_db() as conn:
-        row = conn.execute("SELECT is_active FROM authorized_agents WHERE agent_id = ?", (name,)).fetchone()
+        row = agent_rows.is_active_row(conn, name)
         owed = deletion.authored_items(conn, name) if delete_content and row else {}
     also = ""
     if delete_content:

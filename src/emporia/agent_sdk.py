@@ -179,7 +179,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         label = held.get("EMPORIA_OPERATOR_LABEL", "").strip().lower()
         if not operators.valid_label(label):
             try:
-                label = (key_dir / f"{identity._keyfile_stem(name)}.operator").read_text().strip().lower()
+                label = (key_dir / f"{identity.keyfile_stem(name)}.operator").read_text().strip().lower()
             except OSError:
                 label = ""
         given: dict[str, Any] = {"operator_label": label if operators.valid_label(label) else "",
@@ -452,7 +452,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         from emporia import identity, identity_card, operators
         have = identity_card.operator_label()
         if not have:
-            path = identity.KEY_DIR / f"{identity._keyfile_stem(self.profile_id)}.operator"
+            path = identity.KEY_DIR / f"{identity.keyfile_stem(self.profile_id)}.operator"
             try:
                 have = path.read_text().strip().lower()
             except OSError:
@@ -1172,7 +1172,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     def _model_salts(self):
         from emporia import identity, model_commit
-        return model_commit.LocalSalts(identity.KEY_DIR / "model-commits" / f"{identity._keyfile_stem(self.profile_id)}.json")
+        return model_commit.LocalSalts(identity.KEY_DIR / "model-commits" / f"{identity.keyfile_stem(self.profile_id)}.json")
 
     async def reveal_models(self, session_id: str) -> dict[str, Any] | None:
         """Reveal, signed, the models this agent committed with its moves in a finished game (it is done by itself

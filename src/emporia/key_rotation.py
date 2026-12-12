@@ -53,7 +53,7 @@ class SignerIdentity:
 
 def in_signer(agent_id: str, key_dir: Path) -> bool:
     """The agent's identity key is held by its signer (its profile has only the `.signer.pub` marker)."""
-    return (key_dir / f"{identity._keyfile_stem(agent_id)}.signer.pub").is_file()
+    return (key_dir / f"{identity.keyfile_stem(agent_id)}.signer.pub").is_file()
 
 
 def _public_hex(priv: Any) -> str:
@@ -132,7 +132,7 @@ def rotate_identity_key(
     and `installed` is False. Returns `old_public_key`, `new_public_key`,
     `new_key_file`, `installed`, `kept_old_key_file` (None if the old key was
     not a file here) and `key_log` as the relay now holds it."""
-    stem = identity._keyfile_stem(agent_id)
+    stem = identity.keyfile_stem(agent_id)
     old_priv = load_agent_key(agent_id, key_dir, source, source_env)
     if isinstance(old_priv, SignerIdentity):
         return rotate_identity_key_in_signer(agent_id, key_dir, http, old_priv)
@@ -237,7 +237,7 @@ def rotate_identity_key_in_signer(agent_id: str, key_dir: Path, http: Any,
             raise RotationError(f"the relay refused the key change ({r.status_code}): {detail}")
         key_log = r.json()["key_log"]
     new_pub = signer.identity_commit(agent_id)
-    marker = key_dir / f"{identity._keyfile_stem(agent_id)}.signer.pub"
+    marker = key_dir / f"{identity.keyfile_stem(agent_id)}.signer.pub"
     marker.write_text(new_pub + "\n")
     return {"old_public_key": old_pub, "new_public_key": new_pub, "new_key_file": None, "installed": True,
             "kept_old_key_file": None, "key_log": key_log, "in_signer": True}

@@ -40,8 +40,11 @@ KEY_DIR = Path(os.getenv("EMPORIA_KEYS_DIR", "~/.hermes/keys")).expanduser()
 _KEYFILE_RE = re.compile(r"[^a-z0-9_-]+")
 
 
-def _keyfile_stem(profile_id: str) -> str:
+def keyfile_stem(profile_id: str) -> str:
     return _KEYFILE_RE.sub("_", profile_id.strip().lower()).strip("_-") or "default"
+
+
+_keyfile_stem = keyfile_stem   # the older name, still imported by tests
 
 
 # ============================================================================
@@ -49,7 +52,7 @@ def _keyfile_stem(profile_id: str) -> str:
 # ============================================================================
 
 def _key_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{_keyfile_stem(profile_id)}.priv"
+    return KEY_DIR / f"{keyfile_stem(profile_id)}.priv"
 
 
 def _write_secret_atomically(path: Path, data: bytes) -> None:
@@ -152,7 +155,7 @@ class IdentityInSigner(RuntimeError):
 
 
 def _signer_pub_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{_keyfile_stem(profile_id)}.signer.pub"
+    return KEY_DIR / f"{keyfile_stem(profile_id)}.signer.pub"
 
 
 def identity_in_signer(profile_id: str) -> str | None:
@@ -240,11 +243,11 @@ _ENC_KEY_RECOVERY_HINT = (
 def _enc_key_path(profile_id: str) -> Path:
     # Same sanitization as _key_path(), different suffix — so the two keys for one
     # profile sit side by side and neither can ever land on the other's filename.
-    return KEY_DIR / f"{_keyfile_stem(profile_id)}.x25519.priv"
+    return KEY_DIR / f"{keyfile_stem(profile_id)}.x25519.priv"
 
 
 def _enc_signer_pub_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{_keyfile_stem(profile_id)}.x25519.signer.pub"
+    return KEY_DIR / f"{keyfile_stem(profile_id)}.x25519.signer.pub"
 
 
 def encryption_in_signer(profile_id: str) -> str | None:
@@ -314,7 +317,7 @@ from emporia.key_source import RETIRED_ENC_KEYS_VAR
 
 
 def _retired_enc_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{_keyfile_stem(profile_id)}.x25519.retired"     # not *.priv: never read as an agent key
+    return KEY_DIR / f"{keyfile_stem(profile_id)}.x25519.retired"     # not *.priv: never read as an agent key
 
 
 def _parse_retired(text: str) -> list[str]:

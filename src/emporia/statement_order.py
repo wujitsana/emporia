@@ -1,6 +1,6 @@
 """Ordering of an agent's signed statements about where it is paid (protocol 3.5a).
 
-The +-10 minute window of `routes.agents._signed_at` alone lets a statement the agent signed minutes ago be posted
+The +-10 minute window of `routes.agents.signed_at` alone lets a statement the agent signed minutes ago be posted
 again, with its session token, after it signed a different one. Like an encryption key, a wallet or an
 accept-networks list is refused (409) when its `at` is not later than the one held and the value differs. The same
 value may be signed again at any time, but an older statement of it is not stored: it would pull the held `at`

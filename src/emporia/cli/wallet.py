@@ -48,10 +48,10 @@ def wallet_presence(profile: Path, agent_id: str) -> dict[str, bool]:
     linked — without reading any key or vault. One check for doctor, the
     overview and roles (P174)."""
     from emporia import agent_wallet as aw
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     dotenv = installer().harvest_env(profile) if (profile / ".env").exists() else {}
     key_dir = _key_file(profile, agent_id, "identity").parent
-    stem = _keyfile_stem(agent_id)
+    stem = keyfile_stem(agent_id)
     phrase = bool(dotenv.get(aw.PHRASE_SOURCE_VAR))
     return {fam: (key_dir / f"{stem}.x402.{suffix}").exists() or phrase or bool(dotenv.get(aw.KEY_SOURCE_VARS[fam]))
             for fam, suffix in (("evm", "secp256k1"), ("svm", "ed25519"))}
@@ -100,8 +100,8 @@ def _address_of(raw: bytes, solana: bool) -> str:
 def _address_in(key_dir: Path, agent_id: str, solana: bool) -> str | None:
     """The address of the wallet key file in `key_dir` (`NAME.x402.secp256k1` / `.ed25519`), or None: no file, or one
     that does not parse. Reads that one file, nothing else (a Hermes profile's keys folder, or `--dir KEYDIR`)."""
-    from emporia.identity import _keyfile_stem
-    f = Path(key_dir) / f"{_keyfile_stem(agent_id)}.x402.{'ed25519' if solana else 'secp256k1'}"
+    from emporia.identity import keyfile_stem
+    f = Path(key_dir) / f"{keyfile_stem(agent_id)}.x402.{'ed25519' if solana else 'secp256k1'}"
     try:
         return _address_of(f.read_bytes(), solana) if f.exists() else None
     except Exception:  # noqa: BLE001 — a key that does not parse is no wallet to show
@@ -287,10 +287,10 @@ def _phrase_state(profile: Path, agent_id: str) -> str:
     keeps, not yet backed up), "linked" (the operator's own variable or vault),
     or "" (none kept)."""
     from emporia import agent_wallet as aw
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     from emporia.key_source import ENV_KEY_NAMES
     key_dir = _key_file(profile, agent_id, "identity").parent
-    if (key_dir / f"{_keyfile_stem(agent_id)}.x402.phrase").exists():
+    if (key_dir / f"{keyfile_stem(agent_id)}.x402.phrase").exists():
         return "file"
     ref = (installer().harvest_env(profile) if (profile / ".env").exists() else {}).get(aw.PHRASE_SOURCE_VAR, "")
     if not ref.strip():
@@ -302,7 +302,7 @@ def _backup_phrase(profile: Path, agent_id: str) -> int:
     """P175: show a stored recovery phrase once, have it confirmed, then remove
     it from this machine. The wallets keep working from their keys."""
     from emporia import agent_wallet as aw
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     from emporia.key_source import ENV_KEY_NAMES, SOURCE_VARS, set_env_lines, unset_env_lines
     name = profile.name
     state = _phrase_state(profile, agent_id)
@@ -318,7 +318,7 @@ def _backup_phrase(profile: Path, agent_id: str) -> int:
               "which must never reach an agent or a log.")
         return 1
     key_dir = _key_file(profile, agent_id, "identity").parent
-    phrase_file = key_dir / f"{_keyfile_stem(agent_id)}.x402.phrase"
+    phrase_file = key_dir / f"{keyfile_stem(agent_id)}.x402.phrase"
     dotenv_file = profile / ".env"
     dotenv = installer().harvest_env(profile)
     phrase = " ".join((phrase_file.read_text() if state == "file"

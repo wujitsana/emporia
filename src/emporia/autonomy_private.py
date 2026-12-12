@@ -36,9 +36,9 @@ def _leaves(value: Any, under: str = ""):
 
 def live_commit_secrets(agent_id: str) -> list[str]:
     """Salts and nonces of this agent's games still in progress, from the files beside its keys."""
-    from emporia.identity import KEY_DIR, _keyfile_stem
+    from emporia.identity import KEY_DIR, keyfile_stem
     out: list[str] = []
-    stem = _keyfile_stem(agent_id) if agent_id else ""
+    stem = keyfile_stem(agent_id) if agent_id else ""
     files: list[Path] = []
     for kind in ("commitments",):
         d = KEY_DIR / kind

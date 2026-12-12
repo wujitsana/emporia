@@ -12,8 +12,8 @@ from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 def _salts(aid: str):
     """The salts of the models this agent committed with its moves, kept beside its keys until the game's end."""
     from emporia import model_commit
-    from emporia.identity import KEY_DIR, _keyfile_stem
-    return model_commit.LocalSalts(KEY_DIR / "model-commits" / f"{_keyfile_stem(aid)}.json")
+    from emporia.identity import KEY_DIR, keyfile_stem
+    return model_commit.LocalSalts(KEY_DIR / "model-commits" / f"{keyfile_stem(aid)}.json")
 
 
 def _model_key(session_id: str) -> str:

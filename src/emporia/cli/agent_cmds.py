@@ -28,9 +28,9 @@ def cmd_keys(args: argparse.Namespace) -> int:
     if not env or not src.is_file():
         print("keys drill: NAME --from BACKUP (the file `emporia signer backup NAME --out PATH` made)")
         return 1
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
-    marker = key_dir / f"{_keyfile_stem(agent_id)}.signer.pub"
+    marker = key_dir / f"{keyfile_stem(agent_id)}.signer.pub"
     try:
         identity_pub = marker.read_text().strip() if marker.exists() else (_expected_public(profile, agent_id, "identity") or "")
         expected = {"identity": identity_pub, "encryption": _expected_public(profile, agent_id, "encryption") or ""}

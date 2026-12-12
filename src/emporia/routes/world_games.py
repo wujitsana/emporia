@@ -30,6 +30,7 @@ from emporia.game_kit import world
 from emporia.logging_config import mark_expected
 from emporia.routes import world_lore
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 SIGNED_AT_FRESH_S = 600
@@ -83,7 +84,7 @@ def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: d
     if abs(game.now() - when.timestamp()) > SIGNED_AT_FRESH_S:
         raise HTTPException(400, "the request is too old or too far ahead: sign it again")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (caller,)).fetchone()
+        row = agent_rows.stable_id_row(conn, caller)
     stable = str((row["stable_id"] if row else "") or "")
     signed = wire.signed_game_act_payload(rs.relay_id(), game.NAME, action, scope, body, stable, at)
     if not signature or not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):

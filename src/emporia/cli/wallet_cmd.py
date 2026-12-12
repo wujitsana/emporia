@@ -88,9 +88,9 @@ def cmd_wallet(args: argparse.Namespace) -> int:
 
     if args.action == "store":     # P165: key files into the profile .env
         from emporia import agent_wallet as aw
-        from emporia.identity import _keyfile_stem
+        from emporia.identity import keyfile_stem
         key_dir = _key_file(profile, agent_id, "identity").parent
-        stem = _keyfile_stem(agent_id)
+        stem = keyfile_stem(agent_id)
         # P175: the keys only. A recovery phrase is backed up and removed, not moved.
         items = [(fam, f, aw.env_value(fam, f.read_bytes())) for fam, f in
                  (("evm", key_dir / f"{stem}.x402.secp256k1"), ("svm", key_dir / f"{stem}.x402.ed25519"))

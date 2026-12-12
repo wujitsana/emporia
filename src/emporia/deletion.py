@@ -33,6 +33,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from emporia import agent_rows
+
 KINDS = ("post", "agora_topic", "room_message", "dm_message", "game_chat", "chain-link")
 FRESH = timedelta(minutes=10)
 TOMBSTONE = ""          # what a removed item's text becomes
@@ -218,7 +220,7 @@ def remove_authored_by(conn, agent_id: str, by: str = "operator") -> dict[str, i
     """Remove everything `authored_items` lists, exactly as `POST /delete` does for each item (text erased,
     row kept), recording each as an operator removal with no signature. Returns how many of each kind."""
     at = datetime.now(UTC).isoformat()
-    stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+    stable = agent_rows.stable_id_row(conn, agent_id)
     stable_id = (stable["stable_id"] if stable else "") or ""
     done: dict[str, int] = {}
     for kind, items in authored_items(conn, agent_id).items():

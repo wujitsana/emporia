@@ -33,6 +33,7 @@ from emporia import wire_recognition as W
 from emporia.recognition_db import (Refused, _who, agent_units, now, operators_held, unit_of, units_held,
                                     wire_check_time, witness_of)
 from emporia import relay_state
+from emporia import agent_rows
 
 CATCH_UP_DAYS = 5
 MAX_DAYS_SHOWN = 366
@@ -85,7 +86,7 @@ def state(agent: str) -> dict[str, Any]:
     day, closes, ok = field.open_day(now())
     start_day()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
+        stable = agent_rows.stable_id_row(conn, agent)
         held = _held(conn, agent, day, (stable["stable_id"] if stable else "") or "")
     return {"day": day, "open": ok, "closes": recognition.iso(closes), "intended": held}
 

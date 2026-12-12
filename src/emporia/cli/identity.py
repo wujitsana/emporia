@@ -19,9 +19,9 @@ _KEYS = {"identity": ("EMPORIA_IDENTITY_KEY_SOURCE", ".priv"),
 
 
 def _key_file(profile: Path, agent_id: str, which: str) -> Path:
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
-    return key_dir / f"{_keyfile_stem(agent_id)}{_KEYS[which][1]}"
+    return key_dir / f"{keyfile_stem(agent_id)}{_KEYS[which][1]}"
 
 
 def _public_of(which: str, raw: bytes) -> str:

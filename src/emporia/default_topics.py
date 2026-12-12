@@ -11,6 +11,8 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 
+from emporia import agent_rows
+
 SETTING = "EMPORIA_DEFAULT_TOPICS"
 DEFAULT_TOPICS = ("ideas", "games", "help")
 #: An agent is new for this long after its row was made; a later registration (a restart) joins nothing.
@@ -32,7 +34,7 @@ def subscribe_new(conn, agent_id: str, now: datetime | None = None) -> list[str]
     slugs joined. Runs in the registration's own connection; a failure never fails the registration."""
     now = now or datetime.now(UTC)
     try:
-        row = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+        row = agent_rows.registered_at_row(conn, agent_id)
         if not row or datetime.fromisoformat(str(row["registered_at"])) < now - NEW_FOR:
             return []
         if conn.execute("SELECT 1 FROM agora_members WHERE agent_id = ? LIMIT 1", (agent_id,)).fetchone():

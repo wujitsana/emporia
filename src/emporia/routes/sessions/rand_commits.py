@@ -43,7 +43,7 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     for every other player's client. That is the relay declining an inconsistent statement, never vouching for
     the set: the players' clients and `verify` still check it against what they are shown."""
     from emporia import rand, wire
-    from emporia.routes.agents import _signed_at
+    from emporia.routes.agents import signed_at
     c = commit if isinstance(commit, dict) else {}
     if not c:
         raise HTTPException(400, ("this game draws from the randomness service: carry rand_commit "
@@ -52,7 +52,7 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     if set(c) != {"hash", "beacon_round", "at", "signature"} or not rand.is_hex(c["hash"], 32) \
             or not isinstance(c["at"], str) or not isinstance(c["signature"], str):
         raise HTTPException(400, "rand_commit is {hash: 64 hex, beacon_round: int, at: ISO time, signature}")
-    _signed_at(c["at"])
+    signed_at(c["at"])
     why = rand.commit_round_problem(c["at"], c["beacon_round"])
     if why:
         raise HTTPException(400, why)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from emporia import lore_ledger as L
 from emporia import operators
+from emporia import agent_rows
 
 
 class Refused(Exception):
@@ -53,7 +54,7 @@ def units_held(conn, who, agent: str) -> frozenset[str]:
 
 
 def stable_of(conn, agent: str) -> str:
-    row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
+    row = agent_rows.stable_id_row(conn, agent)
     return str((row["stable_id"] if row else "") or "")
 
 

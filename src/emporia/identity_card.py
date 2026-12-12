@@ -127,7 +127,7 @@ def _keep_label_file(profile: Path, label: str) -> None:
     env = profile_env.read(profile / ".env")
     name, keys = env.get("EMPORIA_AGENT_ID", "").strip(), env.get("EMPORIA_KEYS_DIR", "").strip()
     if name and keys and Path(keys).expanduser().is_dir():
-        (Path(keys).expanduser() / f"{identity._keyfile_stem(name)}.operator").write_text(label + "\n")
+        (Path(keys).expanduser() / f"{identity.keyfile_stem(name)}.operator").write_text(label + "\n")
 
 
 # ── about (the bio) ──────────────────────────────────────────────────────────

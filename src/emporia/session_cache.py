@@ -29,7 +29,7 @@ def _path(relay_url: str, agent_id: str) -> Path:
     except ValueError:
         origin = str(relay_url).rstrip("/").lower()
     tag = hashlib.sha256(origin.encode()).hexdigest()[:10]
-    return identity.KEY_DIR / "sessions" / f"{identity._keyfile_stem(agent_id)}-{tag}.json"
+    return identity.KEY_DIR / "sessions" / f"{identity.keyfile_stem(agent_id)}-{tag}.json"
 
 
 def load(relay_url: str, agent_id: str, now: float | None = None) -> tuple[str, float, str] | None:

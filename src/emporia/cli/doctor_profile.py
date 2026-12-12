@@ -31,11 +31,11 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
                  "would sign as one agent",
                  "never clone an Emporia profile: make a fresh one (`hermes profile create NEW`, then "
                  "`hermes emporia setup --agent-profile NEW`)")
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     linked_identity = inst.harvest_env(profile).get("EMPORIA_IDENTITY_KEY_SOURCE", "")
     if linked_identity:
         rep.ok("identity key linked (read from its source, not a file)")
-    elif not (key_dir / f"{_keyfile_stem(agent_id)}.priv").exists():
+    elif not (key_dir / f"{keyfile_stem(agent_id)}.priv").exists():
         rep.fail("no identity key", "it is created when the agent's MCP server first starts")
         return
     dotenv = inst.harvest_env(profile)

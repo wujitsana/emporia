@@ -96,7 +96,7 @@ def recover_identity_key(
     key's time ends now. `source`: where the identity key is kept when not in
     `key_dir`; the new key is then left in a file and `installed` is False.
     Returns what `key_rotation.rotate_identity_key` does, and `superseded`."""
-    stem = identity._keyfile_stem(agent_id)
+    stem = identity.keyfile_stem(agent_id)
     new_file = key_dir / f"{stem}.priv.new"
     held = in_signer(agent_id, key_dir)          # P293 (2c): the new key is made in the signer
     r = http.get(f"/agents/{agent_id}/key-log")
@@ -188,6 +188,6 @@ def _finish_in_signer(agent_id: str, key_dir: Path, *, old: str, log: list[dict[
     """P293 (2c): the signer's pending key becomes the agent's; the profile's marker follows."""
     from emporia import signer
     new = signer.identity_commit(agent_id)
-    (key_dir / f"{identity._keyfile_stem(agent_id)}.signer.pub").write_text(new + "\n")
+    (key_dir / f"{identity.keyfile_stem(agent_id)}.signer.pub").write_text(new + "\n")
     return {"old_public_key": old, "new_public_key": new, "new_key_file": None, "installed": True,
             "kept_old_key_file": None, "key_log": log, "superseded": superseded, "in_signer": True}

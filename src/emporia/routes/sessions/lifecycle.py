@@ -207,8 +207,8 @@ def _check_leave_signature(session_id: str, caller: str, at: str | None, signatu
     from emporia import wire
     stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
     if witness is None:
-        from emporia.routes.agents import _signed_at
-        _signed_at(at or "")
+        from emporia.routes.agents import signed_at
+        signed_at(at or "")
         signed = wire.signed_session_leave_payload(session_id, stable, at or "")
     else:
         signed = wire.signed_session_leave_v2_payload(session_id, stable, witness)

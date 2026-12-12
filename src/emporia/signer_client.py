@@ -168,9 +168,9 @@ class Opener:
 
     @classmethod
     def for_agent(cls, agent_id: str) -> Opener:
-        from emporia.identity import IdentityInSigner, _keyfile_stem
+        from emporia.identity import IdentityInSigner, keyfile_stem
         client = Client.from_env()
-        if not client.url or _keyfile_stem(client.agent_id) != _keyfile_stem(agent_id):
+        if not client.url or keyfile_stem(client.agent_id) != keyfile_stem(agent_id):
             raise IdentityInSigner(f"{agent_id}'s encryption keys are in its signer, but this process is set up "
                                    f"to ask it as {client.agent_id or 'no agent'}")
         return cls(client)

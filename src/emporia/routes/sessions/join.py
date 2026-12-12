@@ -65,8 +65,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         raise HTTPException(401, "a join is signed by the joining agent (at, signature over "
                                  "wire.signed_session_join_payload)")
     from emporia import wire
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     stable = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
     if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, wire.signed_session_join_payload(
             session_id, stable, req.at), req.signature):

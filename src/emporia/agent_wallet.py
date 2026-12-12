@@ -115,7 +115,7 @@ def no_desktop_control(what: str) -> None:
 
 def _key_base(agent_id: str) -> Path:
     s = _SCOPE.get()
-    return s.key_dir / f"{identity._keyfile_stem(agent_id)}.priv" if s is not None else identity._key_path(agent_id)
+    return s.key_dir / f"{identity.keyfile_stem(agent_id)}.priv" if s is not None else identity._key_path(agent_id)
 
 
 def _scoped_wallet():

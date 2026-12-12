@@ -77,7 +77,7 @@ def signer_dir() -> Path:
 
 
 def agent_dir(agent_id: str) -> Path:
-    return signer_dir() / "agents" / identity._keyfile_stem(agent_id)
+    return signer_dir() / "agents" / identity.keyfile_stem(agent_id)
 
 
 def own(path: Path) -> None:
@@ -907,7 +907,7 @@ def _agent(request: Request) -> str:
     # characters, so `ALICE` or ` alice` found alice's policy and token, while the
     # per-process counters (`_OPENS`, the open cap and its burst alert) and approvals keyed
     # the spelling: each new spelling started a fresh count.
-    if agent_id != identity._keyfile_stem(agent_id):
+    if agent_id != identity.keyfile_stem(agent_id):
         agent_id = ""
     want = policy(agent_id).get("token_sha256", "") if agent_id else ""
     if not (want and token and hmac.compare_digest(want, _hash(token))):

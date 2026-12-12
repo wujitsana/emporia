@@ -327,16 +327,16 @@ def doctor_identity_key(rep: Report, name: str, agent_id: str, key_dir: Path, li
     holding both, different, has two identities: its own tools sign with one and the
     console with the other, and one of them is refused (seen 11-04: 403 on sign-in).
     Only public halves are compared or shown."""
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     import httpx
 
     from emporia.key_source import KeySourceError, key32
-    path = key_dir / f"{_keyfile_stem(agent_id)}.priv"
-    marker = key_dir / f"{_keyfile_stem(agent_id)}.signer.pub"
+    path = key_dir / f"{keyfile_stem(agent_id)}.priv"
+    marker = key_dir / f"{keyfile_stem(agent_id)}.signer.pub"
     if marker.exists():     # P293: held by its signer — the profile has only the public half
         held = marker.read_text().strip()
-        enc_copy = key_dir / f"{_keyfile_stem(agent_id)}.x25519.priv"
-        if (key_dir / f"{_keyfile_stem(agent_id)}.x25519.signer.pub").exists() and enc_copy.exists():
+        enc_copy = key_dir / f"{keyfile_stem(agent_id)}.x25519.priv"
+        if (key_dir / f"{keyfile_stem(agent_id)}.x25519.signer.pub").exists() and enc_copy.exists():
             rep.fail(f"its encryption keys are in its signer but {enc_copy.name} is still here — anyone who "
                      f"can read the profile can read its messages",
                      "remove the copy here, after checking it is the same key: emporia signer status")
@@ -357,7 +357,7 @@ def doctor_identity_key(rep: Report, name: str, agent_id: str, key_dir: Path, li
                          f"emporia agent rotate-key {name}")
                 return
         rep.ok("identity key held by its signer — none in its profile"
-               + ("; its encryption keys too" if (key_dir / f"{_keyfile_stem(agent_id)}.x25519.signer.pub").exists()
+               + ("; its encryption keys too" if (key_dir / f"{keyfile_stem(agent_id)}.x25519.signer.pub").exists()
                   else ""))
         return
     file_pub = _ed25519_public(path.read_bytes()) if path.exists() and path.stat().st_size == 32 else ""

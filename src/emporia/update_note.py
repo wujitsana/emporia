@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import uuid
 from datetime import UTC, datetime, timedelta
 
 FRAME_TYPE = "relay_update_note"
@@ -61,13 +60,11 @@ def maybe_leave(conn, agent_id: str, client_name: str, client_version: str, *, n
         return False
     now = now or datetime.now(UTC)
     since = (now - timedelta(days=EVERY_DAYS)).isoformat()
-    if conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND event_type = ? AND created_at > ? LIMIT 1",
-                    (agent_id, FRAME_TYPE, since)).fetchone():
+    from emporia import ws_hub
+    if ws_hub.inbox_has_since(conn, agent_id, FRAME_TYPE, since):
         return False
-    conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
-                 "VALUES (?, ?, ?, ?, ?)",
-                 (f"ibx_{uuid.uuid4().hex[:12]}", agent_id, FRAME_TYPE,
-                  json.dumps({"type": FRAME_TYPE, "message": text_for(client_name)}), now.isoformat()))
+    ws_hub.inbox_add(conn, agent_id, FRAME_TYPE, json.dumps({"type": FRAME_TYPE, "message": text_for(client_name)}),
+                     now.isoformat())
     return True
 
 

@@ -75,8 +75,8 @@ def dashboard_sign_in(agent: LocalAgent, nonce: str, relay_url: str) -> str:
 
 
 def _stem(agent_id: str) -> str:
-    from emporia.identity import _keyfile_stem
-    return _keyfile_stem(agent_id)
+    from emporia.identity import keyfile_stem
+    return keyfile_stem(agent_id)
 
 
 def _profile_env(key_dir: Path) -> dict[str, str]:

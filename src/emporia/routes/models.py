@@ -67,8 +67,8 @@ async def reveal_models(session_id: str, req: ModelRevealRequest, request: Reque
         raise HTTPException(409, "a game's models are revealed when it is over, not before")
     if why := mc.reveals_problem(req.reveals):
         raise HTTPException(400, why)
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
     if not rs.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_model_reveal_payload(session_id, stable, req.reveals, req.at), req.signature):

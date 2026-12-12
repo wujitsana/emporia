@@ -7,6 +7,7 @@
     "hermes_plugin/emporia/x_proof.py",
     "src/emporia/agent_card_cli.py",
     "src/emporia/agent_image_cli.py",
+    "src/emporia/agent_rows.py",
     "src/emporia/agent_view.py",
     "src/emporia/avatars.py",
     "src/emporia/bio_draft.py",

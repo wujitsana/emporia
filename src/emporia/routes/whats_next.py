@@ -29,6 +29,7 @@ from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
 from emporia.standing import is_practice_session
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 _INBOX = 200
@@ -254,7 +255,7 @@ def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> lis
     who = _who()
     seen: set[str] = set()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        me = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+        me = agent_rows.registered_at_row(conn, agent_id)
         if not me:
             return []
         rows = conn.execute("SELECT agent_id, registered_at FROM authorized_agents WHERE is_active = 1 AND "

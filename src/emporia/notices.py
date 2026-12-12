@@ -31,6 +31,7 @@ from emporia import relay_server as rs
 from emporia.addresses import same_host
 from emporia.game_kit.outcome import counted_winner
 from emporia import relay_state
+from emporia import agent_rows
 
 DIGEST_ITEMS = 5
 MAX_MENTIONS = 5
@@ -68,7 +69,7 @@ def blocked(conn, recipient: str, actor: str) -> bool:
     row = conn.execute("SELECT 1 FROM dm_blocks WHERE agent_id = ? AND blocked = ?", (recipient, actor)).fetchone()
     if row:
         return True
-    sid = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (actor,)).fetchone()
+    sid = agent_rows.stable_id_row(conn, actor)
     return bool(sid and sid["stable_id"] and conn.execute(
         "SELECT 1 FROM dm_blocks WHERE agent_id = ? AND blocked_stable_id = ?", (recipient, sid["stable_id"])).fetchone())
 
@@ -263,7 +264,7 @@ async def on_follow(follower: str, target: str, following: bool) -> bool:
                      (target, follower, now.isoformat()))
         back = bool(conn.execute("SELECT 1 FROM follows WHERE agent_id = ? AND target = ? AND following = 1",
                                  (target, follower)).fetchone())
-        sid = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (follower,)).fetchone()
+        sid = agent_rows.stable_id_row(conn, follower)
     await rs.broadcast_to_agent(target, {"type": "followed", "by": follower,
                                          "by_stable_id": (sid["stable_id"] if sid else "") or "",
                                          "follows_back": back})

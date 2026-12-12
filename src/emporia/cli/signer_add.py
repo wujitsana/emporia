@@ -369,11 +369,11 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
             print("signer add: the signer's copy does not read back as written; nothing removed from the profile.")
             return 1
         ledger = agent_wallet._ledger_path(name)
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     # The payments in flight and the blessings given are the agent's own records, read by its process from the
     # profile's keys folder whoever signs (paid_inflight, blessing_local): they stay where they are. Dropping them
     # mid-payment would let a retry pay again. (The payee pins, payee_pins.json, are not `.x402.` files.)
-    old = [f for f in key_dir.glob(f"{_keyfile_stem(name)}.x402.*") if f.is_file() and not f.is_symlink()
+    old = [f for f in key_dir.glob(f"{keyfile_stem(name)}.x402.*") if f.is_file() and not f.is_symlink()
            and not f.name.endswith(_AGENT_RECORDS)]
     for f in old:
         if f.name.endswith(".spend.json"):
@@ -403,7 +403,7 @@ def _signer_add_identity(profile: Path, name: str) -> int:
     the profile keeps only its public half (`<agent>.signer.pub`). From then on
     every signature is the signer's, under its rules (the signer-phase-2 design note (kept outside the repo))."""
     from emporia import signer
-    from emporia.identity import _keyfile_stem, _write_secret_atomically
+    from emporia.identity import keyfile_stem, _write_secret_atomically
     env = {**installer().harvest_env(profile), **_mcp_env(profile)}
     for linked, what in ((env.get("EMPORIA_IDENTITY_KEY_SOURCE", ""), "identity"),
                          (env.get("EMPORIA_ENCRYPTION_KEY_SOURCE", ""), "encryption")):
@@ -418,12 +418,12 @@ def _signer_add_identity(profile: Path, name: str) -> int:
     if why := _unsafe_profile_key_dir(profile, key_dir):
         print(f"signer add: refused: {why}; nothing moved.")
         return 1
-    src = key_dir / f"{_keyfile_stem(name)}.priv"
+    src = key_dir / f"{keyfile_stem(name)}.priv"
     if src.is_symlink() or not src.is_file() or src.stat().st_size != 32:
         print(f"signer add: no identity key file for {name} at {src}; nothing moved.")
         return 1
-    enc_src = key_dir / f"{_keyfile_stem(name)}.x25519.priv"
-    enc_retired = key_dir / f"{_keyfile_stem(name)}.x25519.retired"
+    enc_src = key_dir / f"{keyfile_stem(name)}.x25519.priv"
+    enc_retired = key_dir / f"{keyfile_stem(name)}.x25519.retired"
     if enc_src.is_symlink() or not enc_src.is_file() or enc_src.stat().st_size != 32:
         print(f"signer add: no encryption key file for {name} at {enc_src}; nothing moved.")
         return 1
@@ -442,8 +442,8 @@ def _signer_add_identity(profile: Path, name: str) -> int:
         print("signer add: the signer's copy does not read back as written; nothing removed from the profile.")
         return 1
     signer.own(signer.agent_dir(name))
-    for marker, value in ((key_dir / f"{_keyfile_stem(name)}.signer.pub", pub),
-                          (key_dir / f"{_keyfile_stem(name)}.x25519.signer.pub", enc_pub)):
+    for marker, value in ((key_dir / f"{keyfile_stem(name)}.signer.pub", pub),
+                          (key_dir / f"{keyfile_stem(name)}.x25519.signer.pub", enc_pub)):
         try:
             _write_profile_marker(profile, marker, value)
         except OSError as e:

@@ -347,7 +347,7 @@ def _signer_for(agent_id: str):
         return None
     from emporia import signer_client
     client = signer_client.Client.from_env()
-    if not client.url or identity._keyfile_stem(client.agent_id) != identity._keyfile_stem(agent_id):
+    if not client.url or identity.keyfile_stem(client.agent_id) != identity.keyfile_stem(agent_id):
         raise Refused(f"{agent_id}'s identity key is in its signer, but this process is set up to ask the signer "
                       f"as {client.agent_id or 'no agent'} (EMPORIA_SIGNER_URL / EMPORIA_AGENT_ID)")
     return client

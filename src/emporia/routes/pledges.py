@@ -28,6 +28,7 @@ from emporia.logging_config import mark_expected
 from emporia.standing import is_practice_session
 from emporia import translog, wire
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
@@ -213,8 +214,8 @@ async def make_pledge(req: PledgeIn, request: Request):
     _on()
     caller = _caller(request)
     rs._enforce_agent_rate_limit(caller)
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     kind = PL.KINDS.get(req.kind)
     if kind is None:
         raise HTTPException(422, f"kind: one of {', '.join(PL.KINDS)}")
@@ -227,7 +228,7 @@ async def make_pledge(req: PledgeIn, request: Request):
     now = datetime.now(UTC)
     pid = PL.pledge_id_for(caller, req.nonce)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        if conn.execute("SELECT 1 FROM authorized_agents WHERE agent_id = ?", (req.to_agent,)).fetchone() is None:
+        if agent_rows.exists_row(conn, req.to_agent) is None:
             raise HTTPException(404, f"no agent {req.to_agent!r} on this relay")
         if conn.execute("SELECT 1 FROM pledges WHERE pledge_id = ?", (pid,)).fetchone():
             raise HTTPException(409, "a pledge with that nonce exists: pick a new nonce")
@@ -270,8 +271,8 @@ async def act_on_pledge(pledge_id: str, req: PledgeActIn, request: Request):
     _on()
     caller = _caller(request)
     rs._enforce_agent_rate_limit(caller)
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     found = load("WHERE pledge_id = ?", (pledge_id,))
     if not found or not _visible(found[0], caller):
         raise HTTPException(404, "no pledge by that id")

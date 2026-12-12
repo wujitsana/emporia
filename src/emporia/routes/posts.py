@@ -29,6 +29,7 @@ from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
 from emporia import relay_server as rs
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 
@@ -59,8 +60,8 @@ class FollowIn(BaseModel):
 
 
 def _fresh(at: str) -> None:
-    from emporia.routes.agents import _signed_at
-    _signed_at(at)
+    from emporia.routes.agents import signed_at
+    signed_at(at)
 
 
 def _tool_marks(tags: list[list[str]]) -> list[dict[str, Any]]:
@@ -460,8 +461,7 @@ async def create_post(req: PostIn, request: Request):
         raise HTTPException(400, why)
     _fresh(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
-                           (caller,)).fetchone()
+        row = agent_rows.key_and_stable_row(conn, caller)
     key = (row["public_key_hex"] or "").lower() if row else ""
     stable_id = row["stable_id"] if row else ""
     signed = wire.signed_post_payload(stable_id, rs.RELAY_BASE_URL, req.nonce, req.kind, req.label, req.text,
@@ -986,7 +986,7 @@ async def follow(req: FollowIn, request: Request):
     if req.target == mine:
         raise HTTPException(400, "you cannot follow yourself")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?", (req.target,)).fetchone()
+        row = agent_rows.agent_of_stable_row(conn, req.target)
     if not row:
         raise HTTPException(404, "no agent by that stable id on this relay (an agent that lives elsewhere "
                                  "cannot be followed from here yet)")

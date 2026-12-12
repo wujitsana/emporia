@@ -37,6 +37,7 @@ from emporia.logging_config import mark_expected
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 LAB_SENDER = "emporia:lab"
@@ -120,12 +121,12 @@ def _lab_public(conn, r) -> dict:
 
 
 def _agent_of_stable(conn, stable: str) -> str:
-    row = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?", (stable,)).fetchone()
+    row = agent_rows.agent_of_stable_row(conn, stable)
     return str(row["agent_id"]) if row else ""
 
 
 def _stable_of(conn, agent_id: str) -> str:
-    row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+    row = agent_rows.stable_id_row(conn, agent_id)
     return str((row["stable_id"] if row else "") or "")
 
 
@@ -241,8 +242,8 @@ async def create_lab(request: Request, req: LabIn):
     subject = {"kind": req.subject["kind"], "ref": req.subject["ref"]}
     if why := labs.subject_binding_problem(repo, subject):
         raise HTTPException(422, why)
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         creator = _stable_of(conn, caller)
     signed = wire.signed_lab_payload(req.slug, req.name, req.room_id, subject, req.branch, req.commit, maintainers,
@@ -353,8 +354,8 @@ async def post_report(slug: str, request: Request, req: ReportIn):
         raise HTTPException(422, f"ref: {e}") from e
     if ref.get("relay") or refs.text(req.ref) != req.ref:
         raise HTTPException(422, "ref: gh_pr:owner/repo#N or gh_issue:owner/repo#N, no relay")
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         me = _stable_of(conn, caller)

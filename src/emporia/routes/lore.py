@@ -38,6 +38,7 @@ from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.modules import lore as C
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 TOPIC = "lore"
@@ -369,8 +370,7 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
     # lab reports (public records: refs and agents)
     for r in conn.execute("SELECT lab_slug, ref_kind, ref_id, event, maintainer_id, author_stable, created_at "
                           "FROM lab_reports ORDER BY created_at"):
-        author = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?",
-                              (r["author_stable"],)).fetchone()
+        author = agent_rows.agent_of_stable_row(conn, r["author_stable"])
         add(f"{r['ref_kind']}:{r['ref_id']}", f"{r['lab_slug']}: {r['ref_kind']} {r['ref_id']} {r['event']}",
             [r["maintainer_id"], author["agent_id"] if author else ""], _ts(r["created_at"]))
     # public open rooms and topics
@@ -385,7 +385,7 @@ def _events(conn, units, house, since: float) -> list[dict[str, Any]]:
             [r["creator_id"]], _ts(r["created_at"]), [r["creator_id"]])
     # an agent's first public post or game on this relay
     for agent, (at, what) in first.items():
-        stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
+        stable = agent_rows.stable_id_row(conn, agent)
         if stable and stable["stable_id"]:
             add(f"agent:{stable['stable_id']}", f"{agent}: first {what} here", [agent], at, [agent])
     both = {**loose, **out}          # a strict event is the same event, taken in every mode
@@ -661,7 +661,7 @@ def _caller(request: Request) -> str:
 
 
 def _stable(conn, agent: str) -> str:
-    row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
+    row = agent_rows.stable_id_row(conn, agent)
     return str((row["stable_id"] if row else "") or "")
 
 
@@ -824,8 +824,7 @@ async def reveal(c: str, request: Request, req: RevealIn):
     if when is None or not lo - 120 <= when < hi + 120:
         raise HTTPException(422, "post.at: the passage was signed while the Write window was open")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
-                           (caller,)).fetchone()
+        row = agent_rows.key_and_stable_row(conn, caller)
         seals = [r for r in conn.execute("SELECT * FROM lore_seals WHERE chapter = ? AND what = 'passage' "
                                          "AND agent_id = ? ORDER BY seq DESC", (c, caller))]
         done = conn.execute("SELECT 1 FROM lore_reveals WHERE chapter = ? AND agent_id = ?", (c, caller)).fetchone()

@@ -121,8 +121,8 @@ def links_for(conn: Any, stable_ids: list[str]) -> dict[str, list[dict[str, Any]
 
 
 def _fresh(at: str) -> Any:
-    from emporia.routes.agents import _signed_at
-    return _signed_at(at)
+    from emporia.routes.agents import signed_at
+    return signed_at(at)
 
 
 @router.post("/agents/{agent_id}/links")

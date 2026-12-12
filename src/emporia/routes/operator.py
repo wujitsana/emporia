@@ -37,6 +37,7 @@ from emporia import progression, relay_modules
 from emporia import relay_server as rs
 from emporia.textcut import cut_at_word
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -215,7 +216,7 @@ def house(conn, window_s: int) -> dict[str, Any]:
     window_since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
     agents = []
     for a in names:
-        row = conn.execute("SELECT is_active FROM authorized_agents WHERE agent_id = ?", (a,)).fetchone()
+        row = agent_rows.is_active_row(conn, a)
         last = _last_active(conn, a)
         open_games = conn.execute(
             "SELECT COUNT(*) FROM sessions, json_each(sessions.participants_json) AS j WHERE j.value = ? "
@@ -530,7 +531,7 @@ async def operator_release_label(request: Request):
     if not operators.valid_label(label):
         raise HTTPException(400, f"a label looks like {operators.LABEL_EXAMPLE}")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (who,)).fetchone()
+        row = agent_rows.stable_id_row(conn, who)
         done = bool(row) and operators.release_label(conn, row["stable_id"], label,
                                                      rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
     if not done:

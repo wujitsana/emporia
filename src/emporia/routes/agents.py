@@ -756,7 +756,7 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     # with every offer, so a payer can check it too — a relay (or a stolen token)
     # can no longer put another wallet in its place unnoticed.
     from emporia import wire
-    _signed_at(req.at)
+    signed_at(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
@@ -784,7 +784,7 @@ async def set_accept_networks(agent_id: str, req: rs.SetAcceptNetworksRequest, r
     if len(nets) > 32 or not all(isinstance(n, str) and re.fullmatch(r"[a-z0-9-]{3,8}:[A-Za-z0-9_-]{1,32}", n)
                                  for n in nets):
         raise HTTPException(400, "networks must be at most 32 CAIP-2 ids (for example eip155:84532)")
-    _signed_at(req.at)
+    signed_at(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
@@ -912,7 +912,7 @@ async def rotate_agent_key(agent_id: str, req: KeyRotationRequest, request: Requ
     rs._require_caller_is(agent_id, request)
     rs._require_registered(agent_id)
     rs._enforce_agent_rate_limit(agent_id)
-    when = _signed_at(req.at)
+    when = signed_at(req.at)
     new = req.new_public_key_hex.strip().lower()
     if not re.fullmatch(r"[0-9a-f]{64}", new):
         raise HTTPException(400, "new_public_key_hex must be a 64-char lowercase hex string (Ed25519 public key)")
@@ -943,7 +943,7 @@ class RecoveryCommitmentRequest(BaseModel):
     signature: str  # Ed25519, by the current key, over wire.signed_recovery_commitment_payload()
 
 
-def _signed_at(at: str) -> Any:
+def signed_at(at: str) -> Any:
     """The `at` of a key log step: an ISO time near this relay's clock. Things the
     agent signs with a new key are dated by this relay's clock, and a key takes
     over at `at`: a step dated ahead would leave them looking unsigned."""
@@ -959,9 +959,9 @@ def _signed_at(at: str) -> Any:
 
 
 def _fresh_step_time(at: str, log: list[dict]) -> Any:
-    """`_signed_at`, and later than the last step of the log."""
+    """`signed_at`, and later than the last step of the log."""
     from emporia import wire
-    when = _signed_at(at)
+    when = signed_at(at)
     if log and (wire.when_of(log[-1]["at"]) or when) >= when:
         raise HTTPException(409, "at must be later than the agent's last key change")
     return when

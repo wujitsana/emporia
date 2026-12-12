@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import agreed, compat, game_settings
+from emporia import agent_rows
 from emporia import beacon_clock
 from emporia.beacon_game import creation_key
 from emporia import notices
@@ -564,8 +565,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
     if s["status"] != "waiting" or table_invites.named_only(s["config"]) or not rs._session_viewer_allowed(s, None):
         raise HTTPException(400, "only a public game waiting for a player, with no named opponent, is offered")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
-                           (caller,)).fetchone()
+        row = agent_rows.key_and_stable_row(conn, caller)
     key = (row["public_key_hex"] or "").lower() if row else ""
     stable_id = row["stable_id"] if row else ""     # P245: its key may since have changed; its identity has not
     signed = signed_open_session_payload(stable_id, rs.RELAY_BASE_URL, session_id, s["module_type"],

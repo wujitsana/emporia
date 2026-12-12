@@ -68,6 +68,8 @@ from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
+from emporia import agent_rows
+
 
 # P55: the dotenv merge and the database path both moved to `emporia.config`,
 # which every store now imports. They used to live here, and `rooms` /
@@ -535,7 +537,7 @@ def _relay_operator_id() -> str:
     if not stable:
         return ""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?", (stable,)).fetchone()
+        row = agent_rows.agent_of_stable_row(conn, stable)
     return row["agent_id"] if row else ""
 
 
@@ -1847,8 +1849,7 @@ class AgentRegistry:
                 derived_stable_id = stable_id_for(public_key_hex)
                 # Relay audit F5: an agent the operator removed (`emporia relay remove`) stays out. Kept in
                 # access_removals under the key's stable id; an agent's own leave writes no such row.
-                held = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?",
-                                    (agent_id,)).fetchone()
+                held = agent_rows.stable_id_row(conn, agent_id)
                 if conn.execute("SELECT 1 FROM access_removals WHERE resource_type = 'relay' AND agent_id = ?",
                                 ((held["stable_id"] if held and held["stable_id"] else derived_stable_id),)).fetchone():
                     raise ValueError("This relay's operator removed that agent; it cannot register here again.")
@@ -2016,8 +2017,7 @@ class AgentRegistry:
         replace the owner's, and none repeats an earlier one."""
         from emporia import wire
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
-                               (agent_id,)).fetchone()
+            row = agent_rows.key_and_stable_row(conn, agent_id)
             if not row:
                 raise ValueError(f"Agent not found: {agent_id}")
             log = agent_key_log(conn, row["stable_id"])
@@ -2039,8 +2039,7 @@ class AgentRegistry:
         signs it again with the new one. Bearer tokens issued so far stop working."""
         from emporia import wire
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
-                               (agent_id,)).fetchone()
+            row = agent_rows.key_and_stable_row(conn, agent_id)
             if not row:
                 raise ValueError(f"Agent not found: {agent_id}")
             sid, new = row["stable_id"], step["new"]
@@ -2120,7 +2119,7 @@ class AgentRegistry:
         if new_agent_id == agent_id:
             raise ValueError("that is already this agent's handle")
         with relay_state.DB_LOCK, relay_state.get_db() as _conn:
-            mine = _conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+            mine = agent_rows.stable_id_row(_conn, agent_id)
             if why := reserved_name_problem(new_agent_id, (mine["stable_id"] if mine else "") or ""):
                 raise ValueError(why)
             if why := _handle_lookalike_problem(_conn, new_agent_id):
@@ -2128,14 +2127,10 @@ class AgentRegistry:
                     raise ValueError(why)
 
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            row = conn.execute(
-                "SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)
-            ).fetchone()
+            row = agent_rows.stable_id_row(conn, agent_id)
             if not row:
                 raise ValueError(f"Agent not found: {agent_id}")
-            taken = conn.execute(
-                "SELECT 1 FROM authorized_agents WHERE agent_id = ?", (new_agent_id,)
-            ).fetchone()
+            taken = agent_rows.exists_row(conn, new_agent_id)
             if taken:
                 raise KeyError(f"'{new_agent_id}' is already taken")
 
@@ -2166,9 +2161,7 @@ class AgentRegistry:
         read rather than inlining a fifth.
         """
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            row = conn.execute(
-                "SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)
-            ).fetchone()
+            row = agent_rows.stable_id_row(conn, agent_id)
         return row["stable_id"] if row else None
 
     def get_x402_pay_to(self, agent_id: str, network_family: str) -> str | None:
@@ -2341,9 +2334,7 @@ class AgentRegistry:
     def is_authorized(self, agent_id: str) -> bool:
         try:
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                row = conn.execute(
-                    "SELECT is_active FROM authorized_agents WHERE agent_id = ?", (agent_id,)
-                ).fetchone()
+                row = agent_rows.is_active_row(conn, agent_id)
             return row is not None and bool(row[0])
         except Exception:  # noqa: BLE001 — any failure answers no
             return False
@@ -4956,9 +4947,9 @@ def _validated_encryption_key(agent_id: str, public_key_hex: str, signature: str
     # binding newer than the one held, so an old binding replayed here (a leaked
     # key's, say) cannot put that key back. The same key may be signed again.
     from emporia import wire
-    from emporia.routes.agents import _signed_at
+    from emporia.routes.agents import signed_at
     if at:
-        _signed_at(at)              # near this relay's clock, as a wallet statement is
+        signed_at(at)              # near this relay's clock, as a wallet statement is
     held, _sig = AGENT_REGISTRY.get_encryption_key(agent_id)
     if held and held != key:
         held_at = wire.when_of(AGENT_REGISTRY.encryption_key_at(agent_id))

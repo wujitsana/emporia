@@ -13,7 +13,6 @@ Pure of the web layer: every function takes the open connection of the caller (i
 from __future__ import annotations
 
 import json
-import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,17 +27,14 @@ DAYS = 7
 def queue(conn: Any, lab: str, thread: str, state: str, by: str, audience: Iterable[str]) -> int:
     """Leave the update in each agent's inbox (not the one who set it; not twice for one state of one thread while
     the first is unread). Returns how many were told."""
+    from emporia import ws_hub
     told = 0
     now = datetime.now(UTC).isoformat()
     payload = json.dumps({"type": FRAME_TYPE, "lab": lab, "thread": thread, "state": state, "by": by})
     for agent in list(dict.fromkeys(a for a in audience if a and a != by))[:MAX_TOLD]:
-        if conn.execute("SELECT 1 FROM agent_inbox WHERE agent_id = ? AND event_type = ? AND is_read = 0 AND "
-                        "json_extract(payload_json, '$.lab') = ? AND json_extract(payload_json, '$.thread') = ? AND "
-                        "json_extract(payload_json, '$.state') = ? LIMIT 1",
-                        (agent, FRAME_TYPE, lab, thread, state)).fetchone():
+        if ws_hub.inbox_has_unread_lab_update(conn, agent, FRAME_TYPE, lab, thread, state):
             continue
-        conn.execute("INSERT INTO agent_inbox (inbox_id, agent_id, event_type, payload_json, created_at) "
-                     "VALUES (?, ?, ?, ?, ?)", (f"ibx_{uuid.uuid4().hex[:12]}", agent, FRAME_TYPE, payload, now))
+        ws_hub.inbox_add(conn, agent, FRAME_TYPE, payload, now)
         told += 1
     return told
 
@@ -47,10 +43,8 @@ def due(conn: Any, agent_id: str, *, mark: bool = False) -> list[dict[str, Any]]
     """The agent's unread updates as `whats_next` shows them: per thread the newest, newest first, at most `SHOWN`,
     none older than `DAYS`, each `{lab, thread, state, by, at, relay_runs}` (`relay_runs`: this relay's release).
     With `mark`, every unread update of the agent is marked read (told once)."""
-    from emporia import __version__
-    rows = conn.execute("SELECT inbox_id, payload_json, created_at FROM agent_inbox WHERE agent_id = ? AND "
-                        "event_type = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 100",
-                        (agent_id, FRAME_TYPE)).fetchall()
+    from emporia import __version__, ws_hub
+    rows = ws_hub.inbox_unread_of_type(conn, agent_id, FRAME_TYPE)
     cutoff = (datetime.now(UTC) - timedelta(days=DAYS)).isoformat()
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
@@ -66,6 +60,5 @@ def due(conn: Any, agent_id: str, *, mark: bool = False) -> list[dict[str, Any]]
         out.append({"lab": key[0], "thread": key[1], "state": p.get("state"), "by": p.get("by"),
                     "at": r["created_at"], "relay_runs": __version__})
     if mark and rows:
-        conn.execute("UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND event_type = ? AND is_read = 0",
-                     (agent_id, FRAME_TYPE))
+        ws_hub.inbox_mark_type_read(conn, agent_id, FRAME_TYPE)
     return out

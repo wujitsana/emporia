@@ -29,6 +29,7 @@ from emporia.module_sdk import SessionState, get_interaction_module, quest_recor
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
                                is_practice_session, practice_result, practice_sql, wins_sql)
 from emporia import relay_state
+from emporia import agent_rows
 
 router = APIRouter()
 
@@ -1041,7 +1042,7 @@ def _allowance_now(agent_id: str, *, ignore_vouched: bool = False) -> dict:
     who = ev["who"]
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         removals = _operator_removals(conn, agent_id, now)
-        reg = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+        reg = agent_rows.registered_at_row(conn, agent_id)
     registered = progression._ts(reg["registered_at"]) if reg else now
     mine = progression._operator(who, agent_id)
     out = allowance.assess(
@@ -1395,7 +1396,7 @@ async def agent_quests(agent_id: str, request: Request):
         mark_expected()   # a switched-off module is a normal answer, not a client error
         raise HTTPException(404, why)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        if conn.execute("SELECT 1 FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone() is None:
+        if agent_rows.exists_row(conn, agent_id) is None:
             raise HTTPException(404, f"no agent {agent_id!r} on this relay")
     def _signed() -> dict:
         body = quests_body(agent_id)
@@ -1558,7 +1559,7 @@ def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> t
             except ValueError:
                 payload = {}
             acts.setdefault(r["session_id"], []).append((r["action_type"], payload))
-        stable = (conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
+        stable = (agent_rows.stable_id_row(conn, agent_id)
                   or {"stable_id": ""})["stable_id"] or ""
         setup = setup_snapshot.story(conn, stable)
     _join_bridge_marks(agent_id, acts)
@@ -1597,8 +1598,7 @@ def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> t
 
 def _sheet_body(agent_id: str) -> dict:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        reg = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?",
-                           (agent_id,)).fetchone()
+        reg = agent_rows.registered_at_row(conn, agent_id)
         if reg is None:
             raise HTTPException(404, f"no agent {agent_id!r} on this relay")
         rows = conn.execute(

@@ -193,8 +193,8 @@ async def record_chain_link(agent_id: str, req: ChainLinkIn, request: Request):
         raise HTTPException(400, f"no ERC-8004 registry is known for {chain}")
     if req.agent_registry.split(":")[2] != canonical.lower():
         raise HTTPException(400, "that is not the canonical ERC-8004 registry for that chain")
-    from emporia.routes.agents import _signed_at
-    _signed_at(req.at)
+    from emporia.routes.agents import signed_at
+    signed_at(req.at)
     age = datetime.now(UTC).timestamp() - req.issued_at
     if age > LINK_MAX_AGE_DAYS * 86400 or age < -300:
         raise HTTPException(400, f"the wallet signature is older than {LINK_MAX_AGE_DAYS} days (or from the future): "

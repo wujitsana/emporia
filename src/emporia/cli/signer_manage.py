@@ -125,8 +125,8 @@ def _signer_remove(args: argparse.Namespace) -> int:
             os.chown(spent_here, owner.st_uid, owner.st_gid)
     ident = signer.identity_path(name)
     if ident.exists():      # P293: the identity key comes back too, and the marker goes
-        from emporia.identity import _keyfile_stem
-        back = key_dir / f"{_keyfile_stem(name)}.priv"
+        from emporia.identity import keyfile_stem
+        back = key_dir / f"{keyfile_stem(name)}.priv"
         if back.exists():
             print(f"signer remove: {name} already has an identity key file at {back}; not replaced.")
             return 1
@@ -135,19 +135,19 @@ def _signer_remove(args: argparse.Namespace) -> int:
         if os.getuid() == 0:
             owner = profile.stat()
             os.chown(back, owner.st_uid, owner.st_gid)
-        (key_dir / f"{_keyfile_stem(name)}.signer.pub").unlink(missing_ok=True)
+        (key_dir / f"{keyfile_stem(name)}.signer.pub").unlink(missing_ok=True)
         moved.append("identity")
         enc = signer.encryption_path(name)
         if enc.exists():      # P293 (2b): and its encryption keys, the retired ones too
-            for held_file, here in ((enc, key_dir / f"{_keyfile_stem(name)}.x25519.priv"),
+            for held_file, here in ((enc, key_dir / f"{keyfile_stem(name)}.x25519.priv"),
                                     (enc.with_name("encryption.retired"),
-                                     key_dir / f"{_keyfile_stem(name)}.x25519.retired")):
+                                     key_dir / f"{keyfile_stem(name)}.x25519.retired")):
                 if held_file.exists():
                     _write_secret_atomically(here, held_file.read_bytes())
                     if os.getuid() == 0:
                         owner = profile.stat()
                         os.chown(here, owner.st_uid, owner.st_gid)
-            (key_dir / f"{_keyfile_stem(name)}.x25519.signer.pub").unlink(missing_ok=True)
+            (key_dir / f"{keyfile_stem(name)}.x25519.signer.pub").unlink(missing_ok=True)
             moved.append("encryption")
     unset_env_lines(profile / ".env", ["EMPORIA_SIGNER_URL", "EMPORIA_SIGNER_TOKEN"])
     merge_env_file(profile / ".env", {k: v for k, v in env.items()
@@ -313,7 +313,7 @@ def _signer_add_make(args: argparse.Namespace, url: str) -> int:
     gets only their public halves (the `.signer.pub` markers) and the signer's
     address; the agent then registers, signing through the signer."""
     from emporia import signer, signer_backends as sb
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     name = args.name
     profile = profile_dir(name)
     env = {**installer().harvest_env(profile), **_mcp_env(profile)}
@@ -331,7 +331,7 @@ def _signer_add_make(args: argparse.Namespace, url: str) -> int:
     if why := _unsafe_profile_key_dir(profile, key_dir):
         print(f"signer add --make: refused: {why}.")
         return 1
-    stem = _keyfile_stem(name)
+    stem = keyfile_stem(name)
     have = [f.name for f in (key_dir.glob(f"{stem}.*") if key_dir.is_dir() else [])
             if f.is_file() and not f.name.endswith(".signer.pub")
             and any(f.name.endswith(s) for s in (".priv", ".x25519.priv", ".x25519.retired", ".x402.secp256k1",
@@ -402,7 +402,7 @@ def _signer_add_sources(args: argparse.Namespace, url: str) -> int:
     import getpass
 
     from emporia import signer, signer_backends as sb
-    from emporia.identity import _keyfile_stem
+    from emporia.identity import keyfile_stem
     from emporia.key_source import SOURCE_VARS, unset_env_lines
     name = args.name
     profile = profile_dir(name)
@@ -422,7 +422,7 @@ def _signer_add_sources(args: argparse.Namespace, url: str) -> int:
             return 1
         refs[role] = ref.strip()
     key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
-    stem = _keyfile_stem(name)
+    stem = keyfile_stem(name)
     files = {"identity": f"{stem}.priv", "encryption": f"{stem}.x25519.priv", "evm": f"{stem}.x402.secp256k1",
              "svm": f"{stem}.x402.ed25519"}
     has = {r for r in sb.ROLES if env.get(SOURCE_VARS[r], "").strip() or (key_dir / files[r]).is_file()}
