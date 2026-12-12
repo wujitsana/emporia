@@ -25,6 +25,7 @@ from emporia.modules import blotto as BL
 from emporia.modules import spillway as SP
 from emporia.modules import tesseract as T
 from tests import beacon_chain as BC
+from tests.helpers.relay import true_beacon_sig as _sig
 
 SID = "sess_served"
 PLAYERS2, PLAYERS3 = ["a", "b"], ["a", "b", "c"]
@@ -48,11 +49,6 @@ def set_rounds(chain) -> None:
 @pytest.fixture(autouse=True)
 def _rounds(beacon_chain):
     set_rounds(beacon_chain)
-
-
-def _sig(rnd):
-    """The test beacon's true signature of `rnd`."""
-    return BC.active().sig(rnd)
 
 
 def _fetch(rnd, base=None):

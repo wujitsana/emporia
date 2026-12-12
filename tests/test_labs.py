@@ -19,6 +19,7 @@ from emporia import rooms as rooms_db
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.ids import house_env
+from tests.helpers.http import agent_header as as_
 
 REPO_NAME = "acme/widgets"
 
@@ -31,10 +32,6 @@ def client(monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMIFY", "quests")
     monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     return TestClient(rs.app, client=("127.0.0.1", 51311))
-
-
-def as_(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def name(tag):

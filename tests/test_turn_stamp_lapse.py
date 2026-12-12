@@ -6,7 +6,6 @@ as the one calling the tools. Now:
 * the plugin stamps a running unattended turn again at its tool calls (at most once a minute); a record already
   dropped is made again with its write budget spent;
 * the server reads a lapsed unattended record beside a live person's one as still running: the closed way."""
-import importlib.util
 import json
 import time
 from pathlib import Path
@@ -14,15 +13,13 @@ from pathlib import Path
 import pytest
 
 from emporia import autonomy, autonomy_origins as origins
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name)
 
 
 rt = _load("relay_turn")

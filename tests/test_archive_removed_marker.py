@@ -10,15 +10,12 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_room
+from tests.helpers.http import agent_header as _h
 
 
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51322))
-
-
-def _h(a):
-    return {"x-emporia-agent-id": a}
 
 
 def test_archive_read_marks_a_message_the_relay_removed_and_leaves_the_file(client, monkeypatch, tmp_path):

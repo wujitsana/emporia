@@ -29,6 +29,8 @@ from emporia.routes.sessions import _with_beacon
 from emporia.verify import verify_game
 from tests import beacon_chain as BC
 from tests.emporia_helpers import _confirm_closed_table, _register_keyed, _signed_action_body
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.relay import true_beacon_sig as _sig
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
@@ -145,10 +147,6 @@ def client():
     return TestClient(app, client=("127.0.0.1", 51240))
 
 
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
-
-
 def _game(client):
     agents = [f"rt{i}_{uuid.uuid4().hex[:6]}" for i in range(2)]
     for a in agents:
@@ -162,11 +160,6 @@ def _game(client):
     r = _confirm_closed_table(client, sid, agents[0])
     assert r.status_code == 200, r.text
     return sid, agents
-
-
-def _sig(rnd):
-    """The test beacon's true signature of `rnd`."""
-    return BC.active().sig(rnd)
 
 
 def _need(data):

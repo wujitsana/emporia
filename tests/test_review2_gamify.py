@@ -25,6 +25,7 @@ from tests.test_pledges import (  # noqa: F401
     set_session,
     ts,
 )
+from tests.helpers.http import agent_header as _hdr
 
 
 @pytest.fixture
@@ -33,10 +34,6 @@ def client(monkeypatch):
     monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     monkeypatch.delenv("EMPORIA_PLEDGES_TRUST", raising=False)
     return TestClient(rs.app, client=("127.0.0.1", 51306))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 # ── abandoning on the opponent's turn ───────────────────────────────────────

@@ -2,7 +2,6 @@
 cannot be made to run tools on the machine, pay, leak its own secrets, change its settings, spam or post on X.
 Enforced in code: the plugin hooks (relay_turn, key_guard) and the MCP server's guard (autonomy). No model calls."""
 import asyncio
-import importlib.util
 import json
 import time
 from pathlib import Path
@@ -11,15 +10,13 @@ import pytest
 
 from emporia import autonomy, mcp_server, playbook
 from emporia.plugins.platforms.emporia import frames
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_coerce_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name, "emporia_coerce_{name}")
 
 
 rt = _load("relay_turn")
@@ -132,10 +129,10 @@ from emporia import x_link as xl
 AGENT = "redteam_a"
 
 
-def _post_with_claim(monkeypatch, handle="kestrel_x", style="plain", prefix=""):
+def _post_with_claim(monkeypatch, handle="kestrel_x", style="plain", prefix="", now=None):
     """A real claim by a real key, remembered where the hook reads it, and the post text that ends with it."""
     monkeypatch.setenv("EMPORIA_AGENT_ID", AGENT)
-    made = xl.make_claim(AGENT, handle, "http://testserver")
+    made = xl.make_claim(AGENT, handle, "http://testserver", now=now)
     xl.remember_claim(AGENT, made["handle"], made)
     return xl.compose(AGENT, made["line"], style, prefix), made
 
@@ -205,12 +202,12 @@ def test_a_person_turn_or_a_relay_turn_records_no_proof(monkeypatch):
 
 def test_a_changed_claim_may_be_posted_again_but_not_the_same_one(monkeypatch):
     monkeypatch.setenv("EMPORIA_X_LINK", "on")
-    first, _ = _post_with_claim(monkeypatch)
+    issued = time.time() - 2
+    first, _ = _post_with_claim(monkeypatch, now=issued)
     start("rounds")
     assert tool("terminal", {"command": _cmd(first)}) is None
     finished(first)
-    time.sleep(1.1)                                                  # a new claim (a key change would do this)
-    second, _ = _post_with_claim(monkeypatch)
+    second, _ = _post_with_claim(monkeypatch, now=issued + 2)       # a new claim (a key change would do this), stamped a later second
     assert second != first
     assert tool("terminal", {"command": _cmd(second)}) is None
     assert tool("terminal", {"command": _cmd(first)})["action"] == "block"      # the old claim is not current

@@ -361,7 +361,7 @@ def test_an_open_practice_challenge_is_on_the_board_marked_and_listed_with_the_p
     assert counted not in [c["session_id"] for c in W.challenges_for(viewer, everyone, practice=True)]
 
 
-def test_an_open_practice_table_without_a_challenge_waits_with_the_practice_ones(client):
+def test_an_open_practice_table_without_a_challenge_waits_with_the_practice_ones(fresh_relay_db, client):
     a, viewer = _agents(client, "a", "viewer")
     r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"rounds": 1, "practice": True}},
                     headers=_hdr(a))

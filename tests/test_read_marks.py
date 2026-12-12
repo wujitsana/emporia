@@ -11,6 +11,7 @@ from emporia import relay_state
 from tests.emporia_helpers import _enc_agents, _send_dm_raw
 from tests.test_follow_notify import _agent, _post
 from tests.test_rooms_v2 import _room, _say
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
@@ -19,10 +20,6 @@ def client():
 
 
 ASK = {"mark_read": 1}      # what an agent's own tool calls send; nothing else does
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _unread(agent, *types):

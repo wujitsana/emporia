@@ -14,6 +14,7 @@ from tests.emporia_helpers import _old_plaintext_thread, _register_keyed, _signe
 
 
 from tests.ids import stable_of
+from tests.helpers.http import agent_header as _h
 
 
 def _stable_of(agent: str) -> str:
@@ -25,10 +26,6 @@ def _stable_of(agent: str) -> str:
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51290))
-
-
-def _h(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _delete(client, agent, kind, item, *, by=None, signer=None, at=None, only_own=False):

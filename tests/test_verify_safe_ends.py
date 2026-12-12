@@ -2,7 +2,6 @@
 Whatever the relay adds to a game on its own (a clock end, a wait for a beacon round, a repair of an old end) therefore
 goes to `metadata`, never `data` (review 11-24, finding 1). These tests run `verify_game` (the 2.1.0 check, unchanged
 in `verify.py`) on games the sweep ended, games that waited for a round, and games `beacon_resettle` settled."""
-import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -15,22 +14,18 @@ from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, SessionState
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
-from emporia.routes.sessions import sweep_service_deadlines
 from emporia.routes.sessions.finish import _store_clock_end
 from tests.emporia_helpers import edit_session_data as _edit
 from tests.test_spillway import _drop, _fake_or_real, _game, _gated, _record
 from emporia.verify import verify_game
 from emporia import relay_state
+from tests.helpers.relay import sweep_deadlines as _sweep
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(beacon, "verify", _fake_or_real)
     return TestClient(app, client=("127.0.0.1", 51244))
-
-
-def _sweep():
-    asyncio.run(sweep_service_deadlines())
 
 
 def _verdict(client, sid, agents):

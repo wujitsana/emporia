@@ -45,7 +45,6 @@ from emporia.game_kit import leavers
 from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
-from emporia.routes.sessions import sweep_service_deadlines
 from emporia.standing import game_module_types
 from emporia import relay_state
 from tests import test_games_pack as GP
@@ -58,6 +57,7 @@ from tests.test_follow_notify import _agent, _follow, _inbox
 from tests.test_posts_v2 import _post
 from tests.test_rooms_v2 import _room, _say
 from tests.test_spillway import _drop, _fake_or_real, _game, _gated, _hdr, _play
+from tests.helpers.relay import sweep_deadlines as _sweep
 
 ROOT = Path(__file__).resolve().parents[1]
 TAG = PREVIOUS_TAG
@@ -160,10 +160,6 @@ def run_prev(prev: Path, op: str, **payload) -> dict:
 def client(monkeypatch):
     monkeypatch.setattr(beacon, "verify", _fake_or_real)
     return TestClient(app, client=("127.0.0.1", 51246))
-
-
-def _sweep():
-    asyncio.run(sweep_service_deadlines())
 
 
 def _stale(sid):

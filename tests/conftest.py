@@ -226,6 +226,26 @@ def _init_test_db_for_every_module():
     # Teardown of the test root stays in pytest_sessionfinish (P60).
 
 
+@pytest.fixture
+def fresh_relay_db(tmp_path):
+    """The relay for this one test runs on a new, empty database, not the run's shared one.
+
+    For a test that lists "everything open" (tables, sessions, games today) and so would see every earlier test's
+    rows. Done as the shared setup above does it: the path is read through `relay_state` (the one binding) and
+    `EMPORIA_DB_PATH` (what `config.database_path()` reads), then `init_db()` makes the schema and reloads the
+    caches it keeps from the database (session floors, token revocations). After the test the shared path is back
+    and `init_db()` reloads those caches from the shared database again. Agents the test needs are registered in it."""
+    from emporia import relay_server, relay_state
+    path = tmp_path / "fresh_relay.sqlite3"
+    with pytest.MonkeyPatch.context() as mp:        # its own, so undoing it leaves the test's other patches alone
+        mp.setattr(relay_state, "DATABASE_PATH", path)
+        mp.setattr(relay_server, "DATABASE_PATH", path)        # the read-only alias some tests import
+        mp.setenv("EMPORIA_DB_PATH", str(path))
+        relay_server.init_db()
+        yield path
+    relay_server.init_db()
+
+
 # P270: reads from other relays go through `emporia.fetch.get`, which streams
 # within limits. Tests stand in for other relays by patching `httpx.get`, so here
 # it passes through to that; tests/test_fetch.py checks the limits with the real one back.

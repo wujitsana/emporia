@@ -28,6 +28,7 @@ from emporia.routes import standing as ST
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.topic_posts import v2_post
+from tests.helpers.http import agent_header as _as
 
 B_URL, C_URL, D_URL = "http://b-relay.test", "http://c-relay.test", "http://d-relay.test"
 H_URL = "http://h-relay.test"       # a host, when the app under test is a carrier
@@ -36,10 +37,6 @@ H_URL = "http://h-relay.test"       # a host, when the app under test is a carri
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51321))
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _agent(client, tag="st"):

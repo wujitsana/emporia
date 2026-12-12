@@ -23,7 +23,7 @@ def _wait(fn, what: str, seconds: float = 40.0):
         got = fn()
         if got:
             return got
-        time.sleep(0.5)
+        time.sleep(0.05)
     pytest.fail(f"timed out waiting for {what}")
 
 

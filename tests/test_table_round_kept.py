@@ -17,13 +17,10 @@ from emporia.relay_server import app
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import clocks, rand_commits
 from tests.emporia_helpers import _register_keyed
+from tests.helpers.http import agent_header as _hdr
 
 REAL_SIGNATURE = beacon_route.signature     # captured before the suite's autouse fake replaces it
 BARGAIN = "emporia:bargain:v2"
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _drand(monkeypatch):

@@ -12,13 +12,10 @@ from emporia import relay_server as rs
 from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _register_keyed
+from tests.helpers.http import agent_header as as_
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 LIARS = "emporia:liars-dice:v1"
-
-
-def as_(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 @pytest.fixture

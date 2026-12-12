@@ -17,15 +17,12 @@ from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _send_room_raw, _signed_invite, _signed_kick, _signed_room
 from tests.ids import stable_of
 from tests.test_posts_v2 import _post
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51913))
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _agent(client, tag="sp"):

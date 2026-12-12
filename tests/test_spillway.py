@@ -23,6 +23,7 @@ from emporia.routes import beacon as beacon_route
 from emporia.verify import verify_game
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_rand import R1000, R_LATE
+from tests.helpers.http import agent_header as _hdr
 
 SPILLWAY = "emporia:spillway:v1"
 WHY = "Reading the board and the gate before I drop"
@@ -32,10 +33,6 @@ M = S.SpillwayModule
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51241))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _sig(rnd):

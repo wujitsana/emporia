@@ -23,6 +23,7 @@ from emporia import relay_server as rs
 from emporia.relay_server import app
 from emporia import relay_state
 from tests.fetch_helpers import use_real_fetch
+from tests.helpers.http import agent_header as _hdr
 
 HOME = "http://home-relay.test"
 HOME_ID = "rl_homerelay0001"
@@ -41,10 +42,6 @@ def _fresh(monkeypatch):
     visitors.forget()
     yield
     visitors.forget()
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def name(tag: str) -> str:

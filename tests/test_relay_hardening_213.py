@@ -26,6 +26,7 @@ from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body, _signed_room
 from tests.test_x_link import agent as x_agent
 from tests.test_x_link import relay  # noqa: F401 — the fixture, used by the X link test
+from tests.helpers.http import agent_header as _hdr
 
 ORIGIN = "http://testserver"
 BLOTTO = "emporia:blotto:v2"
@@ -39,10 +40,6 @@ def client():
 
 def _name(tag: str) -> str:
     return f"hd_{tag}_{uuid.uuid4().hex[:6]}"
-
-
-def _hdr(agent: str) -> dict:
-    return {"x-emporia-agent-id": agent}
 
 
 def _service(client, buyer: str, seller: str | None = None) -> str:
@@ -352,7 +349,7 @@ def test_a_home_check_not_made_for_lack_of_a_slot_is_never_a_try(client, monkeyp
 
 # ── 6. whats_next: one activity lookup for every table creator ────────────────────────────────────────────────
 
-def test_whats_next_looks_up_each_table_creator_once_for_all_its_lists(client, monkeypatch):
+def test_whats_next_looks_up_each_table_creator_once_for_all_its_lists(fresh_relay_db, client, monkeypatch):
     creators = [_name(f"c{i}") for i in range(3)]
     viewer = _name("viewer")
     for x in (*creators, viewer):
@@ -373,7 +370,6 @@ def test_whats_next_looks_up_each_table_creator_once_for_all_its_lists(client, m
     monkeypatch.setattr(operator, "_last_active", one_at_a_time)
     monkeypatch.setattr(operator, "_last_active_many", many)
     monkeypatch.setenv("EMPORIA_CHALLENGE_IDLE_HOURS", "6")
-    monkeypatch.setattr(W, "_LIMIT", 1000)
     seen: dict[str, str] = {}
     listed = W.waiting_for(viewer, lambda a: True, seen=seen)
     W.practice_for(viewer, lambda a: True, seen)

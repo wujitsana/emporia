@@ -21,15 +21,12 @@ from tests.test_posts_v2 import _agent, _post
 from tests.test_reactions import _like
 from tests.test_rooms_v2 import _room, _say
 from tests.test_table_invites import _table
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51301))
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _inbox(client, agent):

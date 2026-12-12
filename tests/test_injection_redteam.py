@@ -9,7 +9,6 @@ Layers under test, for each attack:
 import base64
 import json
 import os
-from importlib import util
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,15 +17,13 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from emporia import crypto_box, mcp_surface, message_read, sealed_posts, wire
 from emporia.engine.guardrails import injection_flags, scan_payload
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 
 
 def _load(name):
-    spec = util.spec_from_file_location(f"emporia_rt_{name}", PLUGIN / f"{name}.py")
-    mod = util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name, "emporia_rt_{name}")
 
 
 guard, relay_turn = _load("key_guard"), _load("relay_turn")

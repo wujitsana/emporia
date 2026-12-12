@@ -13,6 +13,7 @@ from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _register_keyed
 from tests.test_progression import _register
+from tests.helpers.http import agent_header as as_
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 
@@ -20,10 +21,6 @@ NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 def row(agent, label="", days_ago=1.0, link=""):
     return {"agent_id": agent, "operator_label": label, "stable_id": f"stable-{agent}", "network_hash": "",
             "network_group": link, "registered_at": (NOW - timedelta(days=days_ago)).isoformat()}
-
-
-def as_(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 # ── fix 3: every label an agent has held ─────────────────────────────────────

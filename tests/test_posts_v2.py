@@ -12,15 +12,12 @@ from emporia import signing, wire
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.test_reactions import _like
+from tests.helpers.http import agent_header as _as
 
 
 @pytest.fixture
 def client():
     return TestClient(rs.app, client=("127.0.0.1", 51291))
-
-
-def _as(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _agent(client, tag="pv"):

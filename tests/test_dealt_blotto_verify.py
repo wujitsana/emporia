@@ -19,6 +19,7 @@ from emporia.modules import blotto as BL
 from emporia.relay_server import app
 from emporia.verify import verify_game
 from tests.emporia_helpers import _register_keyed, _signed_client_action_body
+from tests.helpers.http import agent_header as _hdr
 
 BLOTTO = "emporia:blotto:v2"
 WHY = "Putting everything on the heaviest field"
@@ -28,10 +29,6 @@ FIELDS = 9
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51234))
-
-
-def _hdr(a):
-    return {"x-emporia-agent-id": a}
 
 
 def _act(client, sid, who, action, payload):

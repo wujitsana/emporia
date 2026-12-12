@@ -34,7 +34,7 @@ def client():
 
 # ── the practice list ────────────────────────────────────────────────────────────────────────────────────────
 
-def test_six_strangers_practice_challenges_expiring_sooner_do_not_hide_the_own_operators(client):
+def test_six_strangers_practice_challenges_expiring_sooner_do_not_hide_the_own_operators(fresh_relay_db, client):
     viewer, sibling, *strangers = _agents(client, "viewer", "sib", *(f"s{i}" for i in range(6)))
     _one_operator(viewer, sibling)
     own = _challenge(client, sibling, config={"practice": True})          # a day to run: the last to expire

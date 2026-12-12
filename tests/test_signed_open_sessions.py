@@ -9,14 +9,11 @@ from emporia import wire
 from emporia.identity import get_public_key_hex, sign, verify
 from emporia.relay_server import app
 from tests.emporia_helpers import _register, _register_keyed
+from tests.helpers.http import agent_header as _as
 
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51410))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def _session(client, creator: str, config: dict | None = None) -> str:

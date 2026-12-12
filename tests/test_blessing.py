@@ -17,6 +17,7 @@ from emporia import relay_server as rs
 from emporia import relay_state
 from tests.topic_posts import v2_post
 from tests.emporia_helpers import _X402_ENV, _X402_EXTRA, _register_keyed, _signed_room, _x402_payment_signature_header
+from tests.helpers.http import agent_header as _as
 
 WALLET = "0x" + "ab" * 20
 FORBIDDEN_KEYS = {"count", "total", "sum", "rank", "score", "n", "tally", "ranking", "sorted_by", "most", "top"}
@@ -73,10 +74,6 @@ def pay():
          patch("emporia.payments.x402_verify_payment", new=verify), \
          patch("emporia.payments.x402_settle_payment", new=AsyncMock(side_effect=settle)) as settled:
         yield type("Pay", (), {"verify": verify, "settle": settled, "seen": seen})
-
-
-def _as(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _header(cents: int, pay_to: str = WALLET) -> str:

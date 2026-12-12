@@ -12,6 +12,7 @@ from emporia.relay_server import app
 from emporia import relay_state
 from tests.ids import stable_of
 from tests.emporia_helpers import _enc_agents, _publish_enc_key, _register_keyed, _signed_room
+from tests.helpers.http import agent_header as _as
 
 RELAY = "http://testserver"
 
@@ -19,10 +20,6 @@ RELAY = "http://testserver"
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51273))
-
-
-def _as(agent_id: str) -> dict:
-    return {"x-emporia-agent-id": agent_id}
 
 
 def _keyed(client, *agents: str) -> None:

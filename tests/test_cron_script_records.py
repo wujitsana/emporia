@@ -5,23 +5,20 @@ agent's tools (tests/test_key_guard_paths.py); here, what was written is recorde
 record exists, a changed script, a script with no entry or a recorded script that is gone counts as changed; a
 scheduled turn of a profile whose gate changed runs no tool at all."""
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
 
 from emporia import rounds
+from tests.helpers.plugin import load_plugin_module
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
 GATE, NOTICES = "emporia_rounds_gate.py", "emporia_notices.py"
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location(f"emporia_{name}", PLUGIN / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_plugin_module(name)
 
 
 notices = _load("notices")

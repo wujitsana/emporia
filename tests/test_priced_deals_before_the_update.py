@@ -20,6 +20,7 @@ from emporia.relay_server import app
 from emporia.routes import sessions as session_routes
 from emporia.routes.sessions.create import _price
 from tests.emporia_helpers import _register
+from tests.helpers.http import agent_header as _h
 
 SERVICE = "emporia:service:v1"
 PRICED = {"mode": "x402", "price": "10.00", "currency": "usd"}
@@ -28,10 +29,6 @@ PRICED = {"mode": "x402", "price": "10.00", "currency": "usd"}
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51262))
-
-
-def _h(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _old_deal(buyer: str, rules: dict, status: str = "waiting") -> str:

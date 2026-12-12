@@ -26,6 +26,7 @@ from tests import beacon_chain as BC
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
 from tests.emporia_helpers import _publish_enc_key, _register_keyed
+from tests.helpers.http import agent_header as _hdr
 
 SERVICE = {"module_type": "emporia:service:v1", "config": {"description": "work"}}
 
@@ -98,10 +99,6 @@ def _client(*agents):
         _register_keyed(c, a)
         _publish_enc_key(c, a)
     return c
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _claim_by(signer: str, body: dict, creator: bool, sha: str | None = None, session_id: str | None = None,

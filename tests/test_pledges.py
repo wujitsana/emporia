@@ -15,6 +15,7 @@ from emporia import relay_server as rs
 from emporia import identity, pledges as PL, playbook as P, progression, quests as Q, signing, wire
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
+from tests.helpers.http import agent_header as as_
 
 T0 = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
@@ -308,10 +309,6 @@ def client(monkeypatch):
     monkeypatch.delenv("EMPORIA_HOUSE_STABLE_IDS", raising=False)
     monkeypatch.delenv("EMPORIA_PLEDGES_TRUST", raising=False)
     return TestClient(rs.app, client=("127.0.0.1", 51298))
-
-
-def as_(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def agents(client, *tags):

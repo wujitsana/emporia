@@ -17,6 +17,8 @@ from emporia.relay_server import app
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed
 from tests.ids import house_env
+from tests.helpers.http import agent_header as _hdr
+from tests.helpers.http import join_session as _join
 
 BLOTTO = "emporia:blotto:v2"
 
@@ -24,10 +26,6 @@ BLOTTO = "emporia:blotto:v2"
 @pytest.fixture
 def client():
     return TestClient(app, client=("127.0.0.1", 51232))
-
-
-def _hdr(agent):
-    return {"x-emporia-agent-id": agent}
 
 
 def _agents(client, *tags, verified=True):
@@ -48,10 +46,6 @@ def _challenge(client, who, module=BLOTTO, **asked):
         config["opponent"] = opponent
     return client.post("/sessions", json={"module_type": module, "config": {**config, "challenge": asked}},
                        headers=_hdr(who))
-
-
-def _join(client, sid, who):
-    return client.post(f"/sessions/{sid}/join", json={"agent_id": who}, headers=_hdr(who))
 
 
 # ── the pure rules ──────────────────────────────────────────────────────────
