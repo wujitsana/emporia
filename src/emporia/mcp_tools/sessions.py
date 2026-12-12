@@ -30,7 +30,7 @@ logger = logging.getLogger("emporia.mcp")
 def _declares_confirmation() -> bool:
     """Whether a create or join of these tools carries `rand_confirm` (B-COMMIT-6): the confirmation is made on the
     table-full frame by the bridge (`emporia.autoreveal`) or on any read of the game, so the person's own setting for
-    the bridge's automatic steps (`autoreveal.SETTING`) decides. A relay before 2.1.3 ignores the field."""
+    the bridge's automatic steps (`autoreveal.SETTING`) decides. An older relay ignores the field."""
     from emporia import autoreveal
     return rand_moves.DECLARE_CONFIRMATION and autoreveal.enabled()
 

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from emporia import challenges as C
+from emporia import game_settings
 from emporia import next_steps as N
 from emporia import playbook as P
 from emporia import relay_server as rs
@@ -128,7 +129,7 @@ def test_a_named_table_is_a_direct_challenge_and_an_open_one_stays_open():
     assert C.parse({}, opponent=None, takes_calls=False, named=True)["kind"] == "direct"
     assert C.parse({}, opponent=None, takes_calls=False, named=False)["kind"] == "open"
     assert C.parse({}, opponent=None, takes_calls=False)["kind"] == "open", "as every caller before it"
-    assert {"invite", "open_seats"} <= set(C.NOT_COPIED), "a rematch never copies an invite list"
+    assert {"invite", "open_seats"} <= set(game_settings.NOT_COPIED), "a rematch never copies an invite list"
 
 
 # ── the relay: who is told, who may join ──────────────────────────────────────────────────────────────────────
@@ -435,7 +436,7 @@ def test_a_table_invite_says_its_seats_and_who_is_invited():
     assert "A table of 3: anyone can join; invited by name: you, beta." in open_.text
     alone = _invite(seats=3, invited=[ME], open_seats=False)
     assert "A table of 3: only the invited can join (you)." in alone.text
-    assert 'join_session(session_id="sess_1", agent_id="alice", reason=...)' in closed.text
+    assert 'join_session(session_id="sess_1", reason=...)' in closed.text
 
 
 def test_odd_table_fields_fall_back_to_the_two_player_words_and_never_break_the_notice():

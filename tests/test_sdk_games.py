@@ -74,6 +74,10 @@ def test_an_sdk_table_of_three_plays_tesseract_with_commitments_seals_and_open_s
         assert (await agents[0].tesseract())["success"]            # the overview
         for e in range(1, T.EPOCHS + 1):
             w.clock.advance(120 if e == 1 else 20)       # the first round waits for the commitments' drand round
+            for _ in range(60):                          # (a later round: one turn's lead after the round before it)
+                if (await agents[0].tesseract(sid)).get("ready"):
+                    break
+                w.clock.advance(3)
             for a in agents:
                 v = await a.tesseract(sid)
                 assert v.get("ready"), v
@@ -140,7 +144,8 @@ def test_every_beacon_game_is_created_with_a_commitment_and_a_reveal_carries_the
             made[g] = r["session_id"]
         for g, sid in made.items():
             assert rand_client._commits(tess.state(sid)).get(name), g        # the relay holds this agent's commitment
-            with pytest.raises(ValueError, match="not revealed"):      # B-DRAW-6: no secret before a signed end
+            # B-DRAW-6: no secret before a signed end (on a table still waiting, the witness it would sign stops it first)
+            with pytest.raises(ValueError, match="not revealed|not sent"):
                 await a._rand_fill(sid, tess.state(sid), "reveal", {})
             with a._rand_store_of(sid)() as saved:
                 payload = rand_client.reveal_payload(dict(saved))

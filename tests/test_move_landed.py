@@ -181,9 +181,10 @@ def play_by_notices(t, notices: bool) -> dict[str, Any]:
         mover = F.BC.data_of(s).get("to_move")
         if t.game.step(t, s):
             if notices:
+                over = F.BC.over(t.state())          # (after the last move nothing is left to note)
                 for a in t.agents:
                     if a != mover:
-                        assert t.tool(a, "_note_head", a, t.sid) == "noted"
+                        assert t.tool(a, "_note_head", a, t.sid) == ("nothing" if over else "noted")
             continue
         t.wait()
     raise AssertionError(f"not over: {t.last}")
@@ -200,7 +201,9 @@ def test_an_honest_spillway_game_whose_other_seat_is_woken_only_by_notices_is_co
 
 @pytest.mark.real_beacon
 def test_the_same_game_with_no_early_sight_reads_unverified_not_ok(relay, monkeypatch, capsys):  # noqa: F811
-    """The control: the other seat reads only when its own turn comes, after the round, so nothing covers the moves."""
+    """The control: the other seat reads only when its own turn comes, after the round, so nothing covers the moves (the
+    driver's own `move_landed` emulation, `Table.notice`, is turned off)."""
+    monkeypatch.setattr(F.BC.Table, "notice", lambda self, mover: None)
     t = relay.table(F.BC.GAMES[SPILLWAY]).open().deal()
     assert play_by_notices(t, notices=False)["status"] == "completed"
     played = F.played_from(relay, t)

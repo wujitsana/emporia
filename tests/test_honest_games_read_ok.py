@@ -101,15 +101,7 @@ ROWS = _rows()
 
 #: (row, reader) -> a finding of this file's own, reported to the beacon gate: honest play reads not-ok there today. The
 #: reader must still say not-ok (strict: a gap that closes is taken out of this table, so it never outlives the fault).
-KNOWN_GAPS: dict[tuple[str, str], str] = {
-    (BLOTTO, "script"): (
-        "dealt Blotto: no player commits, so `signed_commitments` has nothing to tie a key to and "
-        "`pinned_keys` returns None (scripts/verify_beacon.py:63), and the script says UNVERIFIED \"commitment "
-        "signatures: not checked\" (scripts/verify_beacon.py:216) for a game with nothing to check. Exit 3 for an honest "
-        "game; `verify_game` and the export check read it ok. Also: tests/test_beacon_properties.py:166 accepts "
-        "unverified here while tests/test_turn_witness.py::test_an_honest_game_of_each_drawing_game_reads_ok_in_all_three_readers "
-        "wants ok."),
-}
+KNOWN_GAPS: dict[tuple[str, str], str] = {}
 
 
 # ── the endings that may read "unverified" ──────────────────────────────────────────────────────────────────

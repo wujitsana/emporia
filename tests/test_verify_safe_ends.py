@@ -10,7 +10,7 @@ import pytest
 from conftest import fake_beacon_sig
 from fastapi.testclient import TestClient
 
-from emporia import beacon, beacon_resettle, rand
+from emporia import rand_game, beacon, beacon_resettle, rand
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, SessionState
 from emporia.relay_server import app
@@ -100,7 +100,7 @@ def test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifi
 def test_a_game_beacon_resettle_settled_keeps_its_end_in_metadata_and_nothing_in_data(client):
     # (the stale round is written into the stored moves by hand, so no verify can follow: the honest game below is the verify case)
     sid, agents, mover = _stale_one_drop_game(client)
-    named = rand.round_at(time.time()) - 8000
+    named = rand.round_at(time.time()) - int(rand_game.BEACON_GIVE_UP_S // rand.PERIOD_S) - 1000   # lost: past give-up
     def stale(data):
         data["moves"][0]["round"] = named
         data["turn_started_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()

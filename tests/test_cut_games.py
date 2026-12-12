@@ -8,6 +8,7 @@
 """
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from emporia import game_export
@@ -16,6 +17,9 @@ from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules, stored_onl
 from emporia.modules.blotto import BlottoModule
 from emporia.relay_server import app
 from emporia.verify import UNCHECKED, verify_game
+
+#: Under the real round rules (tests/test_beacon_rules_baseline.py): nothing here needs them off.
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 from tests.emporia_helpers import _register_keyed
 
 load_bundled_modules()

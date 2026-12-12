@@ -10,6 +10,9 @@ from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
 from emporia.relay_server import app
 from tests.emporia_helpers import _register_keyed
 
+#: Under the real round rules (tests/test_beacon_rules_baseline.py): nothing here needs them off.
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
+
 load_bundled_modules()
 V1_TYPES = {"emporia:spillway:v1": "emporia:spillway:v2", "emporia:tesseract:v1": "emporia:tesseract:v2"}
 

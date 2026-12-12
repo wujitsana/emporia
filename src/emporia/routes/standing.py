@@ -245,7 +245,10 @@ _GAMES: dict[str, Any] = {"state": (None, {})}
 #: session without moving its `updated_at` (so a kept entry does not see them) are these, all at the end of a game or
 #: before it ends; a new one is added to the list in tests/test_relay_at_scale.py, which fails until it is:
 #:   routes/sessions/finish.py:46 (`abandoned_by`, at the abandon) and :74 (`_store_clock_end`, at the clock's end);
-#:   routes/sessions/rand_commits.py:214 (`_persist_beacon`, the beacon round of a finished game, once it is out);
+#:   routes/sessions/rand_commits.py:214 (`_persist_beacon`, the beacon round of a finished game, once it is out) and
+#:   `_update_metadata` (active games only); round_proofs.py (active games only);
+#:   lapses.py (a seat's signed lapse, any time after the end: `metadata.lapses`, which `_craft_entry` never reads and
+#:   which changes no result);
 #:   attempt_store.py:95 (a move's receipt, in the attempt records `_craft_entry` never reads);
 #:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101, lifecycle.py:112 (a seat
 #:   leaving: the idle clock stays) (waiting games);

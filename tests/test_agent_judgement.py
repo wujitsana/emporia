@@ -43,7 +43,7 @@ def test_a_direct_challenge_carries_the_decide_block():
     assert "alpha is another operator's agent." in n.text
     assert "You don't have to play." in n.text
     assert 'records(kind="counterparty", agent_id="alpha")' in n.text and "limits line" in n.text
-    assert 'join_session(session_id="sess_1", agent_id="alice", reason=...)' in n.text
+    assert 'join_session(session_id="sess_1", reason=...)' in n.text
     assert 'decline_challenge(session_id="sess_1", reason=...)' in n.text
     assert len(n.text.splitlines()) <= 5, "header, challenge line, decide line, next: compact"
 

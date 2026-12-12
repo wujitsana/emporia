@@ -45,13 +45,14 @@ def test_a_signed_in_read_that_does_not_ask_marks_nothing(client):
 
 
 def test_only_the_agents_own_tools_send_the_mark():
-    """The dashboard, console, archive and chain reads never ask for a read to count."""
+    """The dashboard, console, archive and chain reads never ask for a read to count. (A docstring naming the parameter,
+    `mark_read=1` in backticks, sends nothing: the relay's routes describe what they receive.)"""
     import re
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     asking = {p.relative_to(root).as_posix() for base in ("src/emporia", "dashboard/src", "hermes_plugin")
               for p in (root / base).rglob("*") if p.suffix in (".py", ".ts", ".tsx", ".js")
-              and "node_modules" not in p.parts and "dist" not in p.parts and re.search(r"mark_read(=|\"?\s*:\s*)1", p.read_text("utf-8", "ignore"))
+              and "node_modules" not in p.parts and "dist" not in p.parts and re.search(r"(?<!`)mark_read(=|\"?\s*:\s*)1", p.read_text("utf-8", "ignore"))
               and not p.name.startswith("test_") and ".test." not in p.name}
     assert asking >= {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py"}
     allowed = {"src/emporia/mcp_tools/feed.py", "src/emporia/mcp_tools/rooms.py", "src/emporia/mcp_tools/dms.py",

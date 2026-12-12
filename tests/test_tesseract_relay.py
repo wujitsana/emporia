@@ -165,6 +165,7 @@ def test_a_player_who_is_out_is_told_so_and_cannot_seal_again(w):
     limit = int(w.state(sid)["state"]["data"]["move_time_limit_s"])
     for e in (1, 2):
         w.clock.advance(20)
+        w.until_ready(names[0], sid)
         for n in names:
             assert w.tools(n).push(sid, {"XY>X": 2})["success"]
         for n in names:
@@ -286,6 +287,7 @@ def test_the_view_is_bounded_private_and_names_the_next_tool(w):
     assert "target" not in json.dumps({k: x for k, x in v.items() if k not in ("you", "rules")}), "no target outside `you`"
     sizes = []
     for _e in range(1, 6):
+        w.until_ready(names[0], sid)
         v = w.tools(names[0]).view(sid)
         sizes.append(len(json.dumps(v)))
         for n in names:
@@ -349,14 +351,15 @@ def test_a_relay_that_does_not_offer_the_game_takes_no_new_table_but_keeps_the_r
     from conftest import signed_session_body
     body = signed_session_body(names[0], {"module_type": GAME, "config": {"players": 3}})
     r = w.client.post("/sessions", json=body, headers=w.hdr(names[0]))
-    assert r.status_code == 400 and "tesseract is not a game this relay offers" in r.text
+    assert r.status_code == 400 and "tesseract-v1 is not a game this relay offers" in r.text   # (v1: the setting name)
     assert w.client.get(f"/sessions/{sid}", headers=w.hdr(names[0])).status_code == 200
     monkeypatch.delenv("EMPORIA_GAMES")
     mods = relay_modules.advertise()
-    assert mods["tesseract"]["parts"] == ["tables"] and mods["tesseract"]["game"] == GAME
+    assert mods["tesseract"]["parts"] == ["tables"] and mods["tesseract"]["game"] == T.GAME_ID_V2   # (the default)
     assert not [t for t in relay_modules.tools_to_hide([mods]) if "tesseract" in t]
-    assert listed[GAME]["module_type"] in {m["module_type"] for m in w.client.get("/modules").json()["modules"]}
-    assert GAME in w.client.get("/health").json()["modules"]
+    plain = {m["module_type"] for m in w.client.get("/modules").json()["modules"]}
+    assert T.GAME_ID_V2 in plain and GAME not in plain, "the default offers v2; v1 only when named (tesseract-v1)"
+    assert T.GAME_ID_V2 in w.client.get("/health").json()["modules"]
     assert w.client.get("/tesseract").json()["rounds"] == 5
 
 
@@ -1160,7 +1163,7 @@ def test_the_board_names_the_round_it_stands_on_bound_to_its_epoch(w, monkeypatc
         conn.execute("INSERT OR IGNORE INTO beacon_rounds (round, signature, fetched_at) VALUES (?, ?, ?)",
                      (first, fake_beacon_sig(first), seen))
         conn.execute("UPDATE beacon_rounds SET fetched_at = ? WHERE round = ?", (seen, first))
-    w.clock.advance(20)
+    w.clock.advance(max(0.0, rand.round_time(first) - w.clock.t) + 1)     # (to the round's time: a turn's lead out)
     board = _draw_of(w, sid, names[0])
     assert "need_round" not in board and board["ready"] is True
     assert board["draw"] == {"epoch": 1, "round": first, "due_at": due(first), "stored": True,

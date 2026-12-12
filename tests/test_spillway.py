@@ -271,7 +271,13 @@ def _drop(client, sid, who, channel, rnd="fill"):
     data = _served(client, sid, who)["state"]["data"]
     payload = {"channel": channel}
     if rnd == "fill":
+        # as the 2.1.3 tools sign it: the round the client's lead names, and the witness of the head it read and the
+        # round it read it at (the next drop of the other seat shows this one's round was named in time, B-TURN-4)
+        from emporia import beacon_clock, rand, turn_witness
         payload = M().fill_move("drop", payload, data, time.time())
+        sess = _served(client, sid, who)
+        payload[turn_witness.KEY] = {"prev": turn_witness.head_of_session(sess),
+                                     "seen": rand.round_at(beacon_clock.now())}
     elif rnd is not None:
         payload["round"] = rnd
     return client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, "drop", payload, WHY))
@@ -764,9 +770,10 @@ def test_an_export_line_verifies_offline_and_a_forged_beacon_in_it_fails(finishe
 def test_fill_move_adds_a_round_later_than_the_last_and_the_pre_check_reads_the_served_state(client):
     now = 1_800_000_000.0
     data = {"rand": {"round": rand.round_at(now) - 3}, "moves": []}
-    assert M().fill_move("drop", {"channel": 3}, data, now) == {"channel": 3, "round": rand.round_at(now) + 5}
-    data = {"rand": {"round": 1}, "moves": [{"round": rand.round_at(now) + 9}]}
-    assert M().fill_move("drop", {"channel": 3}, data, now)["round"] == rand.round_at(now) + 10
+    assert M().fill_move("drop", {"channel": 3}, data, now) == {"channel": 3, "round": rand.client_turn_round(now)}
+    later = rand.client_turn_round(now) + 9          # a last move already named past the lead: one round after it
+    data = {"rand": {"round": 1}, "moves": [{"round": later}]}
+    assert M().fill_move("drop", {"channel": 3}, data, now)["round"] == later + 1
     assert M().fill_move("drop", {"channel": 3, "round": 4}, data, now) == {"channel": 3, "round": 4}
     assert M().fill_move("void", {"reason": "late_commit"}, data, now) == {"reason": "late_commit"}
     sid, agents = _game(client)

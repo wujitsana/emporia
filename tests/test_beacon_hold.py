@@ -57,6 +57,7 @@ def test_a_bargain_table_only_the_relay_cannot_read_is_neither_held_nor_voided_w
     clock runs as for any table, so a table nobody plays ends on it, not as a lost-round void."""
     chain = relay.chain
     monkeypatch.setattr(beacon_route, "signature", lambda rnd: None)      # the relay alone is blind
+    monkeypatch.setattr(rand_game, "BEACON_GIVE_UP_S", 6 * 3600)          # past the give-up time (72 h live) in seven hours
     game = dataclasses.replace(BC.GAMES[BARGAIN], config={"move_time_limit_s": 12 * 3600, "max_offers": 10})
     t = relay.table(game).open()
     round_no = _table_round(relay.raw(t.sid, t.agents[0]))

@@ -147,8 +147,7 @@ def check_witness(module: Any, session: dict[str, Any], witness: Any, *, present
     drawing = turn_witness.wants(module)
     if not present:
         if drawing and getattr(module, "WITNESS_REQUIRED", False):
-            raise HTTPException(400, "this game takes only witnessed acts: your tools sign with each act the log head "
-                                     "they read and the drand round they first read it at (a witness)")
+            raise HTTPException(400, compat.NO_WITNESS)
         if why := compat.witness_refusal(drawing, False):       # B-WITNESS-9: once no supported client lacks one
             raise HTTPException(400, why)
         return

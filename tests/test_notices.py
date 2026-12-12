@@ -591,9 +591,9 @@ def test_rounds_trouble_reads_the_job_state_and_its_last_run(monkeypatch, tmp_pa
             if argv[:2] == ["cron", "list"]:
                 return f"  0011223344aa [{state}]\n    Name:      Emporia — rounds\n"
             assert argv[:3] == ["cron", "runs", "0011223344aa"]
-            return (f"run1 claimed job=0011223344aa 2026-12-11T10:00:00+00:00\n"
-                    f"run0 {status} job=0011223344aa 2026-12-11T09:00:00+00:00\n"
-                    f"run9 failed job=0011223344aa 2026-12-10T09:00:00+00:00\n")
+            return (f"a1b2c3d4e5f1 claimed job=0011223344aa 2026-12-11T10:00:00+00:00\n"     # (Hermes's run ids are hex)
+                    f"a1b2c3d4e5f0 {status} job=0011223344aa 2026-12-11T09:00:00+00:00\n"
+                    f"a1b2c3d4e5f9 failed job=0011223344aa 2026-12-10T09:00:00+00:00\n")
         return run
     for state, status, want in (("paused", "ok", "off"), ("active", "failed", "failing"), ("active", "unknown", "failing"),
                                 ("active", "ok", "")):

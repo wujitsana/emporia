@@ -165,7 +165,8 @@ def test_everything_is_read_again_once_an_hour_whatever_the_keys_say(client, mon
 #: ends or within `_SETTLE_S` of its end (or that `_craft_entry` never reads what it writes).
 STATE_ONLY_WRITERS = {"attempt_store.py": 1, "relay_server.py": 1, "routes/sessions/create.py": 1,
                       "routes/sessions/finish.py": 2, "routes/sessions/invites.py": 1, "routes/sessions/lifecycle.py": 1,
-                      "routes/sessions/rand_commits.py": 1, "routes/sessions/sweeps.py": 1}
+                      "routes/sessions/rand_commits.py": 2, "routes/sessions/sweeps.py": 1,
+                      "routes/sessions/lapses.py": 1, "routes/sessions/round_proofs.py": 1}
 
 
 def test_every_write_that_leaves_updated_at_is_one_the_standing_cache_knows():
@@ -593,8 +594,8 @@ def test_schema_69_has_the_two_indexes():
 
 
 def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_and_one_new_table(tmp_path):
-    """Version 69 adds these indexes and one table (schema_v69.SQL: the superseded X confirmations); nothing in a
-    2.1.2 table changes."""
+    """Version 69 adds these indexes, one table (schema_v69.SQL: the superseded X confirmations) and the read-status
+    columns (each an added column with a default); nothing in a 2.1.2 table changes otherwise."""
     from emporia import schema_upgrade as U
     from tests.test_schema_upgrade import make_old
     path = tmp_path / "relay" / "emporia.sqlite3"
@@ -605,7 +606,9 @@ def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_and_one_new_t
     whats = [what for what, _ in plan.statements]
     for name in INDEXES_69:
         assert any(name in w for w in whats), whats
-    assert [w for w in whats if w.startswith(("create table", "add column"))] == ["create table x_confirmations_superseded"], whats
+    assert sorted(w for w in whats if w.startswith(("create table", "add column"))) == [
+        "add column authorized_agents.read_status_off", "add column dm_threads.read_through_a",
+        "add column dm_threads.read_through_b", "create table x_confirmations_superseded"], whats
 
 
 # ── 5. relay watch ──────────────────────────────────────────────────────────────────────────────────────────────

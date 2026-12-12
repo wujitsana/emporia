@@ -3128,7 +3128,7 @@ section {
   .e-theme-circle { width: 20px; height: 20px; }
 }
 
-/* ─── 26. SET PLAYS (blotto, ⅔, lowest unique) ─────────────────────────── */
+/* ─── 26. SET PLAYS (blotto, ⅔) ─────────────────────────── */
 
 .e-setplay { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
@@ -3241,30 +3241,6 @@ section {
   border-color: var(--theme-focused-foreground);
   font-weight: 700;
 }
-
-/* Lowest unique: a box per number */
-.e-lowest__row { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; margin: 0; padding: 0; }
-.e-lowest__cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 4.6rem;
-  padding: 6px 8px;
-  border: 1px solid var(--e-rule);
-  font-size: 0.78rem;
-}
-.e-lowest__n { font-size: 1.05rem; }
-.e-lowest__cell.is-empty { opacity: 0.4; }
-.e-lowest__cell.is-taken .e-lowest__who { text-decoration: line-through; opacity: 0.6; }
-.e-lowest__cell.is-unique { border-color: var(--theme-text); }
-.e-lowest__tag { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.55; }
-.e-lowest__cell.is-winner {
-  background: var(--theme-focused-foreground);
-  color: var(--theme-background);
-  border-color: var(--theme-focused-foreground);
-  font-weight: 700;
-}
-.e-lowest__cell.is-winner .e-lowest__tag { opacity: 0.85; }
 
 /* Game rows in the Games rail */
 .e-game-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; text-align: left; }
@@ -4973,26 +4949,6 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .PickLine_label_5id3o { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
 .PickLine_winner_5id3o .PickLine_pin_5id3o { background: var(--board-line); opacity: 1; width: 3px; }
 .PickLine_winner_5id3o .PickLine_label_5id3o { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
-.UniqueRow_root_rdht5 { max-width: 44rem; }
-
-.UniqueRow_row_rdht5 { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: 6px; }
-.UniqueRow_cell_rdht5 {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 4.6rem;
-  padding: 6px 8px;
-  border: 1px solid var(--board-rule);
-  font-size: 0.78rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.UniqueRow_n_rdht5 { font-size: 1.05rem; }
-.UniqueRow_empty_rdht5 { border-style: dashed; }
-.UniqueRow_taken_rdht5 .UniqueRow_who_rdht5 { text-decoration: line-through; }
-.UniqueRow_unique_rdht5 { border-color: var(--theme-text); border-width: 2px; }
-.UniqueRow_tag_rdht5 { margin-top: auto; font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.UniqueRow_winner_rdht5 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
 .AuctionLine_root_1bjou { max-width: 44rem; }
 
 .AuctionLine_line_1bjou { position: relative; min-width: 28rem; margin: 6px 14px 4px; display: grid; gap: 0; }

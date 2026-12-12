@@ -344,6 +344,8 @@ def test_a_move_from_someone_not_seated_or_without_its_signed_step_fails_and_is_
     del victim["step_number"]
     old = copy.deepcopy(r)
     old["session"].pop("creation", None)            # a game from before signed entries: "before P144", unchecked
+    for e in old["log"]:
+        e.pop("step_number", None)                  # (as such a record is: no entry of it carries a step)
     old_era = verify_game(**old)
     assert any(f["status"] == "unchecked" and "before P144" in f["detail"] for f in old_era["findings"])
     assert next(f for f in old_era["findings"] if f["check"] == "verdict")["status"] == "unchecked", \

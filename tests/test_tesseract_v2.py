@@ -107,9 +107,10 @@ def test_a_v2_phase_ends_at_its_deadline_round_and_a_phase_in_progress_names_it(
     assert silent["epochs"][0]["silent"] == ["b", "c"] and silent["phase"] in ("seal", "open")
 
 
-def test_v1_is_as_2_1_2_reads_it():
+def test_v1_is_as_2_1_2_reads_it(monkeypatch):
     """B-TURN-5, B-TURN-6: the seals only, and a silent round from the relay's deadline: the reason a v1 record with a silent seat reads
     "unverified" (`relay_word_problem`)."""
+    monkeypatch.setattr(rand, "MIN_TURN_LEAD_ROUNDS", 3)     # the real rule (conftest loosens it outside the real beacon)
     full = {p: _seal(V1) for p in SEATS}
     assert _first(_data(V1, full, {p: _open() for p in SEATS}))["round"] == R0 + 10
     seals = {p: _seal(V1) for p in SEATS[:2]}
@@ -118,7 +119,10 @@ def test_v1_is_as_2_1_2_reads_it():
     assert "sealed nothing" in T.TesseractModule().relay_word_problem(data, {})
     why = T.TesseractModuleV2().relay_word_problem({**data, "game": V2}, {})
     assert "sealed nothing" in why and "c in round 1" in why, "v2 says which seat and round (B-TURN-6)"
-    assert T.TesseractModuleV2().relay_word_problem(_table(V2), {}) == "", "every seat acted: nothing to say"
+    every = _table(V2)
+    for key in ("seals", "opens"):            # every round, not only the first (later rounds are silent otherwise)
+        every[key] = {str(e): every[key]["1"] for e in range(1, T.EPOCHS + 1)}
+    assert T.TesseractModuleV2().relay_word_problem(every, {}) == "", "every seat acted: nothing to say"
     late = T.TesseractModuleV2().relay_word_problem(_table(V2, opened=("a", "b")), {})
     assert "sealed and did not open" in late and "c in round 1" in late, late
 

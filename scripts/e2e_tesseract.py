@@ -58,7 +58,7 @@ class World:
     """A throwaway relay with Tesseract on, scripted agents, the fake clock and the test beacon."""
 
     def __init__(self, client):
-        from emporia import rand, rand_client, rand_game
+        from emporia import beacon_clock, rand, rand_client, rand_game
         from emporia import relay_server as rs
         from emporia.routes import beacon as beacon_route
         self.client, self.rs = client, rs
@@ -71,6 +71,7 @@ class World:
             self._undo.append((obj, name, getattr(obj, name)))
             setattr(obj, name, value)
         patch(rand_game, "now", lambda: datetime.fromtimestamp(self.clock.t, UTC))
+        patch(beacon_clock, "now", lambda *a, **k: self.clock.t)  # (the witness check and the clients' reads: one clock)
         patch(rand, "MIN_LEAD_ROUNDS", -10**6)          # as conftest's `rand_testmode`: any round may be named
         patch(rand, "MIN_TURN_LEAD_ROUNDS", -10**6)
         patch(beacon_route, "signature", fake_beacon_sig)
@@ -153,9 +154,17 @@ class World:
             return r.status_code, (r.json() if r.content else {})
 
         def act(sid: str, action_type: str, payload: dict, rationale: str, say: str = "") -> dict:
+            # as this release's tools sign it: with the witness (`turn_witness.fill`) from this seat's record
+            from emporia import rand, turn_witness
+            from emporia.module_sdk import get_interaction_module
+            _, sess = get(f"/sessions/{sid}")
+            payload = turn_witness.fill(get_interaction_module(sess["module_type"]), action_type, payload, sess,
+                                        lambda: secret(sid), lambda: True, lambda: rand.round_at(self.clock.t), me=agent)
             body = _signed_action_body(self.client, sid, agent, action_type, payload, rationale, say=say)
             r = self.client.post(f"/sessions/{sid}/action", json=body)
             d = r.json()
+            if r.status_code == 200:
+                self.move_landed(sid, agent)
             return {"success": True, **d} if r.status_code == 200 else {"success": False, "error": d.get("detail"),
                                                                         "detail": d}
 
@@ -174,7 +183,30 @@ class World:
         return TC.Table(agent, get=get, act=act, private=private, secret=secret, sealed=sealed, now=self.clock,
                         sleep=lambda s: self.clock.advance(s))
 
+    def move_landed(self, sid: str, mover: str) -> None:
+        """What the relay's `move_landed` frame makes each other seat's bridge do (`mcp_tools.sessions._note_head`):
+        note the new head's first sight in that seat's record, before the round a later act names."""
+        from conftest import RAND_SECRETS
+
+        from emporia import rand, turn_witness
+        for other in self.state(sid).get("participants") or []:
+            if other == mover or (sid, other) not in RAND_SECRETS:
+                continue
+            sess = self.client.get(f"/sessions/{sid}", headers=self.hdr(other)).json()
+            s, nonce = RAND_SECRETS[(sid, other)]
+            turn_witness.note(self.secrets.setdefault((sid, other), {"s": s, "nonce": nonce}), sess,
+                              lambda: rand.round_at(self.clock.t))
+
     # ── time ─────────────────────────────────────────────────────────────────────────────────────
+    def until_ready(self, agent: str, sid: str, step_s: float = 3.0, most: int = 60) -> None:
+        """The clock moved on until `agent`'s board of table `sid` is ready: the round's draw is out (one turn's lead,
+        `rand.CLIENT_TURN_LEAD_ROUNDS`, after the round before it). A no-op when it already is."""
+        for _ in range(most):
+            if self.tools(agent).view(sid).get("ready"):
+                return
+            self.clock.advance(step_s)
+        raise AssertionError(f"the round never opened: {self.tools(agent).view(sid)}")
+
     def sweep(self) -> None:
         import asyncio
 

@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 
 from emporia import compat, turn_witness
+from emporia import relay_server  # noqa: F401  (the hub first: the session routes import it; the cycle goes with S5)
 from emporia.routes.sessions.action import check_witness
 from tests import beacon_chain as BC
 from tests import beacon_forgery as F
@@ -34,7 +35,12 @@ def test_today_a_relay_still_takes_an_unwitnessed_act_and_a_claim_less_entry(mon
     assert compat.OLDEST_SUPPORTED == "2.1.2" and not compat.witness_required()
     assert compat.witness_refusal(True, False) == "" and compat.claim_refusal(True, False) == ""
     for module_type in GAMES_THAT_DRAW:
-        check_witness(F.module_of(module_type), {"session_id": "sess_x"}, None, present=False)    # taken: no raise
+        module = F.module_of(module_type)
+        if getattr(module, "WITNESS_REQUIRED", False):      # Tesseract v2: no unwitnessed act, whatever the floor
+            with pytest.raises(HTTPException, match="Update Emporia"):
+                check_witness(module, {"session_id": "sess_x"}, None, present=False)
+            continue
+        check_witness(module, {"session_id": "sess_x"}, None, present=False)    # taken: no raise
 
 
 def test_once_2_1_3_is_the_oldest_supported_a_game_that_draws_takes_no_unwitnessed_act_and_says_why(monkeypatch):
@@ -89,6 +95,9 @@ def test_an_honest_game_of_2_1_3_clients_plays_and_reads_ok_under_the_floor(rela
     """B-WITNESS-9, B-VERIFY-12: with the floor at 2.1.3 every game of 2.1.3 clients still plays to its end and reads ok in
     `verify_game` and the export check (they sign a claim with every entry and a witness with every act)."""
     _floor(monkeypatch)
+    module = F.module_of(module_type)
+    if compat.refusal_for_new_table(module):        # older rules that take no new table at this floor: their newer type plays
+        pytest.skip(f"{module_type} takes no new table once 2.1.3 is the oldest supported: {module.NEWER_RULES} is played")
     t = relay.table(BC.GAMES[module_type]).open().deal()
     assert t.play()["status"] == "completed", t.last
     p = F.played_from(relay, t)

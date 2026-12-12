@@ -556,6 +556,7 @@ def test_relay_a_whole_table_with_every_open_and_the_secret_done_by_the_bridge(w
     autos = {n: real_auto(w, n) for n in names}
     for e in range(1, T.EPOCHS + 1):
         w.clock.advance(20)
+        w.until_ready(names[0], sid)
         for n in names:
             tools = w.tools(n)
             v = tools.view(sid)
@@ -577,6 +578,7 @@ def test_relay_a_secret_that_is_not_the_one_committed_is_not_sent(w, monkeypatch
     names, sid = seated(w, 3)
     for _e in range(1, T.EPOCHS + 1):
         w.clock.advance(20)
+        w.until_ready(names[0], sid)
         for n in names:
             tools = w.tools(n)
             assert tools.push(sid, E.lite(tools.view(sid), None))["success"]
@@ -586,11 +588,12 @@ def test_relay_a_secret_that_is_not_the_one_committed_is_not_sent(w, monkeypatch
     w.clock.advance(20)
     from conftest import RAND_SECRETS
     s, nonce = RAND_SECRETS[(sid, names[0])]
-    RAND_SECRETS[(sid, names[0])] = ("1" * 64, nonce)
+    kept = w.secrets.setdefault((sid, names[0]), {"s": s, "nonce": nonce})    # the record this machine's tools read
+    kept["s"] = "1" * 64
     try:
         assert real_auto(w, names[0]).tesseract(sid) == "skipped"
     finally:
-        RAND_SECRETS[(sid, names[0])] = (s, nonce)
+        kept["s"] = s
 
 
 # ── relay words stay data ────────────────────────────────────────────────────────────────────────────────

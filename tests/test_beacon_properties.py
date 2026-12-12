@@ -157,7 +157,7 @@ def test_an_honest_schedule_reads_ok_in_every_reader_and_serves_nothing_before_i
         "an act of the schedule carries no witness"
     assert got["game"].verdict == F.OK, (module_type, seed, late, got["game"].why)
     assert got["line"].verdict == F.OK, (module_type, seed, late, got["line"].why)
-    assert got["script"].verdict in ((F.OK, F.UNVERIFIED) if module_type == F.BLOTTO else (F.OK,)), got["script"].why
+    assert got["script"].verdict == F.OK, (module_type, seed, late, got["script"].why)
 
 
 @pytest.mark.parametrize("module_type", F.GAMES)

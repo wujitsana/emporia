@@ -104,4 +104,4 @@ def test_practice_reads_the_practice_tables_and_an_older_relay_says_it_cannot(cl
         return type("R", (), {"status_code": 200, "text": "", "json": lambda self: {"results": [{"session_id": "x"}]}})()
     monkeypatch.setattr(mcp_server, "_bearer_request", old_relay)
     older = mcp_server.records(kind="practice")
-    assert "older than 2.1.3" in older["error"] and "results" not in older
+    assert "older version" in older["error"] and "results" not in older      # (agent text names no release)

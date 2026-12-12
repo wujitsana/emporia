@@ -557,7 +557,12 @@ class _ASGIHttpxAdapter:
     relay auth/gating code (challenge issuance, JWT verification, session ACL) without
     needing a live server on a real port — nothing else in this suite does that, and
     mcp_server.py only ever calls httpx.get/.post (verified), so scoping the patch to
-    just those two attributes for the duration of one `with` block is safe."""
+    just those two attributes for the duration of one `with` block is safe. The error classes the tools catch
+    (`ms.httpx.HTTPStatusError`, `ms.httpx.HTTPError`) are httpx's own."""
+
+    import httpx as _httpx
+    HTTPStatusError = _httpx.HTTPStatusError
+    HTTPError = _httpx.HTTPError
 
     def __init__(self, test_client, base_url: str):
         self._client = test_client

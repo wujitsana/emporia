@@ -79,17 +79,29 @@ _NO_HOLD = ("the table's round is the players' to read and the relay reads it on
 
 #: (item, case) -> {game: why the game cannot reach it}. Read by `_case`; a game not named must pass.
 CANNOT: dict[tuple[int, str], dict[str, str]] = {
-    (1, "turn"): dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
+    (1, "turn"): {**dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
+                  TESSERACT2: "no seal or open names a round: each round's draw is the round after its open deadline, "
+                              "fixed by the signed rules (tests/test_tesseract_v2.py)"},
     (2, ""): {BLOTTO: _NO_COMMITS},
     (3, ""): {BLOTTO: _NO_COMMITS},
     (4, "table"): {BLOTTO: _NO_COMMITS},
     (4, "turn"): {**dict.fromkeys((BARGAIN, DICE, AUCTION, BLOTTO), _NO_TURN),
-                  SPILLWAY2: "no draw depends on when a move was taken (DRAWS.turn is None, turn_watch is None): a client has no turn to sight"},
+                  SPILLWAY2: "no draw depends on when a move was taken (DRAWS.turn is None, turn_watch is None): a client has no turn to sight",
+                  TESSERACT2: "a phase's deadline is a round the rules fix: once it is out the client's own flow closes the "
+                              "phase (a stale 'still waiting' reads as silent seats, not an open turn), the relay refuses "
+                              "the late act, and the record check fails one timed after it (tests/test_tesseract_v2.py); "
+                              "a backdated one sits before or after acts the other seats witnessed (B-WITNESS-3/4)"},
     (5, "draw"): dict.fromkeys((BARGAIN, AUCTION), _OWN_HAND),
     (6, "late"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
     (6, "lost"): dict.fromkeys((BARGAIN, AUCTION), _NO_HOLD),
     (6, "late-end"): dict.fromkeys((BARGAIN, DICE, AUCTION, *SPILLWAYS, BLOTTO), _END_READ),
     (7, "commitment"): {BLOTTO: _NO_COMMITS},
+    # what a 2.1.2 client cannot play on this relay, by decision (12-11): a game 2.1.3 adds, and Tesseract (v2 only by
+    # default, a security break of N-1 the user accepted: v1's rounds were the relay's to choose)
+    (8, ""): {SPILLWAY2: "a game 2.1.3 adds: a 2.1.2 client has no rules for it",
+              TESSERACT2: "Tesseract v2 is 2.1.3's: a 2.1.2 client cannot play Tesseract on an updated relay (12-11)",
+              TESSERACT: "an updated relay offers Tesseract v2 only by default, so a 2.1.2 client's v1 table is not "
+                         "made (12-11)"},
 }
 
 #: (item, case, game) -> a gap found on a release and reported: the case is expected to fail until it is closed
@@ -249,8 +261,17 @@ class Relay:
         assert r.status_code == 200, r.text
         return r.json()
 
-    def act(self, sid: str, agent: str, action: str, payload: dict[str, Any]):
-        """A move signed by hand: what a player could send without the tools' checks."""
+    def act(self, sid: str, agent: str, action: str, payload: dict[str, Any], *, witness: bool = True):
+        """A move signed by hand: what a player could send without the tools' checks. In a game that takes only
+        witnessed acts (`WITNESS_REQUIRED`: Tesseract v2) it carries the witness a client signs, the log head the table
+        shows and the round this machine's clock reads, so the case tests what it names and not the missing witness
+        (`witness` False: none, the case of the missing witness)."""
+        from emporia.module_sdk import get_interaction_module
+        sess = self.client.get(f"/sessions/{sid}", headers={"x-emporia-agent-id": agent}).json()
+        if witness and getattr(get_interaction_module(sess["module_type"]), "WITNESS_REQUIRED", False) and \
+                turn_witness.KEY not in payload:
+            payload = {**payload, turn_witness.KEY: {"prev": turn_witness.head_of_session(sess),
+                                                     "seen": rand.round_at(beacon_clock.now())}}
         body = _signed_action_body(self.client, sid, agent, action, payload, BC.WHY)
         return self.client.post(f"/sessions/{sid}/action", json=body)
 
@@ -438,15 +459,20 @@ def test_2_a_void_is_taken_before_the_cutoff_and_refused_after(request, relay, m
 @each_game
 def test_3_a_set_changed_ahead_of_a_seat_is_voided_before_the_round_and_stopped_after(request, relay, module_type):
     game, chain = _case(request, 3, "", module_type), relay.chain
-    t = relay.table(game).open()
+    t = relay.table(game)
     first, last = t.agents[0], t.agents[-1]
 
     def swapped(sess: dict[str, Any]) -> dict[str, Any]:
+        if sess.get("status") != "active":
+            return sess              # (its join is answered true: the lie starts once the table is full)
         for r in _rands(sess):
             if first in (r.get("commits") or {}):
                 r["commits"][first]["hash"] = "5a" * 32          # another commitment under the first seat's name
         return sess
+    # from the full table's first read on: the set this seat sees is not the one it closed with its join (a seat that
+    # pinned the true set first is told STOP instead, B-COMMIT-7: the test below)
     relay.wire.lie(last, swapped)
+    t.open()
 
     shown = t.view(last)
     assert "late_commit" in json.dumps(shown) and not BC.says_stop(shown), f"before the round the way out is a void: {shown}"
@@ -458,6 +484,26 @@ def test_3_a_set_changed_ahead_of_a_seat_is_voided_before_the_round_and_stopped_
     assert BC.says_stop(t.view(last)), "after the round nothing ends it fairly: a STOP"
     assert BC.says_stop(game.verb(t, last))
     assert relay.wire.moves == 0
+
+
+@each_game
+def test_3_a_set_changed_after_a_seat_pinned_it_is_a_stop_even_before_the_round(request, relay, module_type):
+    """B-COMMIT-7: a seat that saw the full set pins it; a later view that shows another commitment is a STOP at once
+    (a relay that swaps a commitment after the set closed could choose the draw), and no move is sent on it."""
+    game = _case(request, 3, "", module_type)
+    t = relay.table(game).open()
+    first, last = t.agents[0], t.agents[-1]
+    assert not BC.says_stop(t.view(last)), "the true set first: pinned"
+
+    def swapped(sess: dict[str, Any]) -> dict[str, Any]:
+        for r in _rands(sess):
+            if first in (r.get("commits") or {}):
+                r["commits"][first]["hash"] = "5a" * 32
+        return sess
+    relay.wire.lie(last, swapped)
+    shown = t.view(last)
+    assert BC.says_stop(shown) and "saw when all were in" in json.dumps(shown), shown
+    assert BC.says_stop(game.verb(t, last)) and relay.wire.moves == 0
 
 
 # ── 4. a table, and a turn, seen open when its round could be read ──────────────────────────────────────────
@@ -509,7 +555,8 @@ def test_4_a_table_or_a_turn_seen_open_at_its_round_is_a_stop(request, relay, mo
 # ── 5. what a lying relay serves is refused in play ─────────────────────────────────────────────────────────
 
 #: Where each game serves a value drawn from the beacon that its client checks before a move.
-SERVED_DRAW = {SPILLWAY: ("opening",), SPILLWAY2: ("opening",), TESSERACT: ("board", "opening"), BLOTTO: ("weights",), DICE: ("turn_order",)}
+SERVED_DRAW = {SPILLWAY: ("opening",), SPILLWAY2: ("opening",), TESSERACT: ("board", "opening"),
+               TESSERACT2: ("board", "opening"), BLOTTO: ("weights",), DICE: ("turn_order",)}
 
 
 def _lie(case: str, t: BC.Table, round_no: int):
@@ -605,8 +652,12 @@ def _ends_when_the_last_round_lands(t: BC.Table, relay: Relay, wakes: Wakes) -> 
         seals = (BC.data_of(t.state()).get("seals") or {}).get(str(T.EPOCHS)) or {}
         return len(seals) == len(t.agents)
     t.play(until=last_sealed)
-    seals = BC.data_of(t.state())["seals"][str(T.EPOCHS)]
-    need = max(int(v["round"]) for v in seals.values())
+    data = BC.data_of(t.state())
+    seals = data["seals"][str(T.EPOCHS)]
+    if T.is_v2(data):     # no seal names a round: the last draw is the round after the last open deadline, by the rules
+        need = T.round_deadlines(int(T.flow(data, time.time())["last_round"]), int(data["move_time_limit_s"]))[2]
+    else:
+        need = max(int(v["round"]) for v in seals.values())
     assert not chain.published(need), "the last round's seals name a round still to come"
     chain.withhold(need, until=rand.round_time(need) + 20.0)
     wakes.close()                                          # (the wakes of the play so far: not this case's)
@@ -662,7 +713,7 @@ def _forge(case: str, t: BC.Table, sid: str, commits: dict[str, Any], config: di
         assert _bump(result["values"]), "nothing drawn found in the published values"
     elif game.module_type in SPILLWAYS:
         assert _bump(data.get("opening")), "the stored opening holds nothing to change"
-    elif game.module_type == TESSERACT:
+    elif game.module_type in (TESSERACT, TESSERACT2):
         # a value `rand_problem` compares (a round's `epoch` and `round` numbers are not: the pulses are)
         rounds = [v for k, v in sorted((data.get("published") or {}).items()) if k != "opening" and isinstance(v, dict)]
         assert rounds and _bump(rounds[0].get("pulses")), "the first published round holds no pulses to change"
@@ -808,10 +859,11 @@ def test_9_an_act_with_no_witness_is_refused_where_the_game_takes_none_and_taken
         t.confirms = False
         t.open().deal()
         seal = commit_reveal.commitment({"push": {}}, os.urandom(32).hex())
-        got = relay.act(t.sid, t.agents[0], "seal", {"commitment": seal, "epoch": 1})
+        got = relay.act(t.sid, t.agents[0], "seal", {"commitment": seal, "epoch": 1}, witness=False)
         assert got.status_code == 400 and "witness" in got.text, got.text[:400]
         return
     monkeypatch.setattr(turn_witness, "witness_for", lambda *args, **kwargs: None)
+    monkeypatch.setattr(turn_witness, "owed", lambda *args, **kwargs: False)    # (and signed no guard: B-WITNESS-8 refuses)
     log = _played_unwitnessed(relay, game)
     assert log and not any(turn_witness.of(e) for e in log), "an act of a client with no head to name carries a witness"
 

@@ -73,7 +73,7 @@ def ctx():
 
 
 def spillway_game(opp, ending="four", winner=ME, **facts):
-    return {"session_id": f"s_{random.randrange(10**9)}", "module_type": B.SPILLWAY, "participants": [ME, opp],
+    return {"session_id": f"s_{random.randrange(10**9)}", "module_type": B.SPILLWAY[-1], "participants": [ME, opp],
             "ended_at": f"2026-11-1{random.randrange(10)}T10:00:00+00:00", "winner": winner, "termination": ending,
             "spillway": {"ending": ending, "second_mover": False, "shut_block": False, **facts}}
 

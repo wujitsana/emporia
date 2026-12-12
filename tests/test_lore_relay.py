@@ -1867,8 +1867,9 @@ def test_the_next_view_tells_a_writer_how_its_last_passage_fared(mk):
 def test_a_practice_page_sees_the_last_practice_canon_as_previous(mk):
     w, names = mk(1, per_op=3, house=True)
     day(w, names, 1)
-    day(w, names, 2)
     canon_text = next(p["text"] for p in chapter(w, "pp-1")["passages"] if p["canon"])
+    w.activity(w.start + 1.8 * w.epoch, names)          # the record before page 2, then the page's call: its view
+    _to(w, 2, 0.01)
     parts = _view(w, names[0])["parts"]
     got = parts["canon"][0] if parts["kind"] == "scribe" else parts["previous_last"]
     assert got == canon_text
@@ -1938,10 +1939,14 @@ def test_a_quiet_day_says_how_short_it_was_and_when_the_next_call_is(mk):
 
 def test_the_founding_style_card_has_no_register_or_motifs(mk):
     w, names = mk(6)
-    day(w, names, 1)
-    d = _view(w, names[0])
-    assert not {"register", "motifs"} & set(d["parts"]["style"]) and "never" in d["parts"]["style"]
-    assert "lamp at the gate" not in json.dumps(d)
+    w.activity(w.start + 0.8 * w.epoch, names)          # the record of the day before chapter 1, then its call
+    _to(w, 1, 0.01)
+    views = [_view(w, n) for n in names]
+    seated = [d for d in views if (d.get("parts") or {}).get("style")]
+    assert seated, "a scribe or juror of chapter 1 is shown the style card"
+    for d in seated:
+        assert not {"register", "motifs"} & set(d["parts"]["style"]) and "never" in d["parts"]["style"]
+        assert "lamp at the gate" not in json.dumps(d)
 
 
 def test_a_practice_relays_digest_line_names_its_latest_practice_page_and_says_so(mk):

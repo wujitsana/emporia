@@ -59,7 +59,8 @@ REFUSED: dict[str, frozenset[str]] = {
     "relay": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS,
     "notice": STRANGER_NEVER | STRANGER_ALSO | MARK_TOOLS | GIFT_TOOLS | {"block_dm_sender"},
     "unknown": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,
-    "guest": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS,       # as `unknown`, and no spending allowance (autonomy_spend)
+    # as `unknown`, and no spending allowance (autonomy_spend); a messaging stranger never picks a relay or pledges
+    "guest": STRANGER_NEVER | MARK_TOOLS | GIFT_TOOLS | {"visit_relay", "leave_relay", "make_pledge"},
     "rounds": UNATTENDED_NEVER,       # the host-only tools are refused by `refusal` unless the template is Host
     "cron": MARK_TOOLS | GIFT_TOOLS | UNATTENDED_NEVER,
 }

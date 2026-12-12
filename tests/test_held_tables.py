@@ -3,8 +3,12 @@ and signs a lapse for a game the clock ended against its agent (B-DUE-4). The br
 is sent over a network."""
 from __future__ import annotations
 
+import pytest
 from emporia import autoreveal
 from emporia.mcp_tools import sessions as tools
+
+#: Under the real round rules (tests/test_beacon_rules_baseline.py): nothing here needs them off.
+pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
 
 class _Clock:

@@ -333,6 +333,8 @@ def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | N
             key = keys.get(p)
             if not key:
                 return UNCHECKED, f"no public key for {p} to check its signed settings"
+            if not j.get("stable_id"):          # the signed payload names it: without it there is nothing to check
+                return UNCHECKED, f"the record gives no stable id for {p}, so its signed settings cannot be checked"
             at = str(j.get("at") or "")
             payload = settings_payload(p == creator, str(session.get("session_id") or ""), str(j.get("stable_id") or ""),
                                        str(session.get("module_type") or ""), at, terms, claim)

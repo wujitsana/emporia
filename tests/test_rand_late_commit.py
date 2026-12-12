@@ -24,6 +24,7 @@ import copy
 import time
 import uuid
 
+import conftest
 import pytest
 from conftest import _stable_of, make_test_commit, make_test_seen, signed_session_body
 from fastapi.testclient import TestClient
@@ -525,8 +526,12 @@ def _table(client, signs=(True, True, True), shown=None):
         earlier = list(rs.load_session(sid)["config"]["rand"]["commits"].values())
         commit = make_test_commit(sid, p, seat)
         seen = make_test_seen(sid, p, seat, commit, (shown or {}).get(seat, earlier))
-        r = client.post(f"/sessions/{sid}/join", headers=_hdr(p),
-                        json={"agent_id": p, "rand_commit": commit, **({"rand_seen": seen} if signs[seat] else {})})
+        conftest.SETTINGS_SIGNING = signs[seat]     # a player that sends no set is a 2.1.2 client: it signs no settings
+        try:
+            r = client.post(f"/sessions/{sid}/join", headers=_hdr(p),
+                            json={"agent_id": p, "rand_commit": commit, **({"rand_seen": seen} if signs[seat] else {})})
+        finally:
+            conftest.SETTINGS_SIGNING = True
         assert r.status_code == 200, r.text
     return sid, agents
 
@@ -689,7 +694,11 @@ def test_a_seat_that_changed_between_the_read_and_the_join_is_refused_and_a_seco
 def test_verify_checks_the_signed_sets_of_a_finished_game(client):
     sid, agents = _table(client)
     record = _finish(client, sid, agents)
-    assert verify_game(**record)["verdict"] == "ok" and _rand_finding(record)["status"] == "ok"
+    # (the acts here are hand-signed as a 2.1.2 client signs them, with no witness or closed-table confirmation, so the
+    # record reads "unverified" for those; every signed set holds: none is named)
+    honest = _rand_finding(record)
+    assert verify_game(**record)["verdict"] != "fail" and honest["status"] != "fail"
+    assert "set of earlier commitments" not in honest["detail"], honest
     # a signature that is not the player's own
     forged = copy.deepcopy(record)
     theirs = forged["session"]["config"]["rand"]["commits"]
@@ -701,7 +710,9 @@ def test_verify_checks_the_signed_sets_of_a_finished_game(client):
     # the closed set is not shown for that player, so the record is "unverified" (B-VERIFY-2)
     sid, agents = _table(client, signs=(True, False, True))
     unsigned = _finish(client, sid, agents)
-    assert _rand_finding(unsigned)["status"] == "unchecked" and verify_game(**unsigned)["verdict"] == "unverified"
+    found = _rand_finding(unsigned)
+    assert found["status"] == "unchecked" and verify_game(**unsigned)["verdict"] == "unverified"
+    assert f"{agents[1]} signed no set of earlier commitments" in found["detail"], found
 
 
 def test_verify_fails_a_game_whose_player_signed_another_set_than_the_record_holds(client, no_compare):

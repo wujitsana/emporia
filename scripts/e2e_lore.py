@@ -314,7 +314,8 @@ def play_chapter(world: World, names: list[str], slot: int, *, picker=None, skip
             if v.get("due") == "pick":
                 cands = world.get(f"/lore/chapters/{chapter}").json().get("candidates") or []
                 pick = (picker(a, i, cands) if picker else (cands[(i + slot) % len(cands)] if cands else "none"))
-                r = t.vote(pick, reason=f"{a} liked it")
+                # a juror's own reason for this chapter (the tools flag one that opens like an earlier chapter's)
+                r = t.vote(pick, reason=f"chapter {chapter}: {a} liked it")
                 did["picked"].append((a, pick, r))
     world.clock.at(call + 0.90 * E)
     for a in names:

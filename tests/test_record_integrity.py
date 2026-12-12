@@ -230,7 +230,8 @@ def test_a_signed_move_the_record_does_not_store_and_an_empty_log_both_fail(rela
     module, session, log = _module(module_type), record["session"], record["log"]
     why, n = beacon_game.stored_moves(module, session, log)
     assert why == "" and n > 0
-    moves = [e for e in log if not e.get("genesis")]
+    from emporia.game_kit import leavers        # (a confirmation of the closed table is no move: its own rule, B-COMMIT-6)
+    moves = [e for e in log if not e.get("genesis") and not leavers.not_a_move(e) and not leavers.is_confirm(e)]
     assert moves
     for dropped in moves:
         why, _ = beacon_game.stored_moves(module, session, [e for e in log if e is not dropped])
@@ -443,7 +444,9 @@ def test_the_script_reads_a_changed_stored_result_as_fail_though_the_beacon_part
     outcome["winner"] = next(a for a in t.agents if a != outcome.get("winner"))
     outcome["outcome_type"] = "won"
     code, out = run(changed)
-    assert code == 1 and "FAIL verify_game decided: verdict:" in out and "replaying the moves gives" in out, out
+    # (the first failing finding decides: the result the draws recompute, or the replay of the moves)
+    assert code == 1 and "FAIL verify_game decided:" in out and ("replaying the moves gives" in out
+                                                                  or "recomputing the result" in out), out
     assert "all checks hold" not in out
 
 
@@ -462,7 +465,8 @@ def test_the_script_never_reads_ok_what_verify_game_reads_unverified(relay, monk
     assert "all checks hold" not in out and "verify_game decided" in out, out
     # with the beacon parts honest, a game check that reads unverified or fail alone decides the script's verdict
     for verdict, want in (("unverified", 3), ("fail", 1)):
-        report = {"verdict": verdict, "findings": [{"check": "verdict", "status": verdict, "detail": "stub"}]}
+        status = "unchecked" if verdict == "unverified" else verdict          # a finding is ok, fail or unchecked
+        report = {"verdict": verdict, "findings": [{"check": "verdict", "status": status, "detail": "stub"}]}
         monkeypatch.setattr(verify, "verify_game", lambda report=report, **kw: report)
         code, out = run(record["session"])
         assert code == want and f"{verdict.upper()} verify_game decided: verdict: stub" in out, (verdict, out)
@@ -584,10 +588,11 @@ def test_a_logged_move_from_a_seat_that_is_not_a_player_or_without_its_step_fail
     """B-REPLAY-2 (P2): only a move whose signature was checked is replayed. An entry from someone who is not seated,
     and an entry with no step or rationale in a game with a signed creation, are FAIL, never "unchecked"."""
     t, record = _played(relay, DICE)
+    from emporia.game_kit import leavers        # (the table's own entries, like a closed-table confirmation, are no moves)
     session, log, keys = record["session"], copy.deepcopy(record["log"]), _keys(record)
-    moves = [e for e in log if not e.get("genesis")]
+    moves = [e for e in log if not e.get("genesis") and not leavers.not_a_move(e) and not leavers.is_confirm(e)]
     assert beacon_game.unsigned_move(session, log, keys) == ("", "")
-    ghost = {**moves[0], "sender": "not_a_player", "stable_id": "3" * 64}
+    ghost = {**moves[0], "sender": "not_a_player", "stable_id": "3" * 64, "step_number": len(moves)}   # (its own step)
     status, why = beacon_game.unsigned_move(session, [*log, ghost], keys)
     assert status == beacon_game.FAIL and "is not a player of this game" in why, (status, why)
     bare = {k: v for k, v in moves[0].items() if k != "step_number"}
