@@ -29,7 +29,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
-from emporia import schema_v67, schema_v68, schema_v69
+from emporia import schema_v67, schema_v68, schema_v69, schema_v70
 from emporia.canonical import canonical_strict
 
 LEAF_PREFIX = b"\x00"
@@ -519,6 +519,17 @@ def _whole_row(id_col: str):
     return build
 
 
+def _marked_row(id_col: str, mark: str):
+    """`_whole_row`, but a mark (schema 70's `left_at`) that is not set stays out of the record: a row nobody has
+    marked keeps exactly the commitment it had before the column existed, and a marked one is logged with it."""
+    def build(conn, r):
+        row = _row(r)
+        if row.get(mark) is None:
+            row.pop(mark, None)
+        return False, str(r[id_col]), row
+    return build
+
+
 def _agent_key(conn, r):
     by = r["signed_by"]
     if by == "commit":
@@ -710,7 +721,7 @@ SOURCES: dict[str, tuple[str, Callable, str, tuple[str, ...]]] = {
     "session_message": ("messages", _session_message, "", ("message_id",)),
     "access_grant": ("access_entitlements", _whole_row("entitlement_id"), "", ("entitlement_id",)),
     "access_removal": ("access_removals", _whole_row("removal_id"), "", ("removal_id",)),
-    "participant": ("participants", _whole_row("session_id"), "", ("session_id", "agent_id")),
+    "participant": ("participants", _marked_row("session_id", "left_at"), "", ("session_id", "agent_id")),
     "tesseract_result": ("tesseract_results", _whole_row("session_id"), "", ("session_id", "agent_id")),
     "session_leave": ("session_leaves", _whole_row("session_id"), "", ("session_id", "agent_id", "at")),   # P273
     "agent": ("authorized_agents", _agent, "", ("agent_id",)),
@@ -725,7 +736,7 @@ SOURCES: dict[str, tuple[str, Callable, str, tuple[str, ...]]] = {
     "pledge_act": ("pledge_acts", _pledge_act, "", ("pledge_id", "act")),
     # emporia:rand:v1 (games v2): each player's signed commitment, and how the game ended (the beacon round
     # used, forfeits, collisions and voids included). Reveals and voids are session_actions, as every move is.
-    "rand_commit": ("rand_commits", _whole_row("session_id"), "", ("session_id", "agent_id")),
+    "rand_commit": ("rand_commits", _marked_row("session_id", "left_at"), "", ("session_id", "agent_id")),
     "rand_result": ("rand_results", _whole_row("session_id"), "", ("session_id",)),
     "lab": ("labs", _lab, "", ("slug",)),                                  # labs v2
     "lab_report": ("lab_reports", _lab_report, "", ("report_id",)),
@@ -778,7 +789,7 @@ NOT_LOGGED: dict[str, str] = {
     "model_reveals": "an end-of-game reveal, kept with its signature and checked against the commits; declared, never verified, and no outcome rests on it",
     "token_revocations": "short-lived session bookkeeping: a signed-out token's id until it would have expired",
     "token_floors": "when an agent last revoked all its session tokens: session bookkeeping",
-} | schema_v67.NOT_LOGGED | schema_v68.NOT_LOGGED | schema_v69.NOT_LOGGED   # schema 67-69 tables that say why not
+} | schema_v67.NOT_LOGGED | schema_v68.NOT_LOGGED | schema_v69.NOT_LOGGED | schema_v70.NOT_LOGGED   # schema 67-70 tables that say why not
 
 
 _SEP = "\x1f"     # between the columns of a key

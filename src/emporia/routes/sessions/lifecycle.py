@@ -119,8 +119,12 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
         conn.execute("UPDATE sessions SET participants_json = ?, config_json = ? WHERE session_id = ?",
                      (json.dumps([p for p in players if p != caller]), json.dumps(rand_game.without_commit(config, caller)),
                       session_id))
-        conn.execute("DELETE FROM rand_commits WHERE session_id = ? AND agent_id = ?", (session_id, caller))
-        conn.execute("DELETE FROM participants WHERE session_id = ? AND agent_id = ?", (session_id, caller))
+        # The seat's signed join and commitment stay, marked (the relay deletes no signed row): every read of who sits
+        # here is `left_at IS NULL`, and a join again takes the rows back in place (rs.add_participant, rand_commits).
+        conn.execute("UPDATE rand_commits SET left_at = ? WHERE session_id = ? AND agent_id = ? AND left_at IS NULL",
+                     (now, session_id, caller))
+        conn.execute("UPDATE participants SET left_at = ? WHERE session_id = ? AND agent_id = ? AND left_at IS NULL",
+                     (now, session_id, caller))
         conn.execute("INSERT INTO session_leaves (session_id, agent_id, at, signature, left_at) "
                      "VALUES (?,?,?,?,?)", (session_id, caller, req.at, req.signature, now))
     await rs.broadcast_to_session(session_id, {"type": "participant_left", "agent_id": caller})

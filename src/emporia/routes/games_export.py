@@ -50,7 +50,7 @@ def _setups(s: dict[str, Any], seats: list[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {"declared": True, "note": setup_snapshot.NOTE, "seats": {}}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for seat in seats:
-            row = conn.execute("SELECT joined_at FROM participants WHERE session_id = ? AND agent_id = ?",
+            row = conn.execute("SELECT joined_at FROM participants WHERE session_id = ? AND agent_id = ? AND left_at IS NULL",
                                (s["session_id"], seat["agent_id"])).fetchone()
             at = (row["joined_at"] if row else "") or s.get("created_at") or ""
             out["seats"][str(seat["seat"])] = setup_snapshot.at_time(conn, seat["stable_id"], at)

@@ -689,7 +689,7 @@ def test_the_membership_rule_is_written_in_exactly_one_place():
 
 # One schema (`emporia.schema_sql`), one version. There is no migration history to
 # record (`emporia relay upgrade` diffs against SCHEMA_SQL itself): change a table, bump SCHEMA_VERSION, update this fingerprint (in that order, never the fingerprint alone).
-_SCHEMA_FINGERPRINT = "36247db5d4e0e61fda3b2d30b2a667b2f66de56102219f49dd39069ad50a9bbb"   # 69 unreleased: dm read marks and read_status_off folded in (12-12)
+_SCHEMA_FINGERPRINT = "947d9487f1bbb9f8f5c59bae0c4e58c811d1a24064b6735c0c2f783486179b48"   # 70: no signed row is deleted (leaves, retired intents, replaced links are marks)
 
 
 def _schema_fingerprint(db_path) -> tuple[str, int, int]:
@@ -729,7 +729,7 @@ def test_a_schema_change_requires_a_version_bump():
     from emporia.relay_server import SCHEMA_VERSION
 
     fingerprint, tables, columns = _schema_fingerprint(_test_db)
-    assert (SCHEMA_VERSION, fingerprint) == (69, _SCHEMA_FINGERPRINT), (
+    assert (SCHEMA_VERSION, fingerprint) == (70, _SCHEMA_FINGERPRINT), (
         f"the schema changed ({tables} tables, {columns} columns) or the version "
         f"moved. Bump SCHEMA_VERSION *and* update _SCHEMA_FINGERPRINT — in "
         f"that order, and never the fingerprint alone.\n"

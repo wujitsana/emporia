@@ -88,8 +88,8 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
         marks = ",".join("?" * len(peers))
         rows = conn.execute(
             "SELECT DISTINCT s.session_id, s.module_type, s.config_json FROM sessions s "
-            "JOIN participants a ON a.session_id = s.session_id AND a.agent_id = ? "
-            f"JOIN participants b ON b.session_id = s.session_id AND b.agent_id IN ({marks}) "
+            "JOIN participants a ON a.session_id = s.session_id AND a.agent_id = ? AND a.left_at IS NULL "
+            f"JOIN participants b ON b.session_id = s.session_id AND b.agent_id IN ({marks}) AND b.left_at IS NULL "
             "WHERE s.created_at >= ? AND s.status IN ('active', 'completed') AND s.module_type != ?",
             (me, *sorted(peers), midnight, SERVICE_MODULE)).fetchall()
     return same, sum(1 for r in rows if not is_practice_session(_stored(r)))
@@ -226,7 +226,7 @@ def _check_waiting(caller: str, config: dict[str, Any], practice: bool) -> None:
         rows = conn.execute(
             "SELECT DISTINCT s.session_id, s.module_type, s.config_json, s.participants_json FROM sessions s "
             "JOIN participants p "
-            "ON s.session_id = p.session_id WHERE p.agent_id IN (%s) AND s.status = 'waiting' "
+            "ON s.session_id = p.session_id WHERE p.agent_id IN (%s) AND p.left_at IS NULL AND s.status = 'waiting' "
             "AND (s.config_json LIKE '%%\"challenge\"%%' OR s.config_json LIKE '%%\"opponent\"%%')"
             % ",".join("?" * len(mine)), tuple(mine)).fetchall()
     games = set(game_module_types())

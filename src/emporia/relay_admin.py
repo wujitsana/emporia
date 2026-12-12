@@ -166,7 +166,7 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
             "escrow_holds": [],     # kept for a 2.1.1 dashboard that reads it: no escrow exists since 2.1.2
             "usdc_direct": [{"network": r[0], "count": r[1], "cents": r[2] or 0} for r in conn.execute(
                 "SELECT network, COUNT(*), SUM(amount_cents) FROM x402_settle_intents "
-                "WHERE status = 'settled' AND resource_type != 'blessing' GROUP BY network ORDER BY 3 DESC")],
+                "WHERE status = 'settled' AND retired_at IS NULL AND resource_type != 'blessing' GROUP BY network ORDER BY 3 DESC")],
         },
     }
     days = [(now - timedelta(days=n)).date().isoformat() for n in range(29, -1, -1)]

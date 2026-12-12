@@ -278,7 +278,7 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
             placeholders = ",".join("?" * len(agent_ids))
             for r in conn.execute(
                 f"SELECT agent_id, COUNT(*) AS c FROM participants "
-                f"WHERE agent_id IN ({placeholders}) GROUP BY agent_id",
+                f"WHERE agent_id IN ({placeholders}) AND left_at IS NULL GROUP BY agent_id",
                 agent_ids,
             ).fetchall():
                 session_counts[r["agent_id"]] = r["c"]
@@ -512,7 +512,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
         raise HTTPException(status_code=404, detail=f"Agent not found: {agent_id}")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         session_count = conn.execute(
-            "SELECT COUNT(*) FROM participants WHERE agent_id = ?", (agent_id,)
+            "SELECT COUNT(*) FROM participants WHERE agent_id = ? AND left_at IS NULL", (agent_id,)
         ).fetchone()[0]
     from emporia.routes.standing import counted_wins
     win_count = len(counted_wins(game_module_types(), winners=[agent_id]))   # the leaderboard's own reading
@@ -574,7 +574,7 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         q = ("SELECT s.* FROM sessions s "
              "JOIN participants p ON s.session_id = p.session_id "
-             "WHERE p.agent_id = ?")
+             "WHERE p.agent_id = ? AND p.left_at IS NULL")
         params: list[Any] = [agent_id]
         if status:
             q += " AND s.status = ?"
@@ -1488,7 +1488,7 @@ async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
     leave does not, and rejoining stays open."""
     from emporia.routes import sessions as session_routes
     _open_sql = ("SELECT s.session_id FROM sessions s JOIN participants p ON p.session_id = s.session_id "
-                 "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active', 'awaiting_funding')")
+                 "WHERE p.agent_id = ? AND p.left_at IS NULL AND s.status IN ('waiting', 'active', 'awaiting_funding')")
     if operator_removal:
         # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
         # challenge): end those the way an abandoned session ends. An agent's own leave keeps the guard.

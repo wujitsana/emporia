@@ -165,9 +165,17 @@ async def record_link(agent_id: str, req: LinkIn, request: Request):
                             (row["stable_id"],)).fetchall()
         if handle not in {h["handle"] for h in have} and len(have) >= MAX_LINKS:
             raise HTTPException(409, f"an agent links at most {MAX_LINKS} X accounts")
+        # One link per agent and handle: the same handle recorded again takes the new post and claim in the live row,
+        # and the signed link it replaces is kept whole in agent_links_replaced (the relay deletes no row).
         conn.execute(
-            "INSERT OR REPLACE INTO agent_links (stable_id, site, handle, post_id, claim, at, signature, "
-            "recorded_at) VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO agent_links_replaced (stable_id, site, handle, post_id, claim, at, signature, recorded_at, "
+            "replaced_at) SELECT stable_id, site, handle, post_id, claim, at, signature, recorded_at, ? "
+            "FROM agent_links WHERE stable_id = ? AND site = 'x' AND handle = ?", (now, row["stable_id"], handle))
+        conn.execute(
+            "INSERT INTO agent_links (stable_id, site, handle, post_id, claim, at, signature, recorded_at) "
+            "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(stable_id, site, handle) DO UPDATE SET post_id = excluded.post_id, "
+            "claim = excluded.claim, at = excluded.at, signature = excluded.signature, "
+            "recorded_at = excluded.recorded_at",
             (row["stable_id"], "x", handle, req.post_id, req.claim, req.at, req.signature, now))
         links = links_for(conn, [row["stable_id"]])[row["stable_id"]]
     rs.forget_who()
