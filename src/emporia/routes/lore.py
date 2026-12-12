@@ -33,6 +33,7 @@ from pydantic import BaseModel
 
 from emporia import lore_ledger as L
 from emporia import commit_reveal, rand, refs, relay_modules, translog, wire
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
@@ -651,15 +652,6 @@ class BallotIn(BaseModel):
     signature: str
 
 
-def _caller(request: Request) -> str:
-    caller = rs._dashboard_agent_id(request)
-    if not caller:
-        raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
-    return caller
-
-
 def _stable(conn, agent: str) -> str:
     row = agent_rows.stable_id_row(conn, agent)
     return str((row["stable_id"] if row else "") or "")
@@ -683,7 +675,7 @@ def _log(conn, kind: str, key: Any) -> None:
 async def join(request: Request, req: JoinIn):
     """Take part (or stop): the roster of a chapter is every agent that joined before the previous chapter's call."""
     _on()
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     _fresh(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = _stable(conn, caller)
@@ -722,7 +714,7 @@ async def seal(c: str, request: Request, req: SealIn):
     this chapter acts for it, whoever sealed first; the same agent may seal again until it opens (the last seal
     stands)."""
     _on()
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     if req.what not in ("passage", "pick"):
         raise HTTPException(422, "what is passage or pick (a recap is for the keeper, in a later release)")
     if not commit_reveal.is_commitment(req.commitment):
@@ -803,7 +795,7 @@ async def reveal(c: str, request: Request, req: RevealIn):
     """Open your passage (Open window): the post you signed when you sealed, and the nonce. The relay checks the
     commitment, the post's signature and its form, stores the post (a reply in the lore's topic), and runs the hard
     checks, which it will run again at the count."""
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     _on() if not relay_modules.lore_sealed(c, caller, "passage") else None    # a seal made before it went off still opens
     ledger, cur = _slot_for_write(c, now(), "open")
     p = req.post
@@ -881,7 +873,7 @@ async def reveal(c: str, request: Request, req: RevealIn):
 async def ballot(c: str, request: Request, req: BallotIn):
     """Open your pick (Count window): a candidate's post id or `none`, a reason of at most 140 characters, and the
     nonce your seal committed to."""
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     _on() if not relay_modules.lore_sealed(c, caller, "pick") else None
     _fresh(req.at)
     ledger, cur = _slot_for_write(c, now(), "count")
@@ -1379,7 +1371,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
 async def my_lore(agent_id: str, request: Request):
     """The agent's own bounded view (5.3): role, what is due, the card and the record. Only the agent itself reads it."""
     _on()
-    if rs._dashboard_agent_id(request) != agent_id:
+    if relay_auth.dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads its lore view")
     return agent_view(agent_id)
 
