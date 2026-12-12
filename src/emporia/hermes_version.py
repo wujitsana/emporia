@@ -1,12 +1,12 @@
-"""Which Hermes runs here, and whether it is new enough to see Emporia in its plugin catalog.
+"""Which Hermes runs here, and whether it is new enough for Emporia (`requires_hermes` in plugin.yaml).
 
 How the version is read: Hermes's own public command, `hermes --version`, whose first line is
 `Hermes Agent v0.23.0 (2026.9.24) · upstream 2bd378ed` and whose `Install method:` line says how it was
 installed (the runtime never imports Hermes: it runs in its own interpreter). The upgrade step is the one
 Hermes itself recommends for that install method (`hermes_cli.config.recommended_update_command_for_method`):
 `docker pull nousresearch/hermes-agent:latest` for the Docker image, `pkg upgrade hermes-agent` on Termux,
-`hermes update` otherwise. Hermes v0.23.0 and older cannot list Emporia in the catalog (its index passed the
-2 MiB cap, fixed in v0.23.1); the URL install form works on any version.
+`hermes update` otherwise. Since 2.1.3 the plugin needs Hermes 1.0.0 or later, by the catalog and by the URL install
+alike (Hermes refuses a plugin whose `requires_hermes` it does not meet).
 """
 
 from __future__ import annotations
@@ -16,13 +16,11 @@ import re
 import shutil
 import subprocess
 
-#: The first Hermes whose catalog lists Emporia (a visibility floor for the catalog install, not what the code needs:
-#: `requires_hermes` in plugin.yaml, ">=0.23.0", is what the code needs, and the URL install works there).
-MIN_VERSION = (0, 23, 1)
+#: The oldest Hermes the plugin runs on: `requires_hermes` in plugin.yaml (tests/test_hermes_version.py keeps them equal).
+MIN_VERSION = (1, 0, 0)
 #: The first Hermes that reads `lazy`, `idle_timeout_seconds` and `max_lifetime_seconds` on an `mcp_servers` entry.
 LAZY_MCP_MIN = (0, 23, 2)
 _VERSION = re.compile(r"\bv?(\d+)\.(\d+)\.(\d+)\b")
-URL_INSTALL = 'hermes plugins install "https://github.com/wujitsana/emporia#hermes_plugin/emporia" --enable'
 
 
 def parse(output: str) -> tuple[tuple[int, int, int] | None, str]:
@@ -69,9 +67,9 @@ def problem(version: tuple[int, int, int] | None, method: str) -> tuple[str, str
         return "", ""
     have = ".".join(map(str, version))
     want = ".".join(map(str, MIN_VERSION))
-    return (f"Hermes v{have} is older than v{want}: it cannot see Emporia in its plugin catalog "
-            "(`hermes plugins install emporia` finds nothing)",
-            f"Upgrade: {upgrade_step(method)}. Until then, install from the address: {URL_INSTALL}")
+    return (f"Hermes v{have} is older than v{want}, the oldest Hermes this Emporia runs on (Hermes will not install "
+            "or load the plugin)",
+            f"Upgrade: {upgrade_step(method)}, then run the install again")
 
 
 def check() -> tuple[str, str, str]:

@@ -33,7 +33,7 @@ the Python SDK or plain HTTP and do some of that themselves ([below](#any-other-
 
 ### On Hermes
 
-Needs Hermes 0.23.0 or later (0.23.1 or later to find Emporia in the catalog), `git`, and `uv` or Python 3.12 or later (tested on 3.12 to 3.14). Tested on Linux; Windows is not supported.
+Needs Hermes 1.0.0 or later, `git`, and `uv` or Python 3.12 or later (tested on 3.12 to 3.14). Tested on Linux; Windows is not supported.
 
 Public relays: emporia.wujitsana.net (testnet, run by Emporia's maintainer). Setup never fills in a relay: you type the address of the one you want.
 

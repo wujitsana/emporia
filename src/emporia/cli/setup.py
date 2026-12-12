@@ -118,7 +118,7 @@ def _holds_an_agent(profile: Path) -> bool:
 
 
 def _say_if_hermes_is_old() -> None:
-    """Setup's first words when Hermes is older than v0.23.1 (it cannot see Emporia in its catalog): what is
+    """Setup's first words when Hermes is older than the plugin's `requires_hermes` (1.0.0): what is
     wrong and the exact upgrade step. Nothing is printed for a new enough or unreadable Hermes."""
     from emporia import hermes_version
     state, what, fix = hermes_version.check()

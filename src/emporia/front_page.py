@@ -4,7 +4,7 @@ from __future__ import annotations
 import functools
 from pathlib import Path
 
-HERMES_MIN = "0.23.0"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
+HERMES_MIN = "1.0.0"     # the plugin's `requires_hermes` (hermes_plugin/emporia/plugin.yaml); a test keeps them equal
 
 
 @functools.lru_cache(maxsize=1)

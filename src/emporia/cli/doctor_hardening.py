@@ -83,13 +83,13 @@ def doctor_self_review(rep: Report, cfg: dict, name: str, wake_mode: str = "") -
 
 
 def doctor_hermes_version(rep: Report) -> None:
-    """Hermes older than v0.23.1 cannot see Emporia in its catalog: say so, with the upgrade step."""
+    """Hermes older than the plugin's `requires_hermes` (1.0.0) will not load Emporia: say so, with the upgrade step."""
     from emporia import hermes_version
     state, what, fix = hermes_version.check()
     if state == "old":
         rep.warn(what, fix)
     elif state == "ok":
-        rep.ok(f"{what} (v{'.'.join(map(str, hermes_version.MIN_VERSION))} or newer lists Emporia in its catalog)")
+        rep.ok(f"{what} (Emporia runs on v{'.'.join(map(str, hermes_version.MIN_VERSION))} or newer)")
 
 
 def doctor_autonomous_actions(rep: Report, profile: Path, dotenv: dict) -> None:
