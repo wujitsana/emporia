@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from emporia import compat, rand_confirm
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
@@ -105,7 +106,7 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
         relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
         raise HTTPException(403, "Invalid signature")
-    rs._enforce_agent_rate_limit(req.agent_id)
+    relay_auth.enforce_agent_rate_limit(req.agent_id)
     if req.action_type != made.get("action_type") or attempt_store.digest(req.payload) != made.get("payload_digest"):
         raise HTTPException(409, move_attempt.MISMATCH)
     # The game's result is in the session's record; a replay names the move's own answer only.
@@ -216,7 +217,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     # Rate-limit after signature verification, not before — keying on req.agent_id
     # pre-signature would let a forged, unsigned request burn any agent's rate-limit
     # budget with no credential at all.
-    rs._enforce_agent_rate_limit(req.agent_id)
+    relay_auth.enforce_agent_rate_limit(req.agent_id)
     # EMPORIA_VISITORS by the agent that signed: a move sent without a token is not one the middleware saw.
     from emporia import visitors
     visitors.enforce(req.agent_id)
