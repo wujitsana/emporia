@@ -54,8 +54,12 @@ SESSION = {"participants": [A, B], "session_id": "sess_w", "creation": {}, "conf
 
 
 @pytest.fixture(autouse=True)
-def _the_start(monkeypatch):
-    """The table's start is the one definition (`turn_witness.start_hash`); these hand-built logs name `START`."""
+def _the_start(request, monkeypatch):
+    """The table's start is the one definition (`turn_witness.start_hash`); these hand-built logs name `START`. A game
+    played through the tools on the test relay (`relay`) keeps the real start: its client signs it and its readers
+    check it, so a fake one there would let the client and the readers agree on nothing real."""
+    if "relay" in request.fixturenames:
+        return
     monkeypatch.setattr(turn_witness, "start_of", lambda session: START)
 
 
