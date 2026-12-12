@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
-from emporia import relay_server as rs
+from emporia import relay_auth
 from emporia.game_kit.actions import Action
 from emporia.game_kit.world import WorldGame
 from emporia.routes import lore
@@ -51,7 +51,7 @@ class LoreGame(WorldGame):
 
     async def delegate_act(self, request: Request, req: Any) -> Any:
         b, c = req.body, req.scope
-        if not rs._dashboard_agent_id(request):
+        if not relay_auth.dashboard_agent_id(request):
             raise HTTPException(401, "sign in first")
         if not c:
             raise HTTPException(422, "scope: the chapter")
