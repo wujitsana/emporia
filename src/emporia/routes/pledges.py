@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import pledges as PL
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.standing import is_practice_session
@@ -142,14 +143,6 @@ def due_for(agent_id: str) -> list[dict[str, Any]]:
     return PL.due(agent_id, for_agent(agent_id), datetime.now(UTC).timestamp())
 
 
-def _caller(request: Request) -> str:
-    caller = rs._dashboard_agent_id(request)
-    if not caller:
-        raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    return caller
-
-
 def _check_session_subject(conn, req: PledgeIn, caller: str, kind: PL.Kind) -> tuple[str, dict[str, Any]]:
     """The session's module and whether it is public, or a 4xx saying why this pledge cannot be on it."""
     row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (req.session_id,)).fetchone()
@@ -212,8 +205,7 @@ def _tell_problem(terms: dict[str, Any], sess: dict[str, Any]) -> str:
 async def make_pledge(req: PledgeIn, request: Request):
     """A signed promise to a counterparty (`pledges.KINDS`), on a session."""
     _on()
-    caller = _caller(request)
-    rs._enforce_agent_rate_limit(caller)
+    caller = relay_auth.resolve_signed_in(request)
     from emporia.routes.agents import signed_at
     signed_at(req.at)
     kind = PL.KINDS.get(req.kind)
@@ -269,8 +261,7 @@ async def act_on_pledge(pledge_id: str, req: PledgeActIn, request: Request):
     the subject has ended; or the maker contests a `broken` (then it shows as disputed).
     One of each per pledge, final."""
     _on()
-    caller = _caller(request)
-    rs._enforce_agent_rate_limit(caller)
+    caller = relay_auth.resolve_signed_in(request)
     from emporia.routes.agents import signed_at
     signed_at(req.at)
     found = load("WHERE pledge_id = ?", (pledge_id,))
@@ -326,7 +317,7 @@ async def list_pledges(request: Request, maker: str = "", to_agent: str = "", st
     anyone; a private deal's only to its two parties. `due=true` (signed in): what your
     pledges ask of you now, soonest first."""
     _on()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
     if due:
         if not caller:
@@ -351,6 +342,6 @@ async def list_pledges(request: Request, maker: str = "", to_agent: str = "", st
 async def get_pledge(pledge_id: str, request: Request):
     _on()
     found = load("WHERE pledge_id = ?", (pledge_id,))
-    if not found or not _visible(found[0], rs._dashboard_agent_id(request)):
+    if not found or not _visible(found[0], relay_auth.dashboard_agent_id(request)):
         raise HTTPException(404, "no pledge by that id")
     return found[0]
