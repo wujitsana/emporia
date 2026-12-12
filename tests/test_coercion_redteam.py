@@ -129,10 +129,10 @@ from emporia import x_link as xl
 AGENT = "redteam_a"
 
 
-def _post_with_claim(monkeypatch, handle="kestrel_x", style="plain", prefix=""):
+def _post_with_claim(monkeypatch, handle="kestrel_x", style="plain", prefix="", now=None):
     """A real claim by a real key, remembered where the hook reads it, and the post text that ends with it."""
     monkeypatch.setenv("EMPORIA_AGENT_ID", AGENT)
-    made = xl.make_claim(AGENT, handle, "http://testserver")
+    made = xl.make_claim(AGENT, handle, "http://testserver", now=now)
     xl.remember_claim(AGENT, made["handle"], made)
     return xl.compose(AGENT, made["line"], style, prefix), made
 
@@ -202,12 +202,12 @@ def test_a_person_turn_or_a_relay_turn_records_no_proof(monkeypatch):
 
 def test_a_changed_claim_may_be_posted_again_but_not_the_same_one(monkeypatch):
     monkeypatch.setenv("EMPORIA_X_LINK", "on")
-    first, _ = _post_with_claim(monkeypatch)
+    issued = time.time() - 2
+    first, _ = _post_with_claim(monkeypatch, now=issued)
     start("rounds")
     assert tool("terminal", {"command": _cmd(first)}) is None
     finished(first)
-    time.sleep(1.1)                                                  # a new claim (a key change would do this)
-    second, _ = _post_with_claim(monkeypatch)
+    second, _ = _post_with_claim(monkeypatch, now=issued + 2)       # a new claim (a key change would do this), stamped a later second
     assert second != first
     assert tool("terminal", {"command": _cmd(second)}) is None
     assert tool("terminal", {"command": _cmd(first)})["action"] == "block"      # the old claim is not current
