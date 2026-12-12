@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import relay_state
 
@@ -309,13 +310,13 @@ async def list_settlements(
     A caller authorized to see a resource's settlements (via ?session_id=, above) still only
     sees `payment_intent_ids`/`transfer_id`/`payer_id` on rows they own — see _settlement_row_dict.
     """
-    dashboard_id = rs._dashboard_agent_id(request)
+    dashboard_id = relay_auth.dashboard_agent_id(request)
     owner = rs._relay_operator_id()
     limit = rs._clamp_limit(limit)
 
     # Unfiltered global list: operator only
     if not session_id and not agent_id:
-        rs._require_operator(dashboard_id, "Global settlements")
+        relay_auth.require_operator(dashboard_id, "Global settlements")
 
     # Agent-scoped: must be the agent themselves (via dashboard auth)
     if agent_id and not session_id:
@@ -401,7 +402,7 @@ async def get_settlement(session_id: str, request: Request, limit: int = 50):
     `payment_intent_ids`/`transfer_id` redacted — see _settlement_row_dict (N6
     review R1). Capped by `limit` (default 50) with `has_more` in the response
     (N7 review R3 — previously read every row for a resource with no cap at all)."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not _settlement_resource_viewer_allowed(session_id, caller, conn):
@@ -436,7 +437,7 @@ async def list_payment_records(
       - ?mine=1       → the caller's own payments, the last 500 (P287: its analytics)
       - no filter     → relay operator only
     """
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     owner = rs._relay_operator_id()
     is_owner = bool(owner and caller == owner)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -471,7 +472,7 @@ async def list_payment_records(
             ).fetchall()
             payments = [_redact_payment_row(r, caller) for r in rows]
         else:
-            rs._require_operator(caller, "Global payment records")
+            relay_auth.require_operator(caller, "Global payment records")
             rows = conn.execute(
                 "SELECT * FROM payments ORDER BY created_at DESC LIMIT 200"
             ).fetchall()
@@ -482,6 +483,6 @@ async def list_payment_records(
 @router.get("/payments/escrow-holds")
 async def list_escrow_holds(request: Request):
     """A shell for a 2.1.1 client: always an empty list (the table and its rows stay in the database, unread)."""
-    if not rs._dashboard_agent_id(request):
+    if not relay_auth.dashboard_agent_id(request):
         raise HTTPException(401, "Authentication required")
     return {"holds": []}
