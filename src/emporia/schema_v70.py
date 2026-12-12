@@ -5,7 +5,7 @@ CREATE statements there, so `emporia relay upgrade` adds them with ALTER TABLE A
 never reads them). A removal is a mark:
 
 * `x402_settle_intents.retired_at`: the intent of a purchase whose entitlement now exists. Retiring sets the time here
-  and gives the row a key no purchase can compute (`<key>#retired:<rowid>`), so a later purchase of the same resource
+  and gives the row a key no purchase can compute (`<key>#retired:<random hex>`), so a later purchase of the same resource
   finds no intent under its own key and opens a fresh one, exactly as when the row was deleted. A retired intent
   guards, blocks and satisfies nothing: every read of an intent by what it guards is `retired_at IS NULL`.
 * `participants.left_at`, `rand_commits.left_at`: a seat that left a table still waiting. Its signed commitment and
@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS agent_links_replaced (
                 recorded_at TEXT NOT NULL,
                 replaced_at TEXT NOT NULL
             );
+CREATE INDEX IF NOT EXISTS idx_participants_earlier_session ON participants_earlier(session_id);
+CREATE INDEX IF NOT EXISTS idx_rand_commits_earlier_session ON rand_commits_earlier(session_id);
+CREATE INDEX IF NOT EXISTS idx_x402_intents_payer_resource ON x402_settle_intents(payer_stable_id, resource_type, resource_id);
 """
 
 #: the agent handles in the new tables (a rename rewrites them as it does the live tables')
@@ -74,8 +77,9 @@ NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
 NOT_LOGGED: dict[str, str] = {
     "participants_earlier": "a join (and its leave) as it stood before the seat joined again; the log holds the live row, "
                             "and the leave is a logged session_leave",
-    "rand_commits_earlier": "a commitment as it stood before its seat left the table and joined again; the commitment "
-                            "was logged when it was made",
+    "rand_commits_earlier": "a commitment as it stood before its seat signed a new one (it left the table and joined "
+                            "again, or tried a join again); logged when it was made, unless it was replaced before the "
+                            "log's next fold",
     "agent_links_replaced": "an agent's X link as it stood before it recorded the link again; agent_links is not logged "
                             "either",
 }

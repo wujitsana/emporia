@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import secrets
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -164,15 +165,15 @@ def retire_x402_intent_row(conn: Any, intent_key: str) -> None:
     """Mark the intent under `intent_key` retired, in the caller's transaction (the relay deletes no row).
 
     The invariant: an intent is only ever found by the key its purchase computes (`_x402_intent_key`), and a retired
-    row has no such key. Its key becomes `<key>#retired:<rowid>` (a hex digest never holds `#`, and the rowid makes
-    each retirement its own), so the next purchase of the same resource finds nothing under its key and opens a fresh
+    row has no such key. Its key becomes `<key>#retired:<random hex>` (a hex digest never holds `#`, and the random
+    part makes each retirement its own without leaning on rowids, which a dump or recover renumbers), so the next purchase of the same resource finds nothing under its key and opens a fresh
     intent, and a retired intent can neither guard, block nor satisfy it. Every other read of an intent (by payer and
     resource, by status) adds `retired_at IS NULL`. A key that is already retired, or absent, changes nothing.
     """
     conn.execute(
-        "UPDATE x402_settle_intents SET retired_at = ?, intent_key = intent_key || '#retired:' || rowid "
+        "UPDATE x402_settle_intents SET retired_at = ?, intent_key = intent_key || '#retired:' || ? "
         "WHERE intent_key = ? AND retired_at IS NULL",
-        (datetime.now(UTC).isoformat(), intent_key),
+        (datetime.now(UTC).isoformat(), secrets.token_hex(16), intent_key),
     )
 
 

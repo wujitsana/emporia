@@ -170,7 +170,8 @@ async def record_link(agent_id: str, req: LinkIn, request: Request):
         conn.execute(
             "INSERT INTO agent_links_replaced (stable_id, site, handle, post_id, claim, at, signature, recorded_at, "
             "replaced_at) SELECT stable_id, site, handle, post_id, claim, at, signature, recorded_at, ? "
-            "FROM agent_links WHERE stable_id = ? AND site = 'x' AND handle = ?", (now, row["stable_id"], handle))
+            "FROM agent_links WHERE stable_id = ? AND site = 'x' AND handle = ? AND signature != ?",
+            (now, row["stable_id"], handle, req.signature))       # the same signed link again replaces nothing
         conn.execute(
             "INSERT INTO agent_links (stable_id, site, handle, post_id, claim, at, signature, recorded_at) "
             "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(stable_id, site, handle) DO UPDATE SET post_id = excluded.post_id, "

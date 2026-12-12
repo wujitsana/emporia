@@ -75,8 +75,10 @@ def test_a_lost_record_is_found_again_by_its_own_recipient_and_amount_with_no_se
     assert r.status_code == 200 and pay.settle.await_count == 1
     assert r.json()["blessing"]["transaction"] == pay.seen[0][0]
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM x402_settle_intents WHERE resource_type = 'blessing' AND "
-                            "resource_id LIKE ?", (bid + "%",)).fetchone()[0] == 0
+        live, retired = conn.execute(
+            "SELECT COUNT(*) FILTER (WHERE retired_at IS NULL), COUNT(*) FILTER (WHERE retired_at IS NOT NULL) "
+            "FROM x402_settle_intents WHERE resource_type = 'blessing' AND resource_id LIKE ?", (bid + "%",)).fetchone()
+        assert (live, retired) == (0, 1), "retired once recorded: kept, marked, and guarding nothing (D6)"
 
 
 def test_one_id_two_amounts_after_a_lost_record_is_a_new_purchase_and_the_row_keeps_its_terms(client, pay):

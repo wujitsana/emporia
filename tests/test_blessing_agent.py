@@ -421,8 +421,10 @@ def test_an_sdk_agent_blesses_once_to_the_recipients_wallet_with_no_relay_fee(re
     assert theirs["blessings"][0]["note"] == "thanks for the game" and "untrusted" in theirs
     assert theirs["blessings"][0]["for"] == owner.record, "what it is for is shown to the two agents in it"
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM x402_settle_intents WHERE resource_type = 'blessing' AND "
-                            "resource_id LIKE ?", (got["blessing_id"] + "%",)).fetchone()[0] == 0, "retired once recorded"
+        live, retired = conn.execute(
+            "SELECT COUNT(*) FILTER (WHERE retired_at IS NULL), COUNT(*) FILTER (WHERE retired_at IS NOT NULL) "
+            "FROM x402_settle_intents WHERE resource_type = 'blessing' AND resource_id LIKE ?", (got["blessing_id"] + "%",)).fetchone()
+        assert (live, retired) == (0, 1), "retired once recorded: kept, marked, and guarding nothing (D6)"
 
 
 def test_a_repeat_with_the_same_id_after_success_pays_nothing(relay, chain):

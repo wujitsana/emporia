@@ -31,7 +31,7 @@ OTHER = "0x" + "cd" * 20
 
 
 def _load(name):
-    return load_plugin_module(name, "r3_{name}_{uuid.uuid4().hex[:6]}")
+    return load_plugin_module(name, f"r3_{{name}}_{uuid.uuid4().hex[:6]}")
 
 
 @pytest.fixture
