@@ -24,6 +24,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import wire
 from emporia.game_kit import world
@@ -65,12 +66,12 @@ def _game(name: str, read: bool = False, write: bool = False) -> world.WorldGame
 
 
 def _caller(request: Request, limit: bool) -> str:
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
     if limit:
-        rs._require_registered(caller)
-        rs._enforce_agent_rate_limit(caller)
+        relay_auth.require_registered(caller)
+        relay_auth.enforce_agent_rate_limit(caller)
     return caller
 
 
