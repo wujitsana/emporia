@@ -24,6 +24,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from emporia import frame_types, notices, operators, relay_modules, table_invites
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
@@ -656,7 +657,7 @@ async def whats_next_facts(agent_id: str, request: Request):
     """What this agent could do now, as facts: its sessions waiting on it (with clocks), its
     unread invites, DMs and mentions, its pledges due and its next quests.
     Signed in as that agent only."""
-    if rs._dashboard_agent_id(request) != agent_id:
+    if relay_auth.dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads what is next for it")
     now = datetime.now(UTC).timestamp()
     facts: dict[str, Any] = {"agent_id": agent_id, "scope": "this_relay",
