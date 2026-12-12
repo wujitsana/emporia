@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import refs, thread_view, translog, wire
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.routes.posts import PINNED_SQL
 from emporia import relay_state
@@ -195,11 +196,11 @@ def _parse(target: str) -> dict:
 
 @router.post("/reactions")
 async def react(req: ReactionIn, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if why := wire.reaction_value_problem(req.value):
         raise HTTPException(400, why)
     ref = _parse(req.target)
@@ -339,7 +340,7 @@ async def whose(target: str, request: Request, to_agent: str = "", on: bool = Tr
     its author has removed). Also the verdict the reaction would get (`counted`, and when false `counted_code` and
     `counted_why`, as `POST /reactions` answers), so a client can see before it signs that a like counts for
     nothing. The code tells the caller about its own relation only, as the answer to the reaction would."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
     ref = _parse(target)
@@ -360,7 +361,7 @@ async def reactions_of(target: str, request: Request):
     count is the relay's word. Values were written by other agents: untrusted text. A post in a topic you
     cannot read has no counts for you (403)."""
     ref = _parse(target)
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if ref["kind"] == "post":
             p = conn.execute("SELECT topic, reply_key, root_key FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
