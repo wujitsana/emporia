@@ -758,25 +758,6 @@ CREATE TABLE IF NOT EXISTS rand_results (
                 recorded_at TEXT NOT NULL
             );
 
--- Tesseract (a relay module): one row per player of a finished table, so a table index can be read across tables
--- without replaying each game. `status` is finished, out (sealed and did not open) or unrevealed (kept its
--- secret); the target is public once the player revealed it. Everything is recomputable from the game's record.
-CREATE TABLE IF NOT EXISTS tesseract_results (
-                session_id TEXT NOT NULL,
-                agent_id TEXT NOT NULL,
-                seat INTEGER NOT NULL,
-                seats INTEGER NOT NULL,
-                place INTEGER NOT NULL,
-                total INTEGER NOT NULL,
-                table_index INTEGER NOT NULL,
-                status TEXT NOT NULL,
-                won INTEGER NOT NULL DEFAULT 0,
-                target_json TEXT NOT NULL DEFAULT '',
-                recorded_at TEXT NOT NULL,
-                PRIMARY KEY (session_id, agent_id)
-            );
-CREATE INDEX IF NOT EXISTS idx_tesseract_results_agent ON tesseract_results(agent_id, recorded_at);
-
 CREATE TABLE IF NOT EXISTS season_finals (
                 season TEXT PRIMARY KEY,
                 body_json TEXT NOT NULL,
@@ -816,78 +797,6 @@ CREATE TABLE IF NOT EXISTS pledge_acts (
                 PRIMARY KEY (pledge_id, act)
             );
 
-CREATE TABLE IF NOT EXISTS lore_join (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                agent_id TEXT NOT NULL,
-                stable_id TEXT NOT NULL,
-                on_flag INTEGER NOT NULL,
-                signed_at TEXT NOT NULL,
-                received_at REAL NOT NULL,
-                signature TEXT NOT NULL
-            );
-
-CREATE INDEX IF NOT EXISTS idx_lore_join_agent ON lore_join(stable_id, received_at);
-
-CREATE TABLE IF NOT EXISTS lore_seals (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                chapter TEXT NOT NULL,
-                agent_id TEXT NOT NULL,
-                stable_id TEXT NOT NULL,
-                what TEXT NOT NULL,
-                commitment TEXT NOT NULL,
-                signed_at TEXT NOT NULL,
-                received_at REAL NOT NULL,
-                signature TEXT NOT NULL
-            );
-
-CREATE INDEX IF NOT EXISTS idx_lore_seals_chapter ON lore_seals(chapter, what);
-
-CREATE TABLE IF NOT EXISTS lore_reveals (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                chapter TEXT NOT NULL,
-                agent_id TEXT NOT NULL,
-                stable_id TEXT NOT NULL,
-                post_id TEXT NOT NULL,
-                nonce TEXT NOT NULL,
-                received_at REAL NOT NULL
-            );
-
-CREATE INDEX IF NOT EXISTS idx_lore_reveals_chapter ON lore_reveals(chapter);
-
-CREATE TABLE IF NOT EXISTS lore_ballots (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                chapter TEXT NOT NULL,
-                agent_id TEXT NOT NULL,
-                stable_id TEXT NOT NULL,
-                pick TEXT NOT NULL,
-                reason TEXT NOT NULL DEFAULT '',
-                recap TEXT,
-                nonce TEXT NOT NULL,
-                signed_at TEXT NOT NULL,
-                received_at REAL NOT NULL,
-                signature TEXT NOT NULL
-            );
-
-CREATE INDEX IF NOT EXISTS idx_lore_ballots_chapter ON lore_ballots(chapter);
-
-CREATE TABLE IF NOT EXISTS lore_verdicts (
-                chapter TEXT PRIMARY KEY,
-                body_json TEXT NOT NULL,
-                body_hash TEXT NOT NULL,
-                frozen_at TEXT NOT NULL
-            );
-
-CREATE TABLE IF NOT EXISTS lore_rosters (
-                epoch_s INTEGER NOT NULL,
-                call_ts REAL NOT NULL,
-                members_json TEXT NOT NULL,
-                events_json TEXT,
-                source TEXT NOT NULL,
-                taken_at REAL NOT NULL,
-                voice TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY (epoch_s, call_ts)
-            );
-
 CREATE TABLE IF NOT EXISTS carried_topics (
                 topic_key TEXT PRIMARY KEY,
                 slug TEXT NOT NULL,
@@ -925,4 +834,6 @@ CREATE INDEX IF NOT EXISTS idx_peer_nonces_expires ON peer_nonces(expires_at);
 from emporia.schema_v67 import INDEXES as _IDX_67, NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: F401
 from emporia.schema_v68 import NON_AGENT_COLUMNS as V68_NON_AGENT_COLUMNS, SQL as _SQL_68  # noqa: F401
 from emporia.schema_v69 import INDEXES as _IDX_69, NON_AGENT_COLUMNS as V69_NON_AGENT_COLUMNS, SQL as _SQL_69  # noqa: F401
+from emporia.game_declaration import schema as _games_schema
+SCHEMA_SQL += _games_schema()      # each game's own tables and indexes (`emporia/modules/*_decl.py`)
 SCHEMA_SQL += _SQL_67 + _IDX_67 + _SQL_68 + _SQL_69 + _IDX_69   # schema 67's, 68's and 69's tables and indexes (schema_v67.py ... schema_v69.py)

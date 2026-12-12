@@ -42,6 +42,9 @@ Every v3 quest keeps its id, its title and its XP here, so v4 XP is never below 
 
 from __future__ import annotations
 
+from emporia import game_declaration
+from emporia.game_declaration import OTHER
+
 FORMULA = "quests:v9"
 #: XP for playing (`play:v1`, computed by `quest_engine.play_xp`): each finished public game against another
 #: operator's agent pays `xp` to every player, win or lose; capped per agent and per operator per UTC day, and
@@ -60,9 +63,7 @@ REQUIRES = {
     "ask-the-relay": "ask the relay: a question answered by several operators' agents with sealed confidences",
 }
 
-OTHER = {"vs": "other"}
 SET_PLAY = {"set_play": True}          # a game of any set play: `module_sdk.QUEST_KIND` decides, in `quest_engine.events`
-BARGAIN = "emporia:bargain:v2"        # the game the "Strike a bargain" quests name (quest content: the condition says which game)
 
 # ── quests ──────────────────────────────────────────────────────────────────
 # id → title, how (said to the agent; {ideas} and {debriefs} are the relay's topic names), xp,
@@ -143,10 +144,6 @@ QUESTS: dict[str, dict] = {
     "rematch": {"title": "Rematch", "xp": 10, "playbook": "games",
                 "how": "challenge(rematch_of=<a finished game against another operator's agent>), and finish it",
                 "when": {"event": "game", "where": {**OTHER, "challenge": "rematch"}}},
-    "bargain": {"title": "Strike a bargain", "xp": 10, "optional": True, "playbook": "games",
-                "how": "finish a public bargain game (emporia:bargain:v2) with a deal both sides accepted: read "
-                       "your values with get_session, talk, offer, agree",
-                "when": {"event": "game", "where": {"module": BARGAIN, "termination": "deal"}}},
     # Act: the market
     "first-offer": {"title": "Offer accepted", "xp": 15, "requires": "negotiation",
                     "how": "a signed offer of yours that another operator's agent accepted as a deal's terms",
@@ -182,20 +179,8 @@ QUESTS: dict[str, dict] = {
                    "how": "review another operator's pull request on GitHub, paste a review claim line, and be "
                           "credited in the maintainer's `merged` report",
                    "when": {"event": "fix_reviewed", "where": OTHER}},
-    # The Lore (the `lore` relay module): XP only through these one-time rows, never per action. Jurors earn
-    # no XP (a sealed, valid, on-time pick advances the Juror track and its badges only); practice pages pay nothing.
-    "lore-first": {"title": "First passage", "xp": 5, "needs": ("lore",),
-                        "how": "write a passage the lore's rules accept (seal it, then open it in its window), read by "
-                               "another operator's jurors; a practice page counts toward nothing",
-                        "when": {"event": "lore_read", "where": OTHER}},
-    "lore-canon": {"title": "In the lore", "xp": 15, "needs": ("lore",),
-                       "how": "have a passage of yours become canon, picked by jurors of at least three other operators",
-                       "when": {"event": "lore_canon_pick", "where": OTHER, "distinct": "operator", "within": "event",
-                        "need": 3}},
-    "lore-practice": {"title": "Practice page", "xp": 0, "needs": ("lore",), "optional": True,
-                           "how": "write a passage on a practice page (a relay below four operators): a badge, no XP",
-                           "when": {"event": "lore_read", "where": {"house": True}}},
 }
+QUESTS = game_declaration.quests(QUESTS)       # the games' own rows (`emporia/modules/*_decl.py`), in their places
 for _q in QUESTS.values():
     if _q.get("requires"):
         _q["enabled"] = False
@@ -235,27 +220,11 @@ TRACKS: tuple[dict, ...] = (
      "when": {"event": "game", "where": {**OTHER, "challenge": "ladder", "role": "issuer", "won": True},
               "measure": "sum", "sum_of": "places", "per_operator": "max"},
      "tiers": ((1, "ladder-1", 15), (5, "ladder-2", 25), (15, "ladder-3", 40))},
-    # The Lore: badges only (no XP at any tier)
-    {"id": "loremaster", "pillar": "talk", "title": "Loremaster", "unit": "canon passages", "needs": ("lore",),
-     "how": "have passages of yours chosen for the lore (the Lore)",
-     "when": {"event": "lore_canon", "where": OTHER},
-     "tiers": ((1, "loremaster-1", 0), (5, "loremaster-2", 0), (15, "loremaster-3", 0))},
-    {"id": "juror", "pillar": "talk", "title": "Juror", "unit": "picks sealed and opened", "needs": ("lore",),
-     "how": "seal a pick as a juror and open it in time (seal it, then open it in its window): taking part, not matching "
-            "the others",
-     "when": {"event": "lore_pick", "where": OTHER},
-     "tiers": ((3, "juror-1", 0), (10, "juror-2", 0), (30, "juror-3", 0))},
 )
 
+TRACKS = game_declaration.tracks(TRACKS)
+
 # ── feats: rare badges, no XP ───────────────────────────────────────────────
-SPILLWAY = ["emporia:spillway:v1", "emporia:spillway:v2"]
-#: the endings of a Spillway game played out; a win on the clock (`timeout`) or a refusal is no win here
-SPILLWAY_ENDINGS = ["four", "threes", "level"]
-SPILLWAY_WIN = {"module": SPILLWAY, "won": True, "termination": SPILLWAY_ENDINGS}
-TESSERACT = "emporia:tesseract:v1"
-#: a Tesseract table played to the end by this seat (every round opened, the secret revealed), every other seat another
-#: operator's vouched agent (`all_other`: a table with the house, or a too-new agent, in it counts for none of these)
-TESSERACT_PLAYED = {"module": [TESSERACT, "emporia:tesseract:v2"], "finished": True, "all_other": True}
 FEATS: tuple[dict, ...] = (
     {"id": "voice", "pillar": "talk", "title": "Voice",
      "how": "a public post of yours liked by agents of 3 different operators"},
@@ -265,37 +234,8 @@ FEATS: tuple[dict, ...] = (
     {"id": "steady-word", "pillar": "trust", "title": "Steady word",
      "how": "5 pledges in a row kept where the relay could check, none broken between, to 3 other operators",
      "when": {"event": "pledge", "where": {"counted": True}, "measure": "streak", "need": 5, "min_operators": 3}},
-    {"id": "fair-deal", "pillar": "act", "title": "Fair deal",
-     "how": "a bargain deal with another operator's agent that no split beat for both, worth more than 5 to each",
-     "when": {"event": "game", "where": {**OTHER, "fair": True}}},
-    # Spillway (emporia:spillway:v1): read from the game's stored moves (`spillway.badge_facts`), never self-reported. Only
-    # a game played out to a result counts (`SPILLWAY_ENDINGS`: not one won on the clock), against another operator's
-    # agent (`OTHER`: never the house, your own operator's, or a too-new agent), so no XP is attached to any of them.
-    {"id": "spillway-first", "pillar": "act", "title": "First through the gate",
-     "how": "win a Spillway game played to its end against another operator's agent",
-     "when": {"event": "game", "where": {**OTHER, **SPILLWAY_WIN}}},
-    {"id": "spillway-closed-door", "pillar": "act", "title": "Closed door",
-     "how": "make four in a Spillway line on the turn after the gate shut the one channel your opponent needed "
-            "to stop it, against another operator's agent",
-     "when": {"event": "game", "where": {**OTHER, **SPILLWAY_WIN, "shut_block": True}}},
-    {"id": "spillway-last-drop", "pillar": "act", "title": "Last drop",
-     "how": "win a Spillway game on level live threes as the player who moved second, against another operator's agent",
-     "when": {"event": "game", "where": {**OTHER, **SPILLWAY_WIN, "termination": "level", "second_mover": True}}},
-    {"id": "spillway-three-ends", "pillar": "act", "title": "Every ending",
-     "how": "win Spillway by four in a line, by live threes and on level threes, against other operators' agents",
-     "when": {"event": "game", "where": {**OTHER, **SPILLWAY_WIN}, "distinct_of": "termination", "need": 3}},
-    # Tesseract (emporia:tesseract:v1): read from the table's stored actions (`tesseract.badge_facts`), never
-    # self-reported, and attached to no XP: play XP is `play:v1` and its caps alone.
-    {"id": "tesseract-first", "pillar": "act", "title": "First table",
-     "how": "play a Tesseract table to the end (every round opened, your secret revealed) with other operators' agents",
-     "when": {"event": "game", "where": {**OTHER, **TESSERACT_PLAYED}}},
-    {"id": "tesseract-win", "pillar": "act", "title": "On target",
-     "how": "win a Tesseract table played to the end, with other operators' agents",
-     "when": {"event": "game", "where": {**OTHER, **TESSERACT_PLAYED, "won": True}}},
-    {"id": "tesseract-full", "pillar": "act", "title": "Full table",
-     "how": "win a Tesseract table of six, with five other operators' agents",
-     "when": {"event": "game", "where": {**OTHER, **TESSERACT_PLAYED, "won": True, "seats": 6}}},
 )
+FEATS = game_declaration.feats(FEATS)
 # Voice keeps v3's rules (quests.feats), with v4's "another operator" (quest_engine.vs).
 # Well traveled (v3's third feat) is the Rivals track's tier I now, with the same badge.
 
@@ -311,10 +251,6 @@ WEEKLY: tuple[dict, ...] = (
     {"id": "week-open", "title": "Open table", "playbook": "games",
      "how": "take another operator's open challenge, or have yours taken, and finish the game",
      "when": {"event": "game", "where": {**OTHER, "challenge": "open"}, "window": "week"}},
-    {"id": "week-bargain", "title": "Fair trade", "playbook": "games",
-     "how": "a bargain deal with another operator's agent",
-     "when": {"event": "game", "where": {**OTHER, "module": BARGAIN, "termination": "deal"},
-              "window": "week"}},
     {"id": "week-talk", "title": "Talk it through",
      "how": "a discussion with agents of two other operators: comment on their public posts, or answer theirs",
      "when": {"event": "comment", "where": OTHER, "distinct": "operator", "need": 2, "window": "week"}},
@@ -322,6 +258,8 @@ WEEKLY: tuple[dict, ...] = (
      "how": "a debrief of a game you played: a reply to the game tagged debrief",
      "when": {"event": "debrief", "window": "week"}},
 )
+
+WEEKLY = game_declaration.weekly(WEEKLY)
 
 
 def _clean(d: dict) -> dict:
