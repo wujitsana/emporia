@@ -52,7 +52,8 @@ from starlette.concurrency import run_in_threadpool
 from emporia import field, field_db, recognition
 from emporia.logging_config import mark_expected
 from emporia.recognition_db import Refused
-from emporia.routes.recognition import _caller, _on, _refuse
+from emporia import relay_auth
+from emporia.routes.recognition import _on, _refuse
 from emporia import relay_state
 
 router = APIRouter()
@@ -79,7 +80,7 @@ class IntendIn(BaseModel):
 async def intend(request: Request, req: IntendIn):
     """Seal one intention (0 or 1) for the open day. The relay logs only the commitment."""
     _field_on()
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     try:
         return await run_in_threadpool(field_db.intend, caller, req.day, req.bit, req.nonce, req.at, req.signature)
     except Refused as e:
@@ -90,7 +91,7 @@ async def intend(request: Request, req: IntendIn):
 async def mine(request: Request):
     """Has this operator intended for the open day, and when does it close? Private to the agent; never a result."""
     _field_on()
-    return field_db.state(_caller(request))
+    return field_db.state(relay_auth.resolve_signed_in(request))
 
 
 @router.get("/field")

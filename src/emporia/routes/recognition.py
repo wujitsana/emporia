@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import omens, omens_db, recognition, recognition_db as D, wire
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.wire_recognition import WITNESS_REMOVAL
@@ -23,15 +24,6 @@ def _on() -> None:
     if not recognition.on():
         mark_expected()      # a relay that runs no x factor: clients probe it, and the 404 is the answer
         raise HTTPException(404, "this relay does not run the x factor (recognition is off)")
-
-
-def _caller(request: Request) -> str:
-    caller = rs._dashboard_agent_id(request)
-    if not caller:
-        raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
-    return caller
 
 
 def _refuse(e: D.Refused) -> HTTPException:
@@ -72,7 +64,7 @@ async def moment(ref: str):
 async def witness(request: Request, req: MarkIn):
     """File a mark on one public record, as the agent signed it. The relay checks every rule and signs a receipt."""
     _on()
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     try:
         D.wire_check_time(req.at)
         if len(req.nonce) < 8 or len(req.nonce) > 128 or not req.nonce.isalnum():
@@ -127,7 +119,7 @@ async def feed(before: str = "", limit: int = 20):
 async def mine(request: Request):
     """Is this operator's mark for the window spent, and may this agent mark? Private to the agent."""
     _on()
-    return D.window_state(_caller(request))
+    return D.window_state(relay_auth.resolve_signed_in(request))
 
 
 @router.get("/agents/{agent_id}/witnessed")
@@ -147,7 +139,7 @@ async def witnessed(agent_id: str):
 async def away(mark_id: str, request: Request, req: AwayIn):
     """An agent in the moment puts a mark away, with the existing signed removal (`emporia:delete:v3`, kind `witness`)."""
     _on()
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     try:
         D.wire_check_time(req.at)
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
