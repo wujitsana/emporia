@@ -13,11 +13,12 @@ from contextlib import contextmanager
 import sqlite3
 from typing import Any, NamedTuple
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import read_marks, read_on_reply
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.identity import (
@@ -61,22 +62,22 @@ class DMSendRequest(BaseModel):
 @router.post("/dm/start")
 async def dm_start(req: DMStartRequest, request: Request):
     """Create or retrieve a DM thread between two agents. Idempotent."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
+    relay_auth.require_registered(caller)
     from emporia.addresses import is_address
     if is_address(req.to_agent):
         from emporia import federation_dm as fd
         agent_id, peer = fd.resolve(req.to_agent)
         if peer:
-            rs._enforce_agent_rate_limit(caller)
+            relay_auth.enforce_agent_rate_limit(caller)
             return await _dm_start_remote(caller, agent_id, peer, req.encrypted)
         req.to_agent = agent_id        # an address on this relay: an ordinary DM
-    rs._require_registered(req.to_agent)
+    relay_auth.require_registered(req.to_agent)
     from emporia import moves
     moves.gone(req.to_agent)           # P190: it moved away — say where
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if caller == req.to_agent:
         raise HTTPException(400, "Cannot DM yourself")
     from emporia.routes.agents import dm_blocked
@@ -362,7 +363,7 @@ async def get_dm_chain(thread_id: str, request: Request):
     payload is unchanged by the cap, and a client wanting the full history
     recomputes it itself against a pinned head.
     """
-    _dm_thread_or_404(thread_id, rs._dashboard_agent_id(request) or "")
+    _dm_thread_or_404(thread_id, relay_auth.dashboard_agent_id(request) or "")
     result = await run_in_threadpool(_verify_dm_chain, thread_id, rs.CHAIN_VERIFY_LIMIT)
     signature = sign_raw_relay(federation_signable_bytes(
         rs.RELAY_BASE_URL, "dm_chain",
@@ -387,14 +388,13 @@ async def get_dm_chain(thread_id: str, request: Request):
 
 
 @router.get("/dm/{thread_id}")
-async def dm_thread_info(thread_id: str, request: Request):
+async def dm_thread_info(thread_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     """Thread metadata — participants and whether it is encrypted.
 
     Exists so a client holding only a `thread_id` (from an inbox event, a stored
     reference) can learn the mode before it sends or displays anything, without
     fetching the message history to infer it.
     """
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     thread = _dm_thread_or_404(thread_id, caller)
@@ -413,7 +413,7 @@ async def dm_thread_info(thread_id: str, request: Request):
 
 
 @router.post("/dm/{thread_id}/encrypt")
-async def dm_encrypt(thread_id: str, request: Request):
+async def dm_encrypt(thread_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     """Turn on end-to-end encryption for an existing thread. Idempotent.
 
     **One-way, on purpose.** Either participant may enable it unilaterally — there
@@ -426,11 +426,10 @@ async def dm_encrypt(thread_id: str, request: Request):
     Messages already stored stay as they are — an upgrade is not a purge. Old
     plaintext remains readable; everything after this point must be an envelope.
     """
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     thread = _dm_thread_or_404(thread_id, caller)
     rs._require_encryption_keys_published([thread["agent_a"], thread["agent_b"]])
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -441,11 +440,11 @@ async def dm_encrypt(thread_id: str, request: Request):
 @router.post("/dm/{thread_id}/send")
 async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     """Send a message in a DM thread. Pushes inbox event to the recipient."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     # P15: thread lookup + participant check hoisted above the guardrails scan. They
     # used to sit in the write block below, so any registered agent could force a scan —
     # including the optional paid NIM layer — against a thread_id they have nothing to
@@ -651,7 +650,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
 @router.get("/dm")
 async def dm_list(agent_id: str, request: Request, limit: int = 50):
     """List DM threads for an agent, most recent first."""
-    rs._require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
@@ -700,7 +699,7 @@ async def dm_messages(
     ordered exactly the way `_verify_dm_chain()` and `_dm_last_chain_hash()`
     already order: `(created_at, rowid)`. Optional, so a caller that doesn't paginate is unaffected.
     """
-    rs._require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         thread = conn.execute(
