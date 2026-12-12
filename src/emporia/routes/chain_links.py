@@ -28,6 +28,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import erc8004, networks, wire
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.chain_read import ChainUnknown, PinnedReader
 from emporia import relay_state
@@ -167,11 +168,11 @@ def _supersede(conn: Any, stable: str, registry: str, agent_id: str, status: str
 @router.post("/agents/{agent_id}/links/erc8004")
 async def record_chain_link(agent_id: str, req: ChainLinkIn, request: Request):
     """Record that a wallet controls an ERC-8004 agent, as the agent signed it."""
-    rs._require_caller_is(agent_id, request)
-    if rs._dashboard_agent_id(request) != agent_id:
+    relay_auth.require_caller_is(agent_id, request)
+    if relay_auth.dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "an agent records its own links")
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT agent_id, stable_id FROM authorized_agents WHERE agent_id = ? AND is_active = 1",
                            (agent_id,)).fetchone()
