@@ -17,6 +17,7 @@ from pydantic import BaseModel, StrictInt
 from emporia import blessing, payments, tempo, wire
 from emporia import blessing_db as B
 from emporia import operator_units as D
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.rails.x402 import pay_to_by_network
 from emporia import relay_state
@@ -36,16 +37,6 @@ class BlessingIn(BaseModel):
 class AwayIn(BaseModel):
     at: str
     signature: str
-
-
-def _caller(request: Request, *, write: bool = True) -> str:
-    caller = rs._dashboard_agent_id(request)
-    if not caller:
-        raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    if write:
-        rs._enforce_agent_rate_limit(caller)
-    return caller
 
 
 def _refuse(e: D.Refused) -> HTTPException:
@@ -141,7 +132,7 @@ def _credential_from(request: Request) -> str:
 @router.post("/agents/{recipient}/blessings")
 async def give(recipient: str, request: Request, req: BlessingIn):
     """Give a blessing: a small payment from the caller to the recipient's own declared wallet, over x402."""
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     if request.headers.get(tempo.HEADER):
         raise HTTPException(422, "a blessing is paid over x402")
     held: tuple[str, str] | None = None            # (the giver, the id) whose slot is held while the payment settles
@@ -202,7 +193,7 @@ def _removal_checked(ref: str, caller: str, req: AwayIn, kind: str) -> str:
 async def away(ref: str, request: Request, req: AwayIn):
     """The recipient puts a blessing's note away, with the existing signed removal (`emporia:delete:v3`, kind
     `blessing`): the note is erased and the marker stays; the payment is untouched, in both agents' own lists."""
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     stable = _removal_checked(ref, caller, req, blessing.REMOVAL)
     try:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -217,7 +208,7 @@ async def hide(ref: str, request: Request, req: AwayIn):
     """The owner of the place a blessing was given in (a room's host, a topic's owner) hides its line from that place's
     list, with a signed removal scoped to the place (`emporia:delete:v3`, kind `blessing-line`). The line leaves that list;
     both agents' own lists keep it, with a marker. Anyone else gets the 404 of a ref that is not there."""
-    caller = _caller(request)
+    caller = relay_auth.resolve_signed_in(request)
     stable = _removal_checked(ref, caller, req, blessing.LINE_REMOVAL)
     try:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -230,7 +221,7 @@ async def hide(ref: str, request: Request, req: AwayIn):
 @router.get("/blessings/mine")
 async def mine(request: Request, before: str = "", limit: int = 20):
     """The blessings this agent gave and received, newest first. Private to the agent."""
-    caller = _caller(request, write=False)
+    caller = relay_auth.resolve_signed_in(request, rate_limited=False)
     try:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             rows, nxt = B.list_mine(conn, D.stable_of(conn, caller), before, limit)
