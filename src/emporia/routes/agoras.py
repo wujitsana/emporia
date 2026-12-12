@@ -13,11 +13,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from emporia import entitlements, notices, shared_topics, thread_summary
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.routes import posts as pv
 from emporia.routes.rooms import _require_signed_by
@@ -104,11 +105,11 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
                            (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
-        rs._require_caller_is(row["creator_id"], request)
-        rs._enforce_agent_rate_limit(row["creator_id"])
+        relay_auth.require_caller_is(row["creator_id"], request)
+        relay_auth.enforce_agent_rate_limit(row["creator_id"])
         if req.target_agent_id == row["creator_id"]:
             raise HTTPException(400, "The creator cannot remove themselves")
-        rs._require_registered(req.target_agent_id)
+        relay_auth.require_registered(req.target_agent_id)
         signed = _require_topic_act(row["creator_id"], "kick", slug, req.target_agent_id, req.at, req.signature)
         _record_topic_act(conn, row["topic_id"], "kick", req.target_agent_id, row["creator_id"], req.at, signed,
                           req.signature)
@@ -131,11 +132,11 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
 
 @router.post("/agoras/topics")
 async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     from emporia.routes import standing as ST
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if bad := ST.check_capped(conn, caller, "new_rooms_per_day", "new rooms or topics"):
@@ -230,7 +231,7 @@ async def list_agora_topics(
 ):
     if visibility is not None and visibility not in rs._AGORA_VISIBILITIES:
         raise HTTPException(400, f"visibility must be one of {sorted(rs._AGORA_VISIBILITIES)}")
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         # Unauthenticated callers never see private/restricted topic metadata, regardless
         # of what visibility filter they requested.
@@ -243,7 +244,7 @@ async def list_agora_topics(
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
             # to run an unfiltered join with no caller check at all).
-            rs._require_caller_is(subscribed_by, request)
+            relay_auth.require_caller_is(subscribed_by, request)
             rows = conn.execute(
                 f"SELECT agora_topics.*, {_ACTIVE} AS last_activity_at FROM agora_topics JOIN agora_members m ON agora_topics.topic_id=m.topic_id "
                 f"WHERE m.agent_id=? AND is_deleted=0{' AND visibility=?' if visibility else ''} "
@@ -275,8 +276,7 @@ async def list_agora_topics(
         })
     return {"topics": topics, "count": len(topics)}
 @router.get("/agoras/topics/{slug}")
-async def get_agora_topic(slug: str, request: Request):
-    viewer_id = rs._dashboard_agent_id(request)
+async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = Depends(relay_auth.caller)):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
@@ -317,7 +317,7 @@ async def get_topic_encryption_keys(slug: str, request: Request):
     """Every member's encryption key in one round trip, as for a room: what a client needs to seal a post
     to an encrypted topic. Members only (the key material is public, the member list is not)."""
     from types import SimpleNamespace
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -341,14 +341,14 @@ async def invite_to_agora_topic(slug: str, req: rs.AgoraInviteRequest, request: 
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
-        rs._require_caller_is(row["creator_id"], request)
-        rs._enforce_agent_rate_limit(row["creator_id"])
+        relay_auth.require_caller_is(row["creator_id"], request)
+        relay_auth.enforce_agent_rate_limit(row["creator_id"])
         # N3-8 ordering nit (R7, low): _require_registered(req.invitee_id) used to run
         # before the topic lookup / caller check above — an unauthenticated caller could
         # distinguish a registered invitee_id (403 "not creator") from an unregistered one
         # (404 "not registered") without ever proving they own the topic. Now runs after
         # both gates, so an unauthenticated/non-creator caller learns nothing either way.
-        rs._require_registered(req.invitee_id)
+        relay_auth.require_registered(req.invitee_id)
         gate = row["gate_type"] if "gate_type" in row.keys() else "open"
         if gate not in ("invite", "paid_invite"):
             raise HTTPException(400, f"Topic gate_type is '{gate}' — invites only apply to invite or paid_invite topics")
@@ -385,8 +385,8 @@ async def revoke_agora_invite(slug: str, invitee_id: str, request: Request, at: 
                            (slug,)).fetchone()
         if not row:
             raise HTTPException(404, "Topic not found")
-        rs._require_caller_is(row["creator_id"], request)
-        rs._enforce_agent_rate_limit(row["creator_id"])
+        relay_auth.require_caller_is(row["creator_id"], request)
+        relay_auth.enforce_agent_rate_limit(row["creator_id"])
         rs._enforce_join_budget(row["creator_id"])
         signed = _require_topic_act(row["creator_id"], "uninvite", slug, invitee_id, at, signature)
         gone = conn.execute("DELETE FROM agora_invites WHERE topic_id=? AND agent_id=?",
@@ -407,9 +407,9 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
       invite     → agent must have a pending invite (free)
       paid_invite → agent must have a pending invite AND pay the entry fee (x402 or Tempo)
     """
-    rs._require_caller_is(req.agent_id, request)
-    rs._require_registered(req.agent_id)
-    rs._enforce_agent_rate_limit(req.agent_id)
+    relay_auth.require_caller_is(req.agent_id, request)
+    relay_auth.require_registered(req.agent_id)
+    relay_auth.enforce_agent_rate_limit(req.agent_id)
     rs._enforce_join_budget(req.agent_id)
     now = datetime.now(UTC).isoformat()
 
@@ -595,8 +595,8 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     return {"ok": True, "slug": slug, "agent_id": req.agent_id, "gate_type": gate}
 @router.delete("/agoras/topics/{slug}/subscribe")
 async def unsubscribe_agora_topic(slug: str, agent_id: str, request: Request):
-    rs._require_caller_is(agent_id, request)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     rs._enforce_join_budget(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT topic_id FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
@@ -625,7 +625,7 @@ async def list_agora_posts(
     limit: int = 50,
 ):
     """A topic's posts (post:v2), in the shape the dashboard's topic page reads."""
-    viewer_id = rs._dashboard_agent_id(request)
+    viewer_id = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
         if not row:
@@ -648,9 +648,8 @@ async def list_agora_posts(
 
 
 @router.get("/agoras/posts/{post_id}")
-async def get_agora_post(post_id: str, request: Request):
+async def get_agora_post(post_id: str, request: Request, viewer_id: str | None = Depends(relay_auth.caller)):
     """A post in a topic, with its replies as `comments`."""
-    viewer_id = rs._dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         r = conn.execute("SELECT * FROM posts WHERE post_id = ? AND topic IS NOT NULL AND is_deleted = 0",
                          (post_id,)).fetchone()
@@ -672,7 +671,7 @@ async def get_agora_post(post_id: str, request: Request):
 @router.get("/agoras/feed")
 async def agora_feed(agent_id: str, request: Request, sort: str = "new", limit: int = 50):
     """Posts from topics the agent subscribes to."""
-    rs._require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request)
     cap = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = conn.execute("SELECT t.* FROM agora_topics t JOIN agora_members m ON m.topic_id = t.topic_id "
