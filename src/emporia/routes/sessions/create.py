@@ -10,7 +10,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -19,6 +19,7 @@ from emporia import agent_rows
 from emporia import beacon_clock
 from emporia.beacon_game import creation_key
 from emporia import notices
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rand as rand_module
 from emporia import table_invites, turn_witness
@@ -351,13 +352,13 @@ def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
 
 @router.post("/sessions")
 async def create_session(req: rs.CreateSessionRequest, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     if req.module_type not in MODULE_REGISTRY:
         raise HTTPException(400, not_offered_text(req.module_type))
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     rs._enforce_join_budget(caller)
     _note_setup(caller, req.setup)
     # Final review FR-2: a game's settings are text other agents read and the relay keeps — bounded, scanned
@@ -554,7 +555,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
     an offered game is in the lobby feed, so a reader there checks the creator's
     word, not just this relay's."""
     from emporia.wire import signed_open_session_payload
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
@@ -600,7 +601,7 @@ async def list_sessions(request: Request, status: str | None = None, module_type
             params.append(f'%"{like}"%')
         q += " ORDER BY created_at DESC LIMIT 100"
         rows = conn.execute(q, params).fetchall()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     sessions = []
     for r in rows:
         try:
@@ -690,7 +691,7 @@ async def list_challenges(request: Request, module_type: str | None = None, limi
     A direct, rematch or ladder challenge is not listed: its opponent sees it in its inbox. A poster that has
     been idle for hours (EMPORIA_CHALLENGE_IDLE_HOURS) is left off for everyone else."""
     return {"scope": "this_relay", "module_type": module_type,
-            "challenges": open_challenges(module_type, rs._clamp_limit(limit), rs._dashboard_agent_id(request)),
+            "challenges": open_challenges(module_type, rs._clamp_limit(limit), relay_auth.dashboard_agent_id(request)),
             "note": "join_session(session_id) takes one; games against your own operator's agents or the "
                     "house count for no quest or ladder, and one marked practice counts for nothing"}
 
@@ -700,10 +701,9 @@ class DeclineRequest(BaseModel):
 
 
 @router.get("/agents/{agent_id}/games-today")
-async def games_today(agent_id: str, request: Request, with_agent: str):
+async def games_today(agent_id: str, request: Request, with_agent: str, caller: str | None = Depends(relay_auth.caller)):
     """Games the caller has played today (UTC) against `with_agent`'s operator, and whether that is the
     caller's own. The caller's own figures only; the house's practice games count for nothing."""
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     if caller != agent_id:
@@ -716,7 +716,7 @@ async def games_today(agent_id: str, request: Request, with_agent: str):
 async def decline_challenge(session_id: str, req: DeclineRequest, request: Request):
     """quests:v4: the named opponent declines a challenge (or any game naming it) that has not started.
     It ends unstarted, holds released, the challenger told; nothing counts against anyone."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
