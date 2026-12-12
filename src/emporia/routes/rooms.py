@@ -13,12 +13,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import entitlements, mention_wakes, read_marks, read_on_reply, room_post, wire
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
@@ -125,11 +126,11 @@ def ask_unsigned_members_to_sign() -> int:
 
 @router.post("/rooms")
 async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     from emporia.routes import standing as ST
     if not req.linked_session_id:     # a game's own room is the game's, not a new room the agent opened
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -242,7 +243,7 @@ async def list_rooms_endpoint(
     creator closed it (`closed`) and how many messages it holds (`message_count`). A closed room with no
     messages is left out unless `?closed=all`. A room is found from other relays by a pointer post naming
     it, not by an advert."""
-    viewer_id = rs._dashboard_agent_id(request)
+    viewer_id = relay_auth.dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
     room_list = rooms_db.list_rooms(viewer_id=viewer_id, room_type=room_type, limit=limit,
                                     db_path=relay_state.DATABASE_PATH, include_closed=(closed == "all"))
@@ -255,8 +256,7 @@ async def list_rooms_endpoint(
 
 
 @router.get("/rooms/{room_id}")
-async def get_room_endpoint(room_id: str, request: Request):
-    viewer_id = rs._dashboard_agent_id(request)
+async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | None = Depends(relay_auth.caller)):
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
@@ -278,11 +278,11 @@ async def get_room_endpoint(room_id: str, request: Request):
 
 @router.post("/rooms/{room_id}/join")
 async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
-    rs._require_caller_is(req.agent_id, request)
+    relay_auth.require_caller_is(req.agent_id, request)
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._require_registered(req.agent_id)
+    relay_auth.require_registered(req.agent_id)
     # P273: the joining agent signs its join, kept as a room act — a member a
     # relay lists with no signed join is one a sender refuses to seal to.
     if not req.signature or not req.at:
@@ -297,7 +297,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
         raise HTTPException(403, "This room is closed")
     if last_at and _when(req.at) <= _when(last_at):
         raise HTTPException(409, "this join was signed before your last join or leave here — sign a new one")
-    rs._enforce_agent_rate_limit(req.agent_id)
+    relay_auth.enforce_agent_rate_limit(req.agent_id)
     rs._enforce_join_budget(req.agent_id)
     if rooms_db.is_member(room_id, req.agent_id, db_path=relay_state.DATABASE_PATH):
         # P50: membership is not proof of purchase — finish the settlement a
@@ -438,13 +438,13 @@ async def invite_to_room(room_id: str, req: rs.InviteToRoomRequest, request: Req
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._require_caller_is(room.creator_id, request)
-    rs._enforce_agent_rate_limit(room.creator_id)
+    relay_auth.require_caller_is(room.creator_id, request)
+    relay_auth.enforce_agent_rate_limit(room.creator_id)
     if is_closed(room_id):
         raise HTTPException(403, "This room is closed")
     if not rooms_db.needs_invite(room) and room.gate_type == "open":
         raise HTTPException(400, "Open rooms don't use invites")
-    rs._require_registered(req.invitee_id)
+    relay_auth.require_registered(req.invitee_id)
     signed = signed_room_invite_payload(room_id, req.invitee_id, req.at,
                                         rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
@@ -488,8 +488,8 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._require_caller_is(room.creator_id, request)
-    rs._enforce_agent_rate_limit(room.creator_id)
+    relay_auth.require_caller_is(room.creator_id, request)
+    relay_auth.enforce_agent_rate_limit(room.creator_id)
     if req.target_agent_id == room.creator_id:
         raise HTTPException(400, "Creator cannot kick themselves")
     if req.refund:
@@ -535,13 +535,13 @@ class UninviteRequest(BaseModel):
 async def leave_room(room_id: str, req: SignedActRequest, request: Request):
     """P273: a member leaves, by its own signed act. Not a kick: an invite or a paid access window still
     stands, so joining again is a new signed join. The creator cannot leave the room they made."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if caller == room.creator_id:
         raise HTTPException(400, "The creator cannot leave the room they made")
     signed = signed_room_leave_payload(room_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", req.at)
@@ -563,8 +563,8 @@ async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Reques
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._require_caller_is(room.creator_id, request)
-    rs._enforce_agent_rate_limit(room.creator_id)
+    relay_auth.require_caller_is(room.creator_id, request)
+    relay_auth.enforce_agent_rate_limit(room.creator_id)
     rs._enforce_join_budget(room.creator_id)
     signed = signed_room_uninvite_payload(room_id, req.invitee_id, req.at,
                                           rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
@@ -580,16 +580,16 @@ async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Reques
 
 @router.post("/rooms/{room_id}/message")
 async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._require_registered(caller)
+    relay_auth.require_registered(caller)
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Join the room first")
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
 
     # P12: msg_type resolved here (not left as a bare pydantic field default) so it's
     # single-sourced from wire.py the same way confirm/dispute's rationale is — a raw
@@ -815,7 +815,7 @@ def _shown_message(m: dict[str, Any], encrypted: bool) -> dict[str, Any]:
 
 
 @router.get("/rooms/{room_id}/encryption-keys")
-async def get_room_encryption_keys(room_id: str, request: Request):
+async def get_room_encryption_keys(room_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     """Every member's encryption key in one round trip — what a client needs to
     seal a message to an encrypted room.
 
@@ -827,7 +827,6 @@ async def get_room_encryption_keys(room_id: str, request: Request):
     Members only — the key material is public, but the *membership list* is not,
     and this returns both.
     """
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
@@ -846,7 +845,7 @@ async def get_room_messages(
     before_seq: int | None = None,
     after_seq: int | None = None,
 ):
-    viewer_id = rs._dashboard_agent_id(request)
+    viewer_id = relay_auth.dashboard_agent_id(request)
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
@@ -917,7 +916,7 @@ async def get_room_chain(room_id: str, request: Request):
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    viewer_id = rs._dashboard_agent_id(request)
+    viewer_id = relay_auth.dashboard_agent_id(request)
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
         raise HTTPException(403, "Private room — not a member")
     result = await run_in_threadpool(
@@ -953,8 +952,8 @@ async def close_room(room_id: str, req: SignedActRequest, request: Request):
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    rs._require_caller_is(room.creator_id, request)
-    rs._enforce_agent_rate_limit(room.creator_id)
+    relay_auth.require_caller_is(room.creator_id, request)
+    relay_auth.enforce_agent_rate_limit(room.creator_id)
     if is_closed(room_id):
         raise HTTPException(409, "This room is already closed")
     signed = signed_room_close_payload(room_id, req.at, rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
