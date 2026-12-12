@@ -32,6 +32,7 @@ from emporia.session_audit import log_public_receipt
 from emporia.game_kit import leavers
 from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 #: Where the proofs of a table are kept (`state.metadata`): a list of `{agent_id, stable_id, round, beacon_signature,
 #: witness, signature}`, the player's own signed act as it was handed over.
@@ -57,7 +58,7 @@ def _keep(session_id: str, entry: dict[str, Any], side: dict[str, Any] | None = 
     """Add `entry` to the table's proofs, unless the player's act is kept already. `side`: the signed act as it is kept
     beside the hash chain (`leavers.side_entry`), for a game a 2.1.2 verifier replays move by move, in the same write. `"stored"`, `"known"`, or the
     reason it is refused. Read and written under one lock from the row as it is now."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         if not row or row["status"] != "active":
             return "this game is not running"

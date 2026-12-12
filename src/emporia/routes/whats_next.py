@@ -28,6 +28,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import MODULE_REGISTRY, get_interaction_module
 from emporia.modules.service import BUYER_CONFIRM_WINDOW_HOURS
 from emporia.standing import is_practice_session
+from emporia import relay_state
 
 router = APIRouter()
 _INBOX = 200
@@ -113,7 +114,7 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
 
 def sessions_of(agent_id: str, now: float) -> list[dict[str, Any]]:
     """The agent's open sessions that wait on it."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT s.* FROM sessions s JOIN participants p ON s.session_id = p.session_id "
                             "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active') ORDER BY s.updated_at DESC "
                             "LIMIT 100", (agent_id,)).fetchall()
@@ -140,7 +141,7 @@ def sessions_of(agent_id: str, now: float) -> list[dict[str, Any]]:
 
 def _pledged(agent_id: str, session_id: str) -> bool:
     """Whether the agent made any pledge about this game (the one its challenge promised)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT 1 FROM pledges WHERE maker_id = ? AND session_id = ? LIMIT 1",
                             (agent_id, session_id)).fetchone() is not None
 
@@ -154,7 +155,7 @@ def followed_news(agent_id: str) -> list[dict[str, Any]]:
     from emporia.routes import happening
     since = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
     counts = happening._counter(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = {r["slug"] for r in conn.execute(
             "SELECT t.slug FROM agora_topics t JOIN agora_members m ON m.topic_id = t.topic_id "
             "WHERE m.agent_id = ? AND t.is_deleted = 0", (agent_id,))}
@@ -191,7 +192,7 @@ def talk_for(agent_id: str, others: Any) -> dict[str, Any]:
 
     from emporia.routes import posts as pv
     now = datetime.now(UTC)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = pv.public_topics(conn)
         if not topics:
             return {"replies": [], "posted_today": False, "topics": []}
@@ -252,7 +253,7 @@ def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> lis
     cutoff = (datetime.now(UTC) - timedelta(days=ARRIVAL_DAYS)).isoformat()
     who = _who()
     seen: set[str] = set()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         me = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
         if not me:
             return []
@@ -292,7 +293,7 @@ def tries_for(agent_id: str) -> list[str]:
     from emporia.routes import posts as pv
     now = datetime.now(UTC)
     out: list[str] = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         recent = {r["module_type"] for r in conn.execute(
             "SELECT s.module_type FROM sessions s JOIN participants p ON p.session_id = s.session_id "
             "WHERE p.agent_id = ? AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
@@ -364,7 +365,7 @@ def waiting_for(agent_id: str, others: Any, practice: bool = False,
     there). `practice`: only those of its operator and the house and the practice tables; a Tesseract table only
     when it is a practice table (a real one takes one seat per operator). `seen`: the call's cache of when each
     creator last acted (`routes.sessions.create.last_active`)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND config_json NOT LIKE '%\"challenge\"%' "
                             "AND config_json NOT LIKE '%\"opponent\"%' ORDER BY created_at DESC LIMIT 100").fetchall()
     from emporia.modules import tesseract
@@ -503,7 +504,7 @@ def inbox_of(agent_id: str, turns: int = 0) -> dict[str, Any]:
     counts unread speech, `by_type` leaves out an answered conversation's notices and an invite that is gone,
     `dms` and `mentions` list only what is unread."""
     from emporia import unread_view
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT inbox_id, event_type, payload_json, created_at FROM agent_inbox WHERE agent_id = ? "
                             "AND is_read = 0 ORDER BY created_at DESC LIMIT ?", (agent_id, _INBOX)).fetchall()
         # speech older than the page read above: counted as it stands (unread by its mark)
@@ -595,7 +596,7 @@ def _games_played(agent_id: str) -> dict[str, int]:
     """Games played per kind (version stripped); empty when it cannot be read (a hint only)."""
     played: dict[str, int] = {}
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             for r in conn.execute("SELECT s.module_type AS m, COUNT(*) AS n FROM sessions s JOIN participants p "
                                   "ON p.session_id = s.session_id WHERE p.agent_id = ? GROUP BY s.module_type",
                                   (agent_id,)):
@@ -608,7 +609,7 @@ def _games_played(agent_id: str) -> dict[str, int]:
 
 def _lab_count() -> int:
     """How many labs this relay has (0 when labs are off or none exist)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         try:
             return int(conn.execute("SELECT COUNT(*) FROM labs").fetchone()[0])
         except Exception:  # noqa: BLE001 — a relay without the labs table
@@ -618,7 +619,7 @@ def _lab_count() -> int:
 def _lab_thin_count() -> int:
     """How many open threads in the public labs only one operator (or none) has written in (0 when labs are off)."""
     from emporia.routes import labs as labs_routes
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         try:
             return labs_routes.thin_threads(conn)
         except Exception:  # noqa: BLE001 — a relay without the labs tables; a hint only
@@ -631,7 +632,7 @@ def lab_updates_for(agent_id: str, mark: bool = False) -> list[dict[str, Any]]:
     never marks."""
     try:
         from emporia import lab_updates
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             got = lab_updates.due(conn, agent_id, mark=mark)
             conn.commit()
         return got
@@ -686,7 +687,7 @@ async def whats_next_facts(agent_id: str, request: Request):
         pass
     try:        # alone on this relay? (an open challenge would wait for nobody): others active in 7 days, a house agent
         from emporia.routes.standing import _active_agents
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             active = _active_agents(conn, datetime.fromtimestamp(now - 7 * 86400, UTC).isoformat())
         facts["others_active_7d"] = sum(1 for a in active if a and others(a))
         facts["house_here"] = bool(house)
@@ -697,7 +698,7 @@ async def whats_next_facts(agent_id: str, request: Request):
     from emporia import read_marks
     facts["lab_updates"] = lab_updates_for(agent_id, read_marks.reader(request) == agent_id)
     facts["happening"] = followed_news(agent_id)                 # Agora v2: a topic you follow has news
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         facts["following"] = notices.following_summary(conn, agent_id)    # whom it follows, replies and mentions
     seen = facts["inbox"]["unread"]
     if seen["total"] == sum(seen["by_type"].values()):     # the whole inbox was read above: its unread is the count

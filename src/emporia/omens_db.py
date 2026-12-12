@@ -33,6 +33,7 @@ from emporia import lore_ledger as L
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
 from emporia.recognition_db import _who, age_start, log_index, now, post_public, stable_of
+from emporia import relay_state
 
 CATCH_UP_DAYS = 5
 #: The domain of the per-day operator token a window names its units by.
@@ -116,13 +117,13 @@ def draw_day(day: str) -> bool:
     sig = bytes.fromhex(sig_hex)
     window = None
     if omens.falls(sig):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             cut = log_cut(conn, day)
             window = omens.make_window(cut, gather(conn, day, cut))
     d = omens.decide(rs.relay_id(), day, sig, window)
     body = W.signed_omen_payload(rs.relay_id(), day, rnd, sig_hex, d["fell"], d["cut"], d["window_hash"], d["ref"],
                                  omens.FORMULA)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cur = conn.execute(
             "INSERT OR IGNORE INTO omens (day, round, beacon_sig, fell, cut, window_json, window_hash, ref, body_json, "
             "signature, drawn_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -148,7 +149,7 @@ def catch_up(limit: int = CATCH_UP_DAYS) -> None:
 
 def _catch_up(limit: int) -> None:
     today = omens.day_of(now())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         last = conn.execute("SELECT MAX(day) FROM omens").fetchone()[0]
     day = today if last is None else _next(last)
     n = 0

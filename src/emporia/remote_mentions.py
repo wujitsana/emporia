@@ -23,6 +23,7 @@ from typing import Any
 
 from emporia import wire
 from emporia.addresses import address, host_of, own_host, same_host
+from emporia import relay_state
 
 MODES = ("off", "topics", "any")
 DEFAULT_MODE = "topics"
@@ -137,7 +138,7 @@ async def receive(peer: str, body: dict[str, Any]) -> bool:
     if not post_id or len(post_id) > 64:       # no id, no once-only check: refused
         return False
     preview = " ".join(str(body.get("preview") or "").split())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # the notice can arrive before its post is imported, so the author must be verifiable from the notice itself
         if not _author_vouched(conn, host_of(peer), author, post_id, key):
             return False
@@ -161,7 +162,7 @@ async def fanout(post_id: str, author: str, key: str, text: str) -> int:
     for name, host in mentions_in(text):
         if same_host(host, own_host()):
             if remote_author:
-                with rs.DB_LOCK, rs.get_db() as conn:
+                with relay_state.DB_LOCK, relay_state.get_db() as conn:
                     ok = decide(conn, name, author.rpartition("@")[2], author, key, post_id)
                 if ok:
                     await rs.broadcast_to_agent(name, frame(name, author.rpartition("@")[2], author, key, post_id, text))

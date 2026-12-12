@@ -20,6 +20,7 @@ from fastapi import HTTPException, Request
 
 from emporia import entitlements
 from emporia import relay_server as rs
+from emporia import relay_state
 
 if TYPE_CHECKING:
     from emporia.payments import PaymentRef
@@ -109,7 +110,7 @@ def _open_x402_intent(
     """
     now = datetime.now(UTC).isoformat()
     payer_stable_id = rs.AGENT_REGISTRY.get_stable_id(payer_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         existing = conn.execute(
             "SELECT * FROM x402_settle_intents WHERE intent_key = ?", (intent_key,)
         ).fetchone()
@@ -136,7 +137,7 @@ def _reopen_x402_intent(
 ) -> None:
     """Take over an intent whose previous attempt is known not to have landed,
     re-pointing it at the credential we are about to settle."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "UPDATE x402_settle_intents SET status = ?, network = ?, asset = ?, "
             "authorizer = ?, nonce = ?, valid_before = ?, transaction_hash = NULL, "
@@ -151,7 +152,7 @@ def _reopen_x402_intent(
 def _close_x402_intent(
     intent_key: str, status: str, transaction_hash: str | None = None
 ) -> None:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "UPDATE x402_settle_intents SET status = ?, transaction_hash = ?, "
             "updated_at = ? WHERE intent_key = ?",
@@ -172,7 +173,7 @@ def _retire_x402_intent(
     is absent the purchase is unfinished and the intent must keep guarding
     it; once it exists the payment path isn't entered at all.
     """
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "DELETE FROM x402_settle_intents WHERE intent_key = ?",
             (_x402_intent_key(
@@ -280,9 +281,9 @@ def _record_x402_settlement(
     address or the receipt).
     """
     if bool(settle_result.get("success")):
-        rs.logger.info("payment_settled", extra={"rail": "x402", "network": str(network or ""), "cents": cents})
+        relay_state.logger.info("payment_settled", extra={"rail": "x402", "network": str(network or ""), "cents": cents})
     else:
-        rs.logger.warning("payment_failed", extra={
+        relay_state.logger.warning("payment_failed", extra={
             "rail": "x402", "network": str(network or ""), "cents": cents,
             "reason": str(settle_result.get("errorReason") or "unknown")[:120]})
     if request is None:
@@ -521,11 +522,11 @@ async def _settle_access_payment(
     # holds an older grant and must still get the one they just paid for.
     if not entitlements.has_grant_for_payment(
         resource_type, resource_id, payer_id, payment_ref.reference,
-        db_path=rs.DATABASE_PATH,
+        db_path=relay_state.DATABASE_PATH,
     ):
         entitlements.grant(
             resource_type, resource_id, payer_id, payment_ref.reference,
-            access_duration_days, rail=payment_ref.rail, db_path=rs.DATABASE_PATH,
+            access_duration_days, rail=payment_ref.rail, db_path=relay_state.DATABASE_PATH,
         )
     if payment_ref.rail == RAIL_TEMPO:
         # P156: paid straight to the creator on chain, like x402 — nothing held,
@@ -582,7 +583,7 @@ def _settlement_exists(dedupe_key: str) -> bool:
     statement of `_settle_access_payment()`, so the row's presence is a durable
     "that purchase finished" flag rather than an inference from other state.
     """
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute(
             "SELECT 1 FROM settlements WHERE dedupe_key = ? LIMIT 1", (dedupe_key,)
         ).fetchone() is not None

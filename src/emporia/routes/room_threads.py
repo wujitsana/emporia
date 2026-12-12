@@ -27,13 +27,14 @@ from emporia import relay_server as rs
 from emporia import rooms as rooms_db
 from emporia import room_post
 from emporia.module_sdk import session_kind as _session_kind
+from emporia import relay_state
 
 
 def _readable_room(conn, caller: str, room_id: str):
     r = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
     if not r:
         return None
-    return r if rooms_db.may_read(r, caller, rs.DATABASE_PATH) else None
+    return r if rooms_db.may_read(r, caller, relay_state.DATABASE_PATH) else None
 
 
 def _message_item(m, room, likes: int, others: dict) -> dict[str, Any]:
@@ -161,7 +162,7 @@ def best_public_room_messages(window: int = 7, since: str | None = None, limit: 
     its own envelope. Text, labels and tags are untrusted."""
     cutoff = since or (datetime.now(UTC) - timedelta(days=window)).isoformat()
     if conn is None:
-        with rs.DB_LOCK, rs.get_db() as c:
+        with relay_state.DB_LOCK, relay_state.get_db() as c:
             return best_public_room_messages(window, since, limit, c)
     ids = [r[0] for r in conn.execute(
         "SELECT target_id FROM reactions WHERE kind = 'message' AND value = 'like' AND active = 1 "

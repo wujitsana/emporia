@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import operator_units as D
+from emporia import relay_state
 
 GAME_STATUSES = ("completed", "abandoned")
 _STABLE = re.compile(r"[0-9a-f]{64}")
@@ -72,7 +73,7 @@ def _lab_report(conn, report_id: str):
     row = conn.execute("SELECT * FROM lab_reports WHERE report_id = ?", (report_id,)).fetchone()
     lab = conn.execute("SELECT room_id FROM labs WHERE slug = ?", (row["lab_slug"],)).fetchone() if row else None
     room = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (lab["room_id"],)).fetchone() if lab else None
-    if row is None or room is None or not rs.rooms_db.may_read(room, None, rs.DATABASE_PATH):
+    if row is None or room is None or not rs.rooms_db.may_read(room, None, relay_state.DATABASE_PATH):
         return None
     who = {row["author_stable"]}
     for column in ("reviewers_json", "credited_json"):

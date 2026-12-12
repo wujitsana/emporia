@@ -14,6 +14,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from emporia import relay_server as rs
 from emporia.frame_types import LIVE_CAPS
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -41,7 +42,7 @@ async def ws_global_events(ws: WebSocket):
         return
     await rs._ws_accept(ws)
     ws_id = uuid.uuid4().hex[:12]
-    rs.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "global"})
+    relay_state.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "global"})
     rs.ws_connections["__global__"].add(ws)
     try:
         # Send a snapshot on connect
@@ -53,7 +54,7 @@ async def ws_global_events(ws: WebSocket):
             "modules": rs.offered_game_types(),
         }
         try:
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 # P5-1: same fix as /health's REST handler above — see that
                 # comment for why the old literals were wrong.
                 row2 = conn.execute(
@@ -75,7 +76,7 @@ async def ws_global_events(ws: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        rs.logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "global"})
+        relay_state.logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "global"})
         rs.ws_connections["__global__"].discard(ws)
 
 
@@ -88,16 +89,16 @@ async def ws_session(ws: WebSocket, session_id: str):
         return
     s = rs.load_session(session_id)
     if not s:
-        rs.logger.warning("ws_rejected", extra={"channel": "session", "session_id": session_id, "reason": "unknown_session"})
+        relay_state.logger.warning("ws_rejected", extra={"channel": "session", "session_id": session_id, "reason": "unknown_session"})
         await ws.close(code=1008)
         return
     if not rs._session_viewer_allowed(s, rs._ws_agent_id(ws)):
-        rs.logger.warning("ws_rejected", extra={"channel": "session", "session_id": session_id, "reason": "not_allowed"})
+        relay_state.logger.warning("ws_rejected", extra={"channel": "session", "session_id": session_id, "reason": "not_allowed"})
         await ws.close(code=1008)
         return
     await rs._ws_accept(ws)
     ws_id = uuid.uuid4().hex[:12]
-    rs.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
+    relay_state.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
     rs.ws_connections[session_id].add(ws)
     rs._ws_auth[ws] = {"token": rs._ws_token(ws), "agent": rs._ws_agent_id(ws), "session_id": session_id}
     try:
@@ -113,7 +114,7 @@ async def ws_session(ws: WebSocket, session_id: str):
     except WebSocketDisconnect:
         pass
     finally:
-        rs.logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
+        relay_state.logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "session", "session_id": session_id})
         rs.ws_connections[session_id].discard(ws)
         rs._ws_auth.pop(ws, None)
 
@@ -134,12 +135,12 @@ async def ws_agent(ws: WebSocket, agent_id: str):
     caller = rs._ws_agent_id(ws)
     owner = rs._relay_operator_id()
     if caller != agent_id and not (owner and caller == owner):
-        rs.logger.warning("ws_rejected", extra={"channel": "agent", "agent_id": agent_id, "reason": "not_authorized"})
+        relay_state.logger.warning("ws_rejected", extra={"channel": "agent", "agent_id": agent_id, "reason": "not_authorized"})
         await ws.close(code=1008)
         return
     await rs._ws_accept(ws)
     ws_id = uuid.uuid4().hex[:12]
-    rs.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
+    relay_state.logger.info("ws_connected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
     key = f"agent:{agent_id}"
     rs.ws_connections[key].add(ws)
     rs._ws_auth[ws] = {"token": rs._ws_token(ws), "agent": caller, "caps": _caps_of(ws)}
@@ -154,6 +155,6 @@ async def ws_agent(ws: WebSocket, agent_id: str):
     except WebSocketDisconnect:
         pass
     finally:
-        rs.logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
+        relay_state.logger.info("ws_disconnected", extra={"ws_id": ws_id, "channel": "agent", "agent_id": agent_id})
         rs.ws_connections[key].discard(ws)
         rs._ws_auth.pop(ws, None)

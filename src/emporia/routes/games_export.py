@@ -19,6 +19,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module, stored_only_note
 from emporia.session_audit import get_public_log
 from emporia.standing import game_module_types
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -30,7 +31,7 @@ def _seats(s: dict[str, Any]) -> list[dict[str, Any]]:
     who = _who()
     players = s["participants"]
     out = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for i, p in enumerate(players):
             row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                                (p,)).fetchone()
@@ -47,7 +48,7 @@ def _setups(s: dict[str, Any], seats: list[dict[str, Any]]) -> dict[str, Any]:
     outside everything `verify_line` checks."""
     from emporia import setup_snapshot
     out: dict[str, Any] = {"declared": True, "note": setup_snapshot.NOTE, "seats": {}}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for seat in seats:
             row = conn.execute("SELECT joined_at FROM participants WHERE session_id = ? AND agent_id = ?",
                                (s["session_id"], seat["agent_id"])).fetchone()
@@ -62,7 +63,7 @@ def _creation(s: dict[str, Any]) -> dict[str, Any]:
 
 
 def _talk(session_id: str) -> dict[str, Any]:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT message_id, agent_id, content, created_at, kind, reply_to, root, step "
                             "FROM game_chat WHERE session_id = ? AND deleted_at IS NULL ORDER BY created_at",
                             (session_id,)).fetchall()
@@ -137,7 +138,7 @@ def _export_lines(module: str, since: str, limit: int) -> tuple[list[str], str]:
         params.append(since)
     q += " ORDER BY updated_at ASC LIMIT ?"
     params.append(limit * 4)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(q, params).fetchall()
     lines, last = [], since
     for r in rows:

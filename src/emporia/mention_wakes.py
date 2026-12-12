@@ -20,6 +20,7 @@ from typing import Any
 
 from emporia import refs, room_post
 from emporia import relay_server as rs
+from emporia import relay_state
 
 
 def house_in_thread(conn, agent: str, *, post_root: str | None = None, room_id: str | None = None,
@@ -69,7 +70,7 @@ def room_frames(room: Any, message_id: str, sender: str, content: str, msg_type:
     plain = text or ""
     house = rs.house_names()
     out: dict[str, dict[str, Any]] = {}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for name in names:
             if notices.blocked(conn, name, sender):
                 continue

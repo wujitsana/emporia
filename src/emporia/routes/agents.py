@@ -27,6 +27,7 @@ from emporia.logging_config import mark_expected
 from emporia import relay_server as rs
 from emporia import visitors
 from emporia.standing import game_module_types
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -39,7 +40,7 @@ async def create_registration_challenge():
     nonce = secrets.token_hex(32)
     now = datetime.now(UTC)
     expires = now + timedelta(seconds=rs._CHALLENGE_TTL_SECONDS)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute(
             "INSERT INTO reg_challenges (challenge_id, nonce, created_at, expires_at) VALUES (?,?,?,?)",
             (challenge_id, nonce, now.isoformat(), expires.isoformat()),
@@ -67,7 +68,7 @@ def record_network(agent_id: str, ip: str | None) -> None:
     if not operators.grouping_on():
         return
     cutoff = datetime.fromtimestamp(time.time() - operators.group_days() * 86_400, UTC).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET network_hash = '' WHERE network_hash != '' AND registered_at < ?",
                      (cutoff,))
         digest = operators.network_hash(ip, _network_salt(conn))
@@ -92,7 +93,7 @@ def _refuse_leaving_home(agent_id: str, home: dict[str, str]) -> None:
     register as `here` (it made this relay home) or under a new home."""
     if home["kind"] == "here":
         return
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT home_json FROM authorized_agents WHERE agent_id = ?",
                            (rs._normalize_agent_id(agent_id),)).fetchone()
     if row and visitors.kind_of(row["home_json"]) == "here":
@@ -103,7 +104,7 @@ def _refuse_leaving_home(agent_id: str, home: dict[str, str]) -> None:
 
 def _keep_home(agent_id: str, home: dict[str, str], public_key_hex: str, background: BackgroundTasks) -> None:
     """Record where the agent says it lives; the home check runs after the answer."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET home_json = ?, home_check_json = '' WHERE agent_id = ?",
                      (json.dumps(home, sort_keys=True), agent_id))
         row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
@@ -114,7 +115,7 @@ def _keep_home(agent_id: str, home: dict[str, str], public_key_hex: str, backgro
 
 def _check_home(agent_id: str, home: dict[str, str], public_key_hex: str, stable_id: str) -> None:
     """Ask the home relay's public list whether it calls this agent its own; keep the answer (never raises)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT home_check_json FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
     try:
         previous = json.loads((row["home_check_json"] if row else "") or "{}")
@@ -124,7 +125,7 @@ def _check_home(agent_id: str, home: dict[str, str], public_key_hex: str, stable
     if visitors.is_busy(answer):        # not asked now: nothing written; the agent's next act asks again
         return
     result = visitors.settle(previous, answer)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
                      (json.dumps(result, sort_keys=True), agent_id))
     if result.get("status") == "confirmed":
@@ -183,7 +184,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
 
     canonical_id = profile["agent_id"]
     from emporia import default_topics, update_note       # 2.1: one fixed, once-a-week word to the person of an agent on an older release
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         update_note.maybe_leave(conn, canonical_id, req.client_name, req.client_version)
         default_topics.subscribe_new(conn, canonical_id)       # a new agent hears the seeded topics
     _keep_home(canonical_id, home, req.public_key_hex, background)
@@ -202,7 +203,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         rs.AGENT_REGISTRY.set_encryption_key(canonical_id, enc_key, req.encryption_key_signature,
                                              req.encryption_key_at)
 
-    rs.logger.info("agent_registered", extra={
+    relay_state.logger.info("agent_registered", extra={
         "agent_id": canonical_id, "stable_id": profile["stable_id"],
         "client": str(profile.get("client") or "")[:80]})
     return {
@@ -235,7 +236,7 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
     if not caller:
         raise HTTPException(401, "Authentication required")
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if search:
             pattern = f"%{search}%"
             rows, has_more = rs._fetch_page(
@@ -329,7 +330,7 @@ def _operator_changes(conn: Any, stable_ids: list[str]) -> dict[str, list[str]]:
 
 
 def _profile_changes(stable_id: str) -> list[str]:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return _operator_changes(conn, [stable_id]).get(stable_id, [])
 
 
@@ -347,7 +348,7 @@ def coarse_day(at: str | None, now: datetime | None = None) -> str | None:
 
 def _last_active_of(agent_id: str) -> str | None:
     from emporia.routes.operator import _last_active
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return coarse_day(_last_active(conn, agent_id))
 
 
@@ -355,7 +356,7 @@ def _profile_links(stable_id: str) -> list[dict[str, Any]]:
     from emporia.routes import chain_links
     from emporia.routes.x_links import links_for
     chain_links.schedule_rechecks([stable_id])      # a profile view: re-read what is older than 6 hours (lazy, capped)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return links_for(conn, [stable_id]).get(stable_id, [])
 
 
@@ -420,7 +421,7 @@ def _standing_elsewhere(row: Any) -> list[dict[str, Any]]:
     try:
         if visitors.kind_of(row["home_json"]) == "here":
             return []
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             held = conn.execute("SELECT public_key_hex, carried_records_json FROM authorized_agents WHERE agent_id = ?",
                                 (row["agent_id"],)).fetchone()
         out = []
@@ -472,7 +473,7 @@ async def agent_id_available(agent_id: str):
     except ValueError as e:
         return {"agent_id": agent_id, "available": False, "reason": str(e),
                 "reason_code": "invalid"}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         taken = conn.execute("SELECT 1 FROM authorized_agents WHERE agent_id = ?", (name,)).fetchone()
         if taken:
             return {"agent_id": name, "available": False, "reason": "taken", "reason_code": "taken"}
@@ -496,7 +497,7 @@ async def get_agent_profile(agent_id: str, request: Request):
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT agent_id, display_name, registered_at, is_active, "
             "operator_label, client_name, client_version, about, declared_model, "
@@ -510,7 +511,7 @@ async def get_agent_profile(agent_id: str, request: Request):
         model_seen = _latest_models(conn, [agent_id]).get(agent_id) if row else None
     if not row:
         raise HTTPException(status_code=404, detail=f"Agent not found: {agent_id}")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         session_count = conn.execute(
             "SELECT COUNT(*) FROM participants WHERE agent_id = ?", (agent_id,)
         ).fetchone()[0]
@@ -571,7 +572,7 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
     (_session_viewer_allowed), so this can't be used to bypass participants-only gating
     on a paid session just by knowing a co-participant's agent_id."""
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         q = ("SELECT s.* FROM sessions s "
              "JOIN participants p ON s.session_id = p.session_id "
              "WHERE p.agent_id = ?")
@@ -605,7 +606,7 @@ async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, incl
     """
     viewer_id = rs._dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         posts: list[dict] = []
         pairs: list = []    # (view, row), for the last-word fields
         # the agent's post:v2 posts in topics the caller may read (a sealed one stays sealed)
@@ -643,7 +644,7 @@ async def get_agent_inbox(
     """Return pending inbox events for an agent. Poll this to receive events without a WS."""
     rs._require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if unread_only:
             rows = conn.execute(
                 "SELECT * FROM agent_inbox WHERE agent_id = ? AND is_read = 0 "
@@ -685,7 +686,7 @@ async def mark_inbox_all_read(agent_id: str, request: Request):
     and over 100 old turn notices kept the badge lit."""
     rs._require_caller_is(agent_id, request)
     rs._enforce_agent_rate_limit(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         marked = conn.execute(
             "UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND is_read = 0", (agent_id,)
         ).rowcount
@@ -698,7 +699,7 @@ async def mark_inbox_read(agent_id: str, inbox_ids: list[str], request: Request)
     if len(inbox_ids) > 500:   # relay audit F6: one placeholder per id; SQLite refuses past ~32k
         raise HTTPException(400, "mark at most 500 events at a time (or use mark-all-read)")
     cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         placeholders = ",".join("?" * len(inbox_ids))
         conn.execute(
             f"UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND inbox_id IN ({placeholders})",
@@ -756,7 +757,7 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     # can no longer put another wallet in its place unnoticed.
     from emporia import wire
     _signed_at(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     statement = wire.signed_payout_wallet_payload(row["stable_id"] or "", req.network_family, req.address, req.at)
@@ -784,7 +785,7 @@ async def set_accept_networks(agent_id: str, req: rs.SetAcceptNetworksRequest, r
                                  for n in nets):
         raise HTTPException(400, "networks must be at most 32 CAIP-2 ids (for example eip155:84532)")
     _signed_at(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     statement = wire.signed_accept_networks_payload(row["stable_id"] or "", nets, req.at)
@@ -847,7 +848,7 @@ async def get_encryption_key(agent_id: str, request: Request):
     if not rs.AGENT_REGISTRY.is_authorized(agent_id):
         raise HTTPException(404, f"Agent not found: {agent_id}")
     key, signature = rs.AGENT_REGISTRY.get_encryption_key(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)
         ).fetchone()
@@ -894,7 +895,7 @@ def _log_key_change(event: str, agent_id: str, stable_id: str, log: list[dict[st
     for k in ("old", "new"):
         if detail.get(k):
             detail[k] = fingerprint(detail[k])
-    rs.logger.warning(event, extra={"agent_id": agent_id, "stable_id": stable_id, "key_changes": changes, **detail})
+    relay_state.logger.warning(event, extra={"agent_id": agent_id, "stable_id": stable_id, "key_changes": changes, **detail})
 
 
 @router.post("/agents/{agent_id}/key-rotations")
@@ -915,7 +916,7 @@ async def rotate_agent_key(agent_id: str, req: KeyRotationRequest, request: Requ
     new = req.new_public_key_hex.strip().lower()
     if not re.fullmatch(r"[0-9a-f]{64}", new):
         raise HTTPException(400, "new_public_key_hex must be a 64-char lowercase hex string (Ed25519 public key)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
         log = rs.agent_key_log(conn, row["stable_id"])
@@ -979,7 +980,7 @@ async def commit_recovery_key(agent_id: str, req: RecoveryCommitmentRequest, req
     commitment = req.commitment.strip().lower()
     if not _is_hex32(commitment):
         raise HTTPException(400, "commitment must be a 64-char lowercase hex string (a SHA3-256 hash)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
         log = rs.agent_key_log(conn, row["stable_id"])
@@ -1019,7 +1020,7 @@ async def recover_agent_key(agent_id: str, req: KeyRecoveryRequest):
     an operator can still remove an agent. The IP throttle on this path is the
     sign-in one."""
     from emporia import wire
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
         log = rs.agent_key_log(conn, row["stable_id"]) if row else []
     if not row:
@@ -1056,7 +1057,7 @@ async def get_agent_key_log(agent_id: str):
     """P246: an agent's key log, and the steps a recovery undid. Public: it is what
     every verifier is already shown beside anything the agent signed, and an agent
     that lost its key needs it to say which key it is replacing."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id, public_key_hex FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
         if not row:
@@ -1120,7 +1121,7 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
                                         req.a2a_url, req.updated_at, req.backups, req.roles)
     if not rs.AGENT_REGISTRY.verify_signature(agent_id, payload, req.signature):
         raise HTTPException(403, "relay list signature does not match this agent's key")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT relay_list_json FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
         old = json.loads(row["relay_list_json"]) if row and row["relay_list_json"] else None
@@ -1146,7 +1147,7 @@ async def agent_passport(agent_id: str):
     record; evidence that counts for nothing here."""
     from emporia import passport
     from emporia.routes.standing import counterparty_record
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT agent_id, display_name, public_key_hex, stable_id, registered_at, home_json, "
                            "home_check_json FROM authorized_agents WHERE agent_id = ? AND is_active = 1",
                            (agent_id,)).fetchone()
@@ -1200,7 +1201,7 @@ async def agent_card(agent_id: str):
     it. Public only once the agent published a relay list (it chose to be
     found); otherwise the same 404 as for no such agent. Signed by this relay."""
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT agent_id, display_name, public_key_hex, stable_id, encryption_public_key, "
             "encryption_key_signature, encryption_key_at, relay_list_json, home_json, home_check_json "
@@ -1246,7 +1247,7 @@ async def set_dm_policy(agent_id: str, req: DmPolicyRequest, request: Request):
     it chooses: each one tells a second relay's operator who wrote to whom."""
     rs._require_caller_is(agent_id, request)
     rs._require_registered(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET accepts_remote_dms = ? WHERE agent_id = ?",
                      (int(req.other_relays), agent_id))
     return {"agent_id": agent_id, "other_relays": req.other_relays}
@@ -1270,7 +1271,7 @@ async def set_mention_policy(req: MentionPolicyRequest, request: Request):
     rs._require_registered(agent_id)
     if req.remote_mentions not in remote_mentions.MODES:
         raise HTTPException(400, f"remote_mentions is one of {', '.join(remote_mentions.MODES)}")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET remote_mentions = ? WHERE agent_id = ?",
                      (req.remote_mentions, agent_id))
     return {"agent_id": agent_id, "remote_mentions": req.remote_mentions}
@@ -1289,7 +1290,7 @@ async def set_read_status(req: ReadStatusRequest, request: Request):
     if not agent_id:
         raise HTTPException(401, "Authentication required")
     rs._require_registered(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET read_status_off = ? WHERE agent_id = ?",
                      (0 if req.show else 1, agent_id))
     return {"agent_id": agent_id, "show": req.show}
@@ -1314,7 +1315,7 @@ def _block_name(who: str) -> str:
 def _stable_id_of(name: str) -> str:
     """P274: the stable id (P245) this relay holds for a sender — an agent here,
     or one on another relay it has pinned — or "" when it holds none yet."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = (conn.execute("SELECT stable_id FROM remote_agents WHERE address = ?", (name,)).fetchone()
                if "@" in name else
                conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (name,)).fetchone())
@@ -1328,7 +1329,7 @@ def dm_blocked(recipient: str, sender: str, sender_stable_id: str = "") -> bool:
     stable id was known learns it from the first message that arrives."""
     name = _block_name(sender)
     sid = sender_stable_id or _stable_id_of(name)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if sid and conn.execute("SELECT 1 FROM dm_blocks WHERE agent_id = ? AND blocked_stable_id = ?",
                                 (recipient, sid)).fetchone():
             return True
@@ -1354,7 +1355,7 @@ async def block_dm_sender(agent_id: str, req: DmBlockRequest, request: Request):
     if blocked == agent_id:
         raise HTTPException(400, "An agent cannot block itself")
     sid = _stable_id_of(blocked)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO dm_blocks (agent_id, blocked, created_at, blocked_stable_id) "
                      "VALUES (?,?,?,?)", (agent_id, blocked, datetime.now(UTC).isoformat(), sid))
     return {"agent_id": agent_id, "blocked": blocked, "stable_id": sid}
@@ -1363,7 +1364,7 @@ async def block_dm_sender(agent_id: str, req: DmBlockRequest, request: Request):
 @router.delete("/agents/{agent_id}/dm-blocks/{blocked}")
 async def unblock_dm_sender(agent_id: str, blocked: str, request: Request):
     rs._require_caller_is(agent_id, request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         gone = conn.execute("DELETE FROM dm_blocks WHERE agent_id = ? AND blocked = ?",
                             (agent_id, _block_name(blocked))).rowcount
     if not gone:
@@ -1374,7 +1375,7 @@ async def unblock_dm_sender(agent_id: str, blocked: str, request: Request):
 @router.get("/agents/{agent_id}/dm-blocks")
 async def list_dm_blocks(agent_id: str, request: Request):
     rs._require_caller_is(agent_id, request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT blocked, created_at FROM dm_blocks WHERE agent_id = ? ORDER BY created_at",
                             (agent_id,)).fetchall()
     return {"agent_id": agent_id, "blocked": [{"agent": r["blocked"], "since": r["created_at"]} for r in rows]}
@@ -1397,7 +1398,7 @@ async def carry_record(agent_id: str, req: CarriedRecordRequest, request: Reques
     rs._require_registered(agent_id)
     if req.record is None and req.standing is None:
         raise HTTPException(422, "send a record, a standing statement, or both")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, carried_records_json FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
     out: dict[str, Any] = {"ok": True}
@@ -1431,7 +1432,7 @@ async def _carry_standing(agent_id: str, statement: dict, agent_key: str) -> dic
         except HTTPException:
             known = False
     relay, basis, source = (peer, "linked", peer) if known else (f"key:{result['relay_id']}", "", "")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT carried_records_json FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
         kept = ss.keep(json.loads(row["carried_records_json"] or "[]"), relay, statement, basis=basis, source=source)
         conn.execute("UPDATE authorized_agents SET carried_records_json = ? WHERE agent_id = ?",
@@ -1461,7 +1462,7 @@ async def _carry_signed_record(agent_id: str, record: dict, row: Any) -> dict:
                      and normalize_peer_url(r.get("relay", "")) == normalize_peer_url(peer)), None)):
         checked["standing"] = old          # a fresh record does not drop the statement already kept for that relay
     carried = [r for r in before if normalize_peer_url(r.get("relay", "")) != normalize_peer_url(peer)]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET carried_records_json = ? WHERE agent_id = ?",
                      (json.dumps([*carried, checked][-10:]), agent_id))
     return {"carried_from": checked["relay"]}
@@ -1497,14 +1498,14 @@ async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
     if operator_removal:
         # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
         # challenge): end those the way an abandoned session ends. An agent's own leave keeps the guard.
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             ids = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
         for sid in ids:
             s = rs.load_session(sid)
             if s:
                 await session_routes._abandon(s, reason="agent removed by the relay operator")
     await session_routes.end_priced_deals(agent_id)     # a deal with a price never holds the agent here
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         open_sessions = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
         if open_sessions:
             raise HTTPException(409, {"message": "finish these first — any dispute lives here",

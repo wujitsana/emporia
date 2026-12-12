@@ -30,6 +30,7 @@ from pydantic import BaseModel
 from emporia import erc8004, networks, wire
 from emporia import relay_server as rs
 from emporia.chain_read import ChainUnknown, PinnedReader
+from emporia import relay_state
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -171,7 +172,7 @@ async def record_chain_link(agent_id: str, req: ChainLinkIn, request: Request):
         raise HTTPException(403, "an agent records its own links")
     rs._require_registered(agent_id)
     rs._enforce_agent_rate_limit(agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT agent_id, stable_id FROM authorized_agents WHERE agent_id = ? AND is_active = 1",
                            (agent_id,)).fetchone()
     if not row:
@@ -206,7 +207,7 @@ async def record_chain_link(agent_id: str, req: ChainLinkIn, request: Request):
     status, got = await asyncio.to_thread(_outcome, link, chain)
     now = _now()
     key = (stable, req.agent_registry, req.agent_id)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = conn.execute("SELECT status, issued_at FROM agent_chain_links WHERE stable_id = ? AND "
                             "agent_registry = ? AND agent_id = ?", key).fetchone()
         # A removed row counts too: an unlink retires the wallet signature it names, so the agent's key alone cannot
@@ -247,7 +248,7 @@ def recheck_link(key: tuple[str, str, str]) -> str:
     """Read one link again and update it: `checked` when the chain proves control, `stale` when it no longer does,
     nothing at all on an RPC error. Only a change of status, tier or owner touches the logged columns. Returns what happened (for a test). Blocking."""
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT * FROM agent_chain_links WHERE stable_id = ? AND agent_registry = ? "
                                "AND agent_id = ?", key).fetchone()
         if row is None or row["status"] not in LIVE:
@@ -256,7 +257,7 @@ def recheck_link(key: tuple[str, str, str]) -> str:
         if got is None:
             return "no-rpc"
         now = _now()
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             if got["status"] == "proven":
                 if (row["status"], row["tier"], row["owner"]) == ("checked", got["tier"], got["owner"]):
                     # nothing changed: only the re-read clock moves. The block of the last good read stays in the
@@ -299,7 +300,7 @@ def schedule_rechecks(stable_ids: list[str], *, now: float | None = None) -> lis
     if not ids:
         return []
     clock = time.monotonic() if now is None else now
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT * FROM agent_chain_links WHERE stable_id IN ({','.join('?' * len(ids))}) "
                             "AND status IN ('claimed','checked','stale')", ids).fetchall()
     started = []

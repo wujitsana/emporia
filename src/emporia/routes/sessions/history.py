@@ -14,6 +14,7 @@ from emporia.session_audit import (
 )
 
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 @router.get("/sessions/{session_id}/actions")
@@ -24,7 +25,7 @@ async def get_session_actions(session_id: str, request: Request):
         raise HTTPException(404, "Session not found")
     if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT action_id, agent_id, action_type, payload_json, result_json, created_at "
             "FROM actions WHERE session_id = ? ORDER BY created_at ASC",

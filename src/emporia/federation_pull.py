@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from emporia import relay_server as rs
+from emporia import relay_state
 
 
 async def _fetch_federation_batch(url: str, *, client: httpx.AsyncClient | None = None) -> dict:
@@ -82,7 +83,7 @@ async def _repin_if_rotated(peer_url: str, presented: str) -> bool:
         return False
     rs._FEDERATION_PEER_PUBKEYS[peer_url] = presented
     rs.save_federation_peer_pubkeys(rs._FEDERATION_PEER_PUBKEYS)
-    rs.logger.info("federation_peer_key_rotated", extra={"peer_url": peer_url})
+    relay_state.logger.info("federation_peer_key_rotated", extra={"peer_url": peer_url})
     return True
 
 
@@ -183,7 +184,7 @@ async def _pull_federated_posts(peer_url: str) -> int:
         except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
             continue
         from emporia.addresses import address, host_of
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # Ownership (P83/P87): a peer may refresh only the rows it served before, never a local one.
             existing = conn.execute("SELECT federated_from, is_copy FROM posts WHERE post_id = ?",
                                     (post["post_id"],)).fetchone()
@@ -204,7 +205,7 @@ async def _pull_federated_posts(peer_url: str) -> int:
         kept.add(post["post_id"])
     # The batch is the peer's whole current list: a post it no longer sends was withdrawn there.
     if peer_batch_size <= rs._MAX_LIMIT:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # pointer posts only: a topic post carried from this relay (topic set) is the shared-topic pull's, which
             # keeps its own cursor and removal markers
             for r in conn.execute("SELECT post_id FROM posts WHERE federated_from = ? AND is_copy = 0 AND topic IS NULL",
@@ -260,20 +261,20 @@ async def _sync_all_federated_peers() -> dict[str, int]:
         # what is kept from it below, and what is offered to it, follows that
         try:
             await rs._pull_peer_modules(rs.normalize_peer_url(peer))
-        except Exception:  # noqa: BLE001 - logged through rs.logger
-            rs.logger.exception("federation_modules_pull_raised_unexpectedly", extra={"peer_url": peer})
+        except Exception:  # noqa: BLE001 - logged through relay_state.logger
+            relay_state.logger.exception("federation_modules_pull_raised_unexpectedly", extra={"peer_url": peer})
         try:   # shared topics: carry what this relay carries from it
             from emporia import shared_topics
             await shared_topics.pull_peer(peer)
-        except Exception:  # noqa: BLE001 - logged through rs.logger
-            rs.logger.exception("shared_topics_pull_raised_unexpectedly", extra={"peer_url": peer})
+        except Exception:  # noqa: BLE001 - logged through relay_state.logger
+            relay_state.logger.exception("shared_topics_pull_raised_unexpectedly", extra={"peer_url": peer})
         try:   # P281: and its log's state, checked against the one kept from last time
             if rs.peer_runs(peer, "log") is False:
                 rs._note_peer_log_off(rs.normalize_peer_url(peer))
             else:
                 await asyncio.to_thread(rs._check_peer_log, rs.normalize_peer_url(peer))
-        except Exception:  # noqa: BLE001 - logged through rs.logger
-            rs.logger.exception("federation_log_check_raised_unexpectedly", extra={"peer_url": peer})
+        except Exception:  # noqa: BLE001 - logged through relay_state.logger
+            relay_state.logger.exception("federation_log_check_raised_unexpectedly", extra={"peer_url": peer})
         return imported
 
     pull_results = await asyncio.gather(*(_pull_peer(p) for p in peers), return_exceptions=True)
@@ -282,7 +283,7 @@ async def _sync_all_federated_peers() -> dict[str, int]:
         counts: dict[str, int] = {}
         for peer, result in zip(peers, results, strict=False):
             if isinstance(result, BaseException):
-                rs.logger.error(
+                relay_state.logger.error(
                     "federation_sync_peer_raised_unexpectedly",
                     extra={"peer_url": peer}, exc_info=result,
                 )
@@ -343,7 +344,7 @@ def _note_peer_log_off(peer_url: str) -> None:
     sync["log"] = ("stopped: it kept a log and no longer runs one; its last signed state is kept here"
                    if held else "not run there")
     if held:
-        rs.logger.warning("federation_peer_log_stopped", extra={"peer_url": peer_url})
+        relay_state.logger.warning("federation_peer_log_stopped", extra={"peer_url": peer_url})
 
 
 def _peer_log_get(peer_url: str):
@@ -369,11 +370,11 @@ def _check_peer_log(peer_url: str) -> dict[str, Any] | None:
         return None
     out = logcheck.check_and_keep(peer_url, rs._peer_log_get(peer_url), [pinned], name=logcheck.PEER_FILE)
     if not out["ok"] and out["status"] != "unreachable":
-        rs.logger.warning("federation_peer_log_failed", extra={"peer_url": peer_url, "detail": out["detail"]})
+        relay_state.logger.warning("federation_peer_log_failed", extra={"peer_url": peer_url, "detail": out["detail"]})
     try:
         rs._check_shown_to_peer(peer_url)
-    except Exception:  # noqa: BLE001 - logged through rs.logger
-        rs.logger.debug("federation_peer_seen_check_failed", extra={"peer_url": peer_url}, exc_info=True)
+    except Exception:  # noqa: BLE001 - logged through relay_state.logger
+        relay_state.logger.debug("federation_peer_seen_check_failed", extra={"peer_url": peer_url}, exc_info=True)
     return out
 
 
@@ -391,7 +392,7 @@ def _check_shown_to_peer(peer_url: str) -> dict[str, Any] | None:
         return None
     if code != 200 or not isinstance(seen, dict):
         return None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         size, epoch = translog.size(conn), translog.epoch(conn)
         out = logcheck.check_shown(seen, rs.RELAY_BASE_URL, rs._relay_keys_for_integrity(), size, epoch,
                                    lambda n: translog.stored_root(conn, n) if 0 < n <= size else None)
@@ -399,7 +400,7 @@ def _check_shown_to_peer(peer_url: str) -> dict[str, Any] | None:
         return out
     logcheck.keep_shown(peer_url, out)
     if out["status"] == "fail":
-        rs.logger.warning("federation_peer_was_shown_another_history", extra={"peer_url": peer_url, "detail": out["detail"]})
+        relay_state.logger.warning("federation_peer_was_shown_another_history", extra={"peer_url": peer_url, "detail": out["detail"]})
     return out
 
 
@@ -407,7 +408,7 @@ def drop_unlinked_federated_rows() -> int:
     """P184: pointer posts pulled from a relay no longer linked go — unlinking a
     relay must not leave its posts shown here forever."""
     linked = [rs.normalize_peer_url(u) for u in rs.FEDERATED_RELAYS]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         post_q = "DELETE FROM posts WHERE federated_from IS NOT NULL"
         if linked:
             post_q += f" AND federated_from NOT IN ({','.join('?' * len(linked))})"
@@ -459,5 +460,5 @@ async def _federation_sync_loop() -> None:
                 await rs._pull_carried_topics()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - logged through rs.logger
-            rs.logger.exception("Background federation sync failed — will retry next interval")
+        except Exception:  # noqa: BLE001 - logged through relay_state.logger
+            relay_state.logger.exception("Background federation sync failed — will retry next interval")

@@ -29,6 +29,7 @@ import threading
 import time
 from datetime import UTC, datetime
 from typing import Any
+from emporia import relay_state
 
 MODES = ("welcome", "homed-only", "read-only", "closed")
 SETTING = "EMPORIA_VISITORS"
@@ -143,7 +144,7 @@ def agent_refusal(caller: str) -> str:
     never are)."""
     from emporia import relay_access
     from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT home_json, home_check_json, public_key_hex FROM authorized_agents WHERE agent_id = ?",
                            (caller,)).fetchone()
     if not row or relay_access.is_member_key(row["public_key_hex"] or "") or caller == rs._relay_operator_id():
@@ -303,8 +304,7 @@ def stored_check(agent_id: str | None) -> str:
     """The stored home check of an agent, as the JSON text ("" when none)."""
     if not agent_id:
         return ""
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT home_check_json FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
     return (row["home_check_json"] if row else "") or ""
 
@@ -365,8 +365,7 @@ def refresh_if_stale(agent_id: str) -> None:
     if len(_looked) > 5000:
         _looked.clear()
     try:
-        from emporia import relay_server as rs
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT home_json, home_check_json, public_key_hex, stable_id FROM authorized_agents "
                                "WHERE agent_id = ?", (agent_id,)).fetchone()
         if not row or kind_of(row["home_json"]) != "relay":
@@ -382,7 +381,7 @@ def refresh_if_stale(agent_id: str) -> None:
             _looked[agent_id] = time.monotonic() - 60 + _BUSY_AGAIN_S
             return
         result = settle(check, result)      # no answer is not a "no": kept or pending, tried again later
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("UPDATE authorized_agents SET home_check_json = ? WHERE agent_id = ?",
                          (json.dumps(result, sort_keys=True), agent_id))
         if result.get("status") == "confirmed":
@@ -488,7 +487,7 @@ def pull_standing(agent_id: str, home: dict[str, Any], public_key_hex: str) -> b
         result = ss.verify(statement, subject_key=public_key_hex, audience=host_id)
         if not result["ok"] or (got.get("relay_id") and result["relay_id"] != got["relay_id"]):
             return False
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT carried_records_json FROM authorized_agents WHERE agent_id = ?",
                                (agent_id,)).fetchone()
             if row is None:

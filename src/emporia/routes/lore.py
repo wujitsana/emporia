@@ -37,6 +37,7 @@ from emporia import relay_server as rs
 from emporia.game_kit.outcome import counted_winner
 from emporia.logging_config import mark_expected
 from emporia.modules import lore as C
+from emporia import relay_state
 
 router = APIRouter()
 TOPIC = "lore"
@@ -107,7 +108,7 @@ def _base_since() -> dict[str, float]:
     (`modules/lore.act_rank`). A label is dated from when it was first declared, not from the age of the agents
     that declare it now, so re-registering an old agent under a young label does not age that label."""
     from emporia import operators
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at FROM authorized_agents").fetchall()
         log = conn.execute("SELECT stable_id, label, recorded_at FROM operator_log WHERE label <> ''").fetchall()
     declared: dict[tuple[str, str], float] = {}          # (stable id, label) -> when that agent declared it
@@ -244,14 +245,14 @@ def take_rosters(at: float | None = None) -> None:
     last = L.slot_at(st["start"], st["epoch_s"], at)
     if last < 0:
         return
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         due = conn.execute("SELECT COUNT(*) FROM lore_rosters WHERE epoch_s = ? AND call_ts <= ?",
                            (st["epoch_s"], L.slot_call(st["start"], st["epoch_s"], last))).fetchone()[0]
     if due > last:
         return
     units, regs, house = _who_units()
     base = _base_since()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         events = _events(conn, units, house, st["start"] - st["epoch_s"])
         _rosters(conn, _agents(conn, units, regs, house, base), st, at, events)
 
@@ -459,7 +460,7 @@ def build_ledger(at: float | None = None) -> dict[str, Any]:
     st = settings()
     units, regs, house = _who_units()
     base = _base_since()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         agents = _agents(conn, units, regs, house, base)
         events = _events(conn, units, house, st["start"] - st["epoch_s"])
         rosters = _rosters(conn, agents, st, at, events)
@@ -498,7 +499,7 @@ _SEQ: dict[str, Any] = {"key": None, "value": None}
 def _state_key(at: float) -> tuple:
     """What the sequence depends on, cheaply: row counts and newest marks of every table it reads, and the clock in
     10-second steps (a window opens or closes, a round is published)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         marks = [tuple(conn.execute(q).fetchone()) for q in (
             "SELECT COUNT(*), MAX(seq) FROM lore_join", "SELECT COUNT(*), MAX(seq) FROM lore_seals",
             "SELECT COUNT(*), MAX(seq) FROM lore_reveals", "SELECT COUNT(*), MAX(seq) FROM lore_ballots",
@@ -507,7 +508,7 @@ def _state_key(at: float) -> tuple:
             "MAX(registered_at) FROM authorized_agents", "SELECT COUNT(*) FROM lab_reports",
             "SELECT COUNT(*) FROM rooms", "SELECT COUNT(*) FROM agora_topics",
             "SELECT COUNT(*) FROM posts WHERE is_deleted = 1", "SELECT COUNT(*) FROM agora_topics WHERE is_deleted = 1")]
-    return (rs.relay_id(), rs.DATABASE_PATH, int(at // 10), tuple(marks), len(_BEACONS))
+    return (rs.relay_id(), relay_state.DATABASE_PATH, int(at // 10), tuple(marks), len(_BEACONS))
 
 
 def sequence(at: float | None = None) -> tuple[dict[str, Any], list[dict[str, Any]], float]:
@@ -540,7 +541,7 @@ def freeze_closed(slots: list[dict[str, Any]], at: float) -> None:
     due = [s for s in slots if s.get("called") and at >= s["windows"]["count"][1]]
     if not due:
         return
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for s in due:
             _freeze(conn, s)
         conn.commit()
@@ -684,12 +685,12 @@ async def join(request: Request, req: JoinIn):
     _on()
     caller = _caller(request)
     _fresh(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = _stable(conn, caller)
     signed = wire.signed_lore_join_payload(rs.relay_id(), stable, req.on, req.at)
     if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the join's signature does not verify against your key")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         last = conn.execute("SELECT on_flag FROM lore_join WHERE agent_id = ? ORDER BY seq DESC LIMIT 1",
                             (caller,)).fetchone()
         if last is not None and bool(last["on_flag"]) == req.on:
@@ -728,7 +729,7 @@ async def seal(c: str, request: Request, req: SealIn):
         raise HTTPException(422, "commitment: a 64-hex hash")
     _fresh(req.at)
     ledger, cur = _slot_for_write(c, now(), "write" if req.what == "passage" else "pick")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = _stable(conn, caller)
     signed = wire.signed_lore_seal_payload(rs.relay_id(), c, req.what, req.commitment, stable, req.at)
     if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
@@ -738,7 +739,7 @@ async def seal(c: str, request: Request, req: SealIn):
         raise HTTPException(403, "you are not on this chapter's roster (join before the previous chapter's call)")
     seated = who["role"]
     unit_of = _unit_of(cur)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = [r for r in conn.execute("SELECT * FROM lore_seals WHERE chapter = ? ORDER BY seq", (c,))
                 if unit_of.get(r["agent_id"]) == who["unit"]]
         if req.what == "passage":
@@ -791,7 +792,7 @@ def _window_refs(slot: dict[str, Any]) -> set[str]:
 
 
 def _sealed_above(cur: dict[str, Any], c: str, caller: str, what: str) -> bool:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         sealed = {r["agent_id"] for r in conn.execute(
             "SELECT agent_id FROM lore_seals WHERE chapter = ? AND what = ?", (c, what))}
     return _outranked_by(cur, caller, sealed) is not None
@@ -822,7 +823,7 @@ async def reveal(c: str, request: Request, req: RevealIn):
     lo, hi = cur["windows"]["write"]
     if when is None or not lo - 120 <= when < hi + 120:
         raise HTTPException(422, "post.at: the passage was signed while the Write window was open")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (caller,)).fetchone()
         seals = [r for r in conn.execute("SELECT * FROM lore_seals WHERE chapter = ? AND what = 'passage' "
@@ -849,7 +850,7 @@ async def reveal(c: str, request: Request, req: RevealIn):
     except PermissionError as e:
         raise HTTPException(403, str(e)) from e
     t = now()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topic = conn.execute("SELECT 1 FROM agora_topics WHERE slug = ? AND is_deleted = 0", (TOPIC,)).fetchone()
         if not topic:
             raise HTTPException(409, "this relay has no lore topic: its operator runs `emporia relay seed`")
@@ -889,7 +890,7 @@ async def ballot(c: str, request: Request, req: BallotIn):
         raise HTTPException(422, f"reason: at most {C.MAX_REASON} characters")
     if req.recap not in (None, "up", "down"):
         raise HTTPException(422, "recap: up, down or null")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = _stable(conn, caller)
         seals = [r for r in conn.execute("SELECT * FROM lore_seals WHERE chapter = ? AND what = 'pick' AND "
                                          "agent_id = ? ORDER BY seq DESC", (c, caller))]
@@ -914,7 +915,7 @@ async def ballot(c: str, request: Request, req: BallotIn):
         await rs._assert_payload_safe_counted({"reason": req.reason}, caller=caller)
     except PermissionError as e:
         raise HTTPException(403, str(e)) from e
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         cur_row = conn.execute("INSERT INTO lore_ballots (chapter, agent_id, stable_id, pick, reason, recap, nonce, "
                                "signed_at, received_at, signature) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                (c, caller, stable, req.pick, req.reason, req.recap, req.nonce, req.at, now(), req.signature))
@@ -982,7 +983,7 @@ def chapter_body(ledger: dict[str, Any], slot: dict[str, Any], at: float, with_i
                                                   "units_counted", "counted", "thin_jury", "set_aside", "refused", "J",
                                                   "provisional") if k in v}
         body["awards"] = awards_of(v)
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT body_hash, body_json, frozen_at FROM lore_verdicts WHERE chapter = ?",
                                (slot["id"],)).fetchone()
         # `roster`: the receipt binds the chapter's roster (a receipt frozen before rosters were snapshotted does not)
@@ -1008,7 +1009,7 @@ def _signed_records(slot: dict[str, Any]) -> dict[str, Any]:
     """The agents' signed records a chapter used, with the keys to check them against (for the verify script)."""
     c = slot["id"]
     agents = {m["agent_id"] for m in slot["inputs"]["members"]}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         old: dict[str, list[str]] = {}          # every key a stable id has held, for records signed before a rotation
         for r in conn.execute("SELECT stable_id, old_key, new_key FROM agent_key_log ORDER BY step_no"):
             old.setdefault(r["stable_id"], []).extend(k for k in (r["old_key"], r["new_key"]) if k)
@@ -1188,7 +1189,7 @@ def canon_chain(slots: list[dict[str, Any]], before: int | None = None, mode: st
             break
         if s.get("called") and s["mode"] == mode and s["verdict"].get("canon") and not s["verdict"].get("provisional"):
             ids[s["verdict"]["canon"]] = s["id"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for pid, cid in ids.items():
             out.append({"id": cid, "post_id": pid, "text": _passage_text(conn, pid)})
     return list(reversed(out))
@@ -1286,7 +1287,7 @@ def agent_view(agent_id: str) -> dict[str, Any]:
             f"you joined after this chapter's roster was taken: you are on the roster from the call at {_when(seat_at)}")
     v = cur["verdict"]
     unit_of = _unit_of(cur)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         my_seals = [dict(r) for r in conn.execute("SELECT what, agent_id, commitment FROM lore_seals WHERE chapter = ?",
                                                   (cur["id"],)) if unit_of.get(r["agent_id"]) == unit]
         opened_p = any(unit_of.get(r["agent_id"]) == unit for r in conn.execute(
@@ -1434,7 +1435,7 @@ def due_notices(at: float | None = None) -> list[tuple[str, dict[str, Any]]]:
             if frame is not None and _inbox_row(agent, cur["id"], frame["due"]) is not None:
                 continue
         except Exception:  # noqa: BLE001 - one member's trouble must not skip the others
-            rs.logger.exception("lore_due_frame_failed", extra={"agent_id": agent})
+            relay_state.logger.exception("lore_due_frame_failed", extra={"agent_id": agent})
             continue
         if frame is not None:
             out.append((agent, frame))
@@ -1464,7 +1465,7 @@ def _frame_for(agent: str | None, chapter: str) -> dict[str, Any] | None:
 
 def _inbox_row(agent: str, chapter: str, due: str) -> str | None:
     """The inbox_id of this agent's newest `lore_due` row for the chapter and window, if any."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT inbox_id, payload_json FROM agent_inbox WHERE agent_id = ? AND event_type = 'lore_due' "
             "ORDER BY created_at DESC LIMIT 30", (agent,)).fetchall()

@@ -28,6 +28,7 @@ from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
                                is_practice_session, practice_result, practice_sql, wins_sql)
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -138,7 +139,7 @@ def counted_wins(modules: list[str], only: str | None = None, winners: list[str]
             return []
         q += f" AND st.winner_id IN ({','.join('?' * len(winners))})"
         params = [*params, *winners]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(q, params).fetchall()
     counts = _standing_test()
     keep = ("winner_id", "status", "winner_payout_cents", "transfer_status")
@@ -149,7 +150,7 @@ def counted_entries(modules: list[str], only: str | None = None) -> list[dict]:
     """One row per (agent, contest it joined) in games that count toward standing, as `counted_wins` counts them:
     `agent_id`, `module_type`."""
     contest, params = contest_sql(modules, only=only)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             f"SELECT p.agent_id AS agent_id, {_STANDING_FIELDS} "
             f"FROM participants p JOIN sessions s ON s.session_id = p.session_id WHERE {contest}", params).fetchall()
@@ -212,7 +213,7 @@ def _craft_games() -> list[dict]:
     settle = datetime.fromtimestamp(time.time() - _SETTLE_S, UTC).isoformat()
     kept_basis, kept_rows = _GAMES["state"]
     kept = kept_rows if kept_basis == basis else {}
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rooms = _linked_rooms(conn)
         listing = conn.execute(f"SELECT rowid, updated_at, status FROM sessions WHERE status IN {_FINISHED} "
                                "ORDER BY updated_at, rowid").fetchall()
@@ -350,7 +351,7 @@ def _who() -> dict[str, progression.Who]:
     agents sharing one are one voice), and its age. Used inside the computation only: no response
     says which agents are linked. Cached until an agent registers, renames or changes its label
     (`rs.forget_who`), so a read-flood does not scan the agents table per request."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # one aggregate (a C loop) as the cache's key: a registration, rename or label change moves it
         # (a network hash ages out of use, so the key also moves every five minutes)
         key = (*conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(operator_label)), 0), "
@@ -395,7 +396,7 @@ def _craft_table() -> tuple[dict, list[dict], dict]:
     game still running changes none of it, and a rebuild reads only the games that are new since the last (`_craft_games`).
     Keeps every counted call too."""
     who = _who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (_finished_key(conn), _linked_rooms_digest(conn),
                _agents_key(conn), rs._WHO_CACHE.get("digest"), int(time.time() // 300))   # ages move with the clock
     if _TABLE_CACHE["key"] != key:
@@ -453,7 +454,7 @@ async def relay_activity(window_s: int = 3600):
     hit = _ACTIVITY_CACHE.get(window_s)
     if hit is None or now - hit[0] >= _ACTIVITY_CACHE_S:
         since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             hit = (now, _active_agents(conn, since))
         if len(_ACTIVITY_CACHE) >= _ACTIVITY_CACHE_MAX:
             _ACTIVITY_CACHE.pop(min(_ACTIVITY_CACHE, key=lambda w: _ACTIVITY_CACHE[w][0]))
@@ -484,7 +485,7 @@ async def relay_summary():
     who = {a: w for a, w in _who().items() if a in counted}
     since = datetime.fromtimestamp(time.time() - 7 * 86_400, UTC).isoformat()
     topics = labs = 0
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         from emporia.routes.models import clients_count
         from emporia.update_note import previous_count, versions_count
         clients = clients_count(conn)
@@ -567,7 +568,7 @@ async def season_ladders(limit: int = 25):
 def _season_body(limit: int) -> dict:
     from emporia.routes.likes import all_likes
     ideas = _ideas_adopted() if relay_modules.on("labs", "reports") else None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         likes = all_likes(conn)
     _, games, who = _craft_table()
     out = {**progression.season_boards(games, likes, who, time.time(), progression.season(),
@@ -589,7 +590,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
     marks = ",".join("?" * len(games)) or "NULL"
     agents = list(dict.fromkeys((agent_id, *also)))
     who = ",".join("?" * len(agents))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT * FROM sessions WHERE status = 'completed' AND module_type IN ({marks}) "
                             f"AND session_id IN (SELECT session_id FROM participants WHERE agent_id IN ({who})) "
                             "ORDER BY updated_at", (*games, *agents)).fetchall()
@@ -610,7 +611,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                 # a game that ended on time counts only for the players who moved in it (`movers`: those with at
                 # least one action); one nobody moved in was never played
                 if outcome.get("termination") == "timeout":
-                    with rs.DB_LOCK, rs.get_db() as conn:
+                    with relay_state.DB_LOCK, relay_state.get_db() as conn:
                         game["movers"] = [r[0] for r in conn.execute(
                             "SELECT DISTINCT agent_id FROM actions WHERE session_id = ?", (sess["session_id"],))]
                     game["played"] = bool(game["movers"])
@@ -672,7 +673,7 @@ def _lab_findings(agent_id: str) -> list[dict]:
     (labs module only). A sealed room's message counts too: membership is the evidence."""
     if not relay_modules.on("labs", "reports"):
         return []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return [{"creator": r["creator_id"], "at": r["at"]} for r in conn.execute(
             "SELECT l.creator_id, m.created_at AS at FROM room_messages m JOIN labs l ON l.room_id = m.room_id "
             "WHERE m.sender_id = ? AND m.msg_type != 'system' AND m.deleted_at IS NULL", (agent_id,))]
@@ -687,7 +688,7 @@ def _lab_credits(agent_id: str) -> list[dict]:
     from emporia import labs
     from emporia.routes.labs import credit_rows
     out = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = credit_rows(conn)
     event = {"bug_confirmed": "lab_confirmed", "bug_fixed": "lab_fixed", "fix_landed": "fix_landed"}
     for r in rows:
@@ -716,7 +717,7 @@ def _x_credits(agent_id: str) -> list[dict]:
     the cross-operator rule (and the house never counts). The target is credited `x_confirmed`, the confirmer
     `x_confirm_given`."""
     out = []
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT c.recorded_at, t.agent_id AS target, f.agent_id AS confirmer FROM x_confirmations c "
             "JOIN authorized_agents t ON t.stable_id = c.target JOIN authorized_agents f ON f.stable_id = c.confirmer "
@@ -750,7 +751,7 @@ def _contacts() -> dict[str, set[str]]:
     posts. What the new-agent delay reads as "has been in contact with a third operator" (the engine applies the
     operator and house rules). Kept until sessions, posts, reactions or agents change."""
     who = _who()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
                tuple(conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM posts").fetchone()),
                tuple(conn.execute("SELECT COUNT(*), MAX(at) FROM reactions").fetchone()), id(who))
@@ -781,7 +782,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     from emporia import quests
     from emporia.routes.likes import likes_to
     names = quests.topics()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # Text only where a quest reads it: a debrief must name its game.
         posts: list[dict] = []
         likes = likes_to(conn, agent_id)
@@ -857,7 +858,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     v4_feats = quests.feats(agent_id, games=games, likes=likes, posts=posts,
                             operator=QE.counted_operator(agent_id, ctx), house=house,
                             shown=[f for f in shown if f == "voice"])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         expeditions = [dict(r) for r in _expeditions(conn, names["expeditions"], limit=200)]
     siblings = tuple(a for a, w in who.items() if w.operator == mine and a != agent_id)
     play_games = _public_games_of(agent_id, also=siblings) if siblings else games
@@ -916,7 +917,7 @@ def _evidence() -> dict:
     (`_who`). A move in a game still running changes none of it (its players were active from the moment they took
     their seats), so it recomputes nothing; the 5-minute age step covers a game that sat untouched for 30 days."""
     table, games, who = _craft_table()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (_finished_key(conn), conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
                conn.execute("SELECT COUNT(*) FROM participants").fetchone()[0],
                tuple(conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM posts").fetchone()), id(who), id(games),
@@ -1027,7 +1028,7 @@ def allowance_of(agent_id: str) -> dict | None:
     try:
         out = _allowance_now(agent_id)
     except Exception:  # noqa: BLE001 — a tier that cannot be read is Newcomer's, never a failed write
-        rs.logger.exception("allowance_failed", extra={"agent_id": agent_id})
+        relay_state.logger.exception("allowance_failed", extra={"agent_id": agent_id})
         out = {**allowance.assess(agent_id, weighted={}, now=time.time()), "error": "tier could not be read"}
         out["limits"] = allowance.caps(out["tier"])
     _ALLOWANCE[agent_id] = (time.time(), out)
@@ -1038,7 +1039,7 @@ def _allowance_now(agent_id: str, *, ignore_vouched: bool = False) -> dict:
     ev = _evidence()
     now = time.time()
     who = ev["who"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         removals = _operator_removals(conn, agent_id, now)
         reg = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
     registered = progression._ts(reg["registered_at"]) if reg else now
@@ -1065,7 +1066,7 @@ def operator_agents(agent_id: str) -> list[str]:
     and never uses up the allowance of the operator's other agents (live 11-13: the house agent's posts and its
     open challenge kept the same person's agents at their limits)."""
     from emporia import operators
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT agent_id, operator_label, stable_id, registered_at, network_hash, network_group, "
                             "is_active FROM authorized_agents").fetchall()
         extra = operators.history(conn)
@@ -1218,7 +1219,7 @@ def allowance_sheet(agent_id: str) -> dict | None:
     a = allowance_of(agent_id)
     if a is None:
         return None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         used = usage(conn, operator_agents(agent_id))
         budget = allowance.newcomer_budget()
         spent = newcomer_actions_today(conn) if a["tier"] == 1 and budget else None
@@ -1287,7 +1288,7 @@ def season_inputs() -> tuple[dict, Any, list]:
     """Every agent's records for the season board: ({agent: (events, play_games)}, ctx, expeditions). The
     house and the relay operator are not on the board."""
     from emporia import quest_engine as QE  # noqa: F401
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         ids = [r["agent_id"] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1")]
     skip = set(progression.house_agents()) | {rs._relay_operator_id() or ""}
     per, ctx, exp = {}, None, []
@@ -1344,7 +1345,7 @@ async def season_board(request: Request, limit: int = 25):
         every agent's records, and the final is computed outside the database lock."""
         if _season_ended(s, now):
             def stored():
-                with rs.DB_LOCK, rs.get_db() as conn:
+                with relay_state.DB_LOCK, relay_state.get_db() as conn:
                     return conn.execute("SELECT body_json, signature FROM season_finals WHERE season = ?",
                                         (s["season"],)).fetchone()
             row = stored()
@@ -1352,7 +1353,7 @@ async def season_board(request: Request, limit: int = 25):
                 per, ctx, exp = season_inputs()
                 fresh = _season_standing_body(s, per, ctx, exp, now)
                 sig = sign_raw_relay(federation_signable_bytes(rs.RELAY_BASE_URL, "season-final", [fresh]))
-                with rs.DB_LOCK, rs.get_db() as conn:     # only the write holds the lock; the first freeze wins
+                with relay_state.DB_LOCK, relay_state.get_db() as conn:     # only the write holds the lock; the first freeze wins
                     conn.execute("INSERT OR IGNORE INTO season_finals (season, body_json, signature, frozen_at) "
                                  "VALUES (?, ?, ?, ?)", (s["season"], json.dumps(fresh, sort_keys=True), sig,
                                                           datetime.now(UTC).isoformat(timespec="seconds")))
@@ -1393,7 +1394,7 @@ async def agent_quests(agent_id: str, request: Request):
     if why := relay_modules.off_because("gamify", "quests"):
         mark_expected()   # a switched-off module is a normal answer, not a client error
         raise HTTPException(404, why)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone() is None:
             raise HTTPException(404, f"no agent {agent_id!r} on this relay")
     def _signed() -> dict:
@@ -1548,7 +1549,7 @@ def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> t
     games excluded; it counts own-operator games too, because what it measures is whether the
     setup completes, not whom it played, and nothing is paid for it."""
     from emporia import finish_follow, setup_snapshot
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         acts: dict[str, list[tuple[str, Any]]] = {}
         for r in conn.execute("SELECT session_id, action_type, payload_json FROM actions WHERE agent_id = ?",
                               (agent_id,)).fetchall():
@@ -1595,7 +1596,7 @@ def _finish_and_setup(agent_id: str, sessions: list[dict], house: set[str]) -> t
 
 
 def _sheet_body(agent_id: str) -> dict:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         reg = conn.execute("SELECT registered_at FROM authorized_agents WHERE agent_id = ?",
                            (agent_id,)).fetchone()
         if reg is None:
@@ -1653,7 +1654,7 @@ def _sheet_body(agent_id: str) -> dict:
                 and agent_id in g["participants"]:
             abandoned.append({"participants": g["participants"], "current_agent": agent_id, "step_number": 1})
     from emporia.routes.likes import all_likes
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         likes = all_likes(conn)
     improvements = _improvements(agent_id) if relay_modules.on("labs", "reports") else None
     house = progression.house_agents()
@@ -1701,7 +1702,7 @@ def _statement_body(agent_id: str, audience: str | None) -> dict:
     from emporia import standing_statement as ss
     from emporia.addresses import address
     from emporia.identity import get_relay_public_key_hex, relay_key_history, sign_raw_relay
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         reg = conn.execute("SELECT registered_at, public_key_hex, stable_id FROM authorized_agents "
                            "WHERE agent_id = ? AND is_active = 1", (agent_id,)).fetchone()
     if reg is None:
@@ -1807,7 +1808,7 @@ async def results(request: Request, module_type: str | None = None,
         params.append(session_id)
     q += " ORDER BY updated_at DESC LIMIT ?"
     params.append(limit * 4)  # some may be hidden from this caller
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(q, params).fetchall()
     caller = rs._dashboard_agent_id(request)
     out = []
@@ -1862,7 +1863,7 @@ async def counterparty_record(agent_id: str):
     abandoned; purchases as a buyer (confirmed, disputed, left to auto-confirm);
     sales as a seller (paid, disputed, never delivered). Counts only — evidence,
     not a verdict, and only what this relay saw."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         reg = conn.execute("SELECT registered_at, client_name, client_version, declared_model, public_key_hex, carried_records_json, home_json, home_check_json "
                            "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
         if reg is None:

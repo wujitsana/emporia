@@ -29,6 +29,7 @@ from emporia import wire
 from emporia.game_kit import world
 from emporia.logging_config import mark_expected
 from emporia.routes import world_lore
+from emporia import relay_state
 
 router = APIRouter()
 SIGNED_AT_FRESH_S = 600
@@ -81,7 +82,7 @@ def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: d
         raise HTTPException(400, "at must be an ISO 8601 time")
     if abs(game.now() - when.timestamp()) > SIGNED_AT_FRESH_S:
         raise HTTPException(400, "the request is too old or too far ahead: sign it again")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (caller,)).fetchone()
     stable = str((row["stable_id"] if row else "") or "")
     signed = wire.signed_game_act_payload(rs.relay_id(), game.NAME, action, scope, body, stable, at)

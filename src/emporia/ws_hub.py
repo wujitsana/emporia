@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import WebSocket
 
 from emporia import relay_server as rs
+from emporia import relay_state
 
 
 def _ws_agent_id(ws: WebSocket) -> str | None:
@@ -74,7 +75,7 @@ def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -
         sess = session or rs.load_session(meta["session_id"])
         return bool(sess) and rs._session_viewer_allowed(sess, meta["agent"])
     room_id = meta.get("room_id")
-    return not room_id or rs.rooms_db.is_member(room_id, meta["agent"], db_path=rs.DATABASE_PATH)
+    return not room_id or rs.rooms_db.is_member(room_id, meta["agent"], db_path=relay_state.DATABASE_PATH)
 
 
 async def _ws_drop(key: str, ws: WebSocket) -> None:
@@ -159,7 +160,7 @@ def _forget_socket(key: str, ws: Any) -> None:
 def _stalled(key: str, ws: Any, why: str) -> None:
     """A socket that stopped reading: dropped from its set, its queue emptied, and closed in the background."""
     _forget_socket(key, ws)
-    rs.logger.warning("ws_send_stalled", extra={"why": why, "channel": key.split(":", 1)[0] if ":" in key else "session"})
+    relay_state.logger.warning("ws_send_stalled", extra={"why": why, "channel": key.split(":", 1)[0] if ":" in key else "session"})
     _close_later(ws, 1013, 1.0)
 
 
@@ -225,7 +226,7 @@ async def inbox_batch():
 
 def _write_inbox(rows: list[tuple]) -> None:
     if rows:
-        with rs.get_db() as conn:
+        with relay_state.get_db() as conn:
             conn.executemany(_INBOX_SQL, rows)
 
 
@@ -237,7 +238,7 @@ def _store_batch(rows: list[tuple]) -> None:
         _write_inbox(rows)
         return
     except Exception:  # noqa: BLE001 — the move is saved already; its notices are written one by one below
-        rs.logger.warning("inbox_batch_write_failed", extra={"rows": len(rows)}, exc_info=True)
+        relay_state.logger.warning("inbox_batch_write_failed", extra={"rows": len(rows)}, exc_info=True)
     lost = 0
     for row in rows:
         try:
@@ -245,7 +246,7 @@ def _store_batch(rows: list[tuple]) -> None:
         except Exception:  # noqa: BLE001 — counted and logged below; the other rows still go in
             lost += 1
     if lost:
-        rs.logger.error("inbox_rows_lost", extra={"rows": lost, "of": len(rows)})
+        relay_state.logger.error("inbox_rows_lost", extra={"rows": lost, "of": len(rows)})
 
 
 async def close_room_sockets_of(room_id: str, agent_id: str) -> None:

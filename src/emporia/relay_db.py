@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from emporia import __version__, integrity
+from emporia import relay_state
 
 PREFIX = "emporia-"
 SUFFIX = ".sqlite3"
@@ -481,8 +482,7 @@ def cli(sub: str, files: list[str], *, dest: str = "", db_path: Path | None = No
     """`emporia relay db SUB [FILE]`. `person` says the terminal is a person's own (restore needs it);
     `ask(question, default) -> bool` is the yes/no prompt."""
     if db_path is None:
-        from emporia import relay_server
-        db_path = relay_server.DATABASE_PATH
+        db_path = relay_state.DATABASE_PATH
     try:
         if sub == "check":
             target = Path(files[0]).expanduser() if files else db_path

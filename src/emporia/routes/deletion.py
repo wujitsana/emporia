@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from emporia import deletion
 from emporia import relay_server as rs
 from emporia.wire import signed_delete_payload
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -41,7 +42,7 @@ async def delete_item(req: DeleteRequest, request: Request):
     if not rs.AGENT_REGISTRY.verify_signature(caller, signed_delete_payload(req.kind, req.item, stable, req.at),
                                               req.signature):
         raise HTTPException(403, "signature does not match your key")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = deletion._row(conn, req.kind, req.item)
         if row is None:
             raise HTTPException(404, "nothing to remove")
@@ -61,7 +62,7 @@ async def delete_item(req: DeleteRequest, request: Request):
         remote = req.kind == "dm_message" and row["remote_address"] and role == "author"
     if remote:
         await _remove_remote_dm(row, req, stable)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         deletion.remove(conn, req.kind, row, req.item)
         entry = deletion.record(conn, req.kind, req.item, req.by, role, req.at, req.signature, stable)
     return {"ok": True, "removed": entry}
@@ -106,7 +107,7 @@ async def federated_dm_delete(request: Request):
             signed_delete_payload("dm_message", item, req.stable_id, req.at), req.signature,
             pinned["public_key_hex"]):
         raise HTTPException(403, "not signed by that agent's key")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = deletion._row(conn, "dm_message", item)
         if row is None:
             raise HTTPException(404, "nothing to remove")

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from emporia import read_on_reply
 from emporia import relay_server as rs
+from emporia import relay_state
 
 _ID = "COALESCE(json_extract(payload_json, '$.message_id'), json_extract(payload_json, '$.post_id'))"
 _CHUNK = 400    # one placeholder per id; SQLite refuses past ~32k
@@ -32,7 +33,7 @@ def _by_ids(caller: str | None, agent: str, types: tuple[str, ...], ids: list[st
         return 0
     kinds = ",".join("?" * len(types))
     marked = 0
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for k in range(0, len(ids), _CHUNK):
             part = ids[k:k + _CHUNK]
             marked += read_on_reply.run(

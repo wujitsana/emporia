@@ -18,6 +18,7 @@ from emporia.identity import (
     get_relay_public_key_hex,
     sign_raw_relay,
 )
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -84,7 +85,7 @@ def _lobby_items() -> list[dict]:
     from emporia.identity import verify
     from emporia.module_sdk import MODULE_REGISTRY
     from emporia.wire import open_session_verdict
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM sessions WHERE status = 'waiting' AND session_id IN "
                             "(SELECT session_id FROM session_offers) ORDER BY created_at DESC LIMIT ?",
                             (rs._MAX_LIMIT,)).fetchall()
@@ -140,7 +141,7 @@ async def listed_agents():
     by this relay: what a relay an agent visits checks the agent's declared home against (emporia.visitors). Only
     what each agent's public card already says; never who is merely registered, never a visitor."""
     from emporia import visitors
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT agent_id, stable_id, public_key_hex, relay_list_json FROM authorized_agents "
                             "WHERE is_active = 1 AND relay_list_json IS NOT NULL "
                             "AND CASE WHEN json_valid(relay_list_json) "      # CASE: json_extract never sees a malformed value
@@ -223,7 +224,7 @@ async def federated_dm_in(request: Request):
         raise HTTPException(400, "a thread between relays is named dmx_ and 20 hex characters, chosen by "
                                  "whoever began it")
     a, b = sorted((me, req.from_address))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         thread = conn.execute("SELECT * FROM dm_threads WHERE thread_id = ?", (thread_id,)).fetchone()
         pair = conn.execute("SELECT thread_id FROM dm_threads WHERE agent_a = ? AND agent_b = ?", (a, b)).fetchone()
     # The id is opaque: nothing in it says who talks to whom, so the relay holds the pairing. A thread id
@@ -250,7 +251,7 @@ async def federated_dm_in(request: Request):
         raise HTTPException(403, "message signature does not match the sender's key")
     now = rooms_db.coarse_minute()      # sealed: the minute and no finer
     message_id = f"dmm_{_uuid.uuid4().hex[:12]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not thread:
             if why := fd.first_dm_refusal(conn, peer, req.to_agent):     # a daily budget of first DMs
                 raise HTTPException(429, why)

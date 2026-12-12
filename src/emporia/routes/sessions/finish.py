@@ -23,6 +23,7 @@ from emporia.module_sdk import (
     SessionState,
     get_interaction_module,
 )
+from emporia import relay_state
 
 
 async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> list[dict[str, Any]] | None:
@@ -45,9 +46,9 @@ async def _abandon(s: dict[str, Any], reason: str, by: str | None = None) -> lis
     try:
         notices.drop_watches(session_id)
     except Exception:  # noqa: BLE001 - a stale watch is harmless; the abandon must go on
-        rs.logger.exception("drop_watches_failed", extra={"session_id": session_id})
+        relay_state.logger.exception("drop_watches_failed", extra={"session_id": session_id})
     if by and by in (s.get("participants") or []):
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
             try:
                 state = json.loads(row["state_json"]) if row else None
@@ -140,10 +141,10 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         try:     # the rules may end the game at once without this seat (its pick was the only one owed)
             over, outcome = module.is_terminal(await _with_beacon(module, session_id, marked))
         except Exception:  # noqa: BLE001 - the table goes on; the sweep looks at it as it does any table
-            rs.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
+            relay_state.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
     else:
         over, outcome, result = True, leavers.forfeit_outcome(s["participants"], state.metadata, leaver), "forfeit"
-    with rs.DB_LOCK, rs.get_db() as conn:     # the mark, only if no move landed since the load (the move lock is held)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # the mark, only if no move landed since the load (the move lock is held)
         cur = conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ? "
                            "AND status = 'active' AND step_number = ?",
                            (json.dumps(attempt_store.carried(conn, session_id, marked.to_dict())),
@@ -190,7 +191,7 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
     meta = {**state.metadata, "clock_end": json.loads(json.dumps(outcome, default=str))}
     new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                        metadata=meta).to_dict()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                      (json.dumps(attempt_store.carried(conn, session_id, new)), session_id))
     return new
@@ -205,7 +206,7 @@ async def _tell_players(s: dict[str, Any], terminal_event: dict[str, Any]) -> No
         if counts_for_craft(s) and operators.shares_an_operator(s["participants"], _who()):
             terminal_event = {**terminal_event, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}
     except Exception:  # noqa: BLE001
-        rs.logger.exception("counted_note_failed", extra={"session_id": s.get("session_id")})
+        relay_state.logger.exception("counted_note_failed", extra={"session_id": s.get("session_id")})
     for p in s["participants"]:
         await rs.broadcast_to_agent(p, terminal_event)
 
@@ -226,7 +227,7 @@ def _note_no_commit(session_id: str, s: dict[str, Any], module, outcome: Any) ->
         return
     new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                        metadata={**state.metadata, "no_commit": seats}).to_dict()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ?",   # moves the standing cache
                      (json.dumps(attempt_store.carried(conn, session_id, new)), datetime.now(UTC).isoformat(), session_id))
 
@@ -311,7 +312,7 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
     try:    # the agents watching it, and the players' followers (a digest), hear of the end once
         await notices.on_game_finished(session_id, s, outcome)
     except Exception:  # noqa: BLE001 - a notice never fails the settlement it follows
-        rs.logger.exception("game_finished_notice_failed", extra={"session_id": session_id})
+        relay_state.logger.exception("game_finished_notice_failed", extra={"session_id": session_id})
     return settlement_record
 
 

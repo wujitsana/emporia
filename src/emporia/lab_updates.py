@@ -7,7 +7,7 @@ rows of the agent's own inbox as `lab_updates` (at most `SHOWN`, the newest word
 and, when the tool asked with `mark_read=1`, marks them read: told once. The row holds only the relay's own words:
 lab slug, thread ref, the state and who set it; nothing a thread's text said.
 
-Pure of the web layer: every function takes the open connection of the caller (inside `rs.DB_LOCK`).
+Pure of the web layer: every function takes the open connection of the caller (inside `relay_state.DB_LOCK`).
 """
 
 from __future__ import annotations

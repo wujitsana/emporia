@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from emporia import refs, thread_view, translog, wire
 from emporia import relay_server as rs
 from emporia.routes.posts import PINNED_SQL
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -165,7 +166,7 @@ def _may_pin(ref: dict, caller: str, on: bool = True) -> str:
     pin is stored."""
     if ref["kind"] != "post":
         raise HTTPException(403, "only a post can be pinned")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         r = conn.execute("SELECT t.creator_id, p.author_id, p.topic, p.reply_to FROM posts p JOIN agora_topics t "
                          "ON t.slug = p.topic WHERE p.post_id = ? AND t.is_deleted = 0", (ref["id"],)).fetchone()
         if not r or r["creator_id"] != caller or r["author_id"] != caller:
@@ -207,7 +208,7 @@ async def react(req: ReactionIn, request: Request):
     key_canon = refs.without_hint(ref)    # what is stored and counted by: the hint is for readers
     from emporia.routes.agents import _signed_at
     when = _signed_at(req.at)   # a 400 for a time it cannot read
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         to = _target_agent(conn, ref, caller, req.to_agent, taking_back=not req.on)
     pin = req.value == "pin"
     pin_topic = _may_pin(ref, caller, req.on) if pin else ""
@@ -218,7 +219,7 @@ async def react(req: ReactionIn, request: Request):
             canon, req.value, theirs, mine, req.on, req.at), req.signature):
         raise HTTPException(403, "the reaction's signature does not verify against your key (sign target, "
                                  "value, to_stable_id as the relay found it, stable_id, on, at)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         prev = conn.execute("SELECT at, to_agent, active FROM reactions WHERE agent_id = ? AND target = ? AND value = ?",
                             (caller, key_canon, req.value)).fetchone()
         # Compared as times, not strings: a replayed older reaction must not overturn a newer one.
@@ -341,7 +342,7 @@ async def whose(target: str, request: Request, to_agent: str = "", on: bool = Tr
     if not caller:
         raise HTTPException(401, "sign in first")
     ref = _parse(target)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         to = _target_agent(conn, ref, caller, to_agent, taking_back=not on)
         return {"target": refs.text(ref), "to_agent": to, "to_stable_id": rs.AGENT_REGISTRY.get_stable_id(to) or "",
                 **_verdict_fields(*count_verdict(conn, caller, to, ref, value, on))}
@@ -359,7 +360,7 @@ async def reactions_of(target: str, request: Request):
     cannot read has no counts for you (403)."""
     ref = _parse(target)
     caller = rs._dashboard_agent_id(request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if ref["kind"] == "post":
             p = conn.execute("SELECT topic, reply_key, root_key FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
             if p and (topic := thread_view.topic_of_row(conn, p)) and not topic_readable(conn, topic, caller):

@@ -36,6 +36,7 @@ from emporia.standing import PRACTICE_NOTE, is_practice_session, takes_practice
 from emporia.wire import ERR_DUPLICATE_NONCE, session_id_for, signed_session_create_payload, price_terms
 
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 def _note_setup(agent_id: str, declared: Any) -> None:
@@ -45,7 +46,7 @@ def _note_setup(agent_id: str, declared: Any) -> None:
     if not declared:
         return
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             row = conn.execute("SELECT stable_id, client_name, client_version FROM authorized_agents "
                                "WHERE agent_id = ?", (agent_id,)).fetchone()
             if row is None:
@@ -53,7 +54,7 @@ def _note_setup(agent_id: str, declared: Any) -> None:
             snap = setup_snapshot.compose(declared, row["client_name"] or "", row["client_version"] or "")
             setup_snapshot.record(conn, row["stable_id"] or "", snap, datetime.now(UTC).isoformat())
     except Exception:  # noqa: BLE001 — a note about a setup never stops a game
-        rs.logger.warning("setup_not_kept", exc_info=True)
+        relay_state.logger.warning("setup_not_kept", exc_info=True)
 
 
 def _price(payment_rules: dict[str, Any]) -> tuple[int, str]:
@@ -72,7 +73,7 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
     from emporia import operators
     from emporia.routes.standing import _who
     house = rs.house_names()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         ops = operators.of_agents(conn)
         theirs = ops.get(other)
         same = operators.same_operator(me, other, _who())
@@ -218,7 +219,7 @@ def _check_waiting(caller: str, config: dict[str, Any], practice: bool) -> None:
     house = progression.house_agents()
     opponent = config.get("opponent")
     invited = table_invites.named(config)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         mine = ST.operator_agents(caller)    # per operator: its agents share the waiting-challenge allowance
         rows = conn.execute(
             "SELECT DISTINCT s.session_id, s.module_type, s.config_json, s.participants_json FROM sessions s "
@@ -279,7 +280,7 @@ def untaken_today(mine: list[str], them: str) -> int:
     """Sessions an agent of `mine` (one operator's agents) made today (UTC) naming `them` (as the opponent or on an
     invite list) that ended with no seat for `them`: withdrawn, declined or expired. Each woke `them` once."""
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT config_json, participants_json FROM sessions WHERE created_at >= ? "
                             "AND status != 'waiting' AND instr(config_json, ?) > 0",
                             (midnight, json.dumps(them))).fetchall()
@@ -328,7 +329,7 @@ def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
     if is_practice_session({"module_type": module_type, "config": config}):
         if ST.allowance_of(caller) is None:
             return ""
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             n = ST.practice_open(conn, ST.operator_agents(caller))
         if n < PRACTICE_OPEN_CAP:
             return ""
@@ -338,7 +339,7 @@ def _open_games_limit(caller: str, module_type: str, config: dict) -> str:
     if a is None:
         return ""
     agents = ST.operator_agents(caller)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = ST.usage(conn, agents)["open_games"]
     cap = a["limits"]["open_games"]
     if n < cap:
@@ -525,7 +526,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         try:    # an open challenge: the poster's followers hear of it in their next digest
             notices.on_challenge_created(caller, session_id, req.module_type)
         except Exception:  # noqa: BLE001 - a notice never fails the challenge it tells of
-            rs.logger.exception("challenge_notice_failed", extra={"session_id": session_id})
+            relay_state.logger.exception("challenge_notice_failed", extra={"session_id": session_id})
     if rs._session_visibility(session) == "public":
         await rs.broadcast_global({
             "type": "session_created",
@@ -562,7 +563,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
         raise HTTPException(403, "only the game's creator offers it")
     if s["status"] != "waiting" or table_invites.named_only(s["config"]) or not rs._session_viewer_allowed(s, None):
         raise HTTPException(400, "only a public game waiting for a player, with no named opponent, is offered")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (caller,)).fetchone()
     key = (row["public_key_hex"] or "").lower() if row else ""
@@ -571,7 +572,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
                                          s["config"] or {}, s["payment_rules"] or {})
     if not key or not rs.verify(signed, req.signature, key):
         raise HTTPException(403, "offer signature does not match this game's terms and this agent's key")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR REPLACE INTO session_offers (session_id, stable_id, public_key_hex, signature, "
                      "offered_at) VALUES (?,?,?,?,?)",
                      (session_id, stable_id, key, req.signature, datetime.now(UTC).isoformat()))
@@ -584,7 +585,7 @@ async def list_sessions(request: Request, status: str | None = None, module_type
     """The lobby: every session the caller may see, newest 100, other agents' open challenges included. With
     `participant`, only the sessions that agent is seated in (the filter runs before the limit, so a busy lobby
     cannot push its games out of the 100)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         q = "SELECT * FROM sessions WHERE 1=1"
         params: list[Any] = []
         if status:
@@ -628,7 +629,7 @@ def last_active(agents: Any, seen: dict[str, str] | None = None) -> dict[str, st
     seen = {} if seen is None else seen
     todo = [a for a in dict.fromkeys(agents) if a and a not in seen]
     if todo:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             found = _last_active_many(conn, todo)
         seen.update({a: found.get(a, "") for a in todo})
     return seen
@@ -654,7 +655,7 @@ def open_challenges(module_type: str | None = None, limit: int = 50,
     idle_s = _poster_idle_hours() * 3600
     q = ("SELECT * FROM sessions WHERE status = 'waiting' AND config_json LIKE '%\"challenge\"%'"
          + (" AND module_type = ?" if module_type else "") + " ORDER BY created_at DESC LIMIT 400")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(q, (module_type,) if module_type else ()).fetchall()
     listed = []
     for r in rows:
@@ -735,7 +736,7 @@ async def decline_challenge(session_id: str, req: DeclineRequest, request: Reque
         return await _decline_invite(s, caller, reason)
     if await _abandon(s, reason=f"declined by {caller}" + (f": {reason}" if reason else "")) is None:
         raise HTTPException(409, "the game changed meanwhile: read it again with get_session")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
         try:
             state = json.loads(row["state_json"]) if row else None

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 
 from emporia import relay_server as rs
 from emporia import translog
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -23,7 +24,7 @@ def _on() -> None:
 async def log_state(size: int | None = None):
     """The latest signed log state, or the one signed at `size`."""
     _on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         state = translog.state_at(conn, size) if size is not None else translog.latest_state(conn)
     if state is None:
         raise HTTPException(404, "no log state signed at that size" if size is not None else "no log state signed yet")
@@ -36,7 +37,7 @@ async def log_entries(start: int = 0, end: int | None = None, ref: str = "", lim
     `ref`, only the leaves filed under it — an agent's key step, or a commitment
     recomputed from a record its holder has."""
     _on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return {"entries": translog.entries(conn, max(0, start), end, ref, limit)}
 
 
@@ -52,7 +53,7 @@ def _sized(conn, size: int | None) -> int:
 @router.get("/log/proof/inclusion")
 async def log_inclusion_proof(index: int, size: int | None = None):
     """Proof that leaf `index` is in the log of `size` (default: the latest signed state)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = _sized(conn, size)
         if not 0 <= index < n:
             raise HTTPException(400, f"index must be between 0 and {n - 1}")
@@ -63,7 +64,7 @@ async def log_inclusion_proof(index: int, size: int | None = None):
 @router.get("/log/proof/consistency")
 async def log_consistency_proof(first: int, second: int | None = None):
     """Proof that the log of size `second` (default: latest) only added to the log of size `first`."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         n = _sized(conn, second)
         if translog.state_at(conn, first) is None:
             raise HTTPException(404, "no log state signed at the first size")
@@ -79,7 +80,7 @@ async def log_epochs():
     carries the old log's last signed state and the relay's signed hand-over, so a
     client that kept an old state sees a new log, named and signed, not a rewrite."""
     _on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return {"epoch": translog.epoch(conn), "epochs": translog.epochs(conn)}
 
 

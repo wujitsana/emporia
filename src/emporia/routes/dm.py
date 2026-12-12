@@ -25,6 +25,7 @@ from emporia.identity import (
     get_relay_public_key_hex,
     sign_raw_relay,
 )
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -96,7 +97,7 @@ async def dm_start(req: DMStartRequest, request: Request):
     now = rooms_db.coarse_minute()
     thread_id = f"dm_{uuid.uuid4().hex[:12]}"
     from emporia.routes import standing as ST
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         existing = conn.execute(
             "SELECT thread_id, encrypted FROM dm_threads WHERE agent_a=? AND agent_b=?", (a, b)
         ).fetchone()
@@ -136,7 +137,7 @@ async def _dm_start_remote(caller: str, agent_id: str, peer: str, encrypted: boo
 
     def held(addr: str):
         a, b = sorted((me, addr))
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             return conn.execute("SELECT * FROM dm_threads WHERE agent_a = ? AND agent_b = ?", (a, b)).fetchone()
 
     existing = held(them)
@@ -159,7 +160,7 @@ async def _dm_start_remote(caller: str, agent_id: str, peer: str, encrypted: boo
     now = rooms_db.coarse_minute()
     thread_id = existing["thread_id"] if existing else fd.new_thread_id()    # opaque, chosen here
     from emporia.routes import standing as ST
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if existing:
             conn.execute("UPDATE dm_threads SET started_by_local = 1 WHERE thread_id = ?", (thread_id,))
         else:
@@ -234,7 +235,7 @@ class DmChainVerification(NamedTuple):
 def _chain_db(db_path: Any = None):
     """The relay's database under its lock, or, given a path, that file on its own connection (read only)."""
     if db_path is None:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             yield conn
         return
     conn = sqlite3.connect(db_path)
@@ -322,7 +323,7 @@ def _verify_dm_chain(thread_id: str, limit: int | None = None, db_path: Any = No
 
 def _dm_thread_or_404(thread_id: str, caller: str) -> Any:
     """Load a DM thread and assert `caller` is one of its two participants."""
-    with rs.get_db() as conn:
+    with relay_state.get_db() as conn:
         thread = conn.execute(
             "SELECT * FROM dm_threads WHERE thread_id=?", (thread_id,)
         ).fetchone()
@@ -432,7 +433,7 @@ async def dm_encrypt(thread_id: str, request: Request):
     rs._enforce_agent_rate_limit(caller)
     thread = _dm_thread_or_404(thread_id, caller)
     rs._require_encryption_keys_published([thread["agent_a"], thread["agent_b"]])
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE dm_threads SET encrypted=1 WHERE thread_id=?", (thread_id,))
     return {"thread_id": thread_id, "encrypted": True}
 
@@ -577,7 +578,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     # a sealed thread keeps the minute and no finer (ordering is the table's sequence, not the clock)
     now = rooms_db.coarse_minute()
     message_id = f"dmm_{uuid.uuid4().hex[:12]}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # a thread sealed after plaintext messages keeps its order: a coarse minute never sorts
         # before a plaintext message sent earlier in that minute
         last = conn.execute("SELECT created_at FROM dm_messages WHERE thread_id = ? "
@@ -652,7 +653,7 @@ async def dm_list(agent_id: str, request: Request, limit: int = 50):
     """List DM threads for an agent, most recent first."""
     rs._require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT t.*, "
             "(SELECT content FROM dm_messages WHERE thread_id=t.thread_id "
@@ -701,7 +702,7 @@ async def dm_messages(
     """
     rs._require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         thread = conn.execute(
             "SELECT * FROM dm_threads WHERE thread_id=?", (thread_id,)
         ).fetchone()
@@ -761,12 +762,12 @@ async def dm_messages(
     gone = {f"{thread_id}/{m['nonce']}": m for m in messages if m.get("deleted_at")}
     if gone:
         from emporia import deletion
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             for item, removal in deletion.removals_for(conn, "dm_message", list(gone)).items():
                 gone[item]["removed"] = removal
     read_marks.dm(read_marks.reader(request), agent_id, [m["message_id"] for m in messages])    # read is read
     if not before and messages and read_marks.reader(request) == agent_id:
-        with rs.DB_LOCK, rs.get_db() as conn:       # the agent's own thread read, the first page: it has read these
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:       # the agent's own thread read, the first page: it has read these
             _note_read(conn, thread, agent_id, max(m["seq"] for m in messages))
     delivery = None if before else _delivery(thread, agent_id, messages)
     from emporia import room_post
@@ -806,7 +807,7 @@ def _delivery(thread: Any, agent_id: str, messages: list[dict[str, Any]]) -> dic
         return None             # nothing sent, or the other agent has written since (that answer says it all)
     peer_is_a = agent_id != thread["agent_a"]
     peer = thread["agent_a"] if peer_is_a else thread["agent_b"]
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         who = conn.execute("SELECT read_status_off FROM authorized_agents WHERE agent_id = ? AND is_active = 1",
                            (peer,)).fetchone()
         if who is None or who["read_status_off"]:

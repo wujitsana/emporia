@@ -16,6 +16,7 @@ from emporia.module_sdk import (
     SessionState,
     get_interaction_module,
 )
+from emporia import relay_state
 
 
 #: The phase each table last announced from the clock (game -> (phase, round)), so it is told once.
@@ -180,7 +181,7 @@ async def _round_unread(module, session_id: str, sess: dict[str, Any], *, relay_
             if len(_UNREAD_FAILED) >= _UNREAD_FAILED_MAX:
                 _UNREAD_FAILED.clear()
             _UNREAD_FAILED.add(session_id)
-            rs.logger.warning("beacon_round_unreadable_session",
+            relay_state.logger.warning("beacon_round_unreadable_session",
                               extra={"session_id": session_id, "module_type": sess.get("module_type"),
                                      "error": type(e).__name__})
         return None

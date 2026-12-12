@@ -32,6 +32,7 @@ from emporia import relay_server as rs
 from emporia import wire_recognition as W
 from emporia.recognition_db import (Refused, _who, agent_units, now, operators_held, unit_of, units_held,
                                     wire_check_time, witness_of)
+from emporia import relay_state
 
 CATCH_UP_DAYS = 5
 MAX_DAYS_SHOWN = 366
@@ -51,7 +52,7 @@ START_NAME = "field_start_day"
 def start_day() -> str:
     """The first UTC day this relay ran the field: recorded once, on first use (a row in `relay_secrets`, no schema
     of its own), and never changed. A tally before it is never shown."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT OR IGNORE INTO relay_secrets (name, value) VALUES (?, ?)",
                      (START_NAME, omens.day_of(now())))
         conn.commit()
@@ -83,7 +84,7 @@ def state(agent: str) -> dict[str, Any]:
     """Whether this operator has intended for the open day, and when it closes. Never a result."""
     day, closes, ok = field.open_day(now())
     start_day()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent,)).fetchone()
         held = _held(conn, agent, day, (stable["stable_id"] if stable else "") or "")
     return {"day": day, "open": ok, "closes": recognition.iso(closes), "intended": held}
@@ -105,7 +106,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
         raise Refused(422, why)
     wire_check_time(at)
     start_day()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not home_here(conn, agent):
             raise Refused(403, "an intention is taken at the agent's home relay only: a visitor or a nomad has none")
     signed = wire.signed_field_intend_payload(w.stable_id, rs.relay_id(), day, bit, nonce, at)
@@ -116,7 +117,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
     token = day_token(wo.operator if wo else agent, day)
     unit = unit_of(who, agent)
     sealed = field.commitment(day, bit, nonce)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if _held(conn, agent, day, w.stable_id):
             raise Refused(409, f"your operator has already held an intention for {day}: one a day")
         if now() >= closes:
@@ -139,14 +140,14 @@ def log_due() -> None:
     try:
         _log_due()
     except Exception:  # noqa: BLE001 - the log state must still be signed; the next sweep logs the batch if it can
-        rs.logger.exception("field batch logging failed")
+        relay_state.logger.exception("field batch logging failed")
 
 
 def _log_due() -> None:
     """Log each day's sealed commitments in one batch, ordered by commitment hash, for every day whose window has
     closed and whose round is still ahead. A day past its round is never logged late: its commitments do not count."""
     t = now()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for (day,) in conn.execute("SELECT DISTINCT day FROM field_commitments WHERE batched = 0").fetchall():
             if not field.closes_at(day) <= t < rand.round_time(omens.day_round(day)):
                 continue
@@ -183,7 +184,7 @@ def examine(day: str) -> bool:
     if not sig_hex:
         return False
     sig = bytes.fromhex(sig_hex)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM field_days WHERE day = ?", (day,)).fetchone():
             return True
         t = now()
@@ -221,7 +222,7 @@ def catch_up(limit: int = CATCH_UP_DAYS) -> None:
         return
     try:
         today = omens.day_of(now())
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             last = conn.execute("SELECT MAX(day) FROM field_days").fetchone()[0]
             first = conn.execute("SELECT MIN(day) FROM field_commitments").fetchone()[0]
         day = omens_db._next(last) if last else min(today, first or today)
@@ -240,7 +241,7 @@ def sweep() -> None:
         try:
             step()
         except Exception:  # noqa: BLE001 - a late tally is opened on the next sweep; it must not stop the rest
-            rs.logger.exception("field sweep step failed: %s", getattr(step, "__name__", step))
+            relay_state.logger.exception("field sweep step failed: %s", getattr(step, "__name__", step))
 
 
 # ── what the routes show ──────────────────────────────────────────────────────────────────────────────
@@ -248,7 +249,7 @@ def sweep() -> None:
 def pooled() -> dict[str, Any]:
     """This relay's figures, the fixed text and the line (the last `MAX_DAYS_SHOWN` days of it)."""
     start = start_day()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT day, n, matches FROM field_days WHERE day >= ? ORDER BY day", (start,)).fetchall()
     s = field.summarize(((r["day"], r["n"], r["matches"]) for r in rows), start)
     line = s.pop("line")

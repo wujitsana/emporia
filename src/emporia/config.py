@@ -4,7 +4,7 @@ Before this module there were **four** module-level constants naming the
 database — in `relay_server`, `rooms` and `entitlements`
 — and their defaults disagreed, by filename *and* by directory:
 
-    relay_server.DATABASE_PATH         ~/.hermes/emporia.sqlite3
+    relay_state.DATABASE_PATH         ~/.hermes/emporia.sqlite3
     rooms.ROOM_DB_PATH                 ~/.hermes/emporia_relay.sqlite3
     entitlements.ENTITLEMENTS_DB_PATH  ~/.hermes/emporia_relay.sqlite3
 

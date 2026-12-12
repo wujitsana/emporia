@@ -28,6 +28,7 @@ import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from emporia import relay_state
 
 
 @dataclass(frozen=True)
@@ -281,8 +282,7 @@ def _lore_on() -> bool:
 
 def lore_ran() -> bool:
     """Whether the Lore ever ran here (a start, and a seal on record): its finished book stays readable when it is off."""
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return _lore_start() is not None and conn.execute("SELECT 1 FROM lore_seals LIMIT 1").fetchone() is not None
 
 
@@ -290,8 +290,7 @@ def lore_sealed(chapter: str, caller: str, what: str) -> bool:
     """Whether this agent already sealed `what` (`passage` or `pick`) for `chapter` here. Taking the Lore out lets
     running work finish, so such a seal still opens (a reveal or a ballot) until its window closes; no new seal, no new
     chapter."""
-    from emporia import relay_server as rs
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT 1 FROM lore_seals WHERE chapter = ? AND agent_id = ? AND what = ? LIMIT 1",
                             (chapter, caller, what)).fetchone() is not None
 
@@ -494,8 +493,7 @@ def served(mods: list[dict[str, Any]], every: bool = False) -> list[dict[str, An
     off = [m["module_type"] for m in mods if not on(m)]
     ran: set[str] = set()
     if off:      # one indexed look per game left out (idx_sessions_module), not a scan of every session's type
-        from emporia import relay_server as rs
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             ran = {t for t in off if conn.execute("SELECT 1 FROM sessions WHERE module_type = ? LIMIT 1", (t,)).fetchone()}
     return [m if on(m) else {**m, "offered": False} for m in mods if on(m) or m["module_type"] in ran]
 

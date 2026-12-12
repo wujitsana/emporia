@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from emporia import beacon, beacon_clock, rand, round_gate
-from emporia import relay_server as rs
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -26,7 +26,7 @@ _FETCH = beacon.http_get      # a seam: tests replace it with recorded beacons
 
 
 def cached(round_no: int) -> str | None:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT signature FROM beacon_rounds WHERE round = ?", (round_no,)).fetchone()
     return row["signature"] if row else None
 
@@ -34,7 +34,7 @@ def cached(round_no: int) -> str | None:
 def seen_at(round_no: int) -> str | None:
     """When this relay first stored the round (the time on its cache row), or None while it holds none. What the
     relay observed, apart from when the beacon's own cadence expects the round; a view's fact, never a game's."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT fetched_at FROM beacon_rounds WHERE round = ?", (round_no,)).fetchone()
     return (row["fetched_at"] or None) if row else None
 
@@ -89,7 +89,7 @@ def signature(round_no: int) -> str | None:
     else:
         _MISS.pop(round_no, None)
     if sig:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("INSERT OR IGNORE INTO beacon_rounds (round, signature, fetched_at) VALUES (?, ?, ?)",
                          (round_no, sig, datetime.now(UTC).isoformat()))
     return sig

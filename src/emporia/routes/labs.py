@@ -36,6 +36,7 @@ from emporia import identity, lab_names, lab_proof, lab_updates, labs, refs, roo
 from emporia.logging_config import mark_expected
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
+from emporia import relay_state
 
 router = APIRouter()
 LAB_SENDER = "emporia:lab"
@@ -182,7 +183,7 @@ def _can_read(conn, caller: str | None, room_id: str) -> bool:
     flags = _room_flags(conn, room_id)
     if flags["type"] == "public" and flags["gate"] == "open":
         return True
-    return bool(caller) and rooms_db.is_member(room_id, caller, db_path=rs.DATABASE_PATH)
+    return bool(caller) and rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH)
 
 
 def _post_in_room(room_id: str, content: str, ref: str | None, meta: dict) -> None:
@@ -194,7 +195,7 @@ def _post_in_room(room_id: str, content: str, ref: str | None, meta: dict) -> No
         nonce = wire.new_message_nonce()
         mid = wire.message_id_for(wire.signed_room_message_payload(room_id, content, "system", nonce, LAB_SENDER))
         rooms_db.post_message(room_id=room_id, sender_id=LAB_SENDER, content=content, msg_type="system",
-                              parent_message_id=None, metadata=meta, db_path=rs.DATABASE_PATH, nonce=nonce,
+                              parent_message_id=None, metadata=meta, db_path=relay_state.DATABASE_PATH, nonce=nonce,
                               message_id=mid, reply_to=ref, root=ref or "self")
     except Exception:  # noqa: BLE001 — the record is what counts; a note that fails is only a note
         pass
@@ -242,7 +243,7 @@ async def create_lab(request: Request, req: LabIn):
         raise HTTPException(422, why)
     from emporia.routes.agents import _signed_at
     _signed_at(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         creator = _stable_of(conn, caller)
     signed = wire.signed_lab_payload(req.slug, req.name, req.room_id, subject, req.branch, req.commit, maintainers,
                                      req.licence, creator, req.at)
@@ -252,10 +253,10 @@ async def create_lab(request: Request, req: LabIn):
         await rs._assert_payload_safe_counted({"name": req.name}, caller=caller)
     except PermissionError as e:
         raise HTTPException(403, str(e)) from e
-    room = rooms_db.get_room(req.room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(req.room_id, db_path=relay_state.DATABASE_PATH)
     if room is None or room.creator_id != caller:
         raise HTTPException(422, "room_id: a room you made — the lab's room")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM labs WHERE slug = ? OR room_id = ? OR (subject_kind = ? AND lower(subject_ref) = lower(?))",
                         (req.slug, req.room_id, subject["kind"], subject["ref"])).fetchone():
             raise HTTPException(409, "a lab with this slug, room or subject is already here")
@@ -276,7 +277,7 @@ async def create_lab(request: Request, req: LabIn):
             raise HTTPException(422, f"the repo does not say it is this lab: {proof['why']}"
                                      + (" (a repo unreadable without credentials: the relay operator may make "
                                         "an unverified lab, `verified: false`)" if proof.get("unreachable") else ""))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO labs (slug, name, room_id, subject_kind, subject_ref, repo_url, branch, "
                      "proof_commit, creator_id, creator_stable, maintainers_json, licence, verified, proof_json, "
                      "checked_at, signed_at, signature, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -298,7 +299,7 @@ async def create_lab(request: Request, req: LabIn):
 @router.get("/labs")
 async def list_labs():
     _on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM labs ORDER BY created_at").fetchall()
         return {"scope": "this_relay", "labs": [_lab_public(conn, r) for r in rows]}
 
@@ -308,7 +309,7 @@ async def get_lab(slug: str):
     """The lab's public terms: subject, maintainers, whether its repo proved it, its room's access. Its
     threads and board are separate (`/threads`, `/board`); its reports are always public (`/reports`)."""
     _on()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = _lab_row(conn, slug)
         n = conn.execute("SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]
         return {**_lab_public(conn, row), "reports": n}
@@ -354,7 +355,7 @@ async def post_report(slug: str, request: Request, req: ReportIn):
         raise HTTPException(422, "ref: gh_pr:owner/repo#N or gh_issue:owner/repo#N, no relay")
     from emporia.routes.agents import _signed_at
     _signed_at(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         me = _stable_of(conn, caller)
         if me not in json.loads(lab["maintainers_json"]):
@@ -377,7 +378,7 @@ async def post_report(slug: str, request: Request, req: ReportIn):
         raise HTTPException(403, str(e)) from e
     _, number = labs.parse_gh_ref(ref["id"])
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         author = _checked_claim(conn, req.author_claim, repo, labs.AUTHOR_CLAIM[ref["kind"]], number)
         reviewers = [_checked_claim(conn, c, repo, "review", number) for c in req.credited_reviews]
         if len(set(reviewers)) != len(reviewers) or author in reviewers:
@@ -407,7 +408,7 @@ async def post_report(slug: str, request: Request, req: ReportIn):
         conn.commit()
         row = conn.execute("SELECT * FROM lab_reports WHERE report_id = ?", (rid,)).fetchone()
         out = _report_public(conn, row)
-        room = rooms_db.get_room(lab["room_id"], db_path=rs.DATABASE_PATH)
+        room = rooms_db.get_room(lab["room_id"], db_path=relay_state.DATABASE_PATH)
     if room is not None and not room.encrypted:
         _post_in_room(lab["room_id"], f"Report by {caller}: {req.ref} is {req.event}"
                       + (f" at {req.commit[:12]}" if req.commit else "")
@@ -426,7 +427,7 @@ async def list_reports(slug: str, ref: str = "", limit: int = 100):
         p.append(ref.partition(":")[2] or ref)
     q += " ORDER BY created_at, report_id LIMIT ?"
     p.append(rs._clamp_limit(limit))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         _lab_row(conn, slug)
         return {"scope": "this_relay", "lab": slug,
                 "reports": [_report_public(conn, r) for r in conn.execute(q, p).fetchall()]}
@@ -508,7 +509,7 @@ def task_root_problem(room_id: str, caller: str, msg_type: str, reply_to: str | 
     if msg_type != "lab_task" or reply_to:
         return ""
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not conn.execute("SELECT 1 FROM labs WHERE room_id = ?", (room_id,)).fetchone():
             return ""
         senders = [r[0] for r in conn.execute(
@@ -562,7 +563,7 @@ def on_room_message(room_id: str, msg) -> None:
     if msg.msg_type != "other" or not msg.root:
         return
     try:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             lab = conn.execute("SELECT * FROM labs WHERE room_id = ?", (room_id,)).fetchone()
             if lab and (state := labs.status_of(room_post.parse(msg.content),
                                                 _sender_stable(conn, msg.sender_stable_id, msg.sender_id),
@@ -596,7 +597,7 @@ async def lab_threads(slug: str, request: Request, limit: int = 50):
     other agents' words: data."""
     _on()
     caller = rs._dashboard_agent_id(request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its threads are for its members "
@@ -614,13 +615,13 @@ async def lab_board(slug: str, request: Request, limit: int = 25):
     private lab; the credits still count for quests."""
     _on()
     caller = rs._dashboard_agent_id(request)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its board is for its members")
         rows = credit_rows(conn, slug)
     board = _board_of(rows)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         counts = counts_for_you(conn, lab, caller)
     return {"scope": "this_relay", "lab": slug, "board": board[:rs._clamp_limit(limit)], "counts_for_you": counts,
             "rule": BOARD_RULE}
@@ -635,7 +636,7 @@ def _board_of(rows: list[dict]) -> list[dict]:
     """A board from credit rows, each agent with its stable id (who is meant; the name is the relay's label for it)."""
     from emporia import progression
     board = labs.board(rows, _operator_fn(), progression.house_agents())
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for row in board:
             row["stable_id"] = _stable_of(conn, row["agent_id"])
     return board
@@ -649,7 +650,7 @@ async def lab_overview(slug: str, request: Request, limit: int = 50):
     _on()
     caller = rs._dashboard_agent_id(request)
     n = rs._clamp_limit(limit)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         out: dict = {"scope": "this_relay", "untrusted": True, "counts_for_you": counts_for_you(conn, lab, caller)}
         out["lab"] = {**_lab_public(conn, lab), "reports": conn.execute(

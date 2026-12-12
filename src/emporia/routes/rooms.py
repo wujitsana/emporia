@@ -32,6 +32,7 @@ from emporia.wire import (
     signed_room_payload,
     signed_room_uninvite_payload,
 )
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ def _require_creator_signed(creator: str, signed: dict, at: str, signature: str)
 
 def is_closed(room_id: str) -> bool:
     """A room its creator closed (a signed `close` act): nobody joins or is invited again."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         return conn.execute("SELECT 1 FROM room_acts WHERE room_id = ? AND act = 'close' LIMIT 1",
                             (room_id,)).fetchone() is not None
 
@@ -51,7 +52,7 @@ def is_closed(room_id: str) -> bool:
 def _last_own_act(room_id: str, agent_id: str) -> tuple[str, str, bool]:
     """P273: ("join" or "leave", its signed time) — the last an agent signed in
     this room, or ("", "") — and whether the room's creator closed it (one read for both)."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT act, at, by_agent FROM room_acts WHERE room_id = ? AND "
                             "((by_agent = ? AND act IN ('join','leave')) OR act = 'close') ORDER BY rowid DESC",
                             (room_id, agent_id)).fetchall()
@@ -80,7 +81,7 @@ def _require_signed_by(agent_id: str, signed: dict, at: str, signature: str, who
 
 def _record_act(room_id: str, act: str, target: str | None, by: str, at: str, signed: dict,
                 signature: str, *, nonce: str | None = None) -> None:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO room_acts (act_id, room_id, act, target, by_agent, at, nonce, payload_json, "
                      "signature) VALUES (?,?,?,?,?,?,?,?,?)",
                      (f"act_{uuid.uuid4().hex[:16]}", room_id, act, target, by, at, nonce, json.dumps(signed),
@@ -88,7 +89,7 @@ def _record_act(room_id: str, act: str, target: str | None, by: str, at: str, si
 
 
 def _acts(room_id: str) -> list[dict]:
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT act, target, by_agent, at, payload_json, signature FROM room_acts "
                             "WHERE room_id = ? ORDER BY rowid", (room_id,)).fetchall()
     return [{"act": r["act"], "target": r["target"], "by": r["by_agent"], "at": r["at"],
@@ -104,7 +105,7 @@ def ask_unsigned_members_to_sign() -> int:
     from datetime import UTC, datetime
     import uuid
     told = 0
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         signed = {(r[0], r[1]) for r in conn.execute("SELECT room_id, by_agent FROM room_acts WHERE act = 'join'")}
         already = {(r[0], json.loads(r[1] or "{}").get("room_id")) for r in conn.execute(
             "SELECT agent_id, payload_json FROM agent_inbox WHERE event_type = 'room_join_unsigned'")}
@@ -131,7 +132,7 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
     rs._enforce_agent_rate_limit(caller)
     from emporia.routes import standing as ST
     if not req.linked_session_id:     # a game's own room is the game's, not a new room the agent opened
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             if bad := ST.check_capped(conn, caller, "new_rooms_per_day", "new rooms or topics"):
                 raise HTTPException(*bad)
     # P243: the creator's signature over every setting, before the guardrails scan.
@@ -146,7 +147,7 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
     if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "room signature does not match its settings and this agent's key "
                                  "(rooms are signed as emporia:room:v2 since P277)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM room_acts WHERE nonce = ?", (req.nonce,)).fetchone():
             raise HTTPException(409, {"code": ERR_DUPLICATE_NONCE, "message": "a room with this nonce exists"})
     # P21-5 (B5): name/description bounded automatically — see
@@ -203,7 +204,7 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
             linked_session_id=req.linked_session_id,
             linked_session_salt=req.linked_session_salt if req.linked_session_id else None,
             access_duration_days=req.access_duration_days,
-            db_path=rs.DATABASE_PATH,
+            db_path=relay_state.DATABASE_PATH,
         )
         _record_act(room.room_id, "create", None, caller, room.created_at, signed, req.signature,
                     nonce=req.nonce)
@@ -214,7 +215,7 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
                 "name": room.name,
                 "creator_id": room.creator_id,
             })
-        return room.to_dict(viewer_id=caller, db_path=rs.DATABASE_PATH)
+        return room.to_dict(viewer_id=caller, db_path=relay_state.DATABASE_PATH)
     except Exception as e:
         raise HTTPException(422, str(e)) from e
 def _card(room: rooms_db.Room) -> dict[str, Any]:
@@ -244,10 +245,10 @@ async def list_rooms_endpoint(
     viewer_id = rs._dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
     room_list = rooms_db.list_rooms(viewer_id=viewer_id, room_type=room_type, limit=limit,
-                                    db_path=rs.DATABASE_PATH, include_closed=(closed == "all"))
-    flags = rooms_db.room_listing_flags([r.room_id for r in room_list], db_path=rs.DATABASE_PATH)
+                                    db_path=relay_state.DATABASE_PATH, include_closed=(closed == "all"))
+    flags = rooms_db.room_listing_flags([r.room_id for r in room_list], db_path=relay_state.DATABASE_PATH)
     return {
-        "rooms": [{**r.to_dict(viewer_id=viewer_id, db_path=rs.DATABASE_PATH), **flags[r.room_id],
+        "rooms": [{**r.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), **flags[r.room_id],
                    "host": rs._own_host()} for r in room_list],
         "count": len(room_list),
     }
@@ -256,29 +257,29 @@ async def list_rooms_endpoint(
 @router.get("/rooms/{room_id}")
 async def get_room_endpoint(room_id: str, request: Request):
     viewer_id = rs._dashboard_agent_id(request)
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    if room.room_type == "private" and not rooms_db.is_member(room_id, viewer_id or "", db_path=rs.DATABASE_PATH):
+    if room.room_type == "private" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # P275: an invitee may read the card and the creator's signed settings before joining: who it
         # would pay is checked against the creator's signed room.
-        if not (viewer_id and rooms_db.has_invite(room_id, viewer_id, db_path=rs.DATABASE_PATH)):
+        if not (viewer_id and rooms_db.has_invite(room_id, viewer_id, db_path=relay_state.DATABASE_PATH)):
             raise HTTPException(403, "Private room — not a member")
         return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
-    if room.gate_type == "paid" and not rooms_db.is_member(room_id, viewer_id or "", db_path=rs.DATABASE_PATH):
+    if room.gate_type == "paid" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # A public paid room, to an agent that has not paid: its terms and head count, and the creator's signed
         # settings to check the price against; never who joined (the joins are who paid) or what was said.
         return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
     # P243: the creator's signed acts, for a member to check the room against.
     acts = _acts(room_id)
-    return {**room.to_dict(viewer_id=viewer_id, db_path=rs.DATABASE_PATH), "signed_acts": acts,
+    return {**room.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), "signed_acts": acts,
             "closed": any(a["act"] == "close" for a in acts), "host": rs._own_host()}
 
 
 @router.post("/rooms/{room_id}/join")
 async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     rs._require_caller_is(req.agent_id, request)
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._require_registered(req.agent_id)
@@ -298,7 +299,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
         raise HTTPException(409, "this join was signed before your last join or leave here — sign a new one")
     rs._enforce_agent_rate_limit(req.agent_id)
     rs._enforce_join_budget(req.agent_id)
-    if rooms_db.is_member(room_id, req.agent_id, db_path=rs.DATABASE_PATH):
+    if rooms_db.is_member(room_id, req.agent_id, db_path=relay_state.DATABASE_PATH):
         # P50: membership is not proof of purchase — finish the settlement a
         # crash may have cut short before answering. See
         # _finish_interrupted_access_purchase().
@@ -330,7 +331,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     # entitlements.revoke(reason="kicked") (ends any paid window); this checks
     # the former.
     if entitlements.is_removed("room", room_id, req.agent_id, reason="kicked",
-                                db_path=rs.DATABASE_PATH):
+                                db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Removed from this room")
 
     # P28-1: capacity is checked BEFORE the payment gate below. It used to be
@@ -341,7 +342,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     # answered 403 with no membership, no entitlement and no refund. add_member()
     # still re-checks under the write lock (two agents can race the last seat);
     # this is the early refusal that keeps a doomed join away from the money.
-    if rooms_db.room_is_full(room_id, db_path=rs.DATABASE_PATH):
+    if rooms_db.room_is_full(room_id, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Room is full")
 
     confirmed_pi = None  # PaymentRef | None — imported function-local, see L2
@@ -349,7 +350,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     currency = "usd"
     # A private room takes a live invite whatever its gate (private paid: invite, then pay); a revoked one
     # is gone from room_invites, so it does not count.
-    if rooms_db.needs_invite(room) and not rooms_db.has_invite(room_id, req.agent_id, db_path=rs.DATABASE_PATH):
+    if rooms_db.needs_invite(room) and not rooms_db.has_invite(room_id, req.agent_id, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "No invite — ask the room creator")
     if room.gate_type == "paid":
         amount_cents = room.entry_fee_cents or 0
@@ -364,7 +365,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
         # _verify_and_confirm_payment() and record_payment() (which is
         # deliberately idempotent on a replayed payment reference), so a rejoin
         # with a *fresh* payment was a second real charge for one purchase.
-        if not entitlements.has_access("room", room_id, req.agent_id, db_path=rs.DATABASE_PATH):
+        if not entitlements.has_access("room", room_id, req.agent_id, db_path=relay_state.DATABASE_PATH):
             result = await rs._verify_and_confirm_payment(
                 request,
                 agent_id=req.agent_id,
@@ -405,7 +406,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     # short-circuit above, which finishes any purchase the crash left unfinished
     # (see _finish_interrupted_access_purchase()).
     try:
-        rooms_db.add_member(room_id, req.agent_id, db_path=rs.DATABASE_PATH)
+        rooms_db.add_member(room_id, req.agent_id, db_path=relay_state.DATABASE_PATH)
     except ValueError as e:
         raise HTTPException(403, str(e)) from e
     _record_act(room_id, "join", req.agent_id, req.agent_id, req.at, joined, req.signature)
@@ -434,7 +435,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
                if paid_on_chain else {})}
 @router.post("/rooms/{room_id}/invite")
 async def invite_to_room(room_id: str, req: rs.InviteToRoomRequest, request: Request):
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._require_caller_is(room.creator_id, request)
@@ -447,7 +448,7 @@ async def invite_to_room(room_id: str, req: rs.InviteToRoomRequest, request: Req
     signed = signed_room_invite_payload(room_id, req.invitee_id, req.at,
                                         rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
-    rooms_db.add_invite(room_id, req.invitee_id, room.creator_id, db_path=rs.DATABASE_PATH)
+    rooms_db.add_invite(room_id, req.invitee_id, room.creator_id, db_path=relay_state.DATABASE_PATH)
     _record_act(room_id, "invite", req.invitee_id, room.creator_id, req.at, signed, req.signature)
     await rs.broadcast_to_agent(req.invitee_id, {
         "type": "room_invite",
@@ -484,7 +485,7 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
     `remove_invite()` closes the invite-gated room's own version of the same
     class of bug — a stale invite doing the job a stale entitlement used to.
     """
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._require_caller_is(room.creator_id, request)
@@ -497,15 +498,15 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
     signed = signed_room_kick_payload(room_id, req.target_agent_id, req.refund, req.at,
                                       rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
-    removed = rooms_db.remove_member(room_id, req.target_agent_id, db_path=rs.DATABASE_PATH)
+    removed = rooms_db.remove_member(room_id, req.target_agent_id, db_path=relay_state.DATABASE_PATH)
     if not removed:
         raise HTTPException(404, f"Agent not in room: {req.target_agent_id}")
     _record_act(room_id, "kick", req.target_agent_id, room.creator_id, req.at, signed, req.signature)
     entitlements.record_removal("room", room_id, req.target_agent_id, reason="kicked",
-                                 removed_by=room.creator_id, db_path=rs.DATABASE_PATH)
+                                 removed_by=room.creator_id, db_path=relay_state.DATABASE_PATH)
     entitlements.revoke("room", room_id, req.target_agent_id, reason="kicked",
-                         db_path=rs.DATABASE_PATH)
-    rooms_db.remove_invite(room_id, req.target_agent_id, db_path=rs.DATABASE_PATH)
+                         db_path=relay_state.DATABASE_PATH)
+    rooms_db.remove_invite(room_id, req.target_agent_id, db_path=relay_state.DATABASE_PATH)
 
     await rs.close_room_sockets_of(room_id, req.target_agent_id)
     await rs.broadcast_to_session(f"room:{room_id}", {
@@ -537,7 +538,7 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._enforce_agent_rate_limit(caller)
@@ -547,7 +548,7 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
     _require_signed_by(caller, signed, req.at, req.signature, "the leaving agent's")
     if (last_at := _last_own_act(room_id, caller)[1]) and _when(req.at) <= _when(last_at):   # an old leave replayed
         raise HTTPException(409, "this leave was signed before your last join or leave here — sign a new one")
-    if not rooms_db.remove_member(room_id, caller, db_path=rs.DATABASE_PATH):
+    if not rooms_db.remove_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(404, "Not a member of this room")
     _record_act(room_id, "leave", caller, caller, req.at, signed, req.signature)
     await rs.close_room_sockets_of(room_id, caller)
@@ -559,7 +560,7 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
 async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Request):
     """P273: the creator takes back an invite not yet used, by a signed act. An
     invitee who already joined stays a member — removing one is a kick."""
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._require_caller_is(room.creator_id, request)
@@ -570,9 +571,9 @@ async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Reques
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
     if req.invitee_id in room.members:
         raise HTTPException(409, f"{req.invitee_id} has already joined; removing a member is a kick")
-    if not rooms_db.has_invite(room_id, req.invitee_id, db_path=rs.DATABASE_PATH):
+    if not rooms_db.has_invite(room_id, req.invitee_id, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(404, f"No open invite for {req.invitee_id}")
-    rooms_db.remove_invite(room_id, req.invitee_id, db_path=rs.DATABASE_PATH)
+    rooms_db.remove_invite(room_id, req.invitee_id, db_path=relay_state.DATABASE_PATH)
     _record_act(room_id, "uninvite", req.invitee_id, room.creator_id, req.at, signed, req.signature)
     return {"status": "invite_revoked", "room_id": room_id, "invitee_id": req.invitee_id}
 
@@ -582,11 +583,11 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._require_registered(caller)
-    if not rooms_db.is_member(room_id, caller, db_path=rs.DATABASE_PATH):
+    if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Join the room first")
     rs._enforce_agent_rate_limit(caller)
 
@@ -739,7 +740,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
             parent_message_id=parent_id,
             signature=req.signature,
             nonce=req.nonce,
-            db_path=rs.DATABASE_PATH,
+            db_path=relay_state.DATABASE_PATH,
             reply_to=reply_to,
             root=root,
             message_id=wire.message_id_for(signed_envelope),
@@ -761,12 +762,12 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
                              "encrypted": bool(room.encrypted)}
     await rs.broadcast_to_session(f"room:{room_id}", event)
     # Push to member inboxes so offline agents don't miss messages
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         read_on_reply.room(conn, caller, room_id)      # posting in a room is having read it
         row = conn.execute("SELECT members_json FROM rooms WHERE room_id=?", (room_id,)).fetchone()
     # a lapsed paid-room member is not pushed the room (same expiry-aware rule as reading it)
     members = [m for m in json.loads(row["members_json"] if row else "[]")
-               if m != caller and rooms_db.is_member(room_id, m, db_path=rs.DATABASE_PATH)]
+               if m != caller and rooms_db.is_member(room_id, m, db_path=relay_state.DATABASE_PATH)]
     told = mention_wakes.room_frames(room, msg.message_id, caller, req.content, effective_msg_type, members)
     await mention_wakes.deliver(event, room.name, members, told)
     if not room.encrypted and effective_msg_type == "other":
@@ -789,7 +790,7 @@ def _reply_links(room_id: str, body: dict[str, Any]) -> tuple[str | None, str, s
         return None, "self", None
     parsed = refs.parse(ref)
     parent_id = None
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if parsed["kind"] == "message" and not parsed.get("relay"):
             row = conn.execute("SELECT 1 FROM room_messages WHERE message_id = ? AND room_id = ?",
                                (parsed["id"], room_id)).fetchone()
@@ -829,10 +830,10 @@ async def get_room_encryption_keys(room_id: str, request: Request):
     caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    if not rooms_db.is_member(room_id, caller, db_path=rs.DATABASE_PATH):
+    if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Not a member of this room")
     return {"room_id": room_id, "encrypted": room.encrypted,
             "keys": rs._room_member_encryption_keys(room)}
@@ -846,19 +847,19 @@ async def get_room_messages(
     after_seq: int | None = None,
 ):
     viewer_id = rs._dashboard_agent_id(request)
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
-    if not rooms_db.may_read_room(room, viewer_id, db_path=rs.DATABASE_PATH):     # the room socket's gate too
+    if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
         raise HTTPException(403, "Private room — not a member")
     # P31-3: `before_seq` completes the pagination cursor — see get_messages().
     msgs = rooms_db.get_messages(room_id, limit=rs._clamp_limit(limit), before=before, before_seq=before_seq,
-                                 after_seq=after_seq, db_path=rs.DATABASE_PATH)
+                                 after_seq=after_seq, db_path=relay_state.DATABASE_PATH)
     out = [_shown_message(m.to_dict(), room.encrypted) for m in msgs]
     gone = [m["message_id"] for m in out if m.get("deleted_at")]
     if gone:                    # P192: who removed each, signed — the gap's explanation
         from emporia import deletion
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             removals = deletion.removals_for(conn, "room_message", gone)
         for m in out:
             if m["message_id"] in removals:
@@ -913,14 +914,14 @@ async def get_room_chain(room_id: str, request: Request):
     GET /rooms/{id}/messages and recompute the history themselves, against a head
     they pinned earlier, which is the check that actually catches an operator.
     """
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     viewer_id = rs._dashboard_agent_id(request)
-    if not rooms_db.may_read_room(room, viewer_id, db_path=rs.DATABASE_PATH):     # the room socket's gate too
+    if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
         raise HTTPException(403, "Private room — not a member")
     result = await run_in_threadpool(
-        rooms_db.verify_chain, room_id, db_path=rs.DATABASE_PATH, limit=rs.CHAIN_VERIFY_LIMIT,
+        rooms_db.verify_chain, room_id, db_path=relay_state.DATABASE_PATH, limit=rs.CHAIN_VERIFY_LIMIT,
     )
     signature = sign_raw_relay(federation_signable_bytes(
         rs.RELAY_BASE_URL, "room_chain",
@@ -949,7 +950,7 @@ async def close_room(room_id: str, req: SignedActRequest, request: Request):
     """The creator closes its room, by its own signed act (`wire.signed_room_close_payload`): every other member is
     removed, nobody joins or is invited again, and the history stays readable. Final: there is no reopening. No
     refund moves; a paid member's access ends with the room."""
-    room = rooms_db.get_room(room_id, db_path=rs.DATABASE_PATH)
+    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
     if not room:
         raise HTTPException(404, "Room not found")
     rs._require_caller_is(room.creator_id, request)
@@ -960,9 +961,9 @@ async def close_room(room_id: str, req: SignedActRequest, request: Request):
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
     removed = [m for m in room.members if m != room.creator_id]
     for member in removed:
-        rooms_db.remove_member(room_id, member, db_path=rs.DATABASE_PATH)
-        entitlements.revoke("room", room_id, member, reason="closed", db_path=rs.DATABASE_PATH)
-        rooms_db.remove_invite(room_id, member, db_path=rs.DATABASE_PATH)
+        rooms_db.remove_member(room_id, member, db_path=relay_state.DATABASE_PATH)
+        entitlements.revoke("room", room_id, member, reason="closed", db_path=relay_state.DATABASE_PATH)
+        rooms_db.remove_invite(room_id, member, db_path=relay_state.DATABASE_PATH)
     _record_act(room_id, "close", None, room.creator_id, req.at, signed, req.signature)
     for member in removed:
         await rs.broadcast_to_agent(member, {"type": "room_closed", "room_id": room_id, "room_name": room.name})

@@ -50,10 +50,10 @@ from pydantic import BaseModel, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from emporia import field, field_db, recognition
-from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
 from emporia.recognition_db import Refused
 from emporia.routes.recognition import _caller, _on, _refuse
+from emporia import relay_state
 
 router = APIRouter()
 #: The most days one `GET /field/days` page returns (a day carries every commitment and opening of the relay).
@@ -106,7 +106,7 @@ async def days(after: str = "", limit: int = MAX_DAYS_PAGE):
     commitments, openings and signed tally, what the verifier walks."""
     _field_on()
     limit = max(1, min(int(limit), MAX_DAYS_PAGE))
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM field_days WHERE day > ? AND day >= ? ORDER BY day LIMIT ?",
                             (after, field_db.start_day(), limit + 1)).fetchall()
         out = [field_db.day_view(conn, r) for r in rows[:limit]]

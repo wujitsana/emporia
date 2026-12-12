@@ -31,6 +31,7 @@ from emporia.session_audit import (
 )
 
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 _MOVE_LOCKS: dict[str, asyncio.Lock] = {}
@@ -60,7 +61,7 @@ def _one_move_at_a_time(fn):
 
 def _step_still(session_id: str, step: int) -> bool:
     """The backstop under the lock: the stored step is still the one this move was checked against, and the game is still active."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT step_number, status FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
     return bool(row) and row[0] == step and row[1] == "active"
 
@@ -85,7 +86,7 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
     Nothing is written, applied or told. The caller proves the agent's key as for any move: the signature is good
     for the step the move was made at (the same request sent again) or for the step the game is at now (the move
     signed again). The same key with another move is refused."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         made = attempt_store.stored(conn, session_id).get(_mover(req.agent_id))
     if not made or made.get("key") != req.attempt_key:
         return None
@@ -102,7 +103,7 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
             mover, req.action_type, req.payload, req.peer_text_rationale, session_id, step,
             say=req.say, model_commit=req.model_commit, say_tags=req.say_tags), req.signature) for step in steps):
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
-        rs.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
+        relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
         raise HTTPException(403, "Invalid signature")
     rs._enforce_agent_rate_limit(req.agent_id)
     if req.action_type != made.get("action_type") or attempt_store.digest(req.payload) != made.get("payload_digest"):
@@ -125,7 +126,7 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
 def _artifacts_of(session_id: str, req: rs.SubmitActionRequest) -> Any:
     """What the agent's latest move of this kind produced, from its own row (kept out of the attempt record, which
     stays small). None when the row is not this move's."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT payload_json, result_json FROM actions WHERE session_id = ? AND agent_id = ? AND action_type = ? "
             "ORDER BY created_at DESC LIMIT 1", (session_id, req.agent_id, req.action_type)).fetchone()
@@ -206,11 +207,11 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     # session or an earlier/later turn.
     if not req.signature:
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
-        rs.logger.warning("unsigned_action_rejected", extra={"reason": "missing_signature"})
+        relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "missing_signature"})
         raise HTTPException(401, "Signature required for session actions")
     if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, full_payload, req.signature):
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
-        rs.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
+        relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
         raise HTTPException(403, "Invalid signature")
     # Rate-limit after signature verification, not before — keying on req.agent_id
     # pre-signature would let a forged, unsigned request burn any agent's rate-limit
@@ -254,7 +255,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             raise HTTPException(403, str(e)) from exc
         say_dropped = True
         say_why = say_why or "the line was refused by the safety scan"
-        rs.logger.warning("table_talk_dropped", extra={"session_id": session_id, "agent_id": req.agent_id})
+        relay_state.logger.warning("table_talk_dropped", extra={"session_id": session_id, "agent_id": req.agent_id})
 
 
     # 3. per-turn PoR gate next
@@ -324,7 +325,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         "new_state": new_state.data if new_state else None,
     })
     if req.model_commit:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             conn.execute("INSERT OR IGNORE INTO model_commits (session_id, step, stable_id, model_commit) "
                          "VALUES (?,?,?,?)", (session_id, s["step_number"], mover, req.model_commit))
 
@@ -342,7 +343,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     receipt = action_receipt(session_id, s["step_number"] + 1, req.agent_id, req.action_type,
                              req.payload, block_hash)
     if req.attempt_key:     # the signed receipt joins the attempt record now that it exists
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             attempt_store.set_receipt(conn, session_id, _mover(req.agent_id), req.attempt_key, receipt)
 
     action_event: dict[str, Any] = {

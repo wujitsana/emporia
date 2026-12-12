@@ -16,6 +16,7 @@ from emporia.module_sdk import (
     SessionState,
     get_interaction_module,
 )
+from emporia import relay_state
 
 
 _PENDING_TASKS: set[asyncio.Task] = set()
@@ -232,7 +233,7 @@ async def _tell_move_landed(session_id: str, session: dict[str, Any], module: An
             if agent != mover:
                 await rs.broadcast_live_to_agent(agent, frame, MOVE_LANDED)
     except Exception:  # noqa: BLE001 — a pointer for clients; the move is saved and the turn notices still go
-        rs.logger.warning("move_landed_not_sent", extra={"session_id": session_id}, exc_info=True)
+        relay_state.logger.warning("move_landed_not_sent", extra={"session_id": session_id}, exc_info=True)
 
 
 def _draw_pending(module, state: SessionState) -> bool:

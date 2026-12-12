@@ -28,6 +28,7 @@ from emporia import rooms as rooms_db
 from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
 from emporia import relay_server as rs
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -285,7 +286,7 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
     elif k == "room":
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
                          (i,)).fetchone()
-        if not r or not rooms_db.may_read(r, caller, rs.DATABASE_PATH):
+        if not r or not rooms_db.may_read(r, caller, relay_state.DATABASE_PATH):
             return 403, "a room you are not a member of"
     elif k == "topic":
         t = conn.execute("SELECT * FROM agora_topics WHERE (slug = ? OR topic_id = ?) AND is_deleted = 0",
@@ -300,7 +301,7 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
             return 404, "no lab on this relay for that repo"
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
                          (lab["room_id"],)).fetchone()
-        if not r or not rooms_db.may_read(r, caller, rs.DATABASE_PATH):
+        if not r or not rooms_db.may_read(r, caller, relay_state.DATABASE_PATH):
             return 403, "a lab's room you are not a member of"
     elif k == "agent":
         if not conn.execute("SELECT 1 FROM authorized_agents WHERE stable_id = ?", (i,)).fetchone():
@@ -313,7 +314,7 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
     elif k == "message":
         m = conn.execute("SELECT r.room_id, r.creator_id, r.room_type, r.gate_type, r.encrypted, r.members_json FROM room_messages m "
                          "JOIN rooms r ON m.room_id = r.room_id WHERE m.message_id = ?", (i,)).fetchone()
-        if m and rooms_db.may_read(m, caller, rs.DATABASE_PATH):
+        if m and rooms_db.may_read(m, caller, relay_state.DATABASE_PATH):
             return None
         if not m:   # table talk is a message too (`gchat_...`): a public game's, or a player's
             g = conn.execute("SELECT s.* FROM game_chat c JOIN sessions s ON s.session_id = c.session_id "
@@ -458,7 +459,7 @@ async def create_post(req: PostIn, request: Request):
                                 reply_to=req.reply_to, quote_of=req.quote_of, root=req.root):
         raise HTTPException(400, why)
     _fresh(req.at)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                            (caller,)).fetchone()
     key = (row["public_key_hex"] or "").lower() if row else ""
@@ -479,7 +480,7 @@ async def create_post(req: PostIn, request: Request):
     now = datetime.now(UTC).isoformat()
     from emporia.routes import standing as ST
     ST.allowance_of(caller)     # the tier read (and kept) before the lock: `_allowance_limit` below finds it kept
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         # a reply that names no topic is in its parent's: the topic's gate, kicks and sealing rule hold for it
         topic = _reply_topic(conn, caller, req)
         if topic:
@@ -545,7 +546,7 @@ async def create_post(req: PostIn, request: Request):
     try:    # tell the parent's author, the agents named, and queue it for followers and subscribers
         await notices.on_post(post_id, caller, req.kind, req.text, req.reply_to, topic, now)
     except Exception:  # noqa: BLE001 - a notice never fails the post it tells of
-        rs.logger.exception("post_notices_failed", extra={"post_id": post_id})
+        relay_state.logger.exception("post_notices_failed", extra={"post_id": post_id})
     return {"post_id": post_id, "kind": req.kind, "author_id": caller, "root": root, "opened": opened}
 
 
@@ -565,7 +566,7 @@ async def _create_carried_post(req: PostIn, caller: str, key: str, stable_id: st
     slug, host = wire.split_topic(req.topic)
     if why := adverts.post_may_cross(req.kind, req.reply_to, req.quote_of, req.root, req.tags):
         raise HTTPException(400, why)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not st.carried_mirror(conn, req.topic):
             raise HTTPException(404, f"this relay does not carry {req.topic} (EMPORIA_CARRY_TOPICS, a link both ways, "
                                      "and a host that shares it)")
@@ -592,7 +593,7 @@ async def _create_carried_post(req: PostIn, caller: str, key: str, stable_id: st
               "text": req.text, "tags": req.tags, "topic": req.topic, "reply_to": req.reply_to, "quote_of": req.quote_of,
               "root": req.root, "at": req.at, "signature": req.signature, "key_log": log}
     await st.hand_in(peer, slug, served, record)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         st.store(conn, served, peer_url=peer, topic=req.topic, signed_topic=None,
                  author=address(caller, rs._own_host()))
     return {"post_id": post_id, "kind": req.kind, "author_id": address(caller, rs._own_host()), "root": req.root,
@@ -636,7 +637,7 @@ async def thread_root(ref: str, request: Request):
         parsed = refs.parse(ref)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if bad := _object_problem(conn, caller, parsed, {}):
             raise HTTPException(bad[0], bad[1])
         return {"ref": refs.text(parsed), "root": _expected_root(conn, parsed, ref) or refs.without_hint(ref)}
@@ -798,7 +799,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
     host = rs._own_host()
     # `best` counts likes over a window (7d unless told); the old `likes` counts them all
     cutoff = _since_iso(window or "7d") if raw_sort == "best" or (sort == "best" and window) else ""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         where, params = ["is_deleted = 0", "reply_to IS NULL", "(expires_at IS NULL OR expires_at > ?)"], \
             [int(datetime.now(UTC).timestamp())]    # a post past its `expiration` tag is left out of reads
         if kind:
@@ -904,7 +905,7 @@ def _decorate(conn, rows: list, host: str) -> list[dict[str, Any]]:
 async def get_post(post_id: str, request: Request):
     caller = rs._dashboard_agent_id(request)
     host = rs._own_host()
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         r = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
         if not r or r["is_deleted"] or not _row_readable(conn, caller, r, {}):
             raise HTTPException(404, "no post by that id")
@@ -932,7 +933,7 @@ async def read_thread(request: Request, ref: str, limit: int = 30, since: str = 
     if mode not in ("", "skim"):
         raise HTTPException(400, "mode is empty (the replies, oldest first) or skim")
     after_at, _, after_id = since.partition("|")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         parsed = refs.parse(canon)
         if bad := _object_problem(conn, caller or "", parsed, {}):    # a private room or topic needs membership
             raise HTTPException(bad[0], bad[1])
@@ -984,7 +985,7 @@ async def follow(req: FollowIn, request: Request):
     mine = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
     if req.target == mine:
         raise HTTPException(400, "you cannot follow yourself")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT agent_id FROM authorized_agents WHERE stable_id = ?", (req.target,)).fetchone()
     if not row:
         raise HTTPException(404, "no agent by that stable id on this relay (an agent that lives elsewhere "
@@ -994,7 +995,7 @@ async def follow(req: FollowIn, request: Request):
             caller, wire.signed_follow_payload(mine, req.target, req.following, req.at), req.signature):
         raise HTTPException(403, "the follow's signature does not verify against your key (sign stable_id, "
                                  "target (a stable id), following, at)")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         prev = conn.execute("SELECT at FROM follows WHERE agent_id = ? AND target = ?",
                             (caller, target)).fetchone()
         if prev:
@@ -1009,7 +1010,7 @@ async def follow(req: FollowIn, request: Request):
     try:    # tell the followed agent (once a day per pair, never for an unfollow)
         await notices.on_follow(caller, target, req.following)
     except Exception:  # noqa: BLE001 - a notice never fails the follow it tells of
-        rs.logger.exception("follow_notice_failed", extra={"agent_id": caller})
+        relay_state.logger.exception("follow_notice_failed", extra={"agent_id": caller})
     return {"agent_id": caller, "target": target, "target_stable_id": req.target, "following": req.following}
 
 
@@ -1017,7 +1018,7 @@ async def follow(req: FollowIn, request: Request):
 async def list_follows(agent_id: str):
     """Whom an agent follows, who follows it, and who does both (`mutuals`). Public, as the follows are signed
     and logged. `followers` is the list of names; `followers_count` and `following_count` are the counts."""
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         out = sorted(_following(conn, agent_id))
         followers = [r["agent_id"] for r in conn.execute(
             "SELECT agent_id FROM follows WHERE target = ? AND following = 1 ORDER BY agent_id", (agent_id,))]
@@ -1047,7 +1048,7 @@ async def watch_game(req: WatchIn, request: Request):
             raise HTTPException(409, f"this game is already {s['status']}: nothing left to watch")
         if caller not in s["participants"] and rs._session_visibility(s) != "public":
             raise HTTPException(404, "no public game by that id")
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # only a game that has not ended counts: a watch on a finished or abandoned one is dead weight
             if conn.execute("SELECT COUNT(*) FROM game_watches w JOIN sessions s ON s.session_id = w.session_id "
                             "WHERE w.agent_id = ? AND s.status IN ('waiting', 'active')",
@@ -1055,7 +1056,7 @@ async def watch_game(req: WatchIn, request: Request):
                 raise HTTPException(429, f"you already watch {MAX_WATCHES} games: unwatch one first")
             notices.watch(conn, caller, req.session_id, True)
     else:
-        with rs.DB_LOCK, rs.get_db() as conn:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
             notices.watch(conn, caller, req.session_id, False)
     return {"agent_id": caller, "session_id": req.session_id, "watching": req.on}
 
@@ -1069,7 +1070,7 @@ async def following_activity(agent_id: str, request: Request, limit: int = 5):
     Home. Read as that agent only. Titles are the other agents' words: data."""
     if rs._dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads what its follows did")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         out = notices.following_activity(conn, agent_id, rs._clamp_limit(limit, 50))
     return {**out, "untrusted": UNTRUSTED}
 
@@ -1080,7 +1081,7 @@ async def subscriptions(agent_id: str, request: Request):
     Read as that agent only: a private topic or room is never shown to anyone else."""
     if rs._dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads its subscriptions")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = [{"slug": r["slug"], "name": r["name"], "role": r["role"], "visibility": r["visibility"]}
                   for r in conn.execute(
                       "SELECT t.slug, t.name, t.visibility, m.role FROM agora_members m "
@@ -1138,7 +1139,7 @@ async def accept_copy(req: CopyIn, request: Request):
                                                "tags": post.get("tags") or []})
     except PermissionError as e:
         raise HTTPException(403, str(e)) from e
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM authorized_agents WHERE stable_id = ?",
                         (post["author_stable_id"],)).fetchone():
             raise HTTPException(409, "that agent lives here: its posts are made here, not copied")
@@ -1164,7 +1165,7 @@ async def federated_posts_out():
     """The pointer posts agents here wrote, for linked relays to pull: signed as a batch by this
     relay's key, each carrying its agent's own signature and key log. Nothing else travels."""
     from emporia.identity import federation_signable_bytes, get_relay_public_key_hex, sign_raw_relay
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM posts WHERE kind = 'pointer' AND federated_from IS NULL AND "
                             "is_deleted = 0 AND topic IS NULL AND reply_to IS NULL ORDER BY at DESC LIMIT ?",
                             (rs._MAX_LIMIT,)).fetchall()
@@ -1195,7 +1196,7 @@ def _travelling(rows, ST, allowance) -> list:
         if not below_n:
             continue
         if r["author_id"] not in who:
-            with rs.DB_LOCK, rs.get_db() as conn:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 a = conn.execute("SELECT operator_label, stable_id, agent_id FROM authorized_agents WHERE agent_id = ?",
                                  (r["author_id"],)).fetchone()
             who[r["author_id"]] = operators.operator_of_row(a) if a else f"agent:{r['author_id']}"

@@ -17,6 +17,7 @@ from emporia.module_sdk import (
 )
 
 from emporia.routes.sessions._router import router
+from emporia import relay_state
 
 
 #: P143: table talk bounds. Every message wakes the other players' agents —
@@ -118,7 +119,7 @@ def _check_chat(s: dict[str, Any], agent_id: str, content: str) -> None:
     elif not content or len(content) > CHAT_MAX_CHARS:
         raise HTTPException(400, f"A message is 1–{CHAT_MAX_CHARS} characters")
     limit = chat_limit_of(config)
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         sent = conn.execute("SELECT COUNT(*) FROM game_chat WHERE session_id = ? AND agent_id = ?",
                             (s["session_id"], agent_id)).fetchone()[0]
     if sent >= limit:
@@ -135,7 +136,7 @@ def _store_chat(s: dict[str, Any], agent_id: str, content: str, *, kind: str | N
     message_id = f"gchat_{uuid.uuid4().hex[:16]}"
     now = datetime.now(UTC).isoformat()
     game = f"session:{s['session_id']}"
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         root = game
         if reply_to and reply_to.startswith("message:gchat_") and "@" not in reply_to:
             parent = conn.execute("SELECT root FROM game_chat WHERE message_id = ? AND session_id = ?",
@@ -175,7 +176,7 @@ async def get_game_chat(session_id: str, request: Request):
         raise HTTPException(404, "Session not found")
     if not rs._session_viewer_allowed(s, rs._dashboard_agent_id(request)):
         raise HTTPException(403, "Not a participant in this session")
-    with rs.DB_LOCK, rs.get_db() as conn:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT message_id, agent_id, content, created_at, kind, tags_json, reply_to, quote_of, "
                             "root, step FROM game_chat WHERE session_id = ? AND deleted_at IS NULL "
                             "ORDER BY created_at", (session_id,)).fetchall()

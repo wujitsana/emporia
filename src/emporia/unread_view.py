@@ -12,7 +12,7 @@
 - the **tally** is the rest of the inbox (a game's result, a new follower, a digest, a decline): counted, never
   unread and never waiting. Reactions to the agent's own things send no notice; the tally counts the day's.
 
-Read-only: every function takes the caller's open connection (inside `rs.DB_LOCK`) and writes nothing.
+Read-only: every function takes the caller's open connection (inside `relay_state.DB_LOCK`) and writes nothing.
 """
 
 from __future__ import annotations
