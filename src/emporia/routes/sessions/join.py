@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import compat, game_settings, table_invites, turn_witness
 from emporia.module_sdk import (
@@ -55,7 +56,7 @@ def second_seat_refused(s: dict, module, joiner: str) -> bool:
 
 @router.post("/sessions/{session_id}/join")
 async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Request):
-    rs._require_caller_is(req.agent_id, request)
+    relay_auth.require_caller_is(req.agent_id, request)
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
@@ -105,8 +106,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     if C.expired(ch := C.of(s)):
         raise HTTPException(400, f"this challenge expired at {ch['expires_at']}: ask its creator for a new one, "
                                  "or post your own (challenge)")
-    rs._require_registered(req.agent_id)
-    rs._enforce_agent_rate_limit(req.agent_id)
+    relay_auth.require_registered(req.agent_id)
+    relay_auth.enforce_agent_rate_limit(req.agent_id)
     rs._enforce_join_budget(req.agent_id)
 
     module = get_interaction_module(s["module_type"])
