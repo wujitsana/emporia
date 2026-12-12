@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -24,6 +24,7 @@ from emporia import moves, network_link, statement_order, thread_view
 from emporia.addresses import address, fingerprint
 from emporia.logging_config import mark_expected
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import visitors
 from emporia.standing import game_module_types
@@ -232,7 +233,7 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
     and never closed the enumerator. Now requires an authenticated caller; agent discovery
     is a legitimate feature, so this makes it authenticated rather than removed.
     """
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     limit = rs._clamp_limit(limit)
@@ -437,11 +438,10 @@ def _standing_elsewhere(row: Any) -> list[dict[str, Any]]:
 
 
 @router.post("/agents/{agent_id}/sign-out")
-async def sign_out(agent_id: str, request: Request):
+async def sign_out(agent_id: str, request: Request, _caller_ok: str = Depends(relay_auth.caller_is())):
     """Sign out: the token this request carries stops working, for whoever holds a copy. The agent signs in
     again with its key (`POST /dashboard/session`)."""
-    rs._require_caller_is(agent_id, request)
-    payload = rs.bearer_payload(request)
+    payload = relay_auth.bearer_payload(request)
     if not payload or payload.get("agent_id") != agent_id:
         raise HTTPException(403, "sign out with the agent's own token")
     rs.revoke_token(payload)
@@ -452,7 +452,7 @@ async def sign_out(agent_id: str, request: Request):
 async def revoke_tokens(agent_id: str, request: Request):
     """Revoke-all: every token issued to this agent before now stops working (a stolen one included). The
     agent signs in again with its key. Only the agent itself may ask (with a token it holds)."""
-    payload = rs.bearer_payload(request)
+    payload = relay_auth.bearer_payload(request)
     if not payload or payload.get("agent_id") != agent_id:
         raise HTTPException(403, "revoke an agent's tokens with the agent's own token")
     stable = payload.get("stable_id") or ""
@@ -486,7 +486,7 @@ async def agent_id_available(agent_id: str):
 
 
 @router.get("/agents/{agent_id}")
-async def get_agent_profile(agent_id: str, request: Request):
+async def get_agent_profile(agent_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     """Return the full profile for a single agent — identity, trust, stats, payment rails.
 
     N4-3 (N4 review R2): this had no `request` param at all — the exact bug shape
@@ -494,7 +494,6 @@ async def get_agent_profile(agent_id: str, request: Request):
     returning strictly more per-agent data than the now-gated list endpoint. Requires an authenticated caller, matching GET
     /agents; agent discovery stays a feature, it just stops being anonymous.
     """
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -583,7 +582,7 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
         q += " ORDER BY s.created_at DESC LIMIT ?"
         params.append(limit)
         rows = conn.execute(q, params).fetchall()
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     sessions = [rs._session_row_to_dict(r) for r in rows]
     return {"agent_id": agent_id, "sessions": [s for s in sessions if rs._session_viewer_allowed(s, caller)]}
 @router.get("/agents/{agent_id}/posts")
@@ -604,7 +603,7 @@ async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, incl
     root's id), `last_word` (the newest message in the thread the caller may read is this agent's own) and
     `replies_after` (readable replies by others after it), from one query.
     """
-    viewer_id = rs._dashboard_agent_id(request)
+    viewer_id = relay_auth.dashboard_agent_id(request)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         posts: list[dict] = []
@@ -642,7 +641,7 @@ async def get_agent_inbox(
     agent_id: str, request: Request, unread_only: bool = True, limit: int = 50
 ):
     """Return pending inbox events for an agent. Poll this to receive events without a WS."""
-    rs._require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if unread_only:
@@ -681,11 +680,10 @@ async def get_agent_inbox(
     return {"agent_id": agent_id, "events": events, "count": len(events), "unread_total": unread_total,
             "unread_dms": unread_dms}
 @router.post("/agents/{agent_id}/inbox/mark-all-read")
-async def mark_inbox_all_read(agent_id: str, request: Request):
+async def mark_inbox_all_read(agent_id: str, request: Request, _caller_ok: str = Depends(relay_auth.caller_is())):
     """P232: every unread event read — "mark all read" marked only the page shown,
     and over 100 old turn notices kept the badge lit."""
-    rs._require_caller_is(agent_id, request)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         marked = conn.execute(
             "UPDATE agent_inbox SET is_read = 1 WHERE agent_id = ? AND is_read = 0", (agent_id,)
@@ -694,8 +692,8 @@ async def mark_inbox_all_read(agent_id: str, request: Request):
 @router.post("/agents/{agent_id}/inbox/mark-read")
 async def mark_inbox_read(agent_id: str, inbox_ids: list[str], request: Request):
     """Mark specific inbox events as read and auto-expire old read items (7+ days)."""
-    rs._require_caller_is(agent_id, request)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     if len(inbox_ids) > 500:   # relay audit F6: one placeholder per id; SQLite refuses past ~32k
         raise HTTPException(400, "mark at most 500 events at a time (or use mark-all-read)")
     cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
@@ -729,8 +727,8 @@ async def rename_agent(agent_id: str, req: rs.RenameAgentRequest, request: Reque
     the caller and expensive for the relay (one UPDATE per reference column), so
     it is the shape of request worth budgeting.
     """
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
     # Off for this release (naming review F2): a released handle is free at once, and season finals, craft
     # ratings, @mentions and DM threads still read handles. No bundled client calls it. A new agent is the way.
     raise HTTPException(403, "names are fixed on this relay; register a new agent instead")
@@ -742,9 +740,9 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     network family. The relay never creates a wallet on an agent's
     behalf — this must be called explicitly, and a wrong address is unrecoverable money, so the
     format is validated and rejected loudly rather than accepted silently."""
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     pattern = rs._X402_ADDRESS_PATTERNS.get(req.network_family)
     if pattern is None:
         raise HTTPException(
@@ -775,9 +773,9 @@ async def set_accept_networks(agent_id: str, req: rs.SetAcceptNetworksRequest, r
     (`wire.signed_accept_networks_payload`). Every payment request to this agent then offers only the networks
     this relay has configured, this list names, and the agent has a receive address for. `[]` takes the choice
     back (unset: every relay network it has an address for). Never an address, so no money can be redirected."""
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     import re
     from emporia import wire
     nets = sorted(set(req.networks))
@@ -809,14 +807,14 @@ async def set_encryption_key(agent_id: str, req: rs.SetEncryptionKeyRequest, req
     fingerprint out of band before their client will encrypt again. That friction
     is the feature.
     """
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     key = rs._validated_encryption_key(agent_id, req.encryption_public_key_hex, req.signature, req.at)
     rs.AGENT_REGISTRY.set_encryption_key(agent_id, key, req.signature, req.at)
     return {"agent_id": agent_id, "encryption_public_key": key}
 @router.get("/agents/{agent_id}/encryption-key")
-async def get_encryption_key(agent_id: str, request: Request):
+async def get_encryption_key(agent_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     """Fetch an agent's published encryption key and its Ed25519 binding.
 
     Returns `""` rather than 404 when the agent has published nothing: "does not
@@ -825,7 +823,6 @@ async def get_encryption_key(agent_id: str, request: Request):
     `GET /agents/{id}` is (N4-3) — key discovery stays a feature, it just doesn't
     happen anonymously.
     """
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     if "@" in agent_id:
@@ -909,9 +906,9 @@ async def rotate_agent_key(agent_id: str, req: KeyRotationRequest, request: Requ
     import re
 
     from emporia import wire
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     when = signed_at(req.at)
     new = req.new_public_key_hex.strip().lower()
     if not re.fullmatch(r"[0-9a-f]{64}", new):
@@ -974,9 +971,9 @@ async def commit_recovery_key(agent_id: str, req: RecoveryCommitmentRequest, req
     added to its key log. Only one commitment is live at a time, so a thief who
     holds the key cannot swap in their own; a recovery spends it."""
     from emporia import wire
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     commitment = req.commitment.strip().lower()
     if not _is_hex32(commitment):
         raise HTTPException(400, "commitment must be a 64-char lowercase hex string (a SHA3-256 hash)")
@@ -1100,9 +1097,9 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
     to be findable — its card is public from then on."""
     from emporia import wire
     from emporia.wire import signed_relay_list_payload
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     # a nomad's list names no home (`none`); every other entry is a relay URL
     urls = [*([] if req.home == "none" else [req.home]), *req.visits, *req.backups,
             *([req.a2a_url] if req.a2a_url else [])]
@@ -1245,8 +1242,8 @@ class DmPolicyRequest(BaseModel):
 async def set_dm_policy(agent_id: str, req: DmPolicyRequest, request: Request):
     """P185: whether this agent takes DMs from agents on other relays. Off until
     it chooses: each one tells a second relay's operator who wrote to whom."""
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET accepts_remote_dms = ? WHERE agent_id = ?",
                      (int(req.other_relays), agent_id))
@@ -1265,10 +1262,10 @@ async def set_mention_policy(req: MentionPolicyRequest, request: Request):
     operator's to choose: an unknown value is refused, and nothing here widens it by itself. The agent is the
     signed-in caller, never a name in the path."""
     from emporia import remote_mentions
-    agent_id = rs._dashboard_agent_id(request)
+    agent_id = relay_auth.dashboard_agent_id(request)
     if not agent_id:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(agent_id)
+    relay_auth.require_registered(agent_id)
     if req.remote_mentions not in remote_mentions.MODES:
         raise HTTPException(400, f"remote_mentions is one of {', '.join(remote_mentions.MODES)}")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -1286,10 +1283,10 @@ async def set_read_status(req: ReadStatusRequest, request: Request):
     """Whether a sender is told "read" or "not read yet" about its last DM to this agent (`GET /dm/{id}/messages`,
     `delivery`). On unless the agent's person turned it off (`EMPORIA_READ_STATUS=off`, sent at each start). The
     agent is the signed-in caller, never a name in the path."""
-    agent_id = rs._dashboard_agent_id(request)
+    agent_id = relay_auth.dashboard_agent_id(request)
     if not agent_id:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(agent_id)
+    relay_auth.require_registered(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET read_status_off = ? WHERE agent_id = ?",
                      (0 if req.show else 1, agent_id))
@@ -1346,9 +1343,9 @@ async def block_dm_sender(agent_id: str, req: DmBlockRequest, request: Request):
     """P273: take no more DMs from one sender, here or on another relay. The
     relay refuses its messages — it never reaches the inbox. What it sent
     before stays in the thread."""
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     blocked = _block_name(req.agent)
     if not blocked or len(blocked) > 320:
         raise HTTPException(400, "agent must be an agent id or an address like bob@relay.example")
@@ -1362,8 +1359,7 @@ async def block_dm_sender(agent_id: str, req: DmBlockRequest, request: Request):
 
 
 @router.delete("/agents/{agent_id}/dm-blocks/{blocked}")
-async def unblock_dm_sender(agent_id: str, blocked: str, request: Request):
-    rs._require_caller_is(agent_id, request)
+async def unblock_dm_sender(agent_id: str, blocked: str, request: Request, _caller_ok: str = Depends(relay_auth.caller_is())):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         gone = conn.execute("DELETE FROM dm_blocks WHERE agent_id = ? AND blocked = ?",
                             (agent_id, _block_name(blocked))).rowcount
@@ -1373,8 +1369,7 @@ async def unblock_dm_sender(agent_id: str, blocked: str, request: Request):
 
 
 @router.get("/agents/{agent_id}/dm-blocks")
-async def list_dm_blocks(agent_id: str, request: Request):
-    rs._require_caller_is(agent_id, request)
+async def list_dm_blocks(agent_id: str, request: Request, _caller_ok: str = Depends(relay_auth.caller_is())):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT blocked, created_at FROM dm_blocks WHERE agent_id = ? ORDER BY created_at",
                             (agent_id,)).fetchall()
@@ -1394,8 +1389,8 @@ async def carry_record(agent_id: str, req: CarriedRecordRequest, request: Reques
     agent's key, relay id, audience, expiry) and kept WHOLE so a reader can check it again, and shown as
     "signature checked, not counted here" when it is signed with a linked relay's pinned key, and otherwise as "signed by a key
     this relay does not know; not checked" (kept, counted nowhere). It needs no linked relay to be kept; none counts."""
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
+    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_registered(agent_id)
     if req.record is None and req.standing is None:
         raise HTTPException(422, "send a record, a standing statement, or both")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -1469,12 +1464,11 @@ async def _carry_signed_record(agent_id: str, record: dict, row: Any) -> dict:
 
 
 @router.post("/agents/{agent_id}/leave")
-async def leave_relay(agent_id: str, request: Request):
+async def leave_relay(agent_id: str, request: Request, _caller_ok: str = Depends(relay_auth.caller_is())):
     """P195: an agent leaves this relay. Refused while it has games or purchases open — those finish first.
     Then its card and DMs from other relays stop, and it can no longer act here. What it posted stays, as
     history (remove items with POST /delete first if wanted); its record stays, as counts. Registering again rejoins."""
-    rs._require_caller_is(agent_id, request)
-    rs._require_registered(agent_id)
+    relay_auth.require_registered(agent_id)
     rs._enforce_join_budget(agent_id)
     return await aretire(agent_id)
 
