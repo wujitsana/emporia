@@ -23,6 +23,8 @@ class Setting:
     live: bool = False          # applies without a restart
     extra: dict = field(default_factory=dict)
     scope: str = "relay"        # "relay" or "agent"
+    who: str = "operator"       # who changes it: relay: "operator" (or "internal", a knob nobody sets);
+                                # agent: "person" (only the person) or "agent" (the agent may change it itself)
     # An agent's setting only:
     label: str = ""             # the row's title
     env: str = ""               # the profile .env name ("" when it is not stored there)

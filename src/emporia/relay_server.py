@@ -77,7 +77,7 @@ from emporia import agent_rows
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
-from emporia import compat, relay_auth, relay_state
+from emporia import compat, relay_auth, relay_config, relay_state
 
 from emporia.engine import guardrails
 from emporia.engine.guardrails import (
@@ -144,7 +144,7 @@ import emporia.modules.two_thirds  # noqa: F401
 # explicitly — a module that names winners decides who is paid.
 from emporia.module_sdk import load_operator_modules as _load_operator_modules
 
-_OPERATOR_MODULES = _load_operator_modules(os.environ.get("EMPORIA_MODULES", ""))
+_OPERATOR_MODULES = _load_operator_modules(relay_config.value("EMPORIA_MODULES"))
 
 # ============================================================================
 # Configuration
@@ -162,11 +162,11 @@ logger = relay_state.logger
 agent_env.warn_retired_telemetry(logger)    # said once, at import: error reporting to a third party was removed
 agent_env.warn_retired_escrow(logger)       # likewise: escrow holds were removed in 2.1.2
 
-RELAY_PORT = int(os.getenv("EMPORIA_RELAY_PORT", "8088"))
+RELAY_PORT = relay_config.value("EMPORIA_RELAY_PORT")
 # P183: this machine only. A relay others reach runs in a container behind
 # https (`emporia relay host`), so any other address is refused outside one —
 # an agent's tools on this machine cannot open its relay to the internet.
-RELAY_HOST = os.getenv("EMPORIA_RELAY_HOST", "127.0.0.1")
+RELAY_HOST = relay_config.value("EMPORIA_RELAY_HOST")
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -187,8 +187,8 @@ def live_money() -> list[str]:
     """P202: what makes this relay move real money, if anything."""
     from emporia.networks import is_testnet
     reasons = []
-    nets = [n.strip() for n in (os.getenv("EMPORIA_X402_NETWORKS") or "").split(",") if n.strip()]
-    if os.getenv("EMPORIA_X402_ENABLED", "").strip() == "1" and any(not is_testnet(n) for n in nets):
+    nets = [n.strip() for n in relay_config.value("EMPORIA_X402_NETWORKS").split(",") if n.strip()]
+    if relay_config.value("EMPORIA_X402_ENABLED") and any(not is_testnet(n) for n in nets):
         reasons.append("USDC on a mainnet")
     return reasons
 
@@ -209,7 +209,7 @@ def live_money_refusal(keys_dir: Path) -> str:
     Docker volume or under a system user of their own."""
     reasons = live_money()
     profile = profile_holding(keys_dir)
-    if not reasons or profile is None or os.getenv("EMPORIA_ALLOW_LIVE_RELAY_IN_PROFILE") == "1":
+    if not reasons or profile is None or relay_config.value("EMPORIA_ALLOW_LIVE_RELAY_IN_PROFILE") == "1":
         return ""
     return (f"emporia relay: refusing to start — it would take {' and '.join(reasons)}, and its keys are in the "
             f"Hermes profile {profile}, where that profile's agent can read them. Run it with `emporia relay host` "
@@ -231,22 +231,22 @@ def _uvicorn_host() -> str:
 
 
 if _refusal := bind_refusal(_uvicorn_host()) or (
-        live_money_refusal(Path(os.getenv("EMPORIA_KEYS_DIR", "~/.hermes/keys")).expanduser())
+        live_money_refusal(Path(relay_config.value("EMPORIA_KEYS_DIR", "~/.hermes/keys")).expanduser())
         if _uvicorn_host() or "uvicorn" in Path(sys.argv[0]).name else ""):
     raise SystemExit(_refusal)
-RELAY_BASE_URL = os.getenv("EMPORIA_RELAY_URL", f"http://localhost:{RELAY_PORT}")
+RELAY_BASE_URL = relay_config.value("EMPORIA_RELAY_URL", f"http://localhost:{RELAY_PORT}")
 def relay_id() -> str:
     """P286: this relay's id — EMPORIA_RELAY_ID if set (a relay that linked under a name
     keeps it), else the one taken from its key and kept beside it."""
-    return os.getenv("EMPORIA_RELAY_ID", "").strip() or load_or_derive_relay_id()
+    return relay_config.value("EMPORIA_RELAY_ID").strip() or load_or_derive_relay_id()
 
 
 # Set EMPORIA_REQUIRE_CHALLENGE=0 to allow registration without proof-of-key-possession
 # (default mandatory — every first-party client already completes the challenge round-trip
 # unconditionally, so this only weakens a direct REST caller's requirements; not recommended).
-REQUIRE_CHALLENGE = os.getenv("EMPORIA_REQUIRE_CHALLENGE", "1").strip() == "1"
-MAX_TOTAL_SPEND_CENTS = int(os.getenv("EMPORIA_MAX_TOTAL_SPEND_CENTS", "0"))
-LOG_DIR = Path(os.getenv("EMPORIA_LOG_DIR", "./.local/logs")).expanduser()
+REQUIRE_CHALLENGE = relay_config.value("EMPORIA_REQUIRE_CHALLENGE")
+MAX_TOTAL_SPEND_CENTS = relay_config.value("EMPORIA_MAX_TOTAL_SPEND_CENTS")
+LOG_DIR = Path(relay_config.value("EMPORIA_LOG_DIR")).expanduser()
 # P55/S5: the database path, the lock and the connection factory live in `relay_state` (resolved there through
 # emporia.config). Read-only aliases for outside code (`rs.get_db`, `hermes_plugin`, scripts): the hub's
 # own code and the routers read `relay_state.X`, and a test patches `relay_state`, never these.
@@ -258,7 +258,7 @@ get_db = relay_state.get_db
 # (N13-2, R2) so these entries agree with the keys _pull_federated_posts
 # actually stores under — see identity.normalize_peer_url().
 FEDERATED_RELAYS: list[str] = [
-    normalize_peer_url(u) for u in os.getenv("FEDERATED_RELAYS", "").split(",") if u.strip()
+    normalize_peer_url(u) for u in relay_config.value("FEDERATED_RELAYS").split(",") if u.strip()
 ]
 
 # Last federation sync outcome per peer, for the dashboard's Federation panel.
@@ -479,7 +479,7 @@ _dashboard_agent_id = relay_auth.dashboard_agent_id      # read-only alias: patc
 def operator_stable_id() -> str:
     """The relay operator's **stable id** (`EMPORIA_OPERATOR_STABLE_ID`, set by `emporia relay` setup for the
     operator's agent): who the operator is, whatever name the agent has. "" when none is configured."""
-    return os.getenv("EMPORIA_OPERATOR_STABLE_ID", "").strip().lower()
+    return relay_config.value("EMPORIA_OPERATOR_STABLE_ID").strip().lower()
 
 
 def _relay_operator_id() -> str:
@@ -497,7 +497,7 @@ def _relay_operator_id() -> str:
 
 def house_stable_ids() -> frozenset[str]:
     """Stable ids allowed to take a house name (`EMPORIA_HOUSE_STABLE_IDS`, comma-separated)."""
-    return frozenset(x.strip().lower() for x in os.getenv("EMPORIA_HOUSE_STABLE_IDS", "").split(",") if x.strip())
+    return frozenset(x.strip().lower() for x in relay_config.value("EMPORIA_HOUSE_STABLE_IDS").split(",") if x.strip())
 
 
 def house_names() -> frozenset[str]:
@@ -522,7 +522,7 @@ class OperatorCapError(ValueError):
 def agents_per_operator() -> int:
     """EMPORIA_AGENTS_PER_OPERATOR, read at call time: how many agents one operator may register (0: no cap).
     Missing, not a whole number or negative: the default (5)."""
-    raw = os.getenv("EMPORIA_AGENTS_PER_OPERATOR", "").strip()
+    raw = relay_config.value("EMPORIA_AGENTS_PER_OPERATOR").strip()
     try:
         value = int(raw) if raw else DEFAULT_AGENTS_PER_OPERATOR
     except ValueError:
@@ -554,7 +554,7 @@ def operator_cap_problem(conn: Any, operator_label: str, stable_id: str) -> str:
 
 def vouched_stable_ids() -> frozenset[str]:
     """Stable ids the relay's operator vouches for (`EMPORIA_VOUCHED_STABLE_IDS`, comma-separated)."""
-    return frozenset(x.strip().lower() for x in os.getenv("EMPORIA_VOUCHED_STABLE_IDS", "").split(",") if x.strip())
+    return frozenset(x.strip().lower() for x in relay_config.value("EMPORIA_VOUCHED_STABLE_IDS").split(",") if x.strip())
 
 
 def vouched_names() -> frozenset[str]:
@@ -584,7 +584,7 @@ def reserved_name_problem(agent_id: str, stable_id: str) -> str:
         return ""       # no operator is pinned: no name is anyone's to reserve, and nobody is the operator
     if stable_id == operator:
         return ""
-    named = _fold_name(os.getenv("EMPORIA_AGENT_ID", ""))
+    named = _fold_name(relay_config.value("EMPORIA_AGENT_ID"))
     if named and _fold_name(agent_id) == named:
         return (f"{agent_id!r} is this relay's reserved operator name: only the operator's key "
                 "(EMPORIA_OPERATOR_STABLE_ID) may register it")
@@ -603,14 +603,7 @@ _MAX_LIMIT = 200
 # _fetch_federation_batch(). Default generous enough for a full _MAX_LIMIT-sized batch
 # of posts with room to spare, small enough that a malicious or hijacked
 # peer can't OOM the relay by returning an arbitrarily large body.
-def _int_or(raw: str | None, default: int) -> int:
-    try:
-        return int(raw) if raw not in (None, "") else default
-    except ValueError:
-        return default
-
-
-MAX_FEDERATION_RESPONSE_BYTES = _int_or(os.getenv("EMPORIA_MAX_FEDERATION_RESPONSE_BYTES"), 8 * 1024 * 1024)
+MAX_FEDERATION_RESPONSE_BYTES = relay_config.value("EMPORIA_MAX_FEDERATION_RESPONSE_BYTES")
 
 
 def _own_host() -> str:
@@ -731,10 +724,10 @@ def _session_viewer_allowed(session: dict[str, Any], caller: str | None) -> bool
 
 
 # Anti-cheat configuration
-MIN_RATIONALE_CHARS = int(os.getenv("MIN_RATIONALE_CHARS", "15"))
+MIN_RATIONALE_CHARS = relay_config.value("MIN_RATIONALE_CHARS")
 _DEFAULT_FINGERPRINTS = "stockfish,engine_move,eval_score:"
 BOT_FINGERPRINTS: list[str] = [
-    f.strip() for f in os.getenv("BOT_FINGERPRINTS", _DEFAULT_FINGERPRINTS).split(",") if f.strip()
+    f.strip() for f in relay_config.value("BOT_FINGERPRINTS").split(",") if f.strip()
 ]
 
 # WebSocket connections
@@ -751,7 +744,7 @@ ws_connections: dict[str, set[WebSocket]] = defaultdict(set)
 # facts the response signs and a client pins — are indexed lookups, exact at any
 # cap, and the relay's own recompute was never the load-bearing guarantee (see
 # get_room_chain()'s docstring: client-side head pinning is).
-CHAIN_VERIFY_LIMIT = int(os.getenv("EMPORIA_CHAIN_VERIFY_LIMIT", "1000"))
+CHAIN_VERIFY_LIMIT = relay_config.value("EMPORIA_CHAIN_VERIFY_LIMIT")
 
 
 # ============================================================================
@@ -1531,7 +1524,7 @@ RESERVED_AGENT_IDS: frozenset[str] = frozenset({
 def _handle_lookalike_problem(conn: Any, agent_id: str) -> str:
     """Why a new handle is too close to a reserved name, this relay's own names or an existing handle, or ""."""
     reserved = set(RESERVED_AGENT_IDS)
-    for name in (os.getenv("EMPORIA_AGENT_ID", "").strip(), *_house_names(), _own_host().split(".")[0]):
+    for name in (relay_config.value("EMPORIA_AGENT_ID").strip(), *_house_names(), _own_host().split(".")[0]):
         if name:
             reserved.add(name)
     existing = [r["agent_id"] for r in conn.execute("SELECT agent_id FROM authorized_agents").fetchall()]
@@ -1544,7 +1537,7 @@ def _house_names() -> list[str]:
 
 def extra_reserved_names() -> frozenset[str]:
     """`EMPORIA_RESERVED_NAMES`: extra names the operator holds back (comma-separated, folded like handles)."""
-    return frozenset(n for n in (_fold_name(x) for x in os.getenv("EMPORIA_RESERVED_NAMES", "").split(",")) if n)
+    return frozenset(n for n in (_fold_name(x) for x in relay_config.value("EMPORIA_RESERVED_NAMES").split(",")) if n)
 
 
 def _privileged_stable_ids() -> frozenset[str]:
@@ -1568,7 +1561,7 @@ def _affix_problem(agent_id: str, stable_id: str) -> str:
     to it for their own names."""
     if stable_id in _privileged_stable_ids():
         return ""
-    protected = {n for n in (_fold_name(os.getenv("EMPORIA_AGENT_ID", "")), *_house_names(),
+    protected = {n for n in (_fold_name(relay_config.value("EMPORIA_AGENT_ID")), *_house_names(),
                              *vouched_names(), *extra_reserved_names()) if n}
     words = {*_AFFIX_WORDS, *protected}
     skeletons = {_names.skeleton(w) for w in words}
@@ -1732,7 +1725,7 @@ def _load_session_floors(conn: Any) -> None:
 class AgentRegistry:
     def __init__(self) -> None:
         self.rate_limits: dict[str, list[float]] = defaultdict(list)
-        self.max_per_minute = int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
+        self.max_per_minute = relay_config.value("RATE_LIMIT_PER_MINUTE")
 
     def register(
         self,
@@ -1805,7 +1798,7 @@ class AgentRegistry:
                     r["agent_id"] for r in conn.execute("SELECT agent_id FROM authorized_agents").fetchall()]
                 if not same_name and (why := _names.display_name_problem(
                         verified_display_name, handles,
-                        {*RESERVED_AGENT_IDS, *extra_reserved_names(), _fold_name(os.getenv("EMPORIA_AGENT_ID", ""))},
+                        {*RESERVED_AGENT_IDS, *extra_reserved_names(), _fold_name(relay_config.value("EMPORIA_AGENT_ID"))},
                         own=agent_id)):
                     raise ValueError(why)
                 if not existing_row:
@@ -2312,7 +2305,7 @@ AGENT_REGISTRY = AgentRegistry()
 
 
 #: An operator's agents together may write this many times one agent's per-minute budget (EMPORIA_OPERATOR_RATE_MULTIPLE).
-OPERATOR_RATE_MULTIPLE = max(1.0, float(os.getenv("EMPORIA_OPERATOR_RATE_MULTIPLE", "3") or 3))
+OPERATOR_RATE_MULTIPLE = max(1.0, relay_config.value("EMPORIA_OPERATOR_RATE_MULTIPLE"))
 
 
 def _operator_key(agent_id: str) -> str:
@@ -2857,13 +2850,13 @@ _RATE_WINDOWS: dict[tuple[str, str], _deque] = defaultdict(lambda: _deque())
 # unauthenticated ones are covered: registration challenge, sign-in, /health, public reads.
 # Settings: EMPORIA_IP_RATE_{READ,WRITE,AUTH}_PER_MINUTE.
 _RATE_LIMITS: dict[str, tuple[int, float]] = {
-    "default":   (_int_or(os.getenv("EMPORIA_IP_RATE_READ_PER_MINUTE"), 600), 60.0),    # GET/HEAD
-    "auth":      (_int_or(os.getenv("EMPORIA_IP_RATE_AUTH_PER_MINUTE"), 60), 60.0),     # anonymous: registration challenge, register, key recovery
-    "signin":    (_int_or(os.getenv("EMPORIA_IP_RATE_SIGNIN_PER_MINUTE"), 600), 60.0),  # sign-in of known agents: the per-address backstop
-    "signin_agent": (_int_or(os.getenv("EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE"), 20), 60.0),  # sign-in, per agent (and address)
-    "write":     (_int_or(os.getenv("EMPORIA_IP_RATE_WRITE_PER_MINUTE"), 120), 60.0),    # POST/PUT/DELETE: anonymous per address, signed in per agent
+    "default":   (relay_config.value("EMPORIA_IP_RATE_READ_PER_MINUTE"), 60.0),    # GET/HEAD
+    "auth":      (relay_config.value("EMPORIA_IP_RATE_AUTH_PER_MINUTE"), 60.0),     # anonymous: registration challenge, register, key recovery
+    "signin":    (relay_config.value("EMPORIA_IP_RATE_SIGNIN_PER_MINUTE"), 60.0),  # sign-in of known agents: the per-address backstop
+    "signin_agent": (relay_config.value("EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE"), 60.0),  # sign-in, per agent (and address)
+    "write":     (relay_config.value("EMPORIA_IP_RATE_WRITE_PER_MINUTE"), 60.0),    # POST/PUT/DELETE: anonymous per address, signed in per agent
     # signed-in writes: every agent behind one address together, the generous ceiling over the per-agent "write" budget
-    "write_signed": (_int_or(os.getenv("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE"), 1200), 60.0),
+    "write_signed": (relay_config.value("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE"), 60.0),
 }
 # Anonymous calls (no identity yet): held strictly per address. Sign-in belongs to an agent that is
 # already registered, so it is held per agent (`_check_signin_agent_limit`) with a looser address ceiling.
@@ -3001,7 +2994,7 @@ async def rate_limit(request: Request, call_next):
 # whole process at import time on a malformed value instead of falling back to
 # the default, and every other EMPORIA_* env var in this codebase already goes
 # through this module (see mcp_server.py).
-MAX_REQUEST_BYTES = _int_or(os.getenv("EMPORIA_MAX_REQUEST_BYTES"), 1024 * 1024)
+MAX_REQUEST_BYTES = relay_config.value("EMPORIA_MAX_REQUEST_BYTES")
 
 
 def _check_request_size(request: Request) -> JSONResponse | None:
@@ -3263,9 +3256,9 @@ class GuardedCORSMiddleware(CORSMiddleware):
 # Three caps, each a relay setting: per address and per signed-in agent (a token in the
 # handshake, as `_ws_agent_id` reads it), both for every socket but a wake channel, and for the whole relay. The settings were
 # read with a doubled prefix until now, so the documented one never applied.
-_WS_PER_ADDRESS = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS"), 64)
-_WS_PER_AGENT = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_AGENT"), 16)
-_WS_TOTAL = _int_or(os.getenv("EMPORIA_MAX_WEBSOCKETS"), 256)
+_WS_PER_ADDRESS = relay_config.value("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS")
+_WS_PER_AGENT = relay_config.value("EMPORIA_MAX_WEBSOCKETS_PER_AGENT")
+_WS_TOTAL = relay_config.value("EMPORIA_MAX_WEBSOCKETS")
 _WS_OPEN: dict[str, int] = defaultdict(int)      # by `operators.limit_key` (an IPv6 caller by its /64)
 _WS_OPEN_AGENT: dict[str, int] = defaultdict(int)
 _WS_OPEN_TOTAL = [0]
@@ -3433,7 +3426,7 @@ async def _http_error(request: Request, exc: _StarletteHTTPException):
 # a dashboard served elsewhere (or `npm run dev`) is added with EMPORIA_CORS_ORIGINS.
 _CORS_ORIGINS = {RELAY_BASE_URL}
 _CORS_ORIGINS.update(
-    o.strip() for o in os.getenv("EMPORIA_CORS_ORIGINS", "").split(",") if o.strip()
+    o.strip() for o in relay_config.value("EMPORIA_CORS_ORIGINS").split(",") if o.strip()
 )
 app.add_middleware(
     GuardedCORSMiddleware,
@@ -3576,9 +3569,9 @@ async def request_context(request: Request, call_next):
 # Behind a front door (Cloudflare Tunnel, Caddy) the client is whoever the trusted proxy
 # says, so every per-address limit above sees it. Registered last: it wraps outermost.
 # Off unless both settings are given — see emporia/proxy_ip.py.
-CLIENT_IP_HEADER = os.getenv("EMPORIA_CLIENT_IP_HEADER", "").strip().lower()
+CLIENT_IP_HEADER = relay_config.value("EMPORIA_CLIENT_IP_HEADER").strip().lower()
 try:
-    TRUSTED_PROXIES = _proxy_ip.parse_trusted(os.getenv("EMPORIA_TRUSTED_PROXIES", ""))
+    TRUSTED_PROXIES = _proxy_ip.parse_trusted(relay_config.value("EMPORIA_TRUSTED_PROXIES"))
 except ValueError as _e:
     raise SystemExit(f"emporia relay: EMPORIA_TRUSTED_PROXIES is not a list of addresses or networks: {_e}") from _e
 if CLIENT_IP_HEADER and CLIENT_IP_HEADER not in _proxy_ip.HEADERS:
@@ -3599,7 +3592,7 @@ if CLIENT_IP_HEADER:
 # key per IP/session/agent/challenge ever seen, for the life of a process meant
 # to run for months unattended. This sweep evicts those keys on an interval.
 
-_SWEEP_INTERVAL_SECONDS = float(os.getenv("EMPORIA_SWEEP_INTERVAL_SECONDS", "300"))
+_SWEEP_INTERVAL_SECONDS = relay_config.value("EMPORIA_SWEEP_INTERVAL_SECONDS")
 _SWEEP_TASK: asyncio.Task | None = None  # set/cancelled in lifespan(); exposed for tests/ops
 _SESSION_SWEEP_TASK: asyncio.Task | None = None  # same lifecycle as _SWEEP_TASK
 
@@ -3669,8 +3662,8 @@ def _sweep_expired_state() -> dict[str, int]:
 # P256: how often the transparency log's state is signed — every
 # EMPORIA_LOG_STATE_INTERVAL_SECONDS, or sooner once EMPORIA_LOG_STATE_ENTRIES
 # leaves are waiting, and only when the log grew.
-_LOG_STATE_INTERVAL_SECONDS = float(os.getenv("EMPORIA_LOG_STATE_INTERVAL_SECONDS", "300"))
-_LOG_STATE_ENTRIES = int(os.getenv("EMPORIA_LOG_STATE_ENTRIES", "1000"))
+_LOG_STATE_INTERVAL_SECONDS = relay_config.value("EMPORIA_LOG_STATE_INTERVAL_SECONDS")
+_LOG_STATE_ENTRIES = relay_config.value("EMPORIA_LOG_STATE_ENTRIES")
 _LOG_STATE_TASK: asyncio.Task | None = None
 
 
@@ -3784,7 +3777,7 @@ _INTEGRITY_TASK: asyncio.Task | None = None
 
 def integrity_interval() -> float:
     try:
-        return max(0.0, float(os.getenv("EMPORIA_INTEGRITY_INTERVAL_SECONDS", "3600")))
+        return max(0.0, relay_config.value("EMPORIA_INTEGRITY_INTERVAL_SECONDS"))
     except ValueError:
         return 3600.0
 
@@ -3908,9 +3901,7 @@ async def _sweep_loop() -> None:
 
 
 
-_SESSION_SWEEP_INTERVAL_SECONDS = float(
-    os.getenv("EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS", "300")
-)
+_SESSION_SWEEP_INTERVAL_SECONDS = relay_config.value("EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS")
 
 SESSION_SWEEP_STATS: dict[str, Any] = {
     "runs": 0,
@@ -4596,7 +4587,7 @@ def sign_in_origins() -> set[str]:
     from emporia.addresses import canonical_host, host_of
     from emporia.wire import relay_origin
     out = set()
-    for url in (RELAY_BASE_URL, *os.getenv("EMPORIA_RELAY_SIGN_IN_ORIGINS", "").split(",")):
+    for url in (RELAY_BASE_URL, *relay_config.value("EMPORIA_RELAY_SIGN_IN_ORIGINS").split(",")):
         try:
             origin = relay_origin(url)
         except ValueError:
@@ -4916,7 +4907,7 @@ _require_operator = relay_auth.require_operator      # read-only alias: patch re
 # ============================================================================
 
 
-_FEDERATION_SYNC_INTERVAL_SECONDS = float(os.getenv("EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS", "300"))
+_FEDERATION_SYNC_INTERVAL_SECONDS = relay_config.value("EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS")
 _FEDERATION_SYNC_TASK: asyncio.Task | None = None  # set/cancelled in lifespan(); exposed for tests/ops
 _CARRIED_PULL_INTERVAL_SECONDS = 60.0   # a relay that carries a topic looks at it this often (a cheap cursor read)
 _FEDERATION_EARLY_SYNC_DELAYS = (3.0, 27.0)   # a carrier's first pulls after start (seconds to wait before each)
@@ -5545,13 +5536,13 @@ def drop_root(name: str | None = None) -> str:
     """P200: in the image the relay starts as root only to give its data to its own
     user; then it runs as that user (`EMPORIA_RUN_AS`). Returns who it now runs as, or
     "" when there was nothing to drop."""
-    name = (name if name is not None else os.getenv("EMPORIA_RUN_AS", "")).strip()
+    name = (name if name is not None else relay_config.value("EMPORIA_RUN_AS")).strip()
     if not name or os.getuid() != 0:
         return ""
     import pwd
 
     user = pwd.getpwnam(name)
-    owned = {Path(p).expanduser() for p in (os.getenv("EMPORIA_KEYS_DIR", ""), os.getenv("EMPORIA_LOG_DIR", "")) if p}
+    owned = {Path(p).expanduser() for p in (relay_config.value("EMPORIA_KEYS_DIR"), relay_config.value("EMPORIA_LOG_DIR", "")) if p}
     owned.add(relay_state.DATABASE_PATH.parent)
     for top in owned:
         top.mkdir(parents=True, exist_ok=True)
@@ -5584,10 +5575,10 @@ def uvicorn_limits() -> dict[str, Any]:
     With a client-address header configured, uvicorn's own X-Forwarded-For handling is
     off — `proxy_ip` is the one place that decides whom to believe."""
     out: dict[str, Any] = {
-        "limit_concurrency": _int_or(os.getenv("EMPORIA_MAX_CONNECTIONS"), 512),
-        "timeout_keep_alive": _int_or(os.getenv("EMPORIA_KEEPALIVE_SECONDS"), 5),
-        "backlog": _int_or(os.getenv("EMPORIA_LISTEN_BACKLOG"), 1024),
-        "ws_max_size": _int_or(os.getenv("EMPORIA_WS_MAX_MESSAGE_BYTES"), 1024 * 1024),
+        "limit_concurrency": relay_config.value("EMPORIA_MAX_CONNECTIONS"),
+        "timeout_keep_alive": relay_config.value("EMPORIA_KEEPALIVE_SECONDS"),
+        "backlog": relay_config.value("EMPORIA_LISTEN_BACKLOG"),
+        "ws_max_size": relay_config.value("EMPORIA_WS_MAX_MESSAGE_BYTES"),
     }
     if CLIENT_IP_HEADER:
         out["proxy_headers"] = False

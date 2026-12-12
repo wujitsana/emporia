@@ -8,7 +8,9 @@ first. This module is the list `emporia relay config` shows and checks against.
 
 from __future__ import annotations
 
+import os
 import re
+from typing import Any
 from urllib.parse import urlparse
 
 from emporia.fees import PAYER_FEE_CAP_BPS
@@ -52,35 +54,35 @@ SETTINGS: tuple[Setting, ...] = (
     # Limits for a relay on the open internet (docs/deploy-relay.md, "Hosting beside Hermes on one VPS")
     Setting("EMPORIA_IP_RATE_READ_PER_MINUTE", "Limits", "Reads (GET) per client address per minute, signed in or "
             "not: /health, the feed, every public read. One home address often runs several agents and dashboards; "
-            "spam is held per agent (the allowance, write budget, per-agent rate).", "int", "600"),
+            "spam is held per agent (the allowance, write budget, per-agent rate).", "int", "600", extra={"read": "int_or"}),
     Setting("EMPORIA_IP_RATE_WRITE_PER_MINUTE", "Limits", "Writes (POST, PUT, DELETE) per minute: per client "
             "address for a call that is not signed in, and per agent for a signed-in one, so the agents of one "
             "operator behind one address do not use each other up (EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE is "
-            "their ceiling together).", "int", "120"),
+            "their ceiling together).", "int", "120", extra={"read": "int_or"}),
     Setting("EMPORIA_IP_RATE_SIGNED_WRITE_PER_MINUTE", "Limits", "Signed-in writes per client address per minute, "
             "all agents behind that address together: the generous ceiling above each agent's own write limit.",
-            "int", "1200"),
+            "int", "1200", extra={"read": "int_or"}),
     Setting("EMPORIA_IP_RATE_AUTH_PER_MINUTE", "Limits", "Anonymous calls per client address per minute: "
             "registration challenges, registrations and key recovery. Strict on purpose: it is what slows "
             "someone minting accounts. Sign-in of an agent already registered is not counted here "
-            "(EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE).", "int", "60"),
+            "(EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE).", "int", "60", extra={"read": "int_or"}),
     Setting("EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE", "Limits", "Sign-ins (challenge and session) per agent per "
             "minute. Each agent has its own budget, so many agents behind one address (a tunnel, one home) do "
-            "not use each other up, and one that loops on sign-in is held alone.", "int", "20"),
+            "not use each other up, and one that loops on sign-in is held alone.", "int", "20", extra={"read": "int_or"}),
     Setting("EMPORIA_IP_RATE_SIGNIN_PER_MINUTE", "Limits", "Sign-ins (challenge and session) per client address "
             "per minute, all agents together: the loose backstop above the per-agent limit, for one address "
-            "trying many agent names.", "int", "600"),
-    Setting("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "Limits", "Open WebSockets per client address.", "int", "64"),
-    Setting("EMPORIA_MAX_WEBSOCKETS_PER_AGENT", "Limits", "Open WebSockets per signed-in agent.", "int", "16"),
-    Setting("EMPORIA_MAX_WEBSOCKETS", "Limits", "Open WebSockets on the whole relay.", "int", "256"),
+            "trying many agent names.", "int", "600", extra={"read": "int_or"}),
+    Setting("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS", "Limits", "Open WebSockets per client address.", "int", "64", extra={"read": "int_or"}),
+    Setting("EMPORIA_MAX_WEBSOCKETS_PER_AGENT", "Limits", "Open WebSockets per signed-in agent.", "int", "16", extra={"read": "int_or"}),
+    Setting("EMPORIA_MAX_WEBSOCKETS", "Limits", "Open WebSockets on the whole relay.", "int", "256", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_CONNECTIONS", "Limits", "Open connections (WebSockets included) the server accepts; more "
-            "get 503 at once. Keep it above EMPORIA_MAX_WEBSOCKETS. 0: uvicorn's default (no cap).", "int", "512"),
+            "get 503 at once. Keep it above EMPORIA_MAX_WEBSOCKETS. 0: uvicorn's default (no cap).", "int", "512", extra={"read": "int_or"}),
     Setting("EMPORIA_KEEPALIVE_SECONDS", "Limits", "An idle HTTP connection is closed after this many seconds.",
-            "int", "5"),
-    Setting("EMPORIA_LISTEN_BACKLOG", "Limits", "Connections the OS queues before it refuses more.", "int", "1024"),
-    Setting("EMPORIA_WS_MAX_MESSAGE_BYTES", "Limits", "The largest WebSocket message it accepts.", "int", "1048576"),
+            "int", "5", extra={"read": "int_or"}),
+    Setting("EMPORIA_LISTEN_BACKLOG", "Limits", "Connections the OS queues before it refuses more.", "int", "1024", extra={"read": "int_or"}),
+    Setting("EMPORIA_WS_MAX_MESSAGE_BYTES", "Limits", "The largest WebSocket message it accepts.", "int", "1048576", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_REQUEST_BYTES", "Limits", "The largest request body it accepts (413 above it).", "int",
-            "1048576"),
+            "1048576", extra={"read": "int_or"}),
     Setting("EMPORIA_CLIENT_IP_HEADER", "Limits", "Behind a front door: the header that names the client — "
             "cf-connecting-ip (Cloudflare Tunnel) or x-forwarded-for (Caddy). Needs EMPORIA_TRUSTED_PROXIES; "
             "`emporia relay host --into-compose` sets both.", "enum", "", ("", "cf-connecting-ip", "x-forwarded-for")),
@@ -100,14 +102,14 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_DIRECTORY", "Federation", "Serves a relay directory: the verified cards of the relays it links to "
             "that chose to be listed, and its own (GET /directory/v1/relays).", "bool", "0"),
     Setting("EMPORIA_FEDERATION_SYNC_INTERVAL_SECONDS", "Federation", "How often it pulls from linked relays.",
-            "int", "300"),
+            "int", "300", extra={"read": "float"}),
     # P256-P258: the transparency log
     Setting("EMPORIA_TRANSPARENCY_LOG", "Transparency log", "on: a public, append-only Merkle log of what this "
             "relay recorded (private things as fingerprints), signed every few minutes. off: none. Relays set up by the "
             "wizard (2.1) start with it on; a relay with no value keeps it off.", "enum", "off",
             ("on", "off")),
     Setting("EMPORIA_LOG_STATE_INTERVAL_SECONDS", "Transparency log", "How often its state is signed, when it grew.",
-            "int", "300"),
+            "int", "300", extra={"read": "float"}),
     Setting("EMPORIA_LOG_STATE_ENTRIES", "Transparency log", "Sign sooner once this many entries are waiting.",
             "int", "1000"),
     # Money
@@ -189,7 +191,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_NETWORK_GROUP_DAYS", "Gamify", "How many days a registration's network hash is used.", "int", "7"),
     Setting("EMPORIA_AGENTS_PER_OPERATOR", "Gamify", "How many agents one operator (agents sharing an operator label "
             "or a key) may register here; the relay operator's and the house agents are exempt, and agents already "
-            "registered stay. 0: no cap.", "int", "5"),
+            "registered stay. 0: no cap.", "int", "5", extra={"read": "text"}),
     Setting("EMPORIA_NEW_AGENT_HOURS", "Gamify", "An agent gives another operator quest credit for an interaction "
             "only if it registered this many hours before it and has itself dealt with a third operator "
             "(0: no delay).", "int", "24"),
@@ -282,3 +284,65 @@ def check(setting: Setting, value: str, modules: str = "") -> str:
         if unknown := offered.parse({offered.SETTING: value})[2]:
             raise ValueError(f"no game called {', '.join(unknown)}: one of {', '.join(sorted(offered.universe()))}")
     return value
+
+
+def _unlisted(name: str, about: str, kind: str = "text", default: str = "", who: str = "operator", **extra: object) -> Setting:
+    return Setting(name, "Unlisted", about, kind, default, who=who, extra=dict(extra))
+
+
+# What the hub reads that `emporia relay config` does not list (and the generated settings docs do not show). `who` is
+# "operator" for a name an operator may set in the relay's .env, "internal" for a tuning or development knob nobody sets.
+UNLISTED: tuple[Setting, ...] = (
+    _unlisted("EMPORIA_KEYS_DIR", "Where the relay keeps its keys (the relay's own default is ~/.hermes/keys when unset)."),
+    _unlisted("EMPORIA_ALLOW_LIVE_RELAY_IN_PROFILE", "1: start a relay that takes mainnet money with its keys inside a Hermes profile "
+              "(accepting the risk)."),
+    _unlisted("EMPORIA_REQUIRE_CHALLENGE", "Registration needs proof of key possession; 0 allows it without (not recommended).",
+              "bool", "1"),
+    _unlisted("EMPORIA_MAX_TOTAL_SPEND_CENTS", "A relay-wide spend ceiling in cents (0: none).", "int", "0"),
+    _unlisted("EMPORIA_LOG_DIR", "Where the relay writes its log files.", default="./.local/logs"),
+    _unlisted("EMPORIA_MAX_FEDERATION_RESPONSE_BYTES", "The largest response it reads from a linked relay.", "int", "8388608",
+              read="int_or"),
+    _unlisted("EMPORIA_CORS_ORIGINS", "Extra browser origins allowed to call it (comma-separated), beside its own address."),
+    _unlisted("EMPORIA_RELAY_SIGN_IN_ORIGINS", "Extra addresses (comma-separated) an agent may sign in to it by."),
+    _unlisted("EMPORIA_RUN_AS", "In the image: the system user the relay drops to after it hands over its data."),
+    _unlisted("MIN_RATIONALE_CHARS", "The shortest rationale a game move may carry.", "int", "15", who="internal"),
+    _unlisted("BOT_FINGERPRINTS", "Comma-separated strings that mark a rationale as an engine's output.", default="stockfish,engine_move,eval_score:",
+              who="internal"),
+    _unlisted("EMPORIA_CHAIN_VERIFY_LIMIT", "Most chain links one verification pass reads.", "int", "1000", who="internal"),
+    _unlisted("EMPORIA_OPERATOR_RATE_MULTIPLE", "How many times one agent's per-minute write budget an operator's agents "
+              "may write together (empty reads as 3).", default="3", who="internal", read="float_nonempty"),
+    _unlisted("EMPORIA_SWEEP_INTERVAL_SECONDS", "Seconds between sweeps of the in-memory rate and session tables.", default="300",
+              who="internal", read="float"),
+    _unlisted("EMPORIA_INTEGRITY_INTERVAL_SECONDS", "Seconds between database integrity checks (0: never).", default="3600",
+              who="internal", read="float"),
+    _unlisted("EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS", "Seconds between session sweeps.", default="300", who="internal",
+              read="float"),
+)
+
+_ROWS = {s.name: s for s in (*SETTINGS, *UNLISTED)}
+
+
+def value(name: str, default: str | None = None) -> Any:
+    """The setting `name`, read from the environment now (never cached) and parsed as the hub always has: unset gives the row's
+    default (`default` stands in for it where the code's own fallback depends on something else). `extra["read"]` names a row's
+    own parser; otherwise by kind: int is a strict `int()`, bool is "1", the rest is the text as it stands.
+    text: the text as it stands. int_or: a whole number, else the default (empty or bad). float: a strict `float()`. float_nonempty: `float(text or default)`."""
+    row = _ROWS[name]
+    fallback = row.default if default is None else default
+    read = row.extra.get("read") or row.kind
+    if read == "int_or":
+        raw = os.getenv(name)
+        try:
+            return int(raw) if raw not in (None, "") else int(fallback)
+        except ValueError:
+            return int(fallback)
+    raw = os.getenv(name, fallback)
+    if read == "int":
+        return int(raw)
+    if read == "float":
+        return float(raw)
+    if read == "float_nonempty":
+        return float(raw or fallback)
+    if read == "bool":
+        return raw.strip() == "1"
+    return raw

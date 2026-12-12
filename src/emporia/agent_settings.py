@@ -32,6 +32,7 @@ class SettingError(ValueError):
 
 def _row(key: str, group: str, label: str, about: str, kind: str = "count", **more: Any) -> Setting:
     """One of an agent's settings: the shared `Setting`, on the agent's side."""
+    more.setdefault("who", "person")
     return Setting(key, group, about, kind, scope="agent", label=label, **more)
 
 
