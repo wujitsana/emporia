@@ -49,13 +49,7 @@ WITNESS_FUZZ_N = 10
 
 def _open(t: BC.Table, rng: random.Random) -> None:
     """`Table.open` with a random moment between one join and the next (a few seconds: the table stays open)."""
-    made = t.tool(t.agents[0], "challenge", t.game.module_type, config=dict(t.game.config))
-    assert made.get("success") is True, made
-    t.sid = made["session_id"]
-    for a in t.agents[1:]:
-        t.chain.advance(rng.uniform(0, 4))
-        got = t.tool(a, "join_session", t.sid)
-        assert got.get("success") is True, got
+    t.open(pause=lambda: t.chain.advance(rng.uniform(0, 4)))
 
 
 def _tess_step(t: BC.Table, rng: random.Random, silent: set[str]) -> bool | None:

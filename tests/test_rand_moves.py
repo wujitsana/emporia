@@ -290,9 +290,9 @@ def test_a_drawn_move_names_its_round_and_the_agent_types_only_its_choice():
                                  {"channel": 3}, T, Kept(), cls=cls(SPILLWAY), check=clean)
     assert later.payload["round"] == 10 ** 9 + 1, "later than the round the last move named"
     offered = rand_moves.move_plan(
-        served(SPILLWAY, {"rand": {"round": 5}, "moves": [], "name_round": rand.round_at(T) + 9}), "drop",
+        served(SPILLWAY, {"rand": {"round": 5}, "moves": [], "name_round": rand.client_turn_round(T) + 9}), "drop",
         {"channel": 3}, T, Kept(), cls=cls(SPILLWAY), check=clean)
-    assert offered.payload["round"] == rand.round_at(T) + 9, "no earlier than the round the relay offers"
+    assert offered.payload["round"] == rand.client_turn_round(T) + 9, "no earlier than the round the relay offers"
     named = rand_moves.move_plan(served(SPILLWAY, {"rand": {"round": 5}}), "drop", {"channel": 3, "round": 42}, T,
                                  Kept(), cls=cls(SPILLWAY), check=clean)
     assert named.payload == {"channel": 3, "round": 42}, "a round the caller named is left alone"

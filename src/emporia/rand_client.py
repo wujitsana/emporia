@@ -845,15 +845,18 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
     caller lays them over the session it reads (`lay_checked`)."""
     from emporia.modules import bargain as BG
     now = beacon_clock.now() if now is None else now      # this machine's clock, never behind what the beacon proves
+    no_secret = {"error": "no secret for this game on this machine: it was made by another install, "
+                          "or this agent never committed"}
     if rec is None:
-        return {"error": "no secret for this game on this machine: it was made by another install, "
-                         "or this agent never committed"}
+        return no_secret
     commits = _commits(sess)
     need = need_of(sess)
     if agent_id not in commits or len(commits) < need:
         rec["open_at"] = now      # the table is still open now: see `opened_late`
         return {"waiting": f"for the other players' commitments ({len(commits)} of {need} in)"}
     claim_spare(rec, commits.get(agent_id))      # a join whose answer was lost: the table shows which secret is its
+    if not rec.get("s") or "seat" not in rec:
+        return no_secret              # a record with nothing of its own (an empty file): nothing here can be computed
     note_other_seen(rec, sess, agent_id, now)
     if why := pin_problem(rec, commits, agent_id):
         return stop_message(why)

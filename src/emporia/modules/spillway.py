@@ -403,7 +403,7 @@ or a full channel is refused before anything is sent.
 Turn: board shows my stones stacked in channel 3 and 4, gate is 5, open is [1, 2, 3, 4, 6]: I drop in 2 to
 make three in a row with two ways to finish.
 Think: win with a line, or make two threats at once so one gate cannot save the other side; never leave one
-block as your only defence (the gate may shut it). At the end live threes decide, then the second mover.
+block as your only defense (the gate may shut it). At the end live threes decide, then the second mover.
 Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, loser -1, no draws.
 """
 

@@ -26,7 +26,7 @@ from emporia.verify import verify_game
 from tests import beacon_forgery as F
 from tests.beacon_forgery import relay, warm  # noqa: F401  (the fixtures)
 from tests.emporia_helpers import _leave_body, _leave_body_v2, _stable_of
-from tests.test_games_griefing import BLOTTO, THIRDS, _agents, _create, _hdr, _join
+from tests.test_games_griefing import BLOTTO, _agents, _create, _hdr, _join
 from tests.test_leave_running_table import _checked, _quit, _rechain, _record, _table, _two_seat_forfeit, client  # noqa: F401
 
 pytestmark = pytest.mark.real_beacon
@@ -161,9 +161,24 @@ def test_a_2_1_2_clients_answer_without_a_name_still_plays_and_reads_unverified(
     rec = played.record
     rec["receipts"] = []
     answer = next(e for e in rec["log"] if e.get("action") in ("accept", "decline", "liar"))
-    answer["payload"] = {}
+    from emporia import turn_witness             # the binding goes; the witness this seat signed it would carry stays
+    log = rec["log"]
+    old = [e.get("block_hash") for e in log]
+    answer["payload"] = {k: v for k, v in answer["payload"].items() if k == turn_witness.KEY}
     _resign(answer, played.sid)
-    F.rechain(rec["log"])
+    F.rechain(log)
+    # the acts after it read the log with this answer in it: each witnesses that head (and its sights those blocks), as
+    # its honest client signs it
+    for i in range(log.index(answer) + 1, len(log)):
+        w = turn_witness.of(log[i])
+        if w is not None and log[i].get("sender") != "table":
+            now = {o: e.get("block_hash") for o, e in zip(old, log, strict=True)}
+            w = {**w, "prev": log[i - 1]["block_hash"]}
+            if isinstance(w.get("sights"), dict):
+                w["sights"] = {now.get(h, h): r for h, r in w["sights"].items()}
+            log[i]["payload"] = {**log[i]["payload"], turn_witness.KEY: w}
+            F.resign_move(log[i], played.sid)
+            F.rechain(log)
     report = _read(rec)
     assert report["verdict"] == "unverified", report["findings"]
     assert any(f["status"] == "unchecked" and text in f["detail"] for f in report["findings"])
@@ -200,8 +215,10 @@ def test_a_leave_with_no_signed_join_to_place_it_after_reads_unverified(client):
     rec = _record(client, sid, b)
     rec["session"]["creation"]["joins"].pop(a)
     report = _checked(rec)
-    assert report["verdict"] != "ok" and any(f["check"] == "leave_time" and f["status"] == "unchecked"
-                                             for f in report["findings"]), report["findings"]
+    # (a v1 leave: its time is not placed after a join; a v2 one: whose leave it is is not shown) never ok, never fail
+    assert report["verdict"] == "unverified" and any(f["check"] in ("leave_time", "leave_signature")
+                                                     and f["status"] == "unchecked" for f in report["findings"]), \
+        report["findings"]
 
 
 # ── B-BIND-3: the v2 leave signs its place in the log ───────────────────────────────────────────────────────
@@ -248,18 +265,19 @@ def test_a_v2_leave_with_its_witness_taken_out_does_not_verify(client):  # noqa:
 def test_the_relay_takes_a_leave_only_on_the_head_it_read_and_only_for_a_table_that_started(client):  # noqa: F811
     """B-BIND-3, B-WITNESS-1: a leave that names another head than the table's now is refused 409 `table_changed`, the
     table untouched (the client reads again and signs again); a witness for a table that is still waiting is refused; a
-    witness with the plain signature is not the player's."""
-    sid, (a, b, c) = _table(client)
-    stale = client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, c, prev="cd" * 32), headers=_hdr(c))
+    witness with the plain signature is not the player's. (A game that draws: one that draws nothing takes no witness.)"""
+    a, b = _agents(client, "a", "b")
+    sid = _create(client, a, BLOTTO).json()["session_id"]
+    assert _join(client, sid, b).status_code == 200
+    stale = client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, b, prev="cd" * 32), headers=_hdr(b))
     assert stale.status_code == 409 and "table_changed" in stale.text, stale.text
-    assert "left" not in (client.get(f"/sessions/{sid}", headers=_hdr(c)).json()["state"]["metadata"])
-    plain = {**_leave_body(sid, c), "witness": _leave_body_v2(client, sid, c)["witness"]}
-    assert client.post(f"/sessions/{sid}/abandon", json=plain, headers=_hdr(c)).status_code == 403
-    waiting_a, waiting_b, _ = _agents(client, "a", "b", "c")
-    waiting = _create(client, waiting_a, THIRDS, players=3).json()["session_id"]
-    assert _join(client, waiting, waiting_b).status_code == 200
-    refused = client.post(f"/sessions/{waiting}/leave", json=_leave_body_v2(client, waiting, waiting_b),
-                          headers=_hdr(waiting_b))
+    assert "left" not in (client.get(f"/sessions/{sid}", headers=_hdr(b)).json()["state"]["metadata"])
+    plain = {**_leave_body(sid, b), "witness": _leave_body_v2(client, sid, b)["witness"]}
+    assert client.post(f"/sessions/{sid}/abandon", json=plain, headers=_hdr(b)).status_code == 403
+    waiting_a, _ = _agents(client, "a", "b")
+    waiting = _create(client, waiting_a, BLOTTO).json()["session_id"]
+    refused = client.post(f"/sessions/{waiting}/leave", json=_leave_body_v2(client, waiting, waiting_a),
+                          headers=_hdr(waiting_a))
     assert refused.status_code == 400, refused.text
 
 

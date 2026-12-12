@@ -37,10 +37,15 @@ LONG_AGO = "2000-01-01T00:00:00+00:00"
 
 
 def _quit(client, sid, who):
-    """A seat leaves a started table through /abandon with its own signed leave, as a 2.1.3 client does: the leave signs its
-    place in the log (a witness). (A 2.1.3 client's unsigned one is refused; a 2.1.2 client's is taken as the relay's
-    word: tests/test_unsigned_leave.py.)"""
-    return client.post(f"/sessions/{sid}/abandon", json=_leave_body_v2(client, sid, who), headers=_hdr(who))
+    """A seat leaves a started table through /abandon with its own signed leave, as a 2.1.3 client does: in a game that
+    draws, the leave signs its place in the log (a witness); in one that draws nothing (no witness is taken there), its
+    time. (A 2.1.3 client's unsigned one is refused; a 2.1.2 client's is taken as the relay's word:
+    tests/test_unsigned_leave.py.)"""
+    from emporia import turn_witness
+    from emporia.module_sdk import get_interaction_module
+    module = get_interaction_module(rs.load_session(sid)["module_type"])
+    body = _leave_body_v2(client, sid, who) if turn_witness.wants(module) else _leave_body(sid, who)
+    return client.post(f"/sessions/{sid}/abandon", json=body, headers=_hdr(who))
 
 
 @pytest.fixture
@@ -60,8 +65,10 @@ def _walked(client, agent):
 # ── the rules of each game, without a seat ───────────────────────────────────────────────────────────────────
 
 def _after_leave(mod, state: SessionState, leaver: str) -> SessionState:
-    """`state` with `leaver` marked out, as the relay's `_leave_running` writes it (metadata only, never data)."""
-    mark = {"step": state.step_number, **mod.seat_left(state, leaver)}
+    """`state` with `leaver` marked out, as the relay's `_leave_running` writes it (metadata only, never data): the
+    rules' mark, and beside a phase it opened the relay's own clock (`leavers.stamped`)."""
+    from emporia import rand_game
+    mark = leavers.stamped({"step": state.step_number, **mod.seat_left(state, leaver)}, rand_game.now().timestamp())
     return SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                         metadata=leavers.with_left(state.metadata, leaver, mark))
 
@@ -209,24 +216,26 @@ def test_an_auction_without_the_seat_that_left_moves_through_its_phases(beacon_c
     left = _after_leave(mod, commit, "c")
     read = mod.in_play(left)
     assert read.data["phase"] == "reveal" and read.data["pending"] == ["a", "b"]
-    # every bid of the others is in and c's is not: the secrets phase, the deadline from the round
+    # every bid of the others is shown and c's is sealed and not: c leaves owing it (B-WITHHOLD-6), settled at once as a
+    # bid not revealed in time, c the one out
     reveal = SessionState(data={**state.data, "phase": "reveal", "pending": ["c"], "commitments": {"a": "1", "b": "2", "c": "3"},
                                 "revealed": {"a": 50, "b": 40}}, current_agent="c", step_number=4, metadata=state.metadata)
-    read = mod.in_play(_after_leave(mod, reveal, "c"))
-    assert read.data["phase"] == "secrets" and read.data["ended"] == {"how": "bids_in"} and read.data["pending"] == ["a", "b"]
-    assert read.data["reveal_by"], "the secrets are owed within the window from the round"
-    over, _ = mod.is_terminal(_after_leave(mod, reveal, "c"))
-    assert over is False, "the secrets of the seats still in the game are still owed"
+    left = _after_leave(mod, reveal, "c")
+    assert left.metadata["left"]["c"].get("owed") is True
+    read = mod.in_play(left)
+    assert read.data["phase"] == "reveal" and read.data["pending"] == []
+    over, out = mod.is_terminal(left)
+    assert over and out["termination"] == "forfeit" and out["out"] == ["c"] and out["points"]["c"] == -1
 
 
-def test_an_auction_bid_of_the_seat_that_left_does_not_count(beacon_chain):
+def test_an_auction_bid_the_seat_that_left_had_shown_stays_in_the_count(beacon_chain):
     mod, state = _auction_table(beacon_chain, ["a", "b", "c"])
     secrets = SessionState(data={**state.data, "phase": "secrets", "pending": ["a", "b"], "ended": {"how": "bids_in"},
                                  "revealed": {"a": 50, "b": 40, "c": 99}, "commitments": {"a": "1", "b": "2", "c": "3"},
                                  "reveal_by": LONG_AGO}, current_agent="a", step_number=6, metadata=state.metadata)
     left = _after_leave(mod, secrets, "c")
     read = mod.in_play(left)
-    assert read.data["revealed"] == {"a": 50, "b": 40}
+    assert read.data["revealed"] == {"a": 50, "b": 40, "c": 99}, "a bid shown before the leave is the seat's own word"
     assert mod._top_bidder(state.data | {"revealed": {"a": 50, "b": 40, "c": 99}}, ["a", "b", "c"], {"c": {}}) == "a"
     over, out = mod.is_terminal(left)         # nobody revealed a secret within the window: no result, c still named
     assert over and out["termination"] == "unrevealed" and out["left"] == ["c"]

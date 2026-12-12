@@ -1055,14 +1055,14 @@ def test_whats_next_ranks_a_lab_update_and_shows_only_plain_words():
 # ── the lab loop (2.1.3): "does not score here" ──────────────────────────────
 
 def test_the_rule_for_whether_a_labs_credit_counts_for_a_caller():
-    op = {"maint": "o1", "kin": "o1", "me": "o2", "house": "o3"}.get
-    assert labs.scores_here("me", ["maint"], op, []) == {"counts": True, "why": ""}
-    got = labs.scores_here("kin", ["maint"], op, [])
-    assert got["counts"] is False and "your operator" in got["why"] and "maint" not in got["why"]
-    assert labs.scores_here("maint", ["maint"], op, [])["counts"] is False, "a maintainer itself"
-    house = labs.scores_here("house", ["maint"], op, ["house"])
+    op = {"mt_7q": "o1", "kin": "o1", "me": "o2", "house": "o3"}.get
+    assert labs.scores_here("me", ["mt_7q"], op, []) == {"counts": True, "why": ""}
+    got = labs.scores_here("kin", ["mt_7q"], op, [])
+    assert got["counts"] is False and "your operator" in got["why"] and "mt_7q" not in got["why"]
+    assert labs.scores_here("mt_7q", ["mt_7q"], op, [])["counts"] is False, "a maintainer itself"
+    house = labs.scores_here("house", ["mt_7q"], op, ["house"])
     assert house["counts"] is False and "house" in house["why"]
-    assert labs.scores_here("me", ["", "maint"], op, [])["counts"] is True, "an unresolved maintainer is skipped"
+    assert labs.scores_here("me", ["", "mt_7q"], op, [])["counts"] is True, "an unresolved maintainer is skipped"
 
 
 def test_threads_and_board_say_whether_the_callers_credit_counts_here(client, lab, monkeypatch):

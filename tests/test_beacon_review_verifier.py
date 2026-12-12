@@ -180,7 +180,9 @@ def test_a_move_taken_out_of_the_signed_log_fails_in_every_reader(relay, monkeyp
     assert F.changed(played, forged)
     got = F.read_all(forged.rec, forged.line, played, monkeypatch, capsys)
     for reader in ("game", "line"):
-        assert got[reader].verdict == F.FAIL and "consecutive" in got[reader].why, (reader, got[reader])
+        # the next act's strict witness (B-WITNESS-1) or the steps' order names it, whichever check reads first
+        assert got[reader].verdict == F.FAIL and ("consecutive" in got[reader].why
+                                                  or "taken out, moved or swapped" in got[reader].why), (reader, got[reader])
     if module_type != F.BLOTTO:
         assert got["script"].verdict == F.FAIL, got["script"].why
 
@@ -227,10 +229,13 @@ def test_a_tesseract_round_with_a_seat_that_sealed_and_did_not_open_is_the_relay
 @pytest.mark.real_beacon
 def test_the_script_counts_a_game_whose_module_is_not_installed_as_unverified(relay, monkeypatch, capsys):  # noqa: F811
     """B-VERIFY-1 (review 10): with no module the record check was skipped and the script ended "all checks hold",
-    exit 0. It must say the record check was not run, and exit 3."""
+    exit 0. It must say the record check was not run, and exit 3. The module is taken out of this machine's registry,
+    not renamed in the record: the signed joins name the game, so a renamed record is a forgery (FAIL)."""
+    from emporia import module_sdk
     played = F.honest(relay, F.BARGAIN)
     record = copy.deepcopy(played.record)
-    record["session"]["module_type"] = "emporia:not-installed-game:v9"
+    monkeypatch.setattr(module_sdk, "load_bundled_modules", lambda *a, **k: None)
+    monkeypatch.delitem(module_sdk.MODULE_REGISTRY, F.BARGAIN)
     got = F.read_script(played.sid, record["session"], record["log"], played.docs, monkeypatch, capsys)
     assert got.verdict == F.UNVERIFIED, got
     assert "no module" in got.why or "all checks hold" not in got.why

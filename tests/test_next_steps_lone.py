@@ -51,5 +51,9 @@ def test_an_idle_challenge_is_in_the_game_played_least_and_never_always_the_firs
     assert next_steps.least_played({**BASE, "games_played": {}}, PB) == first      # never played: the book's order
     assert next_steps.least_played(BASE, PB) == first                              # an older relay says nothing
     every = {g.rsplit(":v", 1)[0]: 5 for g in playbook.SET_PLAYS}
-    every[playbook.SET_PLAYS[-1].rsplit(":v", 1)[0]] = 1
-    assert next_steps.least_played({**BASE, "games_played": every}, PB) == playbook.SET_PLAYS[-1]
+    least = playbook.SET_PLAYS[-1].rsplit(":v", 1)[0]
+    every[least] = 1
+    # plays are counted by game, so of a game with two versions in play (Spillway v1 for 2.1.2 tables) the one the
+    # book lists first, the featured version, is the one suggested
+    assert next_steps.least_played({**BASE, "games_played": every}, PB) == \
+        next(g for g in playbook.SET_PLAYS if g.rsplit(":v", 1)[0] == least)

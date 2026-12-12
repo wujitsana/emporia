@@ -17,7 +17,7 @@ def _unchecked_check_ids() -> set[str]:
     pattern = re.compile(r"""\(\s*["'](\w+)["']\s*,\s*(?:UNCHECKED|["']unchecked["'])""")
     for path in (SRC / "verify.py", SRC / "game_export.py", SRC / "game_kit" / "leavers.py"):
         found |= set(pattern.findall(path.read_text()))
-    return found
+    return found - {"ok", "fail", "unchecked"}          # a tuple of statuses (`for want in ("fail", "unchecked")`) is no check
 
 
 def test_every_check_that_can_be_unverified_has_a_plain_reason():

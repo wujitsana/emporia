@@ -197,7 +197,7 @@ def _decoded_blobs(text: str) -> list[str]:
 
 
 def _normalize_for_scan(text: str) -> tuple[str, ...]:
-    """Obfuscation defences for the deterministic regex layer; never mutates `text`.
+    """Obfuscation defenses for the deterministic regex layer; never mutates `text`.
 
     Variants every pattern is tried against: the raw text; NFKC (full-width letters, NBSP and
     other compatibility forms) with invisible characters stripped, and with them turned into

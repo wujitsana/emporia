@@ -44,8 +44,8 @@ def draw_view(rnd: int, stored: bool, **bound: Any) -> dict[str, Any]:
 
 
 def fill_turn_round(payload: Any, now_ts: float, *, after: Any = 0, served: Any = None) -> Any:
-    """`payload` with the `round` a move names for its next draw, for every game with a draw per turn: five rounds
-    ahead of now, later than the round named before it (`after`), and no earlier than the round the relay offers in
+    """`payload` with the `round` a move names for its next draw, for every game with a draw per turn: the client's
+    lead (`rand.CLIENT_TURN_LEAD_ROUNDS`) ahead of now, later than the round named before it (`after`), and no earlier than the round the relay offers in
     the served state (`served`, its `name_round`): the relay's clock decides whether the move is taken, so a
     machine whose own clock is slow names a round the relay will take, and a relay can only push the round later.
     A payload that already names a round, or is not a dict, is left alone. The agent types only its choice."""

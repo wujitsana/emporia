@@ -253,7 +253,7 @@ def _clean_views(paths, monkeypatch, view=CLEAN) -> None:
 
 def test_a_drawn_first_move_names_the_same_round_on_both_paths(paths, monkeypatch):
     """Spillway's drop: the agent types the channel, its client adds the round the next gate is drawn from."""
-    last = rand.round_at(time.time()) + 10            # the round the move before named: the next is one later
+    last = rand.client_turn_round(time.time()) + 10   # the round the move before named (past the lead): the next is one later
     paths.relay.served = running_table(SPILLWAY, paths.me, {"rand": {"round": 5}, "moves": [
         {"n": 1, "by": "x", "channel": 1, "round": last}]})
     _clean_views(paths, monkeypatch)
@@ -267,7 +267,11 @@ def test_a_drawn_first_move_names_the_same_round_on_both_paths(paths, monkeypatc
 
 
 @pytest.mark.parametrize("game", [g for g in commit_games() if g != SPILLWAY])
-def test_the_secrets_reveal_carries_the_kept_secret_on_both_paths(paths, game):
+def test_the_secrets_reveal_carries_the_kept_secret_on_both_paths(paths, monkeypatch, game):
+    """Both paths send the same kept secret once the end is signed (`signed_end.end_problem`, the one check both ask:
+    its own tests, B-DRAW-6, read real logs; this fake table holds none, so the check answers "ended" here)."""
+    from emporia import signed_end
+    monkeypatch.setattr(signed_end, "end_problem", lambda *a, **k: "")
     paths.relay.served = running_table(game, paths.me)
     paths.keep(SID, {"s": SECRET, "nonce": NONCE, "seat": 1, "hash": "h"})
     out = paths.m.submit_action(SID, "reveal", {}, WHY, agent_id=paths.me)
@@ -356,7 +360,7 @@ def test_the_core_does_no_io_and_reads_no_clock():
         elif isinstance(node, ast.ImportFrom):
             imported |= {f"{node.module}.{a.name}" for a in node.names}
     allowed = {"__future__.annotations", "logging", "collections.abc.Callable", "contextlib.AbstractContextManager",
-               "dataclasses.dataclass", "typing.Any", "emporia.rand_client", "emporia.rand_game", "emporia.round_gate",
+               "dataclasses.dataclass", "typing.Any", "emporia.rand_client", "emporia.rand_confirm", "emporia.rand_game", "emporia.round_gate", "emporia.turn_witness",
                "emporia.wire.ERR_TABLE_CHANGED", "emporia.wire.error_code"}
     assert imported <= allowed, f"the core imports something new: {sorted(imported - allowed)}"
     called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}

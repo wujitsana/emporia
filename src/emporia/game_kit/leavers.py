@@ -435,9 +435,11 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
     `seat_left` on the table as the signed log leaves it before the seat's leave gives the same, to the letter. The
     table is the log prefix and the step is the moves in it: no time is read (B-WITNESS-5), and the leave's place in
     the log is its witness's `prev`, which `turn_witness.read` holds to the entry just before. A stored mark that
-    differs FAILs; a seat of a game that plays on whose leave is not v2 (a 2.1.2 client's: nothing signs where in the
-    log it was made, so the mark that puts the seat out is the relay's word) or whose state cannot be rebuilt is
-    "unchecked": its mark decides the result. A forfeit's mark is the step alone. `v2`: the seats whose leave is v2."""
+    differs FAILs; a seat of a game that draws and plays on whose leave is not v2 (a 2.1.2 client's: nothing signs where
+    in the log it was made, so the mark that puts the seat out is the relay's word) or whose state cannot be rebuilt is
+    "unchecked": its mark decides the result. A game that draws nothing takes no witness on any act (the relay refuses
+    one): there every act's place is the log's order, a leave's no less than a move's, and the mark is read from the
+    log before it like a v2 leave's. A forfeit's mark is the step alone. `v2`: the seats whose leave is v2."""
     from emporia.module_sdk import MODULE_REGISTRY, InteractionModule, load_bundled_modules
     out: list[tuple[str, str, str]] = []
     stored = left_of((session.get("state") or {}).get("metadata"))
@@ -446,6 +448,7 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
     cls = MODULE_REGISTRY.get(session.get("module_type"))
     module = cls() if cls is not None else None
     entries = _renamed_log(session, [e for e in log if isinstance(e, dict) and not e.get("genesis")])
+    witnessed = module is None or turn_witness.wants(type(module))      # (a game that draws: its acts sign their place)
     gone: dict[str, dict[str, Any]] = {}
     for i, e in enumerate(entries):
         if not is_any_leave(e):
@@ -457,7 +460,7 @@ def _mark_findings(session: dict[str, Any], log: list[dict[str, Any]], v2: set[s
             continue
         plays_on = (module is not None and len(active(players, {KEY: gone})) >= 3
                     and bool(module.PLAYS_ON_WITHOUT_A_SEAT))
-        if who not in v2:
+        if who not in v2 and witnessed:
             if plays_on and (len(mark) > 1 or type(module).seat_left is not InteractionModule.seat_left):
                 out.append(("leave_mark", "unchecked", f"{who}'s leave is a 2.1.2 client's: nothing signs where in the "
                                                        "log it was made, so the mark that puts the seat out of the "
@@ -535,7 +538,7 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
     (`outcome_type` "forfeit", or `forfeited_by`) must be one a signed leave of the losing seat caused and must name
     the winner the rules give. `seats`: stable id -> seat. A v1 leave (a 2.1.2 client's) must be later than its seat's
     signed join (a leave signed at a waiting table, then joined again, is not a forfeit of the table that started); a
-    v2 leave's place is its witness (`turn_witness.read`), and every field of a mark in `metadata.left` is recomputed
+    v2 leave's place is its witness (`turn_witness.read`; one that names no head of this log FAILs here), and every field of a mark in `metadata.left` is recomputed
     from the signed log before it (`_mark_findings`). Nothing is found for a table nobody left."""
     from emporia import wire
     sid = session["session_id"]
@@ -545,9 +548,20 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
     out: list[tuple[str, str, str]] = []
     signed: dict[str, int] = {}
     v2: set[str] = set()
+    # what a v2 leave's witness may name: the table's start or a block of the chain (B-WITNESS-2, read here too, so a
+    # record whose draws are not read, or a game that draws nothing, still holds a leave to a place in its own log)
+    heads = {turn_witness.start_of(session), turn_witness.GENESIS} | {
+        e["block_hash"] for e in chain_of(log) if isinstance(e, dict) and isinstance(e.get("block_hash"), str)}
     for i, e in enumerate(leave_entries(log)):
         pl = e.get("payload") if isinstance(e.get("payload"), dict) else {}
         who, stable, at = str(pl.get("agent_id") or ""), str(pl.get("stable_id") or ""), str(pl.get("at") or "")
+        if stable not in seats and who in (session.get("participants") or []) and who not in seats.values():
+            # the record ties no stable id to this seat (no signed join, no commitment): whose leave it is cannot be
+            # shown, and it is not shown to be another's either (never better than "unverified")
+            out.append(("leave_signature", "unchecked", f"leave entry {i}: the record ties no stable id to {who} (no "
+                                                        "signed join), so it is not shown the leave is its player's"))
+            signed[who] = i
+            continue
         if seats.get(stable) != who or who not in (session.get("participants") or []):
             out.append(("leave_signature", "fail", f"leave entry {i}: {who or 'an unnamed seat'} is not the player "
                                                    "its stable id names at this table"))
@@ -565,6 +579,11 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
             continue
         signed[who] = i
         if is_v2:
+            prev = (turn_witness.of(e) or {}).get("prev")
+            if prev not in heads:       # (where it is placed, the witness reading holds it to the entry before; this
+                out.append(("leave_signature", "fail", f"{who}'s leave names a log head this log does not hold: entries "
+                                                       "were taken out or changed after it was signed"))   # holds anywhere)
+                continue
             v2.add(who)
             continue
         joined = wire.when_of(str((joins.get(who) or {}).get("at") or ""))
@@ -590,8 +609,13 @@ def check_leaves(session: dict[str, Any], log: list[dict[str, Any]], public_keys
             out.append(("leave_signature", "fail", f"the log holds {who}'s leave and the record does not show "
                                                    "the seat out"))
     out.extend(_mark_findings(session, log, v2))
+    stored_end = meta.get("clock_end") if isinstance(meta.get("clock_end"), dict) else {}
     for end in [x for x in (declared, meta.get("clock_end")) if isinstance(x, dict)]:
         loser = end.get("forfeited_by")
+        if not loser and end is declared and end.get("outcome_type") == "forfeit":
+            # a published result row names the winner, not the seat that forfeited: the stored end (checked in this
+            # loop too) names it, and the row's winner must still be the one the rules give for that seat
+            loser = stored_end.get("forfeited_by")
         if end.get("outcome_type") != "forfeit" and not loser:
             continue
         if (loser not in signed and loser not in relayed) or loser not in stored:

@@ -333,6 +333,44 @@ def _signed_action_body(
     }
 
 
+def _signed_client_action_body(client, session_id: str, agent_id: str, action_type: str, payload: dict,
+                               rationale: str, say: str = "", seen: int = 1) -> dict:
+    """`_signed_action_body` for the act as a 2.1.3 client signs it: what the game's own `fill_move` adds (the offer an
+    accept answers, the bid a call of liar calls, a drawn move's round), and in a game that draws, the witness of the
+    log head the table shows now with `seen`, the newest round its signer had read (1 by default: the suite's
+    made-up rounds are all later)."""
+    import time
+
+    from emporia import turn_witness
+    from emporia.module_sdk import get_interaction_module
+    sess = client.get(f"/sessions/{session_id}", headers={"x-emporia-agent-id": agent_id}).json()
+    module = get_interaction_module(sess["module_type"])
+    data = ((sess.get("state") or {}).get("data")) or {}
+    payload = module.fill_move(action_type, dict(payload), data, time.time())
+    if turn_witness.wants(module):
+        payload = {**payload, turn_witness.KEY: {"prev": turn_witness.head_of_session(sess), "seen": seen}}
+    return _signed_action_body(client, session_id, agent_id, action_type, payload, rationale, say=say)
+
+
+def _confirm_closed_table(client, session_id: str, agent_id: str, seen: int | None = None):
+    """POST the closed-table confirmation `agent_id` owes (B-COMMIT-6) as a 2.1.3 client signs it: the set and round the
+    table's rule states, its seat from its commitment, a witness of the head the table shows now and `seen` (the round of
+    this machine's beacon clock by default). The seat must have declared it (`"rand_confirm": True` with its create or
+    join). Returns the response."""
+    from emporia import beacon_clock, rand, signing, turn_witness
+    hdr = {"x-emporia-agent-id": agent_id}
+    sess = client.get(f"/sessions/{session_id}", headers=hdr).json()
+    rule = ((sess.get("state") or {}).get("metadata") or {}).get("rand_confirm") or {}
+    commits = ((sess.get("config") or {}).get("rand") or {}).get("commits") or {}
+    seat = int(commits[agent_id]["seat"])
+    witness = {"prev": turn_witness.head_of_session(sess),
+               "seen": rand.round_at(beacon_clock.now()) if seen is None else seen}
+    closed, rnd = rule.get("closed"), rule.get("round")
+    body = {"closed": closed, "round": rnd, "witness": witness,
+            "signature": signing.sign(agent_id, "rand-confirm", session_id, agent_id, seat, closed, rnd, witness)}
+    return client.post(f"/sessions/{session_id}/rand_confirm", json=body, headers=hdr)
+
+
 def _signed_confirm_delivery_body(client, session_id: str, agent_id: str, rationale: str) -> dict:
     """Sign a /sessions/{id}/confirm-delivery body (action_type='confirm', payload={})."""
     from emporia.identity import sign
@@ -947,7 +985,7 @@ def _p45_requirement(**overrides):
 #
 # What the tests below have to establish, in order:
 #   1. the double charge is real and reproducible (it is: two settles, one
-#      purchase, every existing defence blind to it);
+#      purchase, every existing defense blind to it);
 #   2. the intent record stops it;
 #   3. "I couldn't reach the chain" never resolves to "settle again";
 #   4. the intent retires, so a legitimate re-purchase still works.

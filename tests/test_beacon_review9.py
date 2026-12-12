@@ -268,9 +268,10 @@ def test_a_relay_too_far_behind_for_any_turn_round_says_so_once_and_names_its_ow
         assert round_gate.clocks_apart(corrected, local) is apart, behind
         if not apart:
             assert gate.ok, (behind, gate.words)
-            assert "Send round" in round_gate.check("turn", offered - 5, corrected, local=local).words
+            late = offered - rand.CLIENT_TURN_LEAD_ROUNDS          # the round of now: too early for a turn
+            assert "Send round" in round_gate.check("turn", late, corrected, local=local).words
             continue
-        for named in (offered, offered - 5, rand.round_at(local) + 5, "x"):
+        for named in (offered, offered - rand.CLIENT_TURN_LEAD_ROUNDS, rand.round_at(local) + 5, "x"):
             words = round_gate.check("turn", named, corrected, local=local).words
             assert f"this relay's clock is {behind} s behind the drand beacon" in words, (behind, named, words)
             assert "its operator: set the relay machine's clock" in words and "Send round" not in words

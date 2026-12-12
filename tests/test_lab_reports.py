@@ -130,7 +130,8 @@ def test_verify_lists_every_move_with_whose_signature_it_is_and_ties_the_stored_
     record = _tesseract(beacon_relay).record
     report = verify_game(**record)
     assert report["verdict"] == "ok", [f for f in report["findings"] if f["status"] == "fail"]
-    logged = [e for e in record["log"] if not e.get("genesis")]
+    from emporia.game_kit import leavers
+    logged = [e for e in record["log"] if not e.get("genesis") and not leavers.not_a_move(e)]   # a confirmation is no move
     assert report["moves_coverage"] == "complete"
     assert report["moves_checked"] == dict(Counter(e["sender"] for e in logged))
     assert [(m["by"], m["action"], m["signature"]) for m in report["moves"]] == \

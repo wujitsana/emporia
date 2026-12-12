@@ -118,6 +118,30 @@ def read(get: Any, sess: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, d
     return log, agents
 
 
+def tied_key(stable: str, who: dict[str, Any]) -> Any:
+    """The signing key a relay serves for an agent (`who`, its agent document), tied to `stable` (the hash of its first
+    key, the key log linking the later ones), or None when it cannot be tied: the relay's word for a key is worth
+    nothing here. The one tie of a served key to a signed stable id."""
+    from emporia import identity, wire
+    pub = str(who.get("public_key_hex") or "")
+    windows = wire.key_log_windows(stable, who.get("key_log"), identity.verify, pub) if stable and pub else []
+    return identity.SigningKey(pub, windows) if windows else None
+
+
+def keys_by_join(session: dict[str, Any], agents: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], str]:
+    """`(keys, why)` for a game with no commitments (a round named at its creation): each seat's key tied to the stable
+    id its signed creation or join carries. Whether that entry is the seat's own signature is the join check's
+    (`verify`'s `join_signature`); `({}, why)` when any seat's key cannot be tied."""
+    joins = (session.get("creation") or {}).get("joins") or {}
+    keys: dict[str, Any] = {}
+    for p in session.get("participants") or []:
+        key = tied_key(str((joins.get(p) or {}).get("stable_id") or ""), agents.get(p) or {})
+        if key is None:
+            return {}, f"the key this relay serves for {p} cannot be tied to the stable id its signed join carries"
+        keys[p] = key
+    return keys, ""
+
+
 def pinned_keys(session_id: str, commits: dict[str, Any], agents: dict[str, dict[str, Any]]) -> tuple[dict[str, Any], str]:
     """`(keys, why)`: each player's signing key, tied to the stable id its commitment carries (the hash of its first
     key, the key log linking the later ones), and `why` is empty when each is shown to be the one that signed its
@@ -131,12 +155,9 @@ def pinned_keys(session_id: str, commits: dict[str, Any], agents: dict[str, dict
         if not isinstance(c, dict):
             return {}, f"the commitment listed for {p} cannot be read"
         stable = str(c.get("stable_id") or "")
-        who = agents.get(p) or {}
-        pub = str(who.get("public_key_hex") or "")
-        windows = wire.key_log_windows(stable, who.get("key_log"), identity.verify, pub) if stable and pub else []
-        if not windows:
+        key = tied_key(stable, agents.get(p) or {})
+        if key is None:
             return {}, f"the key this relay serves for {p} cannot be tied to the stable id its commitment carries"
-        key = identity.SigningKey(pub, windows)
         try:
             signed = wire.signed_rand_commit_payload(session_id, stable, c["seat"], c["hash"], c["beacon_round"], c["at"])
             at_key = identity.signing_key_for(key, c.get("at"))

@@ -59,20 +59,28 @@ def read_log(relay: str, session_id: str) -> list | None:
     return chain if isinstance(chain, list) else None
 
 
-def pinned_keys(relay: str, session: dict) -> dict | None:
+def pinned_keys(relay: str, session: dict, created: bool = False) -> dict | None:
     """Each player's signing key, tied to the stable id its commitment carries (the hash of its first key; a key log
-    links the later ones), or None when any player's key cannot be tied that way: the relay's word for a key is
-    worth nothing here, so a key it serves that does not hash to the signed stable id is never used."""
+    links the later ones), or for a round named at creation (`created`: no commitments) the stable id its signed join
+    carries; None when any player's key cannot be tied that way: the relay's word for a key is worth nothing here, so a
+    key it serves that does not hash to the signed stable id is never used."""
     from emporia import beacon_game, signed_end
-    by_player, _, problem = beacon_game.signed_commitments(session)
-    if problem or not by_player:
-        return None
+    if created:
+        players = list(session.get("participants") or [])
+    else:
+        by_player, _, problem = beacon_game.signed_commitments(session)
+        if problem or not by_player:
+            return None
+        players = list(by_player)
     agents: dict = {}
-    for p in by_player:
+    for p in players:
         try:
             agents[p] = get_json(f"{relay.rstrip('/')}/agents/{p}")
         except (urllib.error.URLError, ValueError, OSError):
             return None
+    if created:
+        keys, _ = signed_end.keys_by_join(session, agents)
+        return keys or None
     # the same tie the clients make; a commitment whose signature is not its key's keeps the keys (`check_record` says FAIL)
     keys, _ = signed_end.pinned_keys(session["session_id"], by_player, agents)
     return keys if len(keys) == len(by_player) else None
@@ -270,10 +278,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  UNVERIFIED {text}")
         say_not_proven([verdict_words.reason_of({"check": "rand", "detail": text})])
 
-    keys = pinned_keys(args.relay, session)
-    if keys is None:
+    keys = pinned_keys(args.relay, session, created)
+    if keys is None and created:
+        unsure("player keys: not tied (a player's key could not be tied to the stable id its signed join carries): the "
+               "moves' signatures are not checked")
+    elif keys is None:
         unsure("commitment signatures: not checked (a player's key could not be tied to the stable id its commitment "
                "carries): the commitments, their times and their seats are the relay's word")
+    elif created:
+        print("  the moves' signatures are checked below against keys tied to each player's signed join")
     else:
         print("  the commitments' signatures are checked below against keys tied to each player's stable id")
     ahead = " (at least 10 rounds, 30 s, after it was signed)"

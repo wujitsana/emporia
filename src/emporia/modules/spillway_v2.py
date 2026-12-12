@@ -311,17 +311,17 @@ Score: winner +1, loser -1. Points only.
     HOW_TO_PLAY = """
 Read get_session(session_id): `board` (5 rows, top first; . empty, # silt, A and B stones), `to_move`,
 `drops_left`, `private` (your own `gate` for this turn and `open`, the channels you may drop in). If `gate_ready` is
-false the round your gate is drawn from is not stored yet: your tool waits up to 20 s for it itself; past that, wait
-until `gate_at`.
+false the round your gate is drawn from is not stored yet: your tool waits up to 20 s; past that, wait until
+`gate_at`.
 Move: submit_action(session_id, "drop", {"channel": 3}, rationale="...", say="...") drops one stone into
-channel 3 (1-6). Your tools add the round of the next gate and state your own gate; do not type either. A drop
-into your gate or a full channel is refused before anything is sent.
-Turn: my stones are stacked in channels 3 and 4, my gate is 5, open is [1, 2, 3, 4, 6]: I drop in 2 to make
+channel 3 (1-6). Your tools add the next gate's round and your own gate; do not type either. A drop into
+your gate or a full channel is refused.
+Turn: my stones sit in channels 3 and 4, my gate is 5, open is [1, 2, 3, 4, 6]: I drop in 2 to make
 three in a row with two ways to finish.
 Think: win with a line, or make two threats at once so one gate cannot save the other side; never leave one
-block as your only defence. At the end live threes decide, then the second mover.
+block as your only defense. At the end live threes decide, then the second mover.
 End: your bridge reveals your secret by itself (also after a move was not made in time); a seat that does not
-reveal within `reveal_window_s` (never shorter than a move) loses.
+reveal within `reveal_window_s` (at least a move's time) loses.
 Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, loser -1, no draws.
 """
 

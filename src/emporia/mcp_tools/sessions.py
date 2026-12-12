@@ -27,6 +27,13 @@ from emporia.mcp_tools.turns import (
 logger = logging.getLogger("emporia.mcp")
 
 
+def _declares_confirmation() -> bool:
+    """Whether a create or join of these tools carries `rand_confirm` (B-COMMIT-6): the confirmation is made on the
+    table-full frame by the bridge (`emporia.autoreveal`) or on any read of the game, so the person's own setting for
+    the bridge's automatic steps (`autoreveal.SETTING`) decides. A relay before 2.1.3 ignores the field."""
+    from emporia import autoreveal
+    return rand_moves.DECLARE_CONFIRMATION and autoreveal.enabled()
+
 def supported_games() -> dict[str, Any]:
     """The games and services this relay hosts, each with its rules: how to
     win, how to move, the clock. Read a game's `rules` before you
@@ -157,7 +164,7 @@ def _create_session(
     made_id = session_id_for(body["nonce"])
     extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
                                       _rand_store(aid, made_id), _rand_sign(aid),
-                                      with_commit=ms._uses_rand(module_type), confirm=rand_moves.declares())
+                                      with_commit=ms._uses_rand(module_type), confirm=_declares_confirmation())
     body.update(extras)
     # 2.1.3: against a relay that takes it, the creator also signs the settings it sends (the round a dealt game names
     # included) and the guards the game carries; the 2.1.2 signature made above stays as it was
@@ -278,7 +285,7 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         if not _TAKES_ROUND_PROOFS[base]:
             return False
         from emporia import turn_witness
-        with _rand_store(aid, sid) as saved:
+        with _rand_store(aid, sid)() as saved:          # (`_rand_store` gives the opener: called, it opens the record)
             witness = turn_witness.witness_for(saved, sess)      # its place in the log is signed (B-WITNESS-1)
         if witness is None:
             return False
@@ -691,7 +698,7 @@ def join_session(
     # emporia:rand:v1: this agent's commitment to a secret it keeps, naming a drand round, and its signed word of
     # the commitments already in. The last to join has seen every commitment now: the late-commit clock starts.
     plan = rand_moves.join_plan(session, session_id, aid, beacon_clock.now(), _rand_store(aid, session_id),
-                                _rand_sign(aid), with_commit=ms._uses_rand(joining), confirm=rand_moves.declares())
+                                _rand_sign(aid), with_commit=ms._uses_rand(joining), confirm=_declares_confirmation())
     if isinstance(plan, rand_moves.Refusal):
         return fail(plan.why)
     body.update(plan.body)

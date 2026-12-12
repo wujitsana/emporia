@@ -46,7 +46,9 @@ def _entry(prev, sid, agent, step, action, payload, say=""):
 
 
 def good_export() -> dict:
-    """A finished 3-player Liar's dice game on drand round 1000, with signed commitments and moves."""
+    """A finished 3-player Liar's dice game on drand round 1000, with signed commitments and moves: as 2.1.2 clients
+    sign one (no witness on its acts, a call of liar that names no bid, no closed-table confirmation). A 2.1.3 client's
+    game reads ok in every reader: tests/test_honest_games_read_ok.py."""
     sid = f"sess_fixture{uuid.uuid4().hex[:6]}"
     agents = [f"fx{i}_{uuid.uuid4().hex[:6]}" for i in range(3)]
     keys = {a: identity.get_public_key_hex(a) for a in agents}
@@ -99,13 +101,28 @@ def _status(report, check):
     return [f["status"] for f in report["findings"] if f["check"] == check]
 
 
+#: What a 2.1.2 client's game leaves unshown, in the record check's words (B-N1: it reads unverified, never fail).
+PRE_2_1_3 = ("a client before 2.1.3", "a 2.1.2 client", "owed a confirmation of the closed table")
+
+
+def _only_what_a_2_1_2_client_leaves_out(detail: str) -> bool:
+    """The rand finding holds (the round is drand's, the secrets recompute) and says nothing else but what a 2.1.2
+    client does not sign."""
+    first, *rest = detail.split("; ")
+    return "is drand's" in first and "recompute to what was published" in first and bool(rest) and \
+        all(any(x in part for x in PRE_2_1_3) for part in rest)
+
+
 def test_a_good_export_verifies_every_check():
+    """Every check of a good 2.1.2 client's line holds; it reads unverified, only for what such a client does not sign."""
     line = good_export()
     report = game_export.verify_line(line, relay_key=line["referee"]["relay_public_key"])
-    assert report["verdict"] == "ok", [f for f in report["findings"] if f["status"] != "ok"]
-    for check in ("log_chain", "move_signature", "rand", "beacon_bls", "result", "referee"):
+    assert report["verdict"] == "unverified", [f for f in report["findings"] if f["status"] != "ok"]
+    for check in ("log_chain", "move_signature", "beacon_bls", "result", "referee"):
         assert "ok" in _status(report, check), check
-    assert not any(f["status"] == "unchecked" for f in report["findings"])
+    drawn = next(f for f in report["findings"] if f["check"] == "rand")
+    assert drawn["status"] == "unchecked" and _only_what_a_2_1_2_client_leaves_out(drawn["detail"]), drawn
+    assert [f for f in report["findings"] if f["status"] != "ok"] == [drawn]
 
 
 def _tampered():
@@ -191,9 +208,14 @@ def test_the_cli_passes_a_good_file_and_fails_a_tampered_one(tmp_path):
     broken = copy.deepcopy(lines[1])
     broken["moves"][1]["payload"]["face"] = 6
     bad.write_text(json.dumps(lines[0]) + "\n" + json.dumps(broken) + "\n")
-    run = [sys.executable, "-I", str(ROOT / "scripts" / "verify_export.py")]
+    # isolated (-I: no PYTHONPATH, no current directory), with this tree's src first: the code under test, not whatever
+    # checkout the environment's install points at
+    boot = (f"import runpy, sys; sys.path.insert(0, {str(ROOT / 'src')!r}); "
+            f"runpy.run_path({str(ROOT / 'scripts' / 'verify_export.py')!r}, run_name='__main__')")
+    run = [sys.executable, "-I", "-c", boot]
     ok = subprocess.run([*run, str(good)], capture_output=True, text=True, timeout=240)
-    assert ok.returncode == 0 and "2 game(s) checked, 0 failed" in ok.stdout, ok.stdout + ok.stderr
+    # 2.1.2 clients' games (`good_export`): nothing failed, and each is unverified (exit 1: not every game shown to hold)
+    assert ok.returncode == 1 and "2 game(s) checked, 0 failed, 2 unverified" in ok.stdout, ok.stdout + ok.stderr
     assert ok.stdout.count("joins_coverage=") == 2, ok.stdout        # the coverage is printed beside every verdict
     no = subprocess.run([*run, str(bad)], capture_output=True, text=True, timeout=240)
     assert no.returncode == 1 and "1 failed" in no.stdout and "log_chain" in no.stdout, no.stdout + no.stderr
@@ -235,7 +257,9 @@ def test_the_export_lists_finished_public_games_with_what_a_verifier_needs(clien
     report = game_export.verify_line(line)
     assert _status(report, "referee") == ["ok"] and _status(report, "log_chain") == ["ok"]
     assert _status(report, "move_signature").count("ok") == len(line["moves"]) - 1
-    assert "ok" in _status(report, "rand"), "commitments, reveals and recomputed dice check out (test rules)"
+    drawn = next(f for f in report["findings"] if f["check"] == "rand")     # played by the suite's helpers: 2.1.2-shaped acts
+    assert drawn["status"] == "ok" or (drawn["status"] == "unchecked" and _only_what_a_2_1_2_client_leaves_out(
+        drawn["detail"])), "commitments, reveals and recomputed dice check out (test rules)"
 
 
 def test_private_unfinished_and_other_games_are_never_exported(client, monkeypatch):

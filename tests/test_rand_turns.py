@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import game_export, rand, rand_game
+from emporia import beacon_clock, beacon_game, game_export, rand, rand_game, turn_witness
 from emporia import relay_server as rs
 from emporia.module_sdk import (
     MODULE_REGISTRY,
@@ -28,7 +28,7 @@ from emporia.routes import beacon as beacon_route
 from emporia.routes.sessions import _with_beacon
 from emporia.verify import verify_game
 from tests import beacon_chain as BC
-from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _confirm_closed_table, _register_keyed, _signed_action_body
 
 pytestmark = [pytest.mark.real_beacon, pytest.mark.usefixtures("beacon_chain")]
 
@@ -45,6 +45,9 @@ class TurnsGame(InteractionModule):
     USES_RAND = True
     REPLAY_WITH_RAND = True
     CHECKED_ACTIONS = ("step",)
+    # what it draws, as every beacon game declares it: a gate per turn from the round the step before named (its acts
+    # then carry a witness, B-WITNESS-1, and its seats confirm the closed table, B-COMMIT-6)
+    DRAWS = beacon_game.Draws(turn=beacon_game.Turn("step", log="moves", last_unused=True))
     RULES = "Pick 1-3 and name the next drand round; you may not pick the gate."
     MIN_PARTICIPANTS = MAX_PARTICIPANTS = 2
 
@@ -150,10 +153,13 @@ def _game(client):
     agents = [f"rt{i}_{uuid.uuid4().hex[:6]}" for i in range(2)]
     for a in agents:
         _register_keyed(client, a)
-    r = client.post("/sessions", json={"module_type": TURNS, "config": {}}, headers=_hdr(agents[0]))
+    # as 2.1.3 clients: each declares the closed-table confirmation, and the seat that did not join last sends it
+    r = client.post("/sessions", json={"module_type": TURNS, "config": {}, "rand_confirm": True}, headers=_hdr(agents[0]))
     assert r.status_code == 200, r.text
     sid = r.json()["session_id"]
-    r = client.post(f"/sessions/{sid}/join", json={"agent_id": agents[1]}, headers=_hdr(agents[1]))
+    r = client.post(f"/sessions/{sid}/join", json={"agent_id": agents[1], "rand_confirm": True}, headers=_hdr(agents[1]))
+    assert r.status_code == 200, r.text
+    r = _confirm_closed_table(client, sid, agents[0])
     assert r.status_code == 200, r.text
     return sid, agents
 
@@ -179,7 +185,14 @@ def _gate_now(sid):
     return rand_game.pick(data["rand"]["scope"], f"gate:{len(data['moves']) + 1}", sig, 3) + 1
 
 
-def _step(client, sid, who, pick=None, rnd="fill"):
+def _sight(client, sid, who):
+    """What `who` notes when a move lands (the `move_landed` notice): the head the table shows and the round it read it
+    at, the witness its next act signs (B-TURN-4)."""
+    sess = client.get(f"/sessions/{sid}", headers=_hdr(who)).json()
+    return {"prev": turn_witness.head_of_session(sess), "seen": rand.round_at(beacon_clock.now())}
+
+
+def _step(client, sid, who, pick=None, rnd="fill", witness=None):
     s = rs.load_session(sid)
     if pick is None:
         gate = _gate_now(sid)
@@ -190,14 +203,20 @@ def _step(client, sid, who, pick=None, rnd="fill"):
         payload["round"] += len(s["state"]["data"]["moves"])         # moves in one second still name later rounds
     elif rnd is not None:
         payload["round"] = rnd
+    if witness is not None:
+        payload[turn_witness.KEY] = witness
     return client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, "step", payload, WHY))
 
 
 def _play(client, sid, agents):
+    """Every move witnessed as 2.1.3 clients play: the mover read the head when the move before it landed, before that
+    move's round was out (the relay's notice), so each named round is covered by the other seat's reading."""
+    seen = _sight(client, sid, agents[0])
     for i in range(MOVES):
         _out(sid)
-        r = _step(client, sid, agents[i % 2])
+        r = _step(client, sid, agents[i % 2], witness=seen)
         assert r.status_code == 200, r.text
+        seen = _sight(client, sid, agents[(i + 1) % 2])
 
 
 # ── the round rule ───────────────────────────────────────────────────────────
@@ -242,7 +261,7 @@ def test_the_defaults_leave_every_existing_game_as_it_was():
 
 def test_fill_move_adds_the_round_and_the_state_is_what_replay_starts_from():
     g, now = TurnsGame(), 1_800_000_000.0
-    assert g.fill_move("step", {"pick": 2}, {}, now) == {"pick": 2, "round": rand.round_at(now) + 5}
+    assert g.fill_move("step", {"pick": 2}, {}, now) == {"pick": 2, "round": rand.client_turn_round(now)}
     assert g.fill_move("step", {"pick": 2, "round": 9}, {}, now) == {"pick": 2, "round": 9}
     final = {"rand": {"round": 11, "beacon_sig": "aa" * 48, "beacons": {"11": "aa" * 48, "20": "bb" * 48}}}
     st = g.replay_state({"participants": ["a", "b"], "config": {"rand": {"scope": "s", "commits": {}}},
@@ -307,6 +326,10 @@ def test_submit_action_fills_the_round_in_before_signing(client, monkeypatch):
     monkeypatch.setattr(m, "_bearer_request", fake_request)
     monkeypatch.setattr(m.signing, "sign", lambda *a, **k: "sig")
     monkeypatch.setattr(m, "_playbook_refusal_runner", lambda *a, **k: None)
+    # the seat's own view of the draws (its kept secret: the raw create kept it in the suite, not these tools) is not
+    # what this test reads: the move is let through it
+    from emporia import rand_client
+    monkeypatch.setattr(rand_client, "may_move", lambda *a, **k: "")
     gate = _gate_now(sid)
     pick = next(p for p in (1, 2, 3) if p != gate)
     out = m.submit_action(sid, "step", {"pick": pick}, WHY, agent_id=agents[0])

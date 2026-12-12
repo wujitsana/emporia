@@ -267,12 +267,15 @@ def _read_tool(tool, agent: str, sid: str) -> list[str]:
 
 
 def _normal_end(session: dict[str, Any]) -> str:
-    """Why the game did not end by its own moves ("" when it did): a clock end, a void, a forfeit or a leave."""
+    """Why the game did not end by its own moves ("" when it did): a clock end, a void, a forfeit or a leave. A stored
+    end (`clock_end`) whose result is the rules' own is normal: the last draw's round is published after the last act
+    (the turn lead), so the relay ends the table when it lands and stores the end it read then."""
+    abnormal = verify.CLOCK_TERMINATIONS | {"void", "left", "abandoned"}
     outcome = session.get("outcome") or {}
     meta = (session.get("state") or {}).get("metadata") or {}
-    if outcome.get("termination") in verify.CLOCK_TERMINATIONS | {"void", "left", "abandoned"}:
+    if outcome.get("termination") in abnormal:
         return f"ended by {outcome.get('termination')}"
-    if meta.get("clock_end") or meta.get("left") or meta.get("beacon_lost"):
+    if (meta.get("clock_end") or {}).get("termination") in abnormal or meta.get("left") or meta.get("beacon_lost"):
         return f"the relay marked the end ({sorted(k for k in ('clock_end', 'left', 'beacon_lost') if meta.get(k))})"
     return ""
 

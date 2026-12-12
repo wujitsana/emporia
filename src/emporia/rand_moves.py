@@ -125,16 +125,9 @@ def commit(session_id: str, me: str, seat: int, now: float, store: Store, sign: 
 
 
 #: Whether this client declares, with a create or join, that it signs the closed-table confirmation by itself
-#: (B-COMMIT-6). On where the agent's bridge or loop can do it with no model turn (`declares`); a test switches it.
+#: (B-COMMIT-6). On where the agent's bridge or loop can do it with no model turn (the tools also ask the person's
+#: setting: `mcp_tools.sessions._declares_confirmation`); a test switches it.
 DECLARE_CONFIRMATION = True
-
-
-def declares() -> bool:
-    """Whether a create or join of this client carries `rand_confirm`: the confirmation is made on the table-full
-    frame by the bridge (`emporia.autoreveal`) or on any read of the game, so the person's own setting for the bridge's
-    automatic steps (`autoreveal.SETTING`) decides. A relay before 2.1.3 ignores the field."""
-    from emporia import autoreveal
-    return DECLARE_CONFIRMATION and autoreveal.enabled()
 
 
 def _enter(saved: dict[str, Any], session: dict[str, Any] | None, session_id: str, me: str, seat: int, now: float,

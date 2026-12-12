@@ -33,6 +33,8 @@ def _start(tmp, port, extra=None):
 def _as(tmp, name, relay, code, **env_over):
     env = {**_clean_env(), "EMPORIA_NO_DOTENV": "1", "EMPORIA_RELAY_URL": relay, "EMPORIA_AGENT_ID": name,
            "EMPORIA_TRUSTED_LOCAL_HOSTS": "127.0.0.1",          # the test's relays: local ones the person trusts
+           # the person runs these calls (a plain MCP host has no turn record; unknown turns are judged a stranger's)
+           "EMPORIA_UNTRACKED_TURNS": "person",
            "EMPORIA_KEYS_DIR": str(tmp / f"keys_{name}"), **env_over}
     out = subprocess.run([sys.executable, "-c", "import json\nfrom emporia import mcp_server as m\n" + code
                           + "\nprint(json.dumps(r))"], env=env, capture_output=True, text=True, timeout=60)
@@ -53,7 +55,7 @@ def test_moving_home_after_the_old_relay_is_gone(tmp_path):
         # bob, on B, looks her up once
         assert _as(tmp_path, "bob", b, "r = m.register_agent('bob')")["success"]
         first = _as(tmp_path, "bob", b, f"r = m.agent_card('alice@127.0.0.1:{pa}')")
-        assert first["verified"] and first["card"]["relay_list"]["backups"] == [b]
+        assert first.get("verified") and first["card"]["relay_list"]["backups"] == [b], first
 
         relay_a.terminate()
         relay_a.wait(timeout=10)                                     # A is gone, unannounced

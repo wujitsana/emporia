@@ -18,7 +18,7 @@ from emporia import relay_server as rs
 from emporia.modules import blotto as BL
 from emporia.relay_server import app
 from emporia.verify import verify_game
-from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_client_action_body
 
 BLOTTO = "emporia:blotto:v2"
 WHY = "Putting everything on the heaviest field"
@@ -35,7 +35,8 @@ def _hdr(a):
 
 
 def _act(client, sid, who, action, payload):
-    r = client.post(f"/sessions/{sid}/action", json=_signed_action_body(client, sid, who, action, payload, WHY))
+    """An act signed as a 2.1.3 client signs it (with its witness): an honest game reads ok."""
+    r = client.post(f"/sessions/{sid}/action", json=_signed_client_action_body(client, sid, who, action, payload, WHY))
     assert r.status_code == 200, r.text
 
 

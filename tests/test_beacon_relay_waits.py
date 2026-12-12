@@ -17,10 +17,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-import time
-from datetime import UTC, datetime
 
-from emporia import beacon, beacon_game, identity, rand_game, signing
+from emporia import beacon, beacon_game, identity, rand_game, signing, turn_witness
 from emporia import relay_server as rs
 from emporia.beacon_game import needed_round
 from emporia.game_kit import leavers
@@ -48,10 +46,14 @@ def _blind(monkeypatch, chain) -> dict:
 
 
 def _hand(relay, sid: str, agent: str, rnd: int, sig: str, *, sign_for: int | None = None, flip: bool = False):
-    """The act of `agent` handing the relay round `rnd`'s signature `sig` (`POST /sessions/{id}/round`)."""
-    at = datetime.fromtimestamp(time.time(), UTC).isoformat()
-    signature = signing.sign(agent, "round-proof", sid, agent, sign_for or rnd, sig, at)
-    body = {"round": rnd, "beacon_signature": sig, "at": at, "signature": signature[::-1] if flip else signature}
+    """The act of `agent` handing the relay round `rnd`'s signature `sig` (`POST /sessions/{id}/round`), witnessed as the
+    tools do: the log head the table shows now and the newest round read when it was read."""
+    sess = relay.client.get(f"/sessions/{sid}", headers={"x-emporia-agent-id": agent}).json()
+    witness = turn_witness.witness_for({}, sess)
+    assert witness, f"the table shows no log head to witness: {str(sess)[:200]}"
+    signature = signing.sign(agent, "round-proof", sid, agent, sign_for or rnd, sig, witness)
+    body = {"round": rnd, "beacon_signature": sig, "witness": witness,
+            "signature": signature[::-1] if flip else signature}
     return relay.client.post(f"/sessions/{sid}/round", json=body, headers={"x-emporia-agent-id": agent})
 
 
@@ -291,7 +293,8 @@ def test_a_round_proof_is_not_a_move_and_its_signature_is_checked_like_a_leaves(
     assert _hand(relay, t.sid, t.agents[1], rnd, relay.chain.sig(rnd)).status_code == 200
     log, s = _log(relay, t), relay.raw(t.sid, t.agents[0])
     entry = leavers.round_proof_entries(log)[0]
-    assert leavers.not_a_move(entry) and leavers.moves_only(log) == [e for e in log if e is not entry]
+    assert leavers.not_a_move(entry) and leavers.moves_only(log) == \
+        [e for e in log if e is not entry and not leavers.is_confirm(e)]       # (the seats' confirmations are no moves)
     assert beacon_game.step_problem(log) == "", "no step of its own"
     keys = {a: identity.get_public_key_hex(a) for a in t.agents}
     seats = {signing.stable_of(a): a for a in t.agents}

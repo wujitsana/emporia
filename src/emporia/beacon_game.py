@@ -1039,7 +1039,8 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
             return FAIL, f"the stored beacon for round {b_round} is not drand's signature (pinned key)"
     if not sig:
         if lost_round_end_declared(session, published):
-            return UNCHECKED, "the relay ended the game as a void for a round it could not read: no hands were drawn"
+            return UNCHECKED, ("the relay ended the game as a void for a round it could not read: no hands were drawn, "
+                               "and that the round was out of its reach is the relay's word")
         if moves_recorded(data):
             return FAIL, ("moves or bids are recorded and the record holds no signature of the game's round: nothing "
                           "could have been dealt, so the record is not one a play produced")

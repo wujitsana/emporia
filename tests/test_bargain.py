@@ -19,7 +19,7 @@ from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.modules import bargain as B
 from emporia.relay_server import app
 from conftest import RAND_SECRETS, fake_beacon_sig, make_test_commit
-from tests.emporia_helpers import _register_keyed, _signed_action_body
+from tests.emporia_helpers import _register_keyed, _signed_action_body, _signed_client_action_body
 
 BARGAIN = "emporia:bargain:v2"
 POOL = (3, 2, 1)
@@ -47,9 +47,11 @@ def _game(client, config=None):
     return sid, a, b
 
 
-def _act(client, sid, who, action, payload=None, say=""):
-    return client.post(f"/sessions/{sid}/action",
-                       json=_signed_action_body(client, sid, who, action, payload or {}, WHY, say=say))
+def _act(client, sid, who, action, payload=None, say="", as_client=False):
+    """A signed act; `as_client`: as a 2.1.3 client signs it (the offer an answer names, the witness)."""
+    body = (_signed_client_action_body if as_client else _signed_action_body)(client, sid, who, action, payload or {},
+                                                                              WHY, say=say)
+    return client.post(f"/sessions/{sid}/action", json=body)
 
 
 def _hand(sid, who):
@@ -61,14 +63,14 @@ def _hand(sid, who):
                   bytes.fromhex(RAND_SECRETS[(sid, who)][0]))
 
 
-def _reveal(client, sid, who):
+def _reveal(client, sid, who, as_client=False):
     s, nonce = RAND_SECRETS[(sid, who)]
-    return _act(client, sid, who, "reveal", {"s": s, "nonce": nonce})
+    return _act(client, sid, who, "reveal", {"s": s, "nonce": nonce}, as_client=as_client)
 
 
-def _play_deal(client, sid, a, b, keep=None):
-    assert _act(client, sid, a, "offer", {"keep": keep or {"silk": 2, "amber": 1}}).status_code == 200
-    assert _act(client, sid, b, "accept").status_code == 200
+def _play_deal(client, sid, a, b, keep=None, as_client=False):
+    assert _act(client, sid, a, "offer", {"keep": keep or {"silk": 2, "amber": 1}}, as_client=as_client).status_code == 200
+    assert _act(client, sid, b, "accept", as_client=as_client).status_code == 200
 
 
 def _expire(sid, seconds_late=1, field="turn_started_at", window=None):
@@ -482,9 +484,9 @@ def test_verify_session_rechecks_a_finished_game_and_catches_forgery(client, mon
     from emporia.verify import verify_game
     monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == fake_beacon_sig(rnd))   # the BLS check: test_rand.py
     sid, a, b = _game(client)
-    _play_deal(client, sid, a, b)
-    _reveal(client, sid, a)
-    _reveal(client, sid, b)
+    _play_deal(client, sid, a, b, as_client=True)        # signed as 2.1.3 clients sign: an honest game reads ok
+    _reveal(client, sid, a, as_client=True)
+    _reveal(client, sid, b, as_client=True)
     record = _record(client, sid, a, b)
     record["relay_verdict"] = {**record["relay_verdict"], **_outcome(sid)[1]}     # with the published hands
     ok = next(f for f in verify_game(**record)["findings"] if f["check"] == "rand")
@@ -563,6 +565,8 @@ def test_the_mcp_tools_commit_on_create_and_join_and_reveal_from_the_local_secre
                                                            commit["at"]), commit["signature"],
                            identity.get_public_key_hex(me)), "seat = players already seated"
     assert not rand.commit_round_problem(commit["at"], commit["beacon_round"]) and "s" not in commit
+    from emporia import signed_end
+    monkeypatch.setattr(signed_end, "end_problem", lambda *a, **k: "")     # the signed end: tests/test_beacon_signed_end.py
     m.submit_action("sess_t", "reveal", {}, WHY, agent_id=me)
     sent = posted[-1][1]["payload"]
     assert rand.commit_hash(bytes.fromhex(sent["s"]), bytes.fromhex(sent["nonce"])) == commit["hash"]

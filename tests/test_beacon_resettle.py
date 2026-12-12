@@ -10,7 +10,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from emporia import beacon_resettle, rand
+from emporia import beacon_resettle, rand_game
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module
 from emporia.routes import beacon as beacon_route
@@ -105,7 +105,7 @@ def test_a_finished_table_with_all_its_rounds_gets_its_win_and_ledger_rows_once(
 def test_a_game_the_move_clock_voided_reads_as_that_and_not_as_a_lost_beacon(client, beacon_chain):
     sid, agents, mover, named = _after_one_drop(client, beacon_chain)
     beacon_chain.withhold(named)                        # never read
-    beacon_chain.advance(8000 * rand.PERIOD_S)          # published long ago: over six hours overdue, the mover as idle
+    beacon_chain.advance(rand_game.BEACON_GIVE_UP_S + 3600)   # published long ago: past the lost-round wait, the mover idle
     _complete(sid)
     beacon_resettle.settle()
     end = _end(sid)

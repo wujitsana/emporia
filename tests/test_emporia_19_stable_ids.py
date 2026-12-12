@@ -429,7 +429,7 @@ def test_rename_refuses_a_handle_someone_else_holds(client):
 @pytest.mark.skip(reason="the rename route is off (naming review F2: names are fixed); see tests/test_naming_fixes.py")
 def test_rename_applies_the_same_normalization_registration_does(client):
     """A rename that skipped `_normalize_agent_id()` would be a second door into
-    the namespace with different rules — the homoglyph and charset defences N2-7
+    the namespace with different rules — the homoglyph and charset defenses N2-7
     added at registration would simply not apply to it."""
     _register(client, "p47_norm")
 

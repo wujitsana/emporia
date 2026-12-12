@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 # has no Idempotency-Key, so a relay that dies between a successful
 # settlement and record_payment() leaves a payer who was charged, holds no
 # entitlement and no membership, and whose retry signs a *fresh* nonce. Every
-# defence in place caught the wrong thing — record_payment() dedupes on the
+# defense in place caught the wrong thing — record_payment() dedupes on the
 # transaction hash, and the chain's own nonce guard rejects a replay of the
 # same authorization. Neither sees a second, genuinely valid settlement for
 # one purchase.

@@ -94,7 +94,7 @@ def key32(ref: str, env: dict[str, str] | None = None) -> bytes:
 # without a fixed list of known credentials — not every name holding KEY or
 # SECRET, as this note once said (P201 found these passed). So the Emporia
 # platform plugin's plugin.yaml declares each of them `password: true`, which
-# puts them on that list for the profile it is installed in. That is defence
+# puts them on that list for the profile it is installed in. That is defense
 # in depth around the model, not a boundary (a deliberately disguised read
 # still gets through) — better than a key file, which has none of it.
 ENV_KEY_NAMES = {

@@ -689,7 +689,7 @@ def _config_practice(f: Forge) -> None:
 #: game -> (config key, the other value): a rule of the game the players' signed settings cover.
 RULE_KEYS: dict[str, tuple[str, Any]] = {
     BARGAIN: ("max_offers", 3), DICE: ("ones_wild", True), AUCTION: ("spread", 20), SPILLWAY: ("drops", 5), SPILLWAY2: ("drops", 5),
-    TESSERACT: ("move_time_limit_s", 777), BLOTTO: ("battlefields", 7),
+    TESSERACT: ("move_time_limit_s", 777), TESSERACT2: ("move_time_limit_s", 777), BLOTTO: ("battlefields", 7),
 }
 
 
@@ -730,11 +730,14 @@ def _config_claim_hash(f: Forge) -> None:
 
 
 def _config_guard_added(f: Forge) -> None:
-    """A guard the players never signed added to their claim."""
+    """A guard the players never signed added to their claim (the first one their claim does not carry)."""
+    from emporia import game_settings
     for s in f.sides:
         for j in s.joins.values():
             if isinstance(j.get("settings"), dict):
-                j["settings"]["guards"] = sorted({*j["settings"]["guards"], "creation"})
+                have = set(j["settings"]["guards"])
+                extra = next(g for g in game_settings.GUARDS if g not in have)
+                j["settings"]["guards"] = sorted({*have, extra})
 
 
 def _weights_needed(f: Forge) -> str:
@@ -1142,6 +1145,10 @@ def is_guard(path: tuple) -> bool:
         return False          # what the creator submitted (served, not checked offline) and the encryption keys
     if path[:4] == ("session", "state", "metadata", "participants"):
         return False          # the relay's copy of the seats: every check reads the session's own `participants`
+    if path[:4] == ("session", "state", "metadata", "rand_confirm") or path[:3] == ("final_state", "metadata", "rand_confirm"):
+        return False          # the relay's copy of the confirmations: a reader takes the log's entries as the evidence
+    if path[:3] == ("session", "payment_rules", "signed_settings"):
+        return False          # the relay's copy of the settings claims: a reader checks the signed joins' own
     if last in ("seen", "seen_signature", "beacon_sig", "signature") or "joins" in path:
         return True
     if root in ("log", "moves") and last in ("step_number", "rationale"):

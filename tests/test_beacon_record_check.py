@@ -193,7 +193,8 @@ def test_verify_the_export_check_and_the_script_agree_on_every_case(module_type,
             assert _rand(report)["status"] == "ok" and _rand(checked)["status"] == "ok"
             # the script reads no keys here (a relay serves them only to a signed-in caller): the commitments are the
             # relay's word, which it says, and exits 3 (B-VERIFY-8); every other check holds
-            assert code == 3 and "UNVERIFIED commitment signatures: not checked" in out and "  FAIL" not in out, out
+            assert code == 3 and ("UNVERIFIED commitment signatures: not checked" in out      # (a round named at
+                                  or "UNVERIFIED player keys: not tied" in out) and "  FAIL" not in out, out   # creation)
             continue
         mine, theirs = _rand(report), _rand(checked)
         assert report["verdict"] == "fail" and mine["status"] == "fail", f"verify passes a forged {case}: {mine}"
@@ -205,8 +206,9 @@ def test_verify_the_export_check_and_the_script_agree_on_every_case(module_type,
         if (case, module_type) in SCRIPT_CANNOT:
             continue
         assert code == 1, f"the script passes a forged {case}:\n{out}"
-        if case == "commitment":          # with no keys: the secret revealed against it shows the change
-            assert "'s reveal: " in out or "signed a different set of earlier commitments" in out, out
+        if case == "commitment":          # with no keys: the secret revealed against it, or the closed-table rule, shows it
+            assert ("'s reveal: " in out or "signed a different set of earlier commitments" in out
+                    or "closed-table rule over a set or a round that is not the one" in out), out
         else:
             assert f"  FAIL {mine['detail']}\n" in out, f"the script does not give verify's reason:\n{out}"
     if RECORD == "inputs":
@@ -270,7 +272,9 @@ def _summary(lines: list[str]) -> int | None:
 
 def _script_keeps(got: dict[str, Any], want: dict[str, Any]) -> None:
     """The script prints every line it printed at the base, in order; what it adds is FAIL lines (the record check),
-    which its last line counts."""
+    which its last line counts (and, after an unverified summary, the line that says nothing was found wrong)."""
+    if got["out"][-1:] == [_script().NOTHING_WRONG] and got["code"] == 3:
+        got = {**got, "out": got["out"][:-1]}
     if want["code"] == 2 and not any(x.startswith("game ") for x in want["out"]):
         return          # the base read no draw here (a round named at creation): there is nothing to keep
     if _summary(want["out"]) is None:
@@ -287,7 +291,7 @@ def _script_keeps(got: dict[str, Any], want: dict[str, Any]) -> None:
     it = iter(lines)
     assert all(any(x == y for y in it) for x in before), f"a line the base printed is gone:\n{got['out']}\n{want['out']}"
     added = list((Counter(lines) - Counter(before)).elements())
-    new = [x for x in added if x.startswith(("  UNVERIFIED ", "  ok   ", "  the commitments' signatures"))]
+    new = [x for x in added if x.startswith(("  UNVERIFIED ", "  ok   ", "  the commitments' signatures", _NOT_PROVEN))]
     added = [x for x in added if x not in new]          # what is new since the base: the verdict "unverified" lines
     assert all(x.startswith("  FAIL ") for x in added), added
     failed = _summary(want["out"]) + len(added)
@@ -295,9 +299,13 @@ def _script_keeps(got: dict[str, Any], want: dict[str, Any]) -> None:
     assert _summary(got["out"]) == failed and got["code"] == (1 if failed else 3 if unverified else want["code"]), got
 
 
-#: What a record kept before 2.1.3 lacks: the closed-table confirmation (B-COMMIT-6). Its rand finding reads
-#: "unverified" now where the base said ok; nothing else about the record changed.
+#: What a record kept before 2.1.3 lacks: the closed-table confirmation (B-COMMIT-6) and the acts' witnesses
+#: (B-WITNESS-1). Its rand finding reads "unverified" now where the base said ok; nothing else about the record changed.
 _CONFIRMATION = "owed a confirmation of the closed table"
+_NO_WITNESS = "carry no witness (a client before 2.1.3)"
+_SINCE_BASE = (_CONFIRMATION, _NO_WITNESS)
+#: The script's indented line under an "unverified" line, saying what is not proven (new since the base).
+_NOT_PROVEN = "       not proven: "
 
 
 def _without_confirmation(got: dict[str, Any], want: dict[str, Any]) -> dict[str, Any]:
@@ -305,14 +313,16 @@ def _without_confirmation(got: dict[str, Any], want: dict[str, Any]) -> dict[str
     words: a finding that was ok and is unchecked only for the missing confirmation, the script's line for it and its
     summary. A finding that is anything else (a fail, another reason to be unchecked) is left as it is."""
     def findings(now: list[list[str]], then: list[list[str]]) -> list[list[str]]:
-        return [w if (g[0] == w[0] and w[1] == "ok" and g[1] == "unchecked" and _CONFIRMATION in g[2]) else g
-                for g, w in zip(now, then, strict=False)] + now[len(then):]
+        return [w if (g[0] == w[0] and w[1] == "ok" and g[1] == "unchecked" and any(x in g[2] for x in _SINCE_BASE))
+                else g for g, w in zip(now, then, strict=False)] + now[len(then):]
     out = {**got, "verify": findings(got["verify"], want["verify"]), "export": findings(got["export"], want["export"])}
     lines = list(got["script"]["out"])
     base_ok = next((x for x in want["script"]["out"] if x.startswith("  ok   commitments are the players' own")), None)
-    at = next((i for i, x in enumerate(lines) if x.startswith("  UNVERIFIED ") and _CONFIRMATION in x), None)
+    at = next((i for i, x in enumerate(lines) if x.startswith("  UNVERIFIED ") and any(y in x for y in _SINCE_BASE)), None)
     if base_ok is not None and at is not None and want["script"]["code"] == 0:
         lines[at] = base_ok
+        if at + 1 < len(lines) and lines[at + 1].startswith(_NOT_PROVEN):
+            del lines[at + 1]
         script = {**got["script"], "out": lines}
         if not any(x.startswith("  UNVERIFIED ") for x in lines):      # nothing else is unverified: the base's summary
             script = {"code": 0, "out": lines[:-1] + [want["script"]["out"][-1]]}
@@ -352,12 +362,22 @@ def test_the_recorded_results_are_the_ones_the_base_gave(module_type, case, monk
         replay_ok = ["replay", "ok"]
         want = {**want, "verify": [g if (w[:2] == ["replay", "fail"] and g[:2] == replay_ok) else w
                                    for w, g in zip(want["verify"], got["verify"], strict=False)] + want["verify"][len(got["verify"]):]}
+    if case != "true":
+        # a forged record may fail one more check now (2.1.3 replays the moves against the forged draw too); every
+        # finding the base gave is still there, word for word, and what is added is a failure
+        extra = [g for g in got["verify"] if g not in want["verify"]]
+        assert all(g[1] == "fail" for g in extra), extra
+        got = {**got, "verify": [g for g in got["verify"] if g not in extra]}
     assert got["verify"] == want["verify"]
     # the forger changes the line's rand block, not the copy in its settings: the line's check of the two (the twin of
     # B-COMMIT-4) adds its FAIL; nothing else may differ, and the forged line still fails what it failed at the base
     twin = ["rand_block", "fail", "the commitments in the line's settings are not the ones in its rand block"]
     if case in ("window", "commitment"):
         got = {**got, "export": [f for f in got["export"] if f != twin]}
+    if case != "true":          # as for verify above: a forged line may fail one more check, never fewer
+        extra = [g for g in got["export"] if g not in want["export"]]
+        assert all(g[1] == "fail" for g in extra), extra
+        got = {**got, "export": [g for g in got["export"] if g not in extra]}
     assert got["export"] == want["export"]
     _script_keeps(got["script"], want["script"])
 

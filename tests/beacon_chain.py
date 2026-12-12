@@ -666,8 +666,9 @@ class Table:
         self.last = {"agent": agent, "tool": name, "answer": got}
         return None
 
-    def open(self) -> Table:
-        """The first agent makes the table (an open challenge), the others join it."""
+    def open(self, pause: Any = None) -> Table:
+        """The first agent makes the table (an open challenge), the others join it (`pause()`, when given, before each
+        join: a schedule's moment between joins)."""
         try:
             from emporia import rand_moves
         except ImportError:             # a release before 2.1.3's client (the N-1 rig's 2.1.2): it declares nothing
@@ -679,6 +680,8 @@ class Table:
             assert made.get("success") is True, f"{self.game.module_type}: the table was not made: {made}"
             self.sid = made["session_id"]
             for a in self.agents[1:]:
+                if pause is not None:
+                    pause()
                 got = self.tool(a, "join_session", self.sid)
                 assert got.get("success") is True, f"{self.game.module_type}: {a} did not join: {got}"
             if self.confirms and self.game.commits:
@@ -731,8 +734,14 @@ class Table:
         return self.game.step(self, s)
 
     def wait(self) -> None:
-        """Nothing could be done: a round is not out yet. One turn's lead later it is."""
-        self.chain.advance((self.chain.rand.CLIENT_TURN_LEAD_ROUNDS + 1) * self.chain.rand.PERIOD_S)
+        """Nothing could be done: a round is not out yet. One turn's lead later it is; a draw the served board names
+        (`need_round`: Tesseract v2 draws the round after its open deadline, two move limits out) once it is published."""
+        board = data_of(self.state()).get("board")
+        need = board.get("need_round") if isinstance(board, dict) else None
+        if isinstance(need, int) and not self.chain.published(need):
+            self.chain.to_round(need, after=1.0)
+        else:
+            self.chain.advance((self.chain.rand.CLIENT_TURN_LEAD_ROUNDS + 1) * self.chain.rand.PERIOD_S)
         if self.sweep:
             self.sweep()
 
