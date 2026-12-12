@@ -201,7 +201,7 @@ _agent_wallet.APPROVER = _ask_operator
 # ============================================================================
 # Dashboard Bearer auth for our own outbound calls
 # ============================================================================
-# _dashboard_agent_id() only accepts a Bearer JWT (P261: no header trust at all).
+# relay_auth.dashboard_agent_id() only accepts a Bearer JWT (P261: no header trust at all).
 # Without one, our own reads of a participants-only session (any research/
 # service/code-review session — the paid modules) 403, including the pre-fetch this
 # process needs just to read step_number and sign its own turn. This obtains and caches

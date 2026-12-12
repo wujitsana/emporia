@@ -5,7 +5,10 @@ checks (`rs._require_caller_is`, `rs._require_registered`, ...) while five route
 same `_caller`. They live here now, as plain functions and as FastAPI dependencies (`Depends(relay_auth.caller)`).
 
 Read each name through the module (`relay_auth.dashboard_agent_id(request)`), never `from ... import`, so a test
-patches one binding. `relay_server` keeps read-only aliases of the moved names for outside code; patch them here.
+patches one binding. `relay_server` keeps read-only aliases of the moved names for outside code; patch them here
+(assigning to an alias changes nothing, and a test guard refuses it). One exception: a `Depends(relay_auth.caller)`
+holds the function object it was given at import, so patching `relay_auth.caller` does not reach the routes; patch
+`relay_auth.dashboard_agent_id` (which `caller` calls) or use `app.dependency_overrides`.
 
 Three things still live in the hub, because they hold its in-memory state, and are reached lazily (`_hub()`):
 the token decoder (`_jwt_decode`: the relay's JWT secret, the session floors, the revocation sets), the relay's
@@ -109,6 +112,8 @@ def require_caller_is(agent_id: str, request: Request) -> None:
     Guards agent-scoped writes (inbox, subscriptions) whose path carries a bare
     agent_id with no other proof the caller actually controls that identity.
     """
+    if not agent_id:       # no agent named: never match an anonymous caller's None
+        raise HTTPException(403, "Not authorized to act as an unnamed agent")
     caller = dashboard_agent_id(request)
     owner = _hub()._relay_operator_id()
     if caller != agent_id and not (owner and caller == owner):
@@ -122,7 +127,7 @@ def require_operator(caller: str | None, action: str) -> None:
     operator" (it is set, but not to your key). N5 review R5 found
     trigger_federation_sync gave the same generic message either way, which reads
     as "authenticate as the right agent" when the real problem — on a default
-    install, where EMPORIA_AGENT_ID is unset — is that the action is unreachable by
+    install, where EMPORIA_OPERATOR_STABLE_ID is unset — is that the action is unreachable by
     anyone, including whoever would become the operator by setting it.
     """
     hub = _hub()
@@ -177,16 +182,13 @@ async def caller(request: Request) -> str | None:
     return dashboard_agent_id(request)
 
 
-def signed_in_as(message: str = SIGN_IN, *, registered: bool = False,
-                 rate_limited: bool = False) -> Callable[[Request], Awaitable[str]]:
+def signed_in_as(message: str = SIGN_IN, *, registered: bool = True,
+                 rate_limited: bool = True) -> Callable[[Request], Awaitable[str]]:
     """A dependency that yields the caller's agent id, 401 `message` without one; `registered` adds the 403 for an
     unregistered agent, `rate_limited` the 429 for one over its write budget."""
     async def dependency(request: Request) -> str:
         return resolve_signed_in(request, message, registered=registered, rate_limited=rate_limited)
     return dependency
-
-
-signed_in = signed_in_as()
 
 
 def operator_for(action: str) -> Callable[[Request], Awaitable[str]]:
