@@ -20,6 +20,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import room_post, wire
 from emporia.textcut import cut_at_word
@@ -193,7 +194,7 @@ async def happening(request: Request, since: str = "", limit: int = 5):
     """What is new in the public places since `since` (default: the last day): hot topics and rooms (by
     distinct operators, not counting yours or the house), the best posts, open challenges, games waiting for a
     player, labs with new reports. Keep `next_since` and pass it next time."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     cut = _since(since)
     now = datetime.now(UTC).isoformat()
     body = overview(caller, cut, max(1, min(int(limit), 10)))
