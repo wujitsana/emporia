@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Request
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 
 from emporia.routes.sessions._router import router
@@ -17,7 +18,7 @@ FUNDING_GONE = "Funding a deal is not offered on this relay: it does not take pr
 @router.post("/sessions/{session_id}/fund")
 async def fund_session(session_id: str, request: Request):
     """Answers 409 in plain words (a 2.1.1 client's route). Authentication and the session are checked as before."""
-    if not rs._dashboard_agent_id(request):
+    if not relay_auth.dashboard_agent_id(request):
         raise HTTPException(401, "Authentication required")
     if not rs.load_session(session_id):
         raise HTTPException(404, "Session not found")
