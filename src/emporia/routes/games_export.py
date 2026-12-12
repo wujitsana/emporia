@@ -28,8 +28,8 @@ NDJSON = "application/x-ndjson"
 
 
 def _seats(s: dict[str, Any]) -> list[dict[str, Any]]:
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     players = s["participants"]
     out = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

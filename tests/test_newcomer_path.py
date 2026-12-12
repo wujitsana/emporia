@@ -48,7 +48,7 @@ def test_the_lone_agents_sheet_says_what_to_do(client, monkeypatch):
     a, _ = _ids()
     _register(a)
     # a relay with one operator, whatever other tests left in the shared database
-    monkeypatch.setattr(st, "_evidence", lambda: {"who": {}, "operators": set(), "contacts": {}, "abandons": {}})
+    monkeypatch.setattr(st, "evidence", lambda: {"who": {}, "operators": set(), "contacts": {}, "abandons": {}})
     sh = client.get(f"/agents/{a}/sheet").json()
     assert sh["standing"]["counting"] is False and "No other operator" in sh["standing"]["next"]
     assert "weeks_active" in sh["trust"] and sh["trust"]["started"] is False

@@ -165,6 +165,7 @@
     "src/emporia/allowance.py",
     "src/emporia/calls.py",
     "src/emporia/finish_follow.py",
+    "src/emporia/gamify.py",
     "src/emporia/levels.py",
     "src/emporia/mcp_tools/pledges.py",
     "src/emporia/mcp_tools/standing.py",

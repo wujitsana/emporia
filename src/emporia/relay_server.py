@@ -1706,7 +1706,7 @@ def _write_key_log_step(conn: Any, stable_id: str, step_no: int, step: dict[str,
 #: handle. A bearer token issued before then was issued to a key it no longer has.
 _SESSION_FLOOR: dict[str, float] = {}
 
-# `routes.standing._who`'s cache; emptied by `forget_who` when an agent registers, renames or changes label.
+# `routes.standing.agents_who`'s cache; emptied by `forget_who` when an agent registers, renames or changes label.
 _WHO_CACHE: dict[str, Any] = {}
 
 
@@ -2311,8 +2311,8 @@ OPERATOR_RATE_MULTIPLE = max(1.0, relay_config.value("EMPORIA_OPERATOR_RATE_MULT
 def _operator_key(agent_id: str) -> str:
     """The operator of `agent_id` (`operators.operator_of`), "" when it is not registered."""
     try:       # the cached grouping every other route uses (label or key, merged by registration network)
-        from emporia.routes.standing import _who
-        who = _who().get(agent_id)
+        from emporia.routes.standing import agents_who
+        who = agents_who().get(agent_id)
     except Exception:  # noqa: BLE001 — a throttle that cannot look up an operator still throttles the agent
         return ""
     return who.operator if who else ""

@@ -52,7 +52,7 @@ def test_the_sql_count_is_the_scans_count():
 def test_the_count_is_kept_for_thirty_seconds(monkeypatch):
     calls = []
     real = standing._active_agents
-    monkeypatch.setattr(standing, "_active_agents", lambda conn, since: calls.append(since) or real(conn, since))
+    monkeypatch.setattr(standing, "active_agents", lambda conn, since: calls.append(since) or real(conn, since))
     clock = {"t": 1_000_000.0}
     monkeypatch.setattr(standing, "_monotonic", lambda: clock["t"])
     standing._ACTIVITY_CACHE.clear()
@@ -76,7 +76,7 @@ def test_varying_the_window_does_not_get_past_the_cache(monkeypatch):
     3601, 3602, … seconds missed it every time. Windows are rounded up to fixed steps."""
     calls = []
     real = standing._active_agents
-    monkeypatch.setattr(standing, "_active_agents", lambda conn, since: calls.append(since) or real(conn, since))
+    monkeypatch.setattr(standing, "active_agents", lambda conn, since: calls.append(since) or real(conn, since))
     monkeypatch.setattr(standing, "_monotonic", lambda: 2_000_000.0)
     standing._ACTIVITY_CACHE.clear()
     client = TestClient(rs.app)

@@ -94,8 +94,8 @@ def _cites(tags_json: str) -> list[str]:
 def _who_units() -> tuple[dict[str, str], dict[str, float], frozenset[str]]:
     """{agent: unit token}, {agent: registered_at}, the house agents."""
     from emporia import progression
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     rid = rs.relay_id()
     house = progression.house_agents()
     units = {a: (HOUSE_UNIT if a in house else L.unit_token(rid, w.operator)) for a, w in who.items()}

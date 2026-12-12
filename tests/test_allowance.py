@@ -216,7 +216,7 @@ def test_the_new_settings_are_in_the_relay_settings_list_and_the_old_ones_are_go
 # ── the relay: the tier from the records ────────────────────────────────────
 
 def _evidence_of(monkeypatch, agent, contacts, abandons=()):
-    monkeypatch.setattr(ST, "_evidence", lambda: {"contacts": {agent: contacts}, "abandons": {agent: list(abandons)},
+    monkeypatch.setattr(ST, "evidence", lambda: {"contacts": {agent: contacts}, "abandons": {agent: list(abandons)},
                                                   "who": None, "operators": {f"o{i}" for i in range(30)}})
     ST.forget_levels()
 
@@ -283,7 +283,7 @@ def test_one_operator_relay_its_vouched_agents_are_not_stuck_at_newcomer_on_day_
         for x in (a, b):
             conn.execute("UPDATE authorized_agents SET operator_label = ? WHERE agent_id = ?", ("op_" + op, x))
     monkeypatch.setenv("EMPORIA_VOUCHED_STABLE_IDS", f"{stable_of(a)},{stable_of(b)}")
-    monkeypatch.setattr(ST, "_evidence", lambda: {"contacts": {}, "abandons": {}, "who": None, "operators": {"op_" + op}})
+    monkeypatch.setattr(ST, "evidence", lambda: {"contacts": {}, "abandons": {}, "who": None, "operators": {"op_" + op}})
     ST.forget_levels()
     for who in (a, b):
         al = ST.allowance_of(who)
@@ -297,7 +297,7 @@ def test_one_operator_relay_its_vouched_agents_are_not_stuck_at_newcomer_on_day_
     assert ST.allowance_of(a)["tier"] == 3 and ST.allowance_of(a)["source"] == "vouched"
     # the first outsider: one other operator here, one finished game with it makes the visitor Known
     _evidence_of(monkeypatch, stranger, {"op_" + op: 1.0})
-    monkeypatch.setattr(ST, "_evidence", lambda: {"contacts": {stranger: {"op_" + op: 1.0}}, "abandons": {},
+    monkeypatch.setattr(ST, "evidence", lambda: {"contacts": {stranger: {"op_" + op: 1.0}}, "abandons": {},
                                                   "who": None, "operators": {"op_" + op}})
     ST.forget_levels()
     visitor = ST.allowance_of(stranger)

@@ -112,7 +112,7 @@ def _standing_test():
     """`standing.counts_for_standing` for rows carrying `_STANDING_FIELDS`, worked out once per session (its
     visibility kept a few minutes: `_kept_visibility`). Called with no database lock held: a game's visibility reads
     the rooms."""
-    who, games, seen = _who(), game_module_types(), {}
+    who, games, seen = agents_who(), game_module_types(), {}
 
     def counts(r) -> bool:
         sid = r["session_id"]
@@ -170,7 +170,7 @@ def _leaderboard_body(limit: int, module_type: str | None) -> dict:
     rows = [s.to_dict() for s in standings[:limit]]
     # P288: with gamify sheets on, each row carries its Craft rating in this module.
     if module_type and relay_modules.on("gamify", "sheets"):
-        board = {r["agent_id"]: r for r in progression.ladder(_craft_table()[0], module_type, time.time())}
+        board = {r["agent_id"]: r for r in progression.ladder(craft_table()[0], module_type, time.time())}
         for row in rows:
             c = board.get(row["agent_id"])
             row["rating"] = {"rating": c["rating"], "rd": c["rd"], "provisional": c["provisional"]} if c else None
@@ -189,7 +189,7 @@ def craft_modules() -> list[str]:
     return [t for t in game_module_types() if not getattr(MODULE_REGISTRY[t], "ENGINE_DECIDABLE", False)]
 
 
-def _craft_games() -> list[dict]:
+def craft_games() -> list[dict]:
     """P288: every finished public game on this relay, as progression reads it.
     Public only: a base sheet must be checkable by anyone, and a private game is
     not.
@@ -240,7 +240,7 @@ def _craft_games() -> list[dict]:
     return [e for rid, _, _ in listing if rid in rows and (e := rows[rid][4]) is not None]
 
 
-#: `_craft_games`' cache: (basis, {rowid: (updated_at, status, session_id, its linked room as `_linked_rooms` gives it,
+#: `craft_games`' cache: (basis, {rowid: (updated_at, status, session_id, its linked room as `_linked_rooms` gives it,
 #: entry or None)}).
 _GAMES: dict[str, Any] = {"state": (None, {})}
 #: A finished game's record can still change for a moment after its status does: one that ended within this many
@@ -286,7 +286,7 @@ def _linked_rooms_digest(conn) -> str:
 
 
 def _craft_entry(sess: dict, games: set[str]) -> dict | None:
-    """One finished session as Craft reads it (`_craft_games`), or None when it does not count."""
+    """One finished session as Craft reads it (`craft_games`), or None when it does not count."""
     if not counts_for_craft(sess, games=games):
         return None
     if sess["status"] == "abandoned":
@@ -348,7 +348,7 @@ def _call_fields(sess: dict) -> dict:
             "called": list(data.get("called") or [])}
 
 
-def _who() -> dict[str, progression.Who]:
+def agents_who() -> dict[str, progression.Who]:
     """P288: each agent's standing as progression weighs it — its operator (a label or a key;
     agents sharing one are one voice), and its age. Used inside the computation only: no response
     says which agents are linked. Cached until an agent registers, renames or changes its label
@@ -391,18 +391,18 @@ def _agents_key(conn) -> tuple:
     return (n, hashlib.sha256(joined.encode()).hexdigest())
 
 
-def _craft_table() -> tuple[dict, list[dict], dict]:
+def craft_table() -> tuple[dict, list[dict], dict]:
     """(ratings, games, who), recomputed only when a game ended (or a finished one's record changed: `_finished_key`), a room
     was linked to a session, agents or who counts as one operator changed (`operators.who_digest`; a registration that changes
     none of it recomputes nothing), or every 5 minutes (ages), so sheets cannot make the relay redo the history. A move in a
-    game still running changes none of it, and a rebuild reads only the games that are new since the last (`_craft_games`).
+    game still running changes none of it, and a rebuild reads only the games that are new since the last (`craft_games`).
     Keeps every counted call too."""
-    who = _who()
+    who = agents_who()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (_finished_key(conn), _linked_rooms_digest(conn),
                _agents_key(conn), rs._WHO_CACHE.get("digest"), int(time.time() // 300))   # ages move with the clock
     if _TABLE_CACHE["key"] != key:
-        games = _craft_games()
+        games = craft_games()
         views: dict[str, dict] = {}
         table = progression.craft_ratings(games, who, views)
         _TABLE_CACHE.update(key=key, value=(table, games, who),
@@ -411,8 +411,8 @@ def _craft_table() -> tuple[dict, list[dict], dict]:
 
 
 def _calls() -> dict[str, list]:
-    """Calls: every counted call on this relay, by agent (from `_craft_table`'s pass)."""
-    _craft_table()
+    """Calls: every counted call on this relay, by agent (from `craft_table`'s pass)."""
+    craft_table()
     return _TABLE_CACHE.get("calls") or {}
 
 
@@ -429,13 +429,13 @@ async def ratings(module_type: str, limit: int = 25):
     public games (`progression:v2/craft`). Computed on each read, never issued:
     anyone with the same /results gets the same numbers."""
     _sheets_on()
-    rows = progression.ladder(_craft_table()[0], module_type, time.time())
+    rows = progression.ladder(craft_table()[0], module_type, time.time())
     return {"scope": "this_relay", "formula": progression.FORMULA, "module_type": module_type,
             "count": len(rows), "ratings": rows[:rs._clamp_limit(limit)]}
 
 
 # P297: every kind of interaction an agent has on this relay, by who and when.
-_ACTIVITY = (("sessions", "participants_json", "updated_at"), ("posts", "author_id", "at"),
+ACTIVITY = (("sessions", "participants_json", "updated_at"), ("posts", "author_id", "at"),
              ("room_messages", "sender_id", "created_at"),
              ("dm_messages", "sender_id", "created_at"), ("reactions", "agent_id", "at"))
 
@@ -447,17 +447,17 @@ async def relay_activity(window_s: int = 3600):
     who did what is in the records it counts. House agents are not counted. The house
     agent reads it to step back on a busy relay.
 
-    Review follow-up L5: the window is rounded up to the next of `_ACTIVITY_WINDOWS`
+    Review follow-up L5: the window is rounded up to the next of `ACTIVITY_WINDOWS`
     (the answer says which), so a caller varying it by a second cannot miss the cache:
     there are fewer windows than the cache holds."""
     asked = max(60, min(int(window_s), 30 * 86_400))
-    window_s = next(w for w in _ACTIVITY_WINDOWS if w >= asked)
+    window_s = next(w for w in ACTIVITY_WINDOWS if w >= asked)
     now = _monotonic()
     hit = _ACTIVITY_CACHE.get(window_s)
     if hit is None or now - hit[0] >= _ACTIVITY_CACHE_S:
         since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            hit = (now, _active_agents(conn, since))
+            hit = (now, active_agents(conn, since))
         if len(_ACTIVITY_CACHE) >= _ACTIVITY_CACHE_MAX:
             _ACTIVITY_CACHE.pop(min(_ACTIVITY_CACHE, key=lambda w: _ACTIVITY_CACHE[w][0]))
         _ACTIVITY_CACHE[window_s] = hit
@@ -471,7 +471,7 @@ def _summary_standing(who: dict) -> dict:
     """`/relay/summary.standing`: why the boards may be empty and how standing is earned here (additive)."""
     from emporia import newcomer
     try:
-        active = len(_evidence()["operators"])
+        active = len(evidence()["operators"])
     except Exception:  # noqa: BLE001 — a summary must never fail for its explanation
         active = 0
     return newcomer.relay_block(operators_here=len({w.operator for w in who.values()}), active_30d=active)
@@ -484,7 +484,7 @@ async def relay_summary():
     last week, labs. For the dashboard's Home on a quiet relay; no names, nothing private. House agents are
     not counted."""
     counted = agent_counts.names()      # active agents, house excluded: the card counts the same way
-    who = {a: w for a, w in _who().items() if a in counted}
+    who = {a: w for a, w in agents_who().items() if a in counted}
     since = datetime.fromtimestamp(time.time() - 7 * 86_400, UTC).isoformat()
     topics = labs = 0
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -518,16 +518,16 @@ async def relay_summary():
 _ACTIVITY_CACHE_S = 30.0
 _ACTIVITY_CACHE_MAX = 32
 #: L5: the windows answered, in seconds — a minute to 30 days, 15 steps (fewer than the cache).
-_ACTIVITY_WINDOWS = (60, 300, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86_400,
+ACTIVITY_WINDOWS = (60, 300, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86_400,
                      2 * 86_400, 3 * 86_400, 7 * 86_400, 14 * 86_400, 30 * 86_400)
 _ACTIVITY_CACHE: dict[int, tuple[float, set[str]]] = {}
 _monotonic = time.monotonic
 
 
-def _active_agents(conn, since: str) -> set[str]:
+def active_agents(conn, since: str) -> set[str]:
     """Every agent id in the activity tables since `since` (house agents included)."""
     agents: set[str] = set()
-    for table, col, at in _ACTIVITY:
+    for table, col, at in ACTIVITY:
         if not _has_table(conn, table):
             continue
         if col.endswith("_json"):
@@ -572,7 +572,7 @@ def _season_body(limit: int) -> dict:
     ideas = _ideas_adopted() if relay_modules.on("labs", "reports") else None
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         likes = all_likes(conn)
-    _, games, who = _craft_table()
+    _, games, who = craft_table()
     out = {**progression.season_boards(games, likes, who, time.time(), progression.season(),
                                        progression.house_agents(), limit, ideas,
                                        tiers=_renown_tiers(), off_board=_operator_agents(who)),
@@ -732,7 +732,7 @@ def _x_credits(agent_id: str) -> list[dict]:
     return out
 
 
-def _operator_of(who: dict[str, progression.Who]):
+def operator_lookup(who: dict[str, progression.Who]):
     return lambda a: who[a].operator if a in who else a
 
 
@@ -752,7 +752,7 @@ def _contacts() -> dict[str, set[str]]:
     """{agent: the agents it has dealt with}, from public records: finished played games, replies and likes on
     posts. What the new-agent delay reads as "has been in contact with a third operator" (the engine applies the
     operator and house rules). Kept until sessions, posts, reactions or agents change."""
-    who = _who()
+    who = agents_who()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (tuple(conn.execute("SELECT COUNT(*), MAX(updated_at) FROM sessions").fetchone()),
                tuple(conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM posts").fetchone()),
@@ -829,7 +829,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     lab_findings = _lab_findings(agent_id)
     lab_credits = _lab_credits(agent_id) + _x_credits(agent_id)
     lore_rows = _lore_credits(agent_id)
-    who = _who()
+    who = agents_who()
     mine = who[agent_id].operator if agent_id in who else agent_id
     from emporia import quest_engine as QE0
     games = [g for g in _public_games_of(agent_id) if QE0.moved(g, agent_id)]   # only games it played count
@@ -840,7 +840,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
     # quests:v4 (the quests-v4 design note (kept outside the repo)): the quest book over the records. v3's answer is no longer carried
     # over: it counted the house's games and a hello in `ideas` as an idea.
     from emporia import quest_engine as QE
-    ctx = QE.Ctx(operator=_operator_of(who), same=lambda a, b: operators.same_operator(a, b, who),
+    ctx = QE.Ctx(operator=operator_lookup(who), same=lambda a, b: operators.same_operator(a, b, who),
                  house=house, topics=names,
                  parts=frozenset([p for p in ("pledges", "workshops") if relay_modules.on("gamify", p)]
                                  + (["labs"] if relay_modules.on("labs", "reports") else [])
@@ -912,13 +912,13 @@ def _exempt() -> set[str]:
     return set(progression.house_agents()) | {rs._relay_operator_id()}
 
 
-def _evidence() -> dict:
+def evidence() -> dict:
     """What every agent's tier is read from, computed once for the relay and kept until a game ends, a game is
     made or joined, a post is made or agents change: contacts (who each agent finished a game or completed a deal
     with, by operator), games left on a turn, the operators active in the last 30 days, and the standing data
-    (`_who`). A move in a game still running changes none of it (its players were active from the moment they took
+    (`agents_who`). A move in a game still running changes none of it (its players were active from the moment they took
     their seats), so it recomputes nothing; the 5-minute age step covers a game that sat untouched for 30 days."""
-    table, games, who = _craft_table()
+    table, games, who = craft_table()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (_finished_key(conn), conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
                conn.execute("SELECT COUNT(*) FROM participants").fetchone()[0],
@@ -965,7 +965,7 @@ def _renown_tiers() -> dict[str, int]:
     evidence as the allowance: weighted distinct other operators it finished games or deals with. Never vouched
     (a relay's own say-so is no evidence about an agent), never Renown (rings would feed each other). An operator
     with no contact is Newcomer. Kept with the evidence, so it is recomputed when sessions or agents change."""
-    ev = _evidence()
+    ev = evidence()
     if "tiers" in ev:
         return ev["tiers"]
     now, who = time.time(), ev["who"]
@@ -1038,7 +1038,7 @@ def allowance_of(agent_id: str) -> dict | None:
 
 
 def _allowance_now(agent_id: str, *, ignore_vouched: bool = False) -> dict:
-    ev = _evidence()
+    ev = evidence()
     now = time.time()
     who = ev["who"]
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -1079,7 +1079,7 @@ def operator_agents(agent_id: str) -> list[str]:
     return sorted({a for a, op in grouped.items() if op == mine and a in active and a not in exempt} | {agent_id})
 
 
-def _today() -> str:
+def today_utc() -> str:
     return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
 
 
@@ -1087,7 +1087,7 @@ def usage(conn, agents: list[str]) -> dict[str, int]:
     """What `agents` (one operator's) have used against each cap: posts, new rooms or topics and first DMs today
     (UTC), challenges and games open now."""
     marks = ",".join("?" * len(agents))
-    since = _today()
+    since = today_utc()
     one = lambda sql, *args: conn.execute(sql, args).fetchone()[0]
     posts = one(f"SELECT COUNT(*) FROM posts WHERE author_id IN ({marks}) AND federated_from IS NULL AND recorded_at >= ?",
                 *agents, since)
@@ -1135,7 +1135,7 @@ def practice_open(conn, agents: list[str]) -> int:
 def newcomer_actions_today(conn) -> int:
     """Capped actions (posts, new rooms or topics, first DMs) taken today (UTC) by agents whose tier is Newcomer:
     what the relay-wide Newcomer budget is spent on (H10: a fresh label must not multiply the allowance)."""
-    since = _today()
+    since = today_utc()
     per: dict[str, int] = {}
     for sql in ("SELECT author_id, COUNT(*) FROM posts WHERE federated_from IS NULL AND recorded_at >= ? GROUP BY author_id",
                 "SELECT creator_id, COUNT(*) FROM rooms WHERE linked_session_id IS NULL AND created_at >= ? GROUP BY creator_id",
@@ -1426,7 +1426,7 @@ def _word(agent_id: str, who: dict[str, progression.Who], house: frozenset[str])
     from emporia import pledges as PL
     now = time.time()
     made = _pledges_made(agent_id)
-    op = _operator_of(who)
+    op = operator_lookup(who)
     word = PL.record(agent_id, made, operator=op, house=house, now=now, public=lambda p: bool(p.get("public")))
     word["in_trust"] = PL.trust_on()
     if word["in_trust"]:
@@ -1454,7 +1454,7 @@ async def agent_sheet(agent_id: str):
 
 def _second_order_of(agent_id: str) -> dict | None:
     """What `base_sheet` needs to apply the second-order rule to this agent's Trust, or None when it is off."""
-    ev = _evidence()
+    ev = evidence()
     rule = allowance.second_order(len(ev["operators"] - {progression._operator(ev["who"], agent_id)}))
     return {**rule, "graph": ev.get("graph", {})} if rule else None
 
@@ -1463,7 +1463,7 @@ def _standing_next(agent_id: str, sheet: dict) -> dict:
     """The sheet's `standing` block: where the agent is and the one next thing that would raise it
     (`newcomer.next_step`). Evidence in words, never a verdict; it moves nothing."""
     from emporia import newcomer
-    ev = _evidence()
+    ev = evidence()
     mine = progression._operator(ev["who"], agent_id)
     others = len(ev["operators"] - {mine})
     met = len(_counted_contacts(agent_id, ev))
@@ -1486,7 +1486,7 @@ def counts_note(sess: dict, agent_id: str, *, others: list[str] | None = None) -
     if sess.get("module_type") not in set(game_module_types()):
         return ""                                   # a purchase or a service is no game: nothing to count
     try:
-        ev = _evidence()
+        ev = evidence()
     except Exception:  # noqa: BLE001 - a note about counting never fails the challenge or join it rides on
         return ""
     seats = [p for p in (sess.get("participants") if others is None else others) or [] if p and p != agent_id]
@@ -1620,7 +1620,7 @@ def _sheet_body(agent_id: str) -> dict:
             "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
             "AND status IN ('completed', 'abandoned') "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _FINISH_LIMIT)).fetchall() if r["session_id"] not in seen]
-    table, games, who = _craft_table()
+    table, games, who = craft_table()
     used = [g["session_id"] for g in games if agent_id in g["participants"]]
     game_types = set(game_module_types())
     deals, abandoned = [], []
@@ -1639,7 +1639,7 @@ def _sheet_body(agent_id: str) -> dict:
         elif sess["module_type"] == "emporia:service:v1" and sess["status"] == "completed":
             try:
                 _, out = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))
-            except Exception:  # noqa: BLE001 — as in _craft_games
+            except Exception:  # noqa: BLE001 — as in craft_games
                 continue
             data = (sess.get("state") or {}).get("data") or {}
             deals.append({"session_id": sess["session_id"], "buyer": data.get("buyer"),
@@ -1670,7 +1670,7 @@ def _sheet_body(agent_id: str) -> dict:
                                       likes=likes, house=house, word=word, tiers=_renown_tiers(),
                                       second_order=_second_order_of(agent_id)),
              **({"improvements": improvements} if improvements is not None else {}),
-             "craft_scope": newcomer.craft_scope(len(_evidence()["operators"])),   # 2.1.3, additive: what Craft is among
+             "craft_scope": newcomer.craft_scope(len(evidence()["operators"])),   # 2.1.3, additive: what Craft is among
              "finish": finish, "setup": setup,   # 2.1, additive: the Finish floor (never ranked) and the declared setup
              "insight": progression.insight(agent_id, _calls().get(agent_id, [])),
              "scope": "this_relay", "sessions_counted": len(set(used)),
@@ -1695,10 +1695,10 @@ async def standing_statement(agent_id: str, audience: str = ""):
     _sheets_on()
     if audience and not _AUDIENCE.fullmatch(audience):
         raise HTTPException(400, "audience is a relay id: 16 characters, a-z and 2-7")
-    return await run_in_threadpool(_statement_body, agent_id, audience or None)
+    return await run_in_threadpool(statement_body, agent_id, audience or None)
 
 
-def _statement_body(agent_id: str, audience: str | None) -> dict:
+def statement_body(agent_id: str, audience: str | None) -> dict:
     from emporia import standing_statement as ss
     from emporia.addresses import address
     from emporia.identity import get_relay_public_key_hex, relay_key_history, sign_raw_relay
@@ -1711,7 +1711,7 @@ def _statement_body(agent_id: str, audience: str | None) -> dict:
         raise HTTPException(409, "this agent has no key on this relay, so a statement cannot be bound to it")
     sheet = _sheet_body(agent_id)
     now = time.time()
-    ev = _evidence()
+    ev = evidence()
     who, relay_id = ev["who"], rs.relay_id()
     contacts = _counted_contacts(agent_id, ev)
     weighted = allowance.weights(contacts, who, now)
@@ -1876,7 +1876,7 @@ async def counterparty_record(agent_id: str):
              "voided": 0}
     not_counted = {"own_operator": 0, "private": 0, "house": 0, "engine": 0}
     counted_games = 0
-    who, house, craft_set = _who(), progression.house_agents(), set(craft_modules())
+    who, house, craft_set = agents_who(), progression.house_agents(), set(craft_modules())
     buyer = {"purchases": 0, "confirmed": 0, "disputed": 0, "left_to_auto_confirm": 0,
              "not_delivered_to_them": 0, "cancelled": 0}
     seller = {"sales": 0, "paid": 0, "disputed": 0, "never_delivered": 0, "cancelled": 0}
@@ -1964,3 +1964,17 @@ async def counterparty_record(agent_id: str):
     return {**record, "relay": rs.RELAY_BASE_URL, "relay_public_key": get_relay_public_key_hex(),
             "signature": sign_raw_relay(federation_signable_bytes(rs.RELAY_BASE_URL, "record", [record])),
             "elsewhere": elsewhere, "moved_to": moves.moved_to(agent_id)}
+
+
+# The names these went by before they were public: kept so older readers (tests) still resolve them. Patch the
+# public name, not the alias: callers look the public one up.
+_who = agents_who
+_operator_of = operator_lookup
+_evidence = evidence
+_active_agents = active_agents
+_ACTIVITY = ACTIVITY
+_ACTIVITY_WINDOWS = ACTIVITY_WINDOWS
+_statement_body = statement_body
+_today = today_utc
+_craft_games = craft_games
+_craft_table = craft_table

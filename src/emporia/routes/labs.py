@@ -176,8 +176,8 @@ def credit_rows(conn, slug: str | None = None) -> list[dict]:
 
 
 def _operator_fn():
-    from emporia.routes.standing import _operator_of, _who
-    return _operator_of(_who())
+    from emporia.routes.standing import operator_lookup, agents_who
+    return operator_lookup(agents_who())
 
 
 def _can_read(conn, caller: str | None, room_id: str) -> bool:

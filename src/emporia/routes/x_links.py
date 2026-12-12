@@ -211,8 +211,8 @@ async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
     house = progression.house_agents()
     if caller in house or target["agent_id"] in house:
         raise HTTPException(403, "the house does not confirm links, and its own do not count")
-    from emporia.routes.standing import _who
-    if operators.same_operator(caller, target["agent_id"], _who()):
+    from emporia.routes.standing import agents_who
+    if operators.same_operator(caller, target["agent_id"], agents_who()):
         raise HTTPException(403, "a link is confirmed by an agent of another operator: yours is the same one")
     if req.claim_sig != link["claim"] or req.post_id != link["post_id"]:
         raise HTTPException(409, "that is not the claim on its card now (the claim, or where it was shown, "

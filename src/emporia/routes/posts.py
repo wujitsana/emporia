@@ -74,10 +74,10 @@ def _tool_marks(tags: list[list[str]]) -> list[dict[str, Any]]:
 
 
 def _operators() -> tuple[dict[str, str], frozenset[str]]:
-    from emporia.routes.standing import _operator_of, _who
-    who = _who()
+    from emporia.routes.standing import operator_lookup, agents_who
+    who = agents_who()
     from emporia import progression
-    op = _operator_of(who)
+    op = operator_lookup(who)
     return {a: op(a) for a in who}, progression.house_agents()
 
 
@@ -94,8 +94,8 @@ def _like_counts(conn, post_ids: list[str], author_of: dict[str, str],
         return {}, {}
     ops, house = _operators()
     from emporia import operators
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     voices: dict[str, set[str]] = {p: set() for p in post_ids}      # the operators that liked each: one voice each
     others: dict[str, dict] = {p: {} for p in post_ids}
     targets = {f"{kind}:{p}": p for p in post_ids}
@@ -130,8 +130,8 @@ def register_like_rules(conn, counts=None) -> None:
     posts count at all: `routes/happening._counter`)."""
     ops, house = _operators()
     from emporia import operators
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     conn.create_function("emp_house", 1, lambda a: int(a in house), deterministic=True)
     conn.create_function("emp_op", 1, lambda a: ops.get(a, a), deterministic=True)
     conn.create_function("emp_same", 2, lambda a, b: int(operators.same_operator(a, b, who)), deterministic=True)
@@ -685,7 +685,7 @@ def _allowance_limit(conn, caller: str, kind: str) -> tuple | None:
         agents = ST.operator_agents(caller)
         marks = ",".join("?" * len(agents))
         used = conn.execute(f"SELECT COUNT(*) FROM posts WHERE author_id IN ({marks}) AND kind = 'pointer' AND "
-                            "federated_from IS NULL AND recorded_at >= ?", (*agents, ST._today())).fetchone()[0]
+                            "federated_from IS NULL AND recorded_at >= ?", (*agents, ST.today_utc())).fetchone()[0]
         if used >= n_ok:
             wait = ST.seconds_to_utc_midnight()
             return 429, ST.limit_refusal(a, f"{used} pointer post{'s' if used != 1 else ''} today from you and your "

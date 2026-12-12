@@ -49,8 +49,8 @@ def second_seat_refused(s: dict, module, joiner: str) -> bool:
     if not _one_seat_applies(s, module, practice, joiner):
         return False
     from emporia import operators
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     return any(operators.same_operator(joiner, p, who) for p in s["participants"])
 
 

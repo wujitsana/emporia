@@ -1160,8 +1160,8 @@ async def agent_passport(agent_id: str):
     from emporia import relay_modules
     if not relay_modules.off_because("gamify", "sheets"):     # this relay's own statement, when it runs sheets
         try:
-            from emporia.routes.standing import _statement_body
-            own = await run_in_threadpool(_statement_body, agent_id, None)
+            from emporia.routes.standing import statement_body
+            own = await run_in_threadpool(statement_body, agent_id, None)
         except HTTPException:
             own = None
     card = passport.build(identity, record, record.get("elsewhere") or [], own, rs.relay_id())

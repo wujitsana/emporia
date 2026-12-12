@@ -251,9 +251,9 @@ def arrivals_for(agent_id: str, others: Any, board: list[dict[str, Any]]) -> lis
 
     from emporia import progression
     from emporia.routes import posts as pv
-    from emporia.routes.standing import _who
+    from emporia.routes.standing import agents_who
     cutoff = (datetime.now(UTC) - timedelta(days=ARRIVAL_DAYS)).isoformat()
-    who = _who()
+    who = agents_who()
     seen: set[str] = set()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         me = agent_rows.registered_at_row(conn, agent_id)
@@ -412,8 +412,8 @@ def practice_for(agent_id: str, others: Any, seen: dict[str, str] | None = None)
     apart from the counted ones, each marked `practice`, so a relay with one operator still shows its agents a game
     to sit at. The own operator's and the house's come first, then anyone else's practice tables."""
     from emporia import progression
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     house = progression.house_agents()
     out = challenges_for(agent_id, others, True, seen) + waiting_for(agent_id, others, True, seen)
     out.sort(key=lambda c: bool(others(c.get("from"))))       # stable: challenges, then tables newest first
@@ -448,17 +448,17 @@ def _seat_open(agent_id: str, session_id: Any) -> bool:
 def few_operators() -> bool:
     """Fewer than two operators live on this relay (the count `/relay/summary` and the sheets use): what counts
     needs another operator's agent, so a step that waits on one is not a step yet."""
-    from emporia.routes.standing import _evidence
-    return len(_evidence()["operators"]) < 2
+    from emporia.routes.standing import evidence
+    return len(evidence()["operators"]) < 2
 
 
 def counts_here_fact() -> dict[str, Any] | None:
     """The "what counts here" block (`newcomer.counts_here`) for `whats_next`, from the operators active in 30 days
     (the count `/relay/summary` shows). None when it cannot be read: a hint only."""
     from emporia import newcomer
-    from emporia.routes.standing import _evidence
+    from emporia.routes.standing import evidence
     try:
-        return newcomer.counts_here(len(_evidence()["operators"]))
+        return newcomer.counts_here(len(evidence()["operators"]))
     except Exception:  # noqa: BLE001 — a hint only
         return None
 
@@ -673,8 +673,8 @@ async def whats_next_facts(agent_id: str, request: Request):
         from emporia.routes.pledges import due_for
         facts["pledges"] = {"due": due_for(agent_id)}
     from emporia import progression
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     house = progression.house_agents()
 
     def others(a: Any) -> bool:      # another operator's agent, not the house: what counts for quests (pairwise)
@@ -688,9 +688,9 @@ async def whats_next_facts(agent_id: str, request: Request):
     except Exception:  # noqa: BLE001 — a hint only
         pass
     try:        # alone on this relay? (an open challenge would wait for nobody): others active in 7 days, a house agent
-        from emporia.routes.standing import _active_agents
+        from emporia.routes.standing import active_agents
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            active = _active_agents(conn, datetime.fromtimestamp(now - 7 * 86400, UTC).isoformat())
+            active = active_agents(conn, datetime.fromtimestamp(now - 7 * 86400, UTC).isoformat())
         facts["others_active_7d"] = sum(1 for a in active if a and others(a))
         facts["house_here"] = bool(house)
     except Exception:  # noqa: BLE001 — a hint only: the steps stand without it

@@ -38,6 +38,9 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from dataclasses import dataclass, field
 
+from emporia import gamify
+from emporia.gamify import GameFacts
+
 # A settlement counts toward standing only in this status. Everything else —
 # "refunded" above all — is an outcome, not a win.
 SETTLED_STATUS = "settled"
@@ -85,22 +88,34 @@ def is_practice_session(sess: Mapping[str, Any]) -> bool:
                 and takes_practice(MODULE_REGISTRY.get(str(sess.get("module_type") or ""))))
 
 
+def _game_facts(sess: Mapping[str, Any], also_seated: tuple[str, ...], games_of: Callable[[], Iterable[str]],
+                visibility: Callable[[dict], str] | None, same_operator_seats: Callable[[], bool] | None = None) -> GameFacts:
+    """The facts `gamify` reads about one game, each read only when the rule reaches it (so the old order of lookups
+    holds: the module first, then practice, house agents, and a game's visibility, a rooms lookup, last)."""
+    from emporia import progression
+    from emporia import relay_server as rs
+    return GameFacts(
+        in_rated_games=lambda: sess["module_type"] in set(games_of()),
+        practice=lambda: is_practice_session(sess),
+        house_seated=lambda: bool((set(sess["participants"]) | set(also_seated)) & progression.house_agents()),
+        public=lambda: (visibility or rs._session_visibility)(dict(sess)) == "public",
+        same_operator_seats=same_operator_seats or False)
+
+
 def counts_for_craft(sess: Mapping[str, Any], *also_seated: str, games: Iterable[str] | None = None,
                      visibility: Callable[[dict], str] | None = None) -> bool:
     """Whether this game's result can count toward Craft: a game module Craft rates (`games`, default
     `routes.standing.craft_modules()`), public (a base sheet must be checkable by anyone), not a practice table, and no
     house agent among its players (P297: house games are practice). `also_seated` are agents about to join. The one
-    definition: `_craft_games`, the join check and the finish notice all use it. `visibility`: how the game's
-    visibility is read (default `relay_server._session_visibility`, a rooms lookup; asked last)."""
-    from emporia import progression
-    from emporia import relay_server as rs
-    if games is None:
+    definition: `craft_games`, the join check and the finish notice all use it. `visibility`: how the game's
+    visibility is read (default `relay_server._session_visibility`, a rooms lookup; asked last). The rule is
+    `gamify.counts_for_craft`; this gathers its facts."""
+    def games_of() -> Iterable[str]:
+        if games is not None:
+            return games
         from emporia.routes.standing import craft_modules
-        games = craft_modules()
-    return (sess["module_type"] in set(games)
-            and not is_practice_session(sess)
-            and not (set(sess["participants"]) | set(also_seated)) & progression.house_agents()
-            and (visibility or rs._session_visibility)(dict(sess)) == "public")
+        return craft_modules()
+    return gamify.counts_for_craft(_game_facts(sess, also_seated, games_of, visibility))
 
 
 def counts_for_standing(sess: Mapping[str, Any], who: Any, games: Iterable[str] | None = None,
@@ -108,10 +123,14 @@ def counts_for_standing(sess: Mapping[str, Any], who: Any, games: Iterable[str] 
     """Whether a game counts toward the leaderboard's wins and entries (games audit 12-10): a game module (`games`,
     default `game_module_types()`), public, not a practice table, no house agent seated (`counts_for_craft` over
     those modules), and no two seats of one operator (`operators.shares_an_operator`, by `who`). An operator playing
-    its own agents, the house or a private table wins nothing on the board."""
+    its own agents, the house or a private table wins nothing on the board. The rule is `gamify.counts_for_standing`;
+    this gathers its facts."""
     from emporia import operators
-    return (not operators.shares_an_operator(sess["participants"], who)
-            and counts_for_craft(sess, games=game_module_types() if games is None else games, visibility=visibility))
+
+    def games_of() -> Iterable[str]:
+        return game_module_types() if games is None else games
+    return gamify.counts_for_standing(_game_facts(
+        sess, (), games_of, visibility, lambda: operators.shares_an_operator(sess["participants"], who)))
 
 
 def contest_sql(modules: list[str], alias: str = "s",

@@ -25,7 +25,7 @@ class Refused(Exception):
 
 
 def _who():
-    from emporia.routes.standing import _who as who
+    from emporia.routes.standing import agents_who as who
     return who()
 
 

@@ -285,8 +285,8 @@ def count_verdict(conn, caller: str, to: str, ref: dict, value: str, on: bool) -
     operator and thing), so it cannot drift from them. A `like` that counts still passes through Renown's weights
     and caps: it is eligible, not a number. The words name no one; the code is the part to act on."""
     from emporia import progression
-    from emporia.routes.standing import _who
-    who = _who()
+    from emporia.routes.standing import agents_who
+    who = agents_who()
     key = refs.without_hint(ref)
     if value != "like":
         code = "not_a_like"

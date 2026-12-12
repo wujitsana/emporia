@@ -305,7 +305,7 @@ def test_a_failing_counted_check_still_sends_each_players_frame(monkeypatch):
     async def fake(p, ev):
         sent.append((p, ev))
     monkeypatch.setattr(rs, "broadcast_to_agent", fake)
-    monkeypatch.setattr(standing, "_who", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(standing, "agents_who", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
     s = {"participants": ["p1", "p2"], "module_type": LIARS, "config": {}}
     ev = {"type": "session_completed", "session_id": "s"}
     asyncio.run(finish._tell_players(s, ev))

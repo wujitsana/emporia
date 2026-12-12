@@ -157,9 +157,9 @@ def _age_days(at: str) -> float | None:
 
 def _last_active(conn, agent_id: str) -> str | None:
     """When `agent_id` last did anything the activity count sees (P297's tables)."""
-    from emporia.routes.standing import _ACTIVITY
+    from emporia.routes.standing import ACTIVITY
     latest = ""
-    for table, col, at in _ACTIVITY:
+    for table, col, at in ACTIVITY:
         if not _has_table(conn, table):
             continue
         if col.endswith("_json"):
@@ -175,13 +175,13 @@ def _last_active(conn, agent_id: str) -> str | None:
 
 def _last_active_many(conn, agent_ids: list[str]) -> dict[str, str]:
     """`_last_active` for many agents at once: one grouped query per activity table, not one per agent."""
-    from emporia.routes.standing import _ACTIVITY
+    from emporia.routes.standing import ACTIVITY
     ids = [a for a in dict.fromkeys(agent_ids) if a]
     latest: dict[str, str] = {}
     if not ids:
         return latest
     marks = ",".join("?" * len(ids))
-    for table, col, at in _ACTIVITY:
+    for table, col, at in ACTIVITY:
         if not _has_table(conn, table):
             continue
         if col.endswith("_json"):
@@ -199,10 +199,10 @@ def house(conn, window_s: int) -> dict[str, Any]:
     """The house agents (EMPORIA_HOUSE_STABLE_IDS): registered, when each last acted, and whether
     the relay is busy enough that `emporia house run` (at its defaults) steps back."""
     from emporia import house as house_rules
-    from emporia.routes.standing import _active_agents
+    from emporia.routes.standing import active_agents
     names = sorted(progression.house_agents())
     since = datetime.fromtimestamp(time.time() - house_rules.BUSY_WINDOW_S, UTC).isoformat()
-    others = len(_active_agents(conn, since) - set(names) - {""})
+    others = len(active_agents(conn, since) - set(names) - {""})
     window_since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
     agents = []
     for a in names:
@@ -254,13 +254,13 @@ def snapshots(db: Path) -> list[Path]:
 
 def health(conn, window_s: int) -> dict[str, Any]:
     from emporia import __version__
-    from emporia.routes.standing import _active_agents
+    from emporia.routes.standing import active_agents
     from emporia.schema import SCHEMA_VERSION
     db = Path(relay_state.DATABASE_PATH)
     size = sum(p.stat().st_size for p in (db, db.with_name(db.name + "-wal")) if p.exists())
     last = next(iter(snapshots(db)), None)
     since = datetime.fromtimestamp(time.time() - window_s, UTC).isoformat()
-    active = _active_agents(conn, since) - progression.house_agents() - {""}
+    active = active_agents(conn, since) - progression.house_agents() - {""}
     return {
         "version": __version__, "commit": code_commit(),
         "schema": {"code": SCHEMA_VERSION, "database": conn.execute("PRAGMA user_version").fetchone()[0]},
@@ -310,9 +310,9 @@ def network_groups(conn) -> list[list[str]]:
 async def operator_status(request: Request, window_s: int = 3600):
     """The operator's desk: queues, the expedition, house agents, health and the season."""
     caller = relay_auth.resolve_operator(request, "the operator's status")
-    from emporia.routes.standing import _ACTIVITY_WINDOWS
+    from emporia.routes.standing import ACTIVITY_WINDOWS
     asked = max(60, min(int(window_s), 30 * 86_400))
-    window = next(w for w in _ACTIVITY_WINDOWS if w >= asked)
+    window = next(w for w in ACTIVITY_WINDOWS if w >= asked)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         parts = {"labs": lab_activity(conn),
                  "expedition": expedition(conn),

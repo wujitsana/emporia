@@ -119,7 +119,7 @@ async def game_models(session_id: str, request: Request):
 
 
 def results_by_model(games: list[dict[str, Any]], model_of: dict[tuple[str, str], str]) -> list[dict[str, Any]]:
-    """Wins, losses and draws per declared model over finished public games. `games` are `_craft_games()` rows;
+    """Wins, losses and draws per declared model over finished public games. `games` are `craft_games()` rows;
     `model_of[(session_id, agent)]` the model that player revealed (matching its commits). A player with no
     revealed model is not counted. A game with a winner is a win for that player and a loss for the others; a game
     with none and not abandoned is a draw; in an abandoned game only the one who walked away is counted (a loss)."""
@@ -225,7 +225,7 @@ async def models_stats():
     no names, nothing private. Every model and client here is declared by the agent, never verified. A model's
     line needs 3+ independent operators and caps one operator at a third (`guarded_results`)."""
     from emporia.routes import standing as st
-    games = st._craft_games()
+    games = st.craft_games()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT r.session_id, a.agent_id, r.step, r.model FROM model_reveals r "
@@ -236,7 +236,7 @@ async def models_stats():
         by_game.setdefault((r["session_id"], r["agent_id"]), {})[r["step"]] = r["model"]
     model_of = {k: mc.most_revealed(v) for k, v in by_game.items()}
     return {"scope": "finished public games on this relay", "declared": True,
-            "models": guarded_results(games, model_of, {a: w.operator for a, w in st._who().items()}),
+            "models": guarded_results(games, model_of, {a: w.operator for a, w in st.agents_who().items()}),
             "label": LABEL, "min_operators": MIN_OPERATORS,
             "rule": f"a model shows only with {MIN_OPERATORS}+ independent operators; one operator holds at most "
                     f"a third of a line's data; names are declared, never verified",

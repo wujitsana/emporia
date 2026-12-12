@@ -109,7 +109,7 @@ def test_a_quest_that_needs_another_operator_gives_way_under_two_live_operators_
     real = ST._evidence()
 
     def open_ids(live: set) -> list[str]:
-        monkeypatch.setattr(ST, "_evidence", lambda: {**real, "operators": live})
+        monkeypatch.setattr(ST, "evidence", lambda: {**real, "operators": live})
         return [s["id"] for s in facts_of(w, me)["quests"]["open"]]
     assert open_ids({"op1"}) == ["hello"], "the steps that wait on another operator give way, and the weekly one"
     assert open_ids(set()) == ["hello"]

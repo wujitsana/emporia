@@ -73,12 +73,12 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
     `other`'s operator). Started games only (active or finished); the house's practice games count for
     nothing, and neither do practice tables or purchases. One definition of operator: `operators.of_agents`."""
     from emporia import operators
-    from emporia.routes.standing import _who
+    from emporia.routes.standing import agents_who
     house = rs.house_names()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         ops = operators.of_agents(conn)
         theirs = ops.get(other)
-        same = operators.same_operator(me, other, _who())
+        same = operators.same_operator(me, other, agents_who())
         if other in house:
             return same, 0
         peers = ({a for a, o in ops.items() if o == theirs and a != me} if theirs else {other}) - house
@@ -187,7 +187,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             config = {**{k: v for k, v in (old.get("config") or {}).items() if k not in game_settings.NOT_COPIED}, **given}
             config["opponent"] = next(p for p in old["participants"] if p != caller)
         practice = is_practice_session({"module_type": module_type, "config": config})
-        who = ST._who()
+        who = ST.agents_who()
         ctx = Ctx(operator=lambda a: who[a].operator if a in who else a,
                   house=progression.house_agents())
         if asked["kind"] == "ladder":
@@ -202,7 +202,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
             if practice:
                 raise C.ChallengeError("a ladder challenge is a counted game: leave practice out, or challenge them "
                                        "directly for a practice game")
-            table, _, _ = ST._craft_table()
+            table, _, _ = ST.craft_table()
             relay["ladder"] = C.ladder_ranks(progression.ladder(table, module_type, time.time()), caller, them)
         _check_waiting(caller, config, practice)
     except C.ChallengeError as e:

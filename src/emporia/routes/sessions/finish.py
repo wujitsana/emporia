@@ -200,10 +200,10 @@ def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, An
 async def _tell_players(s: dict[str, Any], terminal_event: dict[str, Any]) -> None:
     """Each player's own channel hears the end. A game Craft would count but two of its seats are one operator counted
     for no one: its players are told so, plain (additive fields; never on the shared copy, which would say who is whose)."""
-    from emporia.routes.standing import _who
+    from emporia.routes.standing import agents_who
     from emporia.standing import counts_for_craft
     try:       # a failed read must not cost a player the frame of its own game's end: fall back to the plain one
-        if counts_for_craft(s) and operators.shares_an_operator(s["participants"], _who()):
+        if counts_for_craft(s) and operators.shares_an_operator(s["participants"], agents_who()):
             terminal_event = {**terminal_event, "counted": False, "counted_note": operators.UNCOUNTED_NOTE}
     except Exception:  # noqa: BLE001
         relay_state.logger.exception("counted_note_failed", extra={"session_id": s.get("session_id")})
