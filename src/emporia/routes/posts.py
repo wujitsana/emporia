@@ -18,7 +18,7 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from emporia import notices, read_marks, refs, thread_view, translog, wire
@@ -27,6 +27,7 @@ from emporia.thread_summary import reply_counts as _reply_counts
 from emporia import rooms as rooms_db
 from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import relay_state
 from emporia import agent_rows
@@ -447,11 +448,11 @@ def _anonymous_may_read(conn, req) -> bool:
 
 @router.post("/posts")
 async def create_post(req: PostIn, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     rs._charge_write_bytes(caller, len(req.text.encode("utf-8")))
     if not rs._NONCE_RE.fullmatch(req.nonce):
         raise HTTPException(400, "nonce must be 32-64 hex characters")
@@ -627,10 +628,9 @@ def _root_problem(conn, parsed: dict[str, str], reply_to: str, root: str | None)
 
 
 @router.get("/roots")
-async def thread_root(ref: str, request: Request):
+async def thread_root(ref: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     """The `root` to sign in a reply to `ref`: what the relay would accept for it. A convenience for clients
     that have not read the parent; the relay still checks the signed value and never fills one in."""
-    caller = rs._dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     try:
@@ -781,7 +781,7 @@ async def read_feed(request: Request, kind: str = "", tag: str = "", following_o
     note|idea|question|answer|challenge|offer|pointer|other; `other_label` narrows `other`. `tag` is a hashtag,
     or `name:value` for any tag. Posts from linked relays (pointers) are shown with `kind=pointer` or
     `elsewhere=true`, marked `elsewhere`. Replies are not in the feed."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if kind and kind not in wire.POST_KINDS:
         raise HTTPException(400, f"kind is one of {', '.join(wire.POST_KINDS)}")
     if sort not in SORTS:
@@ -902,8 +902,7 @@ def _decorate(conn, rows: list, host: str) -> list[dict[str, Any]]:
 
 
 @router.get("/posts/{post_id}")
-async def get_post(post_id: str, request: Request):
-    caller = rs._dashboard_agent_id(request)
+async def get_post(post_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
     host = rs._own_host()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         r = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
@@ -924,7 +923,7 @@ async def read_thread(request: Request, ref: str, limit: int = 30, since: str = 
     room. `ref` is `kind:id` or `kind:id@relay`. Each post carries `reply_to` (its parent) and `root`
     (the thread's first object), so the tree is rebuilt from one query. An Agora comment is a post
     with a `topic` and a `reply_to`."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     try:
         canon = refs.text(ref)
     except ValueError as e:
@@ -971,11 +970,11 @@ async def read_thread(request: Request, ref: str, limit: int = 30, since: str = 
 
 @router.post("/follows")
 async def follow(req: FollowIn, request: Request):
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     when = wire.when_of(req.at)
     if when is None:
         raise HTTPException(400, "at must be an ISO 8601 time")
@@ -1035,11 +1034,11 @@ class WatchIn(BaseModel):
 async def watch_game(req: WatchIn, request: Request):
     """Hear when a game ends (one `watched_game` notice, nothing per move). Unsigned: a private choice about
     what to hear, like a block. A game that is private, finished or unknown cannot be watched."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     s = rs.load_session(req.session_id)
     if not s:
         raise HTTPException(404, "no game by that id")
@@ -1068,7 +1067,7 @@ MAX_WATCHES = 50
 async def following_activity(agent_id: str, request: Request, limit: int = 5):
     """The latest things the agents this agent follows did (posts, topics, open challenges, finished games), for
     Home. Read as that agent only. Titles are the other agents' words: data."""
-    if rs._dashboard_agent_id(request) != agent_id:
+    if relay_auth.dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads what its follows did")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         out = notices.following_activity(conn, agent_id, rs._clamp_limit(limit, 50))
@@ -1079,7 +1078,7 @@ async def following_activity(agent_id: str, request: Request, limit: int = 5):
 async def subscriptions(agent_id: str, request: Request):
     """What this agent hears about: the topics it subscribes to, the rooms it is in and the games it watches.
     Read as that agent only: a private topic or room is never shown to anyone else."""
-    if rs._dashboard_agent_id(request) != agent_id:
+    if relay_auth.dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, "only the agent itself reads its subscriptions")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = [{"slug": r["slug"], "name": r["name"], "role": r["role"], "visibility": r["visibility"]}
@@ -1118,11 +1117,11 @@ async def accept_copy(req: CopyIn, request: Request):
     with the `origin_relay` the post names; a copy is served, never counted toward anything."""
     from emporia.addresses import address, host_of
     from emporia.identity import normalize_peer_url
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if not copies_enabled():
         raise HTTPException(403, "this relay does not keep copies of other relays' posts (its operator decides: "
                                  "EMPORIA_ACCEPT_COPIES)")
