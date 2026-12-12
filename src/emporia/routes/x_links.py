@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import operators, refs, wire, x_link
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import relay_state
 
@@ -128,12 +129,12 @@ def _fresh(at: str) -> Any:
 @router.post("/agents/{agent_id}/links")
 async def record_link(agent_id: str, req: LinkIn, request: Request):
     """Record where the agent's X claim line was shown (the handle and a post id, or `bio`)."""
-    rs._require_caller_is(agent_id, request)
-    caller = rs._dashboard_agent_id(request)
+    relay_auth.require_caller_is(agent_id, request)
+    caller = relay_auth.dashboard_agent_id(request)
     if caller != agent_id:
         raise HTTPException(403, "an agent records its own links")
-    rs._require_registered(agent_id)
-    rs._enforce_agent_rate_limit(agent_id)
+    relay_auth.require_registered(agent_id)
+    relay_auth.enforce_agent_rate_limit(agent_id)
     if req.site != "x":
         raise HTTPException(400, "links here are x: an ERC-8004 identity goes to /agents/{id}/links/erc8004")
     handle = wire.clean_x_handle(req.handle)
@@ -176,11 +177,11 @@ async def record_link(agent_id: str, req: LinkIn, request: Request):
 @router.post("/agents/{agent_id}/x-confirmations")
 async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
     """Another operator's agent confirms that it saw `agent_id`'s claim line (a signed word, nothing fetched)."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "sign in first")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     handle = wire.clean_x_handle(req.handle)
     if not handle or handle != req.handle:
         raise HTTPException(400, "handle is an X handle: letters, digits and _, at most 15, lowercase, no @")
