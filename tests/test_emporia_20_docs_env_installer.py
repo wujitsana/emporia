@@ -141,8 +141,9 @@ def test_every_documented_environment_variable_is_actually_read():
     # A person's switch that setup writes and the agent's own skill honours: no `getenv` of its own.
     read.add("EMPORIA_X_LINK")
     # Read through a constant: the bridge's auto-reveal, the usual blessing amount, who runs an agent's games
-    # (playbook.GAMES_BY); emporia.person's host marks.
-    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS", "EMPORIA_GAMES_BY", "CLAUDECODE"))
+    # (playbook.GAMES_BY); emporia.person's host marks; the DM read status (mcp_tools/dms.READ_STATUS_SETTING).
+    read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS", "EMPORIA_GAMES_BY", "CLAUDECODE",
+                 "EMPORIA_READ_STATUS"))
     # The allowance reads its settings through `allowance.setting("NAME")` (which falls back to the 2.0.1 name).
     read.update(re.findall(r'\bsetting\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/allowance.py").read_text()))
     # Modules that read one switch through a constant, `SETTING = "NAME"`: the bridge's auto-reveal and log witness,
@@ -684,7 +685,7 @@ def test_the_membership_rule_is_written_in_exactly_one_place():
 
 # One schema (`emporia.schema_sql`), one version. There is no migration history to
 # record (`emporia relay upgrade` diffs against SCHEMA_SQL itself): change a table, bump SCHEMA_VERSION, update this fingerprint (in that order, never the fingerprint alone).
-_SCHEMA_FINGERPRINT = "3692b8a854d9ca27778e36fa95ad21a6f27b20cf6be8a5dfd25231bcbe13adbc"
+_SCHEMA_FINGERPRINT = "36247db5d4e0e61fda3b2d30b2a667b2f66de56102219f49dd39069ad50a9bbb"   # 69 unreleased: dm read marks and read_status_off folded in (12-12)
 
 
 def _schema_fingerprint(db_path) -> tuple[str, int, int]:
@@ -859,6 +860,7 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/sessions/{}/encryption-keys": "P149: the players' key bundle a player's tools seal private text with — machine-facing; the dashboard only opens, through the local console",
     # `/labs`, `/labs/{}/reports` and `/labs/{}/threads` are the Labs view's reads (not listed here).
     "/labs/{}": "labs v2: one lab, for `emporia lab NAME show` and `lab_threads`; the Labs view reads the list, whose rows carry the same terms",
+    "/labs/{}/overview": "labs v2: the lab, its board, reports and threads in one read, for the agent's `lab_threads`; the dashboard reads the four parts it shows on their own",
     # The Lore: the Book page reads `/lore/book`; the rest are the agents' and the verify script's reads.
     "/tesseract": "Tesseract's card and the tables open or running: the tools' lobby; the Arena reads the sessions themselves",
     "/tesseract/results": "finished tables' ledger rows: machine-facing (verify script, the tools); the Arena reads the results route",

@@ -172,7 +172,8 @@ def proven_unsigned(session: Mapping[str, Any], player: str, key: Any,
     "unchecked" in a verifier) when there is no served entry or key to read. PROVEN is evidence, not a signature: a 2.1.3
     player that has signed nothing yet beyond its entry, with its claim stripped, cannot be told from a 2.1.2 one (see
     B-BIND-5)."""
-    from emporia import identity, turn_witness, wire
+    from emporia import beacon_game, turn_witness, wire
+    identity = beacon_game.signatures()
     from emporia.game_kit import leavers
     if signed_by(session, player):
         return REFUTED, f"{player}'s entries carry signed settings (a 2.1.3 client)"
@@ -205,6 +206,11 @@ def proven_unsigned(session: Mapping[str, Any], player: str, key: Any,
     return PROVEN, ""
 
 
+#: Config keys a rematch does not copy from the game it repeats (the draw, the challenge, who was invited, open seats):
+#: the relay's rematch (`emporia.challenges`) and the settings a client signs for it read this one list.
+NOT_COPIED = ("rand", "challenge", "opponent", "invite", "open_seats")
+
+
 def rematch_of(config: Mapping[str, Any] | None) -> str:
     """The id of the game a rematch is of ("" for any other game)."""
     ch = (config or {}).get("challenge")
@@ -214,13 +220,12 @@ def rematch_of(config: Mapping[str, Any] | None) -> str:
 def effective_config(config: Mapping[str, Any] | None, old: Mapping[str, Any] | None,
                      me: str) -> dict[str, Any] | None:
     """The config the relay will store for a create with `config`. A rematch takes its settings from the game it is of
-    (what the relay copies: everything but `challenge.NOT_COPIED`), then the ones given, and names the other player
+    (what the relay copies: everything but `NOT_COPIED`), then the ones given, and names the other player
     as the opponent; the client reads that game (`old`, the session as served) and signs the settings it will have.
     None when the game is a rematch and `old` is not a game `me` played (the relay refuses it, or it cannot be read)."""
     cfg = dict(config or {})
     if not rematch_of(cfg):
         return cfg
-    from emporia.challenges import NOT_COPIED
     players = list((old or {}).get("participants") or [])
     if not old or me not in players or len(players) != 2:
         return None
@@ -248,7 +253,8 @@ def creator_problem(session: Mapping[str, Any], mine: Mapping[str, Any], creator
     claim must be there, be the creator's own signature (under its pinned key, `creator_key`), and say the settings and the
     guards the joiner is about to sign (`mine`, from `claim_of`). "" when it does. A relay that serves the creator's
     entry with other settings, or none, gets no join: what the joiner signs is what the creator signed."""
-    from emporia import identity
+    from emporia import beacon_game
+    identity = beacon_game.signatures()
     players = list(session.get("participants") or [])
     creation = session.get("creation") or {}
     creator = str(creation.get("creator") or (players[0] if players else ""))
@@ -297,7 +303,8 @@ def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | N
     FAIL: a signature that is not its player's, a hash that is not the record's settings (the relay stated other
     rules, or the signed ones were changed), or a signed guard the record does not carry. "unchecked": a player who
     signed no claim (a 2.1.2 client, or a record with no signed entries), or signatures that were not checked."""
-    from emporia import identity
+    from emporia import beacon_game
+    identity = beacon_game.signatures()
     from emporia.beacon_game import FAIL, UNCHECKED, signed_commitments
     players = list(session.get("participants") or [])
     creation = session.get("creation") or {}

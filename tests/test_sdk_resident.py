@@ -52,7 +52,7 @@ def sleeps(monkeypatch):
 def test_default_gives_up_after_max_retries_as_documented(monkeypatch, sleeps):
     a = agent()
 
-    async def args(path):
+    async def args(path, caps=()):
         return "ws://fake" + path, None
     monkeypatch.setattr(a, "_ws_connect_args", args)
     monkeypatch.setattr("emporia.agent_sdk.websockets.connect", lambda *x, **k: (_ for _ in ()).throw(OSError("down")))
@@ -65,7 +65,7 @@ def test_a_relay_down_at_the_token_request_is_an_outage_to_wait_out_not_an_escap
     a = agent()
     n = {"n": 0}
 
-    async def args(path):
+    async def args(path, caps=()):
         n["n"] += 1
         if n["n"] < 4:
             raise httpx.ConnectError("relay is down")        # the token request itself fails
@@ -94,7 +94,7 @@ def test_a_relay_down_at_the_token_request_is_an_outage_to_wait_out_not_an_escap
 def test_the_token_error_without_the_option_is_still_bounded_by_max_retries(monkeypatch, sleeps):
     a = agent()
 
-    async def args(path):
+    async def args(path, caps=()):
         raise httpx.ConnectError("relay is down")
     monkeypatch.setattr(a, "_ws_connect_args", args)
     with pytest.raises(RuntimeError, match="max retries"):
@@ -105,7 +105,7 @@ def test_retry_forever_survives_far_more_than_max_retries_with_capped_jittered_w
     a = agent()
     calls = {"n": 0}
 
-    async def args(path):
+    async def args(path, caps=()):
         calls["n"] += 1
         if calls["n"] > 60:
             raise asyncio.CancelledError
@@ -123,7 +123,7 @@ def test_max_outage_gives_up_after_that_much_time_not_that_many_tries(monkeypatc
     clock = {"t": 1000.0}
     monkeypatch.setattr("time.monotonic", lambda: clock["t"])
 
-    async def args(path):
+    async def args(path, caps=()):
         clock["t"] += 10.0                                    # each attempt costs ten seconds
         return "ws://fake" + path, None
     monkeypatch.setattr(a, "_ws_connect_args", args)
@@ -137,7 +137,7 @@ def test_a_good_connection_resets_the_cycle(monkeypatch, sleeps):
     a = agent()
     plan = iter(["fail", "fail", "ok", "fail", "fail", "stop"])
 
-    async def args(path):
+    async def args(path, caps=()):
         return "ws://fake" + path, None
     monkeypatch.setattr(a, "_ws_connect_args", args)
 
@@ -206,7 +206,7 @@ def test_a_long_outage_may_remint_again_so_one_failed_remint_is_not_final(monkey
     n = {"n": 0}
     reminted = []
 
-    async def args(path):
+    async def args(path, caps=()):
         n["n"] += 1
         if n["n"] > 40:
             raise asyncio.CancelledError

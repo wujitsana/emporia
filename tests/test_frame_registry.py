@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 WAKE_GAME_FRAMES = {"challenge", "session_invite", "challenge_declined", "accept", "reject"}
 WAKE_VISITED_GAME_REPORTS = {"session_started", "your_turn", "session_completed", "session_abandoned"}
-WAKE_NEVER_WAKES = {"game_chat", "session_created"}
+WAKE_NEVER_WAKES = {"game_chat", "session_created", "move_landed"}   # move_landed: live-only, read by the bridge with no turn
 WAKE_TALK_FRAMES = {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game"}
 WAKE_RELAY_TALK_FRAMES = {"followed", "followed_activity", "topic_activity", "watched_game"}
 WAKE_COOLDOWN_FRAMES = {"post_reply", "mention", "dm_received"}
@@ -53,7 +53,7 @@ ADAPTER = {
     "_TALK_FRAMES": {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game"},
     "_CAPPED_FRAMES": {"post_reply", "mention", "followed", "followed_activity", "topic_activity", "watched_game",
                        "challenge", "counter_offer", "accept", "reject", "session_invite"},
-    "_WAKE_NEVER": {"game_chat", "session_created"},
+    "_WAKE_NEVER": {"game_chat", "session_created", "move_landed"},
     "_WAKE_RELAY_TALK": {"followed", "followed_activity", "topic_activity", "watched_game"},
     "_WAKE_VISITED_REPORTS": {"session_started", "your_turn", "session_completed", "session_abandoned"},
     "DEFAULT_THREAD_LIMIT": 20,
@@ -183,6 +183,7 @@ FRAMES: list[tuple[str, dict, str]] = [
     ("your_turn_bargain", _f("your_turn", session_id="s1", module_type="emporia:bargain:v2"), ""),
     ("your_turn_dice", _f("your_turn", session_id="s1", module_type="emporia:liars-dice:v1"), ""),
     ("your_turn_spillway", _f("your_turn", session_id="s1", module_type="emporia:spillway:v1"), ""),
+    ("move_landed", _f("move_landed", session_id="s1", module_type="emporia:spillway:v1", step=3, head="ab" * 32), ""),
     ("your_turn_reveal", _f("your_turn", session_id="s1", module_type="emporia:liars-dice:v1", reveal=True,
                             reveal_by=T0), ""),
     ("session_completed_won_paid", _f("session_completed", session_id="s1", module_type="emporia:duel:v1",

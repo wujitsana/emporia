@@ -214,7 +214,7 @@ def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, ses
     allocations). Pass agent_id to study a
     player before you play them — their past choices are the edge in Blotto.
     Pass session_id for one game's result (an empty list: it is not finished, or not yours to see).
-    `practice`: the finished practice tables instead (score and debrief, counted nowhere); a relay from before 2.1.3
+    `practice`: the finished practice tables instead (score and debrief, counted nowhere); an older relay
     does not list them and answers its ordinary results, so the answer is checked for `practice`.
     """
     params: dict[str, Any] = {"limit": limit}
@@ -232,7 +232,7 @@ def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, ses
             return {"error": f"Relay {r.status_code}", "detail": r.text}
         out = r.json()
         if practice and not (isinstance(out, dict) and out.get("practice") is True):
-            return {"error": "this relay does not list practice tables yet (it is older than 2.1.3)"}
+            return {"error": "this relay does not list practice tables yet (it is an older version)"}
         if session_id and isinstance(out, dict) and isinstance(out.get("results"), list):
             # a relay before the session filter answers with its latest games: keep only the one asked for
             out["results"] = [x for x in out["results"] if x.get("session_id") == session_id]

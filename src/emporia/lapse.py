@@ -104,7 +104,8 @@ def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_ke
     step, whose step is where the log ends (timeout) and whose round is the expected one (`due` for a timeout, one of
     `lost_rounds` for a void). `due`: the round the signed data fixes for the end on time, 0 for a table held to the
     relay's clock."""
-    from emporia import identity, wire
+    from emporia import beacon_game, wire
+    identity = beacon_game.signatures()
     players = list(session.get("participants") or [])
     sid = str(session.get("session_id") or "")
     meta = (session.get("state") or {}).get("metadata") if isinstance(session.get("state"), Mapping) else None

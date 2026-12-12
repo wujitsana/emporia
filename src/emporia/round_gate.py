@@ -98,6 +98,12 @@ def lost(round_no: int, now: float, give_up_s: float) -> bool:
     return now > rand.round_time(int(round_no)) + give_up_s
 
 
+def recorded_after(round_no: int, recorded_ts: float) -> bool:
+    """True when a move the relay recorded at `recorded_ts` came in after `round_no`, its deadline, was published, with
+    one period of slack: the relay's clock only confirms a deadline the rules fix as a round (B-TURN-4)."""
+    return recorded_ts > rand.round_time(int(round_no)) + rand.PERIOD_S
+
+
 def older_than(round_no: int, rounds: int, now: float | None = None) -> bool:
     """True when `round_no` lies more than `rounds` rounds behind the one current at `now`."""
     return rand.round_at(_now(now)) - round_no > rounds

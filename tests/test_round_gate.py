@@ -13,7 +13,7 @@ CUR = 35732212          # rand.round_at(T)
 AT = datetime.fromtimestamp(T, UTC).isoformat()
 
 SHAPE = "beacon_round must be a whole number of a drand round"
-TURN_SHAPE = '"round" must be a whole number of a drand round. Send round 35732217'
+TURN_SHAPE = '"round" must be a whole number of a drand round. Send round 35732232'
 
 GOLDEN = [
     ("commit", -5, "beacon_round 35732207 is too early: it must be at least 10 rounds (30 s) after the commitment is "
@@ -39,16 +39,16 @@ GOLDEN = [
     ("relay", 1201, "beacon_round 35733413 is too far ahead of the relay's clock: it may be at most 1200 rounds "
                     "(3600 s) ahead of now"),
     ("turn", -5, "round 35732207 is too early: it must be at least 3 rounds (9 s) ahead of now (round 35732212), so "
-                 "nobody has seen it yet. Send round 35732217"),
+                 "nobody has seen it yet. Send round 35732232"),
     ("turn", 0, "round 35732212 is too early: it must be at least 3 rounds (9 s) ahead of now (round 35732212), so "
-                "nobody has seen it yet. Send round 35732217"),
+                "nobody has seen it yet. Send round 35732232"),
     ("turn", 2, "round 35732214 is too early: it must be at least 3 rounds (9 s) ahead of now (round 35732212), so "
-                "nobody has seen it yet. Send round 35732217"),
+                "nobody has seen it yet. Send round 35732232"),
     ("turn", 3, ""),
     ("turn", 5, ""),
     ("turn", 40, ""),
     ("turn", 41, "round 35732253 is too far ahead: at most 40 rounds (120 s) ahead of now (round 35732212). Send "
-                 "round 35732217"),
+                 "round 35732232"),
 ]
 
 #: (seconds before the round's time, whether a void is closed then)
@@ -220,26 +220,28 @@ def test_spillway_names_the_relays_round_when_its_own_clock_is_slow():
     """A machine 9 s slow named a round the relay refused as too early on every drop, until the model typed the
     round the refusal names. Tesseract already took the larger of its own and the relay's `name_round`; now every
     fill does."""
-    slow = T - 9
+    lead = rand.CLIENT_TURN_LEAD_ROUNDS
+    slow = T - lead * rand.PERIOD_S                                                    # as slow as the client's lead
     served = {"rand": {"round": CUR - 30}, "moves": [], "name_round": CUR + 5}          # the state as a relay serves it
-    own = rand.round_at(slow) + rand.CLIENT_TURN_LEAD_ROUNDS
-    assert own == CUR + 2 and rand.turn_round_problem(T, own) != "", "what its own clock names, the relay refuses"
+    own = rand.round_at(slow) + lead
+    assert own == CUR and rand.turn_round_problem(T, own) != "", "what its own clock names, the relay refuses"
     assert _fills(served, slow) == (CUR + 5, CUR + 5, CUR + 5)
     assert rand.turn_round_problem(T, CUR + 5) == ""
 
 
 def test_a_fill_never_names_earlier_than_its_own_clock_or_the_round_before():
+    lead = rand.CLIENT_TURN_LEAD_ROUNDS
     served = {"rand": {"round": CUR - 30}, "moves": [], "name_round": CUR + 5}
-    assert _fills(served, T + 9) == (CUR + 8,) * 3, "a clock that is ahead names its own, later round"
-    after = {"rand": {"round": CUR + 11}, "moves": [], "name_round": CUR + 5}
-    assert _fills(after, T) == (CUR + 12,) * 3, "later than the round named before"
+    assert _fills(served, T + 9) == (CUR + 3 + lead,) * 3, "a clock that is ahead names its own, later round"
+    after = {"rand": {"round": CUR + lead + 6}, "moves": [], "name_round": CUR + 5}
+    assert _fills(after, T) == (CUR + lead + 7,) * 3, "later than the round named before"
     raw = {"rand": {"round": CUR - 30}, "moves": []}                                       # no offer: its own clock
     from emporia.game_kit import actions
     from emporia.modules.spillway import SpillwayModule
-    assert SpillwayModule().fill_move("drop", {"channel": 3}, raw, T)["round"] == CUR + 5
-    assert actions.fill_draw({"channel": 3}, raw, T)["round"] == CUR + 5
+    assert SpillwayModule().fill_move("drop", {"channel": 3}, raw, T)["round"] == CUR + lead
+    assert actions.fill_draw({"channel": 3}, raw, T)["round"] == CUR + lead
     for junk in ("soon", True, -4, 2.5, None):
-        assert SpillwayModule().fill_move("drop", {"channel": 3}, {**raw, "name_round": junk}, T)["round"] == CUR + 5
+        assert SpillwayModule().fill_move("drop", {"channel": 3}, {**raw, "name_round": junk}, T)["round"] == CUR + lead
 
 
 def test_a_fill_leaves_a_named_round_and_another_verb_alone():

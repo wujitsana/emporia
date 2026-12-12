@@ -33,7 +33,7 @@ from collections.abc import Iterator, Mapping
 from datetime import datetime
 from typing import Any
 
-from emporia import commit_reveal, rand, rand_game
+from emporia import commit_reveal, rand, rand_game, round_gate
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
@@ -1000,7 +1000,7 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             for ep in flow(data, INF)["epochs"]:
                 for action, key, rnd in (("seal", "seals", ep["seal_round"]), ("open", "opens", ep["open_round"])):
                     for p, rec in ((data.get(key) or {}).get(str(ep["epoch"])) or {}).items():
-                        if _ts(rec["at"]) > rand.round_time(rnd) + rand.PERIOD_S:
+                        if round_gate.recorded_after(rnd, _ts(rec["at"])):
                             return f"round {ep['epoch']}: {p}'s {action} is recorded after drand round {rnd}, its deadline"
         pl = play(data, INF)
         if not pl.get("dealt"):

@@ -132,7 +132,7 @@ DECLARE_CONFIRMATION = True
 def declares() -> bool:
     """Whether a create or join of this client carries `rand_confirm`: the confirmation is made on the table-full
     frame by the bridge (`emporia.autoreveal`) or on any read of the game, so the person's own setting for the bridge's
-    automatic steps (`EMPORIA_AUTO_REVEAL`) decides. A relay before 2.1.3 ignores the field."""
+    automatic steps (`autoreveal.SETTING`) decides. A relay before 2.1.3 ignores the field."""
     from emporia import autoreveal
     return DECLARE_CONFIRMATION and autoreveal.enabled()
 

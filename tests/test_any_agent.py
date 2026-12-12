@@ -494,7 +494,7 @@ def test_run_events_reconnects_filters_and_survives_a_bad_handler(monkeypatch):
                                    "content": "hi"}, dm(1), dm(3)])
         raise OSError("gone")
 
-    async def args(path): return ("ws://fake" + path, None)
+    async def args(path, caps=()): return ("ws://fake" + path, None)
     monkeypatch.setattr(agent, "_ws_connect_args", args)
     monkeypatch.setattr("emporia.agent_sdk.websockets.connect", connect)
     got: list[event_loop.AgentEvent] = []

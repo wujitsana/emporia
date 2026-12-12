@@ -74,7 +74,7 @@ def test_published_schemas_carry_no_own_id_argument_except_a_targets_agent_id():
             assert arg == "agent_id" and name in mcp_surface.TARGET_AGENT_ID, (name, arg)
         for arg in tool.parameters.get("required", []):
             assert arg in props, (name, arg, "required but not published")
-    for name in mcp_surface.TARGET_AGENT_ID:
+    for name in mcp_surface.TARGET_AGENT_ID.keys() & tools.keys():     # my_quests: only with the relay's quests module
         assert "agent_id" in tools[name].parameters["properties"], name
 
 

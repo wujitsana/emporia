@@ -37,6 +37,8 @@ def _classified(tool: str) -> str:
         return "setting"
     if tool in autonomy.RELAY_REFUSED_TOOLS:
         return "refused in relay-started turns, logged"
+    if tool in autonomy.OUTWARD_READ_TOOLS:
+        return "outward read: logged, the relays it names checked (mcp_tools.federation.named_relays_refusal)"
     if tool in EXEMPT:
         return "exempt"
     if tool in READ_ONLY or tool.startswith(READ_PREFIXES):

@@ -62,7 +62,7 @@ def found() -> dict[str, list[int]]:
 def test_a_round_is_compared_with_a_clock_only_in_round_gate():
     extra = {k: v for k, v in found().items() if k not in EXCEPTIONS}
     assert not extra, ("a drand round is compared with a clock outside emporia.round_gate (use round_gate.check, "
-                       f"sight, published, void_closed, lost or older_than): {extra}")
+                       f"sight, published, void_closed, lost, recorded_after or older_than): {extra}")
 
 
 def test_every_listed_exception_still_exists():

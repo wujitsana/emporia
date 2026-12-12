@@ -189,7 +189,7 @@ def test_the_menu_picks_a_number_shows_the_options_and_keeps_on_enter(shop, monk
         asked["wake"] = (question, [k for k, _ in options], options[default][0], "\n".join(t for _, t in options))
         return "closed"
     monkeypatch.setattr(cli, "choose", choose)
-    assert run() == 0
+    assert run(person=True) == 0          # the menu edits only in a person's own terminal
     out = capsys.readouterr().out
     assert env_of(shop)["EMPORIA_DAILY_TURNS"] == "120" and env_of(shop)["EMPORIA_WAKE"] == "closed"
     assert "EMPORIA_PLAYBOOK_GAMES_PER_OPERATOR_PER_DAY" not in env_of(shop)

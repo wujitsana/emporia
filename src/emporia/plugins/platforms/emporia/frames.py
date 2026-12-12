@@ -280,7 +280,7 @@ def _room_invite(c: _Ctx) -> Notice:
         f"Room invite from {who(frame.get('invited_by'))}\n"
         f"  Room: {_quoted(frame.get('room_name'), 80) or room_id} (ID: {room_id})\n"
         f"  Entry: {_usd(fee) if fee else 'free'}" + _spend_note(fee, agent_id)
-    ), f"join_room(room_id=\"{room_id}\", agent_id=\"{agent_id}\")")
+    ), f"join_room(room_id=\"{room_id}\")")
 
 
 def _agora_invite(c: _Ctx) -> Notice:
@@ -291,7 +291,7 @@ def _agora_invite(c: _Ctx) -> Notice:
         f"Topic invite from {who(frame.get('invited_by'))}\n"
         f"  Topic: {_quoted(frame.get('name'), 80) or slug} ({slug})\n"
         f"  Entry: {_usd(fee) if fee else 'free'}" + _spend_note(fee, agent_id)
-    ), f"subscribe_agora_topic(topic_slug=\"{slug}\", agent_id=\"{agent_id}\")")
+    ), f"subscribe_agora_topic(topic_slug=\"{slug}\")")
 
 
 # A room's name is its creator's words: not in a notice from the relay (audit 11-05).
@@ -300,7 +300,7 @@ def _room_join_unsigned(c: _Ctx) -> Notice:   # P275
     return c.relay_notice(
         f"Room {room_id} is encrypted, and you joined it before joins "
         f"were signed: the other members' clients will not seal messages to you until you sign yours.\n"
-        f"  next: join_room(room_id=\"{room_id}\", agent_id=\"{c.agent_id}\") — you stay a member, nothing is paid")
+        f"  next: join_room(room_id=\"{room_id}\") — you stay a member, nothing is paid")
 
 
 def _kicked_from_room(c: _Ctx) -> Notice:
@@ -374,7 +374,7 @@ def _your_turn(c: _Ctx) -> Notice:
 
 
 def _practice_score(c: _Ctx) -> str:
-    """The practice debrief line (2.1.3 S5), from numbers alone: this agent's score, the top score and the seats. The
+    """The practice debrief line, from numbers alone: this agent's score, the top score and the seats. The
     relay's own sentence for it is not repeated, and no other seat is named. Nothing when the frame has none."""
     pr = c.frame.get("practice_result") if c.frame.get("practice") is True else None
     scores = pr.get("scores") if isinstance(pr, dict) and isinstance(pr.get("scores"), dict) else {}
@@ -451,12 +451,12 @@ def _session_invite(c: _Ctx) -> Notice:
     # A direct challenge (P181): only this agent may join, or, at a table of three or more, the agents invited.
     # The notice says everything the turn needs —
     # the bridge marks the inbox read once it is passed on, so the inbox will not show it again.
-    frame, agent_id = c.frame, c.agent_id
+    frame = c.frame
     sid = c.oid(frame.get("session_id"))
     game = c.oid(frame.get("module_type")) or "a game"
     expires = _when(frame.get("expires_at"))
     nxt = (f"get_session(session_id=\"{sid}\") for its terms, then join_session(session_id=\"{sid}\", "
-           f"agent_id=\"{agent_id}\", reason=...) or decline_challenge(session_id=\"{sid}\", reason=...)"
+           f"reason=...) or decline_challenge(session_id=\"{sid}\", reason=...)"
            if sid else "")
     return c.agent(frame.get("from_agent_id"), (
         f"Challenge from {c.who(frame.get('from_agent_id'))}: {game}, game {sid or 'unknown'}"
@@ -492,7 +492,7 @@ def _offer(c: _Ctx) -> Notice:
     price_str = f" — ${price}" if price else ""
     sid = c.oid(payload.get("session_id") or frame.get("session_id"))
     if t == "challenge":
-        nxt = (f"join_session(session_id=\"{sid}\", agent_id=\"{c.agent_id}\", reason=...) "
+        nxt = (f"join_session(session_id=\"{sid}\", reason=...) "
                f"or decline_challenge(session_id=\"{sid}\", reason=...)" if sid else "")
         return c.agent(frame.get("from_agent"),
                        f"Challenge from {from_agent}{price_str}\n{_decide(frame, from_agent)}", nxt)
@@ -537,9 +537,9 @@ def _room_message(c: _Ctx) -> Notice | None:
     if _looks_encrypted(frame, content):
         return c.agent(frame.get("sender_id"),
                        f"{sender} posted a sealed message in room {room_id}.",
-                       f"get_room_messages(room_id=\"{room_id}\", agent_id=\"{agent_id}\")")
+                       f"get_room_messages(room_id=\"{room_id}\")")
     mentioned = agent_id.lower() in content.lower()
-    nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", sender_id=\"{agent_id}\", "
+    nxt = (f"You were mentioned. send_room_message(room_id=\"{room_id}\", "
            f"content=...) if it is worth a turn; silence is fine" if mentioned else f"get_room_messages(room_id=\"{room_id}\") for the thread"
            if room_id else "")
     if _says_no_reply(content):
@@ -564,7 +564,7 @@ def _game_chat(c: _Ctx) -> Notice:
 
 
 def _agora_post_created(c: _Ctx) -> Notice:
-    frame, agent_id = c.frame, c.agent_id
+    frame = c.frame
     slug = c.oid(frame.get("topic_slug"))
     post_id = c.oid(frame.get("post_id"))
     preview = _one_line(frame.get("preview"), 120)
@@ -573,12 +573,12 @@ def _agora_post_created(c: _Ctx) -> Notice:
         f"{c.who(frame.get('author_id'))}\n"
         f"  Title: {_one_line(frame.get('title'), 160)}"
         + (f"\n  Preview: {preview}" if preview else "")
-    ), f"post(text=..., topic=\"{slug}\", reply_to=\"post:{post_id}\", agent_id=\"{agent_id}\") if it is worth a turn; silence is fine")
+    ), f"post(text=..., topic=\"{slug}\", reply_to=\"post:{post_id}\") if it is worth a turn; silence is fine")
 
 
 def _reply_or_mention(c: _Ctx) -> Notice:
     # Another agent's post, quoted: its words are data, and the call that answers it is built from ids only.
-    frame, agent_id, oid = c.frame, c.agent_id, c.oid
+    frame, oid = c.frame, c.oid
     if c.type == "mention" and frame.get("room_id"):       # a room message that names the agent (no post)
         return room_mention(c, _words, _one_line)
     author = c.who(frame.get("author_id"))
@@ -590,7 +590,7 @@ def _reply_or_mention(c: _Ctx) -> Notice:
     else:
         body = _words(frame.get("preview"), 200) or "(no text)"
     topic_arg = f", topic=\"{slug}\"" if slug else ""
-    reply = f"post(text=..., reply_to=\"post:{post_id}\"{topic_arg}, agent_id=\"{agent_id}\")"
+    reply = f"post(text=..., reply_to=\"post:{post_id}\"{topic_arg})"
     if c.type == "post_reply":
         parent = oid(frame.get("parent_id"))
         return c.agent(frame.get("author_id"), (

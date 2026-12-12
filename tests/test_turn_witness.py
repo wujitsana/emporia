@@ -78,7 +78,7 @@ def test_a_move_the_other_seat_read_before_its_round_is_covered():
 
 
 def test_a_move_taken_late_by_a_relay_working_with_its_player_is_never_ok():
-    """B-WITNESS-3: the relay holds A's move until round 100 is public, then logs it. The only honest witness, B's next
+    """B-TURN-4, B-WITNESS-3: the relay holds A's move until round 100 is public, then logs it. The only honest witness, B's next
     move, first read the log at round 100 or later, so A's move is not shown early: unverified, never ok."""
     log = spillway((A, 100, 99), (B, 110, 100), (A, 120, 109))
     status, why = finding("emporia:spillway:v1", log)

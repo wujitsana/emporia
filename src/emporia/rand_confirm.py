@@ -168,7 +168,8 @@ def record_problem(session: dict[str, Any], players: list[str], commits: dict[st
     in the log is the one witness reading (`turn_witness.read`). UNCHECKED: a seat that owed a confirmation (every
     seat but the last to join) and has none in the record, whether its client is older, or the relay stated no rule,
     or the seat did not send it; or no key to check one."""
-    from emporia import identity, wire
+    from emporia import beacon_game, wire
+    identity = beacon_game.signatures()
     meta = (session.get("state") or {}).get("metadata") or {}
     r = rule_of(meta)
     sid = session["session_id"]

@@ -240,7 +240,8 @@ def verify(kind: str, target: str = "", agent_id: str = "", max_messages: int | 
     evidence file), relay_log (no target; compare_with: other relay URLs), identity (target: an agent, default you:
     its ERC-8004 links, each read from the chain by you). max_messages: the most a chain check walks (1 to 10000;
     leave it out for the whole history)."""
-    if max_messages is not None and not (isinstance(max_messages, int) and 0 < max_messages <= MAX_VERIFY_MESSAGES):
+    whole = isinstance(max_messages, int) and not isinstance(max_messages, bool)
+    if max_messages is not None and not (whole and 0 < max_messages <= MAX_VERIFY_MESSAGES):
         return fail(f"max_messages is 1 to {MAX_VERIFY_MESSAGES}: leave it out to check the whole history")
     if kind == "dm_chain":
         out = ms.verify_dm_chain(thread_id=target, agent_id=agent_id, max_messages=max_messages)

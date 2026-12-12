@@ -242,11 +242,11 @@ def side_acts(metadata: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
 
 
-def side_entry(action: str, payload: dict[str, Any], signature: str, after: str) -> dict[str, Any]:
+def side_entry(action: str, payload: dict[str, Any], signature: str, after: str, timestamp: int) -> dict[str, Any]:
     """A table act as it is kept beside the chain: the shape of a logged entry without a block. `after`: the chain head
-    when the relay took it (its own note; the place of an act with no witness, a 2.1.2 client's v1 leave)."""
-    import time
-    return {"timestamp": int(time.time()), "sender": LEAVE_SENDER, "action": action, "payload": payload,
+    when the relay took it (its own note; the place of an act with no witness, a 2.1.2 client's v1 leave); `timestamp`:
+    the relay's clock when it took it (the caller's: the kernel reads no clock)."""
+    return {"timestamp": int(timestamp), "sender": LEAVE_SENDER, "action": action, "payload": payload,
             "signature": signature, "side": True, "after": after}
 
 
@@ -296,18 +296,6 @@ def chain_of(log: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return [e for e in log or [] if not is_side(e)]
 
 
-def keep_or_log(module: Any, session_id: str, metadata: dict[str, Any] | None, action: str, payload: dict[str, Any],
-                signature: str) -> dict[str, Any] | None:
-    """Where a player's signed table act goes. A game a 2.1.2 verifier replays move by move keeps it beside the chain:
-    returns `metadata` with the act in it (the caller stores it). Any other game logs it in the hash chain now: returns
-    None."""
-    from emporia import session_audit
-    if replayed_by_previous(module):
-        return with_side_act(metadata, side_entry(action, payload, signature, session_audit.head_of(session_id)))
-    session_audit.log_public_receipt(session_id, LEAVE_SENDER, action, payload, signature)
-    return None
-
-
 def logged_act(signed: dict[str, Any], agent_id: str) -> dict[str, Any]:
     """The payload a table act (v2 leave, round proof) is logged with: what its player signed, and the seat's name."""
     return {**signed, "agent_id": agent_id}
@@ -334,7 +322,8 @@ def signed_ok(sid: str, entry: dict[str, Any], key: Any) -> tuple[bool, bool]:
     """`(good, v2)` for a logged leave: whether its signature is its player's, over the v2 payload (a logged leave that
     carries a witness: the key of the entry's time) or the v1 one (the key of its signed `at`). One check, for the
     verifier and for a client that reads the log (`signed_end`)."""
-    from emporia import identity, wire
+    from emporia import beacon_game, wire
+    identity = beacon_game.signatures()
     pl = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
     stable, signature = str(pl.get("stable_id") or ""), entry.get("signature", "") or ""
     if v2_leave(entry):
@@ -352,7 +341,8 @@ def check_round_proofs(session: dict[str, Any], log: list[dict[str, Any]], publi
     player its payload names (a seat of this table) over `wire.signed_round_proof_payload`, and carry the chain's true
     signature of its round. Nothing is found for a table with none. (Where the proof sits in the log is the witness
     reading's.)"""
-    from emporia import beacon, identity, wire
+    from emporia import beacon, beacon_game, wire
+    identity = beacon_game.signatures()
     sid = session["session_id"]
     out: list[tuple[str, str, str]] = []
     for i, e in enumerate(round_proof_entries(log)):

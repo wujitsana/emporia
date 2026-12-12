@@ -330,6 +330,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("POST", "/federation/v1/topics/{slug}/posts"),  # shared topics: a carrier's signed request carrying its agent's signed post
         ("POST", "/federation/v1/notices"),  # shared topics: the host's signed request; one 404 for every refusal
         ("POST", "/me/mention-policy"),  # the signed-in agent's own setting; no id is taken from the request
+        ("POST", "/me/read-status"),  # the signed-in agent's own read-status setting; no id is taken from the request
         ("POST", "/agents/{agent_id}/relay-list"),  # P187: the agent itself
         # P179: the relay operator only (_require_operator) — settings and aggregates.
         ("GET", "/operator/overview"),

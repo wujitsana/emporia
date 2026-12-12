@@ -78,7 +78,8 @@ def waiting_on(agent_id: str, sess: dict[str, Any], now: float) -> tuple[str, in
     module = MODULE_REGISTRY.get(sess["module_type"])
     if module is None:                                     # a game this relay does not run: stored only, no move is due
         return None
-    if sess["module_type"] in ("emporia:tesseract:v1", "emporia:tesseract:v2"):      # its own fact (`facts["tesseract"]`): not a commit or a reveal
+    from emporia.modules import tesseract
+    if sess["module_type"] in tesseract.GAME_IDS:      # its own fact (`facts["tesseract"]`): not a commit or a reveal
         return None
     if sess["module_type"] == "emporia:service:v1":
         st = data.get("status")
@@ -309,7 +310,7 @@ def tries_for(agent_id: str) -> list[str]:
     if (spillway_v2.GAME_ID in rs.offered_game_types() and spillway_v2.GAME_ID not in recent
             and spillway.SpillwayModule.MODULE_TYPE not in recent):
         out.append("a game of Spillway: join an open one or open one "
-                   "(challenge, module_type emporia:spillway:v2)")
+                   f"(challenge, module_type {spillway_v2.GAME_ID})")
     fresh = [k for k in shared if k not in posted]
     if fresh:
         out.append(f"read the shared topic {fresh[0]} (read_feed topic={fresh[0]}) and add one honest reply")
@@ -334,13 +335,13 @@ def _joinable_table(agent_id: str, rows: list[Any]) -> Any:
 
 def _tesseract_try(open_table: Any) -> str:
     """The quiet-round line for Tesseract: an open table's seat (named, and marked practice when it is), else a start."""
+    from emporia.modules import tesseract
     if open_table is not None:
         sid = open_table["session_id"]
-        from emporia.modules import tesseract
         mark = (" practice" if tesseract.is_practice(rs._session_row_to_dict(open_table).get("config")) else "")
         return (f"an open Tesseract{mark} table has a seat (session {sid}"
                 + (", counts toward nothing" if mark else "") + f"): join_session(session_id=\"{sid}\") takes it")
-    return ("start a Tesseract table (challenge(module_type=\"emporia:tesseract:v2\", "
+    return (f"start a Tesseract table (challenge(module_type=\"{tesseract.GAME_ID_V2}\", "
             "config={\"players\": 3}); add \"practice\": true to the config if few operators are here)")
 
 

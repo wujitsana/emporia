@@ -202,7 +202,7 @@ def _create_session(
 def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool,
                     withhold: bool = False, witness: bool = False) -> dict[str, Any] | None:
     """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
-    one (a 2.1.2 relay), or the settings cannot be signed before the relay stores them (a rematch)."""
+    one (an older relay), or the settings cannot be signed before the relay stores them (a rematch)."""
     from emporia import game_settings
     if config is None:
         return None
@@ -320,7 +320,7 @@ def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None
     """B-COMMIT-6: sign and send this agent's confirmation of the closed table, with no model turn (the bridge calls it
     on the table-full frame, and every read of the game calls it too). "sent", "nothing" (it owes none now, or has sent
     it) or "failed" (the relay did not take it, or none could be reached; tried again on the next read). A 404 is a
-    relay before 2.1.3: left alone."""
+    relay too old to take it: left alone."""
     try:
         if sess is None:
             sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid,

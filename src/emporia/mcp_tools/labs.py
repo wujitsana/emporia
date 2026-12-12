@@ -155,7 +155,7 @@ def lab_report(lab: str, ref: str, event: str, author_claim: str, commit: str = 
 
 def _overview(lab: str, limit: int) -> dict[str, Any] | None:
     """One lab's terms, threads, board and reports from the relay's one read (`/labs/SLUG/overview`), shaped as
-    `lab_threads` answers; None when the relay did not answer it (one older than 2.1.3 does not have it)."""
+    `lab_threads` answers; None when the relay did not answer it (an older relay does not have it)."""
     from emporia import lab_names
     r = ms._bearer_request("get", f"{ms._base()}/labs/{_seg(lab)}/overview", agent_id=ms.AGENT_ID,
                            params={"limit": limit}, timeout=15)

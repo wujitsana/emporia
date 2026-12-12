@@ -386,6 +386,13 @@ def _data(session: dict[str, Any]) -> dict[str, Any]:
     return (session.get("state") or {}).get("data") or {}
 
 
+def signatures() -> Any:
+    """The module the kernel's signature checks live in (`verify`, `signing_key_for`, `verify_action_receipt`): the
+    one place a kernel module reaches `emporia.identity`, so the seam is one line when those checks move out."""
+    from emporia import identity
+    return identity
+
+
 def _creator(session: dict[str, Any]) -> tuple[str, str]:
     """`(creator, at)`: who created the game and its signed creation time ("" when the record carries none)."""
     creation = session.get("creation") or {}
@@ -565,7 +572,7 @@ def move_signed(entry: dict[str, Any], key: Any, session_id: str) -> bool:
     """Whether one logged move is its player's signature over what the relay logged (its stable id, action, payload,
     rationale, step and table talk), under the key the player had when it was logged (P245). The one check of a
     move's signature: `verify`'s per-move findings and `unsigned_move` read it."""
-    from emporia import identity
+    identity = signatures()
     from emporia.wire import signed_action_payload
     signed = signed_action_payload(entry.get("stable_id", ""), entry.get("action", ""), entry.get("payload", {}),
                                    entry.get("rationale", ""), session_id, entry["step_number"],
@@ -611,7 +618,7 @@ def receipt_findings(session_id: str, entries: list[dict[str, Any]], receipts: I
     none is pinned), when it is signed by another key than the pinned one, when its block is not in the signed log (the relay
     accepted the move and then hid it: from the other seat, or from the record), or when the block holds another payload. A
     receipt of another game is skipped. Receipts only ever add a FAIL or an ok: a reader that holds none reads as before."""
-    from emporia import identity
+    identity = signatures()
     by_hash = {e.get("block_hash"): e for e in entries if isinstance(e, dict) and not e.get("genesis")}
     trusted = [relay_key] if isinstance(relay_key, str) else list(relay_key or [])
     out: list[tuple[str, str, str, dict[str, Any]]] = []
@@ -949,8 +956,9 @@ def configured_seats(module: Any, session: dict[str, Any]) -> int:
 def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None,
                published: dict[str, Any] | None, log: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """`emporia:rand:v1`: the draws were what nobody could choose, and the published result follows."""
-    from emporia import beacon, identity, rand, wire
+    from emporia import beacon, rand, wire
     from emporia.game_kit import leavers
+    identity = signatures()
     players = list(session.get("participants") or [])
     data = _data(session)
     r = data.get("rand") or {}

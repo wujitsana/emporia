@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_the_published_verify_schema_has_no_ignore_pin_and_bounds_nothing_else_away():
     tool = next(t for t in asyncio.run(mcp_server.mcp.list_tools()) if t.name == "verify")
-    props = set(tool.inputSchema["properties"])
+    props = set(tool.parameters["properties"])
     assert "ignore_pin" not in props
     assert {"kind", "target", "max_messages", "compare_with"} <= props
     assert "ignore_pin" not in inspect.signature(mcp_server.verify).parameters

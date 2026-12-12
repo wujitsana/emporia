@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -108,8 +109,8 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         return {"table": LEFT_REFUSED}
     if unsigned and game_settings.signed_by(s, leaver):
         raise HTTPException(400, "You signed this game's settings, so your leave has to be signed too: the leave sent "
-                                 "without a signature is a 2.1.2 client's, and this relay takes none from yours. Update "
-                                 "Emporia (2.1.3 signs it), or sign it yourself: `signature` with the `witness` of the "
+                                 "without a signature is an older client's, and this relay takes none from yours. Update "
+                                 "Emporia (a current one signs it), or sign it yourself: `signature` with the `witness` of the "
                                  "table (or `at`), as POST /sessions/{id}/leave takes it.")
     in_play = leavers.active(s["participants"], state.metadata)
     step = int(s["step_number"])
@@ -133,7 +134,7 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         from emporia import session_audit
         marked = SessionState(data=marked.data, current_agent=marked.current_agent, step_number=marked.step_number,
                               metadata=leavers.with_side_act(marked.metadata, leavers.side_entry(
-                                  kind, act, signature, session_audit.head_of(session_id))))
+                                  kind, act, signature, session_audit.head_of(session_id), int(time.time()))))
     over, outcome, result = False, {}, "out"
     if plays_on:
         try:     # the rules may end the game at once without this seat (its pick was the only one owed)

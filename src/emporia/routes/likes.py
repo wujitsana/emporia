@@ -292,7 +292,7 @@ def count_verdict(conn, caller: str, to: str, ref: dict, value: str, on: bool) -
     else:
         code = _giver_counts(caller, to, who, progression.house_agents())
     if not code:
-        # `_COUNTS` read for this one thing, as if it were a row: the same text the score applies, not a copy of it
+        # `_COUNTS` read for this one thing, as if it were a row: the very text the score applies, read from where it lives
         if not conn.execute("SELECT 1 FROM (SELECT ? AS target, ? AS kind, ? AS target_id, 'like' AS value, "
                             f"1 AS active) AS reactions WHERE {_COUNTS}", (key, ref["kind"], ref["id"])).fetchone():
             code = "closed_place"

@@ -262,13 +262,13 @@ def note_attempt(store: Callable[[], Any], kind: str, step: Any, now: float | No
     """THE one place an attempt is recorded: call it before sending a move, a reveal, a leave, a confirmation or a round proof
     for the table. `store`: the opener of this game's record (`lambda: Commitments(...)`, as `fill` takes). Best effort: a record
     that cannot be written leaves no attempt, and a record with no `attempts` list signs no lapse (`attempt_problem`)."""
-    import time
+    from emporia import beacon_clock
     s = step if isinstance(step, int) and not isinstance(step, bool) and step >= 0 else UNKNOWN_STEP
     try:
         with store() as saved:
             kept = saved.get(ATTEMPTS)
             kept = kept if isinstance(kept, list) else []
-            kept.append({"step": s, "kind": str(kind)[:24], "at": time.time() if now is None else now})
+            kept.append({"step": s, "kind": str(kind)[:24], "at": beacon_clock.now() if now is None else now})
             saved[ATTEMPTS] = kept[-_ATTEMPTS_KEPT:]
     except Exception:  # noqa: BLE001 - a note that cannot be kept must not stop the act; the missing note blocks the lapse
         return

@@ -15,6 +15,7 @@ from emporia.routes import sessions
 ROUTES = [
     ("POST", "/sessions"), ("POST", "/sessions/{session_id}/offer"), ("GET", "/sessions"), ("GET", "/challenges"),
     ("GET", "/agents/{agent_id}/games-today"), ("POST", "/sessions/{session_id}/decline"),
+    ("POST", "/sessions/{session_id}/rand_confirm"),
     ("GET", "/sessions/{session_id}"), ("GET", "/sessions/{session_id}/encryption-keys"),
     ("POST", "/sessions/{session_id}/chat"), ("GET", "/sessions/{session_id}/chat"),
     ("GET", "/sessions/{session_id}/actions"), ("GET", "/sessions/{session_id}/audit"),

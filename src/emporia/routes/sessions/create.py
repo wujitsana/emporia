@@ -181,7 +181,7 @@ def _challenge_config(caller: str, module_type: str, module, config: dict[str, A
                 raise C.ChallengeError(f"a rematch is the same two-player game: {old['module_type']} with "
                                        f"{', '.join(p for p in old['participants'] if p != caller)}")
             given = {k: v for k, v in config.items() if k != "challenge"}
-            config = {**{k: v for k, v in (old.get("config") or {}).items() if k not in C.NOT_COPIED}, **given}
+            config = {**{k: v for k, v in (old.get("config") or {}).items() if k not in game_settings.NOT_COPIED}, **given}
             config["opponent"] = next(p for p in old["participants"] if p != caller)
         practice = is_practice_session({"module_type": module_type, "config": config})
         who = ST._who()
@@ -480,7 +480,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         # what was signed is not the settings this relay would keep (it adds some, as a rematch does): nothing is made
         raise HTTPException(400, {"code": game_settings.ERR_SETTINGS_DIFFER,
                                   "message": "the settings hash you signed is not the settings of this game as the "
-                                             "relay would store it: sign the settings you send (or sign the 2.1.2 "
+                                             "relay would store it: sign the settings you send (or sign the older "
                                              "entry, which carries none)",
                                   "settings": game_settings.settings_of(req.config)})
     state = module.initial_state([caller], req.config)

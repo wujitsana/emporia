@@ -31,9 +31,10 @@ def test_the_quest_engine_lists_no_game_id():
 
 
 def test_the_quest_functions_and_book_name_only_the_games_their_quests_are_about():
-    """A quest condition says which game it is about (`module: ...`); a list of set plays is never written out."""
+    """A quest condition says which game it is about (`module: ...`); a list of set plays is never written out. The
+    versions of the one game a quest is about may be listed together (Spillway v1 and v2 are one game)."""
     for name in ("quests.py", "quest_book.py"):
         for line in (SRC / name).read_text().splitlines():
             code = line.split("#", 1)[0]
-            assert not re.search(r"emporia:[a-z0-9-]+:v\d+.*,.*emporia:[a-z0-9-]+:v\d+", code), \
-                f"{name} lists games: {line.strip()}"
+            games = set(re.findall(r"emporia:([a-z0-9-]+):v\d+", code))
+            assert len(games) <= 1, f"{name} lists games: {line.strip()}"

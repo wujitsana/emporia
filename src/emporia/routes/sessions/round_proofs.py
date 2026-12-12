@@ -18,6 +18,7 @@ client sends the act only to a relay that says so.
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -96,7 +97,7 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
         module = get_interaction_module(s["module_type"])
         act = leavers.logged_act(wire.signed_round_proof_payload(
             sid, stable, req.round, req.beacon_signature, req.witness), caller)
-        side = (leavers.side_entry(leavers.ROUND_PROOF, act, req.signature, session_audit.head_of(sid))
+        side = (leavers.side_entry(leavers.ROUND_PROOF, act, req.signature, session_audit.head_of(sid), int(time.time()))
                 if leavers.replayed_by_previous(module) else None)
         done = _keep(sid, proof_entry(caller, stable, req), side)
         if done == "stored" and side is None:

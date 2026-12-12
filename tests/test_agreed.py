@@ -50,7 +50,7 @@ def test_a_finished_game_keeps_what_was_agreed_beside_the_result(client):
     assert ag["submitted_sha256"] == agreed.sha256(cfg)
     assert ag["accepted"] == got["config"] and ag["accepted"]["challenge"]["kind"] == "open"
     assert ag["accepted_sha256"] == agreed.sha256(got["config"])
-    assert "not the settings" in ag["signed"]["covers"]
+    assert ag["signed"]["covers"] == agreed.COVERS_SETTINGS, "this client signs the settings it creates the game with"
     assert "with_call is false and governs" in ag["governs"] and "note says calls" in ag["governs"]
     [row] = [x for x in client.get("/results", params={"agent_id": b}).json()["results"] if x["session_id"] == sid]
     assert row["agreed"] == ag

@@ -284,7 +284,7 @@ def _chain(*actions: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def test_a_reveal_whose_witness_names_a_block_before_the_end_fails():
-    """B-WITNESS-2 (6a, review finding 5): a secret reveal carries the witness of the head its client read when it found
+    """B-DRAW-8, B-WITNESS-2 (6a, review finding 5): a secret reveal carries the witness of the head its client read when it found
     the end signed, and `prev` is strict: the entry just before the reveal. One that names a block from before the end
     (made before the end, logged after it), a block that is not in the log, or its own block fails; a reveal with no
     witness (a client from before 2.1.3) reads unverified; one that names the entry before it is ok."""
@@ -309,7 +309,7 @@ def test_a_reveal_whose_witness_names_a_block_before_the_end_fails():
 
 
 def test_the_witness_is_put_on_a_reveal_only_for_a_relay_that_says_it_takes_one():
-    """B-WITNESS-1, N-1: a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`, so the client names the head
+    """B-DRAW-8, B-WITNESS-1, N-1: a 2.1.2 relay refuses a reveal with a key beyond `s` and `nonce`, so the client names the head
     only when /health says `witness` (a 2.1.3 relay does): the one flag."""
     log = _chain(("bid", {}), ("liar", {}))
     assert signed_end.witness_head(lambda path: {"witness": True}, log) == f"{2:064x}"
