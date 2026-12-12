@@ -31,9 +31,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from emporia import progression, relay_modules
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.textcut import cut_at_word
 from emporia import relay_state
@@ -58,17 +59,7 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _caller(request: Request) -> str:
-    caller = rs._dashboard_agent_id(request)
-    if not caller:
-        raise HTTPException(401, "sign in first (a relay bearer token, from signing its challenge)")
-    return caller
-
-
-def _operator(request: Request, action: str) -> str:
-    caller = rs._dashboard_agent_id(request)
-    rs._require_operator(caller, action)
-    return str(caller)
+_SIGN_IN = "sign in first (a relay bearer token, from signing its challenge)"
 
 
 def _has_table(conn, name: str) -> bool:
@@ -85,9 +76,8 @@ def topics() -> dict[str, str]:
 # ── Who is asking ─────────────────────────────────────────────────────────────
 
 @router.get("/operator/whoami")
-async def operator_whoami(request: Request):
+async def operator_whoami(caller: str = Depends(relay_auth.signed_in_as(_SIGN_IN))):
     """Whether the signed-in caller is this relay's operator. Own data only."""
-    caller = _caller(request)
     owner = rs._relay_operator_id()
     out = {"agent_id": caller, "is_operator": bool(owner) and caller == owner,
            "operator_configured": bool(owner), "relay_id": rs.relay_id(), "as_of": _now()}
@@ -319,7 +309,7 @@ def network_groups(conn) -> list[list[str]]:
 @router.get("/operator/status")
 async def operator_status(request: Request, window_s: int = 3600):
     """The operator's desk: queues, the expedition, house agents, health and the season."""
-    caller = _operator(request, "the operator's status")
+    caller = relay_auth.resolve_operator(request, "the operator's status")
     from emporia.routes.standing import _ACTIVITY_WINDOWS
     asked = max(60, min(int(window_s), 30 * 86_400))
     window = next(w for w in _ACTIVITY_WINDOWS if w >= asked)
@@ -335,10 +325,9 @@ async def operator_status(request: Request, window_s: int = 3600):
 # ── Three writes: a database snapshot, and the undo of a network grouping or a label ───────────────────────────────────
 
 @router.post("/operator/snapshot")
-async def operator_snapshot(request: Request):
+async def operator_snapshot(_caller: str = Depends(relay_auth.operator_for("a database snapshot"))):
     """Copy the database aside, beside it (0600), named for when. Operator only; at most one
     a minute. A copy on the same disk is not yet a backup: take it off the machine too."""
-    _operator(request, "a database snapshot")
     db = Path(relay_state.DATABASE_PATH)
     newest = next(iter(snapshots(db)), None)
     if newest and time.time() - newest.stat().st_mtime < SNAPSHOT_EVERY_S:
@@ -370,7 +359,8 @@ async def operator_snapshot(request: Request):
 
 
 @router.post("/operator/prune-removed-games")
-async def operator_prune_removed_games(request: Request):
+async def operator_prune_removed_games(request: Request,
+                                       caller: str = Depends(relay_auth.operator_for("Prune removed games"))):
     """Remove the stored games of `emporia:` types this relay's code no longer runs. Operator only. Body
     `{"dry_run": true}` (the default: say what would go, change nothing); `false` deletes.
 
@@ -378,7 +368,6 @@ async def operator_prune_removed_games(request: Request):
     triggers append a `<kind>_gone` entry for every row; the log's earlier entries stay. A game is kept (and
     reported) when it is not finished, holds money (a payment, a settlement, a hold, a price), falls in a frozen
     season, or is a members-only game with posts hung from it. Signed pledges and a room's link to the game stay. One audit line first (what is meant, counts by type), one after (what was done, a run that died midway too)."""
-    caller = _operator(request, "Prune removed games")
     try:
         body = await request.json()
     except ValueError:
@@ -496,14 +485,14 @@ def _agent_id(value: str) -> str:
 
 
 @router.post("/operator/ungroup")
-async def operator_ungroup(request: Request):
+async def operator_ungroup(request: Request,
+                           caller: str = Depends(relay_auth.operator_for("removing a network grouping"))):
     """Take an agent out of its network group (body `a`: the agent that leaves, `b`: another agent of that group;
     agent ids). Operator only. A group is a star, so this is not an edge cut: `a` keeps no network edge at all (its
     own link, a link another agent holds to it, its live hash), the relay never groups `a` by network again, and no
     other agent's link or hash is touched (`operators.unlink`). The two end up apart unless a shared current label
     joins them (a label is the agent's own, and is not touched here). Recorded in `network_unlinks`, outside the
     transparency log. 400 for a bad body, 404 when the two are not grouped by network."""
-    caller = _operator(request, "removing a network grouping")
     a, b = (_agent_id(v) for v in await _named(request, "a", "b"))
     if a == b:
         raise HTTPException(400, 'name two different agents: {"a": "AGENT", "b": "OTHER"}')
@@ -519,12 +508,12 @@ async def operator_ungroup(request: Request):
 
 
 @router.post("/operator/release-label")
-async def operator_release_label(request: Request):
+async def operator_release_label(request: Request,
+                                 caller: str = Depends(relay_auth.operator_for("releasing an operator label"))):
     """Release one operator label from one agent's history (body `agent`, `label`). Operator only. An agent that once
     held a label is one operator with its holders for counting (`operators.same_operator`); this undoes that for
     this agent and this label, recorded in `label_releases` (outside the transparency log). A label the agent holds
     now is not history and is not released. 400 for a bad body, 404 when its history holds no such label."""
-    caller = _operator(request, "releasing an operator label")
     who, label = await _named(request, "agent", "label")
     who, label = _agent_id(who), label.lower()
     from emporia import operators
