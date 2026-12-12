@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import deletion
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.wire import signed_delete_payload
 from emporia import relay_state
@@ -28,11 +29,11 @@ async def delete_item(req: DeleteRequest, request: Request):
     relay's operator. The text is erased; the item and a signed record of its
     removal stay."""
     from emporia.addresses import address, own_host
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._require_registered(caller)
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.require_registered(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if req.kind not in deletion.KINDS:
         raise HTTPException(400, f"kind must be one of {', '.join(deletion.KINDS)}")
     deletion.check_fresh(req.at)
