@@ -23,7 +23,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from emporia import calls, commit_reveal, rand
+from emporia import calls, commit_reveal, rand, rand_game
 from emporia.module_sdk import (
     SessionAction,
     SessionState,
@@ -358,12 +358,50 @@ def next_tesseract(t: Table, rng: random.Random):
         move = {"push": push}
         nonce = rng.randbytes(32).hex()
         t.mem[(e, me)] = (move, nonce)
+        if T.is_v2(d):          # a v2 seal names no round: the rules fix it
+            return me, "seal", {"commitment": commit_reveal.commitment(move, nonce), "epoch": e}
         rnd = max(rand.client_turn_round(t.clock.t.timestamp()), int(fl["last_round"]) + 1)
         return me, "seal", {"commitment": commit_reveal.commitment(move, nonce), "round": rnd, "epoch": e}
     if ph == "open":
         move, nonce = t.mem[(e, me)]
         return me, "open", {"move": move, "nonce": nonce, "epoch": e}
     return me, "reveal", t.secret_payload(me)
+
+
+def next_tesseract_v2(t: Table, rng: random.Random):
+    """v1's play: the v2 rules differ only in the seal, which `next_tesseract` leaves without a round."""
+    return next_tesseract(t, rng)
+
+
+def next_spillway_v2(t: Table, rng: random.Random):
+    """A drop names the next gate's round (`fill_move`) and states the mover's own gate, which its secret gives
+    (`private_gate`, as the client's `fill_private` does). After the play every seat reveals its secret. A seat that
+    refuses to (`refuser`) or states a false gate (`liar`) forfeits."""
+    from emporia.modules import spillway_v2 as V
+    d = t.state.data
+    if t.mod.is_terminal(t.state)[0]:
+        return None
+    if V.reveal_due(d):
+        todo = [p for p in t.players if p not in d["rand"]["reveals"] and p != t.mem.get("refuser")]
+        if not todo:
+            return None
+        who = rng.choice(todo)
+        return who, "reveal", t.secret_payload(who)
+    view = V._view(d)
+    if view is None or view["to_move"] is None or not view["gate_ready"]:
+        return None
+    me = view["to_move"]
+    free = view["free"]
+    gate = None
+    if view["needs_gate"]:
+        s, _ = t.secrets[me]
+        gate = V.private_gate(d["rand"]["scope"], d["seats"].index(me), view["n"],
+                              rand_game.stored_sig(d, view["gate_round"]), bytes.fromhex(s), free)
+        if me == t.mem.get("liar") and rng.random() < 0.5:
+            gate = rng.choice([c for c in free if c != gate])
+    channel = rng.choice([c for c in free if c != gate])
+    payload = t.mod.fill_move("drop", {"channel": channel}, d, t.clock.t.timestamp())
+    return me, "drop", {**payload, "gate": gate}
 
 
 # ── one seeded game of a module type ──────────────────────────────────────────────────────────────────────────
@@ -417,10 +455,18 @@ def setup(module_type: str, seed: int, rng: random.Random, clock: Clock) -> tupl
             t.mem["refuser"] = t.players[-1]
         return t, next_cv_auction
     if short == "spillway":
-        return mk(_names(2), {"drops": rng.randint(4, 10)}, rand_game=True), next_spillway
+        t = mk(_names(2), {"drops": rng.randint(4, 10)}, rand_game=True)
+        if not module_type.endswith(":v2"):
+            return t, next_spillway
+        if seed % 5 == 2:
+            t.mem["refuser"] = t.players[-1]
+        elif seed % 5 == 4:
+            t.mem["liar"] = t.players[rng.randint(0, 1)]
+        return t, next_spillway_v2
     if short == "tesseract":
         cfg = {"players": rng.randint(3, 5), "practice": seed % 2 == 0}
-        return mk(_names(cfg["players"]), cfg, rand_game=True), next_tesseract
+        return mk(_names(cfg["players"]), cfg, rand_game=True), \
+            (next_tesseract_v2 if module_type.endswith(":v2") else next_tesseract)
     raise KeyError(module_type)
 
 
