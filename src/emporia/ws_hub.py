@@ -21,6 +21,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import relay_state
 
@@ -29,14 +30,14 @@ def _ws_agent_id(ws: WebSocket) -> str | None:
     """
     Resolve the connecting agent's identity for a WebSocket upgrade.
 
-    As _dashboard_agent_id(), for WS: browsers cannot set headers on a WS
+    As dashboard_agent_id(), for WS: browsers cannot set headers on a WS
     handshake, so the token comes as a subprotocol (`_ws_token`), never a URL parameter:
       - Sec-WebSocket-Protocol: emporia.v1, emporia.token.<jwt>  → verified as the REST JWT is
       - otherwise     → None (unauthenticated). P261: a bare ?agent_id= proves nothing.
     """
     token = rs._ws_token(ws)
     if token:
-        return rs._token_agent(rs._jwt_decode(token))
+        return relay_auth.token_agent(rs._jwt_decode(token))
     return None
 
 
@@ -69,7 +70,7 @@ def _ws_still_authorised(ws: WebSocket, session: dict[str, Any] | None = None) -
     meta = rs._ws_auth.get(ws)
     if meta is None:
         return True
-    if meta.get("token") and rs._token_agent(rs._jwt_decode(meta["token"])) != meta["agent"]:
+    if meta.get("token") and relay_auth.token_agent(rs._jwt_decode(meta["token"])) != meta["agent"]:
         return False
     if meta.get("session_id"):      # a session socket: the table may have turned members-only since connect
         sess = session or rs.load_session(meta["session_id"])

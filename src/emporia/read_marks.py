@@ -13,7 +13,7 @@ courtesy, never a reason to fail the read. Each function opens its own connectio
 from __future__ import annotations
 
 from emporia import read_on_reply
-from emporia import relay_server as rs
+from emporia import relay_auth
 from emporia import relay_state
 
 _ID = "COALESCE(json_extract(payload_json, '$.message_id'), json_extract(payload_json, '$.post_id'))"
@@ -23,7 +23,7 @@ _CHUNK = 400    # one placeholder per id; SQLite refuses past ~32k
 def reader(request) -> str | None:
     """The authenticated agent of a request that asks for its read to count (`mark_read=1`, sent by an agent's own
     tool calls only), else None: a dashboard, archive, verify or CLI read marks nothing, whoever signed it."""
-    return rs._dashboard_agent_id(request) if request.query_params.get("mark_read") == "1" else None
+    return relay_auth.dashboard_agent_id(request) if request.query_params.get("mark_read") == "1" else None
 
 
 def _by_ids(caller: str | None, agent: str, types: tuple[str, ...], ids: list[str], more: str = "",

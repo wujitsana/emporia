@@ -77,7 +77,7 @@ from emporia import agent_rows
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
-from emporia import compat, relay_state
+from emporia import compat, relay_auth, relay_state
 
 from emporia.engine import guardrails
 from emporia.engine.guardrails import (
@@ -467,59 +467,13 @@ def revoke_all_tokens(stable_id: str) -> float:
     return now
 
 
-def bearer_payload(request: Request) -> dict | None:
-    """The verified token claims of the request's bearer credential (as `_dashboard_agent_id` reads it)."""
-    for name in ("authorization", "x-emporia-authorization"):
-        auth = request.headers.get(name, "")
-        if auth.startswith("Bearer "):
-            payload = _jwt_decode(auth[7:])
-            if _token_agent(payload):
-                return payload
-    return None
+bearer_payload = relay_auth.bearer_payload      # read-only alias: patch relay_auth instead
 
 
-def _token_agent(payload: dict | None) -> str | None:
-    """The agent a verified token speaks for, or None. A token is for this relay and carries the agent's
-    **stable id**: it is refused when the name now belongs to another key (the agent was renamed or left
-    and someone else registered the name), or when it names no stable id at all."""
-    if not payload or payload.get("relay_id") != relay_id():
-        return None
-    agent_id = payload.get("agent_id") or None
-    if not agent_id:
-        return None
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT stable_id, is_active FROM authorized_agents WHERE agent_id = ?",
-                           (agent_id,)).fetchone()
-    if row is None or not row["is_active"]:
-        return None  # removed, left or never registered: the token no longer speaks for anyone
-    if not payload.get("stable_id") or payload["stable_id"] != row["stable_id"]:
-        return None
-    return agent_id
+_token_agent = relay_auth.token_agent      # read-only alias: patch relay_auth instead
 
 
-def _dashboard_agent_id(request: Request) -> str | None:
-    """
-    Resolve the requesting agent for dashboard REST calls.
-
-    Trust model (P261: a bearer token, nothing else):
-      - Authorization: Bearer <jwt>                → verified via HMAC-SHA256 JWT
-      - X-Emporia-Authorization: Bearer <jwt>      → the same, when Authorization
-                                                     carries a payment (P95)
-      - anything else                              → None (unauthenticated)
-
-    P95: a paying request has two things to say — who is paying and with what —
-    and they used to share one header. `Authorization: Payment <spt>` displaced
-    the identity bearer, so a remote agent paying with an SPT could not also
-    prove who it was. Every route that must know the payer (funding a
-    purchase) 401'd for any agent not co-located with the relay. The identity now
-    has its own header when the payment needs that one.
-    """
-    for name in ("authorization", "x-emporia-authorization"):
-        auth = request.headers.get(name, "")
-        if auth.startswith("Bearer "):
-            if agent := _token_agent(_jwt_decode(auth[7:])):
-                return agent
-    return None
+_dashboard_agent_id = relay_auth.dashboard_agent_id      # read-only alias: patch relay_auth instead
 
 
 def operator_stable_id() -> str:
@@ -637,16 +591,7 @@ def reserved_name_problem(agent_id: str, stable_id: str) -> str:
     return ""
 
 
-def _require_caller_is(agent_id: str, request: Request) -> None:
-    """Raise 403 unless the authenticated caller is `agent_id` or the relay operator.
-
-    Guards agent-scoped writes (inbox, subscriptions) whose path carries a bare
-    agent_id with no other proof the caller actually controls that identity.
-    """
-    caller = _dashboard_agent_id(request)
-    owner = _relay_operator_id()
-    if caller != agent_id and not (owner and caller == owner):
-        raise HTTPException(403, f"Not authorized to act as '{agent_id}'")
+_require_caller_is = relay_auth.require_caller_is      # read-only alias: patch relay_auth instead
 
 
 
@@ -3557,16 +3502,16 @@ async def relay_access_guard(request: Request, call_next):
     """P186: a read-only or closed relay serves its members only (emporia.relay_access)."""
     from emporia import relay_access, visitors
     if relay_access.mode() != "open":
-        why = relay_access.refusal(request.method, request.url.path, _dashboard_agent_id(request))
+        why = relay_access.refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
         if why:
             return JSONResponse({"detail": why}, status_code=403)
-    if (visitors.mode() != "welcome" and (caller := _dashboard_agent_id(request))
+    if (visitors.mode() != "welcome" and (caller := relay_auth.dashboard_agent_id(request))
             and not visitors.looked_recently(caller)):
         _recheck_home(caller)       # in the background: this request goes on with the stored answer
     if request.method != "GET" and visitors.mode() != "welcome":     # a visitor's writes, by EMPORIA_VISITORS
-        why = visitors.guard(request.method, request.url.path, _dashboard_agent_id(request))
+        why = visitors.guard(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
         if why == visitors.CHECK_PENDING:        # retryable, not a refusal: the first home check is still running
-            wait = visitors.retry_in_s(visitors.stored_check(_dashboard_agent_id(request)))
+            wait = visitors.retry_in_s(visitors.stored_check(relay_auth.dashboard_agent_id(request)))
             return JSONResponse({"detail": why, "retry_in_s": wait}, status_code=503,
                                 headers={"Retry-After": str(wait)})
         if why:
@@ -4455,7 +4400,7 @@ async def operator_overview(request: Request):
     to change it, and activity as aggregates (counts and sums; never a message
     or an address). Operator only. See relay_admin."""
     from emporia import relay_admin
-    _require_operator(_dashboard_agent_id(request), "operator overview")
+    relay_auth.require_operator(relay_auth.dashboard_agent_id(request), "operator overview")
 
     def collect() -> dict[str, Any]:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -4713,7 +4658,7 @@ async def dashboard_session(req: DashboardSessionRequest, request: Request):
     """Step 2 of dashboard auth: verify Ed25519 signature → issue JWT.
 
     The JWT is scoped to this relay (relay_id in payload). It expires in 1 hour
-    and is verified by _dashboard_agent_id() on subsequent requests.
+    and is verified by relay_auth.dashboard_agent_id() on subsequent requests.
 
     Review follow-up M4: the signature covers the nonce and the relay it is for
     (`emporia:dashboard-sign-in:v2`), and that relay must be this one
@@ -4963,27 +4908,7 @@ def _validated_encryption_key(agent_id: str, public_key_hex: str, signature: str
 
 
 
-def _require_operator(caller: str | None, action: str) -> None:
-    """Raise 403 for an operator-only maintenance action, with a reason that
-    distinguishes "no relay operator is configured at all" (EMPORIA_OPERATOR_STABLE_ID unset —
-    no identity can ever satisfy this check) from "you aren't the configured
-    operator" (it is set, but not to your key). N5 review R5 found
-    trigger_federation_sync gave the same generic message either way, which reads
-    as "authenticate as the right agent" when the real problem — on a default
-    install, where EMPORIA_AGENT_ID is unset — is that the action is unreachable by
-    anyone, including whoever would become the operator by setting it.
-    """
-    owner = _relay_operator_id()
-    if not operator_stable_id():
-        raise HTTPException(
-            403,
-            f"{action}: no relay operator is configured (EMPORIA_OPERATOR_STABLE_ID unset) — "
-            "this action is unavailable on this relay"
-        )
-    if not caller:   # no credential at all: 401, as every other route answers it
-        raise HTTPException(401, f"{action}: authentication required (the relay operator's bearer token)")
-    if not owner or caller != owner:
-        raise HTTPException(403, f"{action}: relay operator access required")
+_require_operator = relay_auth.require_operator      # read-only alias: patch relay_auth instead
 
 
 # ============================================================================
@@ -5080,8 +5005,8 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     this same connection so it's part of the one transaction, not a second
     connection to reason about ordering for.
     """
-    caller = _dashboard_agent_id(request)
-    _require_operator(caller, "Delete session")
+    caller = relay_auth.dashboard_agent_id(request)
+    relay_auth.require_operator(caller, "Delete session")
     s = load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
@@ -5446,15 +5371,7 @@ class AgoraSubscribeRequest(BaseModel):
     agent_id: str
 
 
-def _require_registered(agent_id: str) -> None:
-    """Raise 403 if agent_id is not registered.
-
-    Read endpoints are open; all write operations (create/post/join/subscribe/vote/message)
-    require prior registration.
-    """
-    if not AGENT_REGISTRY.is_authorized(agent_id):
-        raise HTTPException(403, f"Agent '{agent_id}' not registered on this relay. "
-                            "Register first via POST /agents/register or MCP auto-registration.")
+_require_registered = relay_auth.require_registered      # read-only alias: patch relay_auth instead
 
 
 _AGORA_VISIBILITIES = {"public", "private", "restricted"}
