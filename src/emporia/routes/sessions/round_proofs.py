@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import attempt_store, beacon, turn_witness, wire
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.session_audit import log_public_receipt
 from emporia.game_kit import leavers
@@ -113,13 +114,13 @@ async def _take_one_at_a_time(session_id: str, caller: str, stable: str, req: Ro
 @router.post("/sessions/{session_id}/round")
 async def hand_over_round(session_id: str, req: RoundProofRequest, request: Request):
     """A player of a running game hands the relay the signature of a drand round it holds (B-LOST-4)."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")
     if s["status"] != "active":
