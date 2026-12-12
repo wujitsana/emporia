@@ -69,7 +69,7 @@ def _intent_conflict(conn, payer: str, req: BlessingIn, payee: str) -> str:
     """The 409 when this id already has a payment under way or settled for another amount: the same id and recipient
     with another amount would be a second settlement, so it is refused, naming the first amount."""
     held = conn.execute("SELECT amount_cents FROM x402_settle_intents WHERE resource_type = 'blessing' AND resource_id = ? "
-                        "AND payer_stable_id = ? AND status != 'failed' AND amount_cents != ?",
+                        "AND payer_stable_id = ? AND status != 'failed' AND retired_at IS NULL AND amount_cents != ?",
                         (f"{req.blessing_id}:{payee}", payer, req.amount_cents)).fetchone()
     return (f"that blessing_id has a payment under way for {held['amount_cents'] / 100:.2f} USDC: repeat it exactly, "
             "never another amount") if held else ""
@@ -164,7 +164,7 @@ async def give(recipient: str, request: Request, req: BlessingIn):
             row = B.file(conn, blessing_id=req.blessing_id, payer_stable=payer, recipient_stable=payee,
                          amount_cents=req.amount_cents, network=str(network), transaction=result.reference,
                          note=req.note, place_kind=req.place_kind, place_id=req.place_id, record=req.record.strip())
-            conn.execute("DELETE FROM x402_settle_intents WHERE intent_key = ?", (intent,))     # recorded: retired
+            rs.retire_x402_intent_row(conn, intent)                                             # recorded: retired, marked
             held = None                                                                         # `file` freed the slot
             return {"blessing": B.view(conn, row, mine=payer), "already": False}
     except D.Refused as e:

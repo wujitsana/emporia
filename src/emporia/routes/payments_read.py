@@ -95,7 +95,7 @@ def _caller_participant_session_ids(caller: str | None, conn: Any) -> set[str]:
     return {
         r["session_id"]
         for r in conn.execute(
-            "SELECT session_id FROM participants WHERE agent_id = ?", (caller,)
+            "SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL", (caller,)
         ).fetchall()
     }
 
@@ -372,7 +372,7 @@ async def list_settlements(
                 conn,
                 "SELECT * FROM settlements WHERE payer_id = ? "
                 "OR (payer_id IS NULL AND session_id IN "
-                "(SELECT session_id FROM participants WHERE agent_id = ?)) "
+                "(SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL)) "
                 "OR (payer_id IS NOT NULL AND winner_id = ?) "
                 "ORDER BY created_at DESC LIMIT ?",
                 (agent_id, agent_id, agent_id), limit,

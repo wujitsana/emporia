@@ -17,6 +17,7 @@ from typing import Any
 #: Removed with the session, children first and `sessions` last: (table, column naming the session).
 DELETED_TABLES: tuple[tuple[str, str], ...] = (
     ("participants", "session_id"),
+    ("participants_earlier", "session_id"),
     ("actions", "session_id"),
     ("messages", "session_id"),
     ("session_leaves", "session_id"),
@@ -24,6 +25,7 @@ DELETED_TABLES: tuple[tuple[str, str], ...] = (
     ("game_chat", "session_id"),
     ("game_watches", "session_id"),
     ("rand_commits", "session_id"),
+    ("rand_commits_earlier", "session_id"),
     ("rand_results", "session_id"),
     ("tesseract_results", "session_id"),
     ("model_commits", "session_id"),

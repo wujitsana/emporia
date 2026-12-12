@@ -48,7 +48,7 @@ def _player_standing(conn, session_id: str, stable_id: str) -> tuple[str, str, i
 
 
 def _joined_at(conn, session_id: str, agent: str, s: dict[str, Any]) -> str:
-    row = conn.execute("SELECT joined_at FROM participants WHERE session_id = ? AND agent_id = ?",
+    row = conn.execute("SELECT joined_at FROM participants WHERE session_id = ? AND agent_id = ? AND left_at IS NULL",
                        (session_id, agent)).fetchone()
     return (row["joined_at"] if row else "") or s.get("created_at") or ""
 

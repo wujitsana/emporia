@@ -160,10 +160,26 @@ def _close_x402_intent(
         )
 
 
+def retire_x402_intent_row(conn: Any, intent_key: str) -> None:
+    """Mark the intent under `intent_key` retired, in the caller's transaction (the relay deletes no row).
+
+    The invariant: an intent is only ever found by the key its purchase computes (`_x402_intent_key`), and a retired
+    row has no such key. Its key becomes `<key>#retired:<rowid>` (a hex digest never holds `#`, and the rowid makes
+    each retirement its own), so the next purchase of the same resource finds nothing under its key and opens a fresh
+    intent, and a retired intent can neither guard, block nor satisfy it. Every other read of an intent (by payer and
+    resource, by status) adds `retired_at IS NULL`. A key that is already retired, or absent, changes nothing.
+    """
+    conn.execute(
+        "UPDATE x402_settle_intents SET retired_at = ?, intent_key = intent_key || '#retired:' || rowid "
+        "WHERE intent_key = ? AND retired_at IS NULL",
+        (datetime.now(UTC).isoformat(), intent_key),
+    )
+
+
 def _retire_x402_intent(
     *, payer_id: str, resource_type: str, resource_id: str, amount_cents: int
 ) -> None:
-    """Delete the intent for a purchase that is now durably recorded.
+    """Retire the intent for a purchase that is now durably recorded.
 
     Called once the entitlement exists, which is what makes a *later*
     legitimate re-purchase of the same resource — after the first
@@ -171,16 +187,14 @@ def _retire_x402_intent(
     settled one and being handed free access. The entitlement is the right
     retirement trigger because it is the thing the payment bought: while it
     is absent the purchase is unfinished and the intent must keep guarding
-    it; once it exists the payment path isn't entered at all.
+    it; once it exists the payment path isn't entered at all. The row stays,
+    marked (`retire_x402_intent_row`).
     """
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute(
-            "DELETE FROM x402_settle_intents WHERE intent_key = ?",
-            (_x402_intent_key(
-                payer_id=payer_id, resource_type=resource_type,
-                resource_id=resource_id, amount_cents=amount_cents,
-            ),),
-        )
+        retire_x402_intent_row(conn, _x402_intent_key(
+            payer_id=payer_id, resource_type=resource_type,
+            resource_id=resource_id, amount_cents=amount_cents,
+        ))
 
 
 async def _resolve_open_x402_intent(
@@ -535,7 +549,7 @@ async def _settle_access_payment(
         transfer_id, transfer_status = None, "direct"
     elif payment_ref.rail == RAIL_X402:
         # P48: the entitlement now exists, so the purchase this intent was
-        # guarding is finished and the intent must go — otherwise a *later*
+        # guarding is finished and the intent must be retired — otherwise a *later*
         # re-purchase of the same resource, after this entitlement expires,
         # would collide with the settled row and be handed free access. This
         # is the retirement point because the entitlement is what the payment

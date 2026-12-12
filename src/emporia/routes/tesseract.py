@@ -109,7 +109,7 @@ def next_fact(agent_id: str) -> dict[str, Any] | None:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT s.* FROM sessions s JOIN participants p ON p.session_id = s.session_id AND p.agent_id = ? "
-            "WHERE s.module_type IN (?, ?) AND s.status IN ('active', 'waiting') ORDER BY s.created_at LIMIT 5",
+            "WHERE p.left_at IS NULL AND s.module_type IN (?, ?) AND s.status IN ('active', 'waiting') ORDER BY s.created_at LIMIT 5",
             (agent_id, *T.GAME_IDS)).fetchall()
     tables = []
     for r in rows:
@@ -167,7 +167,7 @@ def _no_full_table_can_fill(agent_id: str) -> bool:
     from emporia import operators
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if conn.execute("SELECT 1 FROM sessions s JOIN participants p ON p.session_id = s.session_id AND p.agent_id = ? "
-                        "WHERE s.module_type IN (?, ?) AND s.status IN ('waiting', 'active') LIMIT 1",
+                        "WHERE p.left_at IS NULL AND s.module_type IN (?, ?) AND s.status IN ('waiting', 'active') LIMIT 1",
                         (agent_id, *T.GAME_IDS)).fetchone():
             return False
         return len(set(operators.of_agents(conn).values())) < T.TesseractModule.MIN_PARTICIPANTS

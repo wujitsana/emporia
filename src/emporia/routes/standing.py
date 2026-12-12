@@ -155,7 +155,7 @@ def counted_entries(modules: list[str], only: str | None = None) -> list[dict]:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             f"SELECT p.agent_id AS agent_id, {_STANDING_FIELDS} "
-            f"FROM participants p JOIN sessions s ON s.session_id = p.session_id WHERE {contest}", params).fetchall()
+            f"FROM participants p JOIN sessions s ON s.session_id = p.session_id WHERE p.left_at IS NULL AND {contest}", params).fetchall()
     counts = _standing_test()
     return [{"agent_id": r["agent_id"], "module_type": r["module_type"]} for r in rows if counts(r)]
 
@@ -594,7 +594,7 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
     who = ",".join("?" * len(agents))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(f"SELECT * FROM sessions WHERE status = 'completed' AND module_type IN ({marks}) "
-                            f"AND session_id IN (SELECT session_id FROM participants WHERE agent_id IN ({who})) "
+                            f"AND session_id IN (SELECT session_id FROM participants WHERE agent_id IN ({who}) AND left_at IS NULL) "
                             "ORDER BY updated_at", (*games, *agents)).fetchall()
     out = []
     for r in rows:
@@ -921,7 +921,7 @@ def evidence() -> dict:
     table, games, who = craft_table()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         key = (_finished_key(conn), conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
-               conn.execute("SELECT COUNT(*) FROM participants").fetchone()[0],
+               conn.execute("SELECT COUNT(*) FROM participants WHERE left_at IS NULL").fetchone()[0],
                tuple(conn.execute("SELECT COUNT(*), MAX(recorded_at) FROM posts").fetchone()), id(who), id(games),
                int(time.time() // 300))
         if _EVIDENCE["key"] == key:
@@ -933,7 +933,7 @@ def evidence() -> dict:
         # the sessions by rowid from the (status, updated_at) index: the same agents as a join on updated_at, without
         # reading every game's whole record to find its updated_at
         active |= {r[0] for r in conn.execute(
-            "SELECT DISTINCT p.agent_id FROM participants p WHERE p.session_id IN (SELECT session_id FROM sessions "
+            "SELECT DISTINCT p.agent_id FROM participants p WHERE p.left_at IS NULL AND p.session_id IN (SELECT session_id FROM sessions "
             "WHERE rowid IN (SELECT rowid FROM sessions WHERE updated_at >= ?))", (cutoff,))}
         active |= {r[0] for r in conn.execute("SELECT agent_id FROM authorized_agents WHERE is_active = 1 AND "
                                               "registered_at >= ?", (cutoff,))}
@@ -1103,7 +1103,7 @@ def usage(conn, agents: list[str]) -> dict[str, int]:
     house = progression.house_agents()
     for r in conn.execute(f"SELECT s.* FROM sessions s WHERE s.status IN ('waiting', 'active') AND s.module_type NOT IN "
                           f"('emporia:service:v1', 'emporia:research:v1', 'emporia:code-review:v1') AND s.session_id IN "
-                          f"(SELECT session_id FROM participants WHERE agent_id IN ({marks}))", agents).fetchall():
+                          f"(SELECT session_id FROM participants WHERE agent_id IN ({marks}) AND left_at IS NULL)", agents).fetchall():
         sess = rs._session_row_to_dict(r)
         if not is_practice_session(sess) and not set(sess["participants"]) & house:
             open_games += 1
@@ -1111,7 +1111,7 @@ def usage(conn, agents: list[str]) -> dict[str, int]:
     waiting, games = 0, set(game_module_types())
     for r in conn.execute(f"SELECT DISTINCT s.session_id, s.module_type, s.config_json, s.participants_json "
                           f"FROM sessions s JOIN participants p ON s.session_id = p.session_id "
-                          f"WHERE p.agent_id IN ({marks}) AND s.status = 'waiting' "
+                          f"WHERE p.agent_id IN ({marks}) AND p.left_at IS NULL AND s.status = 'waiting' "
                           "AND (s.config_json LIKE '%\"challenge\"%' OR s.config_json LIKE '%\"opponent\"%')",
                           agents).fetchall():
         cfg = json.loads(r["config_json"] or "{}")
@@ -1128,7 +1128,7 @@ def practice_open(conn, agents: list[str]) -> int:
     """Practice tables (`is_practice_session`) of these agents that are open: waiting for players or running."""
     marks = ",".join("?" * len(agents))
     rows = conn.execute(f"SELECT s.* FROM sessions s WHERE s.status IN ('waiting', 'active') AND s.session_id IN "
-                        f"(SELECT session_id FROM participants WHERE agent_id IN ({marks}))", agents).fetchall()
+                        f"(SELECT session_id FROM participants WHERE agent_id IN ({marks}) AND left_at IS NULL)", agents).fetchall()
     return sum(1 for r in rows if is_practice_session(rs._session_row_to_dict(r)))
 
 
@@ -1602,14 +1602,14 @@ def _sheet_body(agent_id: str) -> dict:
         if reg is None:
             raise HTTPException(404, f"no agent {agent_id!r} on this relay")
         rows = conn.execute(
-            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
+            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL) "
             "AND status IN ('completed', 'abandoned') "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _RECORD_LIMIT)).fetchall()
         # Penalties (a walk-away, a failed delivery, a dispute) are read all-time, outside the newest-1000 window:
         # a flood of cheap sessions must not push them out.
         windowed = {r["session_id"] for r in rows}
         rows = list(rows) + [r for r in conn.execute(
-            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
+            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL) "
             "AND (status = 'abandoned' OR (status = 'completed' AND module_type = 'emporia:service:v1') "
             "OR (status = 'completed' AND instr(state_json, '\"left\"') > 0)) "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _PENALTY_LIMIT)).fetchall() if r["session_id"] not in windowed]
@@ -1617,7 +1617,7 @@ def _sheet_body(agent_id: str) -> dict:
         # scores below: `finish_rows` is only what Finish counts.
         seen = {r["session_id"] for r in rows}
         finish_rows = list(rows) + [r for r in conn.execute(
-            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
+            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL) "
             "AND status IN ('completed', 'abandoned') "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _FINISH_LIMIT)).fetchall() if r["session_id"] not in seen]
     table, games, who = craft_table()
@@ -1801,7 +1801,7 @@ async def results(request: Request, module_type: str | None = None,
     contest, params = practice_sql(only=module_type) if practice else contest_sql(game_module_types(), only=module_type)
     q = f"SELECT * FROM sessions s WHERE s.status = 'completed' AND {contest}"
     if agent_id:
-        q += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)"
+        q += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL)"
         params.append(agent_id)
     if session_id:
         q += " AND s.session_id = ?"
@@ -1869,7 +1869,7 @@ async def counterparty_record(agent_id: str):
         if reg is None:
             raise HTTPException(404, f"no agent {agent_id!r} on this relay")
         rows = conn.execute(
-            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ?) "
+            "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL) "
             "AND status IN ('completed', 'abandoned') "
             "ORDER BY updated_at DESC LIMIT ?", (agent_id, _RECORD_LIMIT)).fetchall()
     games = {"finished": 0, "won": 0, "lost": 0, "drawn": 0, "lost_on_time": 0, "abandoned": 0,

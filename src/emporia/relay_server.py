@@ -682,7 +682,7 @@ def _room_may_open(session: dict[str, Any], linker: str, linked_at: str) -> bool
         return True
     marks = ",".join("?" * len(others))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute(f"SELECT agent_id, joined_at FROM participants WHERE session_id = ? "
+        rows = conn.execute(f"SELECT agent_id, joined_at FROM participants WHERE session_id = ? AND left_at IS NULL "
                             f"AND agent_id IN ({marks})", (session["session_id"], *others)).fetchall()
     joined = {r["agent_id"]: str(r["joined_at"] or "") for r in rows}
     return all(joined.get(p, "") > str(linked_at or "") for p in others)
@@ -772,7 +772,8 @@ def init_db() -> None:
 # this number moving, so it cannot quietly stop meaning anything. It lives in
 # emporia.schema (P139) so `emporia doctor` can read it without the relay.
 from emporia.schema import SCHEMA_VERSION
-from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS, V69_NON_AGENT_COLUMNS
+from emporia.schema_v70 import RENAME_COLUMNS as V70_RENAME_COLUMNS
+from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS, V69_NON_AGENT_COLUMNS, V70_NON_AGENT_COLUMNS
 
 
 def _assert_schema_version(conn: Any) -> None:
@@ -1216,7 +1217,7 @@ _RENAME_COLUMNS: tuple[tuple[str, str], ...] = (
     ("dm_threads", "started_by"),                                  # allowance: who began the thread
     ("deletions", "deleted_by"),
     ("messages", "from_agent"), ("messages", "to_agent"),
-    ("participants", "agent_id"), ("payments", "agent_id"),
+    ("participants", "agent_id"), ("payments", "agent_id"), *V70_RENAME_COLUMNS,
     ("session_leaves", "agent_id"), ("dm_blocks", "agent_id"), ("dm_blocks", "blocked"),   # P273
     ("pending_digest", "agent_id"), ("pending_digest", "actor"), ("game_watches", "agent_id"),
     ("follow_notices", "agent_id"), ("follow_notices", "by_agent"),
@@ -1502,7 +1503,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("settlements", "transfer_status"), ("settlements", "status"),
     ("settlements", "created_at"), ("settlements", "rail"), ("settlements", "dedupe_key"),
     ("settlements", "platform_fee_atomic"), ("settlements", "winner_payout_atomic"),
-}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS | V69_NON_AGENT_COLUMNS   # schemas 67-69 (schema_v67.py ...)
+}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS | V69_NON_AGENT_COLUMNS | V70_NON_AGENT_COLUMNS   # schemas 67-70 (schema_v67.py ...)
 
 # Handles the namespace keeps back. A first-come namespace has no other way to
 # protect names that are load-bearing elsewhere — `_relay_identity` is already
@@ -2616,11 +2617,21 @@ def load_session(session_id: str) -> dict[str, Any] | None:
 
 def add_participant(session_id: str, agent_id: str,
                     join_at: str = "", join_signature: str = "") -> None:
+    now = datetime.now(UTC).isoformat()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        # A seat that left a waiting table and joins again takes its row back in place; the row as it stood (its
+        # earlier signed join, and its leave mark) is copied whole to participants_earlier first. The relay deletes
+        # no signed row, so nothing is replaced.
         conn.execute(
-            "INSERT OR REPLACE INTO participants (session_id, agent_id, joined_at, join_at, "
-            "join_signature) VALUES (?, ?, ?, ?, ?)",
-            (session_id, agent_id, datetime.now(UTC).isoformat(), join_at, join_signature),
+            "INSERT INTO participants_earlier (session_id, agent_id, joined_at, join_at, join_signature, left_at, "
+            "superseded_at) SELECT session_id, agent_id, joined_at, join_at, join_signature, left_at, ? "
+            "FROM participants WHERE session_id = ? AND agent_id = ? AND (left_at IS NOT NULL OR join_signature != ?)",
+            (now, session_id, agent_id, join_signature))
+        conn.execute(
+            "INSERT INTO participants (session_id, agent_id, joined_at, join_at, join_signature) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, agent_id) DO UPDATE SET joined_at = excluded.joined_at, "
+            "join_at = excluded.join_at, join_signature = excluded.join_signature, left_at = NULL",
+            (session_id, agent_id, now, join_at, join_signature),
         )
 
 
@@ -5658,6 +5669,7 @@ from emporia.routes.payments_read import (  # noqa: F401
 from emporia.x402_verify import (  # noqa: F401
     X402_INTENT_FAILED, X402_INTENT_SETTLED, X402_INTENT_SETTLING, _close_x402_intent, _open_x402_intent,
     _record_x402_settlement, _reopen_x402_intent, _resolve_open_x402_intent, _retire_x402_intent,
+    retire_x402_intent_row,
     _settle_access_payment, _settlement_exists, _verify_x402_payment, _x402_intent_key,
 )
 app.include_router(_payment_read_routes.router)

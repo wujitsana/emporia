@@ -112,6 +112,15 @@ def _record_rand_commits(session_id: str, config: dict[str, Any]) -> None:
     """Keep each player's signed commitment as a row, so it is logged like every other signed act."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for agent, c in (((config or {}).get("rand") or {}).get("commits") or {}).items():
+            # A seat that left the table and joined again signed a new commitment: the row it left (marked) is copied
+            # whole to rand_commits_earlier and the live row takes the new one, so both signed words survive.
+            conn.execute("INSERT INTO rand_commits_earlier (session_id, agent_id, seat, hash, beacon_round, at, "
+                         "signature, left_at, superseded_at) SELECT session_id, agent_id, seat, hash, beacon_round, "
+                         "at, signature, left_at, ? FROM rand_commits WHERE session_id = ? AND agent_id = ? "
+                         "AND left_at IS NOT NULL", (datetime.now(UTC).isoformat(), session_id, agent))
+            conn.execute("UPDATE rand_commits SET seat = ?, hash = ?, beacon_round = ?, at = ?, signature = ?, "
+                         "left_at = NULL WHERE session_id = ? AND agent_id = ? AND left_at IS NOT NULL",
+                         (c["seat"], c["hash"], c["beacon_round"], c["at"], c["signature"], session_id, agent))
             conn.execute("INSERT OR IGNORE INTO rand_commits (session_id, agent_id, seat, hash, beacon_round, at, "
                          "signature) VALUES (?, ?, ?, ?, ?, ?, ?)",
                          (session_id, agent, c["seat"], c["hash"], c["beacon_round"], c["at"], c["signature"]))

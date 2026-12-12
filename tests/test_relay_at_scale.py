@@ -591,9 +591,9 @@ def test_schema_69_has_the_two_indexes():
         assert "COVERING INDEX idx_sessions_status_updated" in plan, plan
 
 
-def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_and_one_new_table(tmp_path):
-    """Version 69 adds these indexes, one table (schema_v69.SQL: the superseded X confirmations) and the read-status
-    columns (each an added column with a default); nothing in a 2.1.2 table changes otherwise."""
+def test_a_2_1_2_database_is_carried_to_70_by_creating_the_indexes_and_the_new_tables(tmp_path):
+    """Versions 69 and 70 add these indexes, tables (schema_v69.SQL, schema_v70.SQL) and columns (each added with a
+    default or null); nothing in a 2.1.2 table changes otherwise."""
     from emporia import schema_upgrade as U
     from tests.test_schema_upgrade import make_old
     path = tmp_path / "relay" / "emporia.sqlite3"
@@ -606,7 +606,10 @@ def test_a_2_1_2_database_is_carried_to_69_by_creating_the_indexes_and_one_new_t
         assert any(name in w for w in whats), whats
     assert sorted(w for w in whats if w.startswith(("create table", "add column"))) == [
         "add column authorized_agents.read_status_off", "add column dm_threads.read_through_a",
-        "add column dm_threads.read_through_b", "create table x_confirmations_superseded"], whats
+        "add column dm_threads.read_through_b", "add column participants.left_at", "add column rand_commits.left_at",
+        "add column x402_settle_intents.retired_at", "create table agent_links_replaced",
+        "create table participants_earlier", "create table rand_commits_earlier",
+        "create table x_confirmations_superseded"], whats      # 69's, and schema 70's marks and history tables
 
 
 # ── 5. relay watch ──────────────────────────────────────────────────────────────────────────────────────────────

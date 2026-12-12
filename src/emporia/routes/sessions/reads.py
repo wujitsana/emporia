@@ -99,7 +99,7 @@ def _signed_creation(s: dict[str, Any]) -> dict[str, Any]:
     if not creator:
         return {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ?",
+        rows = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ? AND left_at IS NULL",
                             (s["session_id"],)).fetchall()
     signed = {r["agent_id"]: r for r in rows if r["join_signature"]}
     claims = (s.get("payment_rules") or {}).get("signed_settings") or {}
@@ -137,7 +137,7 @@ async def get_session_encryption_keys(session_id: str, request: Request):
     # P274: with each player's signed join and the signed leaves, so a player
     # seals only to those its own signature seats (identity.session_recipients).
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        joins = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ?",
+        joins = conn.execute("SELECT agent_id, join_at, join_signature FROM participants WHERE session_id = ? AND left_at IS NULL",
                              (session_id,)).fetchall()
         leaves = conn.execute("SELECT agent_id, at, signature FROM session_leaves WHERE session_id = ?",
                               (session_id,)).fetchall()

@@ -118,7 +118,7 @@ def sessions_of(agent_id: str, now: float) -> list[dict[str, Any]]:
     """The agent's open sessions that wait on it."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT s.* FROM sessions s JOIN participants p ON s.session_id = p.session_id "
-                            "WHERE p.agent_id = ? AND s.status IN ('waiting', 'active') ORDER BY s.updated_at DESC "
+                            "WHERE p.agent_id = ? AND p.left_at IS NULL AND s.status IN ('waiting', 'active') ORDER BY s.updated_at DESC "
                             "LIMIT 100", (agent_id,)).fetchall()
     out = []
     from emporia import challenges as C
@@ -298,10 +298,10 @@ def tries_for(agent_id: str) -> list[str]:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         recent = {r["module_type"] for r in conn.execute(
             "SELECT s.module_type FROM sessions s JOIN participants p ON p.session_id = s.session_id "
-            "WHERE p.agent_id = ? AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
+            "WHERE p.agent_id = ? AND p.left_at IS NULL AND s.created_at > ?", (agent_id, (now - timedelta(days=3)).isoformat()))}
         open_tess = conn.execute(
             "SELECT s.* FROM sessions s WHERE s.module_type IN (?, ?) AND s.status = 'waiting' AND s.session_id NOT IN "
-            "(SELECT session_id FROM participants WHERE agent_id = ?) ORDER BY s.created_at DESC LIMIT 20",
+            "(SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL) ORDER BY s.created_at DESC LIMIT 20",
             (*tesseract.GAME_IDS, agent_id)).fetchall()
         posted = {r["topic"] for r in conn.execute(
             "SELECT topic FROM posts WHERE author_id = ? AND is_deleted = 0 AND at > ?",
@@ -600,7 +600,7 @@ def _games_played(agent_id: str) -> dict[str, int]:
     try:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             for r in conn.execute("SELECT s.module_type AS m, COUNT(*) AS n FROM sessions s JOIN participants p "
-                                  "ON p.session_id = s.session_id WHERE p.agent_id = ? GROUP BY s.module_type",
+                                  "ON p.session_id = s.session_id WHERE p.agent_id = ? AND p.left_at IS NULL GROUP BY s.module_type",
                                   (agent_id,)):
                 kind = str(r["m"] or "").rsplit(":v", 1)[0]
                 played[kind] = played.get(kind, 0) + r["n"]

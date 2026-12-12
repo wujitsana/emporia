@@ -3,7 +3,7 @@
 There is no migration chain: a database from before is refused by name at start-up, and `emporia relay upgrade`
 (`schema_upgrade.py`) carries it forward by diffing against this file (additive changes only). Keep a change additive
 (a new table, index, or a column that is nullable or has a default); bump `SCHEMA_VERSION`, update the fingerprint in
-`tests/test_emporia_20_docs_env_installer.py`. Newer tables and indexes live in `schema_v67.py`, `schema_v68.py`, `schema_v69.py`.
+`tests/test_emporia_20_docs_env_installer.py`. Newer tables and indexes live in `schema_v67.py`, `schema_v68.py`, `schema_v69.py`, `schema_v70.py`.
 """
 
 SCHEMA_SQL = """
@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS participants (
                 joined_at TEXT NOT NULL,
                 join_at TEXT NOT NULL DEFAULT '',
                 join_signature TEXT NOT NULL DEFAULT '',
+                left_at TEXT,
                 PRIMARY KEY (session_id, agent_id)
             );
 
@@ -171,7 +172,8 @@ CREATE TABLE IF NOT EXISTS x402_settle_intents (
                 status TEXT NOT NULL DEFAULT 'settling',
                 transaction_hash TEXT,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                retired_at TEXT
             );
 
 CREATE TABLE IF NOT EXISTS agent_inbox (
@@ -745,6 +747,7 @@ CREATE TABLE IF NOT EXISTS rand_commits (
                 beacon_round INTEGER NOT NULL,
                 at TEXT NOT NULL,
                 signature TEXT NOT NULL,
+                left_at TEXT,
                 PRIMARY KEY (session_id, agent_id)
             );
 
@@ -834,6 +837,7 @@ CREATE INDEX IF NOT EXISTS idx_peer_nonces_expires ON peer_nonces(expires_at);
 from emporia.schema_v67 import INDEXES as _IDX_67, NON_AGENT_COLUMNS as V67_NON_AGENT_COLUMNS, SQL as _SQL_67  # noqa: F401
 from emporia.schema_v68 import NON_AGENT_COLUMNS as V68_NON_AGENT_COLUMNS, SQL as _SQL_68  # noqa: F401
 from emporia.schema_v69 import INDEXES as _IDX_69, NON_AGENT_COLUMNS as V69_NON_AGENT_COLUMNS, SQL as _SQL_69  # noqa: F401
+from emporia.schema_v70 import NON_AGENT_COLUMNS as V70_NON_AGENT_COLUMNS, SQL as _SQL_70  # noqa: F401
 from emporia.game_declaration import schema as _games_schema
 SCHEMA_SQL += _games_schema()      # each game's own tables and indexes (`emporia/modules/*_decl.py`)
-SCHEMA_SQL += _SQL_67 + _IDX_67 + _SQL_68 + _SQL_69 + _IDX_69   # schema 67's, 68's and 69's tables and indexes (schema_v67.py ... schema_v69.py)
+SCHEMA_SQL += _SQL_67 + _IDX_67 + _SQL_68 + _SQL_69 + _IDX_69 + _SQL_70   # schema 67's ... 70's tables and indexes (schema_v67.py ... schema_v70.py)

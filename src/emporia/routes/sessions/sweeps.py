@@ -217,7 +217,7 @@ async def end_priced_deals(agent_id: str | None = None) -> int:
     sql = ("SELECT s.* FROM sessions s WHERE s.module_type = ? AND s.status IN ('waiting', 'awaiting_funding')")
     args: tuple = (SERVICE_MODULE,)
     if agent_id:
-        sql += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ?)"
+        sql += " AND s.session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL)"
         args += (agent_id,)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(sql + " ORDER BY s.created_at", args).fetchall()
