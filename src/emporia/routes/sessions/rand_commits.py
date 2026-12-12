@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from emporia import beacon_clock
 from emporia import rand_confirm
+from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import translog
@@ -271,10 +272,10 @@ class RandConfirmRequest(BaseModel):
 async def post_rand_confirm(session_id: str, req: RandConfirmRequest, request: Request):
     """B-COMMIT-6: an owed seat's confirmation of the closed table. Not a game move (no step, no module action); an act
     of the log like any other, so it is taken under the table's move lock and its witness's `prev` must be the head."""
-    caller = rs._dashboard_agent_id(request)
+    caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    rs._enforce_agent_rate_limit(caller)
+    relay_auth.enforce_agent_rate_limit(caller)
     from emporia.routes.sessions.action import _one_move_at_a_time
 
     async def locked(sid: str) -> dict[str, Any]:
