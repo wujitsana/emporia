@@ -239,7 +239,6 @@ def fresh_relay_db(tmp_path):
     path = tmp_path / "fresh_relay.sqlite3"
     with pytest.MonkeyPatch.context() as mp:        # its own, so undoing it leaves the test's other patches alone
         mp.setattr(relay_state, "DATABASE_PATH", path)
-        mp.setattr(relay_server, "DATABASE_PATH", path)        # the read-only alias some tests import
         mp.setenv("EMPORIA_DB_PATH", str(path))
         relay_server.init_db()
         yield path

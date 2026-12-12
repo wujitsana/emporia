@@ -56,6 +56,9 @@ def _env_vars_read_by_source() -> dict[str, set[str]]:
         # env_config's helpers read EMPORIA_<name> from a bare name: env_int("MAX_DATA_GB", 40)
         for m in re.finditer(r'''\benv_(?:int|bool|str|float)?\(\s*["']([A-Z][A-Z0-9_]*)["']''', path.read_text()):
             found.setdefault("EMPORIA_" + m.group(1), set()).add(str(path))
+        # the relay's registry reader (2.1.3 S11): relay_config.value("NAME") reads NAME at call time
+        for m in re.finditer(r'''\brelay_config\.value\(\s*["']([A-Z][A-Z0-9_]*)["']''', path.read_text()):
+            found.setdefault(m.group(1), set()).add(str(path))
     return found
 
 

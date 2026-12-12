@@ -331,6 +331,10 @@ def _url(path: str) -> str:
 
 _PROTECTED = sorted(k for k, v in EXPECTED.items() if v not in _NO_CREDENTIAL)
 
+#: Routes of a module the relay can switch off, whose handler asks "is the module on?" first: on a relay where it is
+#: off (the test relay's Lore) the answer is that module's 404, before any caller check. `routes/lore.py` `_on()`.
+_MODULE_SWITCH_FIRST = {("GET", "/agents/{agent_id}/lore")}
+
 
 @pytest.mark.parametrize(("method", "path"), _PROTECTED, ids=[f"{m} {p}" for m, p in _PROTECTED])
 def test_no_credential_is_refused(prod_client, method, path):
@@ -349,7 +353,7 @@ def test_no_credential_is_refused(prod_client, method, path):
     allowed = {401, 403}
     if _declares_required_input(route):
         allowed.add(422)
-    if _looks_a_record_up_first(route):
+    if _looks_a_record_up_first(route) or (method, path) in _MODULE_SWITCH_FIRST:
         allowed.add(404)
     assert status in allowed, (f"{method} {path} ({klass}) answered {status} with no credential; "
                                f"expected one of {sorted(allowed)}")

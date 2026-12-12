@@ -56,7 +56,6 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from emporia import module_sdk, quest_book
-from emporia.modules import bargain_decl
 
 FORMULA = quest_book.FORMULA        # what the relay runs and signs; defined once, in the book (quest_engine.py reads it there too)
 
@@ -68,7 +67,8 @@ EXPEDITIONS_TOPIC = "expeditions"  # the operator's weekly theme (EMPORIA_EXPEDI
 #   SET_PLAYS     what counts as a set play: the commit-reveal set plays, Bargain
 #                 (which takes no call) and the chance games
 #   CHANCE_GAMES  the games pack and Spillway: free, zero-sum, counted as set plays
-BARGAIN = bargain_decl.BARGAIN      # v3's quest "Strike a bargain" (the quest book's v4 one is `quest_book.QUESTS["bargain"]`)
+#: v3's quest "Strike a bargain": the game the book's own row names (Bargain declares it, `modules/bargain_decl.py`)
+BARGAIN = quest_book.QUESTS["bargain"]["when"]["where"]["module"]
 
 
 def __getattr__(name: str) -> Any:
