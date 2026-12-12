@@ -1242,7 +1242,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-COMMIT-4 | `tests/test_record_integrity.py::test_a_forged_seat_in_the_states_copy_fails_even_when_the_hands_are_recomputed_to_match` |  |
 | B-COMMIT-5 | `tests/test_rand_late_commit.py::test_verify_fails_a_game_whose_player_signed_another_set_than_the_record_holds` | |
 | B-COMMIT-6 | `tests/test_rand_confirm.py::test_a_relay_that_showed_a_seat_another_last_commitment_fails_every_reader` | |
-| B-COMMIT-7 | `tests/test_beacon_verify_hardening.py::test_the_client_pins_the_others_commitments_and_stops_on_a_change` | |
+| B-COMMIT-7 | `tests/test_beacon_contract.py::test_3_a_set_changed_after_a_seat_pinned_it_is_a_stop_even_before_the_round` | |
 | B-COMMIT-8 | `tests/test_rand_late_commit.py::test_a_relay_that_kept_the_signed_set_at_the_join_and_drops_it_later_is_refused` | |
 | B-COMMIT-9 | `tests/test_beacon_refusals_seats.py::test_a_join_then_leave_never_leaves_a_seat_the_relay_and_the_player_read_differently` | |
 | B-COMMIT-10 | `tests/test_games_pack.py::test_a_reveal_must_match_the_commitment_and_waits_for_the_call` | |

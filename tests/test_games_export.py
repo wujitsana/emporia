@@ -262,7 +262,8 @@ def test_the_export_lists_finished_public_games_with_what_a_verifier_needs(clien
         drawn["detail"])), "commitments, reveals and recomputed dice check out (test rules)"
 
 
-def test_private_unfinished_and_other_games_are_never_exported(client, monkeypatch):
+def test_private_unfinished_and_other_games_are_never_exported(fresh_relay_db, client, monkeypatch):
+    # its own database: the export is cut at `limit`, and the run's shared one holds thousands of finished games
     public, _ = _finished(client)
     private, _ = _finished(client)
     live, agents = _game(client, DICE, 3)

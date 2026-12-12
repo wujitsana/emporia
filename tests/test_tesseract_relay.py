@@ -600,7 +600,7 @@ def _practice_table(w, tag_n: int = 3):
     return sid, names
 
 
-def test_a_practice_result_reaches_no_standing_record_sheet_rating_or_settlement(w, monkeypatch):
+def test_a_practice_result_reaches_no_standing_record_sheet_rating_or_settlement(fresh_relay_db, w, monkeypatch):
     """A control table (real, four operators) shows each path DOES count a played table; the practice table, played to
     the end by one operator's three agents, shows up in none of them."""
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,quests")

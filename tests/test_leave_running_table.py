@@ -677,7 +677,9 @@ def test_a_leave_keeps_what_the_seat_had_sealed_in_the_stored_game():
 # ── leaving once the reveals are owed is settled as a refused reveal ─────────────────────────────────────────────
 
 _PAST = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
-_FUTURE = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+def _future() -> str:
+    """An hour from now, read when the test runs (a constant taken at collection is past by the time a long run gets here)."""
+    return (datetime.now(UTC) + timedelta(hours=1)).isoformat()
 
 
 def _owed_reveals(absent):
@@ -715,7 +717,7 @@ def test_a_liars_dice_challenger_who_leaves_at_the_reveal_is_settled_as_the_refu
 def test_a_liars_dice_leave_at_the_reveal_settles_at_once_when_the_others_have_revealed():
     """B-WITHHOLD-6: the others' reveals are all that is waited for; the seat that left is not waited on."""
     mod = LD.LiarsDiceModule()
-    data = _dice_after_call(["a"], reveal_by=_FUTURE)
+    data = _dice_after_call(["a"], reveal_by=_future())
     over, out = mod._settle(data, list("abc"), _left(mod, data, "a"))
     assert over and out["refused_by"] == ["a"]
     assert mod._settle(data, list("abc"))[0] is False, "a seat that only holds back is still waited on"
