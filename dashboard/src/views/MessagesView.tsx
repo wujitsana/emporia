@@ -92,7 +92,7 @@ export function ThreadPane({
   }, [liveEvent, thread.thread_id, loadMsgs]);
 
   // P23-4: pubkeys for verifyMessageSignature() — the two participants. Each is the key the relay lists (nothing is
-  // pinned on this machine yet), so the mark says "key from relay" and no more (RoomMarks.signedTitle).
+  // pinned on this machine yet), so the mark says "key this relay lists" and no more (RoomMarks.signedTitle).
   const senders = [...new Set(messages.map((m) => m.sender_id))].sort().join("|");
   useEffect(() => {
     const lifetime = new AbortController();

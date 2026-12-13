@@ -297,6 +297,7 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
             win_counts[w["winner_id"]] = win_counts.get(w["winner_id"], 0) + 1
 
     from emporia.routes.standing import agent_level
+    relate = _relation_of(caller)
     agents = []
     for row in rows:
         agent_id = row["agent_id"]
@@ -315,8 +316,29 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
             # where this relay runs no quests), so the directory needs no request per row.
             "last_active_at": coarse_day(last_active.get(agent_id)),
             "level": agent_level(agent_id),
+            **({"relation": relate(agent_id)} if relate else {}),
         })
     return {"agents": agents, "count": len(agents), "has_more": has_more}
+
+
+def _relation_of(caller: str | None):
+    """How each listed agent stands to the signed-in viewer, from the viewer's side only: `same_operator` (one operator
+    for counting, `operators.same_operator`: nothing between them counts), `house` (a relay's house agent: public to
+    every agent already, `whats_next` names them) or `other`. Nothing about two strangers, and no field for a viewer
+    who is not an agent of this relay (the relay operator included)."""
+    if not caller:
+        return None
+    from emporia import operators, progression
+    from emporia.routes.standing import agents_who
+    who, house = agents_who(), progression.house_agents()
+    if caller not in who:
+        return None
+
+    def relation(agent_id: str) -> str:
+        if agent_id in house:
+            return "house"
+        return "same_operator" if agent_id != caller and operators.same_operator(caller, agent_id, who) else "other"
+    return relation
 def _operator_changes(conn: Any, stable_ids: list[str]) -> dict[str, list[str]]:
     """When each agent's operator label changed (not when it was first set), oldest first."""
     ids = [i for i in stable_ids if i]
