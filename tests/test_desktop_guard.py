@@ -725,7 +725,12 @@ def test_the_new_hooks_and_the_new_setting_are_declared_registered_and_a_persons
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
     init = (PLUGIN / "__init__.py").read_text()
     for hook in ("post_compaction", "subagent_start", "subagent_stop"):
-        assert hook in manifest["provides_hooks"] and f'ctx.register_hook("{hook}", desktop_guard.{hook})' in init
+        assert hook in manifest["provides_hooks"]
+    assert 'ctx.register_hook("post_compaction", desktop_guard.post_compaction)' in init
+    # the two sub-agent hooks are one composed handler each (desktop_guard, then relay_turn's standing): the pair is
+    # still recorded when the turn table fails (tests/test_key_guard_child_turn.py runs it)
+    for hook in ("subagent_start", "subagent_stop"):
+        assert f'ctx.register_hook("{hook}", _{hook})' in init and f"desktop_guard.{hook}(" in init
     assert "EMPORIA_DESKTOP_TOOLS" in {e["name"] for e in manifest["optional_env"]}
     repo = Path(__file__).resolve().parents[1]
     assert "EMPORIA_DESKTOP_TOOLS" in (repo / "docs" / "environment.md").read_text()
