@@ -339,3 +339,32 @@ def test_a_seat_that_leaves_a_marked_table_after_its_due_round_leaves_the_end_to
     relay.sweep()
     sess = _stored(t.sid)
     assert sess["status"] == "completed" and sess["state"]["metadata"]["clock_end"]["due_round"] == due
+
+
+@pytest.mark.parametrize("module_type", HELD_GAMES)
+def test_a_restart_across_the_due_round_holds_the_table_and_its_end_reads_unverified(relay, module_type, monkeypatch):
+    """B-HOLD-1 (restart): the relay was down across a marked table's due round. At start the re-arm pass records the downtime
+    as a hold (the stored wait mark), the first sweep does not end the seat, and the end it makes later names a later round
+    and reads "unverified", never "ok"."""
+    from emporia import restart_grace
+    from emporia.routes.sessions import sweeps
+    t = relay.table(BC.GAMES[module_type]).open().deal()
+    plain = _due(relay, t)
+    relay.chain.to_round(plain + 5, after=1.0)                      # the relay was down: its due round went by
+    monkeypatch.setattr(restart_grace, "STARTED_AT", relay.chain.true())
+    monkeypatch.setattr(restart_grace, "RUNNING_AT_START", frozenset())
+    sweeps.rearm_timers()
+    assert t.sid in restart_grace.RUNNING_AT_START
+    assert (_stored(t.sid)["state"].get("metadata") or {}).get("beacon_wait"), "the restart recorded no hold"
+    relay.sweep()
+    assert _stored(t.sid)["status"] == "active", "a seat was timed out for the relay's own downtime"
+    for _ in range(400):                                            # the shifted due round, a round at a time
+        relay.chain.advance(3.0)
+        relay.sweep()
+        if _stored(t.sid)["status"] == "completed":
+            break
+    sess = _stored(t.sid)
+    assert sess["status"] == "completed", "the held table never ended"
+    assert sess["state"]["metadata"]["clock_end"]["due_round"] > plain
+    report = verify_game(**n1._record(relay.client, t.sid, t.agents))
+    assert report["verdict"] == "unverified", [f for f in report["findings"] if f["status"] != "ok"]
