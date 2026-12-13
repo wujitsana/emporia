@@ -391,7 +391,7 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
         )
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=r.text)
-        body = r.json()
+        body = relay_body(r.json())
         messages = body.get("messages", [])
         ms._with_older_cursor(body, messages, limit)
         delivery = _delivery_view(body.pop("delivery", None))

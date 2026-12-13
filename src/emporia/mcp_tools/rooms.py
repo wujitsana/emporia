@@ -453,7 +453,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
         )
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=r.text)
-        body = r.json()
+        body = relay_body(r.json())
         messages = body.get("messages", [])
         priv = encryption_private_keys(aid)      # P271: and the keys it replaced
         # P21-4: the only I/O the old inline loop did — resolved once per
