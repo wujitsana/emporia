@@ -866,6 +866,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": HOME_RELAY}
     if _disables_plugin(args):
         return {"action": "block", "message": PLUGIN_OFF}
+    if (mcp := _hermes.mcp_cli(args, _split_statements)):
+        return mcp
     if _writes_setting(args, _MAINNET_WRITE):
         return {"action": "block", "message": PERSON_ONLY}
     if _writes_setting(args, _TURN_TOOLS_WRITE):

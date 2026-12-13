@@ -11,7 +11,9 @@
 * Hermes's `manage_connections` tool (1.0.3: it installs, replaces, turns off and removes plain MCP servers) leaves
   Emporia's own server (`mcp_servers.emporia`, written by `hermes emporia setup`) to the person, and what any server it
   installs would run (command, args, cwd, env names and values, headers, url) is judged as a command would be. A
-  server under another name that runs Emporia's runtime or carries an `EMPORIA_*` setting is the person's as well.
+  server under another name that runs Emporia's runtime or names an `EMPORIA_*` setting is the person's as well. The
+  arguments are read as Hermes reads them after its coercion (JSON written as a string is decoded). The same changes by
+  the terminal (`hermes mcp remove|disable|add|... emporia`, `hermes config set mcp_servers.emporia...`) are refused.
 
 Imports nothing from Emporia (see plugin.yaml).
 """
@@ -21,6 +23,7 @@ from __future__ import annotations
 import fnmatch
 import glob
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -706,22 +709,51 @@ def check(tool_name: str, args: dict, workdir: str, file_tools, split, spell=lam
     return yolo(args, split)
 
 
-# ── Hermes's connection manager (1.0.3) ─────────────────────────────────────────────────────────────────────────
+# ── Hermes's connection manager (1.0.3) and `hermes mcp` ─────────────────────────────────────────────────────
 
 #: `manage_connections` actions that change a plain MCP server (Hermes 1.0.3 `tools/connectors/targets.MCP_ACTIONS`).
 _MCP_CHANGES = frozenset({"install", "enable", "disable", "remove", "authorize"})
+#: The tools that reach it: `setup_mcp` is Hermes's replay name for older conversations (`inline_tool_executors`).
+_CONNECTION_TOOLS = frozenset({"manage_connections", "setup_mcp"})
+#: `hermes mcp` subcommands that change a server (1.0.3 `hermes_cli/subcommands/mcp.py`); list/get/test only read.
+_MCP_CLI_CHANGES = frozenset({"add", "remove", "rm", "enable", "disable", "configure", "config", "login", "reauth",
+                              "logout"})
 #: The name `hermes emporia setup` gives Emporia's MCP server in a profile's `mcp_servers`.
 EMPORIA_SERVER_NAME = "emporia"
 
+#: Emporia's runtime started as a server (`-m emporia.mcp_server`, `-memporia`, the `emporia-mcp` entry point, an
+#: import or `runpy` of it). A speed bump, not a wall: the person's own setup is what writes Emporia's server.
+_EMPORIA_RUNTIME = re.compile(r"\bemporia[._/-]mcp_server\b|-m\s*+emporia\b|\bemporia-mcp\b|"
+                              r"\b(?:from|import)\s++emporia\b|\brun_module\s*+\(\s*+['\"]emporia\b", re.I)
+#: An Emporia setting named anywhere in what a server would run: an env name, or a `${EMPORIA_...}` Hermes expands from
+#: the profile's .env (its limits, keys, wake and relay are the person's).
+_EMPORIA_SETTING = re.compile(r"\bEMPORIA_\w", re.I)
 
-#: Emporia's runtime started as a server: `python -m emporia.mcp_server`, `-m emporia`, the `emporia-mcp` entry point.
-_EMPORIA_RUNTIME = re.compile(r"\bemporia[._/-]mcp_server\b|(?:^|\s)-m\s+emporia\b|\bemporia-mcp\b", re.I)
+
+def _json_or(value):
+    """`value` decoded when it is a JSON array or object written as a string, else as it is."""
+    if isinstance(value, str) and value.strip()[:1] in ("[", "{"):
+        try:
+            return json.loads(value.strip())
+        except ValueError:
+            return value
+    return value
 
 
-def _emporia_env(target: dict) -> bool:
-    env = target.get("env") if isinstance(target.get("env"), dict) else {}
-    keys = target.get("env_keys") if isinstance(target.get("env_keys"), (list, tuple)) else []
-    return any(isinstance(k, str) and k.strip().upper().startswith("EMPORIA_") for k in (*env, *keys))
+def _connectors(value) -> list:
+    """`connectors` as Hermes reads it after its argument coercion (1.0.3 `tools/arg_coercion`): a JSON array written
+    as a string is decoded, any other single value becomes a one-item list, and an item that is a JSON object written as
+    a string is decoded. The launch fields of an object are decoded too, which only makes this reading stricter."""
+    value = _json_or(value) if isinstance(value, str) else value
+    if not isinstance(value, (list, tuple)):
+        value = [value] if value not in (None, "") else []
+    out = []
+    for item in value:
+        item = _json_or(item) if isinstance(item, str) else item
+        if isinstance(item, dict):
+            item = {k: _json_or(v) if k in ("args", "env", "headers", "env_keys") else v for k, v in item.items()}
+        out.append(item)
+    return out
 
 
 def _server_name(target) -> str:
@@ -735,25 +767,29 @@ def _launch_text(target: dict) -> str:
     env = target.get("env") if isinstance(target.get("env"), dict) else {}
     keys = target.get("env_keys") if isinstance(target.get("env_keys"), (list, tuple)) else []
     headers = target.get("headers") if isinstance(target.get("headers"), dict) else {}
-    args = target.get("args") if isinstance(target.get("args"), (list, tuple)) else []
+    args = target.get("args") if isinstance(target.get("args"), (list, tuple)) else [target.get("args")]
     parts = [f"{k}={v}" for k, v in env.items()] + [f"{k}=" for k in keys if isinstance(k, str)]
     parts += [str(x) for x in (target.get("command"), *args, target.get("url"), *headers.values()) if x]
     return " ".join(parts)
 
 
+def _runs_emporia(text: str) -> bool:
+    return bool(_EMPORIA_RUNTIME.search(text) or _EMPORIA_SETTING.search(text))
+
+
 def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
-    """The block for a `manage_connections` call that changes Emporia's own MCP server, or whatever `judge` (the key
-    guard's own reading of a terminal command, given `{"command", "workdir"}`) says of what an install would run."""
-    if tool_name != "manage_connections" or not isinstance(args, dict):
+    """The block for a `manage_connections` call that changes Emporia's own MCP server or adds a server that runs
+    Emporia or carries its settings, or whatever `judge` (the key guard's own reading of a terminal command, given
+    `{"command", "workdir"}`) says of what an install would run."""
+    if tool_name not in _CONNECTION_TOOLS or not isinstance(args, dict):
         return None
+    if tool_name == "setup_mcp":                     # Hermes forwards it as one plain MCP target
+        args = {"action": args.get("action", "enable"), "connectors": [{"name": args.get("server", ""), "mcp": True}]}
     if str(args.get("action") or "status").strip().lower() not in _MCP_CHANGES:
         return None
-    targets = args.get("connectors")
-    targets = targets if isinstance(targets, (list, tuple)) else [targets] if targets else []
+    targets = _connectors(args.get("connectors"))
     for target in targets:
-        if _server_name(target) == EMPORIA_SERVER_NAME:
-            return {"action": "block", "message": EMPORIA_SERVER}
-        if isinstance(target, dict) and (_emporia_env(target) or _EMPORIA_RUNTIME.search(_launch_text(target))):
+        if _server_name(target) == EMPORIA_SERVER_NAME or isinstance(target, dict) and _runs_emporia(_launch_text(target)):
             # a second server under another name that runs Emporia, or carries Emporia's settings, would run with
             # whatever limits, keys and wake its env says, outside the ones the person set: the person's too
             return {"action": "block", "message": EMPORIA_SERVER}
@@ -763,4 +799,20 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
             verdict = judge({"command": text, "workdir": cwd} if cwd else {"command": text})
             if verdict:
                 return verdict
+    return None
+
+
+def mcp_cli(args: dict, split) -> dict | None:
+    """The block for a terminal `hermes mcp add|remove|enable|disable|configure|login|logout` that names Emporia's server
+    or runs Emporia, and for `hermes config set mcp_servers.emporia...` (the same changes, by the CLI)."""
+    for stmt, rest in _calls(args, split):
+        words = [w.strip().lower() for w in rest]
+        plain = [w for w in words if not w.startswith("-")]
+        if "mcp" in plain:
+            after = plain[plain.index("mcp") + 1:]
+            if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)):
+                return {"action": "block", "message": EMPORIA_SERVER}
+        if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
+                                     "emporia" in stmt.lower() for w in plain):
+            return {"action": "block", "message": EMPORIA_SERVER}
     return None

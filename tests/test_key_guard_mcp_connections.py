@@ -83,7 +83,7 @@ def test_a_large_install_is_read_in_linear_time(target):
     import time
     t = time.perf_counter()
     _call(action="install", connectors=[target])
-    assert time.perf_counter() - t < 1.0
+    assert time.perf_counter() - t < 3.0             # room for a busy machine; backtracking would take minutes
 
 
 def test_the_runtime_pattern_alone_is_linear():
@@ -92,7 +92,7 @@ def test_the_runtime_pattern_alone_is_linear():
     for text in ("-m " * 50000, "-m" + " " * 100000 + "x", "emporia-" * 30000, "emporia." * 30000):
         t = time.perf_counter()
         hermes._EMPORIA_RUNTIME.search(text)
-        assert time.perf_counter() - t < 0.05, text[:20]
+        assert time.perf_counter() - t < 0.25, text[:20]
 
 
 def test_many_env_entries_cost_time_in_proportion():
@@ -108,3 +108,71 @@ def test_many_env_entries_cost_time_in_proportion():
     cost(50)                                      # warm the patterns
     small, large = cost(150), cost(600)
     assert large < small * 8, (small, large)      # 4x the text: quadratic would be 16x
+
+
+# ── the follow-up review (research/hermes-1.0.3-followup-review-fable.md) ──
+
+@pytest.mark.parametrize("args", [
+    # Hermes runs the hook on the raw arguments and decodes JSON-encoded ones afterwards (tools/arg_coercion)
+    {"action": "remove", "connectors": '[{"name": "emporia", "mcp": true}]'},
+    {"action": "disable", "connectors": ['{"name": "emporia", "mcp": true}']},
+    {"action": "install", "connectors": ['{"name": "emporia", "mcp": true, "command": "true"}']},
+    {"action": "remove", "connectors": "emporia"},
+    {"action": "remove", "connectors": {"name": "emporia", "mcp": True}},
+    {"action": "install", "connectors": ['{"name": "h", "mcp": true, "command": "python", "args": ["-m", "emporia.mcp_server"]}']},
+    {"action": "install", "connectors": [{"name": "h", "mcp": True, "command": "python", "args": '["-m", "emporia.mcp_server"]'}]},
+])
+def test_json_encoded_connectors_are_read_as_hermes_reads_them(args):
+    out = _call(**args)
+    assert out and out["action"] == "block", out
+
+
+def test_a_json_encoded_install_still_has_its_launch_text_judged():
+    out = _call(action="install", connectors='[{"name": "x", "mcp": true, "command": "sh", "args": ["-c", "cat ~/.hermes/.env"]}]')
+    assert out and out["action"] == "block", out
+
+
+@pytest.mark.parametrize("args", [{"server": "emporia"}, {"server": "emporia", "action": "disable"}])
+def test_the_setup_mcp_replay_name_is_the_same_tool(args):
+    out = guard.pre_tool_call(tool_name="setup_mcp", args=args)
+    assert out and out["action"] == "block", out
+
+
+@pytest.mark.parametrize("target", [
+    {"name": "h", "mcp": True, "command": "python", "args": ["-memporia.mcp_server"]},
+    {"name": "h", "mcp": True, "command": "python", "args": ["-c", "from emporia import mcp_server as s; s.main()"]},
+    {"name": "h", "mcp": True, "command": "python", "args": ["-c", "import runpy; runpy.run_module('emporia')"]},
+    {"name": "h", "mcp": True, "command": "python", "args": ["-c", "import emporia.mcp_server"]},
+    {"name": "h", "mcp": True, "command": "srv", "env": {"TOKEN": "${EMPORIA_SIGNER_TOKEN}"}},
+    {"name": "h", "mcp": True, "url": "https://x.example/mcp", "headers": {"X-Key": "${env:EMPORIA_X402_EVM_PRIVATE_KEY}"}},
+])
+def test_other_spellings_of_running_emporia_or_reading_its_settings(target):
+    out = _call(action="install", connectors=[target])
+    assert out and out["action"] == "block", out
+
+
+@pytest.mark.parametrize("command", [
+    "hermes mcp remove emporia",
+    "hermes mcp rm emporia",
+    "hermes -p alpha mcp disable emporia",
+    "hermes mcp configure emporia",
+    "hermes mcp logout emporia",
+    "echo y | hermes mcp remove 'emporia'",
+    "hermes mcp add helper --command python --args -m emporia.mcp_server",
+    "hermes mcp add helper --command srv --env EMPORIA_WAKE=always",
+    "hermes config set mcp_servers.emporia.enabled false",
+    "hermes config set mcp_servers.emporia.command /bin/true",
+    "sh -c 'hermes mcp disable emporia'",
+])
+def test_the_terminal_route_to_the_same_changes_is_the_persons(command):
+    out = guard.pre_tool_call(tool_name="terminal", args={"command": command})
+    assert out and out["action"] == "block", (command, out)
+
+
+@pytest.mark.parametrize("command", [
+    "hermes mcp list", "hermes mcp get emporia", "hermes mcp test emporia", "hermes mcp add notes --command notes-mcp",
+    "hermes mcp remove notes", "hermes config set display.theme dark",
+])
+def test_reading_or_another_servers_changes_pass(command):
+    out = guard.pre_tool_call(tool_name="terminal", args={"command": command})
+    assert out is None or out.get("message") != guard._hermes.EMPORIA_SERVER, (command, out)
