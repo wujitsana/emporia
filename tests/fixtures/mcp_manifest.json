@@ -1831,6 +1831,9 @@
      "default": 50,
      "type": "integer"
     },
+    "ref": {
+     "type": "string"
+    },
     "relay": {
      "description": "a relay you visit (URL); omit for home",
      "type": "string"

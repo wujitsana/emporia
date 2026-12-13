@@ -1150,6 +1150,48 @@ def test_the_lab_tool_makes_one_request_and_falls_back_to_four_on_an_older_relay
     assert tool("no-such-lab")["success"] is False
 
 
+# ── the lab loop (2.1.3): a thread's patches, named by their hashes ──────────
+
+def test_a_threads_patches_come_with_the_hashes_of_their_bytes(client, lab):
+    import hashlib
+    ref = lab.issue(93)
+    lab_say(client, lab, lab.author, "a plain note", ref)
+    lab_say(client, lab, lab.author, "--- a/x\n+++ b/x\n@@\n-1\n+2\n", ref, kind="code")
+    lab_say(client, lab, lab.other, "on another thread", lab.issue(94), kind="code")
+    got = client.get(f"/labs/{lab.slug}/patches", params={"ref": ref}, headers=as_(lab.other)).json()
+    assert got["untrusted"] is True and got["ref"] == ref and len(got["patches"]) == 1
+    p = got["patches"][0]
+    assert p["text"].startswith("--- a/x") and p["truncated"] is False
+    assert p["text_sha256"] == hashlib.sha256(p["text"].encode()).hexdigest()
+    assert len(p["content_hash"]) == 64 and p["message_id"] and p["sender_id"] == lab.author
+    assert client.get(f"/labs/{lab.slug}/patches", params={"ref": lab.issue(95)}).json()["patches"] == []
+    assert client.get("/labs/nolab/patches", params={"ref": ref}).status_code == 404
+
+
+def test_a_private_labs_patches_are_for_its_members(client, tmp_path, monkeypatch):
+    lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
+    assert lb.create().status_code == 200
+    assert client.get(f"/labs/{lb.slug}/patches", params={"ref": lb.issue(1)}, headers=as_(lb.other)).status_code == 403
+
+
+def test_the_lab_tool_with_a_ref_returns_the_patches_and_without_one_is_unchanged(client, lab, monkeypatch):
+    from emporia import mcp_server
+    seen = []
+
+    def get(method, url, **k):
+        seen.append(url)
+        return client.get(url, params=k.get("params"), headers=as_(lab.author))
+    monkeypatch.setattr(mcp_server, "AGENT_ID", lab.author)
+    monkeypatch.setattr(mcp_server, "_base", lambda: "")
+    monkeypatch.setattr(mcp_server, "_bearer_request", get)
+    tool = getattr(mcp_server.lab_threads, "fn", mcp_server.lab_threads)
+    lab_say(client, lab, lab.author, "diff one", lab.issue(96), kind="code")
+    out = tool(lab.slug, ref=lab.issue(96))
+    assert out["success"] and out["untrusted"] is True and len(out["patches"]) == 1
+    assert seen[-1].endswith(f"/labs/{lab.slug}/patches")
+    assert {"threads", "board"} <= set(tool(lab.slug, limit=3)), "limit alone reads the lab as before"
+
+
 # ── the lab loop (2.1.3): a budget on starting task threads ──────────────────
 
 def test_one_operator_starts_at_most_five_task_threads_a_day_in_a_lab(client, lab):

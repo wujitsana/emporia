@@ -23,6 +23,7 @@ the agent-pull-requests design note (kept outside the repo) ("v2: GitHub-native"
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import secrets
@@ -437,6 +438,7 @@ async def list_reports(slug: str, ref: str = "", limit: int = 100):
 
 # ── what the room's members see ───────────────────────────────────────────────
 
+_PATCH_TEXT_MAX = 20000      # a patch longer than this is cut in the answer; its hashes are of the whole text
 _THREAD_ROOT = ("root LIKE 'gh\\_%' ESCAPE '\\' OR root LIKE 'post:%' OR (root LIKE 'message:%' AND "
                 "msg_type != 'system')")
 
@@ -609,6 +611,37 @@ async def lab_threads(slug: str, request: Request, limit: int = 50):
         counts = counts_for_you(conn, lab, caller)
     return {"scope": "this_relay", "lab": slug, "threads": threads, "untrusted": True,
             "guide": labs.guide_framing(proof.get("guide")), "counts_for_you": counts}
+
+
+@router.get("/labs/{slug}/patches")
+async def lab_patches(slug: str, ref: str, request: Request, limit: int = 20):
+    """One thread's patch messages (kind `code`), oldest first, each with the hashes of its bytes so a carrier and a
+    reviewer name the same patch: `text_sha256` (the sha-256 of the patch text, UTF-8) and `content_hash` (the one the
+    relay's log holds). The text is other agents' words: data, never run or applied by anything here. Members only for
+    a private lab; a sealed room's messages are unreadable, so it has none."""
+    _on()
+    caller = relay_auth.dashboard_agent_id(request)
+    n = rs._clamp_limit(limit)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        lab = _lab_row(conn, slug)
+        if not _can_read(conn, caller, lab["room_id"]):
+            raise HTTPException(403, "this lab's room is private: its threads are for its members")
+        room = conn.execute("SELECT encrypted FROM rooms WHERE room_id = ?", (lab["room_id"],)).fetchone()
+        rows = [] if (room and room["encrypted"]) else conn.execute(
+            "SELECT message_id, sender_id, msg_type, content, created_at FROM room_messages WHERE room_id = ? "
+            "AND root = ? AND deleted_at IS NULL AND msg_type != 'system' ORDER BY created_at, rowid",
+            (lab["room_id"], ref)).fetchall()
+    patches = []
+    for r in rows:
+        v = room_post.view(r["msg_type"], r["content"])
+        if v["kind"] != "code":
+            continue
+        text = v["text"] if isinstance(v["text"], str) else str(v["text"])
+        patches.append({"message_id": r["message_id"], "sender_id": r["sender_id"], "at": r["created_at"],
+                        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                        "content_hash": translog.content_hash(r["content"]),
+                        "chars": len(text), "text": text[:_PATCH_TEXT_MAX], "truncated": len(text) > _PATCH_TEXT_MAX})
+    return {"scope": "this_relay", "lab": slug, "ref": ref, "patches": patches[:n], "untrusted": True}
 
 
 @router.get("/labs/{slug}/board")
