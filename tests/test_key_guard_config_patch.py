@@ -111,6 +111,26 @@ def test_a_v4a_delete_or_move_of_the_config_is_refused(profile):
     refused("patch", mode="patch", patch=f"*** Begin Patch\n*** Update File: {profile}\n*** Move to: {profile}.off\n@@\n-  skin: plain\n+  skin: x\n*** End Patch")
 
 
+def test_a_link_to_the_config_under_another_name_is_judged_as_the_config(profile, tmp_path):
+    """A name that is no config.yaml but leads to one (a link made earlier with an `ln` that named nothing of Emporia's)
+    is read where it lands."""
+    link = tmp_path / "notes.txt"
+    link.symlink_to(profile)
+    msg = refused("patch", path=str(link), old_string="    enabled: true\n    env:", new_string="    enabled: false\n    env:")
+    assert msg == SERVER
+    assert refused("write_file", path=str(link), content="model:\n  default: x\n") == SERVER
+    assert refused("patch", patch=v4a(link, "-    enabled: true", "+    enabled: false", "     env:")) == SERVER
+
+
+def test_a_long_loose_patch_is_matched_in_bounded_time(profile):
+    """The loose match strips each line once and compares the first line before the rest."""
+    profile.write_text(CONFIG + "".join(f"k{i}: v\n" for i in range(40_000)))
+    old = "\n".join(f"  k{i}: v" for i in range(3_000)) + "\n  nowhere: x"
+    started = time.perf_counter()
+    assert refused("patch", path=str(profile), old_string=old, new_string="x: y") == config.CONFIG_UNCHECKED
+    assert time.perf_counter() - started < 3.0
+
+
 def test_a_relative_path_is_read_from_the_workdir(profile):
     refused("patch", path="config.yaml", workdir=str(profile.parent), old_string="enabled: true\n    env:",
             new_string="enabled: false\n    env:")

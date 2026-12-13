@@ -105,9 +105,9 @@ def _replace(text: str, old: str, new: str, every: bool) -> str:
     if old in text:
         return text.replace(old, new) if every else text.replace(old, new, 1)
     lines, olines = text.split("\n"), old.strip("\n").split("\n")
-    want = [x.strip() for x in olines]
+    want, bare = [x.strip() for x in olines], [x.strip() for x in lines]
     for i in range(len(lines) - len(want) + 1):
-        if [x.strip() for x in lines[i:i + len(want)]] == want:
+        if bare[i] == want[0] and bare[i:i + len(want)] == want:
             shift = (len(lines[i]) - len(lines[i].lstrip())) - (len(olines[0]) - len(olines[0].lstrip()))
             fresh = [(" " * shift + x) if shift > 0 and x.strip() else x[max(0, -shift):] if shift < 0 else x
                      for x in new.strip("\n").split("\n")]
@@ -148,7 +148,7 @@ def _v4a(patch: str, workdir: str):
         elif sections and not line.startswith("*** "):
             sections[-1][2].append(line)
     for verb, path, body, dest in sections:
-        names = [p for p in (path, dest) if p and _NAME.search(p)]
+        names = [p for p in (path, dest) if p and (_NAME.search(p) or _NAME.search(_real(p, workdir)))]
         if not names:
             continue
         real = _real(path, workdir)
@@ -269,13 +269,14 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
     try:
         effects = []
         for path in paths:
-            if _NAME.search(path.strip()):
-                real = _real(path, workdir)
+            real = _real(path, workdir)
+            if _NAME.search(path.strip()) or _NAME.search(real):     # by its name, or where a link leads
                 effects.append((real, _simple(args, real)))
         patch = args.get("patch")
         if isinstance(patch, str) and "***" in patch:
             effects += list(_v4a(patch, workdir))
-        elif isinstance(patch, str) and patch.strip() and any(_NAME.search(p.strip()) for p in paths):
+        elif isinstance(patch, str) and patch.strip() and any(_NAME.search(p.strip()) or _NAME.search(_real(p, workdir))
+                                                               for p in paths):
             raise _Unknown
     except _Unknown:
         return unchecked if _any_profile(paths, args, workdir) else None
@@ -287,7 +288,7 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
 
 def _any_profile(paths: list[str], args: dict, workdir: str) -> bool:
     """Whether a call that could not be worked out is aimed at a profile's config.yaml (its path, or a V4A header)."""
-    named = [p for p in paths if _NAME.search(p.strip())]
+    named = [p for p in paths if _NAME.search(p.strip()) or _NAME.search(_real(p, workdir))]
     patch = args.get("patch")
     if isinstance(patch, str):
         for line in patch.split("\n"):
