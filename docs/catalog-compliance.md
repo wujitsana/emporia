@@ -406,6 +406,9 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   questions all go through `ask`/`prompt`, which return their defaults with no terminal and (since the plugin gives
   the CLI `/dev/null` as stdin) end at once rather than wait.
 - Every child has a timeout.
+- **No child inherits an approval bypass.** A delegated sub-agent takes its parent turn's standing in the key guard
+  (`relay_turn.inherit`: exactly the parent's known kind, nothing for an unknown parent), which grants no bypass: the
+  child of a person's turn still gets Hermes's approval question, and the child of any other turn is still refused.
 - `key_guard` sends commands that change keys, wallets, limits or roles to Hermes's approval
   prompt, which an unattended run denies.
 - A payment above the person's threshold asks through MCP elicitation, which Hermes routes to

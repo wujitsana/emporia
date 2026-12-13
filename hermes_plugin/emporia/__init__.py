@@ -60,6 +60,33 @@ def transform_tool_result(result=None, **kwargs):
     return view if isinstance(view, str) else None
 
 
+def _subagent_start(parent_session_id: str = "", child_session_id: str = "", **kw) -> None:
+    """One handler for the hook: the desktop mark follows the child, and the child takes its parent's standing in
+    the turn table (`relay_turn.inherit`; no bypass: Hermes still asks the question). Each step in its own try: a
+    failed one leaves the child unknown, which blocks."""
+    from . import desktop_guard, relay_turn
+    for step in (lambda: desktop_guard.subagent_start(parent_session_id=parent_session_id,
+                                                      child_session_id=child_session_id, **kw),
+                 lambda: relay_turn.inherit(parent_session_id, child_session_id)):
+        try:
+            step()
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
+def _subagent_stop(parent_session_id: str = "", child_session_id: str = "", **kw) -> None:
+    from . import desktop_guard, relay_turn
+    for step in (lambda: desktop_guard.subagent_stop(parent_session_id=parent_session_id,
+                                                     child_session_id=child_session_id, **kw),
+                 lambda: relay_turn.forget(child_session_id)):
+        try:
+            step()
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
 def register(ctx) -> None:
     from . import adapter, desktop_guard, key_guard, model_declare, money_guard, relay_turn, session_facts, setup_cli, slash_command, turn_cap
 
@@ -87,8 +114,8 @@ def register(ctx) -> None:
     # The mark follows compression (a new session id) and delegation (children and their parent).
     ctx.register_hook("post_compaction", desktop_guard.post_compaction)
     ctx.register_hook("post_compaction", session_facts.post_compaction)    # the review of a rotated session stays fenced
-    ctx.register_hook("subagent_start", desktop_guard.subagent_start)
-    ctx.register_hook("subagent_stop", desktop_guard.subagent_stop)
+    ctx.register_hook("subagent_start", _subagent_start)
+    ctx.register_hook("subagent_stop", _subagent_stop)
     # P284: a cap on the turns relay events start, across all conversations.
     ctx.register_hook("pre_llm_call", turn_cap.pre_llm_call)
     # What the agent writes can declare the model of the turn (EMPORIA_DECLARE_MODEL=off stops it).

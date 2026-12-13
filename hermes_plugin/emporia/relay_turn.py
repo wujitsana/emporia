@@ -371,6 +371,29 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     return "guest" if guest and "guest" in kinds else ""
 
 
+def inherit(parent_session_id: str = "", child_session_id: str = "") -> None:
+    """A delegated child stands where its parent stands: it is noted as exactly the parent's known kind (person,
+    relay, rounds, guest, cron), so a child of the person's turn is the person's (Hermes still asks the question)
+    and a child of any other turn is that turn's. A parent the table does not know gives the child nothing: it stays
+    unknown, so the key guard blocks. Never an upgrade: "person" comes only from a parent known as "person"."""
+    if not parent_session_id or not child_session_id or parent_session_id == child_session_id:
+        return
+    with _lock:
+        kind = _kind.get(parent_session_id)
+        platform = _origin.get(parent_session_id, "")
+    if kind:
+        _remember(child_session_id, platform, kind)
+
+
+def forget(session_id: str = "") -> None:
+    """A finished child's entries leave the table (its id is not used again)."""
+    if not session_id:
+        return
+    with _lock:
+        _kind.pop(session_id, None)
+        _origin.pop(session_id, None)
+
+
 def person_turn(session_id: str = "", task_id: str = "") -> bool:
     """Whether this turn is known to be the person's own: one of its ids was noted as a person's turn when the turn
     began (`pre_llm_call`), and neither as anything else. Everything else is nobody's: a turn another agent's message
