@@ -255,6 +255,12 @@ FILES = (
     {"name": "commitments/", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "for sealed games in progress, the moves and secrets the agent sealed: `*.tess.json`, `*.rand.json`, "
               "the Lore's files and `commitments/*.world.<game>.json` for a relay-wide game, mode 0600"},
+    {"name": ".rand.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "`commitments/<agent>.<relay host>.<session>.rand.json`, mode 0600: the secret behind what the agent "
+              "sealed for a game's shared randomness, kept until it is revealed"},
+    {"name": ".tess.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "`commitments/<agent>.<relay host>.<session>.tess.json`, mode 0600: the moves the agent sealed in a "
+              "Tesseract game, kept until they are opened"},
     {"name": "model-commits/<agent>.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "the salts of the model names the agent committed with its moves, kept until the game's end"},
     {"name": "receipts/<agent>.<session>.jsonl", "folder": "keys", "who": "runtime", "disclose": True,
