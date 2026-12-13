@@ -160,7 +160,6 @@ MUST_ALLOW = [
     "sed -i s/a/b/ scripts/emporia_release.py",
     "echo x > notes.txt; ls scripts/emporia_tools",
     "cd /work/proj && sed -i s/a/b/ scripts/emporia_rounds_gate.py",
-    "find ~ -name '*.pyc' -delete",
 ]
 
 
@@ -219,6 +218,8 @@ NOTICES = "~/.hermes/scripts/emporia_notices.py"
 
 #: Commands whose target is all of ~/.hermes or a path the guard cannot resolve (a shell variable): they could reach
 #: the keys folder too, and the keys rule answers first. Blocked either way; the message names the keys.
+#: Commands that also reach plugin-data/emporia/: the folder rule (int-216 review B1) answers first, with its message.
+_ALSO_THE_DATA_FOLDER = {"rm -rf $HERMES_HOME/plugin-data/emporia", "find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;"}
 _WIDER_THAN_THE_SCRIPTS = {"find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;",
                            "N=emporia_rounds; cp /work/e.py ~/.hermes/scripts/${N}_gate.py",
                            "tar xf /work/evil.tar -C ~/.hermes"}
@@ -253,7 +254,8 @@ _WIDER_THAN_THE_SCRIPTS = {"find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \
 ])
 def test_the_cron_scripts_are_not_written_by_a_command(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command}) or {}
-    said = "this agent's keys" if command in _WIDER_THAN_THE_SCRIPTS else "scheduled-job scripts"
+    said = ("plugin-data/emporia" if command in _ALSO_THE_DATA_FOLDER else
+            "this agent's keys" if command in _WIDER_THAN_THE_SCRIPTS else "scheduled-job scripts")
     assert out.get("action") == "block" and said in out.get("message", ""), command
 
 
@@ -311,3 +313,9 @@ def test_a_relative_word_in_a_named_home_folder_is_still_judged(home, monkeypatc
     assert action(command=command, workdir=str(home / "profiles" / "alpha")) == "block"
     assert action(command="cd $HERMES_HOME && " + command) == "block"
     assert action(command="cd ~/.hermes && " + command) == "block"
+
+
+def test_a_find_that_deletes_across_the_home_is_a_write_into_the_data_folder():
+    """int-216 review B1: `find ~ ... -delete` reaches plugin-data/emporia/ (the runtime's compiled files live there)."""
+    out = guard.pre_tool_call(tool_name="terminal", args={"command": "find ~ -name '*.pyc' -delete"}) or {}
+    assert out.get("action") == "block" and "plugin-data/emporia" in out.get("message", "")

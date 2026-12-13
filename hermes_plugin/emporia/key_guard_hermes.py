@@ -739,7 +739,7 @@ READERS = frozenset({
     "stat", "wc", "file", "diff", "cmp", "cut", "jq", "md5sum", "sha1sum", "sha256sum", "sha512sum", "du", "df", "tree",
     "zcat", "bzcat", "xzcat", "echo", "printf", "pwd", "realpath", "readlink", "basename", "dirname", "test", "[", "true",
     "false", "date", "id", "whoami", "strings", "od", "hexdump", "xxd", "column", "tr", "comm", "paste", "fold", "rev",
-    "sort", "sed", "lsattr", "getfacl", "which", "type", "sleep", "read", "set", "unset", "shift", "wait", "exit"})
+    "sort", "sed", "yq", "lsattr", "getfacl", "which", "type", "sleep", "read", "set", "unset", "shift", "wait", "exit"})
 #: A reader's own flags that make it write a file (the word is a path): `sort -o FILE`, `tree -o FILE`, `less -o FILE`.
 _READER_OUTPUT = {"sort": ("-o", "--output"), "tree": ("-o",), "less": ("-o", "-O", "--log-file", "--LOG-FILE")}
 #: sed writes with `-i`, and with a `w FILE` command or an `s///w FILE` flag.
@@ -824,7 +824,7 @@ _READ_TOOL = re.compile(r"(?:^|[_\W])(?:read|get|list|search|find|view|stat|cat|
 _WRITE_TOOL = re.compile(r"(?:^|[_\W])(?:write|delete|remove|rm|move|mv|rename|create|edit|patch|append|put|set|mkdir|copy|"
                          r"cp|update|save|truncate|chmod|chown|touch|run|exec|execute|shell|terminal|bash|command|sync|"
                          r"upload|install|apply|replace|insert|clear|reset)(?:$|[_\W])")
-_OWN_TOOLS = "mcp__emporia__"
+_OWN_TOOLS = "mcp__emporia__"      # a copy of _common.TOOL_PREFIX (this file imports no sibling): pinned by tests/test_key_guard_review_216.py
 
 
 def is_reader_tool(name: str) -> bool:
@@ -1221,6 +1221,9 @@ def _statement_blocks(st: _Statement, names_before: bool, names_any: bool) -> bo
         if head == "sed":
             return any(w.startswith("-") and not w.startswith("--") and "i" in w for w in st.rest[1:]) \
                 or any(w.startswith("--in-place") for w in st.rest) or bool(_SED_WRITES.search(" ".join(st.rest[1:])))
+        if head == "yq":                                 # yq writes with `-i` (also in a cluster: `-Pi`) or `--inplace`
+            return any(w.startswith("-") and not w.startswith("--") and "i" in w for w in st.rest[1:]) \
+                or any(w.startswith("--inplace") for w in st.rest)
         return any(w == f or w.startswith(f + "=") or (len(f) == 2 and w.startswith(f) and len(w) > 2) for w in st.rest[1:]
                    for f in flags)
     if st.runtime:

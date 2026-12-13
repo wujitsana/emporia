@@ -107,8 +107,10 @@ def test_the_terminal_edit_of_those_keys_is_the_persons(profile, cmd):
     blocked(term(cmd.format(p=profile)), PERSON)
 
 
-def test_a_terminal_edit_of_another_key_passes(profile):
-    assert term(f"yq -i '.model.default = \"x\"' {profile}") == {}
+def test_a_terminal_edit_of_another_key_is_refused_and_config_set_passes(profile):
+    """Changed in the int-216 review (S1): any terminal edit of config.yaml is the person's; `config set` is the door."""
+    blocked(term(f"yq -i '.model.default = \"x\"' {profile}"), PERSON)
+    assert term("hermes config set model.default x") == {}
 
 
 # -- SF-3: unset like set --------------------------------------------------------------------------------------------

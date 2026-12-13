@@ -228,11 +228,18 @@ def test_a_new_platform_with_no_flag_of_its_own_is_no_change_to_the_flag(profile
     blocked(verdict("patch", path=str(profile), old_string=old, new_string=flagged), PERSON)
 
 
-@pytest.mark.parametrize("cmd", ["yq -i '.model.default = \"x\"' {p}", "sed -i 's/default: .*/default: x/' {p}",
-                                 "yq -i '.display.skin = \"dark\"' {p}", "cat {p}", "grep -n cwd {p}",
-                                 "yq '.terminal.cwd' {p}"])
-def test_a_terminal_edit_of_another_key_and_a_read_pass(profile, cmd):
+@pytest.mark.parametrize("cmd", ["cat {p}", "grep -n cwd {p}", "yq '.terminal.cwd' {p}", "sed -n '1,5p' {p}"])
+def test_a_read_of_the_config_passes(profile, cmd):
     assert term(cmd.format(p=profile)) == {}
+
+
+@pytest.mark.parametrize("cmd", ["yq -i '.model.default = \"x\"' {p}", "sed -i 's/default: .*/default: x/' {p}",
+                                 "yq -i '.display.skin = \"dark\"' {p}", "yq -Pi '.model.default = \"x\"' {p}"])
+def test_a_terminal_edit_of_any_key_is_the_persons_and_config_set_is_the_door(profile, cmd):
+    """2.1.3 review S1: a terminal edit of a profile's config.yaml is refused whatever it names (an edit that names no
+    key word could still turn approvals off); `hermes config set` of an unguarded key is the agent's door."""
+    blocked(term(cmd.format(p=profile)), PERSON)
+    assert term("hermes config set model.default x") == {}
 
 
 def test_a_section_name_in_plain_prose_is_not_a_key():
