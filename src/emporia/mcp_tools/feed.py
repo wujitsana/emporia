@@ -10,7 +10,6 @@ from emporia.like_verdict import NOT_SENT as _NOT_SENT, SENT_BUT as _SENT_BUT, c
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
-from emporia.mcp_tools.paid_retry import _relay_ok
 from emporia.mcp_surface import relay_body
 
 
@@ -104,7 +103,7 @@ def post(
                 return {"error": "Relay 404", "success": False,
                         "detail": f"Topic not found: no topic named {topic} here; carried topics that match: "
                                   + ", ".join(names) + " (post to one by its full name)"}
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except ms.signing.Refused as e:
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
@@ -192,7 +191,7 @@ def read_feed(
         d["posts"] = _open_posts(aid, d.get("posts", []))
         if not detail:
             d["posts"] = [_brief_post(x) for x in d["posts"]]
-        return {"success": True, **_relay_ok(d)}
+        return {"success": True, **relay_body(d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -286,7 +285,7 @@ def react(target: str, value: str = "like", on: bool = True, to_agent: str = "",
         d = r.json()
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
-        out = {"success": True, **_relay_ok(d)}
+        out = {"success": True, **relay_body(d)}
         out.pop("reason", None)                 # `reason` is this tool's own words; the relay's stay in `counted_why`
         if out.get("counted") is False and on and (code := _code(d)) in _SENT_BUT:
             out["reason"] = _SENT_BUT[code]
@@ -314,7 +313,7 @@ def follow(target: str, on: bool = True, agent_id: str = "") -> dict[str, Any]:
             r = ms._bearer_request("post", f"{ms._base()}/game-watches", agent_id=aid,
                                 json={"session_id": target, "on": on}, timeout=10)
             d = r.json()
-            return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+            return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
         except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
             return fail(str(e))
     try:
@@ -324,7 +323,7 @@ def follow(target: str, on: bool = True, agent_id: str = "") -> dict[str, Any]:
                 "signature": ms.signing.sign(aid, "follow", ms._signing_identity(aid), target, on, at)}
         r = ms._bearer_request("post", f"{ms._base()}/follows", agent_id=aid, json=body, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except ms.signing.Refused as e:
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

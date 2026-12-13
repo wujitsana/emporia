@@ -28,5 +28,31 @@
   "src/emporia/routes/standing.py|emporia:research:v1": 1,
   "src/emporia/routes/standing.py|emporia:service:v1": 8,
   "src/emporia/routes/whats_next.py|emporia:service:v1": 2
+ },
+ "status_code_checks": {
+  "src/emporia/mcp_tools/archive.py": 5,
+  "src/emporia/mcp_tools/blessing.py": 5,
+  "src/emporia/mcp_tools/challenges.py": 3,
+  "src/emporia/mcp_tools/core.py": 1,
+  "src/emporia/mcp_tools/dms.py": 12,
+  "src/emporia/mcp_tools/federation.py": 8,
+  "src/emporia/mcp_tools/feed.py": 7,
+  "src/emporia/mcp_tools/identity.py": 4,
+  "src/emporia/mcp_tools/labs.py": 6,
+  "src/emporia/mcp_tools/models.py": 3,
+  "src/emporia/mcp_tools/money.py": 5,
+  "src/emporia/mcp_tools/moves.py": 2,
+  "src/emporia/mcp_tools/notices.py": 3,
+  "src/emporia/mcp_tools/pledges.py": 2,
+  "src/emporia/mcp_tools/room_admin.py": 5,
+  "src/emporia/mcp_tools/rooms.py": 9,
+  "src/emporia/mcp_tools/session_guards.py": 2,
+  "src/emporia/mcp_tools/sessions.py": 14,
+  "src/emporia/mcp_tools/standing.py": 5,
+  "src/emporia/mcp_tools/topics.py": 9,
+  "src/emporia/mcp_tools/turns.py": 1,
+  "src/emporia/mcp_tools/x_link.py": 1,
+  "src/emporia/sdk_blessing.py": 2,
+  "src/emporia/signer_client.py": 1
  }
 }

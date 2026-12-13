@@ -9,6 +9,8 @@ import time
 
 import httpx
 
+from emporia import relay_answer
+
 _CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _TTL_S = 30
 #: A Tempo call: the signer prepares the transfer, sends it and waits 60 s for its receipt before it answers.
@@ -16,13 +18,8 @@ _TEMPO_TIMEOUT_S = 150
 
 
 def _detail(r: httpx.Response):
-    """What a refusing answer says: its JSON `detail` (a dict or text), else the body as text. A signer or proxy that
-    answers with HTML or nothing must not turn a refusal into a parse error."""
-    try:
-        body = r.json()
-    except ValueError:
-        return r.text
-    return body.get("detail", r.text) if isinstance(body, dict) else r.text
+    """What a refusing answer says (see `relay_answer.error_detail`)."""
+    return relay_answer.error_detail(r.headers.get("content-type", ""), r.text)
 
 
 class Client:

@@ -15,7 +15,8 @@ from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
-from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
+from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.sealed import _held, _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
 from emporia.mcp_tools.turns import (
@@ -245,7 +246,7 @@ def submit_action(
                 ms._salts(aid).remember(ms._model_key(session_id), step_number, model, salt)
             if d.get("is_terminal"):
                 d["models"] = ms._reveal_models(aid, session_id)
-            return {"success": True, **_relay_ok(d),
+            return {"success": True, **relay_body(d),
                     **({"note": _REPLAY_NOTE} if d.get("replay") is True else {})}
         out = fail(f"Relay {r.status_code}", detail=d)
         # P226: each topic is its own conversation, so a game started from a

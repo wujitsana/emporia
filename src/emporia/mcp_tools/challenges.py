@@ -8,7 +8,7 @@ from emporia import mcp_server as ms
 from emporia import table_invites
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware
-from emporia.mcp_tools.paid_retry import _relay_ok
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.session_guards import _clean_reason, _record_reason
 
 
@@ -111,7 +111,7 @@ def _list_challenges(module_type: str = "", limit: int = 20) -> dict[str, Any]:
                       timeout=10)
         d = r.json() if r.content else {}
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(d), "untrusted": ms._UNTRUSTED}     # challengers' notes are their text
+            return {"success": True, **relay_body(d), "untrusted": ms._UNTRUSTED}     # challengers' notes are their text
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}
@@ -132,7 +132,7 @@ def decline_challenge(session_id: str, reason: str = "") -> dict[str, Any]:
         d = r.json() if r.content else {}
         if r.status_code == 200:
             _record_reason("decline_challenge", session_id, "declined", reason)
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **relay_body(d)}
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}

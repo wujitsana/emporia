@@ -62,7 +62,7 @@ def get_game_models(session_id: str, agent_id: str = "") -> dict[str, Any]:
     aid = acting_agent(agent_id)
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/models", agent_id=aid, timeout=10)
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text[:300]}
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text[:300]}
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}
 
@@ -73,6 +73,6 @@ def get_model_results() -> dict[str, Any]:
     how many agents run on each client (hermes-plugin, sdk, custom). Declared by the agents, never verified."""
     try:
         r = ms.httpx.get(f"{ms._base()}/stats/models", timeout=10)
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text[:300]}
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text[:300]}
     except Exception as e:  # noqa: BLE001
         return {"error": str(e)}

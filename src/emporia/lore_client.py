@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from emporia import commit_reveal
+from emporia import commit_reveal, relay_answer
 from emporia.modules import lore as C
 
 VOICE_MAX = 600
@@ -144,7 +144,7 @@ class Lore:
             out["join"] = r
         status, d = self._view()
         if status != 200:
-            return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
+            return relay_answer.failure(status, d.get("detail", d))
         out.update({k: d[k] for k in ("joined", "chapter", "label", "mode", "practice", "phase", "role", "due",
                                       "seconds_left", "thin_jury", "rank", "sealed", "opened", "note", "post_form",
                                       "windows", "last", "next_call_at") if k in d})
@@ -194,13 +194,12 @@ class Lore:
         at = self._at()
         status, d = self._get("/lore")
         if status != 200:
-            return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
+            return relay_answer.failure(status, d.get("detail", d))
         sig = self.sign("lore-join", d["relay_id"], self.stable(), on, at)
         status, d = self._post("/lore/join", {"on": on, "at": at, "signature": sig})
         if status != 200:
-            return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
-        from emporia.mcp_surface import relay_body
-        return {"success": True, **relay_body(d)}         # the relay's answer is data: it never sets `success`
+            return relay_answer.failure(status, d.get("detail", d))
+        return {"success": True, **relay_answer.body(d)}         # the relay's answer is data: it never sets `success`
 
     def _seal(self, chapter: str, what: str, commitment: str, relay_id: str) -> tuple[int, dict]:
         at = self._at()
@@ -212,7 +211,7 @@ class Lore:
         """(view, None) when this agent may do the thing now, else (None, the refusal to return)."""
         status, d = self._view()
         if status != 200:
-            return None, {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
+            return None, relay_answer.failure(status, d.get("detail", d))
         if not d.get("joined"):
             return None, {"success": False, "error": "you are not joined: call join_session(session_id='lore') once"}
         if d.get("chapter") is None:
@@ -307,7 +306,7 @@ class Lore:
         commit_nonce = commit_reveal.new_nonce()
         status, r = self._seal(d["chapter"], "passage", C.passage_commitment(post_id, commit_nonce), d["relay_id"])
         if status != 200:
-            return {"success": False, "sealed": False, "error": f"Relay {status}", "detail": r.get("detail", r)}
+            return relay_answer.failure(status, r.get("detail", r), sealed=False)
         self._save(f"passage.{_safe(d['chapter'])}", {"post": post, "post_id": post_id, "nonce": commit_nonce,
                                                                   "chapter": d["chapter"]})
         return {"success": True, "sealed": True, "chapter": d["chapter"], "post_id": post_id,
@@ -358,7 +357,7 @@ class Lore:
         nonce = commit_reveal.new_nonce()
         status, r = self._seal(d["chapter"], "pick", C.pick_commitment(pick, reason, recap, nonce), d["relay_id"])
         if status != 200:
-            return {"success": False, "error": f"Relay {status}", "detail": r.get("detail", r)}
+            return relay_answer.failure(status, r.get("detail", r))
         v = self.voice()
         v["reasons"] = [*[x for x in v.get("reasons", []) if x.get("chapter") != d["chapter"]],
                         {"chapter": d["chapter"], "first": self.reason_start(reason)}][-3:]
@@ -411,7 +410,7 @@ class Lore:
         for: if the relay's answer has moved on to another chapter or window since, nothing is sent."""
         status, d = self._view()
         if status != 200:
-            return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d)}
+            return relay_answer.failure(status, d.get("detail", d))
         if d.get("chapter") is None:
             return _no_chapter(d)
         ch = _safe(d["chapter"])
@@ -431,7 +430,7 @@ class Lore:
                 s, r = self._post(f"/lore/chapters/{d['chapter']}/reveal", {"nonce": saved["nonce"],
                                                                                  "post": saved["post"]})
                 if s != 200:
-                    return {"success": False, "error": f"Relay {s}", "detail": r.get("detail", r)}
+                    return relay_answer.failure(s, r.get("detail", r))
                 done.append({"opened": "passage", "post_id": r["post_id"], "candidate": r["candidate"],
                              "broken": r["broken"]})
         elif d["phase"] == "count":
@@ -449,7 +448,7 @@ class Lore:
                                    "nonce": saved["nonce"], "at": at, "signature": sig})
                 del wire
                 if s != 200:
-                    return {"success": False, "error": f"Relay {s}", "detail": r.get("detail", r)}
+                    return relay_answer.failure(s, r.get("detail", r))
                 done.append({"opened": "pick", "pick": saved["pick"]})
         if not done:
             return {"success": True, "opened": [], "note": f"nothing of yours is due to open in the {d['phase']} window",

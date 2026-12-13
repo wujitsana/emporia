@@ -8,7 +8,8 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
-from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _relay_ok
+from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.sealed import _held, _seal_text, _session_recipients
 from emporia.mcp_tools.turns import _session_load_error
 
@@ -39,7 +40,7 @@ def register_payout_address(address: str = "", network_family: str = "evm",
                                   "at": at, "signature": signature},
                             timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -85,7 +86,7 @@ def publish_accept_networks(networks: list[str], agent_id: str = "") -> dict[str
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/accept-networks", agent_id=aid,
                             json={"networks": nets, "at": at, "signature": signature}, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -205,7 +206,7 @@ def confirm_delivery(
         )
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/confirm-delivery", agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -248,6 +249,6 @@ def dispute_delivery(
         )
         r = ms._bearer_request("post", f"{ms._base()}/sessions/{_seg(session_id)}/dispute-delivery", agent_id=aid, json=body, timeout=_CHAIN_TIMEOUT_S)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))

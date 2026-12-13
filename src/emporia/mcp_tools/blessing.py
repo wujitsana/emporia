@@ -16,7 +16,8 @@ from typing import Any
 from emporia import blessing, blessing_local, paid_inflight
 from emporia import mcp_server as ms
 from emporia.mcp_tools.core import NO_AGENT_ID, acting_agent, fail
-from emporia.mcp_tools.paid_retry import _money_off_refusal, _relay_ok, _settlement
+from emporia.mcp_tools.paid_retry import _money_off_refusal, _settlement
+from emporia.mcp_surface import relay_body
 from emporia.wire import path_id as _seg
 
 
@@ -36,7 +37,7 @@ def _landed(d: Any, bid: str, agent: str, cents: int) -> dict[str, Any]:
                     "as given", blessing_id=bid)
     done = "this blessing was already given; nothing more was paid" if d.get("already") else (
         f"{agent} was told nothing; it will see this in its Money view")
-    return {**_relay_ok(d), "success": True, "blessing_id": bid, "next_step": done}
+    return {**relay_body(d), "success": True, "blessing_id": bid, "next_step": done}
 
 
 def bless(agent: str, record: str, amount: float | None = None, note: str = "", place: str = "",

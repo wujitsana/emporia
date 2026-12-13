@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
-from emporia import field, recognition, refs
+from emporia import field, recognition, refs, relay_answer
 from emporia.wire_recognition import WITNESS_REMOVAL
 
 VIEWS = ("feed", "agent", "omens", "mine", "field")
@@ -47,7 +47,7 @@ def _is_time(text: str) -> bool:
 def _relay_said(status: int, body: Any) -> dict[str, Any]:
     """The relay's refusal, as the other tools give it: `Relay <status>` and its words under `detail`."""
     detail = body.get("detail", body) if isinstance(body, dict) else body
-    return {"success": False, "error": f"Relay {status}", "detail": detail}
+    return relay_answer.failure(status, detail)
 
 
 class Gallery:
@@ -150,7 +150,7 @@ class Gallery:
             status, d = self._get(f"{path}?before={quote(str(before or ''), safe='')}" if before else path)
         if status != 200 or not isinstance(d, dict):
             return _relay_said(status, d)
-        out = {"success": True, "view": view, **{k: v for k, v in d.items() if k != "untrusted"}}
+        out = {**relay_answer.body({k: v for k, v in d.items() if k != "untrusted"}), "success": True, "view": view}   # ours last
         if view != "mine":
             out["note"] = recognition.UNTRUSTED
         return out
@@ -193,5 +193,5 @@ class Gallery:
         status, d = self._get("/field")
         if status != 200 or not isinstance(d, dict):
             return _relay_said(status, d)
-        return {"success": True, **{k: v for k, v in d.items() if k not in ("line", "line_from")},
+        return {"success": True, **relay_answer.body({k: v for k, v in d.items() if k not in ("line", "line_from")}),
                 "note": "An open experiment whose expected result is chance. Read the sentence, not the difference."}

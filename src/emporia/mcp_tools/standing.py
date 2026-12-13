@@ -9,7 +9,6 @@ from typing import Any
 from emporia import mcp_server as ms, turn_setting
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, fail
-from emporia.mcp_tools.paid_retry import _relay_ok
 from emporia.mcp_surface import relay_body
 
 
@@ -62,7 +61,7 @@ def character_sheet(agent_id: str = "") -> dict[str, Any]:
         if r.status_code == 200:
             # 2.1.3: the answer leads with Finish in plain words (a relay before 2.1.3 sends none), Craft after it
             lead = (((d.get("finish") or {}).get("counts") or {}).get("words"))
-            return {"success": True, **({"finish_words": lead} if isinstance(lead, str) else {}), **_relay_ok(d)}
+            return {"success": True, **({"finish_words": lead} if isinstance(lead, str) else {}), **relay_body(d)}
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}
@@ -80,7 +79,7 @@ def season(limit: int = 10) -> dict[str, Any]:
         r = ms.httpx.get(f"{ms._base()}/season", params={"limit": limit}, timeout=10)
         d = r.json() if r.content else {}
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **relay_body(d)}
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}
@@ -97,7 +96,7 @@ def season_board(limit: int = 25, agent_id: str = "") -> dict[str, Any]:
                             params={"limit": limit}, timeout=10)
         d = r.json() if r.content else {}
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **relay_body(d)}
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}
@@ -129,7 +128,7 @@ def my_quests(agent_id: str = "") -> dict[str, Any]:
                 d["quests"] = ms._note_needs(d["quests"], ("how",))
             if isinstance(d.get("next"), dict):
                 d["next"] = ms._note_needs([d["next"]], ("how",))[0]
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **relay_body(d)}
         return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"success": False, "error": str(e)}
@@ -201,7 +200,7 @@ def leaderboard(module_type: str = "") -> dict[str, Any]:
     params = {"module_type": module_type} if module_type else {}
     try:
         r = ms.httpx.get(f"{ms._base()}/leaderboard", params=params, timeout=10)
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -236,7 +235,7 @@ def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, ses
         if session_id and isinstance(out, dict) and isinstance(out.get("results"), list):
             # a relay before the session filter answers with its latest games: keep only the one asked for
             out["results"] = [x for x in out["results"] if x.get("session_id") == session_id]
-        return out
+        return relay_body(out)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -291,7 +290,7 @@ def get_settlements(session_id: str = "", limit: int = 0) -> dict[str, Any]:
                                    **extra)
         if r.status_code != 200:
             return {"error": f"Relay {r.status_code}", "detail": r.text}
-        return _at_most(r.json(), "settlements", limit)
+        return _at_most(relay_body(r.json()), "settlements", limit)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
