@@ -76,6 +76,10 @@ CONFIG_KEYS = (
      "why": "on, a stranger's turn carries the person's USER.md"},
     {"key": "terminal.cwd", "who": "person", "setup": True,
      "why": "where turns start, and so where Hermes looks for project files"},
+    {"key": "cron", "who": "person", "setup": False,
+     "why": "whether scheduled runs may schedule more, which model they use, how many run at once"},
+    {"key": "platform_toolsets.cron", "who": "person", "setup": False,
+     "why": "the tools a scheduled run is given at all"},
     {"key": "agent.disabled_toolsets", "who": "person", "setup": True,
      "why": "the toolsets the agent's role turns off (a marketplace agent: terminal, files, code)"},
     # -- Emporia's own wiring ----------------------------------------------------------------------------------------
