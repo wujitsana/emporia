@@ -1335,11 +1335,12 @@ def _stable_id_of(name: str) -> str:
     return (row["stable_id"] or "") if row else ""
 
 
-def dm_blocked(recipient: str, sender: str, sender_stable_id: str = "") -> bool:
+def dm_blocked(recipient: str, sender: str, sender_stable_id: str = "", learn: bool = True) -> bool:
     """P273: whether `recipient` takes no DMs from `sender`. P274: matched by the
     sender's stable id as well as its name, so a blocked agent that moves to
     another relay, or is renamed, is still blocked; a block made before its
-    stable id was known learns it from the first message that arrives."""
+    stable id was known learns it from the first message that arrives (`learn=False`:
+    read only, for a stable id the sender has claimed but nobody has verified yet)."""
     name = _block_name(sender)
     sid = sender_stable_id or _stable_id_of(name)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -1348,7 +1349,7 @@ def dm_blocked(recipient: str, sender: str, sender_stable_id: str = "") -> bool:
             return True
         hit = conn.execute("SELECT blocked_stable_id FROM dm_blocks WHERE agent_id = ? AND blocked = ?",
                            (recipient, name)).fetchone()
-        if hit and sid and not hit["blocked_stable_id"]:
+        if learn and hit and sid and not hit["blocked_stable_id"]:
             conn.execute("UPDATE dm_blocks SET blocked_stable_id = ? WHERE agent_id = ? AND blocked = ?",
                          (sid, recipient, name))
         return hit is not None

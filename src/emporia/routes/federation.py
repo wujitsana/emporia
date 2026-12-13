@@ -236,10 +236,14 @@ async def federated_dm_in(request: Request):
                                   "under another id, or that id is another pair's"})
     if not fd.accepts(req.to_agent) and not (thread and thread["started_by_local"]):
         raise HTTPException(404, "not found")   # the same answer as no such agent
+    from emporia.routes.agents import dm_blocked
+    # A block refuses before the pin too (read only: the claimed stable id is not yet verified), so a sender the
+    # receiver blocked plants no key. The check after the pin stays, with the verified id.
+    if dm_blocked(req.to_agent, req.from_address, str(req.sender.get("stable_id") or ""), learn=False):
+        raise HTTPException(404, "not found")
     sender = fd.pin_remote(peer, req.sender)     # accepted so far: now the key is pinned (or checked against the pin)
     if sender["address"] != req.from_address:
         raise HTTPException(403, "the message's sender is not the agent its relay vouched for")
-    from emporia.routes.agents import dm_blocked
     if dm_blocked(req.to_agent, req.from_address, sender.get("stable_id", "")):   # P273/P274: by name or identity
         raise HTTPException(404, "not found")
     rs._require_valid_msg_type(req.msg_type, sealed=True)

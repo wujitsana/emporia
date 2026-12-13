@@ -82,3 +82,23 @@ def test_a_dm_the_receiver_takes_still_pins_the_sender(client, monkeypatch):
     assert r.status_code not in (404, 429), r.text        # it fails later (the fake envelope), after the pin
     assert _pins(rec["address"]) == 1
     assert fd.remote(rec["address"])["public_key_hex"] == rec["public_key_hex"]
+
+
+def _block(receiver: str, blocked: str, stable_id: str = "") -> None:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO dm_blocks (agent_id, blocked, created_at, blocked_stable_id) "
+                     "VALUES (?,?,?,?)", (receiver, blocked.lower(), datetime.now(UTC).isoformat(), stable_id))
+
+
+def test_a_dm_from_a_sender_the_receiver_blocked_pins_nothing(client, monkeypatch):
+    monkeypatch.setattr(rs.AGENT_REGISTRY, "is_authorized", lambda _a: True)
+    monkeypatch.setattr(fd, "accepts", lambda _a: True)
+    by_name = _record("pin_blocked_name")
+    _block("pin_order_target", by_name["address"])
+    assert _post(client, monkeypatch, by_name).status_code == 404
+    assert _pins(by_name["address"]) == 0
+    # blocked by identity (the agent was renamed): the same refusal, no pin
+    by_id = _record("pin_blocked_id")
+    _block("pin_order_target", "someone_else@" + HOST, by_id["stable_id"])
+    assert _post(client, monkeypatch, by_id).status_code == 404
+    assert _pins(by_id["address"]) == 0
