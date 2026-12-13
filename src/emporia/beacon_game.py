@@ -813,6 +813,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     if why := leavers.unknown_note(log):         # an act of a newer version: read by nobody here (B-ZERO-2)
         return UNCHECKED, why
     if lost_round_end_declared(session, published):
+        if void_agreed_by_all(session, keys, log, published):
+            return found          # B-LOST-7: a void every seat signed is nobody's loss; no result is left that is the relay's word
         return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
                            "the relay's word, and nothing here shows the round was out of its reach")
     if hook is not None and (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
@@ -852,6 +854,23 @@ def lost_rounds_declared(session: dict[str, Any], published: dict[str, Any] | No
         if isinstance(r, int) and not isinstance(r, bool) and r >= 1 and r not in found:
             found.append(r)
     return found
+
+
+def void_agreed_by_all(session: dict[str, Any], keys: dict[str, str] | None, log: list[dict[str, Any]] | None,
+                       published: dict[str, Any] | None = None) -> bool:
+    """Whether every seat signed a lapse of ending void naming a lost round the record's void states (B-LOST-7,
+    `lapse.read` for the signatures, `lapse.void_agreed` for the reading). The one reading every reader shares. It only
+    ever turns "unverified" into "ok": a void for a round the record or the signed log carries is a FAIL first
+    (`lost_round_disproof`, B-LOST-3), whoever signed. Never raises (a record it cannot read is not agreed)."""
+    lost = lost_rounds_declared(session, published)
+    if not lost:
+        return False
+    try:
+        from emporia import lapse
+        _, credited = lapse.read(session, log or [], keys, seats_by_stable_id(session), lost_rounds=lost)
+        return lapse.void_agreed(list(session.get("participants") or []), credited, lost)
+    except Exception:  # noqa: BLE001 - a record this cannot read is not one everyone agreed to
+        return False
 
 
 def lost_round_disproof(module: Any, session: dict[str, Any], published: dict[str, Any] | None = None,
@@ -1039,6 +1058,9 @@ def _committed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
             return FAIL, f"the stored beacon for round {b_round} is not drand's signature (pinned key)"
     if not sig:
         if lost_round_end_declared(session, published):
+            if void_agreed_by_all(session, keys, log, published):
+                return OK, ("the game ended as a void for a round nobody could read, and every seat signed that void "
+                            "(no hands were drawn)")
             return UNCHECKED, ("the relay ended the game as a void for a round it could not read: no hands were drawn, "
                                "and that the round was out of its reach is the relay's word")
         if moves_recorded(data):
@@ -1140,6 +1162,9 @@ def _created(module: Any, session: dict[str, Any], published: dict[str, Any] | N
         if moves_recorded(data) and not lost_round_end_declared(session, published):
             return FAIL, (f"moves are recorded and the record holds no signature of drand round {rnd}: the game's "
                           "weights could not have been dealt")
+        if lost_round_end_declared(session, published) and void_agreed_by_all(session, keys, log, published):
+            return OK, (f"the game ended as a void for drand round {rnd}, which nobody could read, and every seat "
+                        "signed that void (nothing was drawn)")
         return UNCHECKED, f"the game ended before drand round {rnd} was needed: nothing was drawn"
     if not beacon.bls_available():
         return UNCHECKED, beacon.BLS_MISSING             # not a forged signature: the check cannot run

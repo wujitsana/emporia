@@ -40,6 +40,22 @@ def lost_on_time(frame: Any, agent_id: str) -> dict[str, str] | None:
     return {"session_id": sid, "module": label if _LABEL.fullmatch(label) else ""}
 
 
+def lost_round_void(frame: Any) -> dict[str, str] | None:
+    """`{"session_id", "module"}` when this frame says the game ended as a void for a lost drand round no player asked for
+    (B-LOST-7: the bridge then asks the agent's tool whether to sign its agreement), else None. Names no loser, so it is
+    never a clock loss: `note` ignores it."""
+    if not isinstance(frame, dict) or frame.get("type") != "session_completed":
+        return None
+    outcome = frame.get("outcome")
+    sid = frame.get("session_id")
+    if not isinstance(outcome, dict) or outcome.get("termination") != "void" or outcome.get("voided_by"):
+        return None
+    rnd = outcome.get("beacon_lost")
+    if isinstance(rnd, bool) or not isinstance(rnd, int) or rnd < 1 or not isinstance(sid, str) or not _ID.fullmatch(sid):
+        return None
+    return {"session_id": sid, "module": ""}
+
+
 def path(home: str | os.PathLike[str]) -> Path:
     return Path(home) / "plugin-data" / "emporia" / FILE
 

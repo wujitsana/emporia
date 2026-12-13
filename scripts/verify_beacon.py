@@ -180,7 +180,12 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
 
     from emporia import beacon, beacon_game, rand, verdict_words
     lost = beacon_game.lost_rounds_declared(session)
-    print(f"  the relay ended this game as a void: it says it could not read drand round(s) {', '.join(map(str, lost))}")
+    log = read_log(relay, session["session_id"])
+    agreed = beacon_game.void_agreed_by_all(session, keys, log)       # B-LOST-7: the one reading `verify` uses
+    if agreed:
+        print(f"  every seat signed this void for drand round(s) {', '.join(map(str, lost))} (B-LOST-7)")
+    else:
+        print(f"  the relay ended this game as a void: it says it could not read drand round(s) {', '.join(map(str, lost))}")
     if not beacon.bls_available():
         print(beacon.BLS_MISSING, file=sys.stderr)
         return 2
@@ -194,6 +199,10 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
         except Exception as e:  # noqa: BLE001
             served = None
             print(f"  could not reach drand: {e}", file=sys.stderr)
+        if agreed:
+            print(f"  (published at {when} UTC; a void every seat signed is not the relay's word, and a record that "
+                  "carries the round FAILs below)")
+            continue
         unverified += 1
         if served and beacon.verify(int(rnd), served):
             print(f"  UNVERIFIED drand published round {rnd} at {when} UTC (it serves it now): that does not show the "
@@ -203,7 +212,6 @@ def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, off
             print(f"  UNVERIFIED drand did not serve a valid round {rnd} to this machine either: whether it was "
                   "out of reach is not shown")
             say_not_proven([verdict_words.REASONS["lost_round"]])
-    log = read_log(relay, session["session_id"])
     if disproved := beacon_game.lost_round_disproof(module, session, None, log):
         failed += 1
         print(f"  FAIL {disproved}")

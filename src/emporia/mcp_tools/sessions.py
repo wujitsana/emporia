@@ -421,6 +421,86 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
     return turn_witness.attempt_problem(rec, step, receipts)
 
 
+#: How many rounds back a "can this machine reach drand at all" read looks (a round surely published and served).
+_DRAND_PROBE_BACK = 3
+
+
+def drand_read(round_no: int) -> str | None:
+    """The verified signature of `round_no` from drand's own servers, or None (never the relay: it is the party whose word a
+    void is). The default reader of `void_problem`."""
+    from emporia import beacon
+    try:
+        return beacon.fetch(int(round_no), beacon.http_get)
+    except Exception:  # noqa: BLE001 - a read that fails is a round not read
+        return None
+
+
+def void_round(sess: dict[str, Any]) -> int:
+    """The one lost round a finished game's void names (`beacon_lost`, no player asked for it), or 0 for any other end."""
+    from emporia import beacon_game
+    declared = sess.get("outcome") or ((sess.get("state") or {}).get("metadata") or {}).get("clock_end") or {}
+    rounds = beacon_game.lost_rounds_declared(sess)
+    if not isinstance(declared, dict) or declared.get("termination") != "void" or declared.get("voided_by") or len(rounds) != 1:
+        return 0
+    return rounds[0]
+
+
+def void_problem(sess: dict[str, Any], aid: str, log: list[dict[str, Any]] | None, read: Any = None,
+                 now_round: int | None = None) -> str:
+    """Why this seat does not sign its agreement to a lost-round void ("" when it does), the client's guard (B-LOST-7).
+    The seat signs only a void it has no reason to dispute, so it never signs away a game it could still prove:
+
+    * the game is finished and this agent sat at it, and the end is a void for ONE lost round that no player asked for;
+    * the signed log can be read, and neither the record nor the log carries that round (`lost_round_disproof`, the checker's
+      own function: a round held is B-LOST-4's to hand over, never to sign away);
+    * this machine cannot read the round itself: drand's own servers (never the relay) serve no valid signature for it, while
+      they do serve a round published minutes ago (`_DRAND_PROBE_BACK`), so a dead network on this machine signs nothing.
+
+    `read(round)` is the signature or None (drand, `drand_read`); `now_round` the newest published round."""
+    from emporia import beacon_game
+    from emporia.module_sdk import MODULE_REGISTRY, load_bundled_modules
+    read = read or drand_read
+    if sess.get("status") != "completed" or aid not in (sess.get("participants") or []):
+        return "the game is not a finished one of this seat's"
+    rnd = void_round(sess)
+    if not rnd:
+        return "the game did not end as a void for one lost round"
+    if log is None:
+        return "the game's signed log cannot be read"
+    load_bundled_modules()
+    cls = MODULE_REGISTRY.get(str(sess.get("module_type") or ""))
+    if cls is None:
+        return "this install has no module to read the record with"
+    try:
+        if why := beacon_game.lost_round_disproof(cls(), sess, None, log):
+            return why
+    except Exception:  # noqa: BLE001 - a record this cannot read is one this seat does not sign for
+        return "the record cannot be read"
+    if read(rnd):
+        return f"this machine reads drand round {rnd}: it is not lost to this seat"
+    newest = turn_witness.newest() if now_round is None else now_round
+    if not read(newest - _DRAND_PROBE_BACK):
+        return "this machine cannot reach drand now, so it cannot tell a lost round from its own outage"
+    return ""
+
+
+def _sign_void_lapse(aid: str, base: str, session_id: str, sess: dict[str, Any], log: list[dict[str, Any]] | None) -> str:
+    """B-LOST-7: sign this seat's agreement to the void (`void_problem`) and hand it to the relay. "sent", "nothing"
+    or "failed" (as `_sign_lapse`)."""
+    from datetime import UTC, datetime
+    from emporia import lapse
+    if void_problem(sess, aid, log):
+        return "nothing"
+    rnd, step, at = void_round(sess), lapse.awaited_step(log), datetime.now(UTC).isoformat()
+    signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.VOID, step, rnd, at)
+    done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
+                              json={"ending": lapse.VOID, "step": step, "round": rnd, "at": at, "signature": signature})
+    if done.status_code == 200:
+        _LAPSES_SENT.add((base, session_id))
+        return "sent"
+    return "nothing" if done.status_code == 404 else "failed"
+
+
 def _sign_lapse(aid: str, session_id: str) -> str:
     """B-DUE-3, with no model turn: the game ended on the clock against this seat, and the miss was its own
     (`lapse_problem`): sign a lapse and hand it to the relay, which keeps it with the table (`POST /sessions/{id}/lapse`, sent
@@ -443,7 +523,10 @@ def _sign_lapse(aid: str, session_id: str) -> str:
             return "failed"
         sess = r.json()
         chain = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}/audit", agent_id=aid, timeout=10).json()
-        step = lapse.awaited_step((chain or {}).get("chain") if isinstance(chain, dict) else None)
+        log = (chain or {}).get("chain") if isinstance(chain, dict) else None
+        if void_round(sess):         # a lost-round void (B-LOST-7): the seat's agreement, never a timeout's lapse
+            return _sign_void_lapse(aid, base, session_id, sess, log if isinstance(log, list) else None)
+        step = lapse.awaited_step(log)
         with _commitments(_rand_file(aid, session_id)) as saved:
             rec = copy.deepcopy(saved) if isinstance(saved, dict) else None
         kept = (rec or {}).get("head_seen")

@@ -197,9 +197,12 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
             note(*(("verdict", UNCHECKED, partial) if unchecked else _replay(replayer, session, played, relay_verdict)))
 
     failed = [f for f in findings if f["status"] == FAIL]
+    # a void every seat signed (B-LOST-7) has no result left that is the relay's word: the draws' check is its result check
+    agreed_void = lapse.void_agreed(list(session.get("participants") or []), lapsed,
+                                    beacon_game.lost_rounds_declared(session, relay_verdict))
     result = [f["status"] for f in findings if f["check"] in RESULT_CHECKS
-              or (f["check"] == "rand" and tied is not None and not tied[0]
-                  and all(m["signature"] != UNCHECKED for m in moves))]
+              or (f["check"] == "rand" and (agreed_void or (tied is not None and not tied[0]
+                  and all(m["signature"] != UNCHECKED for m in moves))))]
     result_checked = OK in result
     return {"session_id": sid,
             # three verdicts: "fail" (something checked failed), "unverified" (nothing failed, but a finding could
@@ -387,6 +390,10 @@ def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | 
     its own lapse (`lapsed`, what `lapse.read` credited): that seat's word, with the rules' winner, is "ok" (B-DUE-3)."""
     if not declared:
         return UNCHECKED, "the relay declared no result for this game, so there is nothing to compare with the rules"
+    lost_round = declared.get("beacon_lost")
+    if declared.get("termination") == "void" and isinstance(lost_round, int) and not isinstance(lost_round, bool) \
+            and lapse.void_agreed(participants, lapsed, [lost_round]):
+        return None          # every seat signed this void (B-LOST-7): nobody was ended against, so no clock end is the relay's word
     outcome = rules_outcome(module, state, participants)
     if outcome is None:
         return UNCHECKED, ("the rules do not decide this game from its stored state (or cannot be run on it), so the "

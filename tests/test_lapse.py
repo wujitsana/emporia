@@ -142,7 +142,7 @@ def test_a_timeout_reads_ok_only_when_the_timed_out_seat_of_two_signed_its_own_l
 
 def test_a_void_every_seat_signed_reads_as_agreed_and_a_missing_seat_or_another_round_does_not():
     """B-LOST-7: the pure reading (`lapse.void_agreed`): every seat's credited lapse of ending void names a round the record's
-    void states. Not read by any verifier yet (see the spec): a void reads unverified until it is wired."""
+    void states. The verifiers read it through `beacon_game.void_agreed_by_all` (`tests/test_agreed_voids.py`)."""
     both = {"A": {"ending": lapse.VOID, "round": 9}, "B": {"ending": lapse.VOID, "round": 9}}
     assert lapse.void_agreed(["A", "B"], both, [9])
     assert not lapse.void_agreed(["A", "B"], {"A": both["A"]}, [9])

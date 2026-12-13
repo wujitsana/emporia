@@ -653,9 +653,17 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   agreed to. The relay's own void, and one a seat did not sign, stays "unverified" (B-LOST-2), and a void for a round the record or
   the signed log carries still FAILs (B-LOST-3).
 - **Enforced by:** verifier.
-- **Code:** `lapse.py` (`void_agreed`, `read`).
-- **Status:** planned 2.1.4 (the reading is a pure function with tests and the relay keeps a void lapse like any lapse; no client
-  signs one and no reader calls `void_agreed` yet, so a void reads "unverified" in every reader until then)
+- **Code:** `lapse.py` (`void_agreed`, `read`), `beacon_game.py` (`void_agreed_by_all`, read by `check_record` and so by
+  `verify`, the export check and `scripts/verify_beacon.py`; `lost_round_disproof` is read first), `verify.py`
+  (`clock_end_finding`), `mcp_tools/sessions.py` (`void_round`, `void_problem`, `_sign_void_lapse`, `_sign_lapse`),
+  `autoreveal.py` (`sign_lapse`), `clock_loss.py` (`lost_round_void`), `routes/sessions/lapses.py`.
+- **Status:** holds (a client signs its own lapse of ending `void` by itself, from its bridge on the relay's `session_completed`
+  frame, only for a finished game that ended as a void for ONE lost round no player asked for, and only when the record and the
+  signed log do not carry that round, drand's own servers (never the relay) serve this machine no signature for it while they
+  serve a round published minutes ago, and its signed log can be read: a round it holds is B-LOST-4's to hand over, never to
+  sign away. Every seat's matching lapse reads "ok"; a seat's missing, another round's, a forged one and the relay's own void
+  read "unverified" as before; a void for a round the record or a signed entry carries FAILs whoever signed. The lapse is no
+  log act and no hash-chain data, so a 2.1.2 checker reads such a record exactly as before)
 
 ## Due rounds
 

@@ -379,7 +379,7 @@ class AutoReveal:
         from emporia import clock_loss
         if not self._on() or self._lapse is None:
             return "nothing"
-        lost = clock_loss.lost_on_time(frame, self.agent_id)
+        lost = clock_loss.lost_on_time(frame, self.agent_id) or clock_loss.lost_round_void(frame)
         if lost is None:
             return "nothing"
         sid = lost["session_id"]
