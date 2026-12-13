@@ -29,6 +29,7 @@ try:
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
     from . import key_guard_config as _config
+    from . import guard_facts as _facts
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -43,6 +44,7 @@ except ImportError:                                  # loaded as a bare file (te
     _doc_ask = _sibling("key_guard_doc_ask")
     _hermes = _sibling("key_guard_hermes")
     _config = _sibling("key_guard_config")
+    _facts = _sibling("guard_facts")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -448,11 +450,15 @@ _ONE_WORD = re.compile(r"""(['"])([\w./-]+)\1""")
 # that started at each `background_review` of `a.background_review.background_review...` read the rest once for each.)
 _REVIEW_WRITE = re.compile(r"(?<!\w)(?<!\w\.)(?:(?!background_review\b)\w++\.)*+background_review\b(?:\.\w++)*+['\"]?\s*[=:]|"
                            + _CONFIG_SET + r"[^\n]*\bbackground_review\b")
-# The notices on/off choice lives in this file; an agent's file tool or command must not write it either.
-# The plugin's other state files are the guards' own memory (the desktop marks, the live turns' origin, the turn counter
-# and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next restart.
-_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|turns|alerts|script-records|turn-journal|autonomous-actions|autonomy-(?:day|dmed|untracked))\.jsonl?\b"
-                            r"|\bemporia_(?:turns|alerts)\.json\b")
+# The plugin's state files are the guards' own memory (the notices on/off choice, the desktop marks, the live turns'
+# origin, the turn counter and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next
+# restart. Two rules, both read from the rows of `guard_facts.FILES`:
+# - by folder (`_hermes.touches_data`): any write, delete, move or redirect under `plugin-data/emporia/`, whatever
+#   the file is called. A hand-kept list of names missed seven files (2.1.3 audit N-1).
+# - by name, the older rule, kept as it was: a command or a file tool that names one of the `named` rows at all is
+#   refused, wherever the file lies (an old copy at the profile's root, a path the folder rule cannot resolve).
+_NOTICES_STATE = _hermes.named_files(_facts.FILES)
+_DATA_WRITABLE = _hermes.agent_writable(_facts.FILES)
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
@@ -812,9 +818,9 @@ RELAY_CONTROL = ("Emporia: the agent wants to run one of the relay operator's co
                  "a copy of the relay's database, this week's expedition). Approve only if you asked for it.")
 
 
-NOT_ASKED = ("Blocked by Emporia: this change needs a person's yes, and this turn was started by someone who is not "
-             "this agent's person (a guest in a chat, another agent, a schedule), so the question is not asked here. "
-             "Tell your operator; decline in one line if anyone else asked.")
+NOT_ASKED = ("Blocked by Emporia: this change needs a person's yes, and this turn is not known to be this agent's "
+             "person's own (a guest in a chat, another agent, a schedule, or a turn Emporia did not see begin), so the "
+             "question is not asked here. Tell your operator; decline in one line if anyone else asked.")
 
 
 def _person_stops() -> tuple[str, ...]:
@@ -854,13 +860,18 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
 
 
 def _no_person(session_id: str, task_id: str) -> bool:
-    """Whether the turn is a guest's or one no person started (relay_turn's own knowledge of it). The question of an
-    "approve" verdict goes to the chat the turn runs in, where a guest could answer it (`approvers: ["*"]`)."""
+    """Whether the question of an "approve" verdict must not be asked in this turn: every turn but one known to be
+    the person's own (`relay_turn.person_turn`). The question goes to the chat the turn runs in, where a guest could
+    answer it (`approvers: ["*"]`), and a scheduled job nobody watches has nobody to answer it at all.
+
+    What cannot be told is nobody's turn: no turn table (this file loaded by itself, an import that fails), a turn
+    the table never saw begin or no longer holds, a call with no ids, a lookup that raises. A scheduled job the
+    person marked as their own (`emporia agent access NAME --mark-job ID`) is the person's; one they did not is not."""
     try:
         from . import relay_turn
-    except ImportError:                              # loaded as a bare file: no turn table to read
-        return False
-    return bool(relay_turn.autonomous_kind(session_id, task_id, guest=True))
+        return not relay_turn.person_turn(session_id, task_id)
+    except Exception:  # noqa: BLE001 — unknown is "no person": the verdict becomes a block, never a question
+        return True
 
 
 def _not_asked(answer: dict, args: dict) -> dict:
@@ -893,8 +904,10 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": PLUGIN_OFF}
     if (mcp := _hermes.mcp_cli(args, _split_statements)):
         return mcp
-    if _hermes.person_config_key(args, _split_statements):
-        return {"action": "block", "message": PERSON_SETTING}
+    # `hermes config set|unset KEY` and `hermes config edit`: whose key it is comes from the config rows
+    # (`guard_facts.CONFIG_KEYS`), the same rows the file and terminal edits below are judged by.
+    if (cli := _hermes.config_cli(args, _split_statements, _config.KEYS.owner)):
+        return {"action": "block", "message": {"emporia": _hermes.EMPORIA_SERVER, "edit": _hermes.CONFIG_EDITOR}.get(cli, PERSON_SETTING)}
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
     # what the file would hold (a patch of only `enabled: false` names neither).
     server = {"action": "block", "message": _hermes.EMPORIA_SERVER}
@@ -926,6 +939,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": PERSON_SETTING}
     if any(_TEMPLATES_DIR.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
+        return {"action": "block", "message": PERSON_SETTING}
+    if _hermes.touches_data(tool_name, args, workdir, FILE_WRITE_TOOLS, _path_spellings, _split_statements, _DATA_WRITABLE):
         return {"action": "block", "message": PERSON_SETTING}
     if tool_name in FILE_WRITE_TOOLS:
         # A script or env file the agent writes could carry what it may not run or set (and be run later):

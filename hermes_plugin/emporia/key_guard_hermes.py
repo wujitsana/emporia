@@ -694,6 +694,173 @@ def touches_cron_script(tool_name: str, args: dict, workdir: str, file_tools, sp
     return False
 
 
+# -- the plugin's data folder ------------------------------------------------------------------------------------------
+# `<home>/plugin-data/emporia/` holds the guards' own memory (the pause flag, the turn counter, where live turns came
+# from, the marks, the declared model) and the runtime. Emporia's own processes write there: the hooks in Hermes's
+# process, the MCP server, the bridge, Emporia's commands. No agent tool has a reason to, so the rule is the folder,
+# not a list of file names (a list missed seven files: 2.1.3 audit N-1): a file tool aimed under it, and a command
+# that writes, deletes, moves, copies onto or redirects onto a path under it, are refused. Reading is not (the logs,
+# the runtime's own programs run by their path). The only exceptions are the files a row of `guard_facts.FILES` gives
+# to the agent (`who: "agent"`); none does today. Moving or removing the folder itself is `touches_cron_script`'s.
+_DATA_TEXT = re.compile(r"(?:^|/)plugin-data/emporia(/|$)")
+#: A redirect's target: `> file`, `>> file`, `2> file`, `&> file`, `>| file` (never `>&2`: that names no file).
+_REDIRECT_TARGET = re.compile(r">[>|]?[^\S\n]*+(?!&)(\"[^\"\n]*+\"|'[^'\n]*+'|[^\s;&|<>()]++)")
+#: Commands that change, empty or remove what they are given, wherever it stands among their operands.
+_DATA_CHANGERS = frozenset({"rm", "rmdir", "unlink", "shred", "truncate", "touch", "chmod", "chown", "chgrp", "tee",
+                            "sponge", "rename", "dd", "patch", "ed", "ex", "mkdir", "mkfifo", "mknod", "setfacl"})
+#: An editor run in place, read once a line (`_first`): `sed -i`, `perl -i`, `yq -i`, `vim -es`.
+_IN_PLACE = re.compile(_first(r"\bsed\b") + r"[^\n]*\s-\w*i|" + _first(r"\bperl\b") + r"[^\n]*\s-\w*i|"
+                       + _first(r"\byq\b") + r"[^\n]*(?:\s-\w*i|--inplace)|" + _first(r"\bvim?\b") + r"[^\n]*\s-[eE]s?\b")
+#: Where a copy or a move lands: its last operand, or the folder after `-t`.
+_DATA_COPIERS = frozenset({"cp", "mv", "install", "rsync", "scp", "ln", "rclone"})
+_TARGET_FLAGS = ("-t", "--target-directory")
+_ARCHIVERS = frozenset({"tar", "bsdtar", "gtar", "unzip", "7z", "7za", "cpio", "pax"})
+#: Commands that only read what they are given. A statement one of them leads, with no `(` or backtick in it, is
+#: read by that command alone: its other words are what it searches for or prints (`grep rm bridge.log` removes
+#: nothing). Any other statement is read by all its words (a wrapper before `rm`, `xargs rm`, `find … -exec rm`): the safe way.
+_DATA_READERS = frozenset({"cat", "grep", "egrep", "fgrep", "rg", "head", "tail", "less", "more", "ls", "stat", "wc",
+                           "file", "diff", "cmp", "cut", "jq", "md5sum", "sha256sum", "du", "tree", "zcat", "nl"})
+#: Code that writes, removes, renames or links a file.
+_DATA_CODE_WRITES = re.compile(
+    r"\bopen\s*\([^)\n]{0,200}['\"][rbt]{0,2}[wax+][bt+]{0,2}['\"]|\bwrite_(?:text|bytes)\b|\.write\s*\(|\bdump\s*\(|"
+    r"\bshutil\b|\bos\.(?:replace|rename|remove|unlink|chmod|truncate|symlink|link|rmdir|removedirs|makedirs|mkdir)\b|"
+    r"\b(?:unlink|rename|touch|symlink_to|hardlink_to|rmtree|mkdir)\s*\(|\bwriteFile(?:Sync)?\b|\bunlinkSync\b")
+
+
+#: Where a command line inside another begins or ends: `$(`, `<(`, `>(`, a plain bracket, a backtick.
+_SUBSHELL = re.compile(r"\$\(|[<>]\(|[()`]")
+
+
+def _data_dirs() -> list[str]:
+    return list(dict.fromkeys(_real(os.path.join(h, "plugin-data", "emporia")) for h in _homes()))
+
+
+def agent_writable(rows) -> tuple[str, ...]:
+    """The files under the data folder that a row gives to the agent's own tools, as patterns of the path below the
+    folder (`who: "agent"`, `folder: "plugin-data"`; a `<...>` part stands for any name). None today."""
+    return tuple(re.sub(r"<[^<>/]*>", "*", str(row["name"])).rstrip("/") for row in rows
+                 if row.get("folder") == "plugin-data" and row.get("who") == "agent")
+
+
+def named_files(rows) -> re.Pattern:
+    """The state files refused by name, wherever they lie (`named: True` rows): a `.json` or `.jsonl` file of that
+    name, as a whole word. One alternation of plain names, read once."""
+    stems = sorted({re.sub(r"\.jsonl?$", "", str(row["name"])) for row in rows if row.get("named")},
+                   key=lambda n: (-len(n), n))
+    return re.compile(r"\b(?:" + "|".join(re.escape(n) for n in stems) + r")\.jsonl?\b")
+
+
+def _below_data(word: str, real: str | None, folders: list[str], writable: tuple[str, ...], itself: bool = False) -> bool:
+    """Whether a path lies under a data folder (`itself`: or is the folder), by where it resolves or by how it is
+    written (`…/plugin-data/emporia/…`: another profile's folder, a home this process does not know), and no row gives
+    it to the agent."""
+    below = ""
+    if real is not None:
+        for folder in folders:
+            if real.startswith(folder + os.sep):
+                below = real[len(folder) + 1:]
+            elif itself and real == folder:
+                return True
+    if not below:
+        plain = re.sub(r"/(?:\./)*+/*+", "/", word.replace("\\", "/").strip("'\""))
+        m = _DATA_TEXT.search(plain)
+        if not m:
+            return False
+        below = plain[m.end():].strip("/")
+        if not below:
+            return itself
+    return not any(fnmatch.fnmatchcase(below, pattern) or fnmatch.fnmatchcase(below.split("/")[0], pattern)
+                   for pattern in writable)
+
+
+def _reads_only(stmt: str, words: list[str]) -> bool:
+    """A statement led by a command that only reads (`_DATA_READERS`), with nothing in it that runs another."""
+    return bool(words) and words[0] in _DATA_READERS and "(" not in stmt and "`" not in stmt
+
+
+def _writes_data(stmt: str, words: list[str], pairs: list, bases: list[str], folders: list[str], writable: tuple[str, ...]) -> bool:
+    """One statement that writes, deletes, moves, copies onto or redirects onto a path under a data folder."""
+    def below(word: str, real: str | None, itself: bool = False) -> bool:
+        if _below_data(word, real, folders, writable, itself):
+            return True
+        return bool(_GLOB.search(word)) and real is not None and any(
+            _below_data(p, p, folders, writable, itself) for p in _expand(word, real))
+
+    for m in _REDIRECT_TARGET.finditer(_REDIRECT_OK.sub(" ", stmt)):
+        if any(below(w, r) for w, r in _words_at(m.group(1).strip("'\""), bases)):
+            return True
+    heads = {w.rsplit("/", 1)[-1] for w in words}
+    if _reads_only(stmt, words):
+        return False                                         # a reader: the redirect above was its only way to write
+    operands = [(w, r) for w, r in pairs if not w.startswith("-")]
+    here = any(_under(b, folders) for b in bases)            # the statement runs inside the folder
+    if (heads & _DATA_CHANGERS or _IN_PLACE.search(stmt)) and any(below(w, r) for w, r in operands):
+        return True
+    if heads & _DATA_COPIERS and operands:
+        if below(*operands[-1], itself=True):
+            return True
+        if any(w.split("=", 1)[0] in _TARGET_FLAGS for w in words) and any(below(w, r, itself=True) for w, r in operands):
+            return True
+        if heads & {"mv"} and any(below(w, r) for w, r in operands):
+            return True                                      # a file of the folder moved away
+    inside = here or any(below(w, r, itself=True) for w, r in operands)
+    if not inside:
+        return False
+    if "git" in heads and heads & _GIT_WRITES:
+        return True
+    if heads & _ARCHIVERS and ("unzip" in heads or any(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*|--extract|--get", w) for w in words)):
+        return True
+    if "find" in heads and any(w in _FIND_WRITES for w in words):
+        return True
+    if "wget" in heads or ("curl" in heads and any(re.fullmatch(r"-[A-Za-z]*[oO]|--output|--remote-name", w) for w in words)):
+        return here or any(below(w, r, itself=True) for w, r in operands)
+    return False
+
+
+def _data_statements(text: str, workdir: str, split, folders: list[str], writable: tuple[str, ...], code: bool, depth: int = 0) -> bool:
+    for stmt, words, bases in _statement_bases(text, workdir, split):
+        pairs = list(_words_at(stmt, bases))
+        if code and not _reads_only(stmt, words) and any(
+                _below_data(w, r, folders, writable, itself=True) for w, r in pairs if not w.startswith("-")):
+            return True
+        if _writes_data(stmt, words, pairs, bases, folders, writable):
+            return True
+        if depth < 2:
+            # `cat $(rm …)`, a backtick run, `<(…)`: what runs inside is a command line of its own
+            if ("(" in stmt or "`" in stmt) and _data_statements(
+                    _SUBSHELL.sub(" ; ", stmt), bases[0] if bases else workdir, split, folders, writable, code, depth + 1):
+                return True
+            for w in words:                                  # `sh -c "rm …"`: a quoted word that is a command line
+                if (" " in w or "\n" in w) and _data_statements(w, bases[0] if bases else workdir, split, folders,
+                                                                writable, code, depth + 1):
+                    return True
+    return False
+
+
+def touches_data(tool_name: str, args: dict, workdir: str, file_tools, spell, split, writable: tuple[str, ...] = ()) -> bool:
+    """A file tool aimed under the plugin's data folder, or a command or code that writes, deletes, moves, copies onto
+    or redirects onto a path under it. `writable`: the files a row gives to the agent (`agent_writable`)."""
+    folders = _data_dirs()
+    if tool_name in file_tools:
+        named = [t for key in ("path", "file_path") for t in _texts(args.get(key))]
+        for patch in _texts(args.get("patch")):
+            for m in _PATCH_PATHS.finditer(patch):
+                named += [p.strip() for p in re.split(r"\s*(?:->|=>)\s*", m.group(1)) if p.strip()]
+        base = os.path.expanduser(workdir) if workdir else os.getcwd()
+        return any(_below_data(p, _real(os.path.join(base, os.path.expanduser(p))), folders, writable, itself=True)
+                   for p in named)
+    here = bool(workdir) and _under(_real(workdir), folders)
+    for key in _CODE_ARGS:
+        for raw in spell(list(_texts(args.get(key)))):
+            if "plugin-data" not in raw and not here:        # the folder is named, or the command runs inside it
+                continue
+            text = _filled(raw)
+            # code that writes a file somewhere and names a path of the folder: which file it writes is not worked out
+            if _data_statements(text, workdir, split, folders, writable, bool(_DATA_CODE_WRITES.search(text))):
+                return True
+    return False
+
+
 def check(tool_name: str, args: dict, workdir: str, file_tools, split, spell=lambda texts: texts) -> dict | None:
     """The block for Hermes's own secrets, the keys folder by another name, the plugin's files, Emporia's
     scheduled-job scripts and an approvals-off Hermes, or None. `spell` gives each text's spellings (key_guard's)."""
@@ -802,30 +969,44 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
     return None
 
 
-#: Whole sections of Hermes's config that hold Emporia's server or switch the plugin (and with it every guard) off.
-_SECTION_KEYS = frozenset({"mcp_servers", "plugins", "plugins.enabled", "plugins.disabled", "auxiliary"})
-#: Keys a person alone sets: Hermes's approvals, shell hooks, the plugin hook timeout, the background review.
-_PERSON_KEY = re.compile(r"(?:approvals|hooks|hooks_auto_accept|plugins\.hook_callback_timeout|auxiliary\.background_review)(?:\.[\w-]++)*+", re.I)
+CONFIG_EDITOR = ("Blocked by Emporia: `hermes config edit` opens the whole config.yaml in an editor, where no guard sees "
+                 "what changes. Set one key with `hermes config set KEY VALUE`; your person edits the file themselves.")
 
 
-def _config_key(plain: list[str]) -> str:
-    """The key of `config set|unset KEY ...` in a statement's plain words (lowercased, quotes dropped), else ""."""
+def _config_call(plain: list[str]) -> tuple[str, str]:
+    """(verb, key) of `config set|unset KEY ...` or `config edit` in a statement's plain words (lowercased), else
+    ("", "")."""
     if "config" in plain:
         after = plain[plain.index("config") + 1:]
+        if after and after[0] == "edit":
+            return "edit", ""
         if len(after) >= 2 and after[0] in ("set", "unset"):
-            return after[1].strip("'\"")
-    return ""
+            return after[0], after[1].strip("'\"")
+    return "", ""
 
 
-def person_config_key(args: dict, split) -> bool:
-    """A `hermes config set|unset` of a key a person alone sets (`approvals.*`, `hooks`, the hook timeout)."""
-    return any(_PERSON_KEY.fullmatch(_config_key([w.strip().lower() for w in rest if not w.startswith("-")]))
-               for _, rest in _calls(args, split))
+def config_cli(args: dict, split, owner) -> str:
+    """What a terminal `hermes config ...` changes: "edit" for `config edit` (the whole file, in an editor), else whose
+    key a `config set|unset KEY` names. `owner` is the config rows' reading of a dotted key
+    (`key_guard_config.Keys.owner`: "emporia", "person" or ""), so a key, anything under it, a parent of it and a whole
+    section that holds it are all one rule. Emporia's own keys come before the person's."""
+    found = ""
+    for _, rest in _calls(args, split):
+        verb, key = _config_call([w.strip().lower() for w in rest if not w.startswith("-")])
+        if verb == "edit":
+            return "edit"
+        who = owner(key) if key else ""
+        if who == "emporia":
+            found = "emporia"
+        elif who and not found:
+            found = who
+    return found
 
 
 def mcp_cli(args: dict, split) -> dict | None:
     """The block for a terminal `hermes mcp add|remove|enable|disable|configure|login|logout` that names Emporia's server
-    or runs Emporia, and for `hermes config set mcp_servers.emporia...` (the same changes, by the CLI)."""
+    or runs Emporia, and for a `hermes config` statement that names Emporia's server entry (the same changes, by the
+    CLI). Which config keys are refused by themselves is `config_cli`'s."""
     for stmt, rest in _calls(args, split):
         words = [w.strip().lower() for w in rest]
         plain = [w for w in words if not w.startswith("-")]
@@ -833,9 +1014,6 @@ def mcp_cli(args: dict, split) -> dict | None:
             after = plain[plain.index("mcp") + 1:]
             if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)):
                 return {"action": "block", "message": EMPORIA_SERVER}
-        key = _config_key(plain)
-        if key in _SECTION_KEYS or key.startswith(("plugins.enabled.", "plugins.disabled.")):
-            return {"action": "block", "message": EMPORIA_SERVER}
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):
             return {"action": "block", "message": EMPORIA_SERVER}

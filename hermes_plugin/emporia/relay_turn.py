@@ -371,6 +371,18 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     return "guest" if guest and "guest" in kinds else ""
 
 
+def person_turn(session_id: str = "", task_id: str = "") -> bool:
+    """Whether this turn is known to be the person's own: one of its ids was noted as a person's turn when the turn
+    began (`pre_llm_call`), and neither as anything else. Everything else is nobody's: a turn another agent's message
+    or the rounds started, a guest's, a scheduled job its person has not marked as theirs (`cron`), a turn this
+    process never saw begin, one whose entry was pushed out of the table, a call that carries no id at all. Asked by
+    the key guard before it puts a question to the person: a question in a turn that is not theirs would be answered
+    by whoever is there."""
+    with _lock:
+        known = [kind for kind in (_kind.get(k) for k in (session_id, task_id) if k) if kind]
+    return bool(known) and all(kind == "person" for kind in known)
+
+
 # ── the verification post: the one X action ───────────────────────────────────────────
 
 _OUTSIDE_OK = re.compile(r"[A-Za-z0-9_./:@%+=,\- ]")
