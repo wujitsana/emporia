@@ -455,8 +455,10 @@ _REVIEW_WRITE = re.compile(r"(?<!\w)(?<!\w\.)(?:(?!background_review\b)\w++\.)*+
 # The plugin's state files are the guards' own memory (the notices on/off choice, the desktop marks, the live turns'
 # origin, the turn counter and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next
 # restart. Two rules, both read from the rows of `guard_facts.FILES`:
-# - by folder (`_hermes.touches_data`): any write, delete, move or redirect under `plugin-data/emporia/`, whatever
-#   the file is called. A hand-kept list of names missed seven files (2.1.3 audit N-1).
+# - by folder (`_hermes.touches_data`): any command or code that names a path under `plugin-data/emporia/`, or runs
+#   inside it, and is not led by a plain reader (`_hermes.READERS`), whatever the file is called and whatever the verb;
+#   any tool that is not a known reader is judged by its path arguments. A hand-kept list of names missed seven files
+#   (2.1.3 audit N-1), and a list of verbs missed the verbs it did not know (2.1.3 review B1).
 # - by name, the older rule, kept as it was: a command or a file tool that names one of the `named` rows at all is
 #   refused, wherever the file lies (an old copy at the profile's root, a path the folder rule cannot resolve).
 _NOTICES_STATE = _hermes.named_files(_facts.FILES)

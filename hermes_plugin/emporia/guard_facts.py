@@ -39,9 +39,13 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
 #: Where each `folder` of `FILES` is, and the line the README puts above its files.
 FOLDERS = (
     {"folder": "plugin-data", "path": "<profile>/plugin-data/emporia/",
-     "says": "`plugin-data/emporia/`, the plugin's own data folder. The key guard refuses any write, delete, move or "
-             "redirect an agent's tools aim under it (`logs/` holds the bridge's message log, outside the keys "
-             "folder, so a key backup never sweeps it up)"},
+     "says": "`plugin-data/emporia/`, the plugin's own data folder. The key guard refuses an agent's tools any command "
+             "or code that names a path under it, or runs inside it, unless a plain reader leads it (`cat`, `grep`, "
+             "`ls`, `tail`: reading stays free), and any file tool aimed at it. It reads the direct forms; against a "
+             "path built at run time (an environment variable and string pieces joined in code) it is a speed bump, "
+             "and for an agent that has a terminal (the developer role; the marketplace role has none) the wall is a "
+             "separate OS user for that shell (`logs/` holds the bridge's message log, outside the keys folder, so a "
+             "key backup never sweeps it up)"},
     {"folder": "keys", "path": "<profile>/home/.hermes/keys/",
      "says": "the keys folder (`<profile>/home/.hermes/keys/`, or where `EMPORIA_KEYS_DIR` points), which the key "
              "guard keeps from the agent's tools altogether. Beside the keys it holds what the agent's own client "

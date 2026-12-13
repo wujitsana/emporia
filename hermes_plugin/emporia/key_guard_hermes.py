@@ -77,7 +77,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset()):
             continue
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
-            if j is not None and "hermes" in " ".join(words[i:j + 1]).lower():
+            if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
                 yield stmt, words[j + 1:]
             continue
         head = words[i].rsplit("/", 1)[-1]
@@ -1284,7 +1284,8 @@ class _ConfigTarget(_Target):
         """A copy into a Hermes home that can replace its config.yaml: the file by that name, a folder's contents (a
         trailing `/` or `/.`), or a glob."""
         real = _real(dest) if dest and dest.startswith(("/", "~")) else None
-        if real is None or not self.is_profile(os.path.join(real, "config.yaml")) or not os.path.isdir(real):
+        if real is None or not os.path.isfile(os.path.join(real, "config.yaml")) \
+                or not self.is_profile(os.path.join(real, "config.yaml")):
             return False
         return any(os.path.basename(s.rstrip("/")).lower() in self._NAMES or s.endswith(("/", "/.")) or _GLOB.search(s)
                    for s in sources[:-1])
@@ -1542,7 +1543,7 @@ _CONFIG_IN_CODE = re.compile(r"\bconfig\W{1,8}(?:un)?set\W{1,8}([^\s'\",)\]]+)|\
 _SET_VALUE = re.compile(r"\bset_config_value\s*\(")
 _SET_VALUE_KEY = re.compile(r"\bset_config_value\s*\(\s*['\"]([^'\"]+)['\"]")
 _CONFIG_WRITERS = re.compile(r"\b(?:save_config|save_env_value|save_platform_tools|_save_platform_tools|"
-                             r"apply_toolset_changes)\b|\bhermes_cli[./](?:main|tools_config)\b")
+                             r"apply_toolset_changes)\b|\b(?:from|import)\s+hermes_cli\.(?:main|tools_config)\b")
 _RUNS_CODE = re.compile(r"\b(?:python[\d.]*|node(?:js)?|ruby|perl|php\d?)\b")
 
 
