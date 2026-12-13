@@ -924,9 +924,14 @@ def _witness_stripped(f: Forge) -> None:
     for s in f.sides:
         for j in s.joins.values():
             j.pop("settings", None)
-        # nor a table held to due rounds: no seat signed `clock-rounds`, so a coherent forgery drops the relay's mark too
-        # (left in, the record contradicts itself and FAILs: B-VERIFY-11's exception)
-        (s.state.get("metadata") or {}).pop("clock_rounds", None)
+        unmark_due_rounds(s.state)
+
+
+def unmark_due_rounds(*states: dict[str, Any]) -> None:
+    """A 2.1.2 client signs no settings, so no seat signed `clock-rounds` and its table is not held to due rounds: a record
+    dressed as 2.1.2's drops the relay's mark too (left in, it contradicts the joins and FAILs: B-DUE-1, B-VERIFY-11)."""
+    for st in states:
+        (st.get("metadata") or {}).pop("clock_rounds", None)
 
 
 def _witness_stripped_under_guard(f: Forge) -> None:

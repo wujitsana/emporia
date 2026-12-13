@@ -873,7 +873,10 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
     # what the file would hold (a patch of only `enabled: false` names neither).
     server = {"action": "block", "message": _hermes.EMPORIA_SERVER}
-    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server)):
+    # An edit it cannot work out waits until the specific settings rules below have named what it writes (both block;
+    # the person reads the clearer reason), and is returned before any rule that could only ask.
+    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server)) \
+            and cfg.get("message") != _config.CONFIG_UNCHECKED:
         return cfg
     if _config.terminal_edit(args, _split_statements, _spellings):
         return server
@@ -890,6 +893,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
         return {"action": "block", "message": PERSON_SETTING}
+    if cfg:
+        return cfg
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
         return {"action": "block", "message": PERSON_SETTING}

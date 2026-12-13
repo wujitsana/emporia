@@ -195,7 +195,7 @@ def lab_threads(lab: str = "", limit: int = 50, ref: str = "") -> dict[str, Any]
                                    params={"ref": ref, "limit": limit}, timeout=10)
             d = r.json() if r.content else {}
             if r.status_code == 404:
-                return {"success": False, "error": "this relay does not list a thread's patches (it is older than 2.1.3); "
+                return {"success": False, "error": "this relay does not list a thread's patches (an older relay); "
                                                    "read the thread with read_thread(ref)"}
             if r.status_code != 200:
                 return {"success": False, "error": f"Relay {r.status_code}", "detail": d.get("detail", d)}

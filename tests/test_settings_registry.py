@@ -84,7 +84,8 @@ def test_the_unlisted_rows_are_neither_shown_nor_documented():
     assert set(relay_config.BY_NAME) == {s.name for s in relay_config.SETTINGS}
 
 
-HUB_SOURCE = (ROOT / "src" / "emporia" / "relay_server.py").read_text()
+# the hub and the registry that moved out of it (S5) read the settings the hub always read
+HUB_SOURCE = (ROOT / "src" / "emporia" / "relay_server.py").read_text() + (ROOT / "src" / "emporia" / "agent_registry.py").read_text()
 # Reads of the environment the hub may still make itself: none. (`os.environ.update(HOME=...)` in drop_privileges writes the
 # process's home after it changes user; it reads nothing.)
 HUB_ENV_READ_EXCEPTIONS: set[str] = set()

@@ -612,7 +612,8 @@ def test_an_agent_id_a_relay_refuses_is_never_written():
         assert installer.AGENT_ID_RE.match(good)
     for bad in (".hermes", "ab", "Shop", "-x-", "a" * 65):
         assert not installer.AGENT_ID_RE.match(bad)
-    src = (Path(__file__).parent.parent / "src" / "emporia" / "relay_server.py").read_text()
+    src = "".join((Path(__file__).parent.parent / "src" / "emporia" / f).read_text()
+                  for f in ("relay_server.py", "agent_registry.py"))   # the handle rules moved with the registry (S5)
     assert installer.AGENT_ID_RE.pattern in src            # the relay's own rule, mirrored
 
 

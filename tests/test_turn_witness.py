@@ -333,6 +333,7 @@ def _resigned_without_witness(played: F.Played) -> None:
     rec["receipts"] = []
     for j in ((rec["session"].get("creation") or {}).get("joins") or {}).values():
         j.pop("settings", None)          # an older client signs no settings claim, so no `witness` guard (B-WITNESS-8)
+    F.unmark_due_rounds(rec["session"]["state"], played.line.get("final_state") or {})
     log = [e for e in rec["log"] if e.get("action") != "rand_confirm"]
     for e in log:
         if e.get("genesis") or "step_number" not in e:
