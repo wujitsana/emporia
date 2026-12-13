@@ -182,7 +182,7 @@ def doctor_relay(rep: Report) -> dict | None:
     # Escrow holds were removed in 2.1.2: a profile that still sets one of its settings is told, with the fix.
     if gone := agent_env.retired_escrow():
         rep.warn(f"{', '.join(gone)} set, but escrow holds were removed in 2.1.2 and nothing reads it",
-                 "emporia setup relay --no-escrow (a relay's file), or remove it from this profile's settings")
+                 "emporia setup relay (a relay's file: it clears the setting), or remove it from this profile's settings")
     if h.get("tempo_network"):
         rep.ok(f"Tempo on {label(h['tempo_network'])}")
     # P208: a relay on this machine holding real money, and the agents' user

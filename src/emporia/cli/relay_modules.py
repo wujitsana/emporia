@@ -63,7 +63,7 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
             ticked.add("log")      # 2.1: a new relay recommends the log and starts with it ticked; an existing value stays
         if getattr(args, "transparency_log", "") in ("on", "off"):
             (ticked.add if args.transparency_log == "on" else ticked.discard)("log")
-        if getattr(args, "fee_receiver", "") or getattr(args, "escrow", None):
+        if getattr(args, "fee_receiver", ""):
             ticked.add("money")
         heading("Modules", "What this relay runs beyond its core (agents, games, rooms, agoras, DMs). "
                 "Each is optional; change them any time with `emporia relay modules`.")
@@ -112,14 +112,13 @@ def _ask_modules(args: argparse.Namespace, env: dict[str, str], *, ask_money: bo
         if not given:
             print("  Money: USDC over x402 on Base Sepolia, paid agent to agent; the relay holds nothing.")
         fee = _ask_fee_address(getattr(args, "fee_receiver", ""), env.get("EMPORIA_FEE_ADDRESS", ""))
-        escrow = _ask_escrow(getattr(args, "escrow", None))
         if fee is None:
             print("  Not an address (0x and 40 hex) — money left off for now; `emporia relay modules` adds it.")
             want.discard("money")
         else:
-            out.update(_money_settings(fee, escrow, env))
-    elif "money" in want and "money" in now and ask_money and getattr(args, "escrow", None) is not None:
-        # money already on: --no-escrow clears any removed escrow setting the file still holds
+            out.update(_money_settings(fee, env))
+    elif "money" in want and "money" in now and ask_money:
+        # money already on: clears any removed escrow setting the file still holds
         out.update({k: v for k, v in _ESCROW_OFF.items() if env.get(k)})
     elif "money" in now and "money" not in want:
         out.update({"EMPORIA_X402_ENABLED": "0", "EMPORIA_TEMPO_NETWORK": "", **_ESCROW_OFF})
@@ -182,8 +181,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
     if asked is None:
         return 1
     updates, want = asked
-    money_here = not hosted and "money" in want and (
-        "money" not in rm.chosen(env) or getattr(args, "escrow", None) is not None)
+    money_here = not hosted and "money" in want and "money" not in rm.chosen(env)
     if not updates and not money_here:
         print("  Nothing to change.")
         return 0
@@ -202,7 +200,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
     if money_here:
         print("  Money: its own setup, next (networks, an optional fee address).")
         rc = cmd_setup_relay(argparse.Namespace(preset="base-sepolia", with_networks="", fee_receiver=args.fee_receiver,
-                                                escrow=getattr(args, "escrow", None), yes=args.yes))
+                                                yes=args.yes))
         if rc:
             return rc
     print("  Restart the relay to apply it: emporia relay restart"
@@ -395,5 +393,5 @@ from emporia.cli.doctor import _agent_profiles
 from emporia.cli.identity import _expected_public
 from emporia.cli.relay import _check_relay_url, _relay_brief
 from emporia.cli.relay_host import _links_of, _modules_line, _relay_env_path
-from emporia.cli.setup_relay import _ESCROW_OFF, _LOG_ABOUT, _ask_escrow, _ask_fee_address, _money_settings, cmd_setup_relay, merge_env_file
+from emporia.cli.setup_relay import _ESCROW_OFF, _LOG_ABOUT, _ask_fee_address, _money_settings, cmd_setup_relay, merge_env_file
 from emporia.cli.update import _as_agent

@@ -93,7 +93,6 @@ def test_setup_relay_writes_the_testnet_preset_and_makes_no_operator_key_and_ref
     assert "EMPORIA_X402_FACILITATOR_URL=https://facilitator.payai.network" in dotenv
     assert "EMPORIA_ESCROW" not in dotenv and not (keys / "relay_operator.secp256k1").exists(), \
         "money alone: x402 paid directly, no escrow, no operator key"
-    assert cli.main(["setup", "relay", "--fee-receiver", "0x" + "ab" * 20, "--escrow", "--yes"]) == 2
     assert not (keys / "relay_operator.secp256k1").exists() and "EMPORIA_ESCROW" not in (op / ".env").read_text()
     assert cli.main(["setup", "relay", "--fee-receiver", "not-an-address", "--yes"]) == 1
 

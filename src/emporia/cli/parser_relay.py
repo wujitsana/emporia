@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 
 
 def add_relay_parsers(sub) -> None:
@@ -34,8 +33,6 @@ def add_relay_parsers(sub) -> None:
     r.add_argument("--fee-receiver", default="",
                    help="host, modules: the address that receives the relay's fee (EMPORIA_FEE_BPS, default 1%%); "
                         "left out: no fee")
-    r.add_argument("--escrow", action=argparse.BooleanOptionalAction, default=None,
-                   help="refused: escrow was removed in 2.1.2. --no-escrow is harmless")
     r.add_argument("--admin", default=None, help="host: a Hermes profile that is its operator")
     r.add_argument("--yes", action="store_true", help="move: go ahead even if the old relay is not answering; "
                         "db restore, upgrade, update: do not ask (the warning is still printed); "

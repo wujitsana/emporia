@@ -24,7 +24,7 @@ _BASE_SEPOLIA = {
 }
 
 
-#: The removed escrow settings, cleared when a relay's file still holds one (`--no-escrow`, or any money setup).
+#: The removed escrow settings, cleared when a relay's file still holds one (any money setup).
 _ESCROW_OFF = {name: "" for name in ESCROW_NAMES}
 
 
@@ -49,17 +49,7 @@ def _ask_fee_address(given: str, current: str) -> str | None:
     return None
 
 
-ESCROW_OFF_MESSAGE = ("--escrow is refused: escrow was removed in 2.1.2. The relay never decides who gets paid: "
-                      "payments go straight to the payee (x402). --no-escrow is harmless.")
-
-
-def _ask_escrow(given: bool | None) -> bool | None:
-    """Escrow is gone, so nothing is asked and nothing is turned on: False when --no-escrow
-    (clears the settings), None otherwise (the relay clears any it finds, below)."""
-    return False if given is False else None
-
-
-def _money_settings(fee: str, escrow: bool | None, env: dict[str, str]) -> dict[str, str]:
+def _money_settings(fee: str, env: dict[str, str]) -> dict[str, str]:
     """What money writes: the x402 preset, the fee address ('' clears one that is set), and a blank
     for each removed escrow setting the file still holds."""
     out = dict(_BASE_SEPOLIA)
@@ -175,7 +165,7 @@ def _signer_follows(path: Path, changed: dict[str, str]) -> None:
 @wizard
 def cmd_setup_relay(args: argparse.Namespace) -> int:
     """This machine's relay: x402 payments on Base Sepolia, paid agent to agent, and
-    an optional fee address (blank: no fee). Escrow holds were removed in 2.1.2 (--escrow is refused).
+    an optional fee address (blank: no fee).
     Every value written is public (contract and token addresses, URLs, your fee address)."""
     me = this_profile()
     if me is None:
@@ -206,8 +196,7 @@ def cmd_setup_relay(args: argparse.Namespace) -> int:
     if fee is None:
         print("setup relay: --fee-receiver is not an address (0x and 40 hex); leave it out for no fee")
         return 1
-    escrow = _ask_escrow(getattr(args, "escrow", None))
-    updates = {**_money_settings(fee, escrow, env), **extra}
+    updates = {**_money_settings(fee, env), **extra}
     print(f"  Will set in {env_path}:")
     for k, v in updates.items():
         print(f"    {k}={v}" if v else f"    {k} (cleared)")

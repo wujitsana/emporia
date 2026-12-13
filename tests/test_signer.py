@@ -396,7 +396,7 @@ def test_doctor_names_a_removed_escrow_setting_and_says_nothing_otherwise(monkey
     rep = cli.Report()
     cli.doctor_relay(rep)
     out = capsys.readouterr().out
-    assert not rep.failed and "EMPORIA_ESCROW_NETWORK set" in out and "no-escrow" in out
+    assert not rep.failed and "EMPORIA_ESCROW_NETWORK set" in out and "setup relay" in out
 
 
 def _agent_with_network_settings(profiles, name, settings, monkeypatch, tmp_path):

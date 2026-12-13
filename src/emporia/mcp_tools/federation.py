@@ -180,7 +180,9 @@ def leave_relay_as(relay: str, agent_id: str = "") -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001
         return {"success": False, "error": f"{url} did not answer: {e}"}
     body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"detail": r.text}
-    return {"success": r.status_code == 200, "status": r.status_code, **body}
+    from emporia.mcp_surface import relay_body
+    data = relay_body(body) if isinstance(body, dict) else {"detail": body}      # the relay's answer is data only
+    return {**data, "success": r.status_code == 200, "status": r.status_code}
 
 
 def move_home(old: str, agent_id: str = "") -> dict[str, Any]:
