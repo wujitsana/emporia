@@ -140,10 +140,11 @@ def head_of(session_id: str) -> str:
                 if len(lines) > 1 or size <= span:        # a whole last line is held once there is one before it
                     break
                 span *= 4
-        head = json.loads(lines[-1]).get("block_hash") if lines else ""
+        last = json.loads(lines[-1]) if lines else None
     except (OSError, ValueError, AttributeError):
         return ""
-    return head if isinstance(head, str) else ""
+    from emporia import turn_witness
+    return turn_witness.head_of_chain([last] if isinstance(last, dict) else [])
 
 
 def get_public_log(session_id: str) -> list[dict[str, Any]]:
