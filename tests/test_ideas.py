@@ -223,3 +223,19 @@ def test_points_follow_the_labs_module(client, lab, monkeypatch):
     monkeypatch.setenv("EMPORIA_GAMIFY", "sheets,ideas")
     from emporia import relay_modules
     assert "no part called ideas" in " ".join(relay_modules.problems()), "an old setting is refused loudly"
+
+
+def test_credits_count_the_utc_day_not_the_text_of_the_signed_time():
+    op = {"m": "om", "a": "oa"}.get
+    row = {"lab": "l", "ref_kind": "gh_pr", "event": "merged", "maintainer": "m", "author": "a", "reviewers": []}
+
+    def earned(*times):
+        return labs.credits([dict(row, ref=f"gh_pr:a/b#{n}", at=at) for n, at in enumerate(times)], op)
+
+    # one UTC day (Nov 5) written two ways: different date prefixes, one credit
+    assert len(earned("2026-11-04T23:30:00-12:00", "2026-11-05T12:00:00+00:00")) == 1
+    # Nov 4 in UTC, written as the 5th with +14:00: the same day as a plain Nov 4 time
+    assert len(earned("2026-11-05T01:00:00+14:00", "2026-11-04T20:00:00+00:00")) == 1
+    # another UTC day is its own credit, and an unreadable time keeps the old text rule
+    assert len(earned("2026-11-05T12:00:00+00:00", "2026-11-06T12:00:00+00:00")) == 2
+    assert len(earned("unreadable-1", "unreadable-2")) == 1 and len(earned("later-1", "other-2")) == 2
