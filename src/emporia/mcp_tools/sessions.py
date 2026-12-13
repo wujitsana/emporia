@@ -542,8 +542,8 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         # read on `move_landed` (`head_seen`): with no such fact the seat signs no lapse and the end reads unverified.
         kept = (rec or {}).get(turn_witness.TURN_DELIVERED)
         # (a finished table serves no `log_head`: the head is the one of the signed log just fetched, as the relay reads it)
-        head = turn_witness.prev_for(turn_witness.head_of_chain(log), sess)
-        seen = kept.get(head) if isinstance(kept, dict) and head else None
+        # (blocks that are no move, appended after the turn was handed over, move the head: `kept_delivery` looks past them)
+        seen = turn_witness.kept_delivery(log, sess, kept)
         if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
             return "nothing"
         at = datetime.now(UTC).isoformat()

@@ -181,3 +181,28 @@ def test_a_chains_head_is_read_one_way_by_the_relay_and_by_a_client(tmp_path, mo
     assert turn_witness.head_of_chain([genesis, *blocks, beside]) == session_audit.head_of("two") == "cd" * 32
     assert turn_witness.head_of_chain([]) == "" and session_audit.head_of("none") == ""
     assert turn_witness.head_of_chain([genesis, {"sender": "a"}]) == "", "a last block that names no hash has no head"
+
+
+def test_the_delivery_is_found_past_blocks_that_are_no_move_but_never_before_the_last_move():
+    """Review S7: a closed-table confirmation, a round proof or a leave appended after the turn was handed over moves the
+    chain's head; `kept_delivery` looks back over such blocks to the last move, and never past it."""
+    from emporia.game_kit import leavers
+    sess = {"session_id": "s"}
+    genesis = {"genesis": True, "block_hash": "GENESIS"}
+    move1 = {"sender": "a", "action": "bid", "step_number": 0, "block_hash": "11" * 32}
+    move2 = {"sender": "b", "action": "bid", "step_number": 1, "block_hash": "22" * 32}
+    confirm = {"sender": leavers.LEAVE_SENDER, "action": leavers.CONFIRM, "block_hash": "33" * 32,
+               "payload": {"type": "emporia:rand-confirm:v1"}}
+    proof = {"sender": leavers.LEAVE_SENDER, "action": leavers.ROUND_PROOF, "block_hash": "44" * 32}
+    beside = {"sender": "x", "action": "leave", "side": True, "after": "22" * 32}
+    kept = {"22" * 32: 7}                                  # the model was handed its turn at move2's head
+    chain = [genesis, move1, move2]
+    assert turn_witness.kept_delivery(chain, sess, kept) == 7
+    assert turn_witness.kept_delivery([*chain, confirm], sess, kept) == 7
+    assert turn_witness.kept_delivery([*chain, confirm, proof, beside], sess, kept) == 7
+    assert turn_witness.kept_delivery([*chain, proof], sess, {"44" * 32: 9, **kept}) == 9, "the newest head kept wins"
+    # a head before the last move is a head before the awaited step: never taken
+    assert turn_witness.kept_delivery([*chain, {**move2, "block_hash": "55" * 32, "step_number": 2}, confirm], sess, kept) is None
+    assert turn_witness.kept_delivery(chain, sess, {"11" * 32: 3}) is None
+    assert turn_witness.kept_delivery(chain, sess, None) is None and turn_witness.kept_delivery(None, sess, kept) is None
+    assert turn_witness.kept_delivery([genesis, confirm], sess, kept) is None

@@ -169,6 +169,27 @@ def head_of_chain(chain: Any) -> str:
     return ""
 
 
+def kept_delivery(chain: Any, session: Mapping[str, Any], kept: Any) -> Any:
+    """The round the model was handed its turn at, from `kept` (the record's `TURN_DELIVERED`: prev -> round), for the head
+    the awaited step is at: the chain's last block, or, when blocks that are no move were appended after it (a closed-table
+    confirmation, a round proof, a leave on a table that goes on), the head of any such block back to the last move. Newest
+    first. The search stops at that move (or the genesis): a head before it is a head before the awaited step, never taken.
+    None when the model was handed none of these heads."""
+    if not isinstance(kept, Mapping):
+        return None
+    from emporia.game_kit import leavers
+    for entry in reversed(chain if isinstance(chain, list) else []):
+        if not isinstance(entry, Mapping) or entry.get("side") is True:
+            continue
+        head = entry.get("block_hash")
+        seen = kept.get(prev_for(head, session)) if isinstance(head, str) and prev_for(head, session) else None
+        if seen is not None:
+            return seen
+        if entry.get("genesis") or not leavers.not_a_move(entry):
+            return None            # the last move (or the start): nothing before it can be the awaited step's head
+    return None
+
+
 def expected_before(chain: list[dict[str, Any]], i: int, start: str) -> str:
     """The `prev` the act at `chain[i]` must name: the block hash of the entry just before it, or the table's start when
     only the genesis entry (or nothing) is."""

@@ -73,8 +73,7 @@ def _lapse_refusal(relay: Relay, record: dict[str, Any], seat: str, rec: dict[st
     """What the seat's own client says about signing a lapse for this finished record (`lapse_problem`, as `_sign_lapse` asks
     it: the round its model was handed the turn at, the round now, its attempts, its receipts), "" when it signs."""
     sess = record["session"]
-    head = turn_witness.prev_for(turn_witness.head_of_chain(record["log"]), sess)    # a finished table serves no `log_head`
-    seen = rec[turn_witness.TURN_DELIVERED].get(head)
+    seen = turn_witness.kept_delivery(record["log"], sess, rec[turn_witness.TURN_DELIVERED])   # a finished table serves no `log_head`
     now_round = rand.round_at(relay.chain.true())
     return tool_sessions.lapse_problem(sess, seat, seen, now_round, rec, lapse.awaited_step(record["log"]), [])
 
