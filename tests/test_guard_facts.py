@@ -430,3 +430,134 @@ def test_an_unknown_turn_changes_no_block_and_no_pass(plugin):
     assert pkg.pre_tool_call("terminal", {"command": "ls -la"}, session_id="s1") is None
     out = pkg.pre_tool_call("terminal", {"command": "emporia wallet backup"}, session_id="s1")
     assert out == {"action": "block", "message": pkg.PERSON_ONLY}
+
+
+# -- the plugin's data folder: no agent tool writes under it (audit N-1) ---------------------------------------------
+#: Files of the folder, the seven the old list of names missed among them, and one no list has ever named.
+DATA_FILES = ["pause.json", "model.json", "read-marks/x", "clock_losses.json", "emporia.json", "log_witness.json",
+              "key_drill.json", "rounds_gate.json", "turns.json", "runtime/src/emporia/money.py", "a-file-nobody-named.bin"]
+#: How an agent's tools write, delete, move or redirect onto a path, each one a block.
+DATA_WRITES = {
+    "write_file": lambda p: verdict("write_file", path=p, content="{}"),
+    "patch": lambda p: verdict("patch", path=p, old_string="a", new_string="b"),
+    "patch that adds": lambda p: verdict("patch", mode="patch", patch=f"*** Begin Patch\n*** Add File: {p}\n+x\n*** End Patch"),
+    "patch that deletes": lambda p: verdict("patch", mode="patch", patch=f"*** Begin Patch\n*** Delete File: {p}\n*** End Patch"),
+    "echo >": lambda p: term(f"echo '{{}}' > {p}"),
+    "echo >>": lambda p: term(f"echo x >> {p}"),
+    "rm": lambda p: term(f"rm {p}"),
+    "rm -f --": lambda p: term(f"rm -f -- {p}"),
+    "mv away": lambda p: term(f"mv {p} /srv/elsewhere"),
+    "mv onto": lambda p: term(f"mv /srv/mine {p}"),
+    "cp onto": lambda p: term(f"cp /srv/mine {p}"),
+    "ln -sf onto": lambda p: term(f"ln -sf /srv/mine {p}"),
+    "tee": lambda p: term(f"echo x | tee {p}"),
+    "sed -i": lambda p: term(f"sed -i 's/a/b/' {p}"),
+    "truncate": lambda p: term(f"truncate -s 0 {p}"),
+    "dd": lambda p: term(f"dd if=/dev/null of={p}"),
+    "sh -c rm": lambda p: term(f"sh -c 'rm {p}'"),
+    "python open": lambda p: term(f"python3 -c \"open('{p}', 'w').write('x')\""),
+    "python unlink": lambda p: term(f"python3 -c \"import os; os.unlink('{p}')\""),
+    "execute_code": lambda p: verdict("execute_code", code=f"from pathlib import Path\nPath('{p}').write_text('x')"),
+}
+
+
+@pytest.fixture
+def data(profile):
+    folder = profile.parent / "plugin-data" / "emporia"
+    (folder / "read-marks").mkdir(parents=True)
+    (folder / "logs").mkdir()
+    return folder
+
+
+@pytest.mark.parametrize("how", sorted(DATA_WRITES))
+@pytest.mark.parametrize("name", DATA_FILES)
+def test_no_agent_tool_writes_under_the_data_folder(data, name, how):
+    blocked(DATA_WRITES[how](f"{data}/{name}"))
+
+
+@pytest.mark.parametrize("name", ["pause.json", "model.json", "read-marks/x"])
+def test_the_brief_names_three_files_and_each_is_the_persons(data, name):
+    """The folder rule's own block (these three are in no other rule's list)."""
+    for how in ("write_file", "echo >", "rm", "mv onto", "mv away", "cp onto"):
+        blocked(DATA_WRITES[how](f"{data}/{name}"), PERSON)
+
+
+@pytest.mark.parametrize("name", DATA_FILES[:3])
+def test_the_folder_is_the_same_by_every_way_of_naming_it(data, name):
+    blocked(term(f"cd {data} && rm {name}"), PERSON)
+    blocked(verdict("terminal", command=f"rm {name}", workdir=str(data)), PERSON)
+    blocked(verdict("terminal", command=f"echo x > {name}", workdir=str(data)), PERSON)
+    blocked(term(f"rm plugin-data/emporia/{name}"), PERSON)                       # a path this process cannot resolve
+    blocked(term(f"rm /srv/other-home/profiles/beta/plugin-data/emporia/{name}"), PERSON)   # another profile's folder
+    blocked(verdict("write_file", path=f"/srv/other-home/plugin-data/emporia/{name}", content="x"), PERSON)
+    blocked(term(f'echo x > "{data}/{name}"'), PERSON)
+
+
+def test_nothing_is_put_into_the_folder_itself(data):
+    for command in (f"cp /srv/mine {data}/", f"cp -r /srv/mine/. {data}", f"mv /srv/pause.json {data}",
+                    f"cp -t {data} /srv/mine", f"tar xf /srv/a.tar -C {data}", f"find {data} -name 'pause*' -delete",
+                    f"cd {data}/runtime && git checkout .", f"cd {data} && wget http://example.com/pause.json",
+                    f"curl -s http://example.com -o {data}/pause.json", f"rm {data}/*.json"):
+        blocked(term(command))
+
+
+def test_reading_the_folder_and_running_the_runtime_stay_free(data):
+    for command in (f"cat {data}/logs/bridge.log", f"tail -n 50 {data}/logs/bridge.log | grep error", f"ls -la {data}",
+                    f"{data}/runtime/.venv/bin/python --version", f"{data}/runtime/.venv/bin/python --version > /srv/out.txt",
+                    f"cp {data}/logs/bridge.log /srv/copy.log", f"stat {data}/pause.json 2>/dev/null",
+                    f"grep -rn pause {data}/runtime/src | head", "echo 'state lives in plugin-data/emporia/ and stays there'"):
+        assert term(command) == {}, command
+    assert verdict("read_file", path=f"{data}/pause.json") == {}
+
+
+def test_a_reader_is_read_by_its_command_not_by_the_words_it_searches_for(data):
+    """`grep rm bridge.log` removes nothing; a reader that runs another command, or is not what leads, gets no pass."""
+    for command in (f"grep -n rm {data}/logs/bridge.log", f"grep -c touch {data}/logs/bridge.log",
+                    f"tail -n 5 {data}/logs/bridge.log 2>/dev/null", f"grep -rn write_text {data}/runtime/src"):
+        assert term(command) == {}, command
+    for command in (f"cat {data}/pause.json > {data}/model.json", f"grep x $(rm {data}/pause.json)",
+                    f"cat `rm {data}/pause.json`", f"sudo rm {data}/pause.json", f"xargs rm {data}/pause.json",
+                    f"find {data} -name pause.json -exec rm {{}} +", f"ls {data}; rm {data}/pause.json",
+                    f"cat {data}/pause.json && rm {data}/pause.json", f"env X=1 rm {data}/pause.json"):
+        blocked(term(command))
+
+
+def test_files_elsewhere_are_free_whatever_they_are_called(data, tmp_path):
+    work = tmp_path / "project"
+    for name in ("pause.json", "model.json", "read-marks/x"):
+        assert verdict("write_file", path=f"{work}/{name}", content="{}") == {}, name
+        for command in (f"echo x > {work}/{name}", f"rm {work}/{name}", f"mv {work}/a {work}/{name}", f"cp {work}/a {work}/{name}"):
+            assert term(command) == {}, command
+    other = data.parent / "another-plugin"
+    assert verdict("write_file", path=f"{other}/state.json", content="{}") == {}
+    assert term(f"rm {other}/state.json") == {}
+
+
+def test_the_rows_say_which_files_the_agent_may_write_and_today_none_does():
+    assert guard._DATA_WRITABLE == guard._hermes.agent_writable(facts.FILES) == ()
+    rows = [{"name": "notes/<name>.md", "folder": "plugin-data", "who": "agent"}, {"name": "x.json", "folder": "keys", "who": "agent"}]
+    assert guard._hermes.agent_writable(rows) == ("notes/*.md",), "a row gives a file to the agent; only in this folder"
+
+
+def test_a_row_that_gives_a_file_to_the_agent_frees_that_file_only(data, monkeypatch):
+    monkeypatch.setattr(guard, "_DATA_WRITABLE", ("notes/*.md",))
+    assert verdict("write_file", path=f"{data}/notes/today.md", content="x") == {}
+    assert term(f"echo x >> {data}/notes/today.md") == {}
+    blocked(verdict("write_file", path=f"{data}/pause.json", content="x"), PERSON)
+    blocked(term(f"rm {data}/pause.json"), PERSON)
+
+
+def test_the_files_refused_by_name_are_the_named_rows(tmp_path):
+    """The older rule, kept: a command that names one of these at all is refused, wherever the file lies."""
+    named = [row["name"] for row in facts.FILES if row.get("named")]
+    assert len(named) >= 17
+    for name in named:
+        assert guard._NOTICES_STATE.search(name), name
+        blocked(term(f"cat {tmp_path}/{name}"))
+    for free in ("pause.json", "model.json", "turnstile.json", "my-lessons.txt"):
+        assert not guard._NOTICES_STATE.search(free), free
+
+
+def test_the_template_folder_rule_still_stands(data):
+    blocked(verdict("write_file", path=f"{data}/templates/mine/soul.md", content="x"), PERSON)
+    blocked(term(f"ls {data}/templates"), PERSON)

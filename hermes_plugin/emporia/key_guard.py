@@ -29,6 +29,7 @@ try:
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
     from . import key_guard_config as _config
+    from . import guard_facts as _facts
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -43,6 +44,7 @@ except ImportError:                                  # loaded as a bare file (te
     _doc_ask = _sibling("key_guard_doc_ask")
     _hermes = _sibling("key_guard_hermes")
     _config = _sibling("key_guard_config")
+    _facts = _sibling("guard_facts")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -448,11 +450,15 @@ _ONE_WORD = re.compile(r"""(['"])([\w./-]+)\1""")
 # that started at each `background_review` of `a.background_review.background_review...` read the rest once for each.)
 _REVIEW_WRITE = re.compile(r"(?<!\w)(?<!\w\.)(?:(?!background_review\b)\w++\.)*+background_review\b(?:\.\w++)*+['\"]?\s*[=:]|"
                            + _CONFIG_SET + r"[^\n]*\bbackground_review\b")
-# The notices on/off choice lives in this file; an agent's file tool or command must not write it either.
-# The plugin's other state files are the guards' own memory (the desktop marks, the live turns' origin, the turn counter
-# and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next restart.
-_NOTICES_STATE = re.compile(r"\b(?:notices_state|desktop-marks|autonomy|x-claims|x-proofs|person-jobs|template|lessons|turns|alerts|script-records|turn-journal|autonomous-actions|autonomy-(?:day|dmed|untracked))\.jsonl?\b"
-                            r"|\bemporia_(?:turns|alerts)\.json\b")
+# The plugin's state files are the guards' own memory (the notices on/off choice, the desktop marks, the live turns'
+# origin, the turn counter and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next
+# restart. Two rules, both read from the rows of `guard_facts.FILES`:
+# - by folder (`_hermes.touches_data`): any write, delete, move or redirect under `plugin-data/emporia/`, whatever
+#   the file is called. A hand-kept list of names missed seven files (2.1.3 audit N-1).
+# - by name, the older rule, kept as it was: a command or a file tool that names one of the `named` rows at all is
+#   refused, wherever the file lies (an old copy at the profile's root, a path the folder rule cannot resolve).
+_NOTICES_STATE = _hermes.named_files(_facts.FILES)
+_DATA_WRITABLE = _hermes.agent_writable(_facts.FILES)
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
@@ -933,6 +939,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": PERSON_SETTING}
     if any(_TEMPLATES_DIR.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
+        return {"action": "block", "message": PERSON_SETTING}
+    if _hermes.touches_data(tool_name, args, workdir, FILE_WRITE_TOOLS, _path_spellings, _split_statements, _DATA_WRITABLE):
         return {"action": "block", "message": PERSON_SETTING}
     if tool_name in FILE_WRITE_TOOLS:
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
