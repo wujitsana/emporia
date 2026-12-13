@@ -127,6 +127,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/happening"): "viewer",
     ("GET", "/labs/{slug}/board"): "viewer",
     ("GET", "/labs/{slug}/overview"): "viewer",
+    ("GET", "/labs/{slug}/patches"): "viewer",
     ("GET", "/labs/{slug}/threads"): "viewer",
     ("GET", "/payments/settlements"): "viewer",
     ("GET", "/payments/settlements/{session_id}"): "viewer",

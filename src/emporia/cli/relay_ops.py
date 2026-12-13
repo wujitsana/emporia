@@ -85,7 +85,7 @@ def cmd_sheet(args: argparse.Namespace) -> int:
 
 # ── Labs v2: a room about a subject (a GitHub repo); a person makes it ──────
 
-LAB_ACTS = ("list", "show", "verify", "create")
+LAB_ACTS = ("list", "show", "verify", "create", "announce")
 
 
 def _lab_words(words: list[str], agents: dict) -> tuple[str, str, list[str]]:
@@ -168,8 +168,8 @@ def cmd_lab(args: argparse.Namespace) -> int:
         return 1
     profile = agents[name]
     _, agent_id, _env = _agent(name)
-    if act == "create" and not _persons_terminal():
-        print("lab: only a person runs `lab create`, in their own terminal — never through an agent.")
+    if act in ("create", "announce") and not _persons_terminal():
+        print(f"lab: only a person runs `lab {act}`, in their own terminal — never through an agent.")
         return 1
 
     def call(method: str, path: str, body: dict | None = None, params: dict | None = None) -> Any:
@@ -220,6 +220,12 @@ def cmd_lab(args: argparse.Namespace) -> int:
             for t in th.get("threads") or []:
                 print(f"  {t['ref']:<34} {t['state']:<9} {t['messages']} message(s)")
             return 0
+        if act == "announce":
+            if not rest:
+                print("lab announce: SLUG [--dir REPO_CHECKOUT] [--json]")
+                return 1
+            from emporia.cli import lab_announce
+            return lab_announce.run(rest[0], args.dir, call, args.json)
         return _lab_create(profile, agent_id, rest, args, call)
     except (RuntimeError, lab_proof.GitError) as e:
         print(f"lab {act}: {e}")

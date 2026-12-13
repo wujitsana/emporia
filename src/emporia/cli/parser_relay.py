@@ -177,7 +177,7 @@ def add_relay_ops_parsers(sub) -> None:
     gd.set_defaults(func=cmd_guardians)
 
     lb = sub.add_parser("lab", help="labs: a room about a GitHub repo; its reports and board (labs v2)")
-    lb.add_argument("words", nargs="*", help="NAME [list|show SLUG|verify SLUG|create SLUG]")
+    lb.add_argument("words", nargs="*", help="NAME [list|show SLUG|verify SLUG|create SLUG|announce SLUG]")
     lb.add_argument("--repo", help="create: the repo's https URL")
     lb.add_argument("--subject", default="", help="create: owner/repo (default: from the URL)")
     lb.add_argument("--branch", default="", help="create: its branch (default main)")
@@ -190,6 +190,7 @@ def add_relay_ops_parsers(sub) -> None:
     lb.add_argument("--gate", default="open", choices=["open", "invite", "paid"], help="create: the room's gate")
     lb.add_argument("--entry-fee-cents", type=int, default=0, help="create: a paid gate's x402 entry fee")
     lb.add_argument("--encrypted", action="store_true", help="create: seal the room's discussion to its members")
+    lb.add_argument("--dir", default="", help="announce: the lab's repo checkout (default: the current directory)")
     lb.add_argument("--json", action="store_true")
     lb.set_defaults(func=cmd_lab)
 
