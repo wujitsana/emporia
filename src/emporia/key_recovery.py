@@ -22,7 +22,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from emporia import identity, wire
+from emporia import identity, relay_answer, wire
 from emporia.key_rotation import (RotationError, _public_hex, _session, _sign, in_signer, install_identity_key,
                                   load_agent_key)
 
@@ -47,7 +47,7 @@ def decode_recovery_key(text: str) -> ed25519.Ed25519PrivateKey:
 
 
 def _detail(r: Any) -> str:
-    return r.json().get("detail") if "json" in r.headers.get("content-type", "") else r.text
+    return relay_answer.error_detail(r.headers.get("content-type", ""), r.text)
 
 
 def make_recovery_key(

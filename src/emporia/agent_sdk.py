@@ -2676,8 +2676,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                           say: str = "") -> dict[str, Any]:
         """A move as the shared clients want it: a dict with `success`, never a raise."""
         try:
-            from emporia.mcp_surface import relay_body     # the relay's answer is data: it never sets `success`
-            return {"success": True, **relay_body(await self._submit_simultaneous(session_id, action_type, payload,
+            from emporia import relay_answer     # the relay's answer is data: it never sets `success`
+            return {"success": True, **relay_answer.body(await self._submit_simultaneous(session_id, action_type, payload,
                                                                                   rationale, say=say))}
         except httpx.HTTPStatusError as e:
             try:
