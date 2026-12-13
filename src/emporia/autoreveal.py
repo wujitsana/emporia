@@ -377,7 +377,8 @@ class AutoReveal:
                 return "failed"
 
     def turn_handed(self, session_id: str, relay: str = "") -> str:
-        """B-DUE-3: the relay's `your_turn` frame is about to go on to the model: keep the table's log head as one the model
+        """B-DUE-3: the bridge has just handed the model a `your_turn` notice (after every gate that can drop a wake: the
+        playbook, the wake mode, a quiet thread, the brake, the turn cap and pause): keep the table's log head as one the model
         was handed its turn at (a read, no model turn of its own). Only this, or the model's own read of the table, lets this
         seat sign a lapse for its own loss on the clock. "noted", "nothing", "later" (over the pace: made by the next `look`)
         or "failed"."""
@@ -482,9 +483,7 @@ class AutoReveal:
                 and self._sends_reveal(frame.get("module_type")):       # the game is over and waits on the reveals
             return self.reveal_secret(str(frame.get("session_id") or ""), relay) == "done"
         if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") not in (TESSERACT, "emporia:tesseract:v2"):
-            if isinstance(frame, dict) and frame.get("type") == "your_turn":
-                self.turn_handed(str(frame.get("session_id") or ""), relay)      # the notice goes on to the model: note it (B-DUE-3)
-            return False
+            return False        # (a `your_turn` that goes on is noted by the bridge once it is handed over: `turn_handed`)
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"
 
     def _catch_up(self) -> None:

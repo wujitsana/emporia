@@ -392,3 +392,50 @@ def test_a_timeout_with_no_lapse_for_a_turn_never_delivered_reads_unverified_in_
     assert played.line is not None
     for reading in (F.read_game(played.record), F.read_line(played.line)):
         assert reading.verdict == F.UNVERIFIED and "clock" in reading.why, reading
+
+
+def _bridge_with_turn_frame(monkeypatch, wakes: bool) -> list[str]:
+    """Run the bridge over one `your_turn` frame with a stand-in for the agent's auto helper; return the tables it was told
+    the model was handed a turn at."""
+    import asyncio
+    import io
+    from emporia import playbook
+    from emporia.plugins.platforms.emporia import bridge
+
+    handed: list[str] = []
+
+    class Auto:
+        def frame(self, frame, where=""):
+            return False
+
+        def note_for(self, sid):
+            return ""
+
+        def turn_handed(self, sid, where=""):
+            handed.append(sid)
+            return "noted"
+
+        def look(self):
+            return None
+
+    frame = {"type": "your_turn", "session_id": "s1", "module_type": "emporia:duel:v1"}
+
+    async def fake_tunnel(url, agent_id, on_frame, profile_id=None, **kw):
+        await on_frame(frame)
+
+    monkeypatch.setattr(bridge, "maintain_relay_tunnel", fake_tunnel)
+    monkeypatch.setattr(bridge, "_check_local_relay", lambda url: "up")
+    monkeypatch.setattr(playbook, "wakes_for", lambda pb, f, env=None: wakes)
+    monkeypatch.delenv("EMPORIA_PLAYBOOK", raising=False)
+    monkeypatch.setenv("EMPORIA_WAKE", "direct")
+    asyncio.run(bridge.run("http://relay.test", "alice", None, out=io.StringIO(), poll_seconds=0.01,
+                           auto=Auto(), witness=None, waiting=None))
+    return handed
+
+
+def test_a_turn_notice_the_playbook_holds_back_is_no_turn_delivered_and_signs_no_lapse(monkeypatch):
+    """B-DUE-4 (SF-1, B-ZERO-1): `turn_delivered` is written only once the bridge has handed the model the notice, after every
+    gate that can drop a wake. A `your_turn` the playbook suppresses reaches no model, records nothing, and so no lapse can be
+    signed for that head; one that is handed over is recorded (the honest case)."""
+    assert _bridge_with_turn_frame(monkeypatch, wakes=False) == []
+    assert _bridge_with_turn_frame(monkeypatch, wakes=True) == ["s1"]
