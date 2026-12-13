@@ -144,7 +144,7 @@ async def _end_on_time(module, s: dict) -> str:
                           extra={"session_id": s.get("session_id"), "module_type": s.get("module_type"),
                                  "error": f"{type(e).__name__}: {e}"})
         return SKIPPED
-    if is_over and not lost and _spared_for_restart(module, state, outcome):
+    if is_over and not lost and _spared_for_restart(module, s["session_id"], state, outcome):
         is_over = False        # a move limit that ran out around the relay's own downtime: the table goes on for now
     if not is_over:
         await _tell_reveals_due(module, s, state)
@@ -173,30 +173,32 @@ async def _end_on_time(module, s: dict) -> str:
     return ENDED
 
 
-def _spared_for_restart(module, state: SessionState, outcome: Any) -> bool:
+def _spared_for_restart(module, session_id: str, state: SessionState, outcome: Any) -> bool:
     """Whether an end on a move limit waits because the relay started a moment ago (`restart_grace`): a seat is never timed
     out for the relay's downtime. Never a table held to due rounds (its end is a drand round, B-DUE-1: downtime moves
     nothing there), and never an end that is not a deadline's (a win, a seat's own leave)."""
     if due_rounds.keeps_to_rounds(module, state.metadata) or not due_rounds.deadline_term(outcome):
         return False
-    return restart_grace.in_grace(state.data.get("move_time_limit_s"))
+    return restart_grace.in_grace(session_id, state.data.get("move_time_limit_s"))
 
 
 def rearm_timers(limit: int = 200) -> int:
     """After a start: the in-memory timers a restart lost (a game's clock timer, its wait for a round it cannot read yet)
     for every running table that has them, from what is stored. Returns how many tables it looked at; the sweep does the
     same lazily for a table it finds without one."""
-    n = 0
+    n, running = 0, []
     for module_type in sorted(MODULE_REGISTRY):
         module = get_interaction_module(module_type)
         if not module.TIMED:
             continue
         for s in rs.active_sessions_of(module_type, limit):
             try:
+                running.append(s["session_id"])
                 _watch_table(s["session_id"], module)
                 n += 1
             except Exception:  # noqa: BLE001 — the sweep tries again
                 continue
+    restart_grace.note_running(running)      # only these were on a clock while the relay was down
     return n
 
 

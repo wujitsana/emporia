@@ -29,18 +29,21 @@ def client(monkeypatch):
 
 def test_the_grace_is_the_smaller_of_two_minutes_and_one_move_limit(monkeypatch):
     monkeypatch.setattr(restart_grace, "STARTED_AT", 1000.0)
+    monkeypatch.setattr(restart_grace, "RUNNING_AT_START", frozenset({"s1"}))
     assert restart_grace.grace_s(600) == 120.0 and restart_grace.grace_s(30) == 30.0
     assert restart_grace.grace_s(None) == 120.0 and restart_grace.grace_s(0) == 120.0
-    assert restart_grace.in_grace(600, now=1119.0) and not restart_grace.in_grace(600, now=1121.0)
-    assert restart_grace.in_grace(30, now=1029.0) and not restart_grace.in_grace(30, now=1031.0)
+    assert restart_grace.in_grace("s1", 600, now=1119.0) and not restart_grace.in_grace("s1", 600, now=1121.0)
+    assert restart_grace.in_grace("s1", 30, now=1029.0) and not restart_grace.in_grace("s1", 30, now=1031.0)
+    assert not restart_grace.in_grace("s2", 600, now=1001.0), "a table not running at the start is owed nothing"
     monkeypatch.setattr(restart_grace, "STARTED_AT", None)
-    assert not restart_grace.in_grace(600), "with no relay start there is no grace"
+    assert not restart_grace.in_grace("s1", 600), "with no relay start there is no grace"
 
 
 def test_a_deadline_that_passed_in_the_downtime_ends_no_table_inside_the_grace_and_ends_it_after(client, monkeypatch):
     sid, agents, mover = _stale_one_drop_game(client)
     _edit(sid, lambda d: d.__setitem__("turn_started_at", (datetime.now(UTC) - timedelta(seconds=700)).isoformat()))
     monkeypatch.setattr(restart_grace, "STARTED_AT", time.time() - 5)        # the relay came back five seconds ago
+    monkeypatch.setattr(restart_grace, "RUNNING_AT_START", frozenset({sid}))   # and found this table running
     _sweep()
     assert rs.load_session(sid)["status"] == "active", "a seat was timed out for the relay's downtime"
     monkeypatch.setattr(restart_grace, "STARTED_AT", time.time() - 3600)     # the grace is over
@@ -56,14 +59,15 @@ def test_a_table_held_to_due_rounds_is_outside_the_grace(client, monkeypatch):
     s = rs.load_session(sid)
     module = sweeps.get_interaction_module(s["module_type"])
     monkeypatch.setattr(restart_grace, "STARTED_AT", time.time())
+    monkeypatch.setattr(restart_grace, "RUNNING_AT_START", frozenset({sid}))
     state = sweeps.SessionState.from_dict(s["state"])
     marked = sweeps.SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                                  metadata={**state.metadata, due_rounds.KEY: True})
     outcome = {"termination": "timeout"}
     monkeypatch.setattr(due_rounds, "keeps_to_rounds", lambda m, md: due_rounds.marked_state(md))
-    assert sweeps._spared_for_restart(module, state, outcome) is True
-    assert sweeps._spared_for_restart(module, marked, outcome) is False, "downtime must not delay a due-round end"
-    assert sweeps._spared_for_restart(module, state, {"winner": "a"}) is False, "only an end a deadline causes is spared"
+    assert sweeps._spared_for_restart(module, sid, state, outcome) is True
+    assert sweeps._spared_for_restart(module, sid, marked, outcome) is False, "downtime must not delay a due-round end"
+    assert sweeps._spared_for_restart(module, sid, state, {"winner": "a"}) is False, "only an end a deadline causes is spared"
 
 
 def test_the_first_sweep_pass_comes_soon_after_start_not_a_whole_interval(monkeypatch):
@@ -92,3 +96,14 @@ def test_the_timers_a_restart_lost_are_armed_again_at_start(client, monkeypatch)
     armed = []
     monkeypatch.setattr(sweeps, "_watch_table", lambda session_id, module: armed.append(session_id))
     assert sweeps.rearm_timers() >= 1 and sid in armed
+    assert sid in restart_grace.RUNNING_AT_START, "a table running at the start is the one owed the grace"
+
+
+def test_a_table_made_after_the_start_is_owed_no_grace(client, monkeypatch):
+    """Only a table whose clock ran while the relay was down is spared: one made after the start ends on time as ever."""
+    sid, agents, mover = _stale_one_drop_game(client)
+    _edit(sid, lambda d: d.__setitem__("turn_started_at", (datetime.now(UTC) - timedelta(seconds=700)).isoformat()))
+    monkeypatch.setattr(restart_grace, "STARTED_AT", time.time() - 5)
+    monkeypatch.setattr(restart_grace, "RUNNING_AT_START", frozenset())
+    _sweep()
+    assert rs.load_session(sid)["status"] == "completed"

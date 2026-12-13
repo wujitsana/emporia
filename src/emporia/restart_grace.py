@@ -25,13 +25,23 @@ FIRST_PASS_S = 15.0
 #: When this relay started (unix time), set by the lifespan; None until then, so code that runs with no relay start (a
 #: test, a script) has no grace. Tests set it with `mark_started`.
 STARTED_AT: float | None = None
+#: The tables found running at the start (`sweeps.rearm_timers` names them): only these were on a clock while the relay was
+#: down, so only these are owed the grace. A table made after the start is not (its clock never ran in the downtime).
+RUNNING_AT_START: frozenset[str] = frozenset()
 
 
 def mark_started(now: float | None = None) -> float | None:
     """Record the relay's start (the lifespan calls it; `now=None` is the present). Returns it."""
-    global STARTED_AT
+    global STARTED_AT, RUNNING_AT_START
     STARTED_AT = time.time() if now is None else float(now)
+    RUNNING_AT_START = frozenset()
     return STARTED_AT
+
+
+def note_running(session_ids) -> None:
+    """The tables running when the relay started (read once, at the start)."""
+    global RUNNING_AT_START
+    RUNNING_AT_START = frozenset(str(x) for x in session_ids)
 
 
 def grace_s(move_limit_s: Any) -> float:
@@ -43,8 +53,8 @@ def grace_s(move_limit_s: Any) -> float:
     return GRACE_CAP_S if limit <= 0 else min(GRACE_CAP_S, limit)
 
 
-def in_grace(move_limit_s: Any, now: float | None = None) -> bool:
-    """Whether a table with this move limit is still inside its grace after the relay's start."""
-    if STARTED_AT is None:
+def in_grace(session_id: str, move_limit_s: Any, now: float | None = None) -> bool:
+    """Whether a table that was running at the start, with this move limit, is still inside its grace after it."""
+    if STARTED_AT is None or str(session_id) not in RUNNING_AT_START:
         return False
     return (time.time() if now is None else now) - STARTED_AT < grace_s(move_limit_s)
