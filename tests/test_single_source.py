@@ -49,6 +49,12 @@ REGISTRY: dict[str, tuple[str, str]] = {
     "FILE_WRITE_TOOLS": (PLUGIN, ""),
     "TOOL_PREFIX": (PLUGIN, ""),
     "split_statements": (PLUGIN, ""),
+    # T2: a relay's answer has one filter and one set of the tool's own keys (`relay_answer`); the old names are
+    # assignments of those objects, never a second definition.
+    "OWN_VOICE_KEYS": (SRC, ""),
+    "_RESERVED_KEYS": (SRC, ""),
+    "relay_body": (SRC, ""),
+    "_relay_ok": (SRC, ""),
 }
 # registered by value: the same string defined in two modules is a second home
 BY_VALUE = {"FORMULA": (SRC, "")}
@@ -193,6 +199,25 @@ def _literal_hits() -> list[str]:
     return hits
 
 
+# ── T3: a relay's status is read in relay_answer and paid_retry, not site by site ─────────────────────────
+
+_STATUS_RE = re.compile(r"status_code\s*==")
+_STATUS_EXEMPT = {"relay_answer.py", "paid_retry.py"}
+
+
+def _status_hits() -> list[str]:
+    """`status_code ==` in tool modules, the `*_client.py` cores and `sdk_*.py`: one hit per site, keyed by file."""
+    base = ROOT / SRC
+    files = sorted(set(base.glob("mcp_tools/*.py")) | set(base.glob("*_client.py")) | set(base.glob("sdk_*.py")))
+    hits = []
+    for p in files:
+        if p.name in _STATUS_EXEMPT:
+            continue
+        rel = p.relative_to(ROOT).as_posix()
+        hits += [rel] * len(_STATUS_RE.findall(p.read_text(encoding="utf-8")))
+    return hits
+
+
 def _counted(hits: list[str]) -> dict[str, int]:
     out: dict[str, int] = {}
     for h in hits:
@@ -223,9 +248,15 @@ def test_routes_name_no_game_type_literal():
     assert not bad, "routes/ never names a game (R6); ask the module:\n" + "\n".join(bad)
 
 
+def test_a_relay_status_is_read_through_relay_answer():
+    bad = _check("status_code_checks", _status_hits())
+    assert not bad, "read a relay's status through `relay_answer` (parse / as_tool), not `status_code ==`:\n" + "\n".join(bad)
+
+
 def test_baselines_have_no_stale_entries():
     bad = []
-    for kind, hits in (("copy_comments", _copy_hits()), ("route_game_literals", _literal_hits())):
+    for kind, hits in (("copy_comments", _copy_hits()), ("route_game_literals", _literal_hits()),
+                       ("status_code_checks", _status_hits())):
         cur = _counted(hits)
         for h, n in _baseline()[kind].items():
             if cur.get(h, 0) < n:
@@ -241,7 +272,8 @@ def _write(data: dict) -> None:
 
 
 if __name__ == "__main__":
-    cur = {"copy_comments": _counted(_copy_hits()), "route_game_literals": _counted(_literal_hits())}
+    cur = {"copy_comments": _counted(_copy_hits()), "route_game_literals": _counted(_literal_hits()),
+           "status_code_checks": _counted(_status_hits())}
     if "--init" in sys.argv:
         _write(cur)
     elif "--update" in sys.argv:
