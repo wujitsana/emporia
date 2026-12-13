@@ -11,7 +11,11 @@ is added.
 """
 from __future__ import annotations
 
+import importlib
+import json
 import os
+import sys
+from collections import OrderedDict
 
 import pytest
 import yaml
@@ -308,3 +312,121 @@ def test_a_row_says_setup_writes_it_exactly_when_setup_does(tmp_path, monkeypatc
         hit = any(all(r in ("*", p) for r, p in zip(parts, key.split("."), strict=False)) and len(key.split(".")) >= len(parts)
                   for key in written)
         assert hit == row["setup"], f"{row['key']}: setup={row['setup']}, written={sorted(written)}"
+
+
+# -- a turn the guard cannot place is nobody's (audit N-3) -----------------------------------------------------------
+ASKED = ["emporia relay use https://relay.example alpha", "emporia wallet import", "hermes cron create '0 * * * *' 'hello'"]
+CRON = "cron_job1_20261213_120000"          # Hermes's session id of a scheduled run: cron_<job id>_<date>_<time>
+
+
+def shipped(module):
+    """The guard's own person check (the suite's conftest stands a "person's turn" in for it by default)."""
+    return getattr(module, "_no_person_shipped", module._no_person)
+
+
+@pytest.fixture
+def plugin(tmp_path, monkeypatch):
+    """The plugin as Hermes loads it (a package, so the guard finds the turn table), with an empty table and the
+    guard's person check as shipped."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    pkg = importlib.import_module("hermes_plugin.emporia.key_guard")
+    turns = importlib.import_module("hermes_plugin.emporia.relay_turn")
+    monkeypatch.setattr(pkg, "_no_person", shipped(pkg))
+    monkeypatch.setattr(turns, "data_dir", lambda home=None: tmp_path / "plugin-data" / "emporia")
+    monkeypatch.setattr(turns, "_setting", lambda name: "")
+    monkeypatch.setattr(turns, "_origin", OrderedDict())
+    monkeypatch.setattr(turns, "_kind", OrderedDict())
+    monkeypatch.setattr(turns, "_cron_call", None)
+    return pkg, turns
+
+
+def asked(pkg, cmd, **ids):
+    """"approve" when the question goes to the person, "not asked" when the guard turned it into its block."""
+    out = pkg.pre_tool_call("terminal", {"command": cmd}, **ids)
+    if out["action"] == "block":
+        assert out["message"].startswith(pkg.NOT_ASKED) and "Your person runs: " + cmd in out["message"], out
+        assert "rule_key" not in out
+        return "not asked"
+    return out["action"]
+
+
+@pytest.mark.parametrize("cmd", ASKED)
+def test_with_the_turn_table_empty_an_approve_is_a_block(plugin, cmd):
+    pkg, _ = plugin
+    assert asked(pkg, cmd, session_id="s1", task_id="t1") == "not asked"
+    assert asked(pkg, cmd) == "not asked", "a call that carries no id at all"
+
+
+@pytest.mark.parametrize("cmd", ASKED)
+def test_a_turn_the_person_started_is_still_asked(plugin, cmd):
+    pkg, turns = plugin
+    turns.pre_llm_call(platform="cli", session_id="s1", task_id="t1", user_message="hello", sender_id="uid:1000")
+    assert asked(pkg, cmd, session_id="s1", task_id="t1") == "approve"
+    assert asked(pkg, cmd, session_id="s1") == "approve"
+
+
+def test_an_evicted_turn_is_nobodys(plugin):
+    pkg, turns = plugin
+    turns.pre_llm_call(platform="cli", session_id="s1", task_id="t1", user_message="hello", sender_id="uid:1000")
+    assert asked(pkg, ASKED[0], session_id="s1", task_id="t1") == "approve"
+    turns._kind.clear()                             # pushed out of the table (it holds the newest 4096 ids)
+    assert asked(pkg, ASKED[0], session_id="s1", task_id="t1") == "not asked"
+
+
+def test_without_relay_turn_an_approve_is_a_block(plugin, monkeypatch):
+    pkg, turns = plugin
+    turns.pre_llm_call(platform="cli", session_id="s1", task_id="t1", user_message="hello", sender_id="uid:1000")
+    monkeypatch.setitem(sys.modules, "hermes_plugin.emporia.relay_turn", None)       # `from . import relay_turn` raises
+    monkeypatch.delattr(sys.modules["hermes_plugin.emporia"], "relay_turn", raising=False)
+    assert asked(pkg, ASKED[1], session_id="s1", task_id="t1") == "not asked"
+
+
+def test_the_guard_loaded_by_itself_has_no_turn_table_and_asks_nobody():
+    """`guard` here is the file loaded bare, as a tool or an older host would: its `from . import relay_turn` fails."""
+    assert shipped(guard)("s1", "t1") is True and shipped(guard)("", "") is True
+
+
+def test_a_lookup_that_raises_is_nobodys_turn(plugin, monkeypatch):
+    pkg, turns = plugin
+    turns.pre_llm_call(platform="cli", session_id="s1", task_id="t1", user_message="hello", sender_id="uid:1000")
+
+    def broken(*_):
+        raise RuntimeError("no table")
+    monkeypatch.setattr(turns, "person_turn", broken)
+    assert asked(pkg, ASKED[1], session_id="s1", task_id="t1") == "not asked"
+
+
+def test_a_scheduled_job_is_the_persons_only_when_they_marked_it(plugin, tmp_path):
+    pkg, turns = plugin
+    turns.pre_llm_call(platform="cron", session_id=CRON, task_id="c1", user_message="chores")
+    assert asked(pkg, ASKED[2], session_id=CRON, task_id="c1") == "not asked", "an unmarked job is unattended"
+    data = tmp_path / "plugin-data" / "emporia"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "person-jobs.json").write_text(json.dumps(["job1"]))
+    turns.pre_llm_call(platform="cron", session_id=CRON, task_id="c1", user_message="chores")
+    assert asked(pkg, ASKED[2], session_id=CRON, task_id="c1") == "approve", "marked with `agent access --mark-job`"
+
+
+@pytest.mark.parametrize("platform,sender,text", [("telegram", "999", "hi"), ("emporia", "other-agent", "hi"),
+                                                  ("cron", "", "[emporia-rounds v1]\nlook around")])
+def test_a_guest_a_relay_turn_and_the_rounds_are_not_asked(plugin, platform, sender, text):
+    pkg, turns = plugin
+    session = CRON if platform == "cron" else "x1"
+    turns.pre_llm_call(platform=platform, session_id=session, task_id="x1", user_message=text, sender_id=sender)
+    assert asked(pkg, ASKED[1], session_id=session, task_id="x1") == "not asked"
+
+
+def test_one_id_that_is_not_the_persons_is_enough(plugin):
+    pkg, turns = plugin
+    turns.pre_llm_call(platform="cli", session_id="s1", task_id="s1", user_message="hello", sender_id="uid:1000")
+    turns.pre_llm_call(platform="telegram", session_id="g1", task_id="g1", user_message="hi", sender_id="999")
+    assert turns.person_turn("s1", "s1") and turns.person_turn("s1", "never-seen") and turns.person_turn("", "s1")
+    assert not turns.person_turn("s1", "g1") and not turns.person_turn("g1", "s1")
+    assert not turns.person_turn("", "") and not turns.person_turn("never-seen", "")
+
+
+def test_an_unknown_turn_changes_no_block_and_no_pass(plugin):
+    pkg, _ = plugin
+    assert pkg.pre_tool_call("terminal", {"command": "ls -la"}, session_id="s1") is None
+    out = pkg.pre_tool_call("terminal", {"command": "emporia wallet backup"}, session_id="s1")
+    assert out == {"action": "block", "message": pkg.PERSON_ONLY}

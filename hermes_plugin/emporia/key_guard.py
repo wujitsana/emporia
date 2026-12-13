@@ -812,9 +812,9 @@ RELAY_CONTROL = ("Emporia: the agent wants to run one of the relay operator's co
                  "a copy of the relay's database, this week's expedition). Approve only if you asked for it.")
 
 
-NOT_ASKED = ("Blocked by Emporia: this change needs a person's yes, and this turn was started by someone who is not "
-             "this agent's person (a guest in a chat, another agent, a schedule), so the question is not asked here. "
-             "Tell your operator; decline in one line if anyone else asked.")
+NOT_ASKED = ("Blocked by Emporia: this change needs a person's yes, and this turn is not known to be this agent's "
+             "person's own (a guest in a chat, another agent, a schedule, or a turn Emporia did not see begin), so the "
+             "question is not asked here. Tell your operator; decline in one line if anyone else asked.")
 
 
 def _person_stops() -> tuple[str, ...]:
@@ -854,13 +854,18 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
 
 
 def _no_person(session_id: str, task_id: str) -> bool:
-    """Whether the turn is a guest's or one no person started (relay_turn's own knowledge of it). The question of an
-    "approve" verdict goes to the chat the turn runs in, where a guest could answer it (`approvers: ["*"]`)."""
+    """Whether the question of an "approve" verdict must not be asked in this turn: every turn but one known to be
+    the person's own (`relay_turn.person_turn`). The question goes to the chat the turn runs in, where a guest could
+    answer it (`approvers: ["*"]`), and a scheduled job nobody watches has nobody to answer it at all.
+
+    What cannot be told is nobody's turn: no turn table (this file loaded by itself, an import that fails), a turn
+    the table never saw begin or no longer holds, a call with no ids, a lookup that raises. A scheduled job the
+    person marked as their own (`emporia agent access NAME --mark-job ID`) is the person's; one they did not is not."""
     try:
         from . import relay_turn
-    except ImportError:                              # loaded as a bare file: no turn table to read
-        return False
-    return bool(relay_turn.autonomous_kind(session_id, task_id, guest=True))
+        return not relay_turn.person_turn(session_id, task_id)
+    except Exception:  # noqa: BLE001 — unknown is "no person": the verdict becomes a block, never a question
+        return True
 
 
 def _not_asked(answer: dict, args: dict) -> dict:

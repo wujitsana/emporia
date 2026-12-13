@@ -141,6 +141,12 @@ os.environ.update(TEST_ENVIRONMENT)
 import tests.sample_game  # noqa: F401
 from emporia import relay_state
 
+# The key guard reads a turn it cannot place as nobody's, and nearly every test calls it with no turn at all: here a
+# call is the person's own turn unless a test says otherwise (tests/helpers/plugin.py says how and why).
+from tests.helpers.plugin import person_turns_by_default
+
+person_turns_by_default()
+
 
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(TEST_ROOT, ignore_errors=True)
