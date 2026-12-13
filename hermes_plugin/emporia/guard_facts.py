@@ -334,6 +334,11 @@ FILES = (
     {"name": ".emporia-copies.json", "folder": "profile", "who": "runtime", "disclose": True,
      "holds": "in the profile's `skills/` folder, an older installer's record of the skill copies it made: this "
               "release never writes it, and `emporia agent refresh` moves it to the profile's backups"},
+    {"name": "cron/jobs.json", "folder": "profile", "who": "person", "disclose": True,
+     "holds": "Hermes's own file of scheduled jobs, in `<profile>/cron/`: Emporia writes nothing there (`hermes cron` "
+              "does, and an agent's file tools are refused). The key guard reads it, read only, when a call changes a "
+              "scheduled job, to tell Emporia's jobs from the person's, and `emporia doctor` reads it to compare the "
+              "rounds job's prompt by hash"},
     {"name": "emporia-relay.pid", "folder": "profile", "who": "person", "disclose": True,
      "holds": "in `<profile>/home/.hermes/`, only where the person runs `emporia relay start` from the profile: "
               "the process id of that local relay"},

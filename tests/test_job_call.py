@@ -125,7 +125,7 @@ def test_a_create_that_carries_a_rounds_marker_is_blocked_everywhere(world, turn
 def test_a_script_no_agent_or_workdir_job_outside_the_persons_turn_says_why(world, risky, action, turn):
     args = tool_args(action, PLAIN_ID if action == "update" else "", **risky)
     assert verdict(world[0], "cronjob_manage", args, turn) == "outside"
-    assert verdict(world[0], "cronjob_manage", args, "person") == "pass"
+    assert verdict(world[0], "cronjob_manage", args, "person") == "approve"     # a job that runs outside every hook is a question, as the terminal form is (int-217 S-8d)
 
 
 @pytest.mark.parametrize("turn", [t for t in TURNS if t != "person"])
