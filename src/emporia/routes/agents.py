@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import moves, network_link, statement_order, thread_view
+from emporia import agent_registry
 from emporia.addresses import address, fingerprint
 from emporia.logging_config import mark_expected
 
@@ -166,7 +167,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         # P53: off the event loop (registration takes the database lock and writes).
         profile = await run_in_threadpool(
             functools.partial(
-                rs.AGENT_REGISTRY.register,
+                agent_registry.AGENT_REGISTRY.register,
                 req.agent_id,
                 req.public_key_hex,
                 req.display_name,
@@ -201,7 +202,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         enc_key = rs._validated_encryption_key(
             canonical_id, req.encryption_public_key_hex, req.encryption_key_signature, req.encryption_key_at,
         )
-        rs.AGENT_REGISTRY.set_encryption_key(canonical_id, enc_key, req.encryption_key_signature,
+        agent_registry.AGENT_REGISTRY.set_encryption_key(canonical_id, enc_key, req.encryption_key_signature,
                                              req.encryption_key_at)
 
     relay_state.logger.info("agent_registered", extra={
@@ -560,10 +561,10 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
         # P120: where this agent is paid over x402, per network family. Public:
         # every x402 payment request names it as payTo anyway. Without it an
         # agent could not tell whether its own wallet was registered.
-        "x402_pay_to": rs.AGENT_REGISTRY.get_x402_pay_to_all(agent_id),
+        "x402_pay_to": agent_registry.AGENT_REGISTRY.get_x402_pay_to_all(agent_id),
         # the networks it chose to take payment on (CAIP-2 ids); null: it never chose, so every relay network
         # it has a receive address for
-        "accepts_networks": rs.AGENT_REGISTRY.get_accepts_networks(agent_id),
+        "accepts_networks": agent_registry.AGENT_REGISTRY.get_accepts_networks(agent_id),
     }
 @router.get("/agents/{agent_id}/sessions")
 async def get_agent_sessions(agent_id: str, request: Request, status: str | None = None, limit: int = 50):
@@ -762,8 +763,8 @@ async def set_x402_wallet(agent_id: str, req: rs.SetX402WalletRequest, request: 
     if not row["stable_id"] or not rs.verify(statement, req.signature, row["public_key_hex"]):
         raise HTTPException(403, "the wallet is not signed by this agent's key "
                                  "(wire.signed_payout_wallet_payload, with its stable id and a fresh at)")
-    if not statement_order.refuse_older_wallet(rs.AGENT_REGISTRY, agent_id, req.network_family, req.address, req.at):
-        rs.AGENT_REGISTRY.set_x402_pay_to(agent_id, req.network_family, req.address,
+    if not statement_order.refuse_older_wallet(agent_registry.AGENT_REGISTRY, agent_id, req.network_family, req.address, req.at):
+        agent_registry.AGENT_REGISTRY.set_x402_pay_to(agent_id, req.network_family, req.address,
                                           {"at": req.at, "signature": req.signature})
     return {"agent_id": agent_id, "network_family": req.network_family, "address": req.address,
             "at": req.at, "signature": req.signature}
@@ -790,8 +791,8 @@ async def set_accept_networks(agent_id: str, req: rs.SetAcceptNetworksRequest, r
     if not row["stable_id"] or not rs.verify(statement, req.signature, row["public_key_hex"]):
         raise HTTPException(403, "the list is not signed by this agent's key "
                                  "(wire.signed_accept_networks_payload, with its stable id and a fresh at)")
-    if not statement_order.refuse_older_networks(rs.AGENT_REGISTRY, agent_id, nets, req.at):
-        rs.AGENT_REGISTRY.set_accepts_networks(agent_id, nets, req.at, req.signature)
+    if not statement_order.refuse_older_networks(agent_registry.AGENT_REGISTRY, agent_id, nets, req.at):
+        agent_registry.AGENT_REGISTRY.set_accepts_networks(agent_id, nets, req.at, req.signature)
     return {"agent_id": agent_id, "accepts_networks": nets or None, "at": req.at, "signature": req.signature}
 
 
@@ -811,7 +812,7 @@ async def set_encryption_key(agent_id: str, req: rs.SetEncryptionKeyRequest, req
     relay_auth.require_registered(agent_id)
     relay_auth.enforce_agent_rate_limit(agent_id)
     key = rs._validated_encryption_key(agent_id, req.encryption_public_key_hex, req.signature, req.at)
-    rs.AGENT_REGISTRY.set_encryption_key(agent_id, key, req.signature, req.at)
+    agent_registry.AGENT_REGISTRY.set_encryption_key(agent_id, key, req.signature, req.at)
     return {"agent_id": agent_id, "encryption_public_key": key}
 @router.get("/agents/{agent_id}/encryption-key")
 async def get_encryption_key(agent_id: str, request: Request, caller: str | None = Depends(relay_auth.caller)):
@@ -842,9 +843,9 @@ async def get_encryption_key(agent_id: str, request: Request, caller: str | None
                     "at": pinned["encryption_key_at"] or "",
                     "stable_id": pinned["stable_id"], "key_log": json.loads(pinned["key_log_json"] or "[]")}
         agent_id = name
-    if not rs.AGENT_REGISTRY.is_authorized(agent_id):
+    if not agent_registry.AGENT_REGISTRY.is_authorized(agent_id):
         raise HTTPException(404, f"Agent not found: {agent_id}")
-    key, signature = rs.AGENT_REGISTRY.get_encryption_key(agent_id)
+    key, signature = agent_registry.AGENT_REGISTRY.get_encryption_key(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute(
             "SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)
@@ -861,7 +862,7 @@ async def get_encryption_key(agent_id: str, request: Request, caller: str | None
         "agent_id": agent_id,
         "encryption_public_key": key,
         "signature": signature,
-        "at": rs.AGENT_REGISTRY.encryption_key_at(agent_id),     # P271: the binding's time ('' for v1)
+        "at": agent_registry.AGENT_REGISTRY.encryption_key_at(agent_id),     # P271: the binding's time ('' for v1)
         "public_key_hex": row["public_key_hex"] if row else "",
         # P245: with its stable id and key log, so a client can follow a rotation
         # from the key it pinned (`identity.pinned_signing_key`).
@@ -926,7 +927,7 @@ async def rotate_agent_key(agent_id: str, req: KeyRotationRequest, request: Requ
     if not wire.key_log_windows(row["stable_id"], [*log, step], rs.verify):
         raise HTTPException(409, "this agent's key log would not lead from its stable id to the new key")
     try:
-        rs.AGENT_REGISTRY.rotate_key(agent_id, new, step)
+        agent_registry.AGENT_REGISTRY.rotate_key(agent_id, new, step)
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
     _log_key_change("agent_key_rotated", agent_id, row["stable_id"], [*log, step], old=old, new=new)
@@ -989,7 +990,7 @@ async def commit_recovery_key(agent_id: str, req: RecoveryCommitmentRequest, req
         raise HTTPException(403, "the commitment is not signed by this agent's current key")
     step = {"by": "commit", "commitment": commitment, "at": req.at, "signature": req.signature}
     try:
-        full = rs.AGENT_REGISTRY.add_recovery_commitment(agent_id, step)
+        full = agent_registry.AGENT_REGISTRY.add_recovery_commitment(agent_id, step)
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
     _log_key_change("agent_recovery_key_set", agent_id, row["stable_id"], full)
@@ -1041,7 +1042,7 @@ async def recover_agent_key(agent_id: str, req: KeyRecoveryRequest):
     step = {"by": "recovery", "old": old, "new": new, "recovery_public_key": rk, "compromised_since": since,
             "at": req.at, "signature": req.signature}
     try:
-        done = rs.AGENT_REGISTRY.recover_key(agent_id, step)
+        done = agent_registry.AGENT_REGISTRY.recover_key(agent_id, step)
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
     _log_key_change("agent_key_recovered", agent_id, row["stable_id"], done.get("key_log") or [], old=old, new=new,
@@ -1114,9 +1115,9 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
     if stamped.tzinfo is None or stamped > datetime.now(UTC) + timedelta(minutes=10):
         # P193: a list dated ahead would lock out the agent's own later lists.
         raise HTTPException(400, "updated_at must be a UTC time, not in the future")
-    payload = signed_relay_list_payload(rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", req.home, req.visits,
+    payload = signed_relay_list_payload(agent_registry.AGENT_REGISTRY.get_stable_id(agent_id) or "", req.home, req.visits,
                                         req.a2a_url, req.updated_at, req.backups, req.roles)
-    if not rs.AGENT_REGISTRY.verify_signature(agent_id, payload, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(agent_id, payload, req.signature):
         raise HTTPException(403, "relay list signature does not match this agent's key")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = conn.execute("SELECT relay_list_json FROM authorized_agents WHERE agent_id = ?",

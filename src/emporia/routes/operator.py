@@ -34,6 +34,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from emporia import progression, relay_modules
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.textcut import cut_at_word
@@ -498,7 +499,7 @@ async def operator_ungroup(request: Request,
         raise HTTPException(400, 'name two different agents: {"a": "AGENT", "b": "OTHER"}')
     from emporia import operators
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        done = operators.unlink(conn, a, b, rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
+        done = operators.unlink(conn, a, b, agent_registry.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
     if not done:
         raise HTTPException(404, f"no network group holds {a} and {b}: they are not grouped by network (an operator "
                                  "label is the agent's own, and is not touched here)")
@@ -522,7 +523,7 @@ async def operator_release_label(request: Request,
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = agent_rows.stable_id_row(conn, who)
         done = bool(row) and operators.release_label(conn, row["stable_id"], label,
-                                                     rs.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
+                                                     agent_registry.AGENT_REGISTRY.get_stable_id(caller) or caller, _now())
     if not done:
         raise HTTPException(404, f"{who}'s label history holds no {label} (never held, held now, or released already)")
     rs.forget_who()

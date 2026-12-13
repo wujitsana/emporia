@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from emporia import relay_auth
+from emporia import agent_registry
 from emporia import relay_server as rs
 from emporia import wire
 from emporia.game_kit import world
@@ -88,7 +89,7 @@ def _verify(game: world.WorldGame, caller: str, action: str, scope: str, body: d
         row = agent_rows.stable_id_row(conn, caller)
     stable = str((row["stable_id"] if row else "") or "")
     signed = wire.signed_game_act_payload(rs.relay_id(), game.NAME, action, scope, body, stable, at)
-    if not signature or not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):
+    if not signature or not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, signature):
         raise HTTPException(403, "the signature does not verify against your key")
     return signed
 

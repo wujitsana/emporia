@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from emporia import relay_auth
+from emporia import agent_registry
 from emporia import relay_server as rs
 from emporia import session_audit, turn_witness
 from emporia.routes import beacon as beacon_route
@@ -106,7 +107,7 @@ def _signed_creation(s: dict[str, Any]) -> dict[str, Any]:
     return {"creator": creator,
             # `settings` (2.1.3): the settings and guards the player signed with its entry, when it signed any
             "joins": {p: {"at": signed[p]["join_at"], "signature": signed[p]["join_signature"],
-                          "stable_id": rs.AGENT_REGISTRY.get_stable_id(p) or "",
+                          "stable_id": agent_registry.AGENT_REGISTRY.get_stable_id(p) or "",
                           **({"settings": claims[p]} if claims.get(p) else {})}
                       for p in s["participants"] if p in signed},
             "unsigned": [p for p in s["participants"] if p not in signed]}
@@ -150,11 +151,11 @@ async def get_session_encryption_keys(session_id: str, request: Request):
             "keys": rs._room_member_encryption_keys(SimpleNamespace(members=list(s["participants"]))),
             "creator": s["participants"][0] if s["participants"] else "",
             "joins": {r["agent_id"]: {"at": r["join_at"], "signature": r["join_signature"],
-                                      "stable_id": rs.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or "",
+                                      "stable_id": agent_registry.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or "",
                                       **({"settings": claims[r["agent_id"]]} if claims.get(r["agent_id"]) else {})}
                       for r in joins if r["join_signature"]},
             "leaves": [{"agent_id": r["agent_id"], "at": r["at"], "signature": r["signature"],
-                        "stable_id": rs.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or ""} for r in leaves]}
+                        "stable_id": agent_registry.AGENT_REGISTRY.get_stable_id(r["agent_id"]) or ""} for r in leaves]}
 
 
 # The modules of this package call each other when a route runs, never while they load, so the

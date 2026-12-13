@@ -5,10 +5,10 @@ gets."""
 
 from __future__ import annotations
 
+from emporia import agent_registry
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from emporia import relay_server as rs
 
 router = APIRouter()
 
@@ -50,7 +50,7 @@ async def shared_topic_post_in(slug: str, request: Request):
     from emporia import shared_topics as st
     body = await request.body()
     peer = await fd.verified_peer(request, body, "topics")
-    if not rs.AGENT_REGISTRY.check_rate_limit(f"peer:{peer}"):
+    if not agent_registry.AGENT_REGISTRY.check_rate_limit(f"peer:{peer}"):
         raise HTTPException(429, "too many requests from that relay")
     try:
         req = TopicPostIn.model_validate_json(body)

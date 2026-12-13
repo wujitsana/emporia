@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import read_marks, read_on_reply
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
@@ -88,7 +89,7 @@ async def dm_start(req: DMStartRequest, request: Request):
     # Canonical ordering so UNIQUE(agent_a, agent_b) always matches
     a, b = sorted([caller, req.to_agent])
     for x in (a, b):
-        if not rs.AGENT_REGISTRY.get_encryption_key(x)[0]:
+        if not agent_registry.AGENT_REGISTRY.get_encryption_key(x)[0]:
             raise HTTPException(
                 400,
                 f"{x} has no published encryption key, and DMs are always end-to-end encrypted. "
@@ -557,7 +558,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
     signed_envelope = signed_dm_thread_payload(
         thread_id, req.content, effective_msg_type, req.nonce,
     )
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed_envelope, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed_envelope, req.signature):
         raise HTTPException(403, "Invalid message signature")
 
     # P15: msg_type dropped from this payload for the same reason as the room route

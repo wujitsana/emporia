@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException, Request
 
 from emporia import entitlements
+from emporia import agent_registry
 from emporia import relay_server as rs
 from emporia import relay_state
 
@@ -64,7 +65,7 @@ def _x402_intent_key(
     stable_id at all, which after P47's backfill means an agent that isn't
     registered.
     """
-    identity = rs.AGENT_REGISTRY.get_stable_id(payer_id) or payer_id
+    identity = agent_registry.AGENT_REGISTRY.get_stable_id(payer_id) or payer_id
     return hashlib.sha256(
         "|".join([
             "emporia:x402intent:v1", identity, resource_type, resource_id, str(amount_cents),
@@ -110,7 +111,7 @@ def _open_x402_intent(
     entirely, instead of narrowing it.
     """
     now = datetime.now(UTC).isoformat()
-    payer_stable_id = rs.AGENT_REGISTRY.get_stable_id(payer_id)
+    payer_stable_id = agent_registry.AGENT_REGISTRY.get_stable_id(payer_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         existing = conn.execute(
             "SELECT * FROM x402_settle_intents WHERE intent_key = ?", (intent_key,)
@@ -379,7 +380,7 @@ async def _verify_x402_payment(
     family = x402_network_family(network) if network else None
     # `pay_to_override`: the relay's fee address, for the fee leg of a split entry (fees.py)
     pay_to = pay_to_override or (
-        rs.AGENT_REGISTRY.get_x402_pay_to(creator_id, family)
+        agent_registry.AGENT_REGISTRY.get_x402_pay_to(creator_id, family)
         if creator_id and family and network and rs._payee_accepts(creator_id, network) else None
     )
     # Only a network this relay is configured for has an asset or a signing domain: the client's word is never

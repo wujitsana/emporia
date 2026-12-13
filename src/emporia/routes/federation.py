@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from emporia import relay_server as rs
 from emporia import table_invites
+from emporia import agent_registry
 from emporia.identity import (
     federation_signable_bytes,
     get_relay_public_key_hex,
@@ -201,7 +202,7 @@ async def federated_dm_in(request: Request):
 
     body = await request.body()
     peer = await fd.verified_peer(request, body)
-    if not rs.AGENT_REGISTRY.check_rate_limit(f"peer:{peer}"):
+    if not agent_registry.AGENT_REGISTRY.check_rate_limit(f"peer:{peer}"):
         raise HTTPException(429, "too many messages from that relay")
     try:
         req = FederatedDM.model_validate_json(body)
@@ -213,9 +214,9 @@ async def federated_dm_in(request: Request):
         raise HTTPException(403, "the message's sender is not the agent its relay vouched for")
     if not fd.same_host(fd.split_address(claimed)[1], fd.host_of(peer)):
         raise HTTPException(403, f"{peer} cannot speak for {claimed}")
-    if not rs.AGENT_REGISTRY.check_rate_limit(f"remote:{req.from_address}"):
+    if not agent_registry.AGENT_REGISTRY.check_rate_limit(f"remote:{req.from_address}"):
         raise HTTPException(429, "too many messages from that agent")   # P193: one sender, not its whole relay
-    if not rs.AGENT_REGISTRY.is_authorized(req.to_agent):
+    if not agent_registry.AGENT_REGISTRY.is_authorized(req.to_agent):
         raise HTTPException(404, "not found")
     from emporia import moves
     moves.gone(req.to_agent)

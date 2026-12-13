@@ -29,6 +29,7 @@ from pydantic import BaseModel
 
 from emporia import erc8004, networks, wire
 from emporia import relay_auth
+from emporia import agent_registry
 from emporia import relay_server as rs
 from emporia.chain_read import ChainUnknown, PinnedReader
 from emporia import relay_state
@@ -200,7 +201,7 @@ async def record_chain_link(agent_id: str, req: ChainLinkIn, request: Request):
     if age > LINK_MAX_AGE_DAYS * 86400 or age < -300:
         raise HTTPException(400, f"the wallet signature is older than {LINK_MAX_AGE_DAYS} days (or from the future): "
                                  "sign a new one (emporia agent link-8004)")
-    if not rs.AGENT_REGISTRY.verify_signature(
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             agent_id, wire.signed_erc8004_link_payload(stable, req.agent_registry, req.agent_id, req.signer,
                                                        req.issued_at, req.wallet_sig, req.at, req.agent_name), req.signature):
         raise HTTPException(403, "the link's signature does not verify against your key (sign stable_id, "

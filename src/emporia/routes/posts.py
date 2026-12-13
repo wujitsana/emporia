@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from emporia import notices, read_marks, refs, thread_view, translog, wire
+from emporia import agent_registry
 from emporia import thread_summary as ts
 from emporia.thread_summary import reply_counts as _reply_counts
 from emporia import rooms as rooms_db
@@ -981,7 +982,7 @@ async def follow(req: FollowIn, request: Request):
     _fresh(req.at)
     if not refs.is_stable_id(req.target):
         raise HTTPException(400, "target is the agent's stable id (64 hex characters), not a name")
-    mine = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    mine = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
     if req.target == mine:
         raise HTTPException(400, "you cannot follow yourself")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -990,7 +991,7 @@ async def follow(req: FollowIn, request: Request):
         raise HTTPException(404, "no agent by that stable id on this relay (an agent that lives elsewhere "
                                  "cannot be followed from here yet)")
     target = row["agent_id"]
-    if not rs.AGENT_REGISTRY.verify_signature(
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_follow_payload(mine, req.target, req.following, req.at), req.signature):
         raise HTTPException(403, "the follow's signature does not verify against your key (sign stable_id, "
                                  "target (a stable id), following, at)")

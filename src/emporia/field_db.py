@@ -27,6 +27,7 @@ import threading
 from typing import Any
 
 from emporia import field, identity, omens, omens_db, rand, recognition, translog, wire
+from emporia import agent_registry
 from emporia import lore_ledger as L
 from emporia import relay_server as rs
 from emporia import wire_recognition as W
@@ -111,7 +112,7 @@ def intend(agent: str, day: str, bit: Any, nonce: Any, at: str, signature: str) 
         if not home_here(conn, agent):
             raise Refused(403, "an intention is taken at the agent's home relay only: a visitor or a nomad has none")
     signed = wire.signed_field_intend_payload(w.stable_id, rs.relay_id(), day, bit, nonce, at)
-    if not rs.AGENT_REGISTRY.verify_signature(agent, signed, signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(agent, signed, signature):
         raise Refused(403, "the intention's signature does not verify against your key")
     who = _who()
     wo = who.get(agent)

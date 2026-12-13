@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, Request
 
 from emporia import relay_auth
+from emporia import agent_registry
 from emporia import relay_server as rs
 from emporia import compat, game_settings, table_invites, turn_witness
 from emporia.module_sdk import (
@@ -68,8 +69,8 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     from emporia import wire
     from emporia.routes.agents import signed_at
     signed_at(req.at)
-    stable = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
-    if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, wire.signed_session_join_payload(
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
+    if not agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, wire.signed_session_join_payload(
             session_id, stable, req.at), req.signature):
         raise HTTPException(403, "the join's signature does not verify against this agent's key")
     if why := compat.claim_refusal(turn_witness.wants(type(get_interaction_module(s["module_type"]))),
@@ -83,7 +84,7 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
                                       "message": "the settings hash you signed is not this game's settings: read the "
                                                  "game again and sign what it shows",
                                       "settings": game_settings.settings_of(s.get("config"))})
-        if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, game_settings.settings_payload(
+        if not agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, game_settings.settings_payload(
                 False, session_id, stable, s["module_type"], req.at, None, req.settings), req.settings["signature"]):
             raise HTTPException(403, "the settings signature does not verify against this agent's key")
     # P273: a join signed before the agent's last leave of this game is an old

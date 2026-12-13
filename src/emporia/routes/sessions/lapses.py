@@ -21,6 +21,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import lapse as lapse_rules
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import wire
@@ -70,11 +71,11 @@ async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     relay_auth.enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")
-    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
     ent = lapse_rules.entry(caller, stable, req.ending, req.step, req.round, req.at, req.signature)
     if why := lapse_rules.shape_problem(ent):
         raise HTTPException(400, why)
-    if not rs.AGENT_REGISTRY.verify_signature(
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_lapse_payload(session_id, stable, req.ending, req.step, req.round, req.at), req.signature):
         raise HTTPException(403, "the lapse's signature does not verify against this agent's key")
     done = keep_lapse(session_id, caller, ent)

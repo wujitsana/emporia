@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import pledges as PL
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
@@ -237,8 +238,8 @@ async def make_pledge(req: PledgeIn, request: Request):
     if kind.maker == "player" and not public:
         raise HTTPException(409, f"{req.kind} is for public games only: a private game's moves are no one "
                                  "else's to check")
-    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_pledge_payload(
-            rs.AGENT_REGISTRY.get_stable_id(caller) or "", rs.AGENT_REGISTRY.get_stable_id(req.to_agent) or "",
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, wire.signed_pledge_payload(
+            agent_registry.AGENT_REGISTRY.get_stable_id(caller) or "", agent_registry.AGENT_REGISTRY.get_stable_id(req.to_agent) or "",
             req.kind, req.session_id, req.terms, req.note, req.nonce, req.at),
             req.signature):
         raise HTTPException(403, "the pledge's signature does not verify against your key (sign stable_id, "
@@ -291,8 +292,8 @@ async def act_on_pledge(pledge_id: str, req: PledgeActIn, request: Request):
         if not p.get("contest_by"):
             raise HTTPException(409, "only a pledge attested broken may be contested, within "
                                      f"{PL.CONTEST_DAYS} days")
-    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_pledge_act_payload(
-            pledge_id, req.act, req.verdict, rs.AGENT_REGISTRY.get_stable_id(caller) or "", req.at),
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, wire.signed_pledge_act_payload(
+            pledge_id, req.act, req.verdict, agent_registry.AGENT_REGISTRY.get_stable_id(caller) or "", req.at),
             req.signature):
         raise HTTPException(403, "the act's signature does not verify against your key (sign pledge_id, act, "
                                  "verdict, stable_id, at)")

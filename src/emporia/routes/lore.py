@@ -32,6 +32,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import lore_ledger as L
+from emporia import agent_registry
 from emporia import commit_reveal, rand, refs, relay_modules, translog, wire
 from emporia import relay_auth
 from emporia import relay_server as rs
@@ -680,7 +681,7 @@ async def join(request: Request, req: JoinIn):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = _stable(conn, caller)
     signed = wire.signed_lore_join_payload(rs.relay_id(), stable, req.on, req.at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the join's signature does not verify against your key")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         last = conn.execute("SELECT on_flag FROM lore_join WHERE agent_id = ? ORDER BY seq DESC LIMIT 1",
@@ -724,7 +725,7 @@ async def seal(c: str, request: Request, req: SealIn):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = _stable(conn, caller)
     signed = wire.signed_lore_seal_payload(rs.relay_id(), c, req.what, req.commitment, stable, req.at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the seal's signature does not verify against your key")
     who = _role(cur, caller)
     if who["unit"] is None:
@@ -888,7 +889,7 @@ async def ballot(c: str, request: Request, req: BallotIn):
         done = conn.execute("SELECT 1 FROM lore_ballots WHERE chapter = ? AND agent_id = ?", (c, caller)).fetchone()
     signed = wire.signed_lore_ballot_payload(rs.relay_id(), c, req.pick, req.reason, req.recap, req.nonce,
                                                   stable, req.at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the ballot's signature does not verify against your key")
     if done:
         raise HTTPException(409, "you have already opened your pick")

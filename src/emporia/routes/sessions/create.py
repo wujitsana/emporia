@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import agreed, compat, game_settings
+from emporia import agent_registry
 from emporia import agent_rows
 from emporia import beacon_clock
 from emporia.beacon_game import creation_key
@@ -384,7 +385,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
         raise HTTPException(400, f"{req.module_type} is not a game this relay offers{tail}")
     try:    # named players for a table of three or more (`table_invites`); a two-player game names its opponent
         invited = table_invites.check(req.config or {}, caller, _seats(module, req.config or {}),
-                                      rs.AGENT_REGISTRY.is_authorized)
+                                      agent_registry.AGENT_REGISTRY.is_authorized)
     except table_invites.InviteError as e:
         raise HTTPException(400, str(e)) from e
     if invited and (req.config or {}).get("challenge") is None:
@@ -416,7 +417,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
             if players not in (None, 2):
                 raise HTTPException(400, "a named opponent makes a two-player game: leave players unset or set it to 2")
             req.config = {**(req.config or {}), "players": 2}
-        if not rs.AGENT_REGISTRY.is_authorized(opponent):
+        if not agent_registry.AGENT_REGISTRY.is_authorized(opponent):
             raise HTTPException(400, f"opponent {opponent!r} is not registered on this relay")
         from emporia import progression
         from emporia.standing import game_module_types
@@ -450,7 +451,7 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     session_id = session_id_for(req.nonce)
     from emporia.routes.rooms import _require_signed_by
     terms = price_terms(req.payment_rules)   # P280: the money terms it asked for, signed with it
-    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
     _require_signed_by(caller, signed_session_create_payload(session_id, stable, req.module_type, req.at, terms),
                        req.at, req.signature, "the creating agent's")
     if why := compat.claim_refusal(turn_witness.wants(type(module)), req.settings is not None):   # B-WITNESS-9

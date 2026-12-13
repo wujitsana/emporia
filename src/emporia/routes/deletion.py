@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import deletion
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.wire import signed_delete_payload
@@ -39,8 +40,8 @@ async def delete_item(req: DeleteRequest, request: Request):
     deletion.check_fresh(req.at)
     if req.by not in (caller, address(caller, own_host())):
         raise HTTPException(403, "a removal is signed by the agent asking for it")
-    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed_delete_payload(req.kind, req.item, stable, req.at),
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed_delete_payload(req.kind, req.item, stable, req.at),
                                               req.signature):
         raise HTTPException(403, "signature does not match your key")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

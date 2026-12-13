@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import model_commit as mc
+from emporia import agent_registry
 from emporia import setup_snapshot
 from emporia import relay_auth
 from emporia import relay_server as rs
@@ -70,8 +71,8 @@ async def reveal_models(session_id: str, req: ModelRevealRequest, request: Reque
         raise HTTPException(400, why)
     from emporia.routes.agents import signed_at
     signed_at(req.at)
-    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
-    if not rs.AGENT_REGISTRY.verify_signature(
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_model_reveal_payload(session_id, stable, req.reveals, req.at), req.signature):
         raise HTTPException(403, "the reveal's signature does not verify against this agent's key")
     relay_auth.enforce_agent_rate_limit(caller)
@@ -105,7 +106,7 @@ async def game_models(session_id: str, request: Request):
     players: dict[str, Any] = {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         for agent in s["participants"]:
-            stable = rs.AGENT_REGISTRY.get_stable_id(agent) or ""
+            stable = agent_registry.AGENT_REGISTRY.get_stable_id(agent) or ""
             status, model, committed, ok = _player_standing(conn, session_id, stable)
             if not ended:
                 status = "committed" if committed else mc.NONE

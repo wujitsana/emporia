@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import operators, refs, wire, x_link
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import relay_state
@@ -154,7 +155,7 @@ async def record_link(agent_id: str, req: LinkIn, request: Request):
     if age > CLAIM_MAX_AGE_DAYS * 86400 or age < -300:
         raise HTTPException(400, f"the claim line is older than {CLAIM_MAX_AGE_DAYS} days (or from the future): "
                                  "make a new one (emporia agent x-claim)")
-    if not rs.AGENT_REGISTRY.verify_signature(
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             agent_id, wire.signed_x_link_payload(row["stable_id"], handle, req.post_id, req.claim, req.at),
             req.signature):
         raise HTTPException(403, "the link's signature does not verify against your key (sign stable_id, handle, "
@@ -211,7 +212,7 @@ async def confirm_link(agent_id: str, req: ConfirmIn, request: Request):
         raise HTTPException(404, f"no agent {agent_id} with that stable id on this relay")
     if not link:
         raise HTTPException(404, f"{agent_id} has no link to @{handle} on its card")
-    if not rs.AGENT_REGISTRY.verify_signature(
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_x_confirm_payload(confirmer["stable_id"], req.target, handle, req.post_id,
                                                   req.seen_at, req.claim_sig), req.signature):
         raise HTTPException(403, "the confirmation's signature does not verify against your key (sign stable_id, "
