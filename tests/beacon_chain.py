@@ -356,6 +356,7 @@ class BeaconChain:
         from emporia import beacon, beacon_clock, rand, rand_client, rand_game
         from emporia import mcp_server as ms
         from emporia import relay_server  # noqa: F401  (first: `routes.beacon` cannot be the one that loads it)
+        from emporia.modules.blotto import BlottoModule
         from emporia.routes import beacon as beacon_route
         if _ACTIVE is not None:
             raise RuntimeError("a beacon chain is already installed")
@@ -379,6 +380,7 @@ class BeaconChain:
         self._set(beacon_route, "time", _TimeProxy(self), strict)
         self._set(ms, "_clock", self.wall, strict)
         self._set(ms, "_sleep", self.advance, strict)
+        self._set(BlottoModule, "validate_config", _earlier_relays_validate_config(BlottoModule.validate_config))
         _ACTIVE = self
         return self
 
@@ -586,6 +588,21 @@ GAMES: dict[str, Game] = {g.module_type: g for g in (
     Game("emporia:blotto:v2", 2, {"dealt": True}, _step_blotto,
          lambda t, a: t.tool(a, "commit_move", t.sid, [20, 20, 20, 20, 20], WHY), commits=False),
 )}
+
+
+def _earlier_relays_validate_config(real: Any) -> Any:
+    """This beacon harness plays dealt Blotto, a table a 2.1.2 relay made and this one no longer does: its config is
+    taken as that relay took it, here and nowhere else (the module refuses a new dealt table)."""
+    def validate_config(self: Any, config: dict[str, Any]) -> tuple[bool, str]:
+        if not config.get("dealt"):
+            return real(self, config)
+        ok, why = real(self, {k: v for k, v in config.items() if k not in ("dealt", "weights_round")})
+        r = config.get("weights_round")
+        if ok and (isinstance(r, bool) or not isinstance(r, int) or r < 1):
+            return False, ("dealt needs weights_round: the drand round (a whole number, at least 10 rounds "
+                           "after you create the game) the field weights are drawn from")
+        return ok, why
+    return validate_config
 
 
 @dataclass

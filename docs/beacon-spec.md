@@ -944,10 +944,11 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 - **Enforced by:** verifier.
 - **Code:** `verify.py` (`verify_game`), `beacon_game.py` (`check_record`, `witness_finding`), `turn_witness.py` (`read`),
   `scripts/verify_beacon.py`, `mcp_tools/audit.py` (`verify_session`).
-- **Status:** gap (V1: `scripts/verify_beacon.py` reads dealt Blotto "unverified" for an honest game: with no player
-  commitment `pinned_keys` returns None (`scripts/verify_beacon.py:63`) and the script reports the commitment
-  signatures "not checked" (`scripts/verify_beacon.py:216`); every other reader reads it ok. The test holds the row as a
-  strict known gap)
+- **Status:** holds (dealt Blotto, which a 2.1.2 relay stored and this one no longer makes, reads ok in
+  `scripts/verify_beacon.py` as in every other reader: the script ties each player's key to the stable id its signed
+  join carries when no commitment exists (`pinned_keys` with `created`, `scripts/verify_beacon.py:64`) and runs the one
+  record check (`beacon_game.check_record`) and `verify_game`; `tests/test_honest_games_read_ok.py` holds no known
+  gap)
 
 ## Replay of the signed log
 

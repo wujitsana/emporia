@@ -5,8 +5,8 @@ order, the beacon is late (the test chain withholds a round for a while), this m
 round (inside the bound the relay allows, B-CLOCK-5), a seat holds back its secret, a seat of a Tesseract table seals
 nothing. Every game plays under the real round rules on the test beacon. The invariants:
 
-* an honest schedule reads ok in `verify_game`, `verify_line` and `scripts/verify_beacon.py` (the script reads dealt
-  Blotto as unverified: it has no commitment signature to check there), or reads "unverified" for the one reason the
+* an honest schedule reads ok in `verify_game`, `verify_line` and `scripts/verify_beacon.py` (dealt Blotto too: the script
+  ties its keys to each player's signed join), or reads "unverified" for the one reason the
   spec gives, asserted exactly: a round the relay could not read (the void, B-LOST-2), a Tesseract round that closed with
   a seat that sealed nothing (B-TURN-5), a clock end the rules do not decide;
 * nothing is served before its round is published (B-ROUND-5): at every step of every schedule, and while a round is
