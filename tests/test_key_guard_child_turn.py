@@ -112,3 +112,49 @@ def test_a_failing_inherit_does_not_skip_the_desktop_pair(plugin, monkeypatch):
     monkeypatch.setattr(turns, "inherit", boom)
     start(top, parent="p2", child="c2")
     assert desktop._parent.get("c2") == "p2"
+
+
+# -- the child's own turn is never more than its parent's -------------------------------------------------------------
+def child_turn(turns, **kw):
+    turns.pre_llm_call(platform=kw.pop("platform", ""), session_id="c", task_id="ct", parent_session_id="p",
+                       user_message="go", **kw)
+
+
+@pytest.mark.parametrize("parent_kind", ["guest", "cron", "relay", "rounds"])
+def test_child_turn_under_a_non_person_parent_blocks(plugin, parent_kind):
+    pkg, turns, _ = plugin
+    turns._remember("p", "telegram", parent_kind)
+    child_turn(turns)
+    assert turns._kind.get("c") != "person" and turns._kind.get("ct") != "person"
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+def test_child_turn_under_an_unknown_parent_blocks(plugin):
+    pkg, turns, _ = plugin
+    child_turn(turns)
+    assert "person" not in turns._kind.values()
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+def test_child_turn_under_a_person_parent_still_asks(plugin):
+    pkg, turns, _ = plugin
+    person_parent(turns)
+    child_turn(turns, platform="cli")
+    assert verdict(pkg, session_id="c", task_id="ct") == "approve"
+
+
+@pytest.mark.parametrize("parent_kind", ["guest", "cron", "relay"])
+def test_a_call_with_only_the_parent_id_never_raises_the_parent(plugin, parent_kind):
+    pkg, turns, _ = plugin
+    turns._remember("p", "telegram", parent_kind)
+    turns.pre_llm_call(platform="cli", parent_session_id="p", user_message="go")
+    assert turns._kind["p"] != "person"
+    assert verdict(pkg, session_id="p") == "not asked"
+
+
+def test_inherit_does_not_raise_a_known_child(plugin):
+    _, turns, _ = plugin
+    person_parent(turns)
+    turns._remember("c", "telegram", "guest")
+    turns.inherit("p", "c")
+    assert turns._kind["c"] == "guest"

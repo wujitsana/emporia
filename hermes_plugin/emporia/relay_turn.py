@@ -324,22 +324,24 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
                                                data_dir(), _setting, cron_fact())
     # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
     tool_kind = "cron" if narrow == "cron" else kind      # `cron`: Hermes's own tools stay as set, config files do not
-    if parent_session_id and not session_id:
-        session_id = parent_session_id
-    _remember(session_id, platform, tool_kind)
-    _remember(task_id, platform, tool_kind)
+    # A sub-session is never more than its parent: only a parent known as the person's lets it ask the person.
+    capped = under_parent(parent_session_id, tool_kind)
+    if capped != tool_kind:
+        tool_kind = capped
+        kind, narrow = (capped or "", "")
+    parent_only = bool(parent_session_id and not session_id)
+    if parent_only:
+        session_id = parent_session_id      # the parent's own entry: never raised to "person" by the child's turn
+    if not (parent_only and tool_kind == "person") and tool_kind:
+        _remember(session_id, platform, tool_kind)
+        _remember(task_id, platform, tool_kind)
     if session_id:
-        with _lock:
-            inherited = _kind.get(parent_session_id) if parent_session_id else None
-        # a sub-agent's session under an autonomous parent stays autonomous
-        if inherited in ("relay", "rounds") and tool_kind == "person":
-            _remember(session_id, platform, inherited)
-            kind, narrow = inherited, ""
         with _lock:
             _ended.pop(session_id, None)              # the session's next turn: its stamps run again
         # A turn another agent's message started also records the conversation that woke it: its reads are held to it.
-        _note_turn(session_id, kind, sender, narrow,
-                   wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" else None)
+        if kind and not (parent_only and kind == "person"):
+            _note_turn(session_id, kind, sender, narrow,
+                       wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" else None)
     if session_id and kind in ("relay", "rounds"):
         journal({"ev": "turn", "turn": session_id[:64], "origin": kind, **({"kind": narrow} if narrow else {}),
                  "sender": sender[:80]})
@@ -371,6 +373,18 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     return "guest" if guest and "guest" in kinds else ""
 
 
+def under_parent(parent_session_id: str, kind: str) -> str:
+    """The kind a child's turn may be noted as: never more than its parent's. Only "person" asks the person, so a
+    child classified "person" takes its parent's kind when the parent is known as anything else, and is noted as
+    nothing ("") when the parent is not in the table (evicted, never seen): unknown blocks, and the child's other
+    limits stay as for any unseen session. A child classified as a non-asking kind keeps it. No parent: unchanged."""
+    if not parent_session_id or kind != "person":
+        return kind
+    with _lock:
+        parent = _kind.get(parent_session_id)
+    return kind if parent == "person" else (parent or "")
+
+
 def inherit(parent_session_id: str = "", child_session_id: str = "") -> None:
     """A delegated child stands where its parent stands: it is noted as exactly the parent's known kind (person,
     relay, rounds, guest, cron), so a child of the person's turn is the person's (Hermes still asks the question)
@@ -381,7 +395,9 @@ def inherit(parent_session_id: str = "", child_session_id: str = "") -> None:
     with _lock:
         kind = _kind.get(parent_session_id)
         platform = _origin.get(parent_session_id, "")
-    if kind:
+    with _lock:
+        mine = _kind.get(child_session_id)
+    if kind and not (kind == "person" and mine and mine != "person"):     # never up to "person"
         _remember(child_session_id, platform, kind)
 
 
