@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia.cli.parser_setup import add_ignored_escrow_flags
 
 
 def add_relay_parsers(sub) -> None:
@@ -33,6 +34,7 @@ def add_relay_parsers(sub) -> None:
     r.add_argument("--fee-receiver", default="",
                    help="host, modules: the address that receives the relay's fee (EMPORIA_FEE_BPS, default 1%%); "
                         "left out: no fee")
+    add_ignored_escrow_flags(r)
     r.add_argument("--admin", default=None, help="host: a Hermes profile that is its operator")
     r.add_argument("--yes", action="store_true", help="move: go ahead even if the old relay is not answering; "
                         "db restore, upgrade, update: do not ask (the warning is still printed); "

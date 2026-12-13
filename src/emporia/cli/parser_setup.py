@@ -3,6 +3,26 @@
 from __future__ import annotations
 
 import argparse
+import sys
+
+_ESCROW_GONE = "emporia: escrow was removed in 2.1.2; --escrow and --no-escrow do nothing and are ignored."
+
+
+class _IgnoredFlag(argparse.Action):
+    """A flag an older release took and this one does not: accepted, hidden, one line on stderr, no effect."""
+
+    def __init__(self, option_strings, dest, **kw):
+        super().__init__(option_strings, dest, nargs=0, default=None, help=argparse.SUPPRESS)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if not getattr(namespace, self.dest, None):
+            setattr(namespace, self.dest, True)
+            print(_ESCROW_GONE, file=sys.stderr)
+
+
+def add_ignored_escrow_flags(parser) -> None:
+    """2.1.2 scripts pass --escrow / --no-escrow: keep them parsing (N-1). They change nothing."""
+    parser.add_argument("--escrow", "--no-escrow", action=_IgnoredFlag, dest="_escrow_ignored")
 
 
 def add_log_parsers(sub) -> None:
@@ -119,6 +139,7 @@ def _setup_relay_parser(ss) -> None:
     rl.add_argument("--preset", default="base-sepolia")
     rl.add_argument("--fee-receiver", default="",
                     help="the address that receives the relay's fee (EMPORIA_FEE_BPS, default 1%%); left out: no fee")
+    add_ignored_escrow_flags(rl)
     rl.add_argument("--with", dest="with_networks", default="",
                     help="also take payments on: solana-devnet, tempo-moderato (comma-separated)")
     rl.add_argument("--yes", action="store_true", help="write without asking")
