@@ -30,6 +30,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+from emporia.canonical import canonical_strict
 import json
 import os
 import re
@@ -89,7 +90,7 @@ def _atomic(amount_cents: int) -> int:
 
 
 def _binding(fields: dict[str, Any]) -> bytes:
-    return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+    return canonical_strict(fields).encode()
 
 
 def memo_for(fields: dict[str, Any]) -> str:

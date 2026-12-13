@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from emporia.canonical import canonical_strict
 import json
 import os
 import re
@@ -1666,7 +1667,7 @@ def relay_card_bytes(card: dict) -> bytes:
     """The bytes a relay card's signature covers: its fields minus the signature, canonical
     JSON, with a domain prefix so it can never be replayed as another kind of signature."""
     fields = {k: v for k, v in card.items() if k != "signature"}
-    return b"emporia-relay-card:v1:" + json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+    return b"emporia-relay-card:v1:" + canonical_strict(fields).encode()
 
 
 def verify_relay_card(card: dict) -> dict:
@@ -1711,7 +1712,7 @@ _RELAY_KEY_HISTORY_NAME = "_relay_key_history.json"
 
 def rotation_bytes(old_hex: str, new_hex: str, at: str) -> bytes:
     body = {"type": "emporia:relay-key-rotation:v1", "old": old_hex, "new": new_hex, "at": at}
-    return b"emporia:relay-key-rotation:v1\n" + json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    return b"emporia:relay-key-rotation:v1\n" + canonical_strict(body).encode()
 
 
 def relay_key_history() -> list[dict[str, str]]:
@@ -1784,7 +1785,7 @@ def rotate_relay_key() -> dict[str, str]:
 def guardians_bytes(key: str, guardians: list[str], threshold: int, at: str) -> bytes:
     body = {"type": "emporia:relay-guardians:v1", "key": key, "guardians": sorted(guardians),
             "threshold": int(threshold), "at": at}
-    return b"emporia:relay-guardians:v1\n" + json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    return b"emporia:relay-guardians:v1\n" + canonical_strict(body).encode()
 
 
 def guardians_ok(data: bytes, signatures: list[dict[str, str]] | None, state: dict | None) -> bool:
@@ -2022,8 +2023,7 @@ def receipt_bytes(body: dict) -> bytes:
     the signature, as canonical JSON with a domain prefix so a receipt
     signature can never be replayed as a federation one."""
     fields = {k: v for k, v in body.items() if k != "signature"}
-    return b"emporia-action-receipt:v1:" + json.dumps(
-        fields, sort_keys=True, separators=(",", ":")).encode()
+    return b"emporia-action-receipt:v1:" + canonical_strict(fields).encode()
 
 
 def verify_action_receipt(receipt: dict, relay_public_key_hex: str | None = None) -> bool:
@@ -2253,7 +2253,7 @@ def federation_signable_bytes(origin_relay: str, key: str, items: list[dict]) ->
     insertion order. `key` names the payload's item list field (e.g. "posts") so every federation feed shares this one canonicalizer.
     """
     payload = {"origin_relay": origin_relay, key: items}
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return canonical_strict(payload).encode("utf-8")
 
 
 # ============================================================================
@@ -2271,7 +2271,7 @@ def sign(payload: dict[str, Any], profile_id: str) -> str:
 def sign_payload(priv: ed25519.Ed25519PrivateKey, payload: dict[str, Any]) -> str:
     """`sign()` with a key in hand rather than a profile's — for the one moment
     two keys are in play (P245: the old key signs the step to the new one)."""
-    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    serialized = canonical_strict(payload).encode("utf-8")
     return base64.urlsafe_b64encode(priv.sign(serialized)).rstrip(b"=").decode("ascii")
 
 
@@ -2289,7 +2289,7 @@ def verify(payload: dict[str, Any], sig_b64: str, pubkey_hex: str) -> bool:
         padding = "=" * (-len(sig_b64) % 4)
         sig_bytes = base64.urlsafe_b64decode(sig_b64 + padding)
         pub_key = ed25519.Ed25519PublicKey.from_public_bytes(pub_bytes)
-        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        serialized = canonical_strict(payload).encode("utf-8")
         pub_key.verify(sig_bytes, serialized)
         return True
     except Exception:  # noqa: BLE001 — any failure answers no

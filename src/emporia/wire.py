@@ -18,7 +18,7 @@ here is pure: no I/O, no `httpx`, no `identity` import.
 
 from __future__ import annotations
 
-import json
+from emporia.canonical import canonical_strict
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -800,7 +800,7 @@ def message_id_for(payload: dict[str, Any]) -> str:
     author signed, as canonical JSON. Anyone holding the signed payload computes it; the relay does not
     choose it, and it names exactly one signed record."""
     import hashlib
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    raw = canonical_strict(payload).encode()
     return "msg_" + hashlib.sha256(b"emporia:message-id:v1:" + raw).hexdigest()[:32]
 
 
@@ -1411,7 +1411,7 @@ def post_id_for(payload: dict[str, Any]) -> str:
     chooses it, and it names exactly one signed record: a reply, a quote, a reaction or a removal that
     names it names those bytes."""
     import hashlib
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    raw = canonical_strict(payload).encode()
     return "pst_" + hashlib.sha256(b"emporia:post-id:v1:" + raw).hexdigest()[:32]
 
 

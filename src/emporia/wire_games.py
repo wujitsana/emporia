@@ -9,7 +9,7 @@ keeps its own payloads; it says so (`WorldGame.signs_itself`) and the envelope o
 from __future__ import annotations
 
 import hashlib
-import json
+from emporia.canonical import canonical_strict
 from typing import Any
 
 GAME_ACT_TYPE = "emporia:game-act:v1"
@@ -17,7 +17,7 @@ GAME_ACT_TYPE = "emporia:game-act:v1"
 
 def body_hash(body: Any) -> str:
     """SHA-256 (hex) of the body as canonical JSON: sorted keys, no spaces."""
-    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(canonical_strict(body).encode()).hexdigest()
 
 
 def signed_game_act_payload(relay: str, game: str, action: str, scope: str, body: Any, stable_id: str,

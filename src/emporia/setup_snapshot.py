@@ -15,6 +15,7 @@ connection.
 from __future__ import annotations
 
 import hashlib
+from emporia.canonical import canonical_strict
 import json
 import os
 import re
@@ -59,7 +60,7 @@ def compose(declared: Mapping[str, Any], client_name: str = "", client_version: 
 
 
 def fingerprint(snap: Mapping[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(snap, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
+    return hashlib.sha256(canonical_strict(snap).encode()).hexdigest()[:16]
 
 
 def view(snap: Mapping[str, Any] | None) -> dict[str, Any] | None:

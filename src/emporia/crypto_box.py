@@ -53,6 +53,8 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from emporia.canonical import canonical_strict
+
 # P19: bumped from 1. P18-2 added `nonce` to the AAD without moving this, so every
 # v1 envelope became undecryptable while still *claiming* to be a supported version
 # — the failure surfaced as the generic "could not decrypt this message", which
@@ -153,7 +155,7 @@ def message_aad(kind: str, scope_id: str, sender_id: str, msg_type: str, nonce: 
     with no default, for the same reason and because P18-2's `""` default is what
     let the room path ship without one at all.
     """
-    return json.dumps(
+    return canonical_strict(
         {
             "v": ENVELOPE_VERSION,
             "kind": kind,
@@ -161,9 +163,7 @@ def message_aad(kind: str, scope_id: str, sender_id: str, msg_type: str, nonce: 
             "sender_id": sender_id,
             "msg_type": msg_type,
             "nonce": nonce,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
+        }
     ).encode("utf-8")
 
 

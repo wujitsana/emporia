@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from emporia.canonical import canonical_strict
 from emporia import due_rounds, rand, rand_confirm, rand_game, round_gate, turn_witness
 from emporia.module_sdk import SessionState
 
@@ -669,8 +670,7 @@ def step_problem(log: list[dict[str, Any]] | None) -> str:
 
 def _payload_sha(payload: Any) -> str:
     import hashlib
-    import json
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(canonical_strict(payload).encode()).hexdigest()
 
 
 def receipt_findings(session_id: str, entries: list[dict[str, Any]], receipts: Iterable[Any] | None,

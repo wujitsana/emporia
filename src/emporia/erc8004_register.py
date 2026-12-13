@@ -19,6 +19,7 @@ Testnet only for now: `chain_problem` refuses every other chain with a plain mes
 from __future__ import annotations
 
 import base64
+from emporia.canonical import canonical_utf8
 import json
 import re
 from typing import Any
@@ -114,7 +115,7 @@ def data_uri(file: dict) -> str:
     """The registration as a base64 `data:application/json` URI, the on-chain form ERC-8004 indexers read. (A plain-JSON
     form was tried for 2.1: wallets shorten a decoded string to a few characters anyway, so it bought no readability
     and risked indexers that read base64 only; `decode_data_uri` still reads both.)"""
-    raw = json.dumps(file, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode()
+    raw = canonical_utf8(file).encode()
     uri = DATA_PREFIX + base64.b64encode(raw).decode()
     if len(uri.encode()) > MAX_URI_BYTES:
         raise RegisterError(f"the registration is {len(uri)} bytes; at most {MAX_URI_BYTES} (shorten the bio)")

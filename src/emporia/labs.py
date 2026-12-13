@@ -30,6 +30,7 @@ the agent-pull-requests design note (kept outside the repo) ("v2: GitHub-native"
 from __future__ import annotations
 
 import base64
+from emporia.canonical import canonical_strict
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -307,7 +308,7 @@ def claim_problem(claim: Any) -> str:
 
 def encode_claim(claim: Mapping[str, Any], signature: str) -> str:
     """The claim and its signature as one base64url blob (no padding)."""
-    raw = json.dumps({"claim": dict(claim), "sig": signature}, sort_keys=True, separators=(",", ":"))
+    raw = canonical_strict({"claim": dict(claim), "sig": signature})
     return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
 
 

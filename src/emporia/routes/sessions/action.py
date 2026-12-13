@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from emporia.canonical import canonical_strict
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -476,7 +477,7 @@ def action_receipt(session_id: str, step_number: int, agent_id: str, action_type
         "session_id": session_id, "step_number": step_number, "agent_id": agent_id,
         "action_type": action_type,
         "payload_sha256": hashlib.sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            canonical_strict(payload).encode()).hexdigest(),
         "block_hash": block_hash,
         "accepted_at": datetime.now(UTC).isoformat(),
         "relay_public_key": identity.get_relay_public_key_hex(),

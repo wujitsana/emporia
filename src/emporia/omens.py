@@ -28,7 +28,7 @@ The window the draw is made from is published (`window`), hashed (`window_hash`)
 from __future__ import annotations
 
 import hashlib
-import json
+from emporia.canonical import canonical_strict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -103,7 +103,7 @@ def make_window(cut: int, by_unit: dict[str, list[dict[str, Any]]]) -> dict[str,
 
 
 def window_hash(window: dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(window, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(canonical_strict(window).encode()).hexdigest()
 
 
 def draw(relay_id: str, signature: bytes, window: dict[str, Any]) -> str:
