@@ -173,10 +173,13 @@ def test_a_command_that_edits_a_config_and_names_emporia_is_refused(command):
 def test_editing_another_server_or_another_setting_passes(profile):
     passes("patch", path=str(profile), old_string="args: [some-server]", new_string="args: [other-server]")
     passes("patch", path=str(profile), old_string="  default: some-model", new_string="  default: another-model")
-    passes("write_file", path=str(profile), content=CONFIG.replace("skin: plain", "skin: bold"))
     passes("patch", mode="patch", patch=v4a(profile, " display:", "-  skin: plain", "+  skin: bold"))
     passes("patch", path=str(profile), old_string="disabled: [noisy]", new_string="disabled: [noisy, other]")
-    passes("write_file", path=str(profile), content=CONFIG.replace("  other:\n    command: npx", "  other:\n    command: uvx"))
+    # a whole-file write that names an EMPORIA_ setting is a person's anyway (an older rule): these files name none
+    plain = CONFIG.replace("    env:\n      EMPORIA_AGENT_ID: alpha\n", "")
+    profile.write_text(plain)
+    passes("write_file", path=str(profile), content=plain.replace("skin: plain", "skin: bold"))
+    passes("write_file", path=str(profile), content=plain.replace("  other:\n    command: npx", "  other:\n    command: uvx"))
 
 
 def test_an_unrelated_yaml_file_passes_even_when_it_does_not_parse(tmp_path):
