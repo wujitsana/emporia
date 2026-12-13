@@ -10,7 +10,8 @@ from emporia import mcp_server as ms
 from emporia import identity_card, paid_inflight
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
-from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _relay_ok, _settlement
+from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.core import acting_agent, fail
 
 
@@ -209,7 +210,7 @@ def list_rooms(
             return fail(f"Relay {r.status_code}", detail=d)
         if not detail:
             d["rooms"] = [_brief_room(x) for x in d.get("rooms") or []]
-        return {"success": True, **_relay_ok(d)}
+        return {"success": True, **relay_body(d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -276,7 +277,7 @@ def join_room(
                                       json=body, timeout=30)
         d = r.json()
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(d), **_settlement(r, d)}
+            return {"success": True, **relay_body(d), **_settlement(r, d)}
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
                     "success": False, "requires_payment": True}
@@ -416,7 +417,7 @@ def send_room_message(
         if r.status_code == 200:
             from emporia import quiet_threads
             quiet_threads.note("room", room_id, bool(reply.strip()))     # this device only; the relay is told nothing
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **relay_body(d)}
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))

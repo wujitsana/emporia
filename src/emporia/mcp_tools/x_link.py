@@ -7,7 +7,7 @@ from typing import Any
 from emporia import mcp_server as ms
 from emporia import wire, x_link as xlink
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.paid_retry import _relay_ok
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.core import acting_agent, fail
 
 
@@ -58,7 +58,7 @@ def x_link(handle: str, post_id: str = "bio", agent_id: str = "") -> dict[str, A
         if r.status_code != 200:
             return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
         xlink.note_proof(aid, clean, made["token"])
-        return {"success": True, **_relay_ok(d)}
+        return {"success": True, **relay_body(d)}
     except ms.signing.Refused as e:
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
@@ -98,7 +98,7 @@ def confirm_x_link(agent: str, seen_text: str, agent_id: str = "") -> dict[str, 
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(profile['agent_id'])}/x-confirmations", agent_id=aid,
                             json=body, timeout=10)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
     except (ms.signing.Refused, ValueError) as e:
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

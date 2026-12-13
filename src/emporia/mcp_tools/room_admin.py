@@ -7,7 +7,7 @@ from typing import Any
 
 from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
-from emporia.mcp_tools.paid_retry import _relay_ok
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.core import acting_agent, fail
 
 
@@ -32,7 +32,7 @@ def _invite_room(room_id: str, agent_id: str, invited_by: str = "") -> dict[str,
             timeout=10,
         )
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(r.json())}
+            return {"success": True, **relay_body(r.json())}
         return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
@@ -55,7 +55,7 @@ def leave_room(room_id: str, agent_id: str = "") -> dict[str, Any]:
         r = ms._bearer_request("post", f"{ms._base()}/rooms/{_seg(room_id)}/leave", agent_id=aid, timeout=10,
                             json={"at": at, "signature": ms.signing.sign(aid, "room-leave", room_id, aid, at)})
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(r.json())}
+            return {"success": True, **relay_body(r.json())}
         return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
@@ -75,7 +75,7 @@ def _revoke_room_invite(room_id: str, agent_id: str, creator_id: str = "") -> di
         r = ms._bearer_request("post", f"{ms._base()}/rooms/{_seg(room_id)}/invite/revoke", agent_id=creator_id,
                             json=ms._signed_room_act(creator_id, "uninvite", room_id, agent_id), timeout=10)
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(r.json())}
+            return {"success": True, **relay_body(r.json())}
         return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
@@ -97,7 +97,7 @@ def close_room(room_id: str, creator_id: str = "") -> dict[str, Any]:
                             json={"at": at, "signature": ms.signing.sign(creator_id, "room-close", room_id, at)},
                             timeout=15)
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -133,7 +133,7 @@ def _kick_room(
         )
         d = r.json()
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(d)}
+            return {"success": True, **relay_body(d)}
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))

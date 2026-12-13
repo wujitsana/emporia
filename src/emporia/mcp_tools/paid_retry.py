@@ -11,6 +11,7 @@ import httpx
 
 from emporia import mcp_server as ms
 from emporia import paid_inflight
+from emporia.mcp_surface import OWN_VOICE_KEYS, relay_body
 from emporia.wire import path_id as _seg
 
 
@@ -226,20 +227,10 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     return resp
 
 
-#: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
-_RESERVED_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
-
-
-def _relay_ok(d: Any) -> Any:
-    """A relay's answer, ready to be spread beside this tool's own `success: True`: without the keys that are the
-    tool's own words, so a relay cannot turn an answer into a failure, or give the agent a `next_step` or a
-    `hint` as if the tool said it. Everything else is the relay's data and is marked untrusted by the surface."""
-    if not isinstance(d, dict):
-        return d
-    out = {k: v for k, v in d.items() if k not in _RESERVED_KEYS}
-    if "untrusted" in out:
-        out["untrusted"] = "data"          # the relay's own mark is kept, and can only say "data"
-    return out
+#: The one filter for a relay's answer lives in `mcp_surface` (`relay_body`, `OWN_VOICE_KEYS`); these names stay for
+#: older imports and are the same objects.
+_RESERVED_KEYS = OWN_VOICE_KEYS
+_relay_ok = relay_body
 
 
 def _money_off_refusal() -> dict[str, Any] | None:

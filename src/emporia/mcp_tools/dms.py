@@ -11,7 +11,6 @@ from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
 from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent, fail
 from emporia.mcp_surface import relay_body
-from emporia.mcp_tools.paid_retry import _relay_ok
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -179,7 +178,7 @@ def send_dm(
             result["to_agent_id"] = to_agent_id
             from emporia import quiet_threads
             quiet_threads.note("dm", thread_id, bool(reply.strip()))     # this device only; the relay is told nothing
-            # P20-6 (A5): send_room_message returns {"success": True, **_relay_ok(d)} on the
+            # P20-6 (A5): send_room_message returns {"success": True, **relay_body(d)} on the
             # same shape — this tool didn't, so a caller checking
             # result.get("success") on every send tool treated a successful DM
             # send as a failure.
@@ -267,7 +266,7 @@ def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") ->
     if list:
         try:
             r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/dm-blocks", agent_id=aid, timeout=10)
-            return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
+            return {"success": True, **relay_body(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
         except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
             return fail(str(e))
     if not sender:
@@ -275,7 +274,7 @@ def block_dm_sender(sender: str = "", list: bool = False, agent_id: str = "") ->
     try:
         r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/dm-blocks", agent_id=aid,
                             json={"agent": sender}, timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
+        return {"success": True, **relay_body(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -344,7 +343,7 @@ def _delete_item(kind: str, item: str, thread_id: str = "", agent_id: str = "",
         return fail(str(e))
     if r.status_code != 200:
         return fail(f"Relay {r.status_code}", detail=r.text)
-    return {"success": True, **_relay_ok(r.json())}
+    return {"success": True, **relay_body(r.json())}
 
 
 def _dm_threads(aid: str) -> dict[str, Any]:

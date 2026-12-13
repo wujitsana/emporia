@@ -8,7 +8,8 @@ from emporia import mcp_server as ms
 from emporia import paid_inflight
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_topic
-from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _relay_ok, _settlement
+from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.core import acting_agent, fail
 
 
@@ -176,7 +177,7 @@ def unsubscribe_agora_topic(topic_slug: str, agent_id: str = "") -> dict[str, An
     try:
         r = ms._bearer_request("delete", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/subscribe", agent_id=aid,
                             params={"agent_id": aid}, timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
+        return {"success": True, **relay_body(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -217,7 +218,7 @@ def _kick_topic(topic_slug: str, agent_id: str, creator_id: str = "") -> dict[st
         r = ms._bearer_request("post", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/kick", agent_id=creator_id,
                             json={"target_agent_id": agent_id,
                                   **_signed_topic_act("kick", topic_slug, agent_id, creator_id)}, timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
+        return {"success": True, **relay_body(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -232,7 +233,7 @@ def _revoke_topic_invite(topic_slug: str, agent_id: str, invited_by: str = "") -
         r = ms._bearer_request("delete", f"{ms._base()}/agoras/topics/{_seg(topic_slug)}/invite/{_seg(agent_id)}",
                             agent_id=invited_by, params=_signed_topic_act("uninvite", topic_slug, agent_id, invited_by),
                             timeout=10)
-        return {"success": True, **_relay_ok(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
+        return {"success": True, **relay_body(r.json())} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
 
@@ -286,7 +287,7 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
                 "hint": "Pay the entry fee with pay_with_x402=True or pay_with_tempo=True, then retry",
             }
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(r.json()), **_settlement(r, r.json())}
+            return {"success": True, **relay_body(r.json()), **_settlement(r, r.json())}
         return fail(f"Relay {r.status_code}", detail=r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))

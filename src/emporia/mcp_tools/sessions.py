@@ -12,7 +12,8 @@ from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
-from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options, _relay_ok
+from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.sealed import _held, _open_session, _open_text
 from emporia.mcp_tools.session_guards import (_NOT_GAMES, _clean_reason, _full_module_type, _join_budget_refusal,
                                               _record_reason)
@@ -42,7 +43,7 @@ def supported_games() -> dict[str, Any]:
     try:
         r = ms._bearer_request("get", f"{ms._base()}/modules", timeout=10)
         if r.status_code == 200:
-            return {"success": True, **_relay_ok(r.json()), "relay_wide": _relay_wide()}
+            return {"success": True, **relay_body(r.json()), "relay_wide": _relay_wide()}
     except Exception as e:  # noqa: BLE001 — an unreachable relay is logged and the install's own list is used
         logger.warning("supported_games: relay unreachable: %s", e)
     # P133: the relay's list, not this process's — a relay may load games
@@ -198,7 +199,7 @@ def _create_session(
             # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
             from emporia import table_invites
             offered = not table_invites.named_only(config) and ms._offer_session(aid, d.get("session_id", ""))
-            return {"success": True, **_relay_ok(d), "offered": bool(offered)}
+            return {"success": True, **relay_body(d), "offered": bool(offered)}
         if r.status_code == 402:
             return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
                     "success": False}
@@ -801,7 +802,7 @@ def join_session(
             _record_reason("join_session", session_id, "joined", reason)
             if plan.committed:
                 rand_moves.join_done(d, aid, _rand_store(aid, session_id))
-            return {"success": True, **_relay_ok(d), **ms._counterparties(session, aid)}
+            return {"success": True, **relay_body(d), **ms._counterparties(session, aid)}
         _restore_rand(aid, session_id, plan.before)
         turn_witness.note_claim(_rand_store(aid, session_id), body.get("settings"), False)
         if why := rand_moves.join_refused(r.status_code, d):
@@ -953,6 +954,6 @@ def leave_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                 json=body,
             )
         d = r.json()
-        return {"success": True, **_relay_ok(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
+        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
