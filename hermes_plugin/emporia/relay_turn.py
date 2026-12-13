@@ -525,10 +525,17 @@ def person_turn(session_id: str = "", task_id: str = "") -> bool:
     message or the rounds started, a guest's, a scheduled job its person has not marked as theirs (`cron`), a turn
     this process never saw begin, an id whose entry was pushed out of the table or never noted, a call that carries
     no id at all. Asked by the key guard before it puts a question to the person: a question in a turn that is not
-    theirs would be answered by whoever is there."""
-    ids = [k for k in (session_id, task_id) if k]
+    theirs would be answered by whoever is there.
+
+    The session decides when the call carries one (each top-level turn labels its session afresh): it must be known
+    "person", and no id the call carries may be known as anything else. A task id this table never saw does not
+    sink a person's session (Hermes hands some tool calls the tool reference's own task id, not the turn's); a
+    session id it never saw does. With no session id, the task id must be known "person"."""
     with _lock:
-        return bool(ids) and all(_kind.get(k) == "person" for k in ids)
+        kinds = {k: _kind.get(k) for k in (session_id, task_id) if k}
+        if not kinds or any(kind not in (None, "person") for kind in kinds.values()):
+            return False
+        return kinds.get(session_id) == "person" if session_id else kinds.get(task_id) == "person"
 
 
 # ── the verification post: the one X action ───────────────────────────────────────────

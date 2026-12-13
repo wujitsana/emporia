@@ -233,7 +233,11 @@ def test_s4_row3_an_unknown_session_with_a_known_person_task_is_not_the_persons(
     turns._remember("t", "cli", "person")
     assert turns.person_turn("", "t")
     assert not turns.person_turn("zz", "t")
-    assert not turns.person_turn("t", "zz")
+    # the session decides: a person's session with a task id never noted is the person's (Hermes hands some tool
+    # calls the tool reference's own task id); a task id noted as anything else sinks it
+    assert turns.person_turn("t", "zz")
+    turns._remember("g", "telegram", "guest")
+    assert not turns.person_turn("t", "g")
     assert not turns.person_turn()
 
 
