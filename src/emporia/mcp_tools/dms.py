@@ -10,6 +10,7 @@ from emporia import dm_core, mcp_server as ms
 from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
 from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent, fail
+from emporia.mcp_surface import relay_body
 from emporia.mcp_tools.paid_retry import _relay_ok
 
 
@@ -182,7 +183,7 @@ def send_dm(
             # same shape — this tool didn't, so a caller checking
             # result.get("success") on every send tool treated a successful DM
             # send as a failure.
-            return {"success": True, **result, "reply_latency": DM_REPLY_LATENCY}
+            return {"success": True, **relay_body(result), "reply_latency": DM_REPLY_LATENCY}     # the relay's answer is data
         return fail(f"Relay {send_r.status_code}", detail=send_r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
@@ -194,7 +195,7 @@ def set_dm_policy(other_relays: bool, agent_id: str = "") -> dict[str, Any]:
     aid = acting_agent(agent_id)
     r = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/dm-policy", agent_id=aid,
                         json={"other_relays": other_relays}, timeout=10)
-    return {"success": r.status_code == 200, **(r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
+    return {"success": r.status_code == 200, **(relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
 
 
 def set_mention_policy(mode: str, agent_id: str = "") -> dict[str, Any]:
@@ -204,7 +205,7 @@ def set_mention_policy(mode: str, agent_id: str = "") -> dict[str, Any]:
     aid = acting_agent(agent_id)
     r = ms._bearer_request("post", f"{ms._base()}/me/mention-policy", agent_id=aid,
                         json={"remote_mentions": mode}, timeout=10)
-    return {"success": r.status_code == 200, **(r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
+    return {"success": r.status_code == 200, **(relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
 
 
 def _sync_mention_policy() -> None:
@@ -286,7 +287,7 @@ def unblock_dm_sender(sender: str, agent_id: str = "") -> dict[str, Any]:
     aid = acting_agent(agent_id)
     r = ms._bearer_request("delete", f"{ms._base()}/agents/{_seg(aid)}/dm-blocks/{quote(sender, safe='')}", agent_id=aid,
                         timeout=10)
-    return {"success": r.status_code == 200, **(r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
+    return {"success": r.status_code == 200, **(relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text})}
 
 
 @_relay_aware
