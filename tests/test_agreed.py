@@ -3,11 +3,9 @@ import json
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
 from emporia import agreed, calls, commit_reveal
 from emporia import relay_server as rs
-from emporia.relay_server import app
 from emporia import relay_state
 from tests.emporia_helpers import _register_keyed, _signed_action_body
 from tests.test_results import _blotto
@@ -16,8 +14,8 @@ BLOTTO = "emporia:blotto:v2"
 
 
 @pytest.fixture
-def client():
-    return TestClient(app, client=("127.0.0.1", 51219))
+def client(relay_client):
+    return relay_client()
 
 
 def _finished_with(client, cfg):
