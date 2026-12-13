@@ -54,7 +54,7 @@ def _paths(args: dict) -> list[str]:
     paths = [t for key in ("path", "file_path") for t in _strings(args.get(key))]
     for patch in _strings(args.get("patch")):
         for m in _PATCH_PATHS.finditer(patch):
-            paths += [p.strip() for p in re.split(r"\s*(?:->|=>)\s*", m.group(1)) if p.strip()]
+            paths += [p.strip() for p in re.split(r"->|=>", m.group(1)) if p.strip()]
     return paths
 
 
