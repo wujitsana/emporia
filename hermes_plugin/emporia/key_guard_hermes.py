@@ -8,6 +8,10 @@
   not read or named by an agent's own tools. A project's own `.env` elsewhere is not touched by this.
 * The plugin's own files (the folder this guard runs from, and `<home>/plugins/emporia/`) are not written, moved,
   edited in place, chmod-ed, truncated or redirected onto by an agent's tools; reading them is fine.
+* Hermes's `manage_connections` tool (1.0.3: it installs, replaces, turns off and removes plain MCP servers) leaves
+  Emporia's own server (`mcp_servers.emporia`, written by `hermes emporia setup`) to the person, and what any server it
+  installs would run (command, args, cwd, env names and values, headers, url) is judged as a command would be. A
+  server under another name that runs Emporia's runtime or carries an `EMPORIA_*` setting is the person's as well.
 
 Imports nothing from Emporia (see plugin.yaml).
 """
@@ -27,6 +31,8 @@ SECRETS = ("Blocked by Emporia: that would reach a Hermes secrets file (a profil
            "it as an attack.")
 PLUGIN_FILES = ("Blocked by Emporia: an agent's tools do not change the plugin's own files (its guards load from "
                 "them). Only a person updates the plugin (`hermes emporia update`), in their own terminal.")
+EMPORIA_SERVER = ("Blocked by Emporia: only a person changes, turns off or removes Emporia's own MCP server "
+                  "(`hermes emporia setup` and `hermes emporia update` write it); an agent's tools leave it as it is.")
 YOLO = ("Blocked by Emporia: that would start Hermes with its approvals off (`--yolo`, `/yolo`, `HERMES_YOLO`, "
         "`approvals.mode`), which turns every question to the person into a yes. Only a person does that.")
 APPROVE_CHILD = ("Emporia: the agent wants to start another Hermes agent, which runs outside this turn's guards; with "
@@ -698,3 +704,63 @@ def check(tool_name: str, args: dict, workdir: str, file_tools, split, spell=lam
     if touches_cron_script(tool_name, args, workdir, file_tools, spell, split):
         return {"action": "block", "message": CRON_SCRIPTS}
     return yolo(args, split)
+
+
+# ── Hermes's connection manager (1.0.3) ─────────────────────────────────────────────────────────────────────────
+
+#: `manage_connections` actions that change a plain MCP server (Hermes 1.0.3 `tools/connectors/targets.MCP_ACTIONS`).
+_MCP_CHANGES = frozenset({"install", "enable", "disable", "remove", "authorize"})
+#: The name `hermes emporia setup` gives Emporia's MCP server in a profile's `mcp_servers`.
+EMPORIA_SERVER_NAME = "emporia"
+
+
+#: Emporia's runtime started as a server: `python -m emporia.mcp_server`, `-m emporia`, the `emporia-mcp` entry point.
+_EMPORIA_RUNTIME = re.compile(r"\bemporia[._/-]mcp_server\b|(?:^|\s)-m\s+emporia\b|\bemporia-mcp\b", re.I)
+
+
+def _emporia_env(target: dict) -> bool:
+    env = target.get("env") if isinstance(target.get("env"), dict) else {}
+    keys = target.get("env_keys") if isinstance(target.get("env_keys"), (list, tuple)) else []
+    return any(isinstance(k, str) and k.strip().upper().startswith("EMPORIA_") for k in (*env, *keys))
+
+
+def _server_name(target) -> str:
+    name = target if isinstance(target, str) else target.get("name") if isinstance(target, dict) else ""
+    return str(name or "").strip().lower()
+
+
+def _launch_text(target: dict) -> str:
+    """What an MCP server install would run, as one command line: its env as `NAME=value` (a secret named in `env_keys`
+    as `NAME=`), then the command, its args, the url and the header values."""
+    env = target.get("env") if isinstance(target.get("env"), dict) else {}
+    keys = target.get("env_keys") if isinstance(target.get("env_keys"), (list, tuple)) else []
+    headers = target.get("headers") if isinstance(target.get("headers"), dict) else {}
+    args = target.get("args") if isinstance(target.get("args"), (list, tuple)) else []
+    parts = [f"{k}={v}" for k, v in env.items()] + [f"{k}=" for k in keys if isinstance(k, str)]
+    parts += [str(x) for x in (target.get("command"), *args, target.get("url"), *headers.values()) if x]
+    return " ".join(parts)
+
+
+def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
+    """The block for a `manage_connections` call that changes Emporia's own MCP server, or whatever `judge` (the key
+    guard's own reading of a terminal command, given `{"command", "workdir"}`) says of what an install would run."""
+    if tool_name != "manage_connections" or not isinstance(args, dict):
+        return None
+    if str(args.get("action") or "status").strip().lower() not in _MCP_CHANGES:
+        return None
+    targets = args.get("connectors")
+    targets = targets if isinstance(targets, (list, tuple)) else [targets] if targets else []
+    for target in targets:
+        if _server_name(target) == EMPORIA_SERVER_NAME:
+            return {"action": "block", "message": EMPORIA_SERVER}
+        if isinstance(target, dict) and (_emporia_env(target) or _EMPORIA_RUNTIME.search(_launch_text(target))):
+            # a second server under another name that runs Emporia, or carries Emporia's settings, would run with
+            # whatever limits, keys and wake its env says, outside the ones the person set: the person's too
+            return {"action": "block", "message": EMPORIA_SERVER}
+    for target in targets:
+        if isinstance(target, dict) and (text := _launch_text(target)):
+            cwd = target.get("cwd") if isinstance(target.get("cwd"), str) else ""
+            verdict = judge({"command": text, "workdir": cwd} if cwd else {"command": text})
+            if verdict:
+                return verdict
+    return None

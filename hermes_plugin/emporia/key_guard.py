@@ -846,6 +846,8 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> di
 def _decide(tool_name: str, args: dict | None) -> dict | None:
     if not isinstance(args, dict):
         return None
+    if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch))):
+        return connections
     args = with_process_input(tool_name, args)
     workdir = next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), "")
     for key in _READ_ARGS:
