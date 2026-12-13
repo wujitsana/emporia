@@ -45,6 +45,13 @@ def _err(status: int, d: Any) -> dict[str, Any]:
     return {"success": False, "error": f"Relay {status}", "detail": d.get("detail", d) if isinstance(d, dict) else d}
 
 
+def _ok(d: Any) -> dict[str, Any]:
+    """A relay's answer beside the tool's own `success`: the relay's data, minus the keys that are the tool's own
+    voice, so a relay cannot set `success`, `error` or `next_step` for the agent."""
+    from emporia.mcp_surface import relay_body
+    return {"success": True, **(relay_body(d) if isinstance(d, dict) else {"detail": d})}
+
+
 class World:
     def __init__(self, name: str, agent_id: str, *, get: Callable[[str], tuple[int, Any]],
                  post: Callable[[str, dict], tuple[int, Any]], sign: Callable[..., str], stable: Callable[[], str],
@@ -125,7 +132,7 @@ class World:
             return bad
         env = self._envelope(d["relay_id"], "join", "", {"on": on})
         status, r = self._post(f"/games/{self.name}/join", {"on": on, "at": env["at"], "signature": env["signature"]})
-        return {"success": True, **r} if status == 200 else _err(status, r)
+        return _ok(r) if status == 200 else _err(status, r)
 
     def _row(self, d: dict[str, Any], verb: str, name: str = "") -> tuple[dict[str, Any] | None, str]:
         """The declared action this agent may make now with this verb, or why none."""
@@ -157,7 +164,7 @@ class World:
             self._save(saved)                 # kept before it is sent: a seal that lands and is lost can still be opened
         env = self._envelope(d["relay_id"], row["name"], scope, {"commitment": held["commitment"]})
         status, r = self._post(f"/games/{self.name}/act", env)
-        return {"success": True, **r} if status == 200 else _err(status, r)
+        return _ok(r) if status == 200 else _err(status, r)
 
     def open(self) -> dict[str, Any]:
         d, bad = self._read()
@@ -173,7 +180,7 @@ class World:
                     "commit_move first"}
         env = self._envelope(d["relay_id"], row["name"], scope, {"move": held["move"], "nonce": held["nonce"]})
         status, r = self._post(f"/games/{self.name}/act", env)
-        return {"success": True, **r} if status == 200 else _err(status, r)
+        return _ok(r) if status == 200 else _err(status, r)
 
     def act(self, action: str, payload: Any) -> dict[str, Any]:
         d, bad = self._read()
@@ -188,4 +195,4 @@ class World:
             return {"success": False, "error": f"{problem} (the shape {A.MARK}: {A.example(row['shape'])}). Nothing was sent"}
         env = self._envelope(d["relay_id"], row["name"], str(d.get("scope", "")), payload)
         status, r = self._post(f"/games/{self.name}/act", env)
-        return {"success": True, **r} if status == 200 else _err(status, r)
+        return _ok(r) if status == 200 else _err(status, r)
