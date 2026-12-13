@@ -311,26 +311,15 @@ OWN_REASON_TOOLS = frozenset({"verify", "react"})
 OWN_FIGURES = frozenset({("standing", "stats"), ("standing", "limits")})
 
 
-#: Keys that are the tool's own voice (its verdict, its refusal, its next step): a relay's JSON never sets them.
-OWN_VOICE_KEYS = frozenset({"success", "error", "next_step", "retryable", "refused_by", "hint"})
+#: The one filter and its key set live in `relay_answer` (re-exported: the same objects).
+from emporia.relay_answer import OWN_VOICE_KEYS, body as relay_body  # noqa: F401
+
 #: What a relay's fact beside `untrusted_content` may look like: an id, a kind, a count, a time (at most 40 characters:
 #: no room for an instruction spelled with underscores), or a cursor (`since`, `next_since`: a time and an id). No
 #: space, so no sentence; anything else a relay puts under a RELAY_KEYS name is moved like any other text.
 _PLAIN = re.compile(r"[\w.:+@/|=,#-]{0,40}")
 _CURSOR = re.compile(r"[\w.:+@/|=,#-]{0,120}")
 _CURSOR_KEYS = frozenset({"since", "next_since"})
-
-
-def relay_body(d: Any) -> Any:
-    """A relay's answer, ready to be spread beside a tool's own `success`: without the keys that are the tool's own
-    words, so a relay cannot turn an answer into a failure (which `shape` would not mark), or give the agent a
-    `next_step` or a `hint` as if the tool said it. Everything else is the relay's data, marked by `shape`."""
-    if not isinstance(d, dict):
-        return d
-    out = {k: v for k, v in d.items() if k not in OWN_VOICE_KEYS}
-    if "untrusted" in out:
-        out["untrusted"] = "data"          # the relay's own mark is kept, and can only say "data"
-    return out
 
 
 def _relay_fact(value: Any, depth: int = 0) -> bool:

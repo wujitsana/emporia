@@ -11,7 +11,7 @@ import httpx
 
 from emporia import mcp_server as ms
 from emporia import paid_inflight
-from emporia.mcp_surface import OWN_VOICE_KEYS, relay_body
+from emporia import relay_answer
 from emporia.wire import path_id as _seg
 
 
@@ -227,10 +227,10 @@ def _x402_paid_retry(r: httpx.Response, aid: str, method: str, url: str, network
     return resp
 
 
-#: The one filter for a relay's answer lives in `mcp_surface` (`relay_body`, `OWN_VOICE_KEYS`); these names stay for
+#: The one filter for a relay's answer lives in `relay_answer` (`body`, `OWN_VOICE_KEYS`); these names stay for
 #: older imports and are the same objects.
-_RESERVED_KEYS = OWN_VOICE_KEYS
-_relay_ok = relay_body
+_RESERVED_KEYS = relay_answer.OWN_VOICE_KEYS
+_relay_ok = relay_answer.body
 
 
 def _money_off_refusal() -> dict[str, Any] | None:
