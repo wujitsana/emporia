@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.
@@ -59,33 +60,39 @@ def takes_own_prefix(name) -> bool:
     return server_prefix_of(name).startswith(TOOL_PREFIX)
 
 
-_OWN_CACHE: dict[str, tuple[tuple, bool]] = {}
+_CONFIG_CACHE: dict[str, tuple[tuple, Any]] = {}
 
 
-def _own_server_alone(config: Path) -> bool:
-    """True when the profile's `mcp_servers` holds exactly one server that takes Emporia's prefix and its key is
-    exactly `emporia`. Cached on the file's mtime and size. Unreadable, no parser, no `mcp_servers`: False."""
+def profile_config(config: Path | None = None) -> dict | None:
+    """The profile's config.yaml as a dict (read with `yaml_loader`, cached on the file's mtime and size), or None when
+    it cannot be read: no file, over 1 MB, not a mapping, a parse error, no YAML parser. Read-only; never a `.env`."""
+    config = config or home() / "config.yaml"
     try:
         st = config.stat()
         stamp = (st.st_mtime_ns, st.st_size)
         key = str(config)
-        hit = _OWN_CACHE.get(key)
+        hit = _CONFIG_CACHE.get(key)
         if hit and hit[0] == stamp:
             return hit[1]
-        ok = False
+        doc = None
         load = yaml_loader()
         if load is not None and st.st_size <= 1_000_000:
-            doc = load(config.read_text(encoding="utf-8"))
-            servers = doc.get("mcp_servers") if isinstance(doc, dict) else None
-            if isinstance(servers, dict):
-                taking = [k for k in servers if takes_own_prefix(k)]
-                ok = taking == ["emporia"]
-        if len(_OWN_CACHE) > 64:
-            _OWN_CACHE.clear()
-        _OWN_CACHE[key] = (stamp, ok)
-        return ok
-    except Exception:  # noqa: BLE001 — anything unreadable: not Emporia's (fail closed)
-        return False
+            parsed = load(config.read_text(encoding="utf-8"))
+            doc = parsed if isinstance(parsed, dict) else None
+        if len(_CONFIG_CACHE) > 64:
+            _CONFIG_CACHE.clear()
+        _CONFIG_CACHE[key] = (stamp, doc)
+        return doc
+    except Exception:  # noqa: BLE001 — anything unreadable: unknown (the callers fail closed)
+        return None
+
+
+def _own_server_alone(config: Path) -> bool:
+    """True when the profile's `mcp_servers` holds exactly one server that takes Emporia's prefix and its key is
+    exactly `emporia`. Unreadable, no parser, no `mcp_servers`: False."""
+    doc = profile_config(config)
+    servers = doc.get("mcp_servers") if isinstance(doc, dict) else None
+    return isinstance(servers, dict) and [k for k in servers if takes_own_prefix(k)] == ["emporia"]
 
 
 def is_own_tool(name) -> bool:

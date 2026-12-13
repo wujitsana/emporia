@@ -52,7 +52,7 @@ from collections import OrderedDict
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, setting as _setting
+    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -60,7 +60,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
-    is_own_tool = _common.is_own_tool
+    is_own_tool, profile_config = _common.is_own_tool, _common.profile_config
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -251,9 +251,15 @@ def _remember(key: str, platform: str, kind: str = "", owner: str = "") -> None:
 
 
 def _begin_locked(session_id: str, task_id: str, platform: str, kind: str) -> None:
-    """A top-level turn begins: its label is set outright and its earlier task ids are dropped (R1)."""
+    """A top-level turn begins: its label is set outright and the session's earlier person task ids are dropped (R1).
+    A task id labeled as anything else belongs to a turn that may still be running (a guest's or the relay's, begun
+    in this session before): it keeps its own label, so this turn does not relabel it (int-217 S-7b); it goes at
+    that turn's own `post_llm_call` or with the session."""
     if session_id:
-        _drop_tasks_locked(session_id)
+        for task in [t for t, o in _owner.items() if o == session_id and _kind.get(t) in (None, "person") and t != task_id]:
+            _owner.pop(task, None)
+            _kind.pop(task, None)
+            _origin.pop(task, None)
         _put_locked(session_id, platform, kind, fresh=True)
     _put_locked(task_id, platform, kind, owner=session_id, fresh=True)
 
@@ -454,8 +460,29 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
     return None
 
 
-def post_llm_call(session_id: str = "", **_ignored: Any) -> None:
-    """The turn is over: its entry leaves the live list."""
+def _end_labels_locked(session_id: str, task_id: str) -> None:
+    """A turn's person label ends with it (int-217 S-7a): a call that comes later with no `pre_llm_call` of its own (a
+    review fork, a late call) is then unknown, and an unknown turn is never asked. Only the person's label goes: any
+    other label stays, so a late call in a relay's or guest's session is still held to it. A task id ends its own
+    turn only; the session's label ends with the turn that holds it (the call's own task id is the person's, or none
+    was seen), never with an older turn's that ended while a newer one runs."""
+    if task_id and _kind.get(task_id) == "person":
+        _owner.pop(task_id, None)
+        _kind.pop(task_id, None)
+        _origin.pop(task_id, None)
+    if session_id and _kind.get(session_id) == "person" and _kind.get(task_id) in (None, "person"):
+        _kind.pop(session_id, None)
+        _origin.pop(session_id, None)
+        for task in [t for t, o in _owner.items() if o == session_id and _kind.get(t) in (None, "person")]:
+            _owner.pop(task, None)
+            _kind.pop(task, None)
+            _origin.pop(task, None)
+
+
+def post_llm_call(session_id: str = "", task_id: str = "", **_ignored: Any) -> None:
+    """The turn is over: its entry leaves the live list, and its person label with it."""
+    with _lock:
+        _end_labels_locked(session_id, task_id)
     _end_turn(session_id)
     return None
 
@@ -531,12 +558,43 @@ def person_turn(session_id: str = "", task_id: str = "") -> bool:
     The session decides when the call carries one (each top-level turn labels its session afresh): it must be known
     "person", and no id the call carries may be known as anything else. A task id this table never saw does not
     sink a person's session (Hermes hands some tool calls the tool reference's own task id, not the turn's); a
-    session id it never saw does. With no session id, the task id must be known "person"."""
+    session id it never saw does. With no session id, the task id must be known "person".
+
+    A label ends with its turn (`post_llm_call`), so a call after it is unknown. A task id of a turn that began
+    earlier in the session keeps its own label (`_begin_locked`), so a newer person turn in the same session does not
+    make the older one the person's. And where a message can be steered into a running turn by any sender (see
+    `steer_possible`), a turn on a shared platform is never known as the person's: no hook sees who sent the text."""
     with _lock:
         kinds = {k: _kind.get(k) for k in (session_id, task_id) if k}
         if not kinds or any(kind not in (None, "person") for kind in kinds.values()):
             return False
-        return kinds.get(session_id) == "person" if session_id else kinds.get(task_id) == "person"
+        known = kinds.get(session_id) == "person" if session_id else kinds.get(task_id) == "person"
+        platform = _origin.get(session_id or task_id, "")
+    return known and not (platform not in LOCAL_PLATFORMS and steer_possible())
+
+
+#: Platforms with one sender: the person's own terminal. Any other (a messaging platform, an API server) can carry a
+#: second sender into the same session.
+LOCAL_PLATFORMS = frozenset({"cli", "tui", "local"})
+
+
+def _steering(node: Any, depth: int = 0) -> bool:
+    if isinstance(node, dict) and depth < 6:
+        return any((k == "busy_input_mode" and str(v).strip().lower() == "steer") or _steering(v, depth + 1)
+                   for k, v in node.items())
+    return False
+
+
+def steer_possible() -> bool:
+    """Whether Hermes may put a message into a running turn (`display.busy_input_mode: steer`, in the profile's
+    config.yaml for any platform, or `HERMES_GATEWAY_BUSY_INPUT_MODE`). Hermes gives the plugin no hook that sees the
+    sender of such a message (`pre_gateway_dispatch` is not one of ours), so where it is on, a shared platform's turn
+    may hold a stranger's text and its approvals are refused. A config that cannot be read answers no (a profile's
+    own is always readable; the key itself is the person's, `guard_facts.CONFIG_KEYS`)."""
+    if _setting("HERMES_GATEWAY_BUSY_INPUT_MODE").strip().lower() == "steer":
+        return True
+    doc = profile_config(_home() / "config.yaml")
+    return _steering(doc.get("display") if isinstance(doc, dict) else None)
 
 
 # ── the verification post: the one X action ───────────────────────────────────────────

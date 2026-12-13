@@ -24,7 +24,7 @@ def home_with(tmp_path, monkeypatch, servers: str | None):
     if servers is not None:
         (home / "config.yaml").write_text(servers)
     monkeypatch.setenv("HERMES_HOME", str(home))
-    common._OWN_CACHE.clear()
+    common._CONFIG_CACHE.clear()
     return home
 
 

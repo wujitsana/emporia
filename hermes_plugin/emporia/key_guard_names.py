@@ -38,7 +38,7 @@ PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_A
 #: skip rules, approvals off, another config backend. Written to a profile's `.env` they turn the guards off at the
 #: next start; the person's, like every other setting here.
 HERMES_SWITCHES = ("HERMES_IGNORE_USER_CONFIG", "HERMES_SAFE_MODE", "HERMES_ENABLE_PROJECT_PLUGINS", "HERMES_ACCEPT_HOOKS",
-                   "HERMES_IGNORE_RULES", "HERMES_YOLO_MODE", "HERMES_CONFIG_BACKEND")
+                   "HERMES_IGNORE_RULES", "HERMES_YOLO_MODE", "HERMES_CONFIG_BACKEND", "HERMES_GATEWAY_BUSY_INPUT_MODE")
 
 _ALL_BUT = "|".join((*AGENT_WRITABLE, *LIMIT_SETTINGS, *MAINNET_SETTING))
 _WORD_END = r"(?![A-Za-z0-9_])"
