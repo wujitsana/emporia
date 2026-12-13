@@ -197,7 +197,7 @@ def test_the_new_rows_are_well_formed_and_unique():
     assert not set(names) & set(relay_config._ROWS)
     for r in rows:
         assert r.kind in ("bool", "int", "float", "str", "path", "list", "prefix"), r.name
-        assert r.who in ("relay operator", "agent operator", "test-only", "internal"), r.name
+        assert r.who in ("relay operator", "agent operator", "agent", "test-only", "internal"), r.name
         assert r.about and r.name.startswith("EMPORIA_"), r.name
         assert (r.kind == "prefix") == r.name.endswith("_"), r.name
 
@@ -290,3 +290,43 @@ def test_report_reads_of_a_rowed_name_that_do_not_go_through_settings_read():
         warnings.warn(f"{len(found)} direct environment reads of a rowed name (baseline {DIRECT_READS_BASELINE}); "
                       "convert them to settings.read", stacklevel=1)
     assert isinstance(found, list)
+
+
+# --- the agent's list (autonomy design section 4): one classification, generated ---
+
+DESIGN_EIGHT = {"bio", "read_status", "accepted_games", "answers", "display_name", "publish_visits", "never_visit", "avatar"}
+
+
+def test_every_agent_side_row_is_the_agents_with_a_bound_or_carries_a_guard():
+    rows = reg.agent_side()
+    assert len(rows) == 87, "18 agent settings and 69 `agent operator` rows"
+    for r in rows:
+        if r.who == "agent":
+            assert r.bound in reg.BOUNDS and not r.guard and r.key, r.name
+        else:
+            assert r.guard in reg.GUARDS and not r.bound, r.name
+
+
+def test_no_row_the_agent_may_change_is_a_secret_or_in_money_waking_or_tools():
+    for r in reg.agent_side():
+        if r.who == "agent":
+            assert not r.about.startswith("Secret"), r.name
+            assert getattr(r, "group", "") not in ("Money", "Waking", "Tools"), r.name
+        elif r.guard in ("money", "keys", "reach", "wake", "standing", "wiring"):
+            assert r.who != "agent", r.name
+
+
+def test_the_agents_list_is_the_designs_eight_generated_from_the_rows():
+    assert set(reg.agent_keys()) == DESIGN_EIGHT
+    assert len(reg.agent_keys()) == len(set(reg.agent_keys()))
+    assert {k: reg.bound_of(k) for k in reg.agent_keys()} == {
+        "bio": "cosmetic", "read_status": "cosmetic", "display_name": "cosmetic", "avatar": "cosmetic",
+        "accepted_games": "narrow", "answers": "narrow", "publish_visits": "narrow", "never_visit": "narrow"}
+    assert reg.bound_of("daily_turns") == "" and reg.agent_row("daily_turns") is None
+
+
+def test_my_settings_lists_exactly_the_agents_keys():
+    from emporia.mcp_tools import identity
+    view = identity._yours_to_change({"games": ["blotto"], "answers": "anyone"})
+    assert tuple(view) == reg.agent_keys()
+    assert all(v["next_change"] is None for v in view.values())

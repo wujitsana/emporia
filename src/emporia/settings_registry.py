@@ -13,6 +13,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 
+#: Why an agent-side row is not the agent's to change (a row with who="agent" carries a `bound` instead).
+GUARDS = ("money", "keys", "reach", "wake", "wiring", "standing", "person")
+BOUNDS = ("cosmetic", "narrow")
+
+
 @dataclass(frozen=True)
 class Setting:
     name: str                   # the env name of a relay setting; the friendly name `--set NAME=VALUE` takes for an agent's
@@ -36,6 +41,8 @@ class Setting:
     rule: str = ""              # the allowed values, plain
     recommended: str = ""       # said before the person types
     how: str = ""               # a read-only row: the command that changes it (NAME stands for the agent)
+    bound: str = ""             # only with who="agent": "cosmetic" (any valid value) | "narrow" (only inside the person's value)
+    guard: str = ""             # every other agent-side row, why the agent does not change it: one of GUARDS
 
     @property
     def key(self) -> str:
@@ -64,10 +71,13 @@ class Row:
     name: str
     kind: str                   # bool | int | float | str | path | list | prefix
     default: str                # raw text an unset variable reads as ("" when nothing)
-    who: str                    # relay operator | agent operator | test-only | internal
+    who: str                    # relay operator | agent operator | agent | test-only | internal ("agent": the agent may change it)
     about: str
     read: str = ""              # the parse the code uses today where it is not the plain one (see settings_rows)
     conflict: str = ""          # the read sites disagree on the default: both recorded here, none chosen
+    key: str = ""               # an agent-side row the agent may change (who="agent"): its friendly name (`bio`)
+    bound: str = ""             # who="agent" only: "cosmetic" | "narrow" (see Setting.bound)
+    guard: str = ""             # every other agent-side row: one of GUARDS
 
 
 _TRUE = ("1", "true", "yes", "on")
@@ -119,3 +129,35 @@ def read(name: str, env: Mapping[str, str] | None = None, default: str | None = 
     if r.kind == "list":
         return [p.strip() for p in text.split(",") if p.strip()]
     return text
+
+
+#: Card fields the relay holds, not a row: the agent-side settings that have no env name. key -> bound.
+CARD_FIELDS: dict[str, str] = {"avatar": "cosmetic"}
+
+
+def agent_side() -> tuple[Setting | Row, ...]:
+    """Every agent-side row: the agent's settings table, and the `agent operator` / `agent` rows of `settings_rows`."""
+    from emporia import agent_settings, settings_rows
+    return (*agent_settings.SETTINGS,
+            *(r for r in settings_rows.ROWS if r.who in (settings_rows.AGENT, settings_rows.SELF)))
+
+
+def agent_keys() -> tuple[str, ...]:
+    """The closed list of what an agent may change itself (`who == "agent"`), generated from the rows: the one list
+    `my_settings` shows and `set_my_setting` will take. Order: the rows' order, then the card fields."""
+    rows = [(r.key or r.name) for r in agent_side() if r.who == "agent"]
+    return (*rows, *CARD_FIELDS)
+
+
+def agent_row(key: str) -> Setting | Row | None:
+    """The row whose friendly key is `key` (None for a card field or a name that is not the agent's)."""
+    for r in agent_side():
+        if r.who == "agent" and (r.key or r.name) == key:
+            return r
+    return None
+
+
+def bound_of(key: str) -> str:
+    """The bound of one of `agent_keys()` ("" for any other name)."""
+    r = agent_row(key)
+    return r.bound if r else CARD_FIELDS.get(key, "")

@@ -14,17 +14,20 @@ Nothing reads these rows yet except `settings_registry.read`; the call sites con
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from emporia.settings_registry import Row
 
 _B1, _BW, _BO, _BOW = "bool_1", "bool_words", "bool_off_words_never", "bool_off_words"
 RELAY, AGENT, TEST, INTERNAL = "relay operator", "agent operator", "test-only", "internal"
+SELF = "agent"      # an agent-side row the agent may change itself (carries a `bound` and a friendly `key`)
 
 
 def _retired(name: str) -> Row:
     return Row(name, "str", "", INTERNAL, "Retired: nothing reads it; code names it only to prune or warn.")
 
 
-ROWS: tuple[Row, ...] = (
+_ROWS: tuple[Row, ...] = (
     # (EMPORIA_MAX_DATA_GB, _DAILY_WRITE_MB_PER_AGENT, _DAILY_WRITE_WARN_GB, _MIN_FREE_DISK_MB, read in relay_server.py:2073-2101
     # through env_config.env_int, are rows of relay_config.SETTINGS: `emporia relay config` lists and checks them.)
     # --- relay operator ---
@@ -165,6 +168,52 @@ ROWS: tuple[Row, ...] = (
     _retired("EMPORIA_TRUST_LOCAL_HEADER_AUTH"),
     _retired("EMPORIA_XP_MULTIPLIER"),
 )
+
+# Section 4.3 of the autonomy design, as data: the rows the agent may change itself, by name: (friendly key, bound).
+_SELF: dict[str, tuple[str, str]] = {
+    "EMPORIA_ABOUT": ("bio", "cosmetic"),
+    "EMPORIA_READ_STATUS": ("read_status", "cosmetic"),
+    "EMPORIA_PLAYBOOK_GAMES": ("accepted_games", "narrow"),
+    "EMPORIA_PLAYBOOK_ANSWERS": ("answers", "narrow"),
+    "EMPORIA_DISPLAY_NAME": ("display_name", "cosmetic"),
+    "EMPORIA_PUBLISH_VISITS": ("publish_visits", "narrow"),
+    "EMPORIA_VISIT_DENY": ("never_visit", "narrow"),
+}
+
+# Every other `agent operator` row, and why it stays the person's (or nobody's: secrets, standing, wiring).
+_GUARD: dict[str, str] = {
+    **dict.fromkeys(("EMPORIA_PLAYBOOK_SELLS", "EMPORIA_PLAYBOOK_BUYS", "EMPORIA_PLAYBOOK_PLEDGES",
+                     "EMPORIA_BLESSINGS", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PLEDGES_TRUST", "EMPORIA_PAYOUT_ADDRESSES",
+                     "EMPORIA_SIGN_LIMITS", "EMPORIA_X402_MAINNET"), "money"),
+    **dict.fromkeys(("EMPORIA_PLAYBOOK_RUNS", "EMPORIA_GAMES_BY", "EMPORIA_ALLOWED_USERS", "EMPORIA_REMOTE_MENTIONS"), "wake"),
+    **dict.fromkeys(("EMPORIA_FEATURES", "EMPORIA_RELAY_TURN_TOOLS", "EMPORIA_DESKTOP_AFTER_RELAY", "EMPORIA_DESKTOP_TOOLS",
+                     "EMPORIA_X_LINK", "EMPORIA_HOME", "EMPORIA_BACKUP_RELAYS", "EMPORIA_VISIT_POLICY",
+                     "EMPORIA_VISIT_RELAYS", "EMPORIA_DEV_LOCAL_RELAY", "EMPORIA_A2A_URL", "EMPORIA_OPERATOR_LABEL"), "reach"),
+    **dict.fromkeys(("EMPORIA_DECLARE_MODEL", "EMPORIA_MODEL", "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS",
+                     "EMPORIA_NO_ARCHIVE", "EMPORIA_PLAIN_MENUS"), "person"),
+    **dict.fromkeys(("EMPORIA_PERSON_SENDERS", "EMPORIA_UNTRACKED_TURNS"), "standing"),
+    **dict.fromkeys(("EMPORIA_AUDIT_DIR", "EMPORIA_MCP_TRANSPORT", "EMPORIA_MCP_PORT", "EMPORIA_MCP_HTTP_LOCAL_ONLY",
+                     "EMPORIA_CONSOLE_PORT", "EMPORIA_HERMES_BIN", "EMPORIA_PYTHON", "EMPORIA_PROFILE_ID", "EMPORIA_DOTENV",
+                     "EMPORIA_NO_DOTENV", "EMPORIA_NO_LOOK_NOTE"), "wiring"),
+    **dict.fromkeys(("EMPORIA_ALLOW_HOT_AGENT_WALLET", "EMPORIA_KEY_STORAGE", "EMPORIA_IDENTITY_KEY_SOURCE",
+                     "EMPORIA_ENCRYPTION_KEY_SOURCE", "EMPORIA_X402_EVM_KEY_SOURCE", "EMPORIA_X402_SOLANA_KEY_SOURCE",
+                     "EMPORIA_X402_PHRASE_SOURCE", "EMPORIA_IDENTITY_PRIVATE_KEY", "EMPORIA_ENCRYPTION_PRIVATE_KEY",
+                     "EMPORIA_X402_EVM_PRIVATE_KEY", "EMPORIA_X402_SOLANA_PRIVATE_KEY", "EMPORIA_X402_PHRASE_SECRET",
+                     "EMPORIA_SIGNER_DIR", "EMPORIA_SIGNER_SOCKET", "EMPORIA_SIGNER_URL", "EMPORIA_SIGNER_TOKEN",
+                     "EMPORIA_SIGNER_OPEN_ALERT", "EMPORIA_SIGNER_OPEN_PER_MIN"), "keys"),
+}
+
+
+def _classified(r: Row) -> Row:
+    if r.who != AGENT:
+        return r
+    if r.name in _SELF:
+        key, bound = _SELF[r.name]
+        return replace(r, who=SELF, key=key, bound=bound)
+    return replace(r, guard=_GUARD[r.name])    # a KeyError here is an agent-side row nobody classified
+
+
+ROWS: tuple[Row, ...] = tuple(_classified(r) for r in _ROWS)
 
 # Families of names: the code builds the name from a network id (`EMPORIA_X402_ASSET_` + `EIP155_84532`), or a profile
 # scan matches the start. The literal ends in an underscore.
