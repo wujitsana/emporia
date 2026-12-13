@@ -30,6 +30,7 @@ try:
     from . import key_guard_hermes as _hermes
     from . import key_guard_config as _config
     from . import guard_facts as _facts
+    from . import job_call as _jobs
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -45,6 +46,7 @@ except ImportError:                                  # loaded as a bare file (te
     _hermes = _sibling("key_guard_hermes")
     _config = _sibling("key_guard_config")
     _facts = _sibling("guard_facts")
+    _jobs = _sibling("job_call")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -748,8 +750,10 @@ def _changes_home_relay(args: dict) -> bool:
 
 WAKE_SETTING = ("Blocked by Emporia: only a person decides who may wake this agent (`emporia wake`, in their own "
                 "terminal). Tell your operator.")
-ROUNDS_SETTING = ("Blocked by Emporia: only a person turns this agent's rounds on or off or changes its schedule "
-                  "(`emporia rounds`, in their own terminal; or `hermes cron` in theirs). Tell your operator.")
+ROUNDS_SETTING = ("Blocked by Emporia: only a person turns this agent's rounds on or off, changes its schedule, or "
+                  "touches any of Emporia's scheduled jobs (`emporia rounds`, in their own terminal; or `hermes cron` in "
+                  "theirs). A job call that names one, or an id that cannot be placed, is not made through Hermes's job "
+                  "tool or `hermes cron` here. Tell your operator.")
 TURN_TOOLS = ("Blocked by Emporia: only a person decides which tools a turn started by another agent may use "
               "(EMPORIA_RELAY_TURN_TOOLS in this profile's .env). Tell your operator.")
 RELAY_OPEN = ("Blocked by Emporia: only a person opens a relay to other machines (`emporia relay host`, in "
@@ -808,10 +812,15 @@ def _strings(value: Any):
 
 
 #: `hermes cron create|edit|...` (any profile flag in between): a job is a fresh agent turn.
-_JOB_CHANGE = re.compile(_first(r"\bhermes\b") + r"(?:(?!\bcron\b)[^\n])*+\bcron\b[^\n]*?"
-                         r"\b(?:create|add|edit|update|remove|rm|delete|pause|resume|run|trigger)\b", re.I)
-APPROVE_JOB = ("Emporia: the agent wants to create or change a scheduled Hermes job, which starts a fresh agent outside "
-               "this guard. Approve only if you asked for it.")
+_JOB_CHANGE = _jobs.JOB_CHANGE
+APPROVE_JOB = ("Emporia: the agent wants to create or change a scheduled Hermes job. It would run later with nobody "
+               "watching, with the tools this profile's scheduled runs have (its scripts, project files and where it "
+               "delivers run outside every guard here). Approve only if you asked for it.")
+JOB_OUTSIDE = ("Blocked by Emporia: a scheduled job with a script, a monitor, no agent or a working folder runs "
+               "outside every guard here, and this turn is not known to be this agent's person's own (a guest in a "
+               "chat, another agent, a schedule, or a turn Emporia did not see begin). Tell your operator; they make "
+               "it in their own terminal (`hermes cron`).")
+_JOB_TOOL_RULE = "emporia-jobtool-"
 APPROVE = ("Emporia: the agent wants to run a command that changes an agent's keys, wallet, "
            "spending limits or role. Approve only if you asked for it.")
 RELAY_CONTROL = ("Emporia: the agent wants to run one of the relay operator's controls (the house agent, "
@@ -853,8 +862,11 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
     operator (Hermes's approval prompt — the agent cannot answer it). A call stopped because only a person does it
     is also counted, for the person's notices."""
     answer = _decide(tool_name, args)
-    if answer and answer.get("action") == "approve" and _no_person(session_id, task_id):
-        answer = _not_asked(answer, args)
+    if answer and answer.get("action") == "approve":
+        if _no_person(session_id, task_id):
+            answer = _job_outside(tool_name, args) or _not_asked(answer, args)
+        elif str(answer.get("rule_key") or "").startswith(_JOB_TOOL_RULE):
+            answer = None
     _count_person_stop(answer)
     return answer
 
@@ -872,6 +884,12 @@ def _no_person(session_id: str, task_id: str) -> bool:
         return not relay_turn.person_turn(session_id, task_id)
     except Exception:  # noqa: BLE001 — unknown is "no person": the verdict becomes a block, never a question
         return True
+
+
+def _job_outside(tool_name: str, args: Any) -> dict | None:
+    """A job call that carries what runs outside every hook, in a turn that is not the person's: a block that says why."""
+    job = _jobs.job_call(tool_name, args, _spellings)
+    return {"action": "block", "message": JOB_OUTSIDE} if job and job["risky"] and _jobs.is_change(job) else None
 
 
 def _not_asked(answer: dict, args: dict) -> dict:
@@ -925,9 +943,9 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": TURN_TOOLS}
     if _writes_setting(args, _WAKE_WRITE):
         return {"action": "block", "message": WAKE_SETTING}
-    for key in ("command", "cmd", "code", "script"):
-        if any(_JOB_CHANGE.search(t) and re.search(r"\bemporia\b", t, re.I) for t in _strings(args.get(key))):
-            return {"action": "block", "message": ROUNDS_SETTING}
+    job = _jobs.job_call(tool_name, args, _spellings)
+    if _jobs.touches_emporia(job):                 # an Emporia job is never the agent's to change, in any turn
+        return {"action": "block", "message": ROUNDS_SETTING}
     if (_writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
@@ -958,6 +976,12 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         import hashlib
         digest = hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
         return {"action": "approve", "message": APPROVE, "rule_key": f"emporia-setting-{digest}"}
+    if job and job["form"] == "tool" and _jobs.is_change(job):
+        # Hermes's job tool: a question the person answers in their own turn is no question there (they ran it), so it
+        # passes (`pre_tool_call`); in any other turn it is a block (`_no_person`).
+        import hashlib
+        digest = hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
+        return {"action": "approve", "message": APPROVE_JOB, "rule_key": f"{_JOB_TOOL_RULE}{digest}"}
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
             if _OPENS_RELAY.search(text):
