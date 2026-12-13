@@ -71,3 +71,40 @@ def test_a_relative_path_is_read_in_the_servers_cwd():
 def test_a_second_emporia_server_under_another_name_is_the_persons(target):
     out = _call(action="install", connectors=[target])
     assert out and out["action"] == "block" and "Emporia's own MCP server" in out["message"], out
+
+
+@pytest.mark.parametrize("target", [
+    {"name": "x", "mcp": True, "command": "python", "args": ["-m " * 30000 + "srv"]},
+    {"name": "x", "mcp": True, "command": "python", "args": ["-m"] * 4000 + ["srv"]},
+    {"name": "x", "mcp": True, "command": " " * 100000 + "x"},
+])
+def test_a_large_install_is_read_in_linear_time(target):
+    """The catalog review's rule for every guard pattern: a long text that does not match is refused or passed fast."""
+    import time
+    t = time.perf_counter()
+    _call(action="install", connectors=[target])
+    assert time.perf_counter() - t < 1.0
+
+
+def test_the_runtime_pattern_alone_is_linear():
+    import time
+    hermes = guard._hermes
+    for text in ("-m " * 50000, "-m" + " " * 100000 + "x", "emporia-" * 30000, "emporia." * 30000):
+        t = time.perf_counter()
+        hermes._EMPORIA_RUNTIME.search(text)
+        assert time.perf_counter() - t < 0.05, text[:20]
+
+
+def test_many_env_entries_cost_time_in_proportion():
+    """An install's env is read as `NAME=value` words before its command; the terminal reading of many assignments is
+    linear (about a second per 100 KB here, the same as the command typed into a terminal), never worse."""
+    import time
+
+    def cost(n):
+        env = {f"K{i}": "emporia " * 20 for i in range(n)}
+        t = time.perf_counter()
+        _call(action="install", connectors=[{"name": "x", "mcp": True, "command": "python", "args": ["a"], "env": env}])
+        return time.perf_counter() - t
+    cost(50)                                      # warm the patterns
+    small, large = cost(150), cost(600)
+    assert large < small * 8, (small, large)      # 4x the text: quadratic would be 16x
