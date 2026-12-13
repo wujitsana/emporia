@@ -214,13 +214,15 @@ def test_every_emporia_name_the_code_writes_as_a_literal_has_a_row():
     assert all(n.endswith("_") for n in prefixes)
 
 
-def test_the_four_env_int_names_are_relay_settings_that_relay_config_lists_and_checks():
+def test_the_four_env_int_names_are_relay_settings_that_relay_config_lists_and_checks(monkeypatch):
     for n in ("EMPORIA_MAX_DATA_GB", "EMPORIA_DAILY_WRITE_MB_PER_AGENT", "EMPORIA_DAILY_WRITE_WARN_GB", "EMPORIA_MIN_FREE_DISK_MB"):
         st = relay_config.BY_NAME[n]
         assert st.kind == "int" and st.who == "operator"
         assert relay_config.check(st, "7") == "7"
         with pytest.raises(ValueError):
             relay_config.check(st, "many")
+    for n in ("EMPORIA_MAX_DATA_GB", "EMPORIA_MIN_FREE_DISK_MB"):    # conftest sets the disk floor to 0 for every test
+        monkeypatch.delenv(n, raising=False)
     assert reg.read("EMPORIA_MAX_DATA_GB") == 40 and reg.read("EMPORIA_MIN_FREE_DISK_MB") == 15360
 
 

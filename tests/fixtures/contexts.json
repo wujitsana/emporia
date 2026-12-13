@@ -543,6 +543,7 @@
     "src/emporia/plain_line.py",
     "src/emporia/refs.py",
     "src/emporia/settings_registry.py",
+    "src/emporia/settings_rows.py",
     "src/emporia/textcut.py",
     "src/emporia/wire.py",
     "src/emporia/wire_games.py",
@@ -557,6 +558,7 @@
     "src/emporia/error_codes.py",
     "src/emporia/mcp_server.py",
     "src/emporia/mcp_surface.py",
+    "src/emporia/relay_answer.py",
     "src/emporia/mcp_tools/__init__.py",
     "src/emporia/mcp_tools/core.py",
     "src/emporia/mcp_tools/server.py"

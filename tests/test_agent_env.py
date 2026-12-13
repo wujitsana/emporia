@@ -29,7 +29,7 @@ _GATEWAY_SIDE = {"wake.py", "autoreveal.py", "log_witness.py", "setup_choices.py
 def _named_in_source(skip: frozenset[str] = frozenset()) -> set[str]:
     names = set()
     for path in sorted((REPO / "src" / "emporia").rglob("*.py")):
-        if path.name == "agent_env.py" or path.name in skip:
+        if path.name in ("agent_env.py", "settings_rows.py") or path.name in skip:   # rows name settings; they read none
             continue
         text = path.read_text()
         names |= {next(g for g in m.groups() if g) for m in _READ.finditer(text)}
