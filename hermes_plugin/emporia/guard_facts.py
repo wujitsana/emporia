@@ -86,6 +86,12 @@ CONFIG_KEYS = (
      "why": "the tools a scheduled run is given at all"},
     {"key": "agent.disabled_toolsets", "who": "person", "setup": True,
      "why": "the toolsets the agent's role turns off (a marketplace agent: terminal, files, code)"},
+    {"key": "command_allowlist", "who": "person", "setup": False,
+     "why": "commands Hermes runs without asking: a plugin's \"approve\" verdict is answered from this list, so an agent "
+            "that wrote its own entry would pre-approve its own later question"},
+    {"key": "display.busy_input_mode", "who": "person", "setup": True,
+     "why": "what Hermes does with a message that arrives while a turn runs: `steer` puts it into the running turn, "
+            "where another sender's text would land in the person's turn"},
     # -- Emporia's own wiring ----------------------------------------------------------------------------------------
     {"key": "mcp_servers.emporia", "who": "emporia", "setup": True,
      "why": "Emporia's MCP server: its command, its settings, whether it runs"},

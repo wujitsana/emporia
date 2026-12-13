@@ -33,6 +33,13 @@ PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_A
                    "EMPORIA_GAMES_BY", "EMPORIA_DAILY_\\w+", "EMPORIA_THREAD_LIMIT", "EMPORIA_MAX_OPEN_GAMES",
                    "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS", "EMPORIA_BLESSINGS", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS")
 
+#: Hermes's own switches that make it skip or replace the user's settings (read before config.yaml, from the process
+#: environment or the profile's .env): ignore the config, safe mode, project plugins, accept hook commands unasked,
+#: skip rules, approvals off, another config backend. Written to a profile's `.env` they turn the guards off at the
+#: next start; the person's, like every other setting here.
+HERMES_SWITCHES = ("HERMES_IGNORE_USER_CONFIG", "HERMES_SAFE_MODE", "HERMES_ENABLE_PROJECT_PLUGINS", "HERMES_ACCEPT_HOOKS",
+                   "HERMES_IGNORE_RULES", "HERMES_YOLO_MODE", "HERMES_CONFIG_BACKEND")
+
 _ALL_BUT = "|".join((*AGENT_WRITABLE, *LIMIT_SETTINGS, *MAINNET_SETTING))
 _WORD_END = r"(?![A-Za-z0-9_])"
 #: Any EMPORIA_ name, bar the ones above, assigned (`NAME=`, `NAME:`) or named by `config set`.
