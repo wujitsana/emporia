@@ -541,7 +541,7 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
     session now holds other agents' words. A `delegate_task` answer from a session with a marked child carries the
     mark up. Never changes the result."""
     name = (tool_name or "").lower()
-    if name.startswith(TOOL_PREFIX):
+    if name.startswith(TOOL_PREFIX):     # the prefix alone, not `_common.is_own_tool`: a lookalike server's text is marked too (the stricter side)
         _mark(session_id, task_id, conversation_id)
     elif name == "delegate_task":
         with _lock:

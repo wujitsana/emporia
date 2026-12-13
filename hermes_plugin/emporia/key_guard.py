@@ -23,7 +23,7 @@ from pathlib import Path as _Path
 from typing import Any
 
 try:
-    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS
+    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool
     from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, split_statements as _split_statements
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
@@ -38,7 +38,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec.loader.exec_module(mod)
         return mod
     _common = _sibling("_common")
-    FILE_WRITE_TOOLS, PROCESS_TOOLS = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS
+    FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS, _common.is_own_tool
     _first, _split_statements = _sibling("_shell").first_on_line, _sibling("_shell").split_statements
     _first_pair, _Lead = _sibling("_shell").first_pair_on_line, _sibling("_shell").Lead
     _names = _sibling("key_guard_names")
@@ -465,7 +465,7 @@ _NOTICES_STATE = _hermes.named_files(_facts.FILES)
 _DATA_WRITABLE = _hermes.agent_writable(_facts.FILES)
 #: The tools whose path arguments the folder, plugin-file and config.yaml rules judge: the editors, and any tool that is
 #: not a known reader (`_hermes.is_reader_tool`): an MCP file tool with a `path` argument is judged like `write_file`.
-_WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS)
+_WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS, lambda name: is_own_tool(name))   # late-bound: a test may replace it
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",

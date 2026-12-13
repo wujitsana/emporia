@@ -6,6 +6,7 @@ loaded as a package module or, in tests and by the dashboard, as a bare file.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
@@ -27,6 +28,72 @@ def setting(name: str) -> str:
     except Exception:  # noqa: BLE001 — a failed lookup falls back to the default; the caller carries on
         value = None
     return str(value if value is not None else os.environ.get(name, "")).strip()
+
+
+def yaml_loader():
+    """A safe YAML loader, in the order the key guard's config rule reads: ruamel.yaml (the parser Hermes itself uses),
+    else PyYAML, else None (the caller treats that as unknown and fails closed)."""
+    try:
+        from ruamel.yaml import YAML
+    except ImportError:
+        pass
+    else:
+        return YAML(typ="safe", pure=True).load
+    try:
+        import yaml
+    except ImportError:
+        return None
+    return yaml.safe_load
+
+
+def server_prefix_of(name) -> str:
+    """The tool prefix Hermes gives an MCP server of this name (`tools/mcp/schema.py`: every character outside
+    [A-Za-z0-9_] becomes `_`), lowercased."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_]", "_", str(name or "")).lower() + "__"
+
+
+def takes_own_prefix(name) -> bool:
+    """Whether an MCP server of this name would get tools that start with Emporia's prefix: `emporia` itself and any
+    lookalike (`emporia-`, `emporia.`, `emporia__fs`, `Emporia`). The key guard keeps a pinned copy
+    (`key_guard_hermes._takes_own_prefix`), held equal by a test."""
+    return server_prefix_of(name).startswith(TOOL_PREFIX)
+
+
+_OWN_CACHE: dict[str, tuple[tuple, bool]] = {}
+
+
+def _own_server_alone(config: Path) -> bool:
+    """True when the profile's `mcp_servers` holds exactly one server that takes Emporia's prefix and its key is
+    exactly `emporia`. Cached on the file's mtime and size. Unreadable, no parser, no `mcp_servers`: False."""
+    try:
+        st = config.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        key = str(config)
+        hit = _OWN_CACHE.get(key)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        ok = False
+        load = yaml_loader()
+        if load is not None and st.st_size <= 1_000_000:
+            doc = load(config.read_text(encoding="utf-8"))
+            servers = doc.get("mcp_servers") if isinstance(doc, dict) else None
+            if isinstance(servers, dict):
+                taking = [k for k in servers if takes_own_prefix(k)]
+                ok = taking == ["emporia"]
+        if len(_OWN_CACHE) > 64:
+            _OWN_CACHE.clear()
+        _OWN_CACHE[key] = (stamp, ok)
+        return ok
+    except Exception:  # noqa: BLE001 — anything unreadable: not Emporia's (fail closed)
+        return False
+
+
+def is_own_tool(name) -> bool:
+    """Whether a tool name is Emporia's own MCP server's tool. The prefix alone is not enough: Hermes sanitizes a
+    server's name, so another server (`emporia-`, `emporia__fs`) gets the same prefix. It counts only when this
+    profile's config.yaml configures exactly one server with that prefix and it is the one named `emporia`; any
+    collision, no config, or no YAML parser means no tool is Emporia's (fail closed)."""
+    return isinstance(name, str) and name.startswith(TOOL_PREFIX) and _own_server_alone(home() / "config.yaml")
 
 
 def home() -> Path:

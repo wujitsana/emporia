@@ -827,6 +827,13 @@ _WRITE_TOOL = re.compile(r"(?:^|[_\W])(?:write|delete|remove|rm|move|mv|rename|c
 _OWN_TOOLS = "mcp__emporia__"      # a copy of _common.TOOL_PREFIX (this file imports no sibling): pinned by tests/test_key_guard_review_216.py
 
 
+def _takes_own_prefix(name) -> bool:
+    """A pinned copy of `_common.takes_own_prefix` (this file imports no sibling; tests/test_review_217_misc.py holds the
+    two equal): whether an MCP server of this name gets tools that start with Emporia's prefix, as Hermes sanitizes
+    the name (every character outside [A-Za-z0-9_] becomes `_`)."""
+    return ("mcp__" + re.sub(r"[^A-Za-z0-9_]", "_", str(name or "")).lower() + "__").startswith(_OWN_TOOLS)
+
+
 def is_reader_tool(name: str) -> bool:
     """A tool whose name says it only reads (`read_file`, `search_files`, `mcp_filesystem_read_text_file`,
     `list_directory`), with no writing word in it. Any other tool is judged by the paths in its arguments."""
@@ -838,11 +845,12 @@ class PathTools:
     """`tool in PathTools(known)`: the tools whose path arguments the folder, plugin-file and config.yaml rules judge:
     the editors named in FILE_WRITE_TOOLS, and any other tool that is not a known reader and not Emporia's own."""
 
-    def __init__(self, known) -> None:
+    def __init__(self, known, own=None) -> None:
         self.known = frozenset(known)
+        self.own = own or (lambda name: False)      # `_common.is_own_tool`, given by the key guard; no own tool without it
 
     def __contains__(self, name) -> bool:
-        return isinstance(name, str) and (name in self.known or not (name.startswith(_OWN_TOOLS) or is_reader_tool(name)))
+        return isinstance(name, str) and (name in self.known or not (self.own(name) or is_reader_tool(name)))
 
 
 #: Arguments that hold what a tool writes or searches for, not where.
@@ -1386,8 +1394,8 @@ def touches_data(tool_name: str, args: dict, workdir: str, file_tools, spell, sp
     folder, or runs a command or code there that is not a plain reader. A tool in `file_tools` (see `PathTools`) is
     judged by its path arguments (any name, not `path` only). `writable`: the files a row gives to the agent
     (`agent_writable`)."""
-    if tool_name.startswith(_OWN_TOOLS):
-        return False                                       # Emporia's own tools are the runtime
+    if getattr(file_tools, "own", lambda name: False)(tool_name):
+        return False                                       # Emporia's own tools are the runtime (see `_common.is_own_tool`)
     folders = _data_dirs()
     target = _Target(folders, writable)
     if tool_name in file_tools:
@@ -1503,7 +1511,8 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
         return None
     targets = _connectors(args.get("connectors"))
     for target in targets:
-        if _server_name(target) == EMPORIA_SERVER_NAME or isinstance(target, dict) and _runs_emporia(_launch_text(target)):
+        if (_server_name(target) == EMPORIA_SERVER_NAME or _takes_own_prefix(_server_name(target))
+                or isinstance(target, dict) and _runs_emporia(_launch_text(target))):
             # a second server under another name that runs Emporia, or carries Emporia's settings, would run with
             # whatever limits, keys and wake its env says, outside the ones the person set: the person's too
             return {"action": "block", "message": EMPORIA_SERVER}
@@ -1596,7 +1605,8 @@ def mcp_cli(args: dict, split) -> dict | None:
         plain = [w for w in words if not w.startswith("-")]
         if "mcp" in plain:
             after = plain[plain.index("mcp") + 1:]
-            if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)):
+            if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)
+                                                           or any(_takes_own_prefix(w.strip("'\"")) for w in after[1:2])):
                 return {"action": "block", "message": EMPORIA_SERVER}
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):

@@ -219,6 +219,7 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     messaging sender that is not the person (`guest`). `bless` is refused in every turn when its person set blessings
     off (or to anything but own or ask), and under `ask` it goes to Hermes's own approval prompt: the person says yes
     to each one."""
+    # the prefix alone, not `_common.is_own_tool`: a lookalike server's payment-named tool is held to the same rules (the stricter side)
     if not isinstance(tool_name, str) or not tool_name.startswith(TOOL_PREFIX) or tool_name[len(TOOL_PREFIX):] not in MONEY_TOOLS:
         return None
     blessing = tool_name[len(TOOL_PREFIX):] == "bless"

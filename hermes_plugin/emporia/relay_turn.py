@@ -52,7 +52,7 @@ from collections import OrderedDict
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, make_folder, setting as _setting
+    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -60,6 +60,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
+    is_own_tool = _common.is_own_tool
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -906,7 +907,7 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
         return {"action": "block", "message": CLARIFY_REFUSED}
     if name == WRAPPER and kind and restricted():
         return _wrapped_verdict(session_id, task_id, args)
-    if name in ALLOWED or name.startswith(EMPORIA_TOOL_PREFIXES):
+    if name in ALLOWED or is_own_tool(name):
         return None
     trigger = "rounds" if kind == "rounds" else ("relay" if kind == "relay" else "person")
     if name == "terminal" and kind and mentions_xurl(args):
