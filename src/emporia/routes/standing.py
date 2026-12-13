@@ -624,8 +624,22 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
                 game.update(quest_record_of(sess, outcome))
             except Exception:  # noqa: BLE001 — a record that cannot be read still counts as played
                 pass
+            _ladder_finish(game)
             out.append(game)
     return out
+
+
+def _ladder_finish(game: dict) -> None:
+    """quests:v10: a ladder game's places are read from the game's Craft board now, not from the ranks stored when the
+    challenge was issued: `ladder_finish` = {rank_from (as issued), rank_now (the challenger's rank on the board, or
+    None when it is not on it)}. `quest_engine.ladder_places` turns it into at most 3 places."""
+    ch = game.get("challenge")
+    if not (isinstance(ch, dict) and ch.get("kind") == "ladder" and game.get("participants")):
+        return
+    issued = (ch.get("ladder") or {}).get("rank_from")
+    order = [r["agent_id"] for r in progression.ladder(craft_table()[0], game["module_type"], time.time())]
+    me = game["participants"][0]
+    game["ladder_finish"] = {"rank_from": issued, "rank_now": order.index(me) + 1 if me in order else None}
 
 
 def _expeditions(conn, topic: str, limit: int = 1) -> list:

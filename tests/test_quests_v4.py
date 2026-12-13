@@ -125,11 +125,16 @@ def test_q8_taking_your_own_open_challenge_counts_nothing():
 
 def test_q9_q10_ladder_places_count_once_per_operator_at_its_best():
     def lad(opp, places, at, won=True):
-        return game(opp, at=at, winner=ME if won else opp, challenge={"kind": "ladder", "ladder": {"places": places}})
+        return game(opp, at=at, winner=ME if won else opp, challenge={"kind": "ladder", "ladder": {"places": 99}},
+                    ladder_finish={"rank_from": 10, "rank_now": 10 - places})
     out = run(games=[lad("b1", 3, "2026-11-01"), lad("b1", 3, "2026-11-02"), lad("b2", 4, "2026-11-03"),
                      lad("mine2", 9, "2026-11-04"), lad("house", 9, "2026-11-05"), lad("c1", 2, "2026-11-06", won=False)])
     t = track(out, "ladder")
-    assert t["value"] == 4 and t["tier"] == 1, "b1/b2 are one operator (best 4); own, house and a loss count nothing"
+    assert t["value"] == 3 and t["tier"] == 1, "b1/b2 are one operator (best 3, at most 3 a game); own, house and a loss count nothing"
+    never = game("b1", winner=ME, challenge={"kind": "ladder", "ladder": {"places": 5}})
+    assert track(run(games=[never]), "ladder")["value"] == 0, "the ranks stored at issue are not read: no board at the finish, no places"
+    off = game("b1", winner=ME, challenge={"kind": "ladder"}, ladder_finish={"rank_from": 5, "rank_now": None})
+    assert track(run(games=[off]), "ladder")["value"] == 0, "a challenger not on the ladder climbs nothing"
 
 
 def test_q12_the_weekly_quest_pays_once_a_week():

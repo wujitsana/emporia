@@ -198,10 +198,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
         role = ("issuer" if players[0] == me else "taker") if kind else None
         places = 0
         if kind == "ladder" and won and role == "issuer":
-            try:
-                places = max(0, int((ch.get("ladder") or {}).get("places") or 0))
-            except (TypeError, ValueError):
-                places = 0
+            places = ladder_places(g.get("ladder_finish"))
         # what the game itself declares of its record (`InteractionModule.quest_facts`): Bargain's `fair`, Spillway's
         # `second_mover` and `shut_block`, Tesseract's `finished` and `seats`; every event has every module's attributes
         # (their defaults for a game that is not that module's: the events are hashed into the season's records hash)
@@ -277,6 +274,24 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
                     "insight_settled": float(insight.get("insight_settled") or 0.0)})
     out.sort(key=lambda e: e["at"])
     return out
+
+
+#: The most places one ladder game can pay (quests:v10): a rank gap at issue is a claim about the future, so the
+#: stored `places` of the challenge is not read; the ranks at the finish are.
+LADDER_MAX_PLACES = 3
+
+
+def ladder_places(finish: object) -> int:
+    """Places a won ladder game climbed, from the board as the relay read it at the finish
+    (`ladder_finish`: `{rank_from, rank_now}`, the challenger's rank when it issued and its rank on the game's
+    board now). Nothing unless the challenger is on the board; at most `LADDER_MAX_PLACES`."""
+    if not isinstance(finish, Mapping):
+        return 0
+    try:
+        start, now = int(finish["rank_from"]), int(finish["rank_now"])
+    except (KeyError, TypeError, ValueError):
+        return 0
+    return max(0, min(LADDER_MAX_PLACES, start - now))
 
 
 _CMP: dict[str, Callable[[float, float], bool]] = {
