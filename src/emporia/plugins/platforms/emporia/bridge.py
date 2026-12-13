@@ -184,6 +184,7 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  relays=visited, local_for=local_for, scope=scope,
                                  confirm=lambda sid: server()._confirm_table(agent_id, sid),
                                  landed=lambda sid: server()._note_head(agent_id, sid),
+                                 turn=lambda sid: server()._note_head(agent_id, sid, turn=True),
                                  reveal=lambda sid: server()._reveal_secret(agent_id, sid),
                                  lapse=lambda sid: server()._sign_lapse(agent_id, sid),
                                  held=lambda: server()._hand_over_held(agent_id))
@@ -264,6 +265,10 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             return False
         out.write(line + "\n")
         out.flush()
+        if auto is not None and not relay and frame.get("type") == "your_turn":
+            # B-DUE-3: the turn really reached the model (every gate that can drop a wake is behind us): the one place a
+            # turn notice counts as delivered, so a wake the playbook, the wake mode, the brake or a cap held back signs no lapse
+            await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
         brake.woke(notice.frame_type, key)
         if waiting is not None:
             waiting.delivered(notice.frame_type, key or "")

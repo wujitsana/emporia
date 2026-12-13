@@ -341,12 +341,14 @@ def _confirm_table(aid: str, session_id: str, sess: dict[str, Any] | None = None
         return "failed"
 
 
-def _note_head(aid: str, session_id: str) -> str:
+def _note_head(aid: str, session_id: str, turn: bool = False) -> str:
     """B-TURN-4: read the game and note the log head's first sight (`turn_witness.note`), with no model turn: the bridge
     calls it on the relay's `move_landed` frame, which comes before the round the move names is public, so a seat that
     is woken only by the turn notice (sent after that round) still has an early sight to sign. "noted", "nothing" (not
     an active game that draws a round per turn, or no record of this seat here) or "failed" (tried again on the next
-    frame or read). Reads only; sends nothing."""
+    frame or read). Reads only; sends nothing. `turn`: the bridge is about to hand the model a turn notice for this table:
+    the head is kept as one the model was handed its turn at (`turn_witness.TURN_DELIVERED`, B-DUE-3). The `move_landed`
+    frame (`turn` False) never is: only a turn the model could have taken lets the seat sign a lapse for its own loss."""
     from emporia import turn_witness
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
@@ -358,7 +360,7 @@ def _note_head(aid: str, session_id: str) -> str:
         with _commitments(_rand_file(aid, session_id)) as saved:
             if not saved:       # no record of this seat on this machine: nothing to sign a sight with
                 return "nothing"
-            turn_witness.note(saved, sess)
+            turn_witness.note(saved, sess, delivered=turn)
         return "noted"
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next frame
         logger.warning("note_head: %s", e)
@@ -396,10 +398,10 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
                   receipts: list[dict] | None = None) -> str:
     """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
     on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
-    it first read the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
+    the model was handed its turn at (or itself read) the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
     (`clock_rounds.k_rounds`), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
-    has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round it first read
-    that head at (None: no record). And it never TRIED to act: `rec` is its record of the game, which lists every act it attempted to
+    has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round its model was first handed its turn at that head, or read the table at it (`turn_witness.TURN_DELIVERED`;
+    None: no record, e.g. only the bridge's own read on `move_landed`). And it never TRIED to act: `rec` is its record of the game, which lists every act it attempted to
     send, written before the request went out (`turn_witness.note_attempt`), `step` the step the table waited on, `receipts` the
     relay's receipts it holds; an attempt or a receipt at or after `step`, or a record or receipts that are missing or cannot be
     read, refuse (`turn_witness.attempt_problem`): a relay that dropped, refused or never answered its act must not be turned into
@@ -415,7 +417,7 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
     if due_rounds.record_held(sess):
         return "the table's due round counts from a hold the relay states: the miss is not shown to be this seat's own"
     if not isinstance(seen, int) or isinstance(seen, bool) or seen < 1:
-        return "this machine holds no record of when it first read the head the table waited on"
+        return "this machine holds no record of when this seat's model was given its turn at the head the table waited on"
     try:
         k = clock_rounds.k_rounds(data.get("move_time_limit_s") or 0)
     except ValueError:
@@ -535,7 +537,9 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         step = lapse.awaited_step(log)
         with _commitments(_rand_file(aid, session_id)) as saved:
             rec = copy.deepcopy(saved) if isinstance(saved, dict) else None
-        kept = (rec or {}).get("head_seen")
+        # B-DUE-3: the round the MODEL was handed its turn at this head (or read the table at it), never the bridge's own
+        # read on `move_landed` (`head_seen`): with no such fact the seat signs no lapse and the end reads unverified.
+        kept = (rec or {}).get(turn_witness.TURN_DELIVERED)
         seen = kept.get(turn_witness.head_of_session(sess)) if isinstance(kept, dict) else None
         if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
             return "nothing"
