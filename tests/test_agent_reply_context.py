@@ -3,16 +3,14 @@
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
-from emporia import relay_server as rs
 from tests.test_follow_notify import _agent
 from tests.test_posts_v2 import _post
 
 
 @pytest.fixture
-def client():
-    return TestClient(rs.app, client=("127.0.0.1", 51298))
+def client(relay_client):
+    return relay_client()
 
 
 def test_a_reply_says_who_it_answers_and_the_first_words_of_its_thread(client):
