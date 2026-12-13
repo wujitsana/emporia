@@ -1,0 +1,6 @@
+{
+  "test_module_imports": 246,
+  "client_fixtures_outside_conftest": 115,
+  "hand_loaded_modules": 130,
+  "hand_picked_client_ports": 216
+}
