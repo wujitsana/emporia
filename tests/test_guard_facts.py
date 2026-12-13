@@ -25,6 +25,7 @@ guard = load_plugin_module("key_guard", "emporia_facts_{name}")
 facts = load_plugin_module("guard_facts", "emporia_facts_{name}")
 KEYS = guard._config.KEYS
 PERSON, SERVER = guard.PERSON_SETTING, guard._hermes.EMPORIA_SERVER
+DATA = guard._hermes.DATA_FOLDER          # the folder rule's own message
 #: The block a file edit of a row gets: the person's keys their own words, Emporia's keys the server's (or, for a
 #: text that lists the plugin as disabled, the older text rule's, which reads first).
 FILE_BLOCK = {"person": (PERSON,), "emporia": (SERVER, guard.PLUGIN_OFF)}
@@ -479,18 +480,18 @@ def test_no_agent_tool_writes_under_the_data_folder(data, name, how):
 def test_the_brief_names_three_files_and_each_is_the_persons(data, name):
     """The folder rule's own block (these three are in no other rule's list)."""
     for how in ("write_file", "echo >", "rm", "mv onto", "mv away", "cp onto"):
-        blocked(DATA_WRITES[how](f"{data}/{name}"), PERSON)
+        blocked(DATA_WRITES[how](f"{data}/{name}"), DATA)
 
 
 @pytest.mark.parametrize("name", DATA_FILES[:3])
 def test_the_folder_is_the_same_by_every_way_of_naming_it(data, name):
-    blocked(term(f"cd {data} && rm {name}"), PERSON)
-    blocked(verdict("terminal", command=f"rm {name}", workdir=str(data)), PERSON)
-    blocked(verdict("terminal", command=f"echo x > {name}", workdir=str(data)), PERSON)
-    blocked(term(f"rm plugin-data/emporia/{name}"), PERSON)                       # a path this process cannot resolve
-    blocked(term(f"rm /srv/other-home/profiles/beta/plugin-data/emporia/{name}"), PERSON)   # another profile's folder
-    blocked(verdict("write_file", path=f"/srv/other-home/plugin-data/emporia/{name}", content="x"), PERSON)
-    blocked(term(f'echo x > "{data}/{name}"'), PERSON)
+    blocked(term(f"cd {data} && rm {name}"), DATA)
+    blocked(verdict("terminal", command=f"rm {name}", workdir=str(data)), DATA)
+    blocked(verdict("terminal", command=f"echo x > {name}", workdir=str(data)), DATA)
+    blocked(term(f"rm plugin-data/emporia/{name}"), DATA)                       # a path this process cannot resolve
+    blocked(term(f"rm /srv/other-home/profiles/beta/plugin-data/emporia/{name}"), DATA)   # another profile's folder
+    blocked(verdict("write_file", path=f"/srv/other-home/plugin-data/emporia/{name}", content="x"), DATA)
+    blocked(term(f'echo x > "{data}/{name}"'), DATA)
 
 
 def test_nothing_is_put_into_the_folder_itself(data):
@@ -543,8 +544,8 @@ def test_a_row_that_gives_a_file_to_the_agent_frees_that_file_only(data, monkeyp
     monkeypatch.setattr(guard, "_DATA_WRITABLE", ("notes/*.md",))
     assert verdict("write_file", path=f"{data}/notes/today.md", content="x") == {}
     assert term(f"echo x >> {data}/notes/today.md") == {}
-    blocked(verdict("write_file", path=f"{data}/pause.json", content="x"), PERSON)
-    blocked(term(f"rm {data}/pause.json"), PERSON)
+    blocked(verdict("write_file", path=f"{data}/pause.json", content="x"), DATA)
+    blocked(term(f"rm {data}/pause.json"), DATA)
 
 
 def test_the_files_refused_by_name_are_the_named_rows(tmp_path):

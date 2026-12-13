@@ -163,7 +163,7 @@ def test_an_option_argument_that_starts_with_a_dash_is_not_a_command_lead(lead):
 
 # -- the other patterns -----------------------------------------------------------------------------------------------
 def _patch_paths(pattern, text):
-    return [p.strip() for m in pattern.finditer(text) for p in re.split(r"\s*(?:->|=>)\s*", m.group(1)) if p.strip()]
+    return [p for m in pattern.finditer(text) for p in guard._hermes.arrow_parts(m.group(1))]
 
 
 N = 6000
