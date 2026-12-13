@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
+from emporia.mcp_surface import relay_body
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 
@@ -35,7 +36,7 @@ def _reveal_models(aid: str, session_id: str) -> dict[str, Any] | None:
                             json={"reveals": rows, "at": at, "signature": sig}, timeout=15)
         if r.status_code == 200:
             store.forget(_model_key(session_id))
-            return r.json()
+            return relay_body(r.json())        # the relay's answer is data: no `error` or `success` of its own
         return {"error": f"Relay {r.status_code}", "detail": r.text[:300]}
     except Exception as e:  # noqa: BLE001 — a reveal that fails is shown as missing, never a game's problem
         return {"error": str(e)}

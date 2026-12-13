@@ -493,7 +493,14 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
     paired: set[tuple[frozenset[str], str, str]] = set()
 
     def fresh(earner: str, maintainer: str, at: Any, kind: str) -> bool:
-        key = (frozenset((operator(earner), operator(maintainer))), str(at or "")[:10], kind)
+        from datetime import UTC
+
+        from emporia.wire import when_of
+        when = when_of(at)
+        # The UTC day, whatever offset the signed time carries; a time that cannot be read keeps the text's first ten
+        # characters (what it always did), so such a row is neither dropped nor given a day of its own.
+        day = when.astimezone(UTC).date().isoformat() if when is not None else str(at or "")[:10]
+        key = (frozenset((operator(earner), operator(maintainer))), day, kind)
         if key in paired:
             return False
         paired.add(key)

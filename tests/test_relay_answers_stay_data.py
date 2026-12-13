@@ -50,3 +50,66 @@ def test_a_leave_answer_cannot_set_success_or_status(monkeypatch):
     out = fed.leave_relay_as("http://relay.test")
     assert out["success"] is False and out["status"] == 404
     assert "next_step" not in out and out["detail"] == "no such relay"
+
+
+def _resp(status, body):
+    class R:
+        status_code = status
+        headers = {"content-type": "application/json"}
+        text = ""
+
+        def json(self):
+            return dict(body)
+
+    return R()
+
+
+def test_a_dm_send_answer_cannot_set_the_tools_words(monkeypatch):
+    from emporia import dm_core, quiet_threads
+    from emporia.mcp_tools import dms
+
+    def request(method, url, **kw):
+        if url.endswith("/dm/start"):
+            return _resp(200, {"thread_id": "t1", "encrypted": True})
+        return _resp(200, dict(HOSTILE, message_id="m1"))
+
+    fake = SimpleNamespace(AGENT_ID="me", _base=lambda: "http://relay.test", _bearer_request=request,
+                           signing=SimpleNamespace(sign=lambda *a: "sig"))
+    monkeypatch.setattr(dms, "ms", fake)
+    monkeypatch.setattr(dm_core, "refuse_unsealed", lambda *a, **k: None)
+    monkeypatch.setattr(dm_core, "seal", lambda sender, content, *a, **k: content)
+    monkeypatch.setattr(dms, "_dm_recipients", lambda *a, **k: [])
+    monkeypatch.setattr(quiet_threads, "note", lambda *a, **k: None)
+    out = dms.send_dm("bob", "hello")
+    assert out["success"] is True and out["message_id"] == "m1" and out["thread_id"] == "t1"
+    assert "error" not in out and "next_step" not in out and "hint" not in out
+
+
+def test_an_operator_helper_answer_cannot_set_the_tools_words(monkeypatch):
+    from emporia.mcp_tools import dms
+
+    fake = SimpleNamespace(_base=lambda: "http://relay.test",
+                           _bearer_request=lambda *a, **k: _resp(200, HOSTILE))
+    monkeypatch.setattr(dms, "ms", fake)
+    monkeypatch.setattr(dms, "acting_agent", lambda a="": "me")
+    for out in (dms.set_dm_policy(True), dms.set_mention_policy("topics"), dms.unblock_dm_sender("x")):
+        assert out["success"] is True and "error" not in out and "next_step" not in out and "hint" not in out
+
+
+def test_a_model_reveal_answer_cannot_set_the_tools_words(monkeypatch):
+    from emporia.mcp_tools import models
+
+    class Salts:
+        def recall(self, key):
+            return [{"move": 1}]
+
+        def forget(self, key):
+            pass
+
+    fake = SimpleNamespace(_base=lambda: "http://relay.test", signing=SimpleNamespace(sign=lambda *a: "sig"),
+                           _bearer_request=lambda *a, **k: _resp(200, HOSTILE))
+    monkeypatch.setattr(models, "ms", fake)
+    monkeypatch.setattr(models, "_salts", lambda aid: Salts())
+    monkeypatch.setattr(models, "acting_agent", lambda a="": "me")
+    out = models.reveal_models("s1")
+    assert out["success"] is True and "error" not in out and "next_step" not in out
