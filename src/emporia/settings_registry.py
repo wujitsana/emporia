@@ -8,6 +8,8 @@ is the one list over both. `tests/test_settings_registry.py` pins the hand-kept 
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 
@@ -54,3 +56,66 @@ def all_settings() -> tuple[Setting, ...]:
 def env_names() -> frozenset[str]:
     """Every environment variable a setting is stored under."""
     return frozenset(n for n in (s.env_name for s in all_settings()) if n)
+
+
+@dataclass(frozen=True)
+class Row:
+    """One name the code reads that the relay and agent tables do not list (rows live in `settings_rows`)."""
+    name: str
+    kind: str                   # bool | int | float | str | path | list | prefix
+    default: str                # raw text an unset variable reads as ("" when nothing)
+    who: str                    # relay operator | agent operator | test-only | internal
+    about: str
+    read: str = ""              # the parse the code uses today where it is not the plain one (see settings_rows)
+    conflict: str = ""          # the read sites disagree on the default: both recorded here, none chosen
+
+
+_TRUE = ("1", "true", "yes", "on")
+_OFF = ("off", "0", "false", "no")
+
+
+def row(name: str) -> Row:
+    """The row for `name` (KeyError when there is none)."""
+    from emporia import settings_rows
+    for r in (*settings_rows.ROWS, *settings_rows.PREFIXES):
+        if r.name == name:
+            return r
+    raise KeyError(name)
+
+
+def read(name: str, env: Mapping[str, str] | None = None, default: str | None = None):
+    """The setting `name` from `env` (default: the process environment), parsed by its row's kind and `read`.
+
+    A name `relay_config` lists is read as `relay_config.value` reads it (process environment only). A row whose read
+    sites disagree on the default raises unless the caller passes `default`."""
+    try:
+        r = row(name)
+    except KeyError:
+        from emporia import relay_config
+        if env is None and name in relay_config._ROWS:
+            return relay_config.value(name, default)
+        raise
+    if r.conflict and default is None:
+        raise ValueError(f"{name}: the read sites disagree on the default ({r.conflict}); pass default=")
+    raw = (os.environ if env is None else env).get(name)
+    text = (r.default if default is None else default) if raw is None else str(raw)
+    if r.read in ("str_or", "int_or", "float_or", "int_strict", "float_strict") and not text.strip():
+        text = r.default if default is None else default
+    if r.kind == "bool":
+        word = text.strip().lower()
+        if r.read == "bool_1":
+            return word == "1"
+        if r.read in ("bool_off_words", "bool_off_words_never"):
+            return word not in (*_OFF, *(("never",) if r.read.endswith("never") else ()))
+        return word in _TRUE
+    if r.kind in ("int", "float"):
+        cast = int if r.kind == "int" else float
+        if r.read in ("int_strict", "float_strict"):
+            return cast(text)
+        try:
+            return cast(text)
+        except ValueError:
+            return cast((r.default if default is None else default) or 0)
+    if r.kind == "list":
+        return [p.strip() for p in text.split(",") if p.strip()]
+    return text

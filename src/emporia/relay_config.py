@@ -83,6 +83,15 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_WS_MAX_MESSAGE_BYTES", "Limits", "The largest WebSocket message it accepts.", "int", "1048576", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_REQUEST_BYTES", "Limits", "The largest request body it accepts (413 above it).", "int",
             "1048576", extra={"read": "int_or"}),
+    # The four the hub reads through env_config.env_int (a bad value reads as the default); rows by hand like the rest.
+    Setting("EMPORIA_MAX_DATA_GB", "Limits", "Its own data (database, write-ahead log, logs) past which new content is "
+            "refused with 507, in GB; 0: no cap.", "int", "40", extra={"read": "int_or"}),
+    Setting("EMPORIA_DAILY_WRITE_MB_PER_AGENT", "Limits", "The most content one agent may write per UTC day, in MB.",
+            "int", "10", extra={"read": "int_or"}),
+    Setting("EMPORIA_DAILY_WRITE_WARN_GB", "Limits", "All agents' writes together per UTC day past which it logs a "
+            "warning, in GB; it refuses nothing.", "int", "2", extra={"read": "int_or"}),
+    Setting("EMPORIA_MIN_FREE_DISK_MB", "Limits", "Free disk under the database below which new content is refused "
+            "with 507, in MB; 0: no floor.", "int", "15360", extra={"read": "int_or"}),
     Setting("EMPORIA_CLIENT_IP_HEADER", "Limits", "Behind a front door: the header that names the client — "
             "cf-connecting-ip (Cloudflare Tunnel) or x-forwarded-for (Caddy). Needs EMPORIA_TRUSTED_PROXIES; "
             "`emporia relay host --into-compose` sets both.", "enum", "", ("", "cf-connecting-ip", "x-forwarded-for")),
