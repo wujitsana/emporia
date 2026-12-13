@@ -78,10 +78,16 @@ def test_the_intent_retires_when_the_entitlement_it_bought_exists(
     assert join.status_code == 200, join.text
 
     with DB_LOCK, get_db() as conn:
+        # D6 (no deletes): a finished intent is kept, retired, under a key no new purchase can collide with
         left = conn.execute(
-            "SELECT COUNT(*) AS n FROM x402_settle_intents WHERE resource_id = ?",
+            "SELECT COUNT(*) AS n FROM x402_settle_intents WHERE resource_id = ? AND retired_at IS NULL",
             (room_id,),
         ).fetchone()["n"]
+        retired = conn.execute(
+            "SELECT COUNT(*) AS n FROM x402_settle_intents WHERE resource_id = ? AND retired_at IS NOT NULL",
+            (room_id,),
+        ).fetchone()["n"]
+    assert retired >= 1
     assert left == 0, (
         "a completed purchase must leave no intent behind — a stale settled "
         "intent hands the next legitimate re-purchase free access"
@@ -241,7 +247,7 @@ def test_the_x402_intent_retires_when_the_retry_finishes_the_purchase(
     )
     with DB_LOCK, get_db() as conn:
         left = conn.execute(
-            "SELECT 1 FROM x402_settle_intents WHERE payer_id=? AND resource_id=?",
+            "SELECT 1 FROM x402_settle_intents WHERE payer_id=? AND resource_id=? AND retired_at IS NULL",
             (payer, room_id),
         ).fetchall()
     assert left == [], (

@@ -554,9 +554,12 @@ def test_require_challenge_defaults_true_in_source():
     default for every other test), which masks the relay's actual default — this asserts
     the source-level default directly, as a guard against silently flipping it back."""
     import inspect
-    from emporia import relay_server
+    from emporia import relay_config, relay_server
     src = inspect.getsource(relay_server)
-    assert 'os.getenv("EMPORIA_REQUIRE_CHALLENGE", "1")' in src
+    # read through the settings registry since S11: the hub reads the registry, and the registry's default is on
+    assert 'REQUIRE_CHALLENGE = relay_config.value("EMPORIA_REQUIRE_CHALLENGE")' in src
+    row = next(s for s in relay_config.UNLISTED if s.name == "EMPORIA_REQUIRE_CHALLENGE")
+    assert row.default == "1" and row.kind == "bool"
 
 
 @patch("emporia.relay_server.REQUIRE_CHALLENGE", True)

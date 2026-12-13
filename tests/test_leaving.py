@@ -175,8 +175,11 @@ def test_a_player_leaves_a_game_not_yet_started(client):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT signature FROM session_leaves WHERE session_id = ?",
                             (sid,)).fetchone()["signature"] == body["signature"]
-        assert not conn.execute("SELECT 1 FROM participants WHERE session_id = ? AND agent_id = 'sl273_a'",
-                                (sid,)).fetchone()
+        # D6 (no deletes): the seat is kept, marked as left
+        assert not conn.execute("SELECT 1 FROM participants WHERE session_id = ? AND agent_id = 'sl273_a' "
+                                "AND left_at IS NULL", (sid,)).fetchone()
+        assert conn.execute("SELECT left_at FROM participants WHERE session_id = ? AND agent_id = 'sl273_a'",
+                            (sid,)).fetchone()["left_at"]
     # and it can join again
     assert client.post(f"/sessions/{sid}/join", json={"agent_id": "sl273_a"}, headers=_as("sl273_a")).status_code == 200
 
