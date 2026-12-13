@@ -4,13 +4,13 @@
 The text rules in key_guard.py read what a call *says* (`disabled: [emporia]`); a patch whose new text is only
 `enabled: false` says nothing about Emporia, the file it lands in does. So a file-write tool aimed at a config.yaml
 is judged by what the file would *be*: the current file is read (Hermes's config, never a `.env`), the write or patch
-is applied in memory, both are parsed with `yaml.safe_load`, and the call is refused when Emporia's server entry or its
+is applied in memory, both are parsed with a safe YAML loader (ruamel.yaml, else PyYAML), and the call is refused when Emporia's server entry or its
 place in the plugin lists differs. The same changes by a terminal command (`sed -i`, `yq -i`, `tee`, a redirect, a
 python snippet that writes the file) are refused when the statement names a config.yaml and `mcp_servers`, `emporia`
 or `enabled`. A speed bump, as the CLI form is (`key_guard_hermes.mcp_cli`): a path built at run time is not read.
 
 Fail closed, for a Hermes profile's config.yaml only: an edit whose result cannot be computed (a hunk that matches
-nowhere, an addition with no anchor, a tool shape not known here, no PyYAML) or cannot be parsed while the current
+nowhere, an addition with no anchor, a tool shape not known here, neither ruamel.yaml nor PyYAML) or cannot be parsed while the current
 file could is refused with `CONFIG_UNCHECKED`. Any other YAML file is judged by the same difference and nothing else.
 
 Which keys count is not written here: `build` reads the rows of `guard_facts.CONFIG_KEYS` (the same rows the CLI rule
@@ -187,6 +187,11 @@ def _real(path: str, workdir: str) -> str:
     return os.path.realpath(os.path.normpath(os.path.join(base, os.path.expanduser(path.strip().replace("\0", "")))))
 
 
+def is_profile_file(real: str) -> bool:
+    """Whether a resolved path is a Hermes profile's own (the key guard's terminal rule asks this of a config.yaml)."""
+    return _is_profile(real)
+
+
 def _is_profile(real: str) -> bool:
     """A Hermes profile's config: under a Hermes home (`HERMES_HOME`, `~/.hermes`), a `profiles/NAME/` folder or a
     `.hermes` folder."""
@@ -303,19 +308,32 @@ def _simple(args: dict, real: str) -> str | None:
 
 
 # -- what Emporia is in a config --------------------------------------------------------------------------------------
+def _parser():
+    """A safe YAML loader: ruamel.yaml first (the parser Hermes itself uses, and the only one in its own environment: it
+    refuses a duplicate key and a second document), else PyYAML, else `_Cannot` (a profile's config is then no "allow")."""
+    try:
+        from ruamel.yaml import YAML
+    except ImportError:
+        pass
+    else:
+        return YAML(typ="safe", pure=True).load
+    try:
+        import yaml
+    except ImportError as e:
+        raise _Cannot from e
+    return yaml.safe_load
+
+
 def _load(text: str | None):
     """The parsed config (an empty one for no file); `_Unknown` when it does not parse or is too large."""
     if text is None:
         return {}
     if len(text) > _MAX_BYTES:
         raise _Cannot
+    load = _parser()
     try:
-        import yaml
-    except ImportError as e:
-        raise _Cannot from e
-    try:
-        doc = yaml.safe_load(text)
-    except Exception as e:   # a parse error, a bomb: not readable
+        doc = load(text)
+    except Exception as e:   # a parse error, a duplicate key, a second document, a bomb: not readable
         raise _Unknown from e
     if doc is None:
         return {}

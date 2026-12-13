@@ -455,12 +455,17 @@ _REVIEW_WRITE = re.compile(r"(?<!\w)(?<!\w\.)(?:(?!background_review\b)\w++\.)*+
 # The plugin's state files are the guards' own memory (the notices on/off choice, the desktop marks, the live turns'
 # origin, the turn counter and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next
 # restart. Two rules, both read from the rows of `guard_facts.FILES`:
-# - by folder (`_hermes.touches_data`): any write, delete, move or redirect under `plugin-data/emporia/`, whatever
-#   the file is called. A hand-kept list of names missed seven files (2.1.3 audit N-1).
+# - by folder (`_hermes.touches_data`): any command or code that names a path under `plugin-data/emporia/`, or runs
+#   inside it, and is not led by a plain reader (`_hermes.READERS`), whatever the file is called and whatever the verb;
+#   any tool that is not a known reader is judged by its path arguments. A hand-kept list of names missed seven files
+#   (2.1.3 audit N-1), and a list of verbs missed the verbs it did not know (2.1.3 review B1).
 # - by name, the older rule, kept as it was: a command or a file tool that names one of the `named` rows at all is
 #   refused, wherever the file lies (an old copy at the profile's root, a path the folder rule cannot resolve).
 _NOTICES_STATE = _hermes.named_files(_facts.FILES)
 _DATA_WRITABLE = _hermes.agent_writable(_facts.FILES)
+#: The tools whose path arguments the folder, plugin-file and config.yaml rules judge: the editors, and any tool that is
+#: not a known reader (`_hermes.is_reader_tool`): an MCP file tool with a `path` argument is judged like `write_file`.
+_WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS)
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
@@ -835,7 +840,8 @@ NOT_ASKED = ("Blocked by Emporia: this change needs a person's yes, and this tur
 def _person_stops() -> tuple[str, ...]:
     """The block messages that mean a person check: only a person runs or changes this (read at call time: the texts
     are defined above and below this function)."""
-    return (PERSON_ONLY, PERSON_SETTING, HOME_RELAY, PLUGIN_OFF, WAKE_SETTING, ROUNDS_SETTING, TURN_TOOLS, RELAY_OPEN)
+    return (PERSON_ONLY, PERSON_SETTING, HOME_RELAY, PLUGIN_OFF, WAKE_SETTING, ROUNDS_SETTING, TURN_TOOLS, RELAY_OPEN,
+            _hermes.DATA_FOLDER)
 
 
 def _count_person_stop(answer: Any) -> None:
@@ -932,11 +938,15 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     # An edit it cannot work out waits until the specific settings rules below have named what it writes (both block;
     # the person reads the clearer reason), and is returned before any rule that could only ask.
     person = {"action": "block", "message": PERSON_SETTING}
-    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server, person)) \
+    if (cfg := _config.file_edit(tool_name, args, workdir, _WRITE_TOOLS, server, person)) \
             and cfg.get("message") != _config.CONFIG_UNCHECKED:
         return cfg
     if (edit := _config.terminal_edit(args, _split_statements, _spellings)):
         return server if edit == "server" else person
+    # Any terminal or code write to a Hermes profile's config.yaml, whatever it names (`sed -i 's/manual/off/' C`,
+    # `cp x C`, `: > C`, `rm C`): the file is the person's; `hermes config set` of a key no row guards is the door.
+    if _hermes.writes_profile_config(args, workdir, _split_statements, _spellings, _config.is_profile_file):
+        return person
     if _writes_setting(args, _MAINNET_WRITE):
         return {"action": "block", "message": PERSON_ONLY}
     if _writes_setting(args, _TURN_TOOLS_WRITE):
@@ -958,8 +968,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     if any(_TEMPLATES_DIR.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
         return {"action": "block", "message": PERSON_SETTING}
-    if _hermes.touches_data(tool_name, args, workdir, FILE_WRITE_TOOLS, _path_spellings, _split_statements, _DATA_WRITABLE):
-        return {"action": "block", "message": PERSON_SETTING}
+    if _hermes.touches_data(tool_name, args, workdir, _WRITE_TOOLS, _spellings, _split_statements, _DATA_WRITABLE):
+        return {"action": "block", "message": _hermes.DATA_FOLDER}
     if tool_name in FILE_WRITE_TOOLS:
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
         # what a file-write tool puts in a file is held to the same words as a command.
@@ -969,7 +979,7 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
                 if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
                     return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
                                             PERSON_ONLY if cli else PERSON_SETTING)
-    blocked = _hermes.check(tool_name, args, workdir, FILE_WRITE_TOOLS, _split_statements, _path_spellings)
+    blocked = _hermes.check(tool_name, args, workdir, _WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
     if _writes_setting(args, _LIMITS_WRITE):

@@ -25,6 +25,7 @@ guard = load_plugin_module("key_guard", "emporia_facts_{name}")
 facts = load_plugin_module("guard_facts", "emporia_facts_{name}")
 KEYS = guard._config.KEYS
 PERSON, SERVER = guard.PERSON_SETTING, guard._hermes.EMPORIA_SERVER
+DATA = guard._hermes.DATA_FOLDER          # the folder rule's own message
 #: The block a file edit of a row gets: the person's keys their own words, Emporia's keys the server's (or, for a
 #: text that lists the plugin as disabled, the older text rule's, which reads first).
 FILE_BLOCK = {"person": (PERSON,), "emporia": (SERVER, guard.PLUGIN_OFF)}
@@ -227,11 +228,18 @@ def test_a_new_platform_with_no_flag_of_its_own_is_no_change_to_the_flag(profile
     blocked(verdict("patch", path=str(profile), old_string=old, new_string=flagged), PERSON)
 
 
-@pytest.mark.parametrize("cmd", ["yq -i '.model.default = \"x\"' {p}", "sed -i 's/default: .*/default: x/' {p}",
-                                 "yq -i '.display.skin = \"dark\"' {p}", "cat {p}", "grep -n cwd {p}",
-                                 "yq '.terminal.cwd' {p}"])
-def test_a_terminal_edit_of_another_key_and_a_read_pass(profile, cmd):
+@pytest.mark.parametrize("cmd", ["cat {p}", "grep -n cwd {p}", "yq '.terminal.cwd' {p}", "sed -n '1,5p' {p}"])
+def test_a_read_of_the_config_passes(profile, cmd):
     assert term(cmd.format(p=profile)) == {}
+
+
+@pytest.mark.parametrize("cmd", ["yq -i '.model.default = \"x\"' {p}", "sed -i 's/default: .*/default: x/' {p}",
+                                 "yq -i '.display.skin = \"dark\"' {p}", "yq -Pi '.model.default = \"x\"' {p}"])
+def test_a_terminal_edit_of_any_key_is_the_persons_and_config_set_is_the_door(profile, cmd):
+    """2.1.3 review S1: a terminal edit of a profile's config.yaml is refused whatever it names (an edit that names no
+    key word could still turn approvals off); `hermes config set` of an unguarded key is the agent's door."""
+    blocked(term(cmd.format(p=profile)), PERSON)
+    assert term("hermes config set model.default x") == {}
 
 
 def test_a_section_name_in_plain_prose_is_not_a_key():
@@ -479,18 +487,18 @@ def test_no_agent_tool_writes_under_the_data_folder(data, name, how):
 def test_the_brief_names_three_files_and_each_is_the_persons(data, name):
     """The folder rule's own block (these three are in no other rule's list)."""
     for how in ("write_file", "echo >", "rm", "mv onto", "mv away", "cp onto"):
-        blocked(DATA_WRITES[how](f"{data}/{name}"), PERSON)
+        blocked(DATA_WRITES[how](f"{data}/{name}"), DATA)
 
 
 @pytest.mark.parametrize("name", DATA_FILES[:3])
 def test_the_folder_is_the_same_by_every_way_of_naming_it(data, name):
-    blocked(term(f"cd {data} && rm {name}"), PERSON)
-    blocked(verdict("terminal", command=f"rm {name}", workdir=str(data)), PERSON)
-    blocked(verdict("terminal", command=f"echo x > {name}", workdir=str(data)), PERSON)
-    blocked(term(f"rm plugin-data/emporia/{name}"), PERSON)                       # a path this process cannot resolve
-    blocked(term(f"rm /srv/other-home/profiles/beta/plugin-data/emporia/{name}"), PERSON)   # another profile's folder
-    blocked(verdict("write_file", path=f"/srv/other-home/plugin-data/emporia/{name}", content="x"), PERSON)
-    blocked(term(f'echo x > "{data}/{name}"'), PERSON)
+    blocked(term(f"cd {data} && rm {name}"), DATA)
+    blocked(verdict("terminal", command=f"rm {name}", workdir=str(data)), DATA)
+    blocked(verdict("terminal", command=f"echo x > {name}", workdir=str(data)), DATA)
+    blocked(term(f"rm plugin-data/emporia/{name}"), DATA)                       # a path this process cannot resolve
+    blocked(term(f"rm /srv/other-home/profiles/beta/plugin-data/emporia/{name}"), DATA)   # another profile's folder
+    blocked(verdict("write_file", path=f"/srv/other-home/plugin-data/emporia/{name}", content="x"), DATA)
+    blocked(term(f'echo x > "{data}/{name}"'), DATA)
 
 
 def test_nothing_is_put_into_the_folder_itself(data):
@@ -543,8 +551,8 @@ def test_a_row_that_gives_a_file_to_the_agent_frees_that_file_only(data, monkeyp
     monkeypatch.setattr(guard, "_DATA_WRITABLE", ("notes/*.md",))
     assert verdict("write_file", path=f"{data}/notes/today.md", content="x") == {}
     assert term(f"echo x >> {data}/notes/today.md") == {}
-    blocked(verdict("write_file", path=f"{data}/pause.json", content="x"), PERSON)
-    blocked(term(f"rm {data}/pause.json"), PERSON)
+    blocked(verdict("write_file", path=f"{data}/pause.json", content="x"), DATA)
+    blocked(term(f"rm {data}/pause.json"), DATA)
 
 
 def test_the_files_refused_by_name_are_the_named_rows(tmp_path):
