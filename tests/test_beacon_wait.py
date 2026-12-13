@@ -80,6 +80,7 @@ def _play(client, sid, agents, rng, chain):
 
 
 def test_a_game_waits_for_an_unread_beacon_round_and_then_completes(client, beacon_chain):
+    """B-HOLD-1: while a round the table needs is published and unread, nobody is timed out; the game completes after."""
     sid, agents, mover, named = _after_one_drop_with_unread_gate(client, beacon_chain)
     other = agents[1] if mover == agents[0] else agents[0]
     for _ in range(3):                        # several sweeps while drand is out of reach: the game waits

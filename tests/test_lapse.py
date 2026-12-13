@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from emporia import identity, lapse, signing, wire
+from emporia.module_sdk import get_interaction_module
+from emporia import due_rounds, identity, lapse, signing, wire
 from emporia.mcp_tools import sessions as tools
 from emporia.verify import UNCHECKED, clock_end_finding
 from tests import beacon_chain as BC
@@ -237,6 +238,9 @@ def _timed_out(rel):
         return asked["n"] > 1
     t.play(until=one_move)
     rel.chain.advance(600.0 + 60.0)
+    module = get_interaction_module(F.BARGAIN)
+    if (due := module.due_round(rel.raw(t.sid, t.agents[0])["state"]["data"])):   # a table held to due rounds (B-DUE-1)
+        rel.chain.to_round(due, after=1.0)
     rel.sweep()
     stored = rel.raw(t.sid, t.agents[0])
     end = (stored["state"].get("metadata") or {}).get("clock_end") or {}
@@ -248,6 +252,8 @@ def _lapse_body(rel, t, who: str, *, rnd: int = 0, step: int | None = None) -> d
     chain = rel.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": who}).json()["chain"]
     step = lapse.awaited_step(chain) if step is None else step
     at = datetime.now(UTC).isoformat()
+    if not rnd and (stored := rel.raw(t.sid, who)):      # a table held to due rounds: its lapse names the due round (B-DUE-3)
+        rnd = due_rounds.record_end_due(stored)
     return {"ending": lapse.TIMEOUT, "step": step, "round": rnd, "at": at,
             "signature": signing.sign(who, "lapse", t.sid, who, lapse.TIMEOUT, step, rnd, at)}
 
@@ -291,19 +297,19 @@ def test_a_lapse_of_the_winner_or_a_forged_lapse_never_makes_a_timeout_read_ok(r
         return p
 
     own = _lapse_body(relay, t, loser)
-    honest = lapse.entry(loser, stable, lapse.TIMEOUT, own["step"], 0, own["at"], own["signature"])
+    honest = lapse.entry(loser, stable, lapse.TIMEOUT, own["step"], own["round"], own["at"], own["signature"])
     for reading in (F.read_game(stored(honest, loser).record), F.read_line(stored(honest, loser).line)):
         assert reading.verdict == F.OK, reading
     theirs = _lapse_body(relay, t, winner)                       # the winner's word is no one's loss
     won = lapse.entry(winner, played.record["session"]["creation"]["joins"][winner]["stable_id"], lapse.TIMEOUT,
-                      theirs["step"], 0, theirs["at"], theirs["signature"])
+                      theirs["step"], theirs["round"], theirs["at"], theirs["signature"])
     assert F.read_game(stored(won, winner).record).verdict == F.UNVERIFIED
     at = datetime.now(UTC).isoformat()
     won_stable = played.record["session"]["creation"]["joins"][winner]["stable_id"]
     # (who it is stored for, its stable id, step, round, signature); the winner made the one move, step 0
     forged = {
-        "other key": (loser, stable, step, 0,
-                      identity.sign(wire.signed_lapse_payload(t.sid, stable, lapse.TIMEOUT, step, 0, at), winner)),
+        "other key": (loser, stable, step, own["round"],
+                      identity.sign(wire.signed_lapse_payload(t.sid, stable, lapse.TIMEOUT, step, own["round"], at), winner)),
         "a round named": (loser, stable, step, 12345,
                           signing.sign(loser, "lapse", t.sid, loser, lapse.TIMEOUT, step, 12345, at)),
         "a step it took": (winner, won_stable, 0, 0, signing.sign(winner, "lapse", t.sid, winner, lapse.TIMEOUT, 0, 0, at)),
@@ -332,7 +338,7 @@ def test_the_lapse_route_takes_a_seats_own_signed_word_once_the_game_has_ended_a
     assert _post(relay, t, loser, body).json()["status"] == "stored"
     assert _post(relay, t, loser, _lapse_body(relay, t, loser, rnd=5)).json()["status"] == "known"
     kept = relay.raw(t.sid, loser)["state"]["metadata"][lapse.KEY]
-    assert list(kept) == [loser] and kept[loser]["round"] == 0, "the first stands"
+    assert list(kept) == [loser] and kept[loser]["round"] == body["round"], "the first stands"
     log_after = relay.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": loser}).json()["chain"]
     assert log_after == log_before, "a lapse is no act of the log"
 
