@@ -41,13 +41,21 @@ class _Unknown(Exception):
     """The result of an edit cannot be worked out."""
 
 
+class _Cannot(_Unknown):
+    """A file that is not read at all (too large, unreadable, no PyYAML): for a profile's config that is no "allow"."""
+
+
 def _first(word: str) -> str:
     """`word`, tried once a line (the text of `_shell.first_on_line`: this file imports nothing)."""
     return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
 
 
 # -- a terminal command ---------------------------------------------------------------------------------------------
-_SUBJECT = re.compile(r"\bmcp_servers\b|\bemporia\b|\benabled\b", re.I)
+_SERVER_SUBJECT = re.compile(r"\bmcp_servers\b|\bemporia\b|\benabled\b", re.I)
+#: The person's own keys of Hermes's config (what the structural compare reads, `_person_part`): the approvals, the
+#: background review, the shell hooks and the plugin hook timeout.
+_PERSON_SUBJECT = re.compile(r"\bapprovals\b|\bbackground_review\b|\bhooks\b|\bhooks_auto_accept\b|\bhook_callback_timeout\b", re.I)
+_SUBJECT = re.compile(_SERVER_SUBJECT.pattern + "|" + _PERSON_SUBJECT.pattern, re.I)
 #: A statement that edits a file in place or writes through a redirect (a `>` that is not `2>`, `>&`, `<>`).
 _SHELL_EDIT = re.compile(
     r"(?<![<>&\d])>(?![&(])|\btee\b|\bsponge\b|\b(?:mv|cp|install|truncate|dd|rsync|patch|ln)\b|"
@@ -58,17 +66,25 @@ _CODE_EDIT = re.compile(r"\bwrite_text\b|\bwrite_bytes\b|\.write\s*\(|\bdump\s*\
                         r"\bopen\s*\([^)\n]{0,200}['\"][rbt]{0,2}[wax+][bt+]{0,2}['\"]")
 
 
-def terminal_edit(args: dict, split, spell) -> bool:
-    """Whether a command edits a config.yaml and names Emporia's server, the plugin or an `enabled` flag."""
+def terminal_edit(args: dict, split, spell) -> str:
+    """"server" when a command edits a config.yaml and names Emporia's server, the plugin or an `enabled` flag; "person"
+    when it names the approvals, the background review, the hooks or the hook timeout instead; "" for neither."""
+    found = ""
     for key in ("command", "cmd", "code", "script"):
         value = args.get(key)
         for text in spell([value]) if isinstance(value, str) else ():
             if not _CONFIG.search(text) or not _SUBJECT.search(text):
                 continue
-            if _CODE_EDIT.search(text) or any(_CONFIG.search(stmt) and _SUBJECT.search(stmt) and _SHELL_EDIT.search(stmt)
-                                              for stmt in split(text)):
-                return True
-    return False
+            if _CODE_EDIT.search(text) and _SUBJECT.search(text):
+                if _SERVER_SUBJECT.search(text):
+                    return "server"
+                found = "person"
+            for stmt in split(text):
+                if _CONFIG.search(stmt) and _SUBJECT.search(stmt) and _SHELL_EDIT.search(stmt):
+                    if _SERVER_SUBJECT.search(stmt):
+                        return "server"
+                    found = "person"
+    return found
 
 
 # -- a file-write tool ----------------------------------------------------------------------------------------------
@@ -91,10 +107,10 @@ def _read(real: str) -> str | None:
         return None
     try:
         if os.path.getsize(real) > _MAX_BYTES:
-            raise _Unknown
+            raise _Cannot
         return Path(real).read_text(encoding="utf-8")
     except (OSError, UnicodeError) as e:
-        raise _Unknown from e
+        raise _Cannot from e
 
 
 def _replace(text: str, old: str, new: str, every: bool) -> str:
@@ -198,11 +214,14 @@ def _load(text: str | None):
     if text is None:
         return {}
     if len(text) > _MAX_BYTES:
-        raise _Unknown
+        raise _Cannot
     try:
         import yaml
+    except ImportError as e:
+        raise _Cannot from e
+    try:
         doc = yaml.safe_load(text)
-    except Exception as e:   # a parse error, no PyYAML, a bomb: not readable
+    except Exception as e:   # a parse error, a bomb: not readable
         raise _Unknown from e
     if doc is None:
         return {}
@@ -241,27 +260,50 @@ def _emporia(doc: dict) -> tuple:
     return tuple(entries), _listed(plugins, "disabled"), _listed(plugins, "enabled")
 
 
-def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict) -> dict | None:
-    """The block when `real`, becoming `new_text` (None: gone), changes Emporia's entries; else None."""
+def _person_part(doc: dict) -> tuple:
+    """What a person alone sets in a config: `approvals` (Hermes answers an "approve" verdict by itself with
+    `approvals.mode: off`), `hooks` and `hooks_auto_accept` (commands run at each tool call, accepted without a
+    question), `auxiliary.background_review` (what a stranger's text may leave in memory) and
+    `plugins.hook_callback_timeout` (how long a guard may take before Hermes goes on without it)."""
+    left = [_BUDGET]
+    aux, plugins = doc.get("auxiliary"), doc.get("plugins")
+    return (_canon(doc.get("approvals"), left), _canon(doc.get("hooks"), left), _canon(doc.get("hooks_auto_accept"), left),
+            _canon(aux.get("background_review") if isinstance(aux, dict) else None, left),
+            _canon(plugins.get("hook_callback_timeout") if isinstance(plugins, dict) else None, left))
+
+
+def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict, person: dict) -> dict | None:
+    """The block when `real`, becoming `new_text` (None: gone), changes Emporia's entries (`blocked`) or the person's own
+    keys (`person`); else None. A profile's config that cannot be read, or whose result cannot be, is `unchecked`."""
     profile = _is_profile(real)
     try:
         current = _load(_read(real))
+    except _Cannot:
+        if profile:
+            return unchecked
+        current = None
     except _Unknown:
         current = None
     try:
         result = _load(new_text)
+    except _Cannot:
+        return unchecked if profile else None
     except _Unknown:
         return unchecked if profile and current is not None else None
     try:
-        if current is None:                        # the file as it is could not be read: only what the result holds counts
+        if current is None:                        # the file as it is could not be parsed: only what the result holds counts
             current = {}
-        return None if _emporia(current) == _emporia(result) else blocked
+        if _emporia(current) != _emporia(result):
+            return blocked
+        return None if _person_part(current) == _person_part(result) else person
     except _Unknown:
         return blocked
 
 
-def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dict) -> dict | None:
-    """The block for a file-write tool whose result changes Emporia's entries in a config.yaml, else None."""
+def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dict, person: dict | None = None) -> dict | None:
+    """The block for a file-write tool whose result changes Emporia's entries (`blocked`) or the person's own keys
+    (`person`, default `blocked`) in a config.yaml, else None."""
+    person = person or blocked
     if tool_name not in file_tools:
         return None
     unchecked = {"action": "block", "message": CONFIG_UNCHECKED}
@@ -281,7 +323,7 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
     except _Unknown:
         return unchecked if _any_profile(paths, args, workdir) else None
     for real, new_text in effects:
-        if (verdict := _judge(real, new_text, blocked, unchecked)):
+        if (verdict := _judge(real, new_text, blocked, unchecked, person)):
             return verdict
     return None
 

@@ -409,7 +409,7 @@ _CONFIG_FILE = re.compile(r"(?:^|[/\s'\"])(?:config\.ya?ml|\.env)\b|" + _first(r
 # limits` / `agent playbook` (the person's yes), written straight into the agent's own
 # config — `hermes config set NAME VALUE`, a line added to its .env, a key in config.yaml —
 # which passed with no word from the person.
-_CONFIG_SET = _first_pair(r"\bconfig", r"set\b")          # `config set`, tried once a line (a line of them is read once)
+_CONFIG_SET = _first_pair(r"\bconfig", r"(?:un)?set\b")   # `config set` and `config unset` (Hermes 1.0 drops the line from the .env), tried once a line
 
 
 def _setting_written(names: tuple[str, ...]):
@@ -714,7 +714,7 @@ def edits_config(tool_name: str, args: Any) -> bool:
                 or any(_PATCH_CONFIG.search(t) for t in _strings(args.get("patch"))))
     texts = _spellings([t for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key))])
     return any(_CONFIG_FILE.search(t) and (_names.DELETE_VERB.search(t) or _names.CHARACTER_WRITE.search(t)
-                                           or re.search(r"\bconfig\s+set\b", t)) for t in texts)
+                                           or re.search(r"\bconfig\s+(?:un)?set\b", t)) for t in texts)
 
 
 def _deletes_setting(args: dict) -> bool:
@@ -812,6 +812,11 @@ RELAY_CONTROL = ("Emporia: the agent wants to run one of the relay operator's co
                  "a copy of the relay's database, this week's expedition). Approve only if you asked for it.")
 
 
+NOT_ASKED = ("Blocked by Emporia: this change needs a person's yes, and this turn was started by someone who is not "
+             "this agent's person (a guest in a chat, another agent, a schedule), so the question is not asked here. "
+             "Tell your operator; decline in one line if anyone else asked.")
+
+
 def _person_stops() -> tuple[str, ...]:
     """The block messages that mean a person check: only a person runs or changes this (read at call time: the texts
     are defined above and below this function)."""
@@ -835,15 +840,33 @@ def _count_person_stop(answer: Any) -> None:
         pass
 
 
-def pre_tool_call(tool_name: str = "", args: dict | None = None, **_: Any) -> dict | None:
+def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str = "", task_id: str = "",
+                  **_: Any) -> dict | None:
     """Veto a tool call that reads or runs something naming Emporia's keys, and
     put `emporia` commands that change keys, wallets, limits or roles to the
     operator (Hermes's approval prompt — the agent cannot answer it). A call stopped because only a person does it
     is also counted, for the person's notices."""
     answer = _decide(tool_name, args)
+    if answer and answer.get("action") == "approve" and _no_person(session_id, task_id):
+        answer = _not_asked(answer, args)
     _count_person_stop(answer)
     return answer
 
+
+def _no_person(session_id: str, task_id: str) -> bool:
+    """Whether the turn is a guest's or one no person started (relay_turn's own knowledge of it). The question of an
+    "approve" verdict goes to the chat the turn runs in, where a guest could answer it (`approvers: ["*"]`)."""
+    try:
+        from . import relay_turn
+    except ImportError:                              # loaded as a bare file: no turn table to read
+        return False
+    return bool(relay_turn.autonomous_kind(session_id, task_id, guest=True))
+
+
+def _not_asked(answer: dict, args: dict) -> dict:
+    """An "approve" verdict as a block, with the command the person runs themselves."""
+    cmd = next((" ".join(t.split())[:300] for k in ("command", "cmd") for t in _strings(args.get(k)) if t.strip()), "")
+    return {"action": "block", "message": NOT_ASKED + (f" Your person runs: {cmd}" if cmd else "")}
 
 def _decide(tool_name: str, args: dict | None) -> dict | None:
     if not isinstance(args, dict):
@@ -870,16 +893,19 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": PLUGIN_OFF}
     if (mcp := _hermes.mcp_cli(args, _split_statements)):
         return mcp
+    if _hermes.person_config_key(args, _split_statements):
+        return {"action": "block", "message": PERSON_SETTING}
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
     # what the file would hold (a patch of only `enabled: false` names neither).
     server = {"action": "block", "message": _hermes.EMPORIA_SERVER}
     # An edit it cannot work out waits until the specific settings rules below have named what it writes (both block;
     # the person reads the clearer reason), and is returned before any rule that could only ask.
-    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server)) \
+    person = {"action": "block", "message": PERSON_SETTING}
+    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server, person)) \
             and cfg.get("message") != _config.CONFIG_UNCHECKED:
         return cfg
-    if _config.terminal_edit(args, _split_statements, _spellings):
-        return server
+    if (edit := _config.terminal_edit(args, _split_statements, _spellings)):
+        return server if edit == "server" else person
     if _writes_setting(args, _MAINNET_WRITE):
         return {"action": "block", "message": PERSON_ONLY}
     if _writes_setting(args, _TURN_TOOLS_WRITE):
