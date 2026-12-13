@@ -71,6 +71,7 @@ def _plugin_sibling(name: str):
 #: The Hermes profile this request is for: Hermes scopes each plugin request to the `?profile=` its dashboard
 #: asks for (the profile switcher), else its own.
 _home, _make_folder, _plugin_data = (_c := _plugin_sibling("_common")).home, _c.make_folder, _c.plugin_data
+_record_console, _stop_recorded_console = (_cr := _plugin_sibling("console_record")).record, _cr.stop_recorded
 router = APIRouter()
 log = logging.getLogger("emporia.dashboard_plugin")
 
@@ -266,6 +267,7 @@ async def _ensure_console() -> tuple[Path, str]:
         runtime = sock.parent
         if not _private_dir(runtime):
             raise RuntimeError(f"the console's folder {runtime} is not this user's own 0700 folder")
+        await asyncio.to_thread(_stop_recorded_console, runtime, sock)
         # Console scope: this profile only (never --hermes-root), and a fresh secret, given on
         # stdin — not in its arguments (anyone on the machine reads those) or environment.
         argv = [cfg["python"], "-m", "emporia.console", "--uds", str(sock),
@@ -285,6 +287,7 @@ async def _ensure_console() -> tuple[Path, str]:
             console.proc.stdin.close()
         except OSError:
             pass                                   # it exited at once; its log says why
+        _record_console(runtime, console.proc.pid, sock)
         console.secret = secret
         console.relay_url = wanted
         log.info("Emporia: started the console for %s (pid %s)", home.name, console.proc.pid)

@@ -167,6 +167,8 @@ _real_connect = socket.socket.connect
 
 
 def _no_outbound(self, address, *args, **kwargs):
+    if getattr(socket, "AF_UNIX", None) is not None and self.family == socket.AF_UNIX:
+        return _real_connect(self, address, *args, **kwargs)     # a file on this machine, never the network
     host = address[0] if isinstance(address, tuple) and address else str(address)
     if isinstance(host, str) and (host.startswith("127.") or host in ("localhost", "::1")):
         return _real_connect(self, address, *args, **kwargs)

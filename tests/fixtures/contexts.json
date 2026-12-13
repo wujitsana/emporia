@@ -459,6 +459,7 @@
   "console": {
    "about": "the person's console and the dashboard's plugin API",
    "files": [
+    "hermes_plugin/emporia/console_record.py",
     "hermes_plugin/emporia/dashboard/plugin_api.py",
     "src/emporia/console/__init__.py",
     "src/emporia/console/__main__.py",
