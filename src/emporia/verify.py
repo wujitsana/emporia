@@ -390,9 +390,8 @@ def clock_end_finding(module, state: dict[str, Any], declared: dict[str, Any] | 
     its own lapse (`lapsed`, what `lapse.read` credited): that seat's word, with the rules' winner, is "ok" (B-DUE-3)."""
     if not declared:
         return UNCHECKED, "the relay declared no result for this game, so there is nothing to compare with the rules"
-    lost_round = declared.get("beacon_lost")
-    if declared.get("termination") == "void" and isinstance(lost_round, int) and not isinstance(lost_round, bool) \
-            and lapse.void_agreed(participants, lapsed, [lost_round]):
+    if relay_word_void(declared) and (lost := beacon_game.lost_rounds_declared({"state": state}, declared)) \
+            and lapse.void_agreed(participants, lapsed, lost):
         return None          # every seat signed this void (B-LOST-7): nobody was ended against, so no clock end is the relay's word
     outcome = rules_outcome(module, state, participants)
     if outcome is None:

@@ -171,8 +171,9 @@ def fold_game_check(session: dict, keys: dict | None, log: list | None, failed: 
 def lost_round_verdict(session: dict, module, keys: dict | None, relay: str, offline: bool, failed: int,
                        unverified: int, receipts: list | None = None, relay_key: list[str] | None = None) -> int:
     """A game that ended as a void because the relay "could not read" a drand round (`beacon_lost`, B-LOST-3, B-VERIFY-4):
-    UNVERIFIED, the relay's word, unless the record or its signed log holds that round's signature (or a later round's,
-    as a round proof): then FAIL, by the same function `verify` uses (`beacon_game.lost_round_disproof`), so one record
+    UNVERIFIED, the relay's word, unless every seat signed that void (B-LOST-7, `beacon_game.void_agreed_by_all`: then not the
+    relay's word) or the record or its signed log holds that round's signature (or a later round's, as a round proof): then
+    FAIL whoever signed, by the same function `verify` uses (`beacon_game.lost_round_disproof`), so one record
     has one verdict in every reader. That drand serves the round NOW shows nothing about whether the relay could read it
     when it said it could not (a real outage ends), so the printed line says when drand published it and no more.
     Returns the exit status."""
