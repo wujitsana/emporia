@@ -383,6 +383,18 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
             return {"agents": agents, "machine": cli.machine_settings(console.relay.relay_url)}
         return await asyncio.to_thread(collect)
 
+    @app.get("/turns/{agent_id}")
+    async def turns(agent_id: str):
+        """UI-7: the agent's local turn journal, newest first: when a relay-started or rounds turn began, who started it,
+        and the tools it called with the guard's verdict. Ids only, no message text; read from the agent's own profile
+        (the relay never has it). Empty when the profile is not on this machine. Read-only."""
+        from emporia import turn_journal
+        agent = console.agent(agent_id)
+        profile = agent.key_dir.parent.parent.parent
+        if len(agent.key_dir.parts) < 4 or not (profile / "config.yaml").is_file():
+            return {"turns": []}
+        return {"turns": await asyncio.to_thread(turn_journal.recent, profile)}
+
     @app.get("/log-check/{agent_id}")
     async def log_check(agent_id: str):
         """P281: what this agent's own last check of its relay's transparency log found, read from the

@@ -20,6 +20,7 @@ import { NextUp } from "../ui/NextUp";
 import { dueCards, dueItems } from "../ui/nextCards";
 import { NeedsAgent } from "../ui/NeedsAgent";
 import { HomeBlock } from "../ui/HomeBlock";
+import { RecentTurns } from "../ui/RecentTurns";
 import { nextHidden } from "../nextUp";
 import { CardRow, StandingStrip, type CardGroup } from "../ui/HomeCards";
 import { WhatCountsHere } from "../ui/StandingBlocks";
@@ -432,6 +433,7 @@ export function HomeCardsView({ viewer, navigate }: { viewer: string | null; nav
           {mineNow.length ? <CardRow bare title={`${name} today: cards`} cards={mineNow} /> : undefined}
         </HomeBlock>
       ) : null}
+      {viewer && !isSpectator ? <RecentTurns agentId={viewer} /> : null}
       <HomeBlock title="On this relay" note={relayFactsLine(summary) || undefined} quiet={relayQuiet}>
         <CardRow bare title={viewer ? "On this relay: cards" : "Live games on this relay"}
           groups={groups.length ? groups : undefined}

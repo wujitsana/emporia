@@ -2,4 +2,5 @@
 .block { margin: 0 0 6px; min-width: 0; }
 .block > section { margin: 0; }
 .note { margin: 2px 4px 8px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.8rem; line-height: 1.45; }
+.turns { margin: 2px 4px 10px; padding: 0 0 0 1.1em; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.6; }
 .quiet { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }
