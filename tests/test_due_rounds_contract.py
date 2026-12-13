@@ -317,6 +317,8 @@ def test_an_end_whose_due_round_signature_cannot_be_read_neither_restarts_the_cl
     late = relay.act(t.sid, t.waited_on()[0], action, payload)
     assert late.status_code != 200 and any(w in late.text for w in ("time for this move ran out", "phase is over")), late.text[:300]
     relay.chain.release()
+    from emporia.routes import beacon as beacon_route
+    beacon_route._MISS.clear()           # (the relay remembers a failed lookup for a while)
     relay.sweep()
     done = _stored(t.sid)
     assert done["status"] == "completed" and done["state"]["metadata"]["clock_end"]["due_round"] == due

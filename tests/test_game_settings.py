@@ -203,8 +203,9 @@ def test_an_honest_game_of_clients_that_sign_their_settings_carries_every_claim_
     session = played.record["session"]
     joins = session["creation"]["joins"]
     assert set(joins) == set(played.agents) and all(j.get("settings") for j in joins.values()), joins
+    clock = [game_settings.GUARD_CLOCK_ROUNDS] if game_settings.keeps_clock_rounds(F.module_of(module_type)) else []
     want = game_settings.claim_of(session["config"], [*game_settings.guards_of(F.module_of(module_type), session["config"]),
-                                                      game_settings.GUARD_WITNESS])       # B-WITNESS-8: every game here draws
+                                                      game_settings.GUARD_WITNESS, *clock])       # B-WITNESS-8: every game here draws; B-DUE-1
     for j in joins.values():
         assert {k: j["settings"][k] for k in ("sha256", "guards")} == want
     assert F.read_game(played.record).verdict == F.OK, F.read_game(played.record).why
@@ -252,8 +253,12 @@ def test_dealt_blottos_round_is_read_only_from_the_signed_settings(relay, monkey
 @pytest.mark.parametrize("module_type", F.GAMES)
 def test_a_relay_that_drops_the_signed_settings_of_one_player_or_all_makes_the_record_unverified(relay, module_type):  # noqa: F811
     """B-N1-4, B-VERIFY-11: a missing claim is never ok and never a failure by itself (a downgrade reads as a 2.1.2
-    record does); a claim a relay edits or adds to fails (the `config_claim_hash` and `config_guard_added` fields)."""
+    record does); a claim a relay edits or adds to fails (the `config_claim_hash` and `config_guard_added` fields). The one
+    exception: a table the relay states as held to due rounds (`clock_rounds`, B-DUE-1) with a claim gone is a contradiction
+    the relay made, so it FAILs."""
     played = F.honest(relay, module_type)
+    marked = game_settings.keeps_clock_rounds(F.module_of(module_type))
+    expected = F.FAIL if marked else F.UNVERIFIED
 
     def one(f):
         for s in f.sides:
@@ -261,8 +266,8 @@ def test_a_relay_that_drops_the_signed_settings_of_one_player_or_all_makes_the_r
     for name, edit in (("config_dropped", F._config_dropped), ("config_one_dropped", one)):
         forged = F.forge(played, relay.chain, F.Field(name, edit, derive=False, results=False))
         assert F.changed(played, forged)
-        assert F.read_game(forged.rec).verdict == F.UNVERIFIED, (name, F.read_game(forged.rec).why)
-        assert F.read_line(forged.line).verdict == F.UNVERIFIED, (name, F.read_line(forged.line).why)
+        assert F.read_game(forged.rec).verdict == expected, (name, F.read_game(forged.rec).why)
+        assert F.read_line(forged.line).verdict == expected, (name, F.read_line(forged.line).why)
 
 
 @pytestmark_real

@@ -175,7 +175,7 @@ def _is_move_clock_end(module, state: SessionState, outcome: Any) -> bool:
     """Whether `outcome` is a table's end that rests on a move deadline (a timeout, or the forfeit a late play leaves for the
     reveals to settle: `BeaconGame.end_on_deadline`, decided from the data) at a table held to due rounds, and no clock end
     is stored yet."""
-    return (module.clock_rounds_on(state.metadata) and not state.metadata.get("clock_end")
+    return (due_rounds.keeps_to_rounds(module, state.metadata) and not state.metadata.get("clock_end")
             and module.end_on_deadline(rand_game.ruled(state.data, state.metadata), outcome))
 
 
@@ -283,7 +283,7 @@ def _due_pending(s: dict) -> bool:
     try:
         module = get_interaction_module(s["module_type"])
         state = SessionState.from_dict(s["state"])
-        if not module.clock_rounds_on(state.metadata):
+        if not due_rounds.keeps_to_rounds(module, state.metadata):
             return False
         due = module.due_round(rand_game.ruled(state.data, state.metadata))
         return due is not None and round_gate.due_open(due, rand_game.beacon_now())

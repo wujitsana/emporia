@@ -945,7 +945,11 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `creation`) the record does not carry, and reads "unverified" for a player who signed none. A rematch's settings are
   the old game's, copied by the relay: the creator reads that game and signs the settings the new one will have, and the
   relay refuses a claim that is not what it stores. A joiner refuses to join a game whose creator's claim is missing,
-  over other settings, lacks a guard it expects or is not the creator's signature under its pinned key)
+  over other settings, lacks a guard it expects or is not the creator's signature under its pinned key. One exception to
+  "a dropped claim reads unverified": a record that states `metadata.clock_rounds` (B-DUE-1) while a seat's claim is
+  missing FAILs. An honest relay sets that flag only when every seat signed `clock-rounds`, so the flag beside a missing
+  claim is a contradiction the relay made, and a relay that drops claims from a marked table cannot make it read as a
+  2.1.2 record. A game a 2.1.2 client played carries no flag and reads "unverified" as before)
 
 ### B-VERIFY-12
 - **Rule:** An honest game, played to its normal end (by its moves: not the clock, not a leave) by clients of this

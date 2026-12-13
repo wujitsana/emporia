@@ -57,6 +57,7 @@ def test_a_bargain_table_only_the_relay_cannot_read_is_neither_held_nor_voided_w
     offers keep coming, however long (before: held from the moment the table was full, and voided at 6 h). Its own move
     clock runs as for any table, so a table nobody plays ends on it, not as a lost-round void."""
     chain = relay.chain
+    real_signature = beacon_route.signature
     monkeypatch.setattr(beacon_route, "signature", lambda rnd: None)      # the relay alone is blind
     monkeypatch.setattr(rand_game, "BEACON_GIVE_UP_S", 6 * 3600)          # past the give-up time (72 h live) in seven hours
     game = dataclasses.replace(BC.GAMES[BARGAIN], config={"move_time_limit_s": 12 * 3600, "max_offers": 10})
@@ -78,6 +79,13 @@ def test_a_bargain_table_only_the_relay_cannot_read_is_neither_held_nor_voided_w
     assert s["status"] == "active" and "beacon_hold" not in s["state"]["metadata"], "a table being played is not voided"
     chain.advance(12 * 3600.0 + 120.0)          # nobody moves any more: the table's own move clock ends it
     relay.sweep()
+    if _stored(t.sid)["status"] != "completed":
+        # a table held to due rounds (B-DUE-1) ends at its due round, and only with that round's signature (B-DUE-2): a
+        # relay that is blind waits (it never restarts the clock); once it can read the round the table ends on time
+        due = get_interaction_module(BARGAIN).due_round(BC.data_of(relay.raw(t.sid, t.agents[0])))
+        monkeypatch.setattr(beacon_route, "signature", real_signature)
+        chain.to_round(due, after=1.0)
+        relay.sweep()
     s = _stored(t.sid)
     assert s["status"] == "completed"
     end = s["state"]["metadata"].get("clock_end") or {}

@@ -38,6 +38,12 @@ def marked_state(metadata: Mapping[str, Any] | None) -> bool:
     return (metadata or {}).get(KEY) is True
 
 
+def keeps_to_rounds(module: Any, metadata: Mapping[str, Any] | None) -> bool:
+    """Whether the relay holds this table to due rounds: the game has a schedule (any module may be asked: most have none) and
+    the table's metadata states it."""
+    return bool(getattr(module, "CLOCK_ROUNDS", "")) and marked_state(metadata)
+
+
 def table_round(data: Mapping[str, Any]) -> int | None:
     """The round every deadline counts from: the table's (the latest commitment's round), which dealt games name at creation."""
     rnd = (data.get("rand") or {}).get("round")
