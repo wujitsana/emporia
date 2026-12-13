@@ -177,12 +177,10 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             _started.popitem(last=False)
     if not origin:
         return None
-    sid = session_id or parent_session_id
-    with relay_turn._lock:
-        person = relay_turn._kind.get(sid) == "person"
-    if person:
-        for k in keys:
-            relay_turn._remember(k, (platform or "").lower(), "guest")
+    if parent_session_id and not session_id:
+        return None             # a parent-only call never changes the parent's entry
+    sid = session_id
+    if relay_turn.demote(sid, session_id, task_id, (platform or "").lower()):
         relay_turn._note_turn(sid, "guest", f"hermes:{origin}")
     return None
 
@@ -192,10 +190,7 @@ def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: 
     the old one's kind and record, so the review of a relay-started session stays fenced."""
     if not (session_id and old_session_id) or session_id == old_session_id:
         return None
-    with relay_turn._lock:
-        for table in (relay_turn._kind, relay_turn._origin):
-            if old_session_id in table:
-                table[session_id] = table[old_session_id]
+    relay_turn.rekey(old_session_id, session_id)
     with _lock:
         if old_session_id in _started:
             _started[session_id] = _started[old_session_id]

@@ -126,7 +126,9 @@ GATE_SCRIPT = "emporia_rounds_gate.py"
 _lock = threading.Lock()
 _journal_lock = threading.Lock()
 _origin: OrderedDict[str, str] = OrderedDict()   # session or task id -> platform
-_kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person"
+_kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person" | "guest" | "cron"
+_owner: dict[str, str] = {}                      # task id -> the session it was noted under
+_children: OrderedDict[str, str] = OrderedDict()  # session id registered as a delegated child -> its parent session
 _halted: OrderedDict[str, float] = OrderedDict()  # session or task id of a rounds turn behind a changed gate
 _stamped: dict[str, float] = {}                  # session id -> when its unattended entry was last refreshed
 _ended: OrderedDict[str, float] = OrderedDict()  # session ids whose turn ended: a late tool call re-makes nothing
@@ -177,18 +179,108 @@ def data_dir(home: Path | None = None) -> Path:
     return (home or _home()) / "plugin-data" / PLATFORM
 
 
-def _remember(key: str, platform: str, kind: str = "") -> None:
+# The turn table. One lock (`_lock`), one set of rules, every writer through the functions below:
+#
+# * A top-level turn (no parent, not a registered child) is labeled fresh at its `pre_llm_call` by `classify`, and
+#   the task ids it had before are dropped (`_begin_locked`).
+# * A child (a parent id given, or registered by `subagent_start`, or platform "subagent") always takes its
+#   parent's current label, whatever `classify` would say (`_child_label_locked`). A parent that is not in the table
+#   gives the child no label at all: its entries are removed, and unknown blocks. A child never writes onto its
+#   parent's entry.
+# * A task id belongs to the session it was noted under (`_owner`): `forget` and eviction remove them together.
+# * Within a turn a label only moves down (person to anything else), never up (`_put_locked`).
+# * `person_turn` asks that every id it is given is known as the person's.
+# * `inherit` reads the parent and writes the child under one lock acquisition.
+
+
+def _drop_tasks_locked(session_id: str) -> None:
+    for task in [t for t, o in _owner.items() if o == session_id]:
+        _owner.pop(task, None)
+        _kind.pop(task, None)
+        _origin.pop(task, None)
+
+
+def _drop_locked(key: str) -> None:
+    """Remove an id; a session id takes its task ids and its child registration with it."""
+    _kind.pop(key, None)
+    _origin.pop(key, None)
+    if _owner.pop(key, None) is None:
+        _children.pop(key, None)
+        _drop_tasks_locked(key)
+
+
+def _evict_locked() -> None:
+    while len(_kind) > _MAX:
+        _drop_locked(next(iter(_kind)))
+    while len(_origin) > _MAX:
+        _origin.popitem(last=False)
+    while len(_children) > _MAX:
+        _children.popitem(last=False)
+    while len(_owner) > _MAX:
+        _owner.pop(next(iter(_owner)))
+
+
+def _put_locked(key: str, platform: str, kind: str, owner: str = "", fresh: bool = False) -> None:
+    """Write one id's label (the lock is held). Unless `fresh` (a top-level turn beginning), a label never moves up:
+    "person" over anything else stays what it was."""
+    if not key or not kind:
+        return
+    if not fresh and kind == "person" and _kind.get(key) not in (None, "person"):
+        kind = _kind[key]
+    _origin[key] = platform
+    _origin.move_to_end(key)
+    _kind[key] = kind
+    _kind.move_to_end(key)
+    if owner and owner != key:
+        _owner[key] = owner
+    _evict_locked()
+
+
+def _remember(key: str, platform: str, kind: str = "", owner: str = "") -> None:
+    """Note an id's label (`owner`: the session a task id belongs to). Moves down only."""
     if not key:
         return
     with _lock:
-        _origin[key] = platform
-        _origin.move_to_end(key)
         if kind:
-            _kind[key] = kind
-            _kind.move_to_end(key)
-        for d in (_origin, _kind):
-            while len(d) > _MAX:
-                d.popitem(last=False)
+            _put_locked(key, platform, kind, owner)
+        else:
+            _origin[key] = platform
+            _origin.move_to_end(key)
+            _evict_locked()
+
+
+def _begin_locked(session_id: str, task_id: str, platform: str, kind: str) -> None:
+    """A top-level turn begins: its label is set outright and its earlier task ids are dropped (R1)."""
+    if session_id:
+        _drop_tasks_locked(session_id)
+        _put_locked(session_id, platform, kind, fresh=True)
+    _put_locked(task_id, platform, kind, owner=session_id, fresh=True)
+
+
+def _child_label_locked(session_id: str, parent_session_id: str, platform: str) -> tuple[bool, list[str]]:
+    """(is a child, its parents' known labels). The parents are the one named now and the one `subagent_start`
+    registered; a parent not in the table makes the list empty (unknown). With several labels the first that is not
+    the person's wins, so the child is never more than any parent it was tied to."""
+    parents = [p for p in dict.fromkeys((parent_session_id, _children.get(session_id, "") if session_id else "")) if p]
+    kinds = [_kind.get(p) for p in parents]
+    is_child = bool(parents) or platform == "subagent"
+    return is_child, (kinds if parents and all(kinds) else [])
+
+
+def _adopt_locked(session_id: str, task_id: str, parent: str, kinds: list[str]) -> str:
+    """Write a child's ids as its parent's label (R2), or remove them when the parent is unknown; the label noted."""
+    if not kinds:
+        for key in (session_id, task_id):
+            if key:
+                _drop_locked(key)
+        return ""
+    label = next((k for k in kinds if k != "person"), "person")
+    platform = _origin.get(parent, "")
+    if session_id:
+        _put_locked(session_id, platform, label)
+    if task_id and (session_id or label != "person"):     # a person's child with no session id of its own: left unknown
+        _put_locked(task_id, platform, label, owner=session_id)
+    return label
 
 
 def _locked_update(fn) -> None:
@@ -249,8 +341,11 @@ def _restamp(session_id: str, kind: str) -> None:
             entry["at"] = now
         else:
             origin, narrow = ("rounds", "cron") if kind == "cron" else (kind, "")
+            # Only an unattended label is made again (the guard above), never a "person" one this code cannot prove;
+            # `read_foreign` is set: what the turn read before its entry was lost is not forgotten.
             data["turns"][session_id] = {"origin": origin, "sender": origin, "at": now, "writes": SPENT,
-                                         "joins": SPENT, "new_dms": [], **({"kind": narrow} if narrow else {})}
+                                         "joins": SPENT, "new_dms": [], "read_foreign": True,
+                                         **({"kind": narrow} if narrow else {})}
     try:
         _locked_update(apply)
     except OSError:
@@ -317,31 +412,33 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
     """Note which platform started this session's turn (every turn, so a session that moves is right),
     and whether it is a relay-started, rounds or ordinary turn."""
     platform = (platform or "").lower()
-    if not platform and parent_session_id:
-        with _lock:
+    with _lock:
+        if not platform and parent_session_id:
             platform = _origin.get(parent_session_id, "")
-    kind, narrow, sender = turn_kinds.classify(platform, session_id or parent_session_id, user_message, sender_id,
-                                               data_dir(), _setting, cron_fact())
-    # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
-    tool_kind = "cron" if narrow == "cron" else kind      # `cron`: Hermes's own tools stay as set, config files do not
-    # A sub-session is never more than its parent: only a parent known as the person's lets it ask the person.
-    capped = under_parent(parent_session_id, tool_kind)
-    if capped != tool_kind:
-        tool_kind = capped
-        kind, narrow = (capped or "", "")
-    parent_only = bool(parent_session_id and not session_id)
-    if parent_only:
-        session_id = parent_session_id      # the parent's own entry: never raised to "person" by the child's turn
-    if not (parent_only and tool_kind == "person") and tool_kind:
-        _remember(session_id, platform, tool_kind)
-        _remember(task_id, platform, tool_kind)
+        is_child, kinds = _child_label_locked(session_id, parent_session_id, platform)
+        if is_child:
+            # A child takes its parent's label, whatever it would be classified as. It writes nothing onto the parent.
+            parent = next((p for p in (parent_session_id, _children.get(session_id, "")) if p in _kind), "")
+            tool_kind = _adopt_locked(session_id, task_id, parent, kinds)
+    if is_child:
+        sender = tool_kind
+        kind, narrow = ("rounds", "cron") if tool_kind == "cron" else (tool_kind, "")
+        if not session_id:
+            return None            # a parent-only call has no session of its own to note, and the parent's entry stays
+    else:
+        kind, narrow, sender = turn_kinds.classify(platform, session_id, user_message, sender_id,
+                                                   data_dir(), _setting, cron_fact())
+        # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
+        tool_kind = "cron" if narrow == "cron" else kind      # `cron`: Hermes's own tools stay as set, config files do not
+        with _lock:
+            _begin_locked(session_id, task_id, platform, tool_kind)
     if session_id:
         with _lock:
             _ended.pop(session_id, None)              # the session's next turn: its stamps run again
         # A turn another agent's message started also records the conversation that woke it: its reads are held to it.
-        if kind and not (parent_only and kind == "person"):
+        if kind:
             _note_turn(session_id, kind, sender, narrow,
-                       wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" else None)
+                       wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" and not is_child else None)
     if session_id and kind in ("relay", "rounds"):
         journal({"ev": "turn", "turn": session_id[:64], "origin": kind, **({"kind": narrow} if narrow else {}),
                  "sender": sender[:80]})
@@ -373,53 +470,65 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     return "guest" if guest and "guest" in kinds else ""
 
 
-def under_parent(parent_session_id: str, kind: str) -> str:
-    """The kind a child's turn may be noted as: never more than its parent's. Only "person" asks the person, so a
-    child classified "person" takes its parent's kind when the parent is known as anything else, and is noted as
-    nothing ("") when the parent is not in the table (evicted, never seen): unknown blocks, and the child's other
-    limits stay as for any unseen session. A child classified as a non-asking kind keeps it. No parent: unchanged."""
-    if not parent_session_id or kind != "person":
-        return kind
-    with _lock:
-        parent = _kind.get(parent_session_id)
-    return kind if parent == "person" else (parent or "")
-
-
 def inherit(parent_session_id: str = "", child_session_id: str = "") -> None:
     """A delegated child stands where its parent stands: it is noted as exactly the parent's known kind (person,
     relay, rounds, guest, cron), so a child of the person's turn is the person's (Hermes still asks the question)
-    and a child of any other turn is that turn's. A parent the table does not know gives the child nothing: it stays
-    unknown, so the key guard blocks. Never an upgrade: "person" comes only from a parent known as "person"."""
+    and a child of any other turn is that turn's. The child is registered, so its own turn later takes its parent's
+    label too. A parent the table does not know gives the child nothing (its entries are removed): unknown blocks.
+    Never an upgrade. The parent is read and the child written under one lock acquisition."""
     if not parent_session_id or not child_session_id or parent_session_id == child_session_id:
         return
     with _lock:
+        _children[child_session_id] = parent_session_id
+        _children.move_to_end(child_session_id)
         kind = _kind.get(parent_session_id)
-        platform = _origin.get(parent_session_id, "")
-    with _lock:
-        mine = _kind.get(child_session_id)
-    if kind and not (kind == "person" and mine and mine != "person"):     # never up to "person"
-        _remember(child_session_id, platform, kind)
+        _adopt_locked(child_session_id, "", parent_session_id, [kind] if kind else [])
+        _evict_locked()
 
 
 def forget(session_id: str = "") -> None:
-    """A finished child's entries leave the table (its id is not used again)."""
+    """A finished child's entries leave the table, its task ids with them (its id is not used again)."""
     if not session_id:
         return
     with _lock:
-        _kind.pop(session_id, None)
-        _origin.pop(session_id, None)
+        _drop_locked(session_id)
+
+
+def demote(sid: str, session_id: str = "", task_id: str = "", platform: str = "") -> bool:
+    """Move a person's turn down to a guest's (a turn Hermes started itself): `sid` is the turn's session. True when it
+    was the person's and was moved; the check and the write are one acquisition of the lock."""
+    with _lock:
+        if _kind.get(sid) != "person":
+            return False
+        if session_id:
+            _put_locked(session_id, platform, "guest")
+        _put_locked(task_id, platform, "guest", owner=session_id)
+        return True
+
+
+def rekey(old_session_id: str, session_id: str) -> None:
+    """The session id rotated (compaction): the new id takes the old one's label, platform and child registration.
+    Never a label the new id already holds that is lower (a label does not move up)."""
+    if not old_session_id or not session_id or old_session_id == session_id:
+        return
+    with _lock:
+        kind = _kind.get(old_session_id)
+        if kind:
+            _put_locked(session_id, _origin.get(old_session_id, ""), kind)
+        if old_session_id in _children:
+            _children[session_id] = _children[old_session_id]
 
 
 def person_turn(session_id: str = "", task_id: str = "") -> bool:
-    """Whether this turn is known to be the person's own: one of its ids was noted as a person's turn when the turn
-    began (`pre_llm_call`), and neither as anything else. Everything else is nobody's: a turn another agent's message
-    or the rounds started, a guest's, a scheduled job its person has not marked as theirs (`cron`), a turn this
-    process never saw begin, one whose entry was pushed out of the table, a call that carries no id at all. Asked by
-    the key guard before it puts a question to the person: a question in a turn that is not theirs would be answered
-    by whoever is there."""
+    """Whether this turn is known to be the person's own: every id the call carries (the session's, the task's) was
+    noted as a person's turn when the turn began (`pre_llm_call`). Everything else is nobody's: a turn another agent's
+    message or the rounds started, a guest's, a scheduled job its person has not marked as theirs (`cron`), a turn
+    this process never saw begin, an id whose entry was pushed out of the table or never noted, a call that carries
+    no id at all. Asked by the key guard before it puts a question to the person: a question in a turn that is not
+    theirs would be answered by whoever is there."""
+    ids = [k for k in (session_id, task_id) if k]
     with _lock:
-        known = [kind for kind in (_kind.get(k) for k in (session_id, task_id) if k) if kind]
-    return bool(known) and all(kind == "person" for kind in known)
+        return bool(ids) and all(_kind.get(k) == "person" for k in ids)
 
 
 # ── the verification post: the one X action ───────────────────────────────────────────

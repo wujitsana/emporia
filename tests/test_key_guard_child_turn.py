@@ -18,6 +18,10 @@ def plugin(tmp_path, monkeypatch):
     monkeypatch.setattr(turns, "_setting", lambda name: "")
     monkeypatch.setattr(turns, "_origin", OrderedDict())
     monkeypatch.setattr(turns, "_kind", OrderedDict())
+    monkeypatch.setattr(turns, "_children", OrderedDict())
+    monkeypatch.setattr(turns, "_owner", {})
+    monkeypatch.setattr(turns, "_note_turn", lambda *a, **k: None)
+    monkeypatch.setattr(turns, "journal", lambda event: None)
     monkeypatch.setattr(turns, "_cron_call", None)
     return pkg, turns, top
 
@@ -116,8 +120,8 @@ def test_a_failing_inherit_does_not_skip_the_desktop_pair(plugin, monkeypatch):
 
 # -- the child's own turn is never more than its parent's -------------------------------------------------------------
 def child_turn(turns, **kw):
-    turns.pre_llm_call(platform=kw.pop("platform", ""), session_id="c", task_id="ct", parent_session_id="p",
-                       user_message="go", **kw)
+    turns.pre_llm_call(platform=kw.pop("platform", "subagent"), session_id="c", task_id="ct", parent_session_id="p",
+                       user_message="go", sender_id="", **kw)
 
 
 @pytest.mark.parametrize("parent_kind", ["guest", "cron", "relay", "rounds"])
@@ -139,7 +143,7 @@ def test_child_turn_under_an_unknown_parent_blocks(plugin):
 def test_child_turn_under_a_person_parent_still_asks(plugin):
     pkg, turns, _ = plugin
     person_parent(turns)
-    child_turn(turns, platform="cli")
+    child_turn(turns)
     assert verdict(pkg, session_id="c", task_id="ct") == "approve"
 
 
@@ -158,3 +162,185 @@ def test_inherit_does_not_raise_a_known_child(plugin):
     turns._remember("c", "telegram", "guest")
     turns.inherit("p", "c")
     assert turns._kind["c"] == "guest"
+
+
+# -- the real Hermes shape (agent/subagents/spawn.py, agent/turn_context.py): platform "subagent", an empty sender id,
+#    the parent's id given; subagent_start before or after the child's own pre_llm_call. Review S3 and S4. ------------
+def relay_parent(turns):
+    turns.pre_llm_call(platform="emporia", session_id="p", task_id="pt", user_message="x", sender_id="agent:x")
+
+
+@pytest.mark.parametrize("start_first", [True, False])
+def test_s3_row1_a_persons_child_is_the_persons(plugin, start_first):
+    pkg, turns, top = plugin
+    person_parent(turns)
+    if start_first:
+        start(top)
+    child_turn(turns)
+    if not start_first:
+        start(top)
+    assert turns._kind["c"] == "person" and turns.person_turn("c", "ct")
+    assert verdict(pkg, session_id="c", task_id="ct") == "approve"
+
+
+@pytest.mark.parametrize("start_first", [True, False])
+def test_s3_row2_a_relay_childs_limits_apply(plugin, start_first):
+    pkg, turns, top = plugin
+    relay_parent(turns)
+    if start_first:
+        start(top)
+    child_turn(turns)
+    if not start_first:
+        start(top)
+    assert turns._kind["c"] == "relay" and turns._kind["ct"] == "relay"
+    assert turns.autonomous_kind("c", "ct") == "relay"
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+@pytest.mark.parametrize("parent_kind,label", [("rounds", "rounds"), ("cron", "cron"), ("guest", "guest")])
+def test_a_child_takes_exactly_its_parents_label(plugin, parent_kind, label):
+    _, turns, top = plugin
+    turns._remember("p", "telegram", parent_kind)
+    start(top)
+    child_turn(turns)
+    assert turns._kind["c"] == label and turns._kind["ct"] == label
+
+
+def test_s4_row1_forget_removes_the_childs_task_ids(plugin):
+    pkg, turns, top = plugin
+    person_parent(turns)
+    start(top)
+    child_turn(turns)
+    top._subagent_stop(parent_session_id="p", child_session_id="c", child_status="completed")
+    assert "c" not in turns._kind and "ct" not in turns._kind
+    assert not turns.person_turn("c", "ct")
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+def test_s4_row2_an_evicted_parent_removes_the_childs_entries(plugin):
+    pkg, turns, top = plugin
+    person_parent(turns)
+    start(top)
+    child_turn(turns)
+    del turns._kind["p"]
+    child_turn(turns)
+    assert "c" not in turns._kind and "ct" not in turns._kind
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+def test_s4_row3_an_unknown_session_with_a_known_person_task_is_not_the_persons(plugin):
+    _, turns, _ = plugin
+    turns._remember("t", "cli", "person")
+    assert turns.person_turn("", "t")
+    assert not turns.person_turn("zz", "t")
+    assert not turns.person_turn("t", "zz")
+    assert not turns.person_turn()
+
+
+def test_s4_row4_a_child_named_under_another_parent_is_never_more_than_either(plugin):
+    pkg, turns, top = plugin
+    person_parent(turns)                                              # p: the person's
+    turns.pre_llm_call(platform="telegram", session_id="p2", task_id="", user_message="x", sender_id="stranger")
+    start(top, parent="p2")                                           # the child was started by p2 (a guest)
+    child_turn(turns)                                                 # ... but its own turn names p
+    assert turns._kind["c"] == "guest" and turns._kind["ct"] == "guest"
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+def test_s4_row5_a_registered_child_without_a_parent_id_stays_its_parents(plugin):
+    pkg, turns, top = plugin
+    relay_parent(turns)
+    start(top)
+    turns.pre_llm_call(platform="cli", session_id="c", task_id="ct", user_message="go", sender_id="uid:1000")
+    assert turns._kind["c"] == "relay"
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+@pytest.mark.parametrize("parent_kind", ["guest", "relay", "cron"])
+def test_s4_row6_a_parent_only_call_leaves_the_parent_alone(plugin, parent_kind):
+    _, turns, _ = plugin
+    person_parent(turns)
+    turns.pre_llm_call(platform="telegram", session_id="", task_id="x", parent_session_id="p", user_message="go",
+                       sender_id="stranger")
+    assert turns._kind["p"] == "person" and turns.person_turn("p", "")
+
+
+def test_a_subagent_with_no_known_parent_is_unknown(plugin):
+    pkg, turns, _ = plugin
+    turns.pre_llm_call(platform="subagent", session_id="c", task_id="ct", user_message="go", sender_id="")
+    assert "c" not in turns._kind and "ct" not in turns._kind
+    assert verdict(pkg, session_id="c", task_id="ct") == "not asked"
+
+
+def test_a_grandchild_takes_the_chain(plugin):
+    pkg, turns, top = plugin
+    relay_parent(turns)
+    start(top)
+    child_turn(turns)
+    top._subagent_start(parent_session_id="c", child_session_id="g", parent_turn_id="", child_role="leaf", child_goal="g")
+    turns.pre_llm_call(platform="subagent", session_id="g", task_id="gt", parent_session_id="c", user_message="go",
+                       sender_id="")
+    assert turns._kind["g"] == "relay" and turns._kind["gt"] == "relay"
+    assert verdict(pkg, session_id="g", task_id="gt") == "not asked"
+
+
+def test_a_persons_grandchild_is_the_persons(plugin):
+    pkg, turns, top = plugin
+    person_parent(turns)
+    start(top)
+    child_turn(turns)
+    top._subagent_start(parent_session_id="c", child_session_id="g", parent_turn_id="", child_role="leaf", child_goal="g")
+    turns.pre_llm_call(platform="subagent", session_id="g", task_id="gt", parent_session_id="c", user_message="go",
+                       sender_id="")
+    assert verdict(pkg, session_id="g", task_id="gt") == "approve"
+
+
+def test_eviction_takes_a_session_and_its_task_ids_together(plugin, monkeypatch):
+    _, turns, top = plugin
+    monkeypatch.setattr(turns, "_MAX", 6)
+    person_parent(turns)
+    for i in range(20):
+        turns.inherit("p", f"c{i}")
+        turns.pre_llm_call(platform="subagent", session_id=f"c{i}", task_id=f"t{i}", parent_session_id="p",
+                           user_message="go", sender_id="")
+        assert len(turns._kind) <= 6
+    for task, owner in turns._owner.items():
+        assert owner in turns._kind and task in turns._kind          # no task outlives its session
+    assert all(k in turns._kind for k in turns._owner)
+
+
+def test_a_top_level_turn_drops_its_earlier_task_ids(plugin):
+    _, turns, _ = plugin
+    turns.pre_llm_call(platform="cli", session_id="p", task_id="t1", user_message="a")
+    turns.pre_llm_call(platform="cli", session_id="p", task_id="t2", user_message="b")
+    assert "t1" not in turns._kind and "t2" in turns._kind
+
+
+def test_a_label_moves_down_never_up_within_a_turn(plugin):
+    _, turns, _ = plugin
+    person_parent(turns)
+    turns._remember("p", "cli", "guest")            # down: allowed (session_facts' guest write)
+    assert turns._kind["p"] == "guest"
+    turns._remember("p", "cli", "person")           # up: refused
+    assert turns._kind["p"] == "guest"
+    assert turns.demote("p", "p", "pt", "cli") is False
+
+
+def test_session_facts_guest_write_moves_a_persons_turn_down(plugin):
+    _, turns, _ = plugin
+    person_parent(turns)
+    turns._remember("pt", "cli", "person", owner="p")
+    assert turns.demote("p", "p", "pt", "cli")
+    assert turns._kind["p"] == "guest" and turns._kind["pt"] == "guest"
+
+
+def test_a_restamp_never_makes_a_person_entry_and_keeps_read_foreign(plugin, tmp_path):
+    import json
+    _, turns, _ = plugin
+    turns._stamped.clear()
+    turns._ended.clear()
+    turns._restamp("s-person", "person")
+    assert not (tmp_path / "plugin-data" / "emporia" / turns.STATE_FILE).exists()
+    turns._restamp("s-relay", "relay")
+    entry = json.loads((tmp_path / "plugin-data" / "emporia" / turns.STATE_FILE).read_text())["turns"]["s-relay"]
+    assert entry["origin"] == "relay" and entry["read_foreign"] is True
