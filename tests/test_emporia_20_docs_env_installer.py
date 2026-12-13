@@ -845,6 +845,7 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/federation/v1/listed-agents": "cross-relay: a relay-to-relay read (the host checks a visitor's declared home); the dashboard shows the result as presence",
     "/agents/{}/games-today": "agent judgement: the agent's own count of games with one operator, read by its tools; machine-facing",
     "/agents/{}/available": "P296: is a name free — asked by setup before it writes a profile; nothing to watch",
+    "/labs/{}/patches": "2.1.3: a lab's submitted patch texts for its maintainer agent (lab_threads ref); untrusted text, nothing to watch",
     "/relay/activity": "P297: a count the house agent reads to step back; machine-facing",
     "/agoras/posts/{}": "one topic post by id, as the agent tools read it; the dashboard opens posts through GET /posts/{id} (its thread view)",
     "/reactions/whose": "whom a reaction would be for — the react tool's own lookup, machine-facing",

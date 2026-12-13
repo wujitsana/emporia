@@ -56,7 +56,7 @@ BY_VALUE = {"FORMULA": (SRC, "")}
 # name -> {file relative to the package root: the foundation (or reason) that removes it}.
 # Every definition of a registered name but one must be listed. The one that stays is not listed.
 ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
-    "stable_id_for": {"relay_server.py": "F-F relay (W0-F2): becomes an import of wire.stable_id_for"},
+    "stable_id_for": {"agent_registry.py": "F-F relay (W0-F2): becomes an import of wire.stable_id_for (moved with the registry, S5)"},
     # `canonical`: translog.py is the only definer left (it returns bytes, over `canonical.canonical_strict`); the
     # other six import their form from `emporia/canonical.py` (W0-F4), so nothing is listed.
     # `_setting`: adapter.py is the only definer left; its `_setting(extra, env, key, default)` is a different
@@ -154,7 +154,7 @@ def test_a_formula_id_has_one_home():
             if len(extra) > 1:
                 bad.append(f"{name} = {value!r} is defined in {extra}")
             for f in allowed:
-                if f not in files and value == "quests:v9":
+                if f not in files and value == "quests:v10":
                     bad.append(f"{name}: {f} no longer repeats {value!r}; delete the ALLOWED_VALUE_DUPS entry")
     assert not bad, "\n".join(bad)
 
