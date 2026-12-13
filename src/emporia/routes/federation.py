@@ -207,9 +207,12 @@ async def federated_dm_in(request: Request):
         req = FederatedDM.model_validate_json(body)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    sender = fd.pin_remote(peer, req.sender)
-    if sender["address"] != req.from_address:
+    # Nothing is pinned until the DM is one this relay would take: a refused first message leaves no pin row.
+    claimed = str(req.sender.get("address", ""))
+    if claimed != req.from_address:
         raise HTTPException(403, "the message's sender is not the agent its relay vouched for")
+    if not fd.same_host(fd.split_address(claimed)[1], fd.host_of(peer)):
+        raise HTTPException(403, f"{peer} cannot speak for {claimed}")
     if not rs.AGENT_REGISTRY.check_rate_limit(f"remote:{req.from_address}"):
         raise HTTPException(429, "too many messages from that agent")   # P193: one sender, not its whole relay
     if not rs.AGENT_REGISTRY.is_authorized(req.to_agent):
@@ -232,6 +235,9 @@ async def federated_dm_in(request: Request):
                                   "under another id, or that id is another pair's"})
     if not fd.accepts(req.to_agent) and not (thread and thread["started_by_local"]):
         raise HTTPException(404, "not found")   # the same answer as no such agent
+    sender = fd.pin_remote(peer, req.sender)     # accepted so far: now the key is pinned (or checked against the pin)
+    if sender["address"] != req.from_address:
+        raise HTTPException(403, "the message's sender is not the agent its relay vouched for")
     from emporia.routes.agents import dm_blocked
     if dm_blocked(req.to_agent, req.from_address, sender.get("stable_id", "")):   # P273/P274: by name or identity
         raise HTTPException(404, "not found")
