@@ -802,6 +802,27 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
     return None
 
 
+#: Whole sections of Hermes's config that hold Emporia's server or switch the plugin (and with it every guard) off.
+_SECTION_KEYS = frozenset({"mcp_servers", "plugins", "plugins.enabled", "plugins.disabled", "auxiliary"})
+#: Keys a person alone sets: Hermes's approvals, shell hooks, the plugin hook timeout, the background review.
+_PERSON_KEY = re.compile(r"(?:approvals|hooks|hooks_auto_accept|plugins\.hook_callback_timeout|auxiliary\.background_review)(?:\.[\w-]++)*+", re.I)
+
+
+def _config_key(plain: list[str]) -> str:
+    """The key of `config set|unset KEY ...` in a statement's plain words (lowercased, quotes dropped), else ""."""
+    if "config" in plain:
+        after = plain[plain.index("config") + 1:]
+        if len(after) >= 2 and after[0] in ("set", "unset"):
+            return after[1].strip("'\"")
+    return ""
+
+
+def person_config_key(args: dict, split) -> bool:
+    """A `hermes config set|unset` of a key a person alone sets (`approvals.*`, `hooks`, the hook timeout)."""
+    return any(_PERSON_KEY.fullmatch(_config_key([w.strip().lower() for w in rest if not w.startswith("-")]))
+               for _, rest in _calls(args, split))
+
+
 def mcp_cli(args: dict, split) -> dict | None:
     """The block for a terminal `hermes mcp add|remove|enable|disable|configure|login|logout` that names Emporia's server
     or runs Emporia, and for `hermes config set mcp_servers.emporia...` (the same changes, by the CLI)."""
@@ -812,6 +833,9 @@ def mcp_cli(args: dict, split) -> dict | None:
             after = plain[plain.index("mcp") + 1:]
             if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)):
                 return {"action": "block", "message": EMPORIA_SERVER}
+        key = _config_key(plain)
+        if key in _SECTION_KEYS or key.startswith(("plugins.enabled.", "plugins.disabled.")):
+            return {"action": "block", "message": EMPORIA_SERVER}
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):
             return {"action": "block", "message": EMPORIA_SERVER}
