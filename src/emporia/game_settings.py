@@ -409,7 +409,7 @@ def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | N
         if stored != marked({p: (joins.get(p) or {}).get("settings") for p in players}, players):
             return FAIL, ("the table's scoring rule for a refused reveal is not the one its players signed: the new rule "
                           "binds exactly when every player's signed settings carry '" + GUARD_WITHHOLD + "'")
-    if keeps_clock_rounds(module) and not unsigned:
+    if keeps_clock_rounds(module):     # (a flag on a table with an unsigned seat fails too: `marked` is false then)
         stored = ((session.get("state") or {}).get("metadata") or {}).get(CLOCK_ROUNDS_KEY) is True
         if stored != marked({p: (joins.get(p) or {}).get("settings") for p in players}, players, GUARD_CLOCK_ROUNDS):
             return FAIL, ("the table's deadlines are not the ones its players signed: they are drand rounds exactly when every "

@@ -140,7 +140,7 @@ def verify_line(line: dict[str, Any], relay_key: str | None = None,
               f"all {len(rand_part['beacons'])} drand rounds the game used are signed by the pinned chain key (BLS)"))
     from emporia import beacon_game, due_rounds, lapse
     _, lapsed = lapse.read(session, line.get("moves") or [], keys, beacon_game.seats_by_stable_id(session),
-                           due=due_rounds.record_end_due(session),
+                           due=due_rounds.record_end_due(session), held=due_rounds.record_held(session),
                            lost_rounds=beacon_game.lost_rounds_declared(session, result))      # its findings are verify_game's
     _result_findings(str(line.get("module")), state, result, note, players, lapsed)
     ref = line.get("referee") or {}

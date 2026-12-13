@@ -411,6 +411,9 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
         return "the game is not a finished one of this seat's"
     if lapse.timed_out_seat(list(sess.get("participants") or []), declared) != aid:
         return "the clock did not end this game against this seat (or it has more than two seats)"
+    from emporia import due_rounds
+    if due_rounds.record_held(sess):
+        return "the table's due round counts from a hold the relay states: the miss is not shown to be this seat's own"
     if not isinstance(seen, int) or isinstance(seen, bool) or seen < 1:
         return "this machine holds no record of when it first read the head the table waited on"
     try:

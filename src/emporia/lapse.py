@@ -95,7 +95,7 @@ def _moved_at_or_after(log: list[dict[str, Any]] | None, who: str, step: int, se
 
 
 def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_keys: Mapping[str, Any] | None,
-         seats: Mapping[str, str], *, due: int = 0, lost_rounds: list[int] | None = None) -> tuple[list[tuple[str, str, str]],
+         seats: Mapping[str, str], *, due: int = 0, held: bool = False, lost_rounds: list[int] | None = None) -> tuple[list[tuple[str, str, str]],
                                                                                              dict[str, dict[str, Any]]]:
     """`(findings, credited)`: what each lapse the table keeps says, and the ones that count.
 
@@ -103,7 +103,8 @@ def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_ke
     entry}` for each lapse whose signature is its seat's, whose seat is at the table and has no move at or after its
     step, whose step is where the log ends (timeout) and whose round is the expected one (`due` for a timeout, one of
     `lost_rounds` for a void). `due`: the round the signed data fixes for the end on time, 0 for a table held to the
-    relay's clock."""
+    relay's clock. `held`: a wait mark of the relay moves that round (`due_rounds.held_end`): a lapse of the timeout credits
+    nothing then, since the miss is shown only by the relay's word for a hold."""
     from emporia import beacon_game, wire
     identity = beacon_game.signatures()
     players = list(session.get("participants") or [])
@@ -129,6 +130,10 @@ def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_ke
             out.append(("lapse", "fail", f"lapse of {who}: its signature is not that seat's over this game's lapse"))
             continue
         if ent["ending"] == TIMEOUT:
+            if held:
+                out.append(("lapse", "unchecked", f"lapse of {who}: the table's due round counts from a hold the relay states, "
+                                                  "so the miss is not shown to be that seat's own: it credits nothing"))
+                continue
             if ent["round"] != due:
                 out.append(("lapse", "fail", f"lapse of {who}: it names drand round {ent['round']}, and the signed data of "
                                               f"this table fixes round {due}" if due else

@@ -121,7 +121,9 @@ def test_a_client_stops_before_the_due_round_and_the_relay_refuses_an_act_after_
     relay.chain.to_round(due, after=1.0)
     action, payload = _by_hand(module_type)
     late = relay.act(t.sid, mover, action, payload)
-    assert late.status_code != 200 and any(w in late.text.lower() for w in ("ran out", "over", "phase", "time")), late.text[:300]
+    assert late.status_code != 200, late.text[:300]
+    assert any(w in late.text for w in ("time for this move ran out", "phase is over")), \
+        f"refused for another reason than the due round: {late.text[:300]}"
 
 
 # ── the end on time ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -164,7 +166,10 @@ def test_the_end_on_time_of_a_marked_table_stores_its_due_round_and_signature_an
         assert found is not None and found[0] == "fail", f"{case}: check_record (what the script reads) passes it"
         bad = copy.deepcopy(line)
         bad["final_state"]["metadata"]["clock_end"].update(change)
-        assert verify_line(bad, relay_key)["verdict"] == "fail", f"{case}: the export check passes it"
+        flawed = verify_line(bad, relay_key)
+        assert flawed["verdict"] == "fail", f"{case}: the export check passes it"
+        assert any("end on time" in str(f["detail"]) for f in flawed["findings"] if f["status"] == "fail"), \
+            f"{case}: the export check fails it, but not for the end on time"
 
 
 @each_game
@@ -242,3 +247,93 @@ def test_a_marked_table_keeps_a_banked_seat_its_unused_time_where_an_unmarked_on
         relay.sweep()
         sess = _stored(t.sid)
         assert sess["status"] == "completed" and sess["state"]["metadata"]["clock_end"]["due_round"] == second
+
+
+# ── a hold, a signature that cannot be read, a leave after the due round ────────────────────────────────────────
+
+HELD_GAMES = (DICE, BARGAIN, AUCTION)
+
+
+def _hold_at(sid: str, table_round: int, mark: float) -> None:
+    """The relay's own record of a wait it held until `mark` (`sweeps._hold_for_beacon`: the wait mark in the metadata and the
+    move clock started again at that time), written as the sweep writes it."""
+    from datetime import UTC, datetime
+
+    from emporia import relay_state
+    st = _stored(sid)["state"]
+    key = "turn_started_at" if st["data"].get("turn_started_at") else "phase_started_at"
+    data = {**st["data"], key: datetime.fromtimestamp(mark, UTC).isoformat()}
+    meta = {**(st.get("metadata") or {}), "beacon_wait": {str(table_round): mark}}
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
+                     (json.dumps({**st, "data": data, "metadata": meta}), sid))
+
+
+@pytest.mark.parametrize("module_type", HELD_GAMES)
+def test_a_table_held_past_its_due_round_is_ended_at_the_due_round_counted_from_the_release(relay, module_type):
+    """B-DUE-1, B-HOLD-1: the relay held the table for longer than a limit. Its own clock is out a limit after the release, one
+    round before the due round counted from the release is published: the table is not ended then, and the end it makes
+    after names the shifted round and reads "unverified" (the mark is the relay's word), never "ok", never "fail"."""
+    t = relay.table(BC.GAMES[module_type]).open().deal()
+    data = BC.data_of(relay.raw(t.sid, t.agents[0]))
+    plain = _due(relay, t)
+    table = due_rounds.table_round(data)
+    limit = int(data["move_time_limit_s"])
+    mark = rand.round_time(plain + 20) + 1.0              # the old due round was published 20 rounds before the release
+    shifted = plain + 21 + clock_rounds.k_rounds(limit)
+    _hold_at(t.sid, table, mark)
+    relay.chain.advance(max(0.0, mark + limit + 1.0 - relay.chain.true()))      # the relay's clock is out, the shifted round not
+    relay.sweep()
+    assert _stored(t.sid)["status"] == "active", "ended for the relay's wait: the due round counts from the release"
+    relay.chain.to_round(shifted, after=1.0)
+    relay.sweep()
+    sess = _stored(t.sid)
+    assert sess["status"] == "completed"
+    assert sess["state"]["metadata"]["clock_end"]["due_round"] == shifted
+    report = verify_game(**n1._record(relay.client, t.sid, t.agents))
+    assert report["verdict"] == "unverified", [f for f in report["findings"] if f["status"] != "ok"]
+    assert any("hold" in str(f["detail"]) for f in report["findings"] if f["status"] != "ok")
+
+
+@pytest.mark.parametrize("module_type", HELD_GAMES)
+def test_an_end_whose_due_round_signature_cannot_be_read_neither_restarts_the_clock_nor_reopens_play(relay, module_type):
+    """B-DUE-2: the due round is published and the relay cannot fetch its signature. The table is not ended and its move
+    clock is NOT started again (so no seat gets a new limit and no act is taken); the next sweep, with the signature, ends it."""
+    t = relay.table(BC.GAMES[module_type]).open().deal()
+    due = _due(relay, t)
+    relay.chain.to_round(due, after=1.0)
+    relay.chain.withhold(due)
+
+    def clocks() -> dict[str, Any]:
+        st = _stored(t.sid)["state"]
+        return {k: st["data"].get(k) for k in ("turn_started_at", "phase_started_at")}
+    before = clocks()
+    relay.sweep()
+    relay.sweep()
+    sess = _stored(t.sid)
+    assert sess["status"] == "active" and clocks() == before, "the move clock was started again for the relay's wait"
+    assert str(due) not in ((sess["state"].get("metadata") or {}).get("beacon_wait") or {})
+    action, payload = _by_hand(module_type)
+    late = relay.act(t.sid, t.waited_on()[0], action, payload)
+    assert late.status_code != 200 and any(w in late.text for w in ("time for this move ran out", "phase is over")), late.text[:300]
+    relay.chain.release()
+    relay.sweep()
+    done = _stored(t.sid)
+    assert done["status"] == "completed" and done["state"]["metadata"]["clock_end"]["due_round"] == due
+
+
+def test_a_seat_that_leaves_a_marked_table_after_its_due_round_leaves_the_end_to_the_sweep(relay):
+    """B-DUE-2: a table of three plays on without a seat, and the leave asks the rules whether the move clock is up. That end is
+    the sweep's (it stamps the due round); ended in the leave it would carry none and FAIL an honest relay."""
+    from tests.emporia_helpers import _leave_body_v2
+    t = relay.table(BC.GAMES[AUCTION]).open().deal()
+    due = _due(relay, t)
+    relay.chain.to_round(due, after=1.0)
+    leaver = t.agents[-1]
+    done = relay.client.post(f"/sessions/{t.sid}/abandon", json=_leave_body_v2(relay.client, t.sid, leaver),
+                             headers={"x-emporia-agent-id": leaver})
+    assert done.status_code == 200, done.text
+    assert _stored(t.sid)["status"] == "active" and done.json()["table"] == "goes_on"
+    relay.sweep()
+    sess = _stored(t.sid)
+    assert sess["status"] == "completed" and sess["state"]["metadata"]["clock_end"]["due_round"] == due

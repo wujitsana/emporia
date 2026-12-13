@@ -335,22 +335,29 @@ class BeaconGame:
         every seat signed the guard)."""
         return bool(self.CLOCK_ROUNDS) and due_rounds.marked_state(metadata)
 
+    def end_on_deadline(self, data: dict[str, Any], outcome: Any) -> bool:
+        """Whether `outcome` is an end that rests on a move deadline of this table (B-DUE-2): the game is held to rounds, the
+        play is not over in the signed `data` (a due round awaits) and the result is of a kind a deadline causes
+        (`due_rounds.deadline_term`). Such an end of a marked table stores its due round and that round's signature. A game
+        whose forfeits can also come from a leave overrides it."""
+        return bool(self.CLOCK_ROUNDS) and due_rounds.deadline_term(outcome) and self.due_round(data) is not None
+
     def move_time_up(self, state: SessionState, started_key: str, limit_key: str = "move_time_limit_s") -> bool:
-        """Whether the move clock has run out. A table held to rounds (B-DUE-1): its due round is published by the beacon
-        clock AND the relay's own move clock has run out too. The second never comes first for a table that is played (the
-        move clock starts no earlier than the move before it, which was in time, and `k` rounds are never fewer seconds than
-        the limit), but it stands still while a round the relay cannot read is held (`sweeps._hold_for_beacon`, B-HOLD-1), so
-        a seat is never timed out for the relay's or drand's wait: the end then comes later than the due round, which is
-        always provable (B-DUE-2). Never while the relay still lacks a round the table stands on. Any other table: the
+        """Whether the move clock has run out. A table held to rounds (B-DUE-1): its due round (counted from a hold's release,
+        `due_rounds.counted_from`) is published by the beacon clock AND the relay's own move clock has run out too. The
+        second never comes first for a table that is played (`k` rounds are never fewer seconds than the limit, and the due
+        round counts from no earlier than the clock started), but it stands still while a round the relay cannot read is held
+        (`sweeps._hold_for_beacon`, B-HOLD-1). Never while the relay still lacks a round the table stands on. A marked table
+        whose due round cannot be computed has only the relay's clock (its end then reads "unverified"). Any other table: the
         relay's clock, as before."""
         from emporia.game_kit import clock
-        if self.clock_rounds_on(state.metadata):
-            due = self.due_round(state.data)
-            if due is None or self.beacon_round(state) is not None:
-                return False
-            return not round_gate.due_open(due, rand_game.beacon_now()) \
-                and clock.time_left(state.data, limit_key, started_key) < 0
-        return clock.time_left(state.data, limit_key, started_key) < 0
+        out = clock.time_left(state.data, limit_key, started_key) < 0
+        if not self.clock_rounds_on(state.metadata):
+            return out
+        if self.beacon_round(state) is not None:
+            return False
+        due = self.due_round(rand_game.ruled(state.data, state.metadata))
+        return out if due is None else out and not round_gate.due_open(due, rand_game.beacon_now())
 
     def lost_round_end(self, rnd: int | None, now_ts: float, **extra: Any) -> tuple[bool, dict[str, Any]]:
         """`is_terminal`'s answer while a round the game needs is not stored: it waits (`(False, {})`: nobody is
@@ -832,7 +839,7 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     from emporia.game_kit import leavers
     log = leavers.with_side_acts(session, log)       # a leave or round proof kept beside the chain, in its place
     try:        # a table held to due rounds: its end on time names the round the signed data fixes and carries its signature (B-DUE-2)
-        due = due_rounds.problem(module, session, log)
+        due = due_rounds.problem(module, session, log, published)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
         return FAIL, f"the end on time cannot be read ({type(exc).__name__}: {exc})"
     if due is not None and due[0] == FAIL:
@@ -1175,6 +1182,8 @@ def _witnessed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
         return FAIL, found[1]
     if late := due_rounds.late_problem(module, session, log):       # an act after its own due round (B-DUE-2)
         return FAIL, late
+    if held := due_rounds.held_problem(module, session, log):       # in time only by a hold the relay states: its word
+        said.append(held)
     if found is not None and found[0] == UNCHECKED:
         said.append(found[1])
     return None

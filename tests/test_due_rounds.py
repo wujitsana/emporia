@@ -203,15 +203,16 @@ def test_an_end_on_time_that_cannot_be_shown_to_come_after_its_due_round_fails(d
 
 def test_a_table_that_is_not_marked_or_whose_end_is_not_on_the_move_limit_reads_as_it_always_did(drand):
     """B-DUE-2, B-N1-4: one seat without the guard (a 2.1.2 client signs no claim) and the check says nothing; so for a
-    forfeit or a void, which are not an end on the move limit."""
+    void or a leave's forfeit, which are not an end on a move deadline."""
     dice = module(DICE)
     bad = {"winner": "b", "outcome_type": "won", "termination": "timeout", "due_round": 5, "due_signature": "no"}
     assert due_rounds.problem(dice, session(marked=False, end=bad), [entry(0), entry(1)]) is None
     one = session(end=bad)
     one["creation"]["joins"]["b"]["settings"]["guards"] = []
     assert due_rounds.problem(dice, one, [entry(0)]) is None and due_rounds.end_due(dice, one) == 0
-    for termination in ("forfeit", "void", "unrevealed"):
-        assert due_rounds.problem(dice, session(end={**bad, "termination": termination}), [entry(0)]) is None
+    assert due_rounds.problem(dice, session(end={**bad, "termination": "void"}), [entry(0)]) is None
+    leave = {**bad, "termination": "forfeit", "forfeited_by": "a"}      # a leave's forfeit is the seat's own signed act
+    assert due_rounds.problem(dice, session(end=leave), [entry(0)]) is None
     assert due_rounds.problem(dice, session(end={}), [entry(0)]) is None
 
 

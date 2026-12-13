@@ -156,6 +156,11 @@ default 600). Every refuser scores minus the top bid, at least -1.
     def act_phase(self, act: dict[str, Any]) -> int:
         return 1 if act.get("action") == "commit" else 2
 
+    def end_on_deadline(self, data: dict[str, Any], outcome: Any) -> bool:
+        """A forfeit of the bid-reveal phase rests on the deadline only while a seat is still to reveal: with none pending, the
+        seats that left with a sealed bid are the only ones owed (a leave's forfeit, not the clock's)."""
+        return super().end_on_deadline(data, outcome) and (data.get("phase") == "commit" or bool(data.get("pending")))
+
     def deadline_bound(self, act: dict[str, Any]) -> bool:
         """A bid's commit and reveal carry a phase deadline; the secret's reveal (`s`) after the bids do not."""
         return not (act.get("action") == "reveal" and "s" in (act.get("payload") or {}))

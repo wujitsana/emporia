@@ -327,6 +327,11 @@ def beacon_lost_outcome(rnd: int | None, **extra: Any) -> dict[str, Any]:
         "ended with no result (nobody lost on time; a public round was out of the relay's reach)"), **extra)
 
 
+def without_waits(data: dict[str, Any]) -> dict[str, Any]:
+    """`data` (a `ruled` read copy) without the table's wait marks: what a deadline counts from when no hold is credited."""
+    return {k: v for k, v in data.items() if k != _WAIT_KEY} if _WAIT_KEY in data else data
+
+
 def wait_mark(data: dict[str, Any], rnd: int | None) -> float:
     """When the sweep last found `rnd` published but unread (0: never): a clock that depends on the round starts then.
     The mark is the relay's fact and lives in `state.metadata` (B-HOLD-2); `data` is a read copy that carries it

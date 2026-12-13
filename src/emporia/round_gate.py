@@ -115,6 +115,18 @@ def due_open(due: int, now: float | None = None) -> bool:
     return clock_rounds.may_take(due, rand.round_at(_now(now)))
 
 
+def held_from(round_no: int, wait_ts: float, give_up_s: float) -> int:
+    """The round a deadline counts from when the relay held `round_no` unread until `wait_ts` (its last look: B-HOLD-1,
+    B-DUE-1): the first round after that time, never earlier than `round_no`. A mark counts only when it is later than the
+    round's own time and within `give_up_s` of it (a relay's word can only move a deadline later, and not without end)."""
+    if isinstance(wait_ts, bool) or not isinstance(wait_ts, int | float) or wait_ts != wait_ts:
+        return round_no
+    held = wait_ts - rand.round_time(round_no)
+    if held <= 0 or held > give_up_s:
+        return round_no
+    return max(round_no, rand.round_at(wait_ts) + 1)
+
+
 def due_late_s(due: int, now: float | None = None) -> float:
     """Seconds since the due round `due` was published at `now` (negative before it): the time a window that starts when a
     deadline passes (a reveal window) counts from, for a table held to rounds."""
@@ -123,8 +135,10 @@ def due_late_s(due: int, now: float | None = None) -> float:
 
 def client_stops(due: int, now: float | None = None) -> bool:
     """True when a client no longer sends an act due before round `due`: `clock_rounds.CLIENT_MARGIN_ROUNDS` before it by
-    this machine's own beacon clock (B-DUE-1), so an honest seat stays out of the relay's one round of doubt (B-CLOCK-5)."""
-    return rand.round_at(_now(now)) >= clock_rounds.client_stop_round(int(due))
+    this machine's own beacon clock (B-DUE-1), so an honest seat stays out of the relay's one round of doubt (B-CLOCK-5).
+    `now`: a reading of this machine's clock (None: now), always corrected by what the beacon proves (`beacon_clock.now`), so
+    a machine whose clock runs behind still stops in time."""
+    return rand.round_at(beacon_clock.now(now)) >= clock_rounds.client_stop_round(int(due))
 
 
 #: A witness (`emporia.turn_witness`) names a round the signer read from drand: a relay takes one this many rounds
