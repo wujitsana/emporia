@@ -4754,10 +4754,11 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
   border: 0;
 }
 /* Home's three blocks: the card rows inside are bare (the block draws the head), so they add no margin of their own. */
-.home_block_58re6 { margin: 0 0 6px; min-width: 0; }
-.home_block_58re6 > section { margin: 0; }
-.home_note_58re6 { margin: 2px 4px 8px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.8rem; line-height: 1.45; }
-.home_quiet_58re6 { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }
+.home_block_1x4kj { margin: 0 0 6px; min-width: 0; }
+.home_block_1x4kj > section { margin: 0; }
+.home_note_1x4kj { margin: 2px 4px 8px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.8rem; line-height: 1.45; }
+.home_turns_1x4kj { margin: 2px 4px 10px; padding: 0 0 0 1.1em; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.6; }
+.home_quiet_1x4kj { margin: 4px 4px 10px; color: var(--anim-faint, var(--theme-text-subdued)); font-size: 0.85rem; line-height: 1.45; }
 /* The replay frame: the stage (result band, board, step bar) beside "this move", the quote and the moves.
    Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
 .frame_cols_1xvri {
