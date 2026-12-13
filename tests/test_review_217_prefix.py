@@ -4,8 +4,6 @@ says yes only when this profile's config.yaml holds exactly one server with the 
 Any collision, no config, no parser: no tool is Emporia's. Installs and config writes of a colliding server are refused."""
 from __future__ import annotations
 
-import json
-
 import pytest
 from tests.helpers.plugin import load_plugin_module
 
