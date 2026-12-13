@@ -157,6 +157,18 @@ def prev_for(head: Any, session: Mapping[str, Any]) -> str:
     return head if rand.is_hex(head, 32) else ""
 
 
+def head_of_chain(chain: Any) -> str:
+    """The block hash of a log's last block ("GENESIS" when only the genesis entry is there, "" when the log has no entry or its
+    last block names none): the ONE reading of a chain's head, the relay's (`session_audit.head_of`, over the file's last
+    line) and a client's (over the audit chain it fetched, for a table that is over and serves no `log_head`) alike. An act
+    kept beside the chain (`side`) is no block: it is looked past, as `expected_before` does."""
+    for entry in reversed(chain if isinstance(chain, list) else []):
+        if isinstance(entry, Mapping) and entry.get("side") is not True:
+            head = entry.get("block_hash")
+            return head if isinstance(head, str) else ""
+    return ""
+
+
 def expected_before(chain: list[dict[str, Any]], i: int, start: str) -> str:
     """The `prev` the act at `chain[i]` must name: the block hash of the entry just before it, or the table's start when
     only the genesis entry (or nothing) is."""

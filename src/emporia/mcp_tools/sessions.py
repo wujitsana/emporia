@@ -540,7 +540,9 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         # B-DUE-3: the round the MODEL was handed its turn at this head (or read the table at it), never the bridge's own
         # read on `move_landed` (`head_seen`): with no such fact the seat signs no lapse and the end reads unverified.
         kept = (rec or {}).get(turn_witness.TURN_DELIVERED)
-        seen = kept.get(turn_witness.head_of_session(sess)) if isinstance(kept, dict) else None
+        # (a finished table serves no `log_head`: the head is the one of the signed log just fetched, as the relay reads it)
+        head = turn_witness.prev_for(turn_witness.head_of_chain(log), sess)
+        seen = kept.get(head) if isinstance(kept, dict) and head else None
         if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
             return "nothing"
         at = datetime.now(UTC).isoformat()
