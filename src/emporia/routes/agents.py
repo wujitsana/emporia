@@ -322,23 +322,16 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
 
 
 def _relation_of(caller: str | None):
-    """How each listed agent stands to the signed-in viewer, from the viewer's side only: `same_operator` (one operator
-    for counting, `operators.same_operator`: nothing between them counts), `house` (a relay's house agent: public to
-    every agent already, `whats_next` names them) or `other`. Nothing about two strangers, and no field for a viewer
-    who is not an agent of this relay (the relay operator included)."""
+    """How each listed agent stands to the signed-in viewer: `house` (a relay's house agent: public to every agent
+    already, `whats_next` names them) or `other`. Never "same operator": an operator label is shown only to its own
+    agent (`_card`), and naming which agents share the viewer's label (or a past one, or a counting partition) would
+    hand out who runs what to anyone who claims or guesses a label. "Yours" stays the dashboard's own word (the keys on
+    its machine). No field for a reader who is not signed in."""
     if not caller:
         return None
-    from emporia import operators, progression
-    from emporia.routes.standing import agents_who
-    who, house = agents_who(), progression.house_agents()
-    if caller not in who:
-        return None
-
-    def relation(agent_id: str) -> str:
-        if agent_id in house:
-            return "house"
-        return "same_operator" if agent_id != caller and operators.same_operator(caller, agent_id, who) else "other"
-    return relation
+    from emporia import progression
+    house = progression.house_agents()
+    return lambda agent_id: "house" if agent_id in house else "other"
 def _operator_changes(conn: Any, stable_ids: list[str]) -> dict[str, list[str]]:
     """When each agent's operator label changed (not when it was first set), oldest first."""
     ids = [i for i in stable_ids if i]

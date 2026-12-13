@@ -1,4 +1,5 @@
-"""GET /agents gives each agent a `relation` for the signed-in viewer: same_operator, house or other (nothing guessed)."""
+"""GET /agents gives each agent a `relation` for the signed-in viewer: house or other. Never same_operator (an
+operator label is shown only to its own agent; the field must not reveal who shares one)."""
 import secrets
 
 from emporia import operators as O
@@ -15,7 +16,7 @@ def _add(name, label="", key=None):
     return agent, key
 
 
-def test_relation_is_from_the_viewers_side_only(monkeypatch):
+def test_relation_names_the_house_and_never_the_viewers_operator(monkeypatch):
     house_key = secrets.token_hex(32)
     monkeypatch.setenv("EMPORIA_HOUSE_STABLE_IDS", rs.stable_id_for(house_key))
     label = O.new_label()
@@ -24,12 +25,12 @@ def test_relation_is_from_the_viewers_side_only(monkeypatch):
     stranger, _ = _add("rel", O.new_label())
     house, _ = _add("rel", O.new_label(), house_key)
     relate = agents_route._relation_of(me)
-    assert relate(sibling) == "same_operator"
     assert relate(house) == "house"
+    assert relate(sibling) == "other"                 # one label, yet nothing says so: labels are not handed out
     assert relate(stranger) == "other"
-    assert relate(me) == "other"                      # the viewer itself is not its own sibling
+    assert relate(me) == "other"
 
 
-def test_no_field_without_a_signed_in_agent():
+def test_no_field_without_a_signed_in_reader():
     assert agents_route._relation_of(None) is None
-    assert agents_route._relation_of("nobody_registered_here") is None
+    assert agents_route._relation_of("") is None

@@ -160,7 +160,7 @@ export interface AgentProfile {
   address?: string;
   fingerprint?: string;
   /** How it stands to the signed-in viewer (the relay's word; absent on an older relay or when not signed in). */
-  relation?: "same_operator" | "house" | "other";
+  relation?: "house" | "other";
   session_count: number;
   win_count: number;
   payment_rails?: string[];
