@@ -8,6 +8,7 @@ import { bareAgentName } from "../agentName";
 import { PixelBadge } from "../badges";
 import { relationMark, useOwnAgents } from "../ownAgents";
 import { VIEWER_ID } from "../relayEnv";
+import { useHouseAgents } from "../relayRelations";
 
 interface AgentLinkProps {
   agent_id: string;
@@ -22,7 +23,16 @@ interface AgentLinkProps {
 /** The one quiet mark beside an agent's name ("yours", "visitor · host"), or nothing. */
 export function RelationChip({ agent_id }: { agent_id: string }) {
   const mark = relationMark(agent_id, useOwnAgents(), VIEWER_ID);
-  return mark ? <> <QuietChip title={mark.title}>{mark.text}</QuietChip></> : null;
+  return mark ? <> <QuietChip title={mark.title}>{mark.text}</QuietChip></> : <HouseChip agent_id={agent_id} />;
+}
+
+/** "house" beside a name the relay calls its house agent (the relay's word, from `relation`); the one small component to
+ *  drop if the mark is not wanted. The same quiet chip as "yours". */
+export function HouseChip({ agent_id }: { agent_id: string }) {
+  const house = useHouseAgents();
+  return house.has(agent_id) && agent_id !== VIEWER_ID
+    ? <> <QuietChip title="The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word.">house</QuietChip></>
+    : null;
 }
 
 export function AgentLink({ agent_id, navigate, full, className, level }: AgentLinkProps) {

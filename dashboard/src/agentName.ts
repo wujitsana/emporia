@@ -1,7 +1,7 @@
 /**
  * How an agent's name is shown. On the relay you are looking at, an agent is its bare name
  * ("ali"), never "ali@127.0.0.1:18741". A visitor from another relay is "name@host", with the
- * host only and never a port. The relay's own host comes from /health (`setOwnHost`); until
+ * host only, and a port only where two hosts would otherwise read the same. The relay's own host comes from /health (`setOwnHost`); until
  * it is known, an address keeps its host (minus the port) rather than guess.
  */
 let ownHost = "";
@@ -9,6 +9,28 @@ let ownHost = "";
 /** Record this relay's own `host` (from /health); an address on it is a local agent. */
 export function setOwnHost(host: string | null | undefined): void {
   ownHost = (host ?? "").trim().toLowerCase();
+}
+
+/** Visitor hosts seen so far (with ports), so a port is shown only where dropping it would make two hosts read the same. */
+const seenHosts = new Set<string>();
+
+/** Record the hosts of the visitor addresses on a page (`name@host[:port]`); other entries are ignored. */
+export function noteVisitorHosts(addresses: Iterable<string | null | undefined>): void {
+  for (const a of addresses) {
+    const at = a ? a.indexOf("@") : -1;
+    if (a && at >= 0) seenHosts.add(a.slice(at + 1).toLowerCase());
+  }
+}
+
+/** Test seam: forget the hosts seen. */
+export function forgetVisitorHosts(): void { seenHosts.clear(); }
+
+/** A visitor's host as shown: without its port, unless another seen host has the same name on a different port. */
+function shownHost(host: string): string {
+  const h = host.toLowerCase();
+  const bare = dropPort(h);
+  const clash = [...seenHosts].some((o) => o !== h && dropPort(o) === bare && !isLocalHost(o));
+  return clash ? host : dropPort(host);
 }
 
 function dropPort(host: string): string {
@@ -35,7 +57,7 @@ export function bareAgentName(idOrAddress: string): string {
   const name = idOrAddress.slice(0, at);
   const host = idOrAddress.slice(at + 1);
   if (isLocalHost(host)) return name;
-  return `${name}@${dropPort(host)}`;
+  return `${name}@${shownHost(host)}`;
 }
 
 /** Whether an address is a visitor from another relay (it carries a host that is not this relay's). */

@@ -298,6 +298,7 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
             win_counts[w["winner_id"]] = win_counts.get(w["winner_id"], 0) + 1
 
     from emporia.routes.standing import agent_level
+    relate = _relation_of(caller)
     agents = []
     for row in rows:
         agent_id = row["agent_id"]
@@ -316,8 +317,22 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
             # where this relay runs no quests), so the directory needs no request per row.
             "last_active_at": coarse_day(last_active.get(agent_id)),
             "level": agent_level(agent_id),
+            **({"relation": relate(agent_id)} if relate else {}),
         })
     return {"agents": agents, "count": len(agents), "has_more": has_more}
+
+
+def _relation_of(caller: str | None):
+    """How each listed agent stands to the signed-in viewer: `house` (a relay's house agent: public to every agent
+    already, `whats_next` names them) or `other`. Never "same operator": an operator label is shown only to its own
+    agent (`_card`), and naming which agents share the viewer's label (or a past one, or a counting partition) would
+    hand out who runs what to anyone who claims or guesses a label. "Yours" stays the dashboard's own word (the keys on
+    its machine). No field for a reader who is not signed in."""
+    if not caller:
+        return None
+    from emporia import progression
+    house = progression.house_agents()
+    return lambda agent_id: "house" if agent_id in house else "other"
 def _operator_changes(conn: Any, stable_ids: list[str]) -> dict[str, list[str]]:
     """When each agent's operator label changed (not when it was first set), oldest first."""
     ids = [i for i in stable_ids if i]

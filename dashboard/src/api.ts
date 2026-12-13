@@ -2,6 +2,8 @@ import type { LoreBook, LoreSeats, LoreState } from "./loreBook";
 import type { AgentRecord, OperatorOverview } from "./settings";
 import type { OperatorStatus, OperatorWhoami } from "./operatorCommands";
 import { SESSION_TOKEN_KEY } from "./relayEnv";
+import { noteVisitorHosts } from "./agentName";
+import { noteRelations } from "./relayRelations";
 import { VIA_CONSOLE, httpFetch, relayHttpBase } from "./transport";
 import type { NextFacts } from "./nextUp";
 import type { LogState } from "./relayLog";
@@ -157,6 +159,8 @@ export interface AgentProfile {
    *  key — two agents can share a name, never a fingerprint. */
   address?: string;
   fingerprint?: string;
+  /** How it stands to the signed-in viewer (the relay's word; absent on an older relay or when not signed in). */
+  relation?: "house" | "other";
   session_count: number;
   win_count: number;
   payment_rails?: string[];
@@ -1097,7 +1101,11 @@ export const api = {
   agents: (search?: string) =>
     get<{ agents: AgentProfile[]; count: number; has_more?: boolean }>(
       `/agents${search ? `?search=${encodeURIComponent(search)}` : ""}`, { agentScoped: true }
-    ),
+    ).then((r) => {
+      noteVisitorHosts(r.agents?.map((a) => a.address ?? a.agent_id));
+      noteRelations(r.agents ?? []);
+      return r;
+    }),
   // N4-3: GET /agents/{id} now requires an authenticated caller, matching GET /agents.
   agentProfile: (agent_id: string) =>
     get<AgentProfile>(`/agents/${encodeURIComponent(agent_id)}`, { agentScoped: true }),
