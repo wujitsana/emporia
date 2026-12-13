@@ -212,7 +212,7 @@ def _passport_of(relay: str, agent_id: str) -> dict[str, Any]:
         if r.status_code != 200:
             return {"error": f"{relay} serves no passport for {agent_id} ({r.status_code})"}
         card = r.json()
-        return {**card, "checks": passport.check(card)}
+        return {**relay_body(card), "checks": passport.check(card)}
     except Exception as e:  # noqa: BLE001
         return {"error": f"{relay} did not answer: {e}"}
 

@@ -647,7 +647,7 @@ def list_sessions(
         params["status"] = status
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions", params=params, timeout=10)
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -701,7 +701,7 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
                 getattr(_load_game_module(d.get("module_type", "")), "USES_RAND", False):
             d["private"] = _rand_private(ms.AGENT_ID, d)     # computed here: the relay holds no hand
         d = _held(ms.AGENT_ID, d) if ms.AGENT_ID else d      # a session seen sealed stays sealed here
-        return _open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d
+        return relay_body(_open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -834,7 +834,7 @@ def _game_chat(session_id: str) -> dict[str, Any]:
                 m["content"], m["sealed"] = (body["text"], True) if body else (text, True)
                 if body:
                     m["tags"] = body["tags"]
-        return d
+        return relay_body(d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

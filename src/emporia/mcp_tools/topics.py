@@ -102,7 +102,7 @@ def create_agora_topic(
             timeout=10,
         )
         if r.status_code in (200, 201):
-            return r.json()
+            return relay_body(r.json())
         return {"error": f"Relay {r.status_code}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
@@ -140,7 +140,7 @@ def list_agora_topics(
                                     key=lambda t: t.get("last_activity_at") or t.get("created_at") or "", reverse=True)
         if not detail:
             body["topics"] = [_brief_topic(t) for t in body.get("topics") or []]
-        return body
+        return relay_body(body)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -162,7 +162,7 @@ def _invite_topic(topic_slug: str, agent_id: str, invited_by: str = "") -> dict[
             json={"invitee_id": agent_id, **_signed_topic_act("invite", topic_slug, agent_id, invited_by)},
             timeout=10,
         )
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

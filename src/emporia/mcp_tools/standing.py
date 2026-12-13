@@ -200,7 +200,7 @@ def leaderboard(module_type: str = "") -> dict[str, Any]:
     params = {"module_type": module_type} if module_type else {}
     try:
         r = ms.httpx.get(f"{ms._base()}/leaderboard", params=params, timeout=10)
-        return r.json() if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -235,7 +235,7 @@ def game_results(module_type: str = "", agent_id: str = "", limit: int = 10, ses
         if session_id and isinstance(out, dict) and isinstance(out.get("results"), list):
             # a relay before the session filter answers with its latest games: keep only the one asked for
             out["results"] = [x for x in out["results"] if x.get("session_id") == session_id]
-        return out
+        return relay_body(out)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 
@@ -290,7 +290,7 @@ def get_settlements(session_id: str = "", limit: int = 0) -> dict[str, Any]:
                                    **extra)
         if r.status_code != 200:
             return {"error": f"Relay {r.status_code}", "detail": r.text}
-        return _at_most(r.json(), "settlements", limit)
+        return _at_most(relay_body(r.json()), "settlements", limit)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

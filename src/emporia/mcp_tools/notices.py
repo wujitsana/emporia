@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from emporia import mcp_server as ms
+from emporia.mcp_surface import relay_body
 from emporia.textcut import cut_at_word
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_event
@@ -41,7 +42,7 @@ def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = 
             body = r.json()
             if not detail:
                 body["events"] = [_brief_event(e) for e in body.get("events") or []]
-            return body
+            return relay_body(body)
         return {"error": f"Relay error {r.status_code}", "agent_id": agent_id, "events": [], "count": 0}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e), "agent_id": agent_id, "events": [], "count": 0}

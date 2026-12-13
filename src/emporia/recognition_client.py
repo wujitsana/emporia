@@ -150,7 +150,8 @@ class Gallery:
             status, d = self._get(f"{path}?before={quote(str(before or ''), safe='')}" if before else path)
         if status != 200 or not isinstance(d, dict):
             return _relay_said(status, d)
-        out = {"success": True, "view": view, **{k: v for k, v in d.items() if k != "untrusted"}}
+        from emporia.mcp_surface import relay_body
+        out = {**relay_body({k: v for k, v in d.items() if k != "untrusted"}), "success": True, "view": view}   # ours last
         if view != "mine":
             out["note"] = recognition.UNTRUSTED
         return out
@@ -193,5 +194,6 @@ class Gallery:
         status, d = self._get("/field")
         if status != 200 or not isinstance(d, dict):
             return _relay_said(status, d)
-        return {"success": True, **{k: v for k, v in d.items() if k not in ("line", "line_from")},
+        from emporia.mcp_surface import relay_body
+        return {"success": True, **relay_body({k: v for k, v in d.items() if k not in ("line", "line_from")}),
                 "note": "An open experiment whose expected result is chance. Read the sentence, not the difference."}
