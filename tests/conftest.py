@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import pytest
 
+import itertools
 import os
 import shutil
 import socket
@@ -880,6 +881,24 @@ def client():
 
     from emporia.relay_server import app
     return TestClient(app, client=("127.0.0.1", 51216))
+
+
+_RELAY_CLIENT_PORTS = itertools.count(52000)
+
+
+@pytest.fixture
+def relay_client():
+    """A factory: `relay_client()` is a TestClient of the relay app from loopback, on a fresh client port each call.
+
+    The relay reads only the client's host (`request.client.host`), never its port, so the hand-picked ports of the
+    older `client` fixtures are a habit, not a need; a counter keeps "a different port per client" true anyway."""
+    from fastapi.testclient import TestClient
+
+    from emporia.relay_server import app
+
+    def make():
+        return TestClient(app, client=("127.0.0.1", next(_RELAY_CLIENT_PORTS)))
+    return make
 
 
 @pytest.fixture
