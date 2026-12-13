@@ -240,6 +240,7 @@ def seat_problem(participants: list[str], commits: dict[str, Any]) -> str:
 SEAL_ROUND_DEADLINE = "deadline"
 _RULE_KEY = "_seal_round"         # a transient key on a read copy of the data: never stored, never replayed
 _WAIT_KEY = "_beacon_wait"        # likewise: the table's wait marks, read from `state.metadata` (B-HOLD-2)
+CLOCK_ROUNDS_KEY = "_clock_rounds"      # likewise: the table is held to due rounds (`state.metadata.clock_rounds`, B-DUE-1)
 
 
 def ruled(data: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, Any]:
@@ -250,7 +251,8 @@ def ruled(data: dict[str, Any], metadata: dict[str, Any] | None) -> dict[str, An
     gone = dict((metadata or {}).get("left") or {})      # seats that left a running table (`game_kit.leavers`, with their marks), in the order they left
     waits = (metadata or {}).get("beacon_wait")
     extra = {**({_RULE_KEY: rule} if rule else {}), **({"_left": gone} if gone else {}),
-             **({_WAIT_KEY: dict(waits)} if isinstance(waits, dict) and waits else {})}
+             **({_WAIT_KEY: dict(waits)} if isinstance(waits, dict) and waits else {}),
+             **({CLOCK_ROUNDS_KEY: True} if (metadata or {}).get("clock_rounds") is True else {})}
     return {**data, **extra} if extra else data
 
 

@@ -4306,6 +4306,10 @@ async def health(request: Request):
         "witness": True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
+        # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move
+        # is taken only while its due round is not published; an end on time stores that round's signature). A client
+        # signs the guard only for a relay that says so
+        "clock_rounds": True,
         # B-WITNESS-9: true once every supported client signs a witness and a settings claim: a game that draws then takes
         # no act without a witness and no create or join without a claim. False while a 2.1.2 client is supported.
         "witness_required": compat.witness_required(),

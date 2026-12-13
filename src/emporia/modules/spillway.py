@@ -42,7 +42,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Public, Turn
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
@@ -365,6 +365,9 @@ class SpillwayModule(BeaconGame, InteractionModule):
     ENGINE_DECIDABLE = False   # rated: the gate keeps a search from being certain
     CHAT_BY_DEFAULT = True
     CHECKED_ACTIONS = ("drop",)
+    #: Each move is due before the round the move before it named, plus `k` (B-DUE-1: `clock_rounds.chained_due`).
+    CLOCK_ROUNDS = due_rounds.CHAINED
+    DEADLINE_ACTIONS = ("drop",)
     REPLAY_ACTIONS = ("drop", "void")      # what `verify_session` replays: a void is in the signed log too
     RULES = """
 Spillway (v1), 2 players: four stones in a line on a board of 6 channels (columns, 1-6 left to right) and 5
@@ -550,7 +553,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             return False, "The beacon round is published but the relay has not read it yet: try again in a moment"
         if action.agent_id != view["to_move"]:
             return False, f"Not your turn: waiting for {view['to_move']}"
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
+        if self.move_time_up(state, "turn_started_at"):
             return False, "Your time for this move ran out"
         if not isinstance(action.payload, dict) or "round" not in action.payload:
             return False, ('A drop names the drand round of the next gate: {"channel": 3, "round": '
@@ -700,7 +703,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         if view is None or not view["gate_ready"]:     # the relay has not read the round: it waits (nobody is timed out), and ends it only if it is lost
             rnd = view["gate_round"] if view else (data.get("rand") or {}).get("round")
             return self.lost_round_end(rnd, clock.now().timestamp(), moves=n)
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0: return False, {}
+        if not self.move_time_up(state, "turn_started_at"): return False, {}
         late, winner = view["to_move"], next(p for p in participants if p != view["to_move"])
         return True, final_outcome(winner, "won", "timeout", reason=f"{late} did not move in time", points={winner: 1, late: -1}, moves=n)
 

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import rand, rand_confirm, rand_game, turn_witness
+from emporia import due_rounds, rand, rand_confirm, rand_game, round_gate, turn_witness
 from emporia.module_sdk import SessionState
 
 
@@ -112,6 +112,12 @@ class BeaconGame:
     DRAWS: Draws = Draws()
     #: A game no 2.1.2 client plays (Tesseract v2): an act with no witness is a FAIL in its record, not "unverified".
     WITNESS_REQUIRED: bool = False
+    #: The game's deadlines as drand rounds, for a table whose every seat signed `clock-rounds` (B-DUE-1): "" (the relay's
+    #: clock only: a game with no round to count from, or one whose rounds already are the deadlines, Tesseract v2),
+    #: `due_rounds.CHAINED` (Spillway), `PHASE` (the auction) or `BANK` (Liar's dice, Bargain).
+    CLOCK_ROUNDS: str = ""
+    #: The actions a deadline binds (a move or a sealed bid, never a secret's reveal after the play).
+    DEADLINE_ACTIONS: tuple[str, ...] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -294,6 +300,57 @@ class BeaconGame:
         "unchecked", never "ok"), or "". Default: nothing. A game overrides it for a draw whose input only the relay
         writes (Tesseract's silent round)."""
         return ""
+
+    # ── deadlines as drand rounds (B-DUE-1, B-DUE-2): the schedules are `clock_rounds`, read through `due_rounds` ────
+
+    def due_index(self, data: dict[str, Any]) -> int:
+        """`BANK`: how many deadline-bound acts the table has so far (the awaited act's place in the signed log)."""
+        return 0
+
+    def due_phase(self, data: dict[str, Any]) -> int:
+        """`PHASE`: the phase the table waits on (1, 2, ...)."""
+        return 1
+
+    def act_phase(self, act: dict[str, Any]) -> int:
+        """`PHASE`: the phase a logged act belongs to."""
+        return 1
+
+    def deadline_bound(self, act: dict[str, Any]) -> bool:
+        """Whether this logged act of a `DEADLINE_ACTIONS` kind carries a deadline (a game tells a bid's reveal from a secret's)."""
+        return True
+
+    def due_round(self, data: dict[str, Any]) -> int | None:
+        """The round the act the table waits on is due before, or None (not a game held to rounds, the play is over, or
+        nothing is dealt). Pure: from the table's round, the move limit and the moves so far."""
+        if not self.CLOCK_ROUNDS or data.get("ended") or data.get("voided"):
+            return None
+        return due_rounds.due_round(self.CLOCK_ROUNDS, data, index=self.due_index(data), phase=self.due_phase(data))
+
+    def act_dues(self, data: dict[str, Any], acts: list[dict[str, Any]]) -> list[int | None]:
+        """The round each logged deadline-bound act was due before, in log order."""
+        return due_rounds.act_dues(self.CLOCK_ROUNDS, data, acts, self.act_phase)
+
+    def clock_rounds_on(self, metadata: dict[str, Any] | None) -> bool:
+        """Whether the relay holds this table to due rounds (`state.metadata.clock_rounds`, set at the start for a table whose
+        every seat signed the guard)."""
+        return bool(self.CLOCK_ROUNDS) and due_rounds.marked_state(metadata)
+
+    def move_time_up(self, state: SessionState, started_key: str, limit_key: str = "move_time_limit_s") -> bool:
+        """Whether the move clock has run out. A table held to rounds (B-DUE-1): its due round is published by the beacon
+        clock AND the relay's own move clock has run out too. The second never comes first for a table that is played (the
+        move clock starts no earlier than the move before it, which was in time, and `k` rounds are never fewer seconds than
+        the limit), but it stands still while a round the relay cannot read is held (`sweeps._hold_for_beacon`, B-HOLD-1), so
+        a seat is never timed out for the relay's or drand's wait: the end then comes later than the due round, which is
+        always provable (B-DUE-2). Never while the relay still lacks a round the table stands on. Any other table: the
+        relay's clock, as before."""
+        from emporia.game_kit import clock
+        if self.clock_rounds_on(state.metadata):
+            due = self.due_round(state.data)
+            if due is None or self.beacon_round(state) is not None:
+                return False
+            return not round_gate.due_open(due, rand_game.beacon_now()) \
+                and clock.time_left(state.data, limit_key, started_key) < 0
+        return clock.time_left(state.data, limit_key, started_key) < 0
 
     def lost_round_end(self, rnd: int | None, now_ts: float, **extra: Any) -> tuple[bool, dict[str, Any]]:
         """`is_terminal`'s answer while a round the game needs is not stored: it waits (`(False, {})`: nobody is
@@ -774,6 +831,12 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     `verify_game` (`receipt_findings`: a relay that took a move and hid it). Given none, the check reads as it always did."""
     from emporia.game_kit import leavers
     log = leavers.with_side_acts(session, log)       # a leave or round proof kept beside the chain, in its place
+    try:        # a table held to due rounds: its end on time names the round the signed data fixes and carries its signature (B-DUE-2)
+        due = due_rounds.problem(module, session, log)
+    except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
+        return FAIL, f"the end on time cannot be read ({type(exc).__name__}: {exc})"
+    if due is not None and due[0] == FAIL:
+        return due
     try:
         found = _record_status(module, session, keys, published, log)
     except Exception as exc:  # noqa: BLE001 - a malformed record is an answer (FAIL), never a crash of the checker
@@ -815,6 +878,8 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
     if lost_round_end_declared(session, published):
         return UNCHECKED, ("the relay ended this game as a void because it could not read a drand round: that end is "
                            "the relay's word, and nothing here shows the round was out of its reach")
+    if due is not None:          # "unchecked": what the end on time of a marked table needed could not be looked at
+        return due
     if hook is not None and (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
         return UNCHECKED, why
     return found
@@ -1108,6 +1173,8 @@ def _witnessed(module: Any, session: dict[str, Any], keys: dict[str, str] | None
     found = witness_finding(module, session, log)
     if found is not None and found[0] == FAIL:
         return FAIL, found[1]
+    if late := due_rounds.late_problem(module, session, log):       # an act after its own due round (B-DUE-2)
+        return FAIL, late
     if found is not None and found[0] == UNCHECKED:
         said.append(found[1])
     return None

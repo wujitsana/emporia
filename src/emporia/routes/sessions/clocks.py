@@ -276,6 +276,10 @@ async def _start(session_id: str, s: dict[str, Any], participants: list[str],
     if game_settings.withholds(module) and game_settings.marked((payment_rules or {}).get("signed_settings"), participants):
         state = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                              metadata={**state.metadata, game_settings.WITHHOLD_KEY: True})   # B-WITHHOLD-2: all signed it
+    if getattr(module, "CLOCK_ROUNDS", "") and game_settings.marked((payment_rules or {}).get("signed_settings"), participants,
+                                                    game_settings.GUARD_CLOCK_ROUNDS):
+        state = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
+                             metadata={**state.metadata, game_settings.CLOCK_ROUNDS_KEY: True})   # B-DUE-1: every seat signed it
     rs.save_session(
         session_id=session_id,
         module_type=s["module_type"],

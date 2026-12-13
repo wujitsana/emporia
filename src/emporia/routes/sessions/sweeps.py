@@ -9,7 +9,7 @@ from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 
-from emporia import beacon, rand, rand_game
+from emporia import beacon, due_rounds, rand, rand_game
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia.beacon_game import needed_round
@@ -89,7 +89,7 @@ async def _tell_reveals_due(module, s: dict, state: SessionState) -> None:
     """A game whose move clock ran out waits for each seat's reveal (no move lands to tell them): the sweep sends the
     `your_turn` "reveal" frame once, with the deadline, to every seat that has not revealed."""
     sid = s["session_id"]
-    if not getattr(module, "AUTO_REVEAL", False) or sid in _REVEAL_TOLD or not module.reveal_due(state.data) \
+    if not getattr(module, "AUTO_REVEAL", False) or sid in _REVEAL_TOLD or not module.reveal_due(rand_game.ruled(state.data, state.metadata)) \
             or state.data.get("ended"):
         return
     _REVEAL_TOLD.add(sid)
@@ -130,6 +130,11 @@ async def _end_on_time(module, s: dict) -> str:
             and _still_for(state, now_ts) >= rand_game.BEACON_GIVE_UP_S
         if lost:
             is_over, outcome = True, rand_game.beacon_lost_outcome(rnd)
+        elif is_over and _is_move_clock_end(module, state, outcome):
+            # a table held to due rounds (B-DUE-1): the end on time names its due round and stores that round's drand
+            # signature (B-DUE-2); until the relay can read it the table stands still, and only a round lost for good voids it
+            state, is_over, outcome = await _stamp_due(module, s, state, outcome, now_ts)
+            lost = bool(outcome.get("beacon_lost"))
     except Exception as e:  # noqa: BLE001 — one unreadable session must not stop the sweep
         # gamify-all review: the first timed session the sweep could not read raised out
         # of it, so no later session (of this game or any after it) was ever ended on time.
@@ -162,6 +167,33 @@ async def _end_on_time(module, s: dict) -> str:
         s = {**s, "state": _store_clock_end(s["session_id"], state, outcome)}
     await _finish_session(s["session_id"], s, module, outcome)
     return ENDED
+
+
+def _is_move_clock_end(module, state: SessionState, outcome: Any) -> bool:
+    """Whether `outcome` is a table's end on its move limit (not a forfeit, not a stored end) and the table is held to due rounds."""
+    return (bool(getattr(module, "CLOCK_ROUNDS", "")) and isinstance(outcome, dict)
+            and outcome.get("termination") == "timeout" and not state.metadata.get("clock_end")
+            and module.clock_rounds_on(state.metadata))
+
+
+async def _stamp_due(module, s: dict, state: SessionState, outcome: dict[str, Any], now_ts: float,
+                     ) -> tuple[SessionState, bool, dict[str, Any]]:
+    """`(state, is_over, outcome)` of an end on time of a table held to due rounds: the outcome with the round it was due
+    before and that round's drand signature (`due_rounds.END_ROUND`, `END_SIGNATURE`), never before the round is
+    published (B-DUE-2). A due round published but out of the relay's reach is a wait, as for any round a table needs
+    (`_hold_for_beacon`): nobody is ended for the relay's wait, and only a round still unread after the give-up time
+    (`rand_game.BEACON_GIVE_UP_S`, 72 hours, B-LOST-1) ends it, as the stated void."""
+    due = module.due_round(state.data)
+    if due is None:
+        return state, False, {}
+    sig = await run_in_threadpool(beacon_route.signature, int(due))
+    if sig:
+        return state, True, {**outcome, due_rounds.END_ROUND: int(due), due_rounds.END_SIGNATURE: sig}
+    if beacon.available(due, rand_game.beacon_now(now_ts)):
+        state = _hold_for_beacon(module, s, state, int(due), now_ts)
+        if rand_game.beacon_lost(due, now_ts) and _still_for(state, now_ts) >= rand_game.BEACON_GIVE_UP_S:
+            return state, True, rand_game.beacon_lost_outcome(due)
+    return state, False, {}
 
 
 async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:

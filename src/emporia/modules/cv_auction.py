@@ -33,7 +33,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from emporia import commit_reveal, rand, rand_game
+from emporia import commit_reveal, due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
@@ -89,6 +89,9 @@ class CommonValueAuctionModule(BeaconGame, InteractionModule):
     ZERO_SUM = True
     CHAT_BY_DEFAULT = True
     CHECKED_ACTIONS = ()
+    #: A phase (B-DUE-1): the commit phase is due before the table's round + `k`, the bid reveal before + 2 x `k`.
+    CLOCK_ROUNDS = due_rounds.PHASE
+    DEADLINE_ACTIONS = ("commit", "reveal")
     RULES = """
 Common-value auction (v1), 3-8 players (config `players`, default 3; it starts when that many have
 joined; `spread`, default 10, 1-50). One pot, worth the same to everybody: V. Nobody knows V. You are told
@@ -146,6 +149,16 @@ default 600). Every refuser scores minus the top bid, at least -1.
 
     def ready_to_start(self, participants: list[str], config: dict[str, Any]) -> bool:
         return len(participants) >= seats(config)
+
+    def due_phase(self, data: dict[str, Any]) -> int:
+        return 1 if data.get("phase") == "commit" else 2
+
+    def act_phase(self, act: dict[str, Any]) -> int:
+        return 1 if act.get("action") == "commit" else 2
+
+    def deadline_bound(self, act: dict[str, Any]) -> bool:
+        """A bid's commit and reveal carry a phase deadline; the secret's reveal (`s`) after the bids do not."""
+        return not (act.get("action") == "reveal" and "s" in (act.get("payload") or {}))
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         settings = {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
@@ -258,7 +271,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
             return False, "The bidding is over: it only awaits the secrets (reveal {\"s\", \"nonce\"})"
         if why := sealed.not_waiting_problem(data, me):
             return False, why
-        if clock.time_left(data, "move_time_limit_s", "phase_started_at") < 0:
+        if self.move_time_up(state, "phase_started_at"):
             return False, f"The {data['phase']} phase is over"
         if why := self.not_dealt_problem(data):
             return False, why
@@ -469,7 +482,7 @@ default 600). Every refuser scores minus the top bid, at least -1.
         owed = self._bids_owed(data, state.metadata) if data.get("phase") == "reveal" else []
         if owed and not data["pending"]:      # the seats that left with a sealed bid are the only ones not to show it
             return True, self._bid_forfeit(data, state.metadata, owed)
-        if clock.time_left(data, "move_time_limit_s", "phase_started_at") >= 0:
+        if not self.move_time_up(state, "phase_started_at"):
             return False, {}
         if data["phase"] == "commit":
             return True, final_outcome(None, "draw", "timeout", reason=f"{', '.join(data['pending'])} did not commit in time: no auction", bids={})

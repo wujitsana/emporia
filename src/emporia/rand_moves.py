@@ -25,7 +25,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from emporia import rand_client, rand_confirm, rand_game, round_gate, turn_witness
+from emporia import clock_rounds, rand_client, rand_confirm, rand_game, round_gate, turn_witness
 from emporia.wire import ERR_TABLE_CHANGED, error_code
 
 log = logging.getLogger(__name__)
@@ -296,6 +296,25 @@ def turn_round(payload: Any, data: dict[str, Any], now: float) -> Any:
     return rand_game.fill_turn_round(payload, now, after=last, served=data.get("name_round"))
 
 
+def stop_problem(cls: Any, session: dict[str, Any], action: str, now: float) -> str:
+    """Why a client sends no act now though the relay might still take it, or "" (B-DUE-1): the table is held to due rounds
+    (every seat's signed claim carries `clock-rounds`, read from the record's signed entries, never from the relay's flag)
+    and the act is due before a round that is `clock_rounds.CLIENT_MARGIN_ROUNDS` away or nearer by this machine's own
+    drand clock: the relay's "is it published" can be a round off (B-CLOCK-5), and an honest seat stays out of that band.
+    The due round is computed here from the table's round, its move limit and the moves so far, never taken from the relay."""
+    from emporia import due_rounds
+    if cls is None or action not in getattr(cls, "DEADLINE_ACTIONS", ()):
+        return ""
+    module = cls() if isinstance(cls, type) else cls
+    if not due_rounds.marked_session(module, session):
+        return ""
+    due = module.due_round(rand_game.session_data(session))
+    if due is None or not round_gate.client_stops(due, now):
+        return ""
+    return (f"this move is due before drand round {due}, and this machine already reads a round within "
+            f"{clock_rounds.CLIENT_MARGIN_ROUNDS} of it: the relay would refuse it, or take it too late to count. Nothing was sent")
+
+
 def once(read: Callable[[], Any]) -> Callable[[], Any]:
     """`read`, asked at most once: a private view is a network read (the beacon), and the plan of one move asks for it
     twice (`move_plan`'s fill of what only this player knows, then its check)."""
@@ -354,6 +373,8 @@ def move_plan(session: dict[str, Any], action: str, payload: Any, now: float, st
             return Move(kept if kept else payload)
     if view_of is not None and cls is not None and action in getattr(cls, "FILLS_FROM_PRIVATE", ()):
         payload = cls().fill_private(action, payload, view_of())
+    if why := stop_problem(cls, session, action, now):
+        return Refusal(why)
     if why := check():
         return Refusal(why)
     return Move(payload)

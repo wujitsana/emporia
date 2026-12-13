@@ -37,7 +37,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, leavers
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
@@ -147,6 +147,9 @@ class LiarsDiceModule(BeaconGame, InteractionModule):
     ZERO_SUM = True
     CHAT_BY_DEFAULT = True
     CHECKED_ACTIONS = ("bid",)
+    #: A time bank (B-DUE-1): move `i` of the signed log is due before the table's round + (i + 1) x `k`.
+    CLOCK_ROUNDS = due_rounds.BANK
+    DEADLINE_ACTIONS = ACTIONS
     RULES = """
 Liar's dice (v1), 2-6 players (config `players`, default 3; the game starts when that many have
 joined). Everyone has `dice` dice (default 5, 1-5) under a cup. Nobody deals them: your dice come from a
@@ -211,6 +214,10 @@ revealing forfeits (-1).
 
     def ready_to_start(self, participants: list[str], config: dict[str, Any]) -> bool:
         return len(participants) >= seats(config)
+
+    def due_index(self, data: dict[str, Any]) -> int:
+        """The awaited move's place in the signed log: the bids made so far (a call of liar ends the play)."""
+        return len(data.get("bids") or [])
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         settings = {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
@@ -354,7 +361,7 @@ revealing forfeits (-1).
         mover = _next_bidder(order, data["bids"], leavers.left_of(state.metadata))
         if action.agent_id != mover:
             return False, f"Not your turn: waiting for {mover}"
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
+        if self.move_time_up(state, "turn_started_at"):
             return False, "Your time for this move ran out"
         if action.action_type == "bid":
             why = self.move_problem(data, action.payload)
@@ -599,7 +606,7 @@ revealing forfeits (-1).
             # the round is not read: nobody can be on the clock for a turn nobody can see (the relay holds the clock
             # meanwhile), and only a round lost for good ends the game, with no result
             return self.lost_round_end(rnd, clock.now().timestamp(), **self._record(data, {}))
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
+        if not self.move_time_up(state, "turn_started_at"):
             return False, {}
         if not order:          # no round at all: nothing can deal the table, so its move clock ends it
             return True, final_outcome(None, "draw", "timeout", reason="the game never started: the beacon round was not read", **self._record(data, {}))
