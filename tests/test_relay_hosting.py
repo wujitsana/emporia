@@ -408,7 +408,8 @@ def test_the_relay_as_a_whole_caps_websockets(monkeypatch):
 
 def test_the_documented_per_address_websocket_setting_is_the_one_read():
     src = (REPO / "src" / "emporia" / "relay_server.py").read_text()
-    assert 'os.getenv("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS")' in src and "EMPORIA_EMPORIA" not in src
+    # read through the settings registry since S11 (`relay_config.value`), the name the docs give
+    assert 'relay_config.value("EMPORIA_MAX_WEBSOCKETS_PER_ADDRESS")' in src and "EMPORIA_EMPORIA" not in src
 
 
 # ─── moving a relay's data ────────────────────────────────────────────────────
