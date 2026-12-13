@@ -16,10 +16,29 @@ from typing import Any
 
 import pytest
 
-from emporia import beacon_clock, clock_rounds, due_rounds, rand, rand_game, rand_moves, restart_grace, round_gate
+from emporia import (
+    beacon_clock,
+    clock_rounds,
+    due_rounds,
+    rand,
+    rand_game,
+    rand_moves,
+    restart_grace,
+    round_gate,
+    turn_witness,
+)
 from emporia.module_sdk import SessionState
-from tests.test_due_rounds import (AUCTION, DICE, R, SEATS, SPILLWAY, at, module, session,  # noqa: F401
-                                   table_data)
+from tests.test_due_rounds import (  # noqa: F401
+    AUCTION,
+    DICE,
+    SEATS,
+    SPILLWAY,
+    R,
+    at,
+    module,
+    session,
+    table_data,
+)
 
 META = {"clock_rounds": True}
 LIMITS = (30, 600, 3600)
@@ -140,3 +159,25 @@ def test_the_relays_move_clock_of_liars_dice_opens_at_the_due_round_every_reader
         assert not mod.move_time_up(state, "turn_started_at"), f"limit {limit}, {marks_label}: up before round {due}"
         at(rand.round_time(due) + 1.0)
         assert mod.move_time_up(state, "turn_started_at"), f"limit {limit}, {marks_label}: not up at round {due}"
+
+
+def test_a_chains_head_is_read_one_way_by_the_relay_and_by_a_client(tmp_path, monkeypatch):
+    """B-WITNESS-1, B-DUE-3: `turn_witness.head_of_chain` (a client over the audit chain it fetched) and
+    `session_audit.head_of` (the relay over the public file) give the same head for a log with only its genesis entry, with
+    acts, and with an act kept beside the chain served after them (no block: the head is still the last block's); a log with no
+    entry has none ("")."""
+    import json
+
+    from emporia import session_audit
+    monkeypatch.setattr(session_audit, "_PUBLIC_DIR", tmp_path / "public")
+    monkeypatch.setattr(session_audit, "_PRIVATE_DIR", tmp_path / "private")
+    genesis = {"genesis": True, "block_hash": "GENESIS"}
+    blocks = [{"sender": "a", "action": "bid", "block_hash": "ab" * 32}, {"sender": "b", "action": "bid", "block_hash": "cd" * 32}]
+    for name, chain in (("only", [genesis]), ("one", [genesis, blocks[0]]), ("two", [genesis, *blocks])):
+        (tmp_path / "public").mkdir(exist_ok=True)
+        (tmp_path / "public" / f"{name}.jsonl").write_text("".join(json.dumps(e) + "\n" for e in chain))
+        assert turn_witness.head_of_chain(chain) == session_audit.head_of(name) == chain[-1]["block_hash"], name
+    beside = {"sender": "x", "action": "leave", "side": True, "after": "ab" * 32}      # served in the audit chain, never in the file
+    assert turn_witness.head_of_chain([genesis, *blocks, beside]) == session_audit.head_of("two") == "cd" * 32
+    assert turn_witness.head_of_chain([]) == "" and session_audit.head_of("none") == ""
+    assert turn_witness.head_of_chain([genesis, {"sender": "a"}]) == "", "a last block that names no hash has no head"

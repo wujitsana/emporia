@@ -59,7 +59,8 @@ def _hand_the_turn(relay: Relay, t: BC.Table) -> tuple[str, dict[str, Any]]:
     rec = _seat_record(mover, t.sid)
     head = turn_witness.head_of_session(relay.raw(t.sid, mover))
     assert isinstance(rec[turn_witness.TURN_DELIVERED][head], int), "the turn was not recorded as delivered"
-    assert rec[turn_witness.ATTEMPTS] == [], "the seat has sent nothing"
+    sent = [a for a in rec[turn_witness.ATTEMPTS] if a["kind"] in turn_witness.ACT_KINDS]
+    assert sent == [], "the seat has sent no move, reveal or leave (the closed-table confirmation is an attempt of another kind)"
     return mover, rec
 
 
@@ -72,10 +73,16 @@ def _lapse_refusal(relay: Relay, record: dict[str, Any], seat: str, rec: dict[st
     """What the seat's own client says about signing a lapse for this finished record (`lapse_problem`, as `_sign_lapse` asks
     it: the round its model was handed the turn at, the round now, its attempts, its receipts), "" when it signs."""
     sess = record["session"]
-    head = turn_witness.head_of_session(sess)
+    head = turn_witness.prev_for(turn_witness.head_of_chain(record["log"]), sess)    # a finished table serves no `log_head`
     seen = rec[turn_witness.TURN_DELIVERED].get(head)
     now_round = rand.round_at(relay.chain.true())
     return tool_sessions.lapse_problem(sess, seat, seen, now_round, rec, lapse.awaited_step(record["log"]), [])
+
+
+def _fresh_lapse_state(monkeypatch) -> None:
+    """What this process knows of lapses sent and of which relays take them: nothing (`_sign_lapse` asks `/health` again)."""
+    monkeypatch.setattr(tool_sessions, "_LAPSES_SENT", set())
+    monkeypatch.setattr(tool_sessions, "_TAKES_LAPSES", {})
 
 
 def _findings(report: dict[str, Any], check: str) -> list[str]:
@@ -135,6 +142,9 @@ def test_a_beacon_hold_then_a_restart_shifts_the_due_round_and_the_end_reads_unv
     unheld = copy.deepcopy(record)
     unheld["session"]["state"]["metadata"].pop("beacon_wait")
     assert _lapse_refusal(relay, unheld, loser, rec) == "", "without the hold the same seat would sign: only the hold refuses it"
+    _fresh_lapse_state(monkeypatch)
+    assert t.tool(loser, "_sign_lapse", loser, t.sid) == "nothing", "the seat's own bridge signed a lapse for a held end"
+    assert not (relay.raw(t.sid, loser)["state"]["metadata"] or {}).get(lapse.KEY), "a lapse was stored"
     done = _post(relay, t, loser, _lapse_body(relay, t, loser))     # a lapse signed anyway (a bridge that is not ours)
     assert done.status_code == 200 and done.json()["status"] == "stored", done.text
     again = verify_game(**n1._record(relay.client, t.sid, t.agents))
@@ -193,9 +203,11 @@ def test_a_restart_that_did_not_cross_the_due_round_leaves_the_end_the_seats_own
     assert not due_rounds.record_held(record["session"])
     assert _lapse_refusal(relay, record, mover, rec) == ""
     assert verify_game(**record)["verdict"] == "unverified"
-    done = _post(relay, t, mover, _lapse_body(relay, t, mover))
-    assert done.status_code == 200 and done.json()["status"] == "stored", done.text
+    _fresh_lapse_state(monkeypatch)
+    assert t.tool(mover, "_sign_lapse", mover, t.sid) == "sent", "the seat's own bridge did not sign its lapse"
+    assert list(relay.raw(t.sid, mover)["state"]["metadata"][lapse.KEY]) == [mover]
     assert verify_game(**n1._record(relay.client, t.sid, t.agents))["verdict"] == "ok"
+    assert t.tool(mover, "_sign_lapse", mover, t.sid) == "nothing", "a lapse is sent once"
 
 
 # ── 3. the cases the due-rounds review listed as missing ───────────────────────────────────────────────────────
