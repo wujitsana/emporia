@@ -31,3 +31,13 @@ def test_the_verb_is_a_persons_and_refused_from_an_agents_terminal(monkeypatch, 
     args = argparse.Namespace(words=["shop", "announce", "emporia"], dir="", json=False)
     assert relay_ops.cmd_lab(args) == 1
     assert "only a person" in capsys.readouterr().out
+
+
+def test_the_key_guard_keeps_lab_announce_a_persons_verb():
+    """`emporia lab NAME announce` is refused in an agent's terminal by the key guard too, as `lab create` is."""
+    from tests.helpers.plugin import load_plugin_module
+    guard = load_plugin_module("key_guard", "emporia_kg_announce_{name}")
+    for command in ("emporia lab alpha announce owner/repo", "emporia lab alpha create owner/repo"):
+        verdict = guard.pre_tool_call("terminal", {"command": command}) or {}
+        assert verdict.get("action") == "block", command
+    assert not guard.pre_tool_call("terminal", {"command": "emporia lab alpha show owner/repo"})

@@ -168,8 +168,8 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                                     "settings",
                                     # an ERC-8004 link publishes a wallet on the card: the person's, never --yes
                                     "link-8004", "unlink-8004", "register-8004", "set-8004-wallet", "update-8004-image"}),      # its limits and behaviour on one screen: the person's
-                # Labs: making a lab is a person's (the repo's proof file names them)
-                ("lab", {"create"}),
+                # Labs: making a lab, and announcing its fixes, are a person's (the repo's proof file names them)
+                ("lab", {"create", "announce"}),      # `announce` drafts what the lab says it fixed: its person's word
                 # P290: the guardians of a relay's key are people, not agents
                 ("guardians", {"key", "set", "propose", "sign", "apply"}),
                 # P203: the signer is what an agent cannot change — its keys, limits and approvals
