@@ -165,7 +165,7 @@ def test_setup_writes_the_relay_turn_allow_list_and_merges_with_what_is_there(tm
                             "agent": {"disabled_toolsets": ["terminal"]}})
     assert inst.slim_relay_turns(p) == ["platform_toolsets.emporia: " + ", ".join(inst.RELAY_TURN_TOOLSETS)]
     cfg = yaml.safe_load((p / "config.yaml").read_text())
-    assert cfg["platform_toolsets"]["emporia"] == ["mcp-emporia", "skills", "todo", "session_search", "clarify"]
+    assert cfg["platform_toolsets"]["emporia"] == ["mcp-emporia", "skills", "todo", "session_search"]
     assert cfg["platform_toolsets"]["telegram"] == ["web"] and cfg["model"] == {"default": "m"}
     assert cfg["agent"] == {"disabled_toolsets": ["terminal"]}
     assert "cron" not in cfg["platform_toolsets"], "rounds keep the profile's own tools (call-time refusal)"
@@ -179,7 +179,7 @@ def test_the_allow_list_names_only_what_the_call_time_allow_list_lets_through():
     mod = importlib.util.module_from_spec(relay_turn)
     relay_turn.loader.exec_module(mod)
     toolset_of = {"skills_list": "skills", "skill_view": "skills", "todo_list": "todo",
-                  "session_search": "session_search", "clarify": "clarify"}
+                  "session_search": "session_search"}
     allowed_hermes = set(mod.ALLOWED) - {"tool_search", "tool_describe"}     # the bridge comes with Tool Search
     assert {toolset_of[t] for t in allowed_hermes} == set(inst.RELAY_TURN_TOOLSETS) - {"mcp-emporia"}
 

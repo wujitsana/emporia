@@ -1543,9 +1543,9 @@ def isolate_context(profile_dir: Path, dry_run: bool = False) -> bool:
 
 #: The Hermes toolsets a turn the relay starts needs, and nothing else: Emporia's MCP server, and the same
 #: few Hermes tools the plugin's call-time allow-list (`relay_turn.ALLOWED`) lets through: skills (`skills_list`,
-#: `skill_view`), `todo_list`, `session_search`, `clarify`. A tool outside the list is not in the turn's schema at
+#: `skill_view`), `todo_list`, `session_search`. A tool outside the list is not in the turn's schema at
 #: all (delegation, web, memory, tts, vision, connections, ...), so it costs no tokens and cannot be talked into.
-RELAY_TURN_TOOLSETS = ["mcp-" + MCP_TOOL_NAME, "skills", "todo", "session_search", "clarify"]
+RELAY_TURN_TOOLSETS = ["mcp-" + MCP_TOOL_NAME, "skills", "todo", "session_search"]
 
 
 def slim_relay_turns(profile_dir: Path, dry_run: bool = False) -> list[str]:
