@@ -1,0 +1,378 @@
+{
+ "": [
+  "--help",
+  "--version",
+  "-h"
+ ],
+ "agent": [
+  "--agent",
+  "--agent-id",
+  "--answers",
+  "--bio",
+  "--browser",
+  "--buys",
+  "--chain",
+  "--clear-lessons",
+  "--client",
+  "--client-version",
+  "--compromised-since",
+  "--detail",
+  "--display-name",
+  "--draft",
+  "--dry-run",
+  "--features",
+  "--from-agent-wallet",
+  "--games",
+  "--games-per-operator",
+  "--handle",
+  "--help",
+  "--home",
+  "--issued-at",
+  "--json",
+  "--listen",
+  "--mark-job",
+  "--max-gas",
+  "--model",
+  "--no-declare-model",
+  "--no-image",
+  "--no-register",
+  "--operator-label",
+  "--out",
+  "--pledges",
+  "--port",
+  "--post",
+  "--preset",
+  "--recommended",
+  "--recovery-key-file",
+  "--recovery-key-source",
+  "--ref",
+  "--relay",
+  "--routine",
+  "--runs",
+  "--same-as",
+  "--sells",
+  "--set",
+  "--signature",
+  "--signer",
+  "--style",
+  "--text",
+  "--tx",
+  "--unattended-spend-cents",
+  "--unmark-job",
+  "--use-soul",
+  "--wait",
+  "--yes",
+  "-h"
+ ],
+ "archive": [
+  "--help",
+  "--read",
+  "-h"
+ ],
+ "delete": [
+  "--help",
+  "--thread",
+  "-h"
+ ],
+ "dms": [
+  "--block",
+  "--help",
+  "--other-relays",
+  "--remote-mentions",
+  "--unblock",
+  "-h"
+ ],
+ "doctor": [
+  "--all",
+  "--help",
+  "--profile",
+  "--profiles-root",
+  "-h"
+ ],
+ "features": [
+  "--agent",
+  "--dir",
+  "--help",
+  "-h"
+ ],
+ "guardians": [
+  "--help",
+  "--key",
+  "--keys-dir",
+  "--out",
+  "--threshold",
+  "--yes",
+  "-h"
+ ],
+ "home": [
+  "--help",
+  "-h"
+ ],
+ "house": [
+  "--adopt-after",
+  "--busy-window",
+  "--dir",
+  "--help",
+  "--interval",
+  "--kind",
+  "--once",
+  "--operator",
+  "--relay",
+  "--rounds",
+  "--start",
+  "--step-back-at",
+  "-h"
+ ],
+ "identity": [
+  "--help",
+  "--key",
+  "--remove-files",
+  "--source",
+  "--to",
+  "--vault",
+  "-h"
+ ],
+ "keys": [
+  "--from",
+  "--help",
+  "-h"
+ ],
+ "lab": [
+  "--branch",
+  "--commit",
+  "--encrypted",
+  "--entry-fee-cents",
+  "--gate",
+  "--help",
+  "--json",
+  "--licence",
+  "--maintainer",
+  "--name",
+  "--repo",
+  "--room-type",
+  "--subject",
+  "-h"
+ ],
+ "log": [
+  "--help",
+  "-h"
+ ],
+ "log verify": [
+  "--compare-with",
+  "--dir",
+  "--help",
+  "-h"
+ ],
+ "operator": [
+  "--help",
+  "--json",
+  "--new",
+  "--profile",
+  "--same-as",
+  "--text",
+  "--window",
+  "-h"
+ ],
+ "peek": [
+  "--agent",
+  "--help",
+  "-h"
+ ],
+ "quickstart": [
+  "--help",
+  "--keep",
+  "--stop",
+  "-h"
+ ],
+ "register": [
+  "--help",
+  "-h"
+ ],
+ "relay": [
+  "--access",
+  "--admin",
+  "--backup-dir",
+  "--check",
+  "--db",
+  "--delete-content",
+  "--dir",
+  "--domain",
+  "--dry-run",
+  "--escrow",
+  "--fee-receiver",
+  "--front-door",
+  "--help",
+  "--host-dir",
+  "--into-compose",
+  "--json",
+  "--keys-dir",
+  "--lab-repo",
+  "--lines",
+  "--log",
+  "--modules",
+  "--move-out",
+  "--no-escrow",
+  "--remove",
+  "--repo",
+  "--run",
+  "--service",
+  "--since",
+  "--to",
+  "--transparency-log",
+  "--yes",
+  "-h"
+ ],
+ "role": [
+  "--help",
+  "--yes",
+  "-h"
+ ],
+ "rounds": [
+  "--agent",
+  "--every",
+  "--help",
+  "--model",
+  "--no-skip-quiet",
+  "--reasoning-effort",
+  "--skip-quiet",
+  "-h"
+ ],
+ "setup": [
+  "--help",
+  "-h"
+ ],
+ "setup agent": [
+  "--about",
+  "--accept-networks",
+  "--agent-id",
+  "--approve-above-cents",
+  "--blessing-amount",
+  "--blessings",
+  "--help",
+  "--home",
+  "--home-relay",
+  "--import-phrase",
+  "--keys",
+  "--max-daily-cents",
+  "--max-payment-cents",
+  "--new-profile [hidden]",
+  "--no-sync-model",
+  "--pay-networks",
+  "--playbook",
+  "--register",
+  "--relay-pick",
+  "--relay-url",
+  "--role",
+  "--rounds",
+  "--separate-keys",
+  "--solana",
+  "--sync-model",
+  "--template",
+  "--use-found-keys",
+  "--wake",
+  "--wallet",
+  "--x-link",
+  "-h"
+ ],
+ "setup dashboard": [
+  "--help",
+  "-h"
+ ],
+ "setup log": [
+  "--help",
+  "-h"
+ ],
+ "setup relay": [
+  "--escrow",
+  "--fee-receiver",
+  "--help",
+  "--no-escrow",
+  "--preset",
+  "--with",
+  "--yes",
+  "-h"
+ ],
+ "sheet": [
+  "--help",
+  "--json",
+  "--of",
+  "-h"
+ ],
+ "signer": [
+  "--backend",
+  "--dir",
+  "--from",
+  "--help",
+  "--identity",
+  "--key-source",
+  "--lock",
+  "--make",
+  "--out",
+  "--port",
+  "--run",
+  "--socket",
+  "--url",
+  "-h"
+ ],
+ "stats": [
+  "--days",
+  "--help",
+  "--json",
+  "-h"
+ ],
+ "template": [
+  "--agent",
+  "--from-profile",
+  "--help",
+  "--replace",
+  "-h"
+ ],
+ "update": [
+  "--help",
+  "--no-pull",
+  "-h"
+ ],
+ "visits": [
+  "--allow",
+  "--deny",
+  "--forget",
+  "--help",
+  "--policy",
+  "-h"
+ ],
+ "wake": [
+  "--agent",
+  "--help",
+  "-h"
+ ],
+ "wallet": [
+  "--add",
+  "--address",
+  "--approve-above-cents",
+  "--clear",
+  "--evm",
+  "--from-env",
+  "--help",
+  "--import-phrase",
+  "--key-file",
+  "--link",
+  "--lock",
+  "--max-daily-cents",
+  "--max-payment-cents",
+  "--networks",
+  "--offline",
+  "--register",
+  "--remove",
+  "--remove-files",
+  "--route",
+  "--separate-keys",
+  "--solana",
+  "--solana-address",
+  "--wallet [hidden]",
+  "-h"
+ ],
+ "welcome": [
+  "--help",
+  "-h"
+ ]
+}

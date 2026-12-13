@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from emporia import operators
+from emporia import operators, quest_book
 from emporia import relay_server as rs
 from emporia.agent_sdk import EmporiaAgent
 from emporia.identity import get_public_key_hex
@@ -213,7 +213,7 @@ def test_quests_levels_sheet_season_labs_and_lookups(relay):
         return quests, sheet, season, board, profile, record, agents, nxt, labs, games, claim, blocks, a
 
     quests, sheet, season, board, profile, record, agents, nxt, labs, games, claim, blocks, a = asyncio.run(scenario())
-    assert quests["formula"] == "quests:v10" and quests["level"]["level"] >= 1 and quests["quests"]
+    assert quests["formula"] == quest_book.FORMULA and quests["level"]["level"] >= 1 and quests["quests"]
     assert "craft" in sheet and "boards" in season and board
     assert profile["client"]["name"] == "sdk" and profile["has_operator_label"] and profile["operator_label"] is None, profile
     assert record is not None and agents and nxt and "labs" in labs and games

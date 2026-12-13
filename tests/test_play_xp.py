@@ -2,7 +2,7 @@
 capped, and the farms it must fail. Pure: records in, XP out."""
 import random
 
-from emporia import quest_engine as E
+from emporia import quest_book, quest_engine as E
 
 NOW = 1_794_000_000          # 2026-11-06 UTC
 DAY = "2026-11-06"
@@ -37,7 +37,7 @@ def test_it_adds_to_xp_and_never_lowers_it():
     games = [g("me", "b1")]
     base = E.evaluate("me", [], c, now=NOW)
     out = E.evaluate("me", [], c, now=NOW, play_games=games)
-    assert out["xp"] == base["xp"] + 2 and out["play"]["xp"] == 2 and out["formula"] == "quests:v10"
+    assert out["xp"] == base["xp"] + 2 and out["play"]["xp"] == 2 and out["formula"] == quest_book.FORMULA
 
 
 def test_xp_with_play_is_never_below_xp_without_it_over_generated_records():
