@@ -440,6 +440,23 @@ def test_a_visited_relays_move_landed_is_read_on_that_relay_and_wakes_no_model(m
     assert written == "", "a relay that sent it unasked still wakes no model"
 
 
+def test_frame_driven_reads_are_paced_per_relay_and_the_rest_are_read_later():
+    """T-L3: over the pace a `move_landed` read waits for the next look (coalesced per table), is not lost, and one
+    relay's frames do not use up another's pace."""
+    seen = []
+    now = {"t": 1000.0}
+    a = A.AutoReveal("alice", table=lambda: None, lore=lambda: None, local=lambda: ([], False), is_on=lambda: True,
+                     landed=lambda sid: seen.append(sid) or "noted", clock=lambda: now["t"], log=lambda *x: None)
+    sids = [f"s{i}" for i in range(A.PACE_PER_MINUTE + 5)]
+    results = [a.landed(s) for s in sids]
+    assert results[:A.PACE_PER_MINUTE] == ["noted"] * A.PACE_PER_MINUTE and results[A.PACE_PER_MINUTE:] == ["later"] * 5
+    assert a.landed(sids[-1]) == "later" and len(a._later) == 5, "the same table is kept once"
+    assert a.landed("other", "http://visited.test") == "noted", "a pace per relay"
+    now["t"] += 61
+    a.look()
+    assert sorted(seen[A.PACE_PER_MINUTE + 1:]) == sorted(sids[A.PACE_PER_MINUTE:]) and not a._later
+
+
 # ── relay-backed: the real tools' logic over an in-process relay ────────────────────────────────────────────
 
 @pytest.fixture
