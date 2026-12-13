@@ -128,10 +128,12 @@ class Keys:
         return "emporia" if "emporia" in found else "person" if found else ""
 
     def named(self, text: str) -> str:
-        """Who the key a text names belongs to ("emporia" before "person"), "" when it names none."""
-        for who in ("emporia", "person"):
-            for pattern in (self._words.get(who), self._sections.get(who)):
-                if pattern is not None and pattern.search(text):
+        """Who the key a text names belongs to, "" when it names none. A key's own word outranks a section word (in
+        `.plugins.hook_callback_timeout` the key is the person's, though `plugins` also holds Emporia's lists); at
+        the same rank "emporia" comes before "person". Either answer blocks: the rank only picks the message."""
+        for patterns in (self._words, self._sections):
+            for who in ("emporia", "person"):
+                if (pattern := patterns.get(who)) is not None and pattern.search(text):
                     return who
         return ""
 
