@@ -5,7 +5,9 @@
 
 The source is `src/emporia/__init__.py` (`__version__`). The copies that cannot import it are `pyproject.toml`,
 `hermes_plugin/emporia/plugin.yaml`, `hermes_plugin/emporia/dashboard/manifest.json` and `docs/catalog/emporia.yaml`.
-tests/test_version_single.py asserts that all of them equal the source. The built bundles carry no version.
+tests/test_version_single.py asserts that all of them equal the source. The built bundles (the tab, the Desktop page)
+bake in plugin.yaml's version at build time: after stamping, run `npm run build:plugin` in dashboard/ (in a clean
+worktree, per the release protocol); tests/test_dashboard_plugin.py fails until the bundles match.
 """
 from __future__ import annotations
 
@@ -48,5 +50,6 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     if len(sys.argv) == 2:
         stamp(sys.argv[1])
+        print("now rebuild the bundles: npm run build:plugin in dashboard/ (they carry plugin.yaml's version)", file=sys.stderr)
     for rel, pattern, flags in PLACES:
         print(f"{rel}: {read(rel, pattern, flags)}")
