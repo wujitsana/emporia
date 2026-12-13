@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from emporia import game_settings, notices, operators, rand_game
+from emporia import due_rounds, game_settings, notices, operators, rand_game
 from emporia import wire
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
@@ -140,6 +140,9 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     if plays_on:
         try:     # the rules may end the game at once without this seat (its pick was the only one owed)
             over, outcome = module.is_terminal(await _with_beacon(module, session_id, marked))
+            if over and due_rounds.keeps_to_rounds(module, marked.metadata) \
+                    and module.end_on_deadline(rand_game.ruled(marked.data, marked.metadata), outcome):
+                over, outcome = False, {}    # a move deadline's end of a table held to due rounds is the sweep's: it stamps its due round (B-DUE-2)
         except Exception:  # noqa: BLE001 - the table goes on; the sweep looks at it as it does any table
             relay_state.logger.exception("leave_running_end_unreadable", extra={"session_id": session_id})
     else:

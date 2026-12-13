@@ -179,7 +179,8 @@ def _create_session(
     from emporia import game_settings as _gs
     if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras,
                                 withhold=_gs.withholds(_load_game_module(module_type)),
-                                witness=turn_witness.wants(_load_game_module(module_type))):
+                                witness=turn_witness.wants(_load_game_module(module_type)),
+                                clock_rounds=_gs.keeps_clock_rounds(_load_game_module(module_type))):
         from emporia.wire import price_terms
         body["settings"] = game_settings.create_settings(
             claim, lambda *parts: ms.signing.sign(aid, *parts), made_id, aid, module_type, body["at"],
@@ -207,7 +208,7 @@ def _create_session(
 
 
 def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool,
-                    withhold: bool = False, witness: bool = False) -> dict[str, Any] | None:
+                    withhold: bool = False, witness: bool = False, clock_rounds: bool = False) -> dict[str, Any] | None:
     """The settings claim a create or join signs (`game_settings.claim_of`), or None: the relay does not say it takes
     one (an older relay), or the settings cannot be signed before the relay stores them (a rematch)."""
     from emporia import game_settings
@@ -218,7 +219,7 @@ def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, c
     except Exception:  # noqa: BLE001 — a relay that cannot say so is sent the 2.1.2 entry
         return None
     return game_settings.claim_from_health(health, config, commits=commits, creation=creation, withhold=withhold,
-                                           witness=witness)
+                                           witness=witness, clock_rounds=clock_rounds)
 
 
 def _uses_rand(module_type: str) -> bool:
@@ -371,9 +372,11 @@ def _reveal_secret(aid: str, session_id: str) -> str:
     or "failed"."""
     try:
         sess = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10).json()
+        from emporia import rand_game
         data = (sess.get("state") or {}).get("data") or {}
         cls = _load_game_module(sess.get("module_type", ""))
-        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) or not cls().reveal_due(data) \
+        if sess.get("status") != "active" or not getattr(cls, "AUTO_REVEAL", False) \
+                or not cls().reveal_due(rand_game.ruled(data, (sess.get("state") or {}).get("metadata"))) \
                 or aid in ((data.get("rand") or {}).get("reveals") or {}):
             return "nothing"
         done = ms.submit_action(session_id, "reveal", {}, "The play has ended and the signed log shows it: revealing my "
@@ -408,6 +411,9 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
         return "the game is not a finished one of this seat's"
     if lapse.timed_out_seat(list(sess.get("participants") or []), declared) != aid:
         return "the clock did not end this game against this seat (or it has more than two seats)"
+    from emporia import due_rounds
+    if due_rounds.record_held(sess):
+        return "the table's due round counts from a hold the relay states: the miss is not shown to be this seat's own"
     if not isinstance(seen, int) or isinstance(seen, bool) or seen < 1:
         return "this machine holds no record of when it first read the head the table waited on"
     try:
@@ -508,7 +514,7 @@ def _sign_lapse(aid: str, session_id: str) -> str:
     "nothing" (not ours to sign, or sent already) or "failed" (not taken now; the next frame or read tries again). Changes no
     game: a lapse only lets a reader count the ending as this seat's own word."""
     from datetime import UTC, datetime
-    from emporia import lapse
+    from emporia import due_rounds, lapse
     try:
         base = ms._base()
         if (base, session_id) in _LAPSES_SENT:
@@ -534,9 +540,10 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
             return "nothing"
         at = datetime.now(UTC).isoformat()
-        signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, step, 0, at)
+        due = due_rounds.record_end_due(sess)       # B-DUE-3: a marked table's lapse names its due round (0: the relay's clock)
+        signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, step, due, at)
         done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
-                                  json={"ending": lapse.TIMEOUT, "step": step, "round": 0, "at": at, "signature": signature})
+                                  json={"ending": lapse.TIMEOUT, "step": step, "round": due, "at": at, "signature": signature})
         if done.status_code == 200:
             _LAPSES_SENT.add((base, session_id))
             return "sent"
@@ -759,11 +766,12 @@ def join_session(
                             "signature": ms.signing.sign(aid, "session-join", session_id, aid, at)}
     body.update(_setup_field())
     # 2.1.3: against a relay that takes it, the joiner signs the settings it read and the guards it expects
-    from emporia import beacon_game
+    from emporia import beacon_game, game_settings
     cls = _load_game_module(joining)
     if claim := _settings_claim(aid, (session or {}).get("config"), commits=ms._uses_rand(joining),
                                 creation=cls is not None and beacon_game.creation_key(cls, (session or {}).get("config") or {}) is not None,
-                                withhold=bool(getattr(cls, "WITHHOLD_V2", False)), witness=turn_witness.wants(cls)):
+                                withhold=bool(getattr(cls, "WITHHOLD_V2", False)), witness=turn_witness.wants(cls),
+                                clock_rounds=game_settings.keeps_clock_rounds(cls)):
         from emporia import game_settings
         settings, why = game_settings.join_settings(
             session, claim, session_id, aid, at, ms._sender_public_key(aid, game_settings.creator_of(session)),

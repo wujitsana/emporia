@@ -53,6 +53,11 @@ GUARD_WITNESS = "witness"
 #: every seat's signed claim carries it (`marked(..., GUARD_CLOCK_ROUNDS)`), so a table with a 2.1.2 seat, whose client signs no
 #: claim, plays by the relay's clock as before. Not a thing to find in the record (`guards_of` leaves it out), like the two above.
 GUARD_CLOCK_ROUNDS = "clock-rounds"
+#: Where the relay states, in `state.metadata`, that a table is held to due rounds (`due_rounds.KEY`, `rand_game.ruled`): true
+#: exactly when every seat's signed claim carries `clock-rounds`. `finding` fails a stored value that differs.
+CLOCK_ROUNDS_KEY = "clock_rounds"
+#: The `/health` flag of a relay that holds such tables to their rounds: a client signs the guard only for a relay that says so.
+HEALTH_CLOCK_ROUNDS = "clock_rounds"
 GUARDS = (GUARD_COMMIT, GUARD_CREATION, GUARD_SEEN, GUARD_WITHHOLD, GUARD_WITNESS, GUARD_CLOCK_ROUNDS)
 #: Where the relay states the outcome in the table's `state.metadata`; `finding` fails a record whose stored value is
 #: not what the players' signed claims say.
@@ -97,6 +102,11 @@ def withholds(module: Any) -> bool:
     return bool(getattr(module, "WITHHOLD_V2", False))
 
 
+def keeps_clock_rounds(module: Any) -> bool:
+    """Whether `module` (a class or an instance) has deadlines a table can be held to as drand rounds (`CLOCK_ROUNDS`)."""
+    return bool(getattr(module, "CLOCK_ROUNDS", ""))
+
+
 def marked(claims: Mapping[str, Any] | None, players: list[str], guard: str = GUARD_WITHHOLD) -> bool:
     """Whether every player's signed claim carries the rule marker `guard` (`withhold-v2` unless another is named, such as
     `clock-rounds`): the table is then held to that rule. One seat without it (a 2.1.2 client signs no claim) and it is not."""
@@ -123,17 +133,20 @@ def signed_claim(claim: Mapping[str, Any], signature: str) -> dict[str, Any]:
 
 
 def claim_from_health(health: Any, config: Mapping[str, Any] | None, *, commits: bool, creation: bool,
-                      withhold: bool = False, witness: bool = False) -> dict[str, Any] | None:
+                      withhold: bool = False, witness: bool = False, clock_rounds: bool = False) -> dict[str, Any] | None:
     """The unsigned settings claim a create or join signs, from the relay's `/health` already read, or None: no
     settings to sign (a rematch's are not stored yet), or the relay does not say it keeps claims (a 2.1.2 relay: the
     2.1.2 entry is sent as it was). The `witness` guard (B-WITNESS-8) is signed only where this client will sign a witness
     with every act, i.e. the relay takes one (`turn_witness.takes`). The one rule the agent's tools and the SDK share;
-    each reads /health its own way and passes the answer."""
+    each reads /health its own way and passes the answer. The `clock-rounds` guard (B-DUE-1) is signed by a game that has
+    a deadline schedule (`keeps_clock_rounds`), and only for a relay whose `/health` says it holds such tables to rounds."""
     from emporia import turn_witness
     if config is None or not kept_by(health):
         return None
     return claim_of(config, guards_for(commits=commits, creation=creation, withhold=withhold,
-                                       witness=witness and turn_witness.takes(lambda _path: health)))
+                                       witness=witness and turn_witness.takes(lambda _path: health),
+                                       clock_rounds=clock_rounds and isinstance(health, Mapping)
+                                       and health.get(HEALTH_CLOCK_ROUNDS) is True))
 
 
 def create_settings(claim: Mapping[str, Any], sign: Callable[..., str], session_id: str, creator: str,
@@ -396,6 +409,11 @@ def finding(module: Any, session: Mapping[str, Any], keys: Mapping[str, str] | N
         if stored != marked({p: (joins.get(p) or {}).get("settings") for p in players}, players):
             return FAIL, ("the table's scoring rule for a refused reveal is not the one its players signed: the new rule "
                           "binds exactly when every player's signed settings carry '" + GUARD_WITHHOLD + "'")
+    if keeps_clock_rounds(module):     # (a flag on a table with an unsigned seat fails too: `marked` is false then)
+        stored = ((session.get("state") or {}).get("metadata") or {}).get(CLOCK_ROUNDS_KEY) is True
+        if stored != marked({p: (joins.get(p) or {}).get("settings") for p in players}, players, GUARD_CLOCK_ROUNDS):
+            return FAIL, ("the table's deadlines are not the ones its players signed: they are drand rounds exactly when every "
+                          "player's signed settings carry '" + GUARD_CLOCK_ROUNDS + "'")
     if unsigned:
         return UNCHECKED, (f"{', '.join(unsigned)} signed no settings (a 2.1.2 client, or a record that carries no "
                            "signed entries): the rules the record states are the relay's word for them")

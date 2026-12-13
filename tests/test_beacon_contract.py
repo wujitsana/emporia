@@ -788,7 +788,7 @@ def previous(tmp_path_factory):
 def test_8_the_previous_release_plays_and_verifies_the_same_game(request, beacon_chain, live_relay, previous,  # noqa: F811
                                                                 tmp_path, module_type):
     """The previous release's tools, in a process of their own with their own keys, register, create, join, play and
-    verify the game over HTTP on this tree's relay. Both processes read one clock (a file) and the same test chain;
+    verify the game over HTTP on this tree's relay (B-DUE-1: its table is unmarked, so on the relay's clock). Both processes read one clock (a file) and the same test chain;
     the driver and the chain are this tree's `tests/beacon_chain.py`, run on that release's code."""
     _case(request, 8, "", module_type)
     clock = tmp_path / "clock"
@@ -820,6 +820,10 @@ def test_8_the_previous_release_plays_and_verifies_the_same_game(request, beacon
     assert out["status"] == "completed", out
     assert out["verify"].get("verdict") == "ok", f"{PREVIOUS}'s verify of the game it played: {out['verify']}"
     assert rs.load_session(out["session_id"])["status"] == "completed"
+    # B-DUE-1: a 2.1.2 client signs no claim, so its table is not held to due rounds and its clock end (if any) is the
+    # relay's clock, exactly as before; the table was still played and verified as one
+    meta = rs.load_session(out["session_id"])["state"].get("metadata") or {}
+    assert meta.get("clock_rounds") is not True and "due_round" not in (meta.get("clock_end") or {})
 
 
 # ── 9. an act with no witness ──────────────────────────────────────────────────────────────────────────────────

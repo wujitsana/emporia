@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from emporia import beacon_game, identity, lapse, turn_witness
+from emporia import beacon_game, due_rounds, identity, lapse, turn_witness
 from emporia.beacon_game import FAIL, OK, UNCHECKED
 from emporia.game_kit import leavers
 from emporia.module_sdk import MODULE_REGISTRY, SessionAction, stored_only_note
@@ -162,8 +162,8 @@ def _verify_game(*, session: dict[str, Any], log: list[dict[str, Any]], public_k
         note(*found)
     # a seat's own signed lapse (B-DUE-3): checked apart, kept in the state's metadata (never in the log); what it credits
     # is read by the end-on-time finding below. Nothing is found for a table that keeps none.
-    lapse_found, lapsed = lapse.read(session, log, public_keys, seats, lost_rounds=beacon_game.lost_rounds_declared(
-        session, relay_verdict))
+    lapse_found, lapsed = lapse.read(session, log, public_keys, seats, due=due_rounds.record_end_due(session), held=due_rounds.record_held(session),
+                                     lost_rounds=beacon_game.lost_rounds_declared(session, relay_verdict))
     for found in lapse_found:
         note(*found)
 

@@ -17,7 +17,7 @@ not take it), `void` (a player ends the table with no loser), `stop` (a player's
 The clock is the caller's: `emporia.beacon_clock.now()` wherever a check runs live (it is this machine's clock
 corrected by what the beacon proves), a recorded time where a finished game is checked again. The limits live in
 `emporia.rand` and are read when a check runs. `tests/test_round_gate_guard.py` fails on a comparison of
-`round_time` or `round_at` anywhere else. Stdlib, `emporia.rand` and `emporia.beacon_clock` only.
+`round_time` or `round_at` anywhere else. Stdlib, `emporia.rand`, `emporia.clock_rounds` (pure) and `emporia.beacon_clock` only.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from emporia import beacon_clock, rand
+from emporia import beacon_clock, clock_rounds, rand
 
 #: A client checks that it has seen every commitment this long before the round is published, and voids then if
 #: not: the relay refuses a void `rand.VOID_CUTOFF_S` before the round (a hand could be seen).
@@ -107,6 +107,38 @@ def recorded_after(round_no: int, recorded_ts: float) -> bool:
 def older_than(round_no: int, rounds: int, now: float | None = None) -> bool:
     """True when `round_no` lies more than `rounds` rounds behind the one current at `now`."""
     return rand.round_at(_now(now)) - round_no > rounds
+
+
+def due_open(due: int, now: float | None = None) -> bool:
+    """True while the due round of an act (B-DUE-1, `clock_rounds`) is not published at `now`: a relay takes the act only
+    then (`clock_rounds.may_take`, the newest published round read from the beacon clock)."""
+    return clock_rounds.may_take(due, rand.round_at(_now(now)))
+
+
+def held_from(round_no: int, wait_ts: float, give_up_s: float) -> int:
+    """The round a deadline counts from when the relay held `round_no` unread until `wait_ts` (its last look: B-HOLD-1,
+    B-DUE-1): the first round after that time, never earlier than `round_no`. A mark counts only when it is later than the
+    round's own time and within `give_up_s` of it (a relay's word can only move a deadline later, and not without end)."""
+    if isinstance(wait_ts, bool) or not isinstance(wait_ts, int | float) or wait_ts != wait_ts:
+        return round_no
+    held = wait_ts - rand.round_time(round_no)
+    if held <= 0 or held > give_up_s:
+        return round_no
+    return max(round_no, rand.round_at(wait_ts) + 1)
+
+
+def due_late_s(due: int, now: float | None = None) -> float:
+    """Seconds since the due round `due` was published at `now` (negative before it): the time a window that starts when a
+    deadline passes (a reveal window) counts from, for a table held to rounds."""
+    return _now(now) - rand.round_time(int(due))
+
+
+def client_stops(due: int, now: float | None = None) -> bool:
+    """True when a client no longer sends an act due before round `due`: `clock_rounds.CLIENT_MARGIN_ROUNDS` before it by
+    this machine's own beacon clock (B-DUE-1), so an honest seat stays out of the relay's one round of doubt (B-CLOCK-5).
+    `now`: a reading of this machine's clock (None: now), always corrected by what the beacon proves (`beacon_clock.now`), so
+    a machine whose clock runs behind still stops in time."""
+    return rand.round_at(beacon_clock.now(now)) >= clock_rounds.client_stop_round(int(due))
 
 
 #: A witness (`emporia.turn_witness`) names a round the signer read from drand: a relay takes one this many rounds

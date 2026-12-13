@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, say_move, tie_log, tie_secrets
 from emporia.canonical import canonical_strict
 from emporia.game_kit import clock
@@ -169,6 +169,9 @@ class BargainModule(BeaconGame, InteractionModule):
     ZERO_SUM = False           # P1: a deal good for both raises both, so its rating stays out of the Craft level
     CHAT_BY_DEFAULT = True
     CHECKED_ACTIONS = ("offer",)
+    #: A time bank (B-DUE-1): move `i` of the signed log is due before the table's round + (i + 1) x `k`.
+    CLOCK_ROUNDS = due_rounds.BANK
+    DEADLINE_ACTIONS = ACTIONS
     RULES = """
 Bargain (v2), two players: split a pool of goods by talking. The pool is public: 3 silk, 2 spice,
 1 amber. Your priorities are not, and nobody deals them: not the relay, not your opponent, not you.
@@ -244,6 +247,10 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
                 return False, f"{key} must be a whole number, {lo}–{hi}"
         return True, ""
+
+    def due_index(self, data: dict[str, Any]) -> int:
+        """The awaited move's place in the signed log: the offers made so far (an answer ends the play)."""
+        return len(data.get("offers") or [])
 
     def initial_state(self, participants: list[str], config: dict[str, Any]) -> SessionState:
         settings = {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
@@ -346,7 +353,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return False, "This bargain is over: it only awaits the reveals"
         if action.agent_id != state.current_agent:
             return False, f"Not your turn: waiting for {state.current_agent}"
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
+        if self.move_time_up(state, "turn_started_at"):
             return False, "Your time for this move ran out — the game is lost on time"
         if why := self.not_dealt_problem(data):
             return False, why
@@ -530,7 +537,7 @@ Clock: `move_time_limit_s` (default 600) per move; running out scores you 0. At 
             return True, final_outcome(None, "draw", "void", voided_by=v["by"], reason=f"{v['by']} voided the game: {v['reason']}", **self._record(data, participants, {}))
         if data.get("ended"):
             return self._settle(data, participants)
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") >= 0:
+        if not self.move_time_up(state, "turn_started_at"):
             return False, {}
         late = state.current_agent
         winner = participants[1] if late == participants[0] else participants[0]

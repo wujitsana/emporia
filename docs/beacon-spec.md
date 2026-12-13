@@ -554,7 +554,8 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
 
 ### B-HOLD-2
 - **Rule:** The mark of a wait is the relay's fact: it is kept in `state.metadata`, never in `state.data`, and no
-  draw or deadline reads it.
+  draw reads it. A deadline reads it only to count from the release of a hold (B-DUE-1, `due_rounds.counted_from`), which
+  can only make the deadline later, and a verdict that rests on it is "unverified".
 - **Enforced by:** relay, verifier.
 - **Code:** `routes/sessions/sweeps.py:41-43`, `rand_game.py` (`note_wait`, `ruled`, `wait_mark`), `modules/tesseract.py` (`flow`).
 - **Status:** holds: every game keeps the mark in `metadata` (`note_wait` writes nowhere else), a mark found in `data`
@@ -678,12 +679,26 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   these deadlines exactly when every seat's signed claim carries the guard `clock-rounds` (`game_settings.GUARD_CLOCK_ROUNDS`,
   `marked(claims, players, GUARD_CLOCK_ROUNDS)`); a table with a 2.1.2 seat, which signs no claim, plays by the relay's clock as
   before. A relay takes an act of a marked table only while its due round is not published (`clock_rounds.may_take`), and a
-  client stops `CLIENT_MARGIN_ROUNDS` earlier by its own drand clock.
+  client stops `CLIENT_MARGIN_ROUNDS` earlier by its own drand clock (corrected by the beacon, `round_gate.client_stops`). A
+  hold moves the due round: a round a deadline counts from (the table's round, a round a move named) that the relay held unread
+  counts from the first round after its last look, `max(X, round_at(mark) + 1)` (`due_rounds.counted_from`, read from the wait
+  mark `metadata.beacon_wait`; one place, read by the relay, the client's stop and the verifier). The mark is the relay's
+  word (B-HOLD-2): it only moves a deadline later, counts only within the 72-hour give-up, and an act or an end that is on time
+  only because of it reads "unverified" (never "ok", never FAIL); no lapse is signed or credited for it.
 - **Enforced by:** relay, client, verifier.
-- **Code:** `clock_rounds.py` (`k_rounds`, `chained_due`, `phase_due`, `bank_due`, `last_act_bound`, `may_take`,
-  `client_stop_round`), `game_settings.py` (`GUARD_CLOCK_ROUNDS`, `guards_for(clock_rounds=)`, `marked`).
-- **Status:** planned 2.1.4 (the schedules are pure functions with tests; no relay clock, game module or client reads them yet,
-  and no client signs the guard: a timeout reads "unverified" unless its timed-out seat signed a lapse, B-DUE-3)
+- **Code:** `clock_rounds.py:1` (`k_rounds`, `chained_due`, `phase_due`, `bank_due`, `may_take`, `client_stop_round`),
+  `game_settings.py:55` (`GUARD_CLOCK_ROUNDS`), `game_settings.py:105` (`keeps_clock_rounds`), `game_settings.py:149`
+  (`claim_from_health` signs the guard), `relay_server.py` (`/health` `clock_rounds`), `routes/sessions/clocks.py:279`
+  (`_start` marks the table), `due_rounds.py:51` (`due_round`), `beacon_game.py:322` (`due_round`), `beacon_game.py:338`
+  (`move_time_up`, the relay's clock: the due round is published and the relay's own clock, which a hold moves, is out too),
+  the games (`CLOCK_ROUNDS`: `modules/spillway.py`, `spillway_v2.py`, `liars_dice.py`, `bargain.py`, `cv_auction.py`),
+  `rand_game.py:255` (`ruled`), `agent_sdk.py:790` and `mcp_tools/sessions.py:688` (the client signs it), `rand_moves.py:299`
+  (`stop_problem`), `round_gate.py:112` (`due_open`, `client_stops`: the only place a round meets a clock, B-CLOCK-1).
+- **Status:** holds (Spillway v1 and v2, Liar's dice, Bargain and the auction. Not wired: dealt Blotto, whose phases the table
+  does not store, so it stays on the relay's clock. A relay holding a table for a round it cannot read does not end it for that
+  wait, and the seat is not stopped for it either: the due round counts from the hold's release. A marked table whose due round
+  cannot be computed has the relay's clock only and reads "unverified"; the 24-hour idle sweep leaves a marked table inside its
+  due round alone, up to the 72-hour give-up. Not provable by anyone but the relay: the hold itself)
 
 ### B-DUE-2
 - **Rule:** An end on time of a marked table names the due round, stores that round's drand signature, and is never before it
@@ -691,11 +706,18 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   not drand's, or whose awaited act is in the signed log is a FAIL (today "unverified"). A relay may end a table later than the
   due round (after an outage it gives the mover its time): later is always provable, earlier never is. An act whose own
   witness `seen` has reached its due round is a FAIL too (`clock_rounds.act_late_problem`, the B-WITNESS-4 reading with one more
-  named round).
+  named round). Which ends: decided from the signed data and the result's own kind, not from a label: the play is not over in
+  the signed data and the result is a timeout, a forfeit or an "unrevealed" that no signed leave explains
+  (`BeaconGame.end_on_deadline`: Spillway v2 after a timed-out drop, the auction's bid-reveal phase). Such an end carries the
+  due round in `metadata.clock_end` under any label, or it is a FAIL; the result a relay publishes is read too.
 - **Enforced by:** verifier.
-- **Code:** `clock_rounds.py` (`end_problem`, `act_late_problem`).
-- **Status:** planned 2.1.4 (the two checks are pure functions with tests; the relay does not store a due round or its signature
-  yet, and no reader calls them, so a timeout reads "unverified" until a table is marked and they are wired)
+- **Code:** `clock_rounds.py` (`end_problem`, `act_late_problem`), `routes/sessions/sweeps.py:179` (`_stamp_due`: stores
+  `due_round` and `due_signature` in `metadata.clock_end`, once, never before the round is published),
+  `due_rounds.py:157` (`problem`), `due_rounds.py:181` (`late_problem`), `beacon_game.py:814` (`check_record`, the one call
+  `verify`, the export check and `scripts/verify_beacon.py` share), `beacon_game.py:1154` (`_witnessed`).
+- **Status:** holds (a marked table's end on a move deadline FAILs without the due round and its drand signature, under any
+  label; an end after a hold reads "unverified"; an unmarked table reads as before. A relay that cannot read the due round's
+  signature does not end the table and does not start its move clock again: the next sweep asks again)
 
 ### B-DUE-3
 - **Rule:** A timeout reads "ok" when the seat it cost signed it: the timed-out seat's own `emporia:lapse:v1`
@@ -718,7 +740,7 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`),
   `wire.py` (`signed_lapse_payload`), `signing.py` (kind `lapse`), `verdict_words.py` (`lapse`).
 - **Status:** holds (for a table on the relay's clock, which is every table until B-DUE-1 is wired: the lapse names round 0. A
-  marked table's lapse names the round `clock_rounds` fixes and `lapse.read(due=)` reads it; no table is marked yet. A timeout
+  marked table's lapse names the round `clock_rounds` fixes and `lapse.read(due=)` reads it (`due_rounds.record_end_due`). A timeout
   whose seat signed none reads "unverified", as before)
 
 ### B-DUE-4
@@ -931,7 +953,11 @@ The fields that break it today. Each is written by the relay, signed by nobody, 
   `creation`) the record does not carry, and reads "unverified" for a player who signed none. A rematch's settings are
   the old game's, copied by the relay: the creator reads that game and signs the settings the new one will have, and the
   relay refuses a claim that is not what it stores. A joiner refuses to join a game whose creator's claim is missing,
-  over other settings, lacks a guard it expects or is not the creator's signature under its pinned key)
+  over other settings, lacks a guard it expects or is not the creator's signature under its pinned key. One exception to
+  "a dropped claim reads unverified": a record that states `metadata.clock_rounds` (B-DUE-1) while a seat's claim is
+  missing FAILs. An honest relay sets that flag only when every seat signed `clock-rounds`, so the flag beside a missing
+  claim is a contradiction the relay made, and a relay that drops claims from a marked table cannot make it read as a
+  2.1.2 record. A game a 2.1.2 client played carries no flag and reads "unverified" as before)
 
 ### B-VERIFY-12
 - **Rule:** An honest game, played to its normal end (by its moves: not the clock, not a leave) by clients of this
@@ -1298,8 +1324,8 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-LOST-5 | `tests/test_beacon_hold.py::test_a_dice_table_with_no_round_still_ends_on_its_clock` | |
 | B-LOST-6 | `tests/test_verify_safe_ends.py::test_the_clock_end_changes_nothing_in_the_stored_data` | |
 | B-LOST-7 | `tests/test_lapse.py::test_a_void_every_seat_signed_reads_as_agreed_and_a_missing_seat_or_another_round_does_not` | |
-| B-DUE-1 | `tests/test_clock_rounds.py::test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_limit` | the marker: `tests/test_clock_rounds.py::test_the_clock_rounds_guard_binds_only_when_every_seat_signed_it` |
-| B-DUE-2 | `tests/test_clock_rounds.py::test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signature` | |
+| B-DUE-1 | `tests/test_clock_rounds.py::test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_limit` | the marker: `tests/test_clock_rounds.py::test_the_clock_rounds_guard_binds_only_when_every_seat_signed_it`; the games: `tests/test_due_rounds.py`; played: `tests/test_due_rounds_contract.py` |
+| B-DUE-2 | `tests/test_clock_rounds.py::test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signature` | the record: `tests/test_due_rounds.py::test_an_end_on_time_that_cannot_be_shown_to_come_after_its_due_round_fails`; played: `tests/test_due_rounds_contract.py::test_the_end_on_time_of_a_marked_table_stores_its_due_round_and_signature_and_verifies` |
 | B-DUE-3 | `tests/test_lapse.py::test_a_timeout_reads_ok_only_when_the_timed_out_seat_of_two_signed_its_own_lapse` | the real table: `tests/test_lapse.py::test_an_honest_timeout_reads_ok_with_the_lapse_of_the_seat_that_ran_out_and_unverified_without_it`; forged: `tests/test_lapse.py::test_a_forged_lapse_fails_in_the_reader`; the route: `tests/test_lapse.py::test_the_lapse_route_takes_a_seats_own_signed_word_once_the_game_has_ended_and_keeps_the_first`; the previous checker: `tests/test_n1_matrix.py::test_a_timeout_whose_seat_signed_its_lapse_reads_the_same_under_the_previous_release` |
 | B-DUE-4 | `tests/test_lapse.py::test_a_client_signs_a_lapse_only_when_the_miss_was_its_own` | |
 | B-WITHHOLD-1 | `tests/test_bargain.py::test_a_refused_reveal_forfeits_and_the_other_scores_by_its_own_hand` | |

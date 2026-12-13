@@ -44,7 +44,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from emporia import rand, rand_game
+from emporia import due_rounds, rand, rand_game, round_gate
 from emporia.beacon_game import Draws, Hidden, Public, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock
 from emporia.game_kit.clock import MOVE_BOUNDS
@@ -158,7 +158,18 @@ def timed_out(data: dict[str, Any]) -> bool:
     if data.get("ended") or data.get("voided") or not data.get("moves") or not data.get("turn_started_at"):
         return False
     view = _view(data)
-    return bool(view and view["gate_ready"] and clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0)
+    return bool(view and view["gate_ready"] and _time_up(data))
+
+
+def _time_up(data: dict[str, Any]) -> bool:
+    """Whether the move clock ran out. A table held to rounds (`data` read through `rand_game.ruled`, B-DUE-1): the round
+    the awaited drop is due before is published by the beacon clock and the relay's clock (which stands still while a round
+    is held) has run out too (`BeaconGame.move_time_up`); any other table: the relay's clock, as before."""
+    out = clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0
+    if data.get(rand_game.CLOCK_ROUNDS_KEY):
+        due = due_rounds.due_round(due_rounds.CHAINED, data)
+        return due is not None and not round_gate.due_open(due, rand_game.beacon_now()) and out
+    return out
 
 
 def reveal_due(data: dict[str, Any]) -> bool:
@@ -171,7 +182,12 @@ def reveal_late(data: dict[str, Any]) -> bool:
     if data.get("ended"):
         return bool(data.get("reveal_by")) and clock.now() > datetime.fromisoformat(data["reveal_by"])
     if timed_out(data):
-        return clock.time_left(data, "move_time_limit_s", "turn_started_at") + int(data.get("reveal_window_s") or 0) < 0
+        window = int(data.get("reveal_window_s") or 0)
+        if data.get(rand_game.CLOCK_ROUNDS_KEY):         # the window counts from the moment the due round was published
+            due = due_rounds.due_round(due_rounds.CHAINED, data)
+            if due is None or round_gate.due_late_s(due, rand_game.beacon_now()) <= window:
+                return False
+        return clock.time_left(data, "move_time_limit_s", "turn_started_at") + window < 0
     return False
 
 
@@ -451,7 +467,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             why = self.void_problem(data, action.payload)
             return (False, why) if why else (True, "")
         if action.action_type == "reveal":
-            if not reveal_due(data):
+            if not reveal_due(rand_game.ruled(data, state.metadata)):
                 return False, "Reveal once the play has ended (four in a line, the drops ran out, or a move was not made in time)"
             if action.agent_id in ((data.get("rand") or {}).get("reveals") or {}):
                 return False, "You already revealed"
@@ -468,7 +484,7 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
             return False, "The beacon round is published but the relay has not read it yet: try again in a moment"
         if action.agent_id != view["to_move"]:
             return False, f"Not your turn: waiting for {view['to_move']}"
-        if clock.time_left(data, "move_time_limit_s", "turn_started_at") < 0:
+        if self.move_time_up(state, "turn_started_at"):
             return False, "Your time for this move ran out"
         if not isinstance(action.payload, dict) or not {"round", "gate"} <= set(action.payload):
             return False, ('A drop names the drand round of the next gate and states your own gate: {"channel": 3, '
@@ -689,9 +705,10 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
         as in v1 (a leave is the leaver's forfeit: it loses, as a false gate or a refusal would have cost it)."""
         data = state.data
         participants = state.metadata.get("participants", [])
+        read = rand_game.ruled(data, state.metadata)         # (carries the table's due-round rule, B-DUE-1)
         if len(participants) >= 2 and not data.get("voided") and not (state.metadata.get("clock_end") or data.get("clock_end")) \
-                and reveal_due(data):
-            return settlement(data, list(data.get("seats") or participants), late=reveal_late(data))
+                and reveal_due(read):
+            return settlement(read, list(data.get("seats") or participants), late=reveal_late(read))
         return super().is_terminal(state)
 
     def reveal_due(self, data: dict[str, Any]) -> bool:
