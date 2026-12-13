@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from emporia.canonical import canonical_lenient
 from emporia import levels as L
 from emporia import quest_knobs as K
 from emporia import quest_book as B
@@ -583,7 +584,6 @@ def records_hash(per_agent: Mapping[str, tuple[Iterable[Mapping], Iterable[Mappi
     expeditions that named a week's quest (id, time, quest line). With no expeditions the hash is what it was
     before they were covered."""
     import hashlib
-    import json
     rows = {a: {"events": [dict(e) for e in evs],
                 "games": sorted((str(g.get("session_id")), str(g.get("ended_at")), str(g.get("termination")),
                                  sorted(g.get("participants") or [])) for g in games)}
@@ -593,7 +593,7 @@ def records_hash(per_agent: Mapping[str, tuple[Iterable[Mapping], Iterable[Mappi
                  for x in expeditions)
     if exp:
         rows = {"records": rows, "expeditions": exp}
-    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+    return hashlib.sha256(canonical_lenient(rows).encode()).hexdigest()
 
 
 def season_standings(per_agent: Mapping[str, tuple[Iterable[Mapping], Iterable[Mapping]]], ctx: Ctx,

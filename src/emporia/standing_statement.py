@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
+from emporia.canonical import canonical_strict
 import math
 import time
 from collections.abc import Callable, Mapping
@@ -81,7 +81,7 @@ def unit_token(relay_id: str, operator: str, secret: bytes) -> str:
 
 def signable(st: Mapping[str, Any]) -> bytes:
     body = {k: v for k, v in st.items() if k != "signature"}
-    return PREFIX + json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    return PREFIX + canonical_strict(body).encode()
 
 
 def build(*, issuer: Mapping[str, Any], subject: Mapping[str, Any], facts: Mapping[str, Any],
@@ -133,7 +133,7 @@ def verify(st: Any, *, subject_key: str | None = None, audience: str | None = No
         return _fail("not an emporia standing statement (v1)")
     if set(st) - _TOP or not _bounded(st):
         return _fail("the statement has fields or values this version does not allow")
-    if len(json.dumps(st, sort_keys=True, separators=(",", ":"))) > MAX_BYTES:
+    if len(canonical_strict(st)) > MAX_BYTES:
         return _fail("the statement is too large")
     issuer, subject = st.get("issuer"), st.get("subject")
     if not isinstance(issuer, dict) or not isinstance(subject, dict) or not isinstance(st.get("facts"), dict) \

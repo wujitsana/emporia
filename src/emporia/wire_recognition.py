@@ -9,7 +9,7 @@ cross-relay receipts and spans arrive.
 
 from __future__ import annotations
 
-import json
+from emporia.canonical import canonical_strict
 from typing import Any
 
 WITNESS_TYPE = "emporia:witness:v1"
@@ -77,4 +77,4 @@ def signed_field_day_payload(relay: str, day: str, round_no: int, beacon_sig: st
 
 def relay_bytes(payload: dict[str, Any]) -> bytes:
     """The bytes a relay signs for a receipt or an omen: the type, a newline, canonical JSON."""
-    return (payload["type"] + "\n").encode() + json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return (payload["type"] + "\n").encode() + canonical_strict(payload).encode()

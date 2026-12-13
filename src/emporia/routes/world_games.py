@@ -18,7 +18,7 @@ a game cannot be named `export`.
 from __future__ import annotations
 
 import hashlib
-import json
+from emporia.canonical import canonical_strict
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -105,7 +105,7 @@ def _fresh_signature(game: world.WorldGame, caller: str, signed: dict[str, Any])
     now = game.now()
     for key in [k for k, t in _SEEN.items() if now - t > 2 * SIGNED_AT_FRESH_S]:
         del _SEEN[key]
-    key = (game.NAME, caller, hashlib.sha256(json.dumps(signed, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+    key = (game.NAME, caller, hashlib.sha256(canonical_strict(signed).encode()).hexdigest())
     if key in _SEEN:
         raise HTTPException(409, "this signed record was already taken: sign it again")
     _SEEN[key] = now

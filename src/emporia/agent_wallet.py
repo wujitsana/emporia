@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+from emporia.canonical import canonical_strict
 import json
 import os
 import sys
@@ -600,7 +601,7 @@ def terms_digest(terms: dict) -> str:
     message, so an approval is for these terms exactly — not for another
     payment that reads the same."""
     import hashlib
-    return hashlib.sha256(json.dumps(terms, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
+    return hashlib.sha256(canonical_strict(terms).encode()).hexdigest()[:16]
 
 
 def plain_text(text: Any, limit: int = 400) -> str:

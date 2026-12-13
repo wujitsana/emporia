@@ -264,6 +264,41 @@ def test_baselines_have_no_stale_entries():
     assert not bad, "\n".join(bad)
 
 
+# ── T1: canonical bytes have one home (canonical.py) ────────────────────────────────────────────────────
+
+# file -> why it still spells `json.dumps(..., sort_keys=True, separators=(",", ":") ...)` itself. May only shrink.
+CANON_BASELINE = {
+    "src/emporia/lore_ledger.py": "default=list: no canonical.py form matches it (a changed default would change signed bytes)",
+    "src/emporia/routes/lore.py": "default=list: no canonical.py form matches it (twin of lore_ledger.py)",
+    "hermes_plugin/emporia/x_proof.py": "self-contained plugin file: imports nothing from Emporia (bare-file load mode)",
+}
+
+
+def _inline_canonical_files() -> set[str]:
+    out = set()
+    for root in ("src", "hermes_plugin", "plugins"):
+        for p in sorted((ROOT / root).rglob("*.py")):
+            rel = p.relative_to(ROOT).as_posix()
+            if rel == "src/emporia/canonical.py" or SKIP_PARTS & set(p.parts):
+                continue
+            for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+                if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("dumps", "dump")
+                        and isinstance(n.func.value, ast.Name) and n.func.value.id == "json"
+                        and {"sort_keys", "separators"} <= {k.arg for k in n.keywords}):
+                    out.add(rel)
+    return out
+
+
+def test_canonical_json_is_spelled_only_in_canonical_py():
+    new = _inline_canonical_files() - set(CANON_BASELINE)
+    assert not new, "use emporia.canonical (canonical_strict / _lenient / _utf8) instead of an inline json.dumps:\n" + "\n".join(sorted(new))
+
+
+def test_canonical_baseline_has_no_stale_entries():
+    stale = set(CANON_BASELINE) - _inline_canonical_files()
+    assert not stale, "converted: delete from CANON_BASELINE:\n" + "\n".join(sorted(stale))
+
+
 def _write(data: dict) -> None:
     out = {"_note": "Offenders on the day recorded. A fix removes entries (python tests/test_single_source.py --update); "
                     "nothing is ever added."}

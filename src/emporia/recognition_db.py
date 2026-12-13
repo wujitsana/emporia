@@ -9,6 +9,7 @@ removed, the house's, a practice table or from another relay is not one (another
 from __future__ import annotations
 
 import hashlib
+from emporia.canonical import canonical_strict
 import json
 import time
 from typing import Any
@@ -152,7 +153,7 @@ def past_marks(conn, since_win: int) -> list[recognition.Past]:
 
 
 def mark_id_of(payload: dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(canonical_strict(payload).encode()).hexdigest()
 
 
 def log_index(conn, kind: str, ident: str) -> int | None:

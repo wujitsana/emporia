@@ -26,6 +26,7 @@ signature over the same move.
 from __future__ import annotations
 
 import hashlib
+from emporia.canonical import canonical_strict
 import json
 from typing import Any
 
@@ -34,7 +35,7 @@ META_KEY = "last_attempt"
 
 def digest(payload: Any) -> str:
     """A move's payload, as the receipt names it (`payload_sha256`)."""
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(canonical_strict(payload).encode()).hexdigest()
 
 
 def record(key: str, step: int, action_type: str, payload: Any, reply: dict[str, Any]) -> dict[str, Any]:
