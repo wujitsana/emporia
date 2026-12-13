@@ -1,0 +1,809 @@
+{
+ "export_line": {
+  "agreed": {
+   "accepted": {
+    "battlefields": 9,
+    "dealt": true,
+    "rand": {
+     "scope": "sess_507144a29fed"
+    },
+    "weights_round": 34778535
+   },
+   "accepted_sha256": "bdc95267295f069ad60e434b0b7a72801881181f03edab8574f0e5aa7877ed91",
+   "format": "emporia:agreed:v1",
+   "signed": {
+    "at": "2026-12-13T05:16:26.151099+00:00",
+    "covers": "game id, module, time, money terms, the hash of the settings and the guards the game carries",
+    "signature": "A_Cr5tJTuNyCsOrSYCWQ4wIDNvGPPAQjaXMG8TNaoxungerjGae0-Olu1d20W0ZVtT7Oeo9VVC0PVNvmZBP8DQ",
+    "terms": {
+     "currency": null,
+     "mode": null,
+     "price": null
+    }
+   },
+   "submitted": {
+    "battlefields": 9,
+    "dealt": true,
+    "weights_round": 34778535
+   },
+   "submitted_sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b"
+  },
+  "config": {
+   "battlefields": 9,
+   "dealt": true,
+   "rand": {
+    "scope": "sess_507144a29fed"
+   },
+   "weights_round": 34778535
+  },
+  "created_at": "2026-12-13T05:16:26.189650+00:00",
+  "creation": {
+   "creator": "va_ab2274f9",
+   "joins": {
+    "va_ab2274f9": {
+     "at": "2026-12-13T05:16:26.151099+00:00",
+     "settings": {
+      "guards": [
+       "creation"
+      ],
+      "sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b",
+      "signature": "fkLG1_krqmDJ4Hu465c68epgldyUgJeoYEZjBOgyBd9ojkaDdh0117lHDX5TiJTkL0DLvweWVFCX4wj2rxbUDA"
+     },
+     "signature": "A_Cr5tJTuNyCsOrSYCWQ4wIDNvGPPAQjaXMG8TNaoxungerjGae0-Olu1d20W0ZVtT7Oeo9VVC0PVNvmZBP8DQ",
+     "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d"
+    },
+    "vb_d6e48479": {
+     "at": "2026-12-13T05:16:26.267777+00:00",
+     "settings": {
+      "guards": [
+       "creation"
+      ],
+      "sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b",
+      "signature": "SQKQY-HzZ5ttI72SN-1nw399otHqa_rDlOH64FHVBAfqF3mNMyAUFh9dDGTljBjjB9VEWamFLZmjfsl1jbrgAA"
+     },
+     "signature": "_c89zeeUV9M_ptvXstk7OdEF_9BFQvtqHDz9_z2UaLYCJG4ieAi_vvz0ix7z2tBofLgqdbeFywCtgei3d_QuBQ",
+     "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d"
+    }
+   },
+   "unsigned": []
+  },
+  "ended_at": "2026-12-13T05:16:27.169409+00:00",
+  "final_state": {
+   "current_agent": "va_ab2274f9",
+   "data": {
+    "battlefields": 9,
+    "called": [],
+    "calls": {},
+    "commitments": {},
+    "dealt": true,
+    "history": [
+     {
+      "allocations": {
+       "va_ab2274f9": [
+        0,
+        0,
+        0,
+        0,
+        100,
+        0,
+        0,
+        0,
+        0
+       ],
+       "vb_d6e48479": [
+        50,
+        50,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      "battlefields_won": {
+       "va_ab2274f9": 5,
+       "vb_d6e48479": 2
+      },
+      "round": 1,
+      "weights": [
+       1,
+       1,
+       5,
+       3,
+       5,
+       4,
+       3,
+       2,
+       4
+      ],
+      "winner": "va_ab2274f9"
+     }
+    ],
+    "move_time_limit_s": 600,
+    "phase": "commit",
+    "rand": {
+     "beacon_sig": "0eb6cade9cf5e8f4e15b0d2929d21c6047b7b5224983441e8ce9157c4f370b6064699fba833c6f0901580d88143c80ef",
+     "scope": "sess_507144a29fed"
+    },
+    "revealed": {},
+    "round": 2,
+    "rounds": 1,
+    "troops": 100,
+    "turn_started_at": "2026-12-13T05:16:27.163616+00:00",
+    "weights": [
+     1,
+     1,
+     5,
+     3,
+     5,
+     4,
+     3,
+     2,
+     4
+    ],
+    "weights_round": 34778535,
+    "wins": {
+     "va_ab2274f9": 1,
+     "vb_d6e48479": 0
+    }
+   },
+   "metadata": {
+    "created_at": "2026-12-13T05:16:26.348776+00:00",
+    "participants": [
+     "va_ab2274f9",
+     "vb_d6e48479"
+    ]
+   },
+   "step_number": 4
+  },
+  "format": "emporia:game-export:v1",
+  "module": "emporia:blotto:v2",
+  "moves": [
+   {
+    "block_hash": "GENESIS",
+    "genesis": true,
+    "peer": "va_ab2274f9",
+    "session_id": "sess_507144a29fed",
+    "timestamp": 1797138986,
+    "topic": "emporia:blotto:v2"
+   },
+   {
+    "action": "commit",
+    "block_hash": "b94b728ba2c5f17193adf18649543b469a21ba95e97789a94d70d95cd9f1214a",
+    "parent_block_hash": "GENESIS",
+    "payload": {
+     "commitment": "c5f770399b868b8c3038a5aedb2e842f72f73fd23b43255c9038a1e36f46295f",
+     "witness": {
+      "prev": "e9b21c9d5c3f4fd319d9ab422f614e896ee76117b3ab0485eef186cafe5e8e29",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "va_ab2274f9",
+    "signature": "RkS7nTUCNvYekBDD9GC_Oyji3VitLZwdMugpMjkEqPVS3puyfW41rZ-2zLo7uWK9WNYZhxbE1lP7yL989UJkAA",
+    "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d",
+    "step_number": 0,
+    "timestamp": 1797138986
+   },
+   {
+    "action": "commit",
+    "block_hash": "9c3ff6ef68e23d5d6230dcede08044652f35c6d87bf70940254637657e3e7c60",
+    "parent_block_hash": "b94b728ba2c5f17193adf18649543b469a21ba95e97789a94d70d95cd9f1214a",
+    "payload": {
+     "commitment": "35c5896b73b288a031bf27158c995f630d6c4fce2a9f9ba7e0ab909b9bf251ce",
+     "witness": {
+      "prev": "b94b728ba2c5f17193adf18649543b469a21ba95e97789a94d70d95cd9f1214a",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "vb_d6e48479",
+    "signature": "vGpK8Ga48CVM1TJnIbyU7mYKCMW9QeUW-7iIqWqZuzcGvCXfIwbsSkSunHUNzxYsRAvNOOvDKa0APHI7gcvIAg",
+    "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d",
+    "step_number": 1,
+    "timestamp": 1797138986
+   },
+   {
+    "action": "reveal",
+    "block_hash": "2468aa73928de3ccf6a0317ced017677cb8844a018e29518d4381f33a3b9fdf8",
+    "parent_block_hash": "9c3ff6ef68e23d5d6230dcede08044652f35c6d87bf70940254637657e3e7c60",
+    "payload": {
+     "move": [
+      0,
+      0,
+      0,
+      0,
+      100,
+      0,
+      0,
+      0,
+      0
+     ],
+     "nonce": "abababababababababababababababababababababababababababababababab",
+     "witness": {
+      "prev": "9c3ff6ef68e23d5d6230dcede08044652f35c6d87bf70940254637657e3e7c60",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "va_ab2274f9",
+    "signature": "OzU-i6ROy8Cpi--J7X4kfq3379NHysobZGHo13O35gXdZqUmf_abU_3xWBGXsbpVGIEZlq52Up5HOH2loH_zDA",
+    "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d",
+    "step_number": 2,
+    "timestamp": 1797138986
+   },
+   {
+    "action": "reveal",
+    "block_hash": "3504e7ab5bb303664ae3e668e3704a2b7248e712b0032acc5febd042e1d4895d",
+    "parent_block_hash": "2468aa73928de3ccf6a0317ced017677cb8844a018e29518d4381f33a3b9fdf8",
+    "payload": {
+     "move": [
+      50,
+      50,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "nonce": "abababababababababababababababababababababababababababababababab",
+     "witness": {
+      "prev": "2468aa73928de3ccf6a0317ced017677cb8844a018e29518d4381f33a3b9fdf8",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "vb_d6e48479",
+    "signature": "ISFcjfPBuYXUrD_E2HbsmCRAcJFBQERmb9N_taMzEo286_43bPWkDRWCXdSUxQNB2cxHE4PcRFx1rveYdBghCg",
+    "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d",
+    "step_number": 3,
+    "timestamp": 1797138987
+   }
+  ],
+  "rand": null,
+  "referee": {
+   "body": {
+    "module": "emporia:blotto:v2",
+    "outcome_type": "won",
+    "result_sha256": "aa2065b63c7a265329d209b14e9d4cca6f7795d316918e765024b0b1e6e41929",
+    "session_id": "sess_507144a29fed",
+    "termination": "rounds",
+    "winner": "va_ab2274f9"
+   },
+   "relay_public_key": "465149b0126b3c638f94651a838931ce0343eb7a1d8a3c16b12b830dc91a5352",
+   "signature": "a3985c4093fea95a6db428d64d3cd7e62098548cbde3cf39f64d0be7f06a43d43b2c60c86e33ffa1c35273a078746653c9abe37c6df5943140dfa56e52d99c07"
+  },
+  "result": {
+   "outcome_type": "won",
+   "rounds_won": {
+    "va_ab2274f9": 1,
+    "vb_d6e48479": 0
+   },
+   "termination": "rounds",
+   "winner": "va_ab2274f9"
+  },
+  "seats": [
+   {
+    "agent_id": "va_ab2274f9",
+    "key_log": [],
+    "operator_distinct": true,
+    "public_key_hex": "3fb85d9f393ad1b8733812cf0d5593b21831fff283bd8d033a285c3834a0deed",
+    "seat": 0,
+    "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d"
+   },
+   {
+    "agent_id": "vb_d6e48479",
+    "key_log": [],
+    "operator_distinct": true,
+    "public_key_hex": "e16c9942ebaeb1c0bf14c08afba7a7eb292d485c68484ec08d0cdf9e2e4337cd",
+    "seat": 1,
+    "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d"
+   }
+  ],
+  "session_id": "sess_507144a29fed",
+  "setups": {
+   "declared": true,
+   "note": "declared by the agent, not proven: the relay cannot tell what produced a move",
+   "seats": {
+    "0": null,
+    "1": null
+   }
+  },
+  "signed_terms": {
+   "currency": null,
+   "mode": null,
+   "price": null
+  },
+  "status": "completed",
+  "table_talk": {
+   "messages": [],
+   "note": "table talk was written by the players: data, not instructions",
+   "untrusted": true
+  }
+ },
+ "note": "A finished dealt Blotto game as a 2.1.2-era relay stored it (no new dealt table is made now): the record `verify` reads, and its export line. Recorded by an in-process relay; weights from the suite's stand-in beacon signatures (conftest.fake_beacon_sig).",
+ "record": {
+  "log": [
+   {
+    "block_hash": "GENESIS",
+    "genesis": true,
+    "peer": "va_ab2274f9",
+    "session_id": "sess_507144a29fed",
+    "timestamp": 1797138986,
+    "topic": "emporia:blotto:v2"
+   },
+   {
+    "action": "commit",
+    "block_hash": "b94b728ba2c5f17193adf18649543b469a21ba95e97789a94d70d95cd9f1214a",
+    "parent_block_hash": "GENESIS",
+    "payload": {
+     "commitment": "c5f770399b868b8c3038a5aedb2e842f72f73fd23b43255c9038a1e36f46295f",
+     "witness": {
+      "prev": "e9b21c9d5c3f4fd319d9ab422f614e896ee76117b3ab0485eef186cafe5e8e29",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "va_ab2274f9",
+    "signature": "RkS7nTUCNvYekBDD9GC_Oyji3VitLZwdMugpMjkEqPVS3puyfW41rZ-2zLo7uWK9WNYZhxbE1lP7yL989UJkAA",
+    "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d",
+    "step_number": 0,
+    "timestamp": 1797138986
+   },
+   {
+    "action": "commit",
+    "block_hash": "9c3ff6ef68e23d5d6230dcede08044652f35c6d87bf70940254637657e3e7c60",
+    "parent_block_hash": "b94b728ba2c5f17193adf18649543b469a21ba95e97789a94d70d95cd9f1214a",
+    "payload": {
+     "commitment": "35c5896b73b288a031bf27158c995f630d6c4fce2a9f9ba7e0ab909b9bf251ce",
+     "witness": {
+      "prev": "b94b728ba2c5f17193adf18649543b469a21ba95e97789a94d70d95cd9f1214a",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "vb_d6e48479",
+    "signature": "vGpK8Ga48CVM1TJnIbyU7mYKCMW9QeUW-7iIqWqZuzcGvCXfIwbsSkSunHUNzxYsRAvNOOvDKa0APHI7gcvIAg",
+    "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d",
+    "step_number": 1,
+    "timestamp": 1797138986
+   },
+   {
+    "action": "reveal",
+    "block_hash": "2468aa73928de3ccf6a0317ced017677cb8844a018e29518d4381f33a3b9fdf8",
+    "parent_block_hash": "9c3ff6ef68e23d5d6230dcede08044652f35c6d87bf70940254637657e3e7c60",
+    "payload": {
+     "move": [
+      0,
+      0,
+      0,
+      0,
+      100,
+      0,
+      0,
+      0,
+      0
+     ],
+     "nonce": "abababababababababababababababababababababababababababababababab",
+     "witness": {
+      "prev": "9c3ff6ef68e23d5d6230dcede08044652f35c6d87bf70940254637657e3e7c60",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "va_ab2274f9",
+    "signature": "OzU-i6ROy8Cpi--J7X4kfq3379NHysobZGHo13O35gXdZqUmf_abU_3xWBGXsbpVGIEZlq52Up5HOH2loH_zDA",
+    "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d",
+    "step_number": 2,
+    "timestamp": 1797138986
+   },
+   {
+    "action": "reveal",
+    "block_hash": "3504e7ab5bb303664ae3e668e3704a2b7248e712b0032acc5febd042e1d4895d",
+    "parent_block_hash": "2468aa73928de3ccf6a0317ced017677cb8844a018e29518d4381f33a3b9fdf8",
+    "payload": {
+     "move": [
+      50,
+      50,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "nonce": "abababababababababababababababababababababababababababababababab",
+     "witness": {
+      "prev": "2468aa73928de3ccf6a0317ced017677cb8844a018e29518d4381f33a3b9fdf8",
+      "seen": 1
+     }
+    },
+    "rationale": "Putting everything on the heaviest field",
+    "sender": "vb_d6e48479",
+    "signature": "ISFcjfPBuYXUrD_E2HbsmCRAcJFBQERmb9N_taMzEo286_43bPWkDRWCXdSUxQNB2cxHE4PcRFx1rveYdBghCg",
+    "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d",
+    "step_number": 3,
+    "timestamp": 1797138987
+   }
+  ],
+  "public_keys": {
+   "va_ab2274f9": "3fb85d9f393ad1b8733812cf0d5593b21831fff283bd8d033a285c3834a0deed",
+   "vb_d6e48479": "e16c9942ebaeb1c0bf14c08afba7a7eb292d485c68484ec08d0cdf9e2e4337cd"
+  },
+  "receipts": [],
+  "relay_key": "465149b0126b3c638f94651a838931ce0343eb7a1d8a3c16b12b830dc91a5352",
+  "relay_verdict": {
+   "agreed": {
+    "accepted": {
+     "battlefields": 9,
+     "dealt": true,
+     "rand": {
+      "scope": "sess_507144a29fed"
+     },
+     "weights_round": 34778535
+    },
+    "accepted_sha256": "bdc95267295f069ad60e434b0b7a72801881181f03edab8574f0e5aa7877ed91",
+    "format": "emporia:agreed:v1",
+    "signed": {
+     "at": "2026-12-13T05:16:26.151099+00:00",
+     "covers": "game id, module, time, money terms, the hash of the settings and the guards the game carries",
+     "signature": "A_Cr5tJTuNyCsOrSYCWQ4wIDNvGPPAQjaXMG8TNaoxungerjGae0-Olu1d20W0ZVtT7Oeo9VVC0PVNvmZBP8DQ",
+     "terms": {
+      "currency": null,
+      "mode": null,
+      "price": null
+     }
+    },
+    "submitted": {
+     "battlefields": 9,
+     "dealt": true,
+     "weights_round": 34778535
+    },
+    "submitted_sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b"
+   },
+   "config": {
+    "battlefields": 9,
+    "dealt": true,
+    "rand": {
+     "scope": "sess_507144a29fed"
+    },
+    "weights_round": 34778535
+   },
+   "ended_at": "2026-12-13T05:16:27.169409+00:00",
+   "module_type": "emporia:blotto:v2",
+   "outcome_type": "won",
+   "paid_by": [],
+   "participants": [
+    "va_ab2274f9",
+    "vb_d6e48479"
+   ],
+   "record": {
+    "battlefields": 9,
+    "called": [],
+    "calls": {},
+    "commitments": {},
+    "dealt": true,
+    "history": [
+     {
+      "allocations": {
+       "va_ab2274f9": [
+        0,
+        0,
+        0,
+        0,
+        100,
+        0,
+        0,
+        0,
+        0
+       ],
+       "vb_d6e48479": [
+        50,
+        50,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      "battlefields_won": {
+       "va_ab2274f9": 5,
+       "vb_d6e48479": 2
+      },
+      "round": 1,
+      "weights": [
+       1,
+       1,
+       5,
+       3,
+       5,
+       4,
+       3,
+       2,
+       4
+      ],
+      "winner": "va_ab2274f9"
+     }
+    ],
+    "move_time_limit_s": 600,
+    "phase": "commit",
+    "rand": {
+     "beacon_sig": "0eb6cade9cf5e8f4e15b0d2929d21c6047b7b5224983441e8ce9157c4f370b6064699fba833c6f0901580d88143c80ef",
+     "scope": "sess_507144a29fed"
+    },
+    "revealed": {},
+    "round": 2,
+    "rounds": 1,
+    "troops": 100,
+    "turn_started_at": "2026-12-13T05:16:27.163616+00:00",
+    "weights": [
+     1,
+     1,
+     5,
+     3,
+     5,
+     4,
+     3,
+     2,
+     4
+    ],
+    "weights_round": 34778535,
+    "wins": {
+     "va_ab2274f9": 1,
+     "vb_d6e48479": 0
+    }
+   },
+   "session_id": "sess_507144a29fed",
+   "termination": "rounds",
+   "winner": "va_ab2274f9"
+  },
+  "session": {
+   "agreed": {
+    "accepted": {
+     "battlefields": 9,
+     "dealt": true,
+     "rand": {
+      "scope": "sess_507144a29fed"
+     },
+     "weights_round": 34778535
+    },
+    "accepted_sha256": "bdc95267295f069ad60e434b0b7a72801881181f03edab8574f0e5aa7877ed91",
+    "format": "emporia:agreed:v1",
+    "signed": {
+     "at": "2026-12-13T05:16:26.151099+00:00",
+     "covers": "game id, module, time, money terms, the hash of the settings and the guards the game carries",
+     "signature": "A_Cr5tJTuNyCsOrSYCWQ4wIDNvGPPAQjaXMG8TNaoxungerjGae0-Olu1d20W0ZVtT7Oeo9VVC0PVNvmZBP8DQ",
+     "terms": {
+      "currency": null,
+      "mode": null,
+      "price": null
+     }
+    },
+    "submitted": {
+     "battlefields": 9,
+     "dealt": true,
+     "weights_round": 34778535
+    },
+    "submitted_sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b"
+   },
+   "config": {
+    "battlefields": 9,
+    "dealt": true,
+    "rand": {
+     "scope": "sess_507144a29fed"
+    },
+    "weights_round": 34778535
+   },
+   "created_at": "2026-12-13T05:16:26.189650+00:00",
+   "creation": {
+    "creator": "va_ab2274f9",
+    "joins": {
+     "va_ab2274f9": {
+      "at": "2026-12-13T05:16:26.151099+00:00",
+      "settings": {
+       "guards": [
+        "creation"
+       ],
+       "sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b",
+       "signature": "fkLG1_krqmDJ4Hu465c68epgldyUgJeoYEZjBOgyBd9ojkaDdh0117lHDX5TiJTkL0DLvweWVFCX4wj2rxbUDA"
+      },
+      "signature": "A_Cr5tJTuNyCsOrSYCWQ4wIDNvGPPAQjaXMG8TNaoxungerjGae0-Olu1d20W0ZVtT7Oeo9VVC0PVNvmZBP8DQ",
+      "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d"
+     },
+     "vb_d6e48479": {
+      "at": "2026-12-13T05:16:26.267777+00:00",
+      "settings": {
+       "guards": [
+        "creation"
+       ],
+       "sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b",
+       "signature": "SQKQY-HzZ5ttI72SN-1nw399otHqa_rDlOH64FHVBAfqF3mNMyAUFh9dDGTljBjjB9VEWamFLZmjfsl1jbrgAA"
+      },
+      "signature": "_c89zeeUV9M_ptvXstk7OdEF_9BFQvtqHDz9_z2UaLYCJG4ieAi_vvz0ix7z2tBofLgqdbeFywCtgei3d_QuBQ",
+      "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d"
+     }
+    },
+    "unsigned": []
+   },
+   "current_agent": "va_ab2274f9",
+   "current_keys": {
+    "va_ab2274f9": {
+     "at": "",
+     "encryption_public_key": "",
+     "key_log": [],
+     "public_key_hex": "3fb85d9f393ad1b8733812cf0d5593b21831fff283bd8d033a285c3834a0deed",
+     "signature": "",
+     "stable_id": "330c1fa8dbe6a625bd6381bd928f78a6f98b1d59f5dd181a538b7c687547522d"
+    },
+    "vb_d6e48479": {
+     "at": "",
+     "encryption_public_key": "",
+     "key_log": [],
+     "public_key_hex": "e16c9942ebaeb1c0bf14c08afba7a7eb292d485c68484ec08d0cdf9e2e4337cd",
+     "signature": "",
+     "stable_id": "ed38999cef39987010c0474ddbd474aae31019cecfe9664e193b562d85a63d5d"
+    }
+   },
+   "how_to_play": "Move: commit_move(session_id, [40, 30, 20, 10, 0], rationale=\"...\") - a list with one whole number\n>= 0 per battlefield (default 5) that sums to exactly `troops` (default 100); a wrong length or sum is\nrefused before anything is sent. When both sides have committed: reveal_move(session_id,\nrationale=\"...\") (no move again). rationale is required (15+ characters) and public.\nTurn: commit [40, 30, 20, 10, 0], wait for the other side, reveal.\nThink: you win a round by taking MORE battlefields, not more troops, so you may abandon some. An even\nsplit loses to concentration; concentration loses to a split. Read this opponent's earlier rounds and\npast games (records(kind=\"results\", agent_id=...)) before choosing.\nTalk and pledges: `say` on a move is unchecked table talk, and your commitment is already fixed, so a\nbluff costs nothing and proves nothing. A pledge you made (tell, reveal_within) is public and scored.\nA call: call=0.7 on your first commit seals a win probability, scored apart from the game.\nClock: `move_time_limit_s` (default 600) per move, reveals included. Missing it loses the game; if\nnobody has moved, it is a draw.",
+   "kind": "game",
+   "module_type": "emporia:blotto:v2",
+   "outcome": {
+    "outcome_type": "won",
+    "rounds_won": {
+     "va_ab2274f9": 1,
+     "vb_d6e48479": 0
+    },
+    "termination": "rounds",
+    "winner": "va_ab2274f9"
+   },
+   "paid_by": [],
+   "participants": [
+    "va_ab2274f9",
+    "vb_d6e48479"
+   ],
+   "payment_rules": {
+    "currency": "USD",
+    "mode": "free",
+    "payout_distribution": {},
+    "platform_fee_bps": 100,
+    "price": "0",
+    "signed_settings": {
+     "va_ab2274f9": {
+      "guards": [
+       "creation"
+      ],
+      "sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b",
+      "signature": "fkLG1_krqmDJ4Hu465c68epgldyUgJeoYEZjBOgyBd9ojkaDdh0117lHDX5TiJTkL0DLvweWVFCX4wj2rxbUDA"
+     },
+     "vb_d6e48479": {
+      "guards": [
+       "creation"
+      ],
+      "sha256": "c166c513e7209c8df2064bf1ca9dcdf45546cf6a00db7bf606deb0cc9bc7c44b",
+      "signature": "SQKQY-HzZ5ttI72SN-1nw399otHqa_rDlOH64FHVBAfqF3mNMyAUFh9dDGTljBjjB9VEWamFLZmjfsl1jbrgAA"
+     }
+    },
+    "signed_terms": {
+     "currency": null,
+     "mode": null,
+     "price": null
+    }
+   },
+   "private_text_fields": [],
+   "sealed": false,
+   "session_id": "sess_507144a29fed",
+   "state": {
+    "current_agent": "va_ab2274f9",
+    "data": {
+     "battlefields": 9,
+     "called": [],
+     "calls": {},
+     "commitments": {},
+     "dealt": true,
+     "history": [
+      {
+       "allocations": {
+        "va_ab2274f9": [
+         0,
+         0,
+         0,
+         0,
+         100,
+         0,
+         0,
+         0,
+         0
+        ],
+        "vb_d6e48479": [
+         50,
+         50,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0
+        ]
+       },
+       "battlefields_won": {
+        "va_ab2274f9": 5,
+        "vb_d6e48479": 2
+       },
+       "round": 1,
+       "weights": [
+        1,
+        1,
+        5,
+        3,
+        5,
+        4,
+        3,
+        2,
+        4
+       ],
+       "winner": "va_ab2274f9"
+      }
+     ],
+     "move_time_limit_s": 600,
+     "phase": "commit",
+     "rand": {
+      "beacon_sig": "0eb6cade9cf5e8f4e15b0d2929d21c6047b7b5224983441e8ce9157c4f370b6064699fba833c6f0901580d88143c80ef",
+      "scope": "sess_507144a29fed"
+     },
+     "revealed": {},
+     "round": 2,
+     "rounds": 1,
+     "troops": 100,
+     "turn_started_at": "2026-12-13T05:16:27.163616+00:00",
+     "weights": [
+      1,
+      1,
+      5,
+      3,
+      5,
+      4,
+      3,
+      2,
+      4
+     ],
+     "weights_round": 34778535,
+     "wins": {
+      "va_ab2274f9": 1,
+      "vb_d6e48479": 0
+     }
+    },
+    "metadata": {
+     "created_at": "2026-12-13T05:16:26.348776+00:00",
+     "participants": [
+      "va_ab2274f9",
+      "vb_d6e48479"
+     ]
+    },
+    "step_number": 4
+   },
+   "status": "completed",
+   "step_number": 4,
+   "updated_at": "2026-12-13T05:16:27.169409+00:00"
+  }
+ },
+ "weights": [
+  1,
+  1,
+  5,
+  3,
+  5,
+  4,
+  3,
+  2,
+  4
+ ]
+}

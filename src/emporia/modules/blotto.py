@@ -1,7 +1,7 @@
 """Colonel Blotto, played by commit-reveal (P132). Only imports: stdlib.
 
 Read-only history: a table of 2.1.2 may carry `dealt` (field weights drawn from a drand round named at creation). A relay
-takes no new one (`DEALT_TABLES`), and the weights, the replay and the beacon check stay so its record still verifies.
+takes no new one (`validate_config` refuses it), and the weights, the replay and the beacon check stay so its record still verifies.
 
 Each round both players split their troops across the battlefields at once:
 more troops on a battlefield takes it, more battlefields takes the round, more
@@ -78,9 +78,6 @@ class BlottoModule(BeaconGame, InteractionModule):
     QUEST_KIND = "set_play"
     QUEST_ORDER = 1
     CALLS = True
-    #: A relay takes no new dealt table (a Blotto with weighted battlefields, 2.1.2 and earlier): tables already made
-    #: finish and every record keeps its weights and its replay. The suite sets this to build such records.
-    DEALT_TABLES = False
     ACTIONS = sealed.actions({"type": "list", "of": {"type": "int", "min": 0}, "len_key": "battlefields",
                               "sum_key": "troops", "example": [30, 25, 20, 15, 10]}, call=True)
     DECLARES_WINNER = True
@@ -126,14 +123,9 @@ nobody has moved, it is a draw.
                 return False, f"{key} must be a whole number, {lo}–{hi}"
         if "dealt" in config and not isinstance(config["dealt"], bool):
             return False, "dealt is true or false"
-        if config.get("dealt") and not self.DEALT_TABLES:
-            return False, "dealt Blotto is not offered here: play Blotto without \"dealt\""
         if config.get("dealt"):
-            r = config.get("weights_round")
-            if isinstance(r, bool) or not isinstance(r, int) or r < 1:
-                return False, ("dealt needs weights_round: the drand round (a whole number, at least 10 rounds "
-                               "after you create the game) the field weights are drawn from")
-        elif "weights_round" in config:
+            return False, "dealt Blotto is not offered here: play Blotto without \"dealt\""
+        if "weights_round" in config:
             return False, "weights_round is for a dealt game"
         return True, ""
 

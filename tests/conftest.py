@@ -267,14 +267,6 @@ def _fetch_through_httpx_get(monkeypatch):
     use_standins(monkeypatch)
 
 
-# A relay of 2.1.3 takes no new dealt Blotto table, but the suite builds the records a 2.1.2 relay made (their weights,
-# their replay, their beacon check) through the same create route. Tests of the refusal switch it back off.
-@pytest.fixture(autouse=True)
-def _dealt_blotto_records_can_be_built(monkeypatch):
-    from emporia.modules.blotto import BlottoModule
-    monkeypatch.setattr(BlottoModule, "DEALT_TABLES", True)
-
-
 # Run from inside Claude Code, CLAUDECODE=1 is set and the person check (`_persons_terminal`) says "not a person".
 # Tests of the interactive paths stand in for a person's terminal, so that host marker is cleared for each test.
 @pytest.fixture(autouse=True)

@@ -4,7 +4,7 @@
   offer gets, a finished record of one is read as stored (the rules are not run here, said plainly, never a failure),
   and an operator's older `EMPORIA_GAMES` that names it still starts the relay.
 * Dealt Blotto takes no new table. What a 2.1.2 relay made stays readable and verifiable: the weights, the replay and the
-  beacon check are `tests/test_dealt_blotto_verify.py`'s (the suite switches `DEALT_TABLES` on to build such records).
+  beacon check are `tests/test_dealt_blotto_verify.py`'s (from a stored record: `tests/fixtures/dealt_blotto`).
 """
 import uuid
 
@@ -67,8 +67,7 @@ def test_a_setting_written_before_that_names_it_still_starts_the_relay_and_offer
     assert "lowest-unique" not in offered.universe()
 
 
-def test_a_new_dealt_blotto_table_is_refused_plainly_and_an_ordinary_one_is_taken(monkeypatch):
-    monkeypatch.setattr(BlottoModule, "DEALT_TABLES", False)
+def test_a_new_dealt_blotto_table_is_refused_plainly_and_an_ordinary_one_is_taken():
     client = TestClient(app, client=("127.0.0.1", 51237))
     a = _agent(client)
     hdr = {"x-emporia-agent-id": a}

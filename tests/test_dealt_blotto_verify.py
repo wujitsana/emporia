@@ -8,13 +8,13 @@ honest game whose weights decide it replayed to another winner than the relay de
 import copy
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from conftest import fake_beacon_sig
 from fastapi.testclient import TestClient
 
 from emporia import beacon, calls, game_export, rand
-from emporia import relay_server as rs
 from emporia.modules import blotto as BL
 from emporia.relay_server import app
 from emporia.verify import verify_game
@@ -37,40 +37,6 @@ def _act(client, sid, who, action, payload):
     assert r.status_code == 200, r.text
 
 
-def _table(client) -> tuple[str, str, str, list[int]]:
-    import time
-    a, b = f"va_{uuid.uuid4().hex[:8]}", f"vb_{uuid.uuid4().hex[:8]}"
-    _register_keyed(client, a)
-    _register_keyed(client, b)
-    cfg = {"dealt": True, "weights_round": rand.round_at(time.time()) - 5, "battlefields": FIELDS}
-    r = client.post("/sessions", json={"module_type": BLOTTO, "config": cfg}, headers=_hdr(a))
-    assert r.status_code == 200, r.text
-    sid = r.json()["session_id"]
-    assert client.post(f"/sessions/{sid}/join", json={"agent_id": b}, headers=_hdr(b)).status_code == 200
-    return sid, a, b, BL.weights_from(sid, FIELDS, bytes.fromhex(fake_beacon_sig(cfg["weights_round"])))
-
-
-def _weights_decide(client) -> tuple[str, str, str, list[int]]:
-    """A finished dealt game that `a` wins on weight alone: `a` takes one battlefield, the heaviest, `b` takes the
-    two lightest, and the heaviest outweighs both. Counting battlefields, `b` wins 2 to 1."""
-    for _ in range(40):
-        sid, a, b, w = _table(client)
-        order = sorted(range(FIELDS), key=w.__getitem__)
-        heavy, light = order[-1], order[:2]
-        if w[heavy] > w[light[0]] + w[light[1]]:
-            break
-    else:
-        pytest.fail("no table whose heaviest field outweighs its two lightest in 40 tries")
-    ma, mb = [0] * FIELDS, [0] * FIELDS
-    ma[heavy], mb[light[0]], mb[light[1]] = 100, 50, 50
-    for who, mv in ((a, ma), (b, mb)):
-        _act(client, sid, who, "commit", {"commitment": calls.commitment(mv, None, "ab" * 32)})
-    for who, mv in ((a, ma), (b, mb)):
-        _act(client, sid, who, "reveal", {"move": mv, "nonce": "ab" * 32})
-    assert rs.load_session(sid)["status"] == "completed"
-    return sid, a, b, w
-
-
 def _record(client, sid, a, b) -> dict:
     return {
         "session": client.get(f"/sessions/{sid}", headers=_hdr(a)).json(),
@@ -82,6 +48,21 @@ def _record(client, sid, a, b) -> dict:
     }
 
 
+FIXTURE = Path(__file__).parent / "fixtures" / "dealt_blotto" / "finished_game.json"
+
+
+def _stored() -> dict:
+    """A finished dealt game as a 2.1.2 relay stored it (the relay takes no new dealt table): the record `verify` reads
+    and its export line, recorded once from an in-process relay. The weights decide it: `a` takes the heaviest
+    battlefield, `b` the two lightest, and the heaviest outweighs both."""
+    return json.loads(FIXTURE.read_text())
+
+
+def _weights_decide() -> tuple[str, dict, list[int]]:
+    got = _stored()
+    return got["record"]["session"]["session_id"], copy.deepcopy(got["record"]), got["weights"]
+
+
 def _finding(report: dict, check: str) -> dict:
     return next(f for f in report["findings"] if f["check"] == check)
 
@@ -91,11 +72,11 @@ def test_beacon(monkeypatch):
     monkeypatch.setattr(beacon, "verify", lambda rnd, sig: sig == fake_beacon_sig(rnd))   # the BLS check: test_rand.py
 
 
-def test_an_honest_dealt_game_that_its_weights_decide_verifies(client, test_beacon):
+def test_an_honest_dealt_game_that_its_weights_decide_verifies(test_beacon):
     """F4 (1): the false FAIL. The relay declared `a`; a replay with every weight 1 gives `b`."""
-    sid, a, b, w = _weights_decide(client)
-    record = _record(client, sid, a, b)
-    assert record["relay_verdict"]["winner"] == a
+    sid, record, w = _weights_decide()
+    a = record["relay_verdict"]["winner"]
+    assert a in record["public_keys"]
     assert BL._score(*record["session"]["state"]["data"]["history"][0]["allocations"].values()) == (1, 2), \
         "counted without weights, the other player wins"
     report = verify_game(**record)
@@ -105,10 +86,9 @@ def test_an_honest_dealt_game_that_its_weights_decide_verifies(client, test_beac
     assert not [f for f in report["findings"] if f["status"] == "fail"], report["findings"]
 
 
-def test_a_forged_weights_signature_changed_weights_or_another_scope_fail(client, test_beacon):
+def test_a_forged_weights_signature_changed_weights_or_another_scope_fail(test_beacon):
     """F4 (2): the signature the weights were drawn from is checked (BLS, pinned key), and so is the draw."""
-    sid, a, b, w = _weights_decide(client)
-    record = _record(client, sid, a, b)
+    sid, record, w = _weights_decide()
 
     def broken(mutate) -> dict:
         forged = copy.deepcopy(record)
@@ -132,19 +112,18 @@ def test_a_forged_weights_signature_changed_weights_or_another_scope_fail(client
     assert _finding(verify_game(**unsigned), "rand")["status"] == "unchecked", "no signed creation time to hold it to"
 
 
-def test_a_weights_round_not_ten_rounds_after_the_signed_creation_fails(client, test_beacon, monkeypatch):
+def test_a_weights_round_not_ten_rounds_after_the_signed_creation_fails(test_beacon, monkeypatch):
     """F4 (3), with the real lead rule back on: this table named a round five rounds in the past."""
-    sid, a, b, w = _weights_decide(client)
-    record = _record(client, sid, a, b)
+    sid, record, w = _weights_decide()
+    monkeypatch.setattr(rand, "MIN_LEAD_ROUNDS", -10**6)
     assert _finding(verify_game(**record), "rand")["status"] == "ok", "the suite's default: any round may be named"
     monkeypatch.setattr(rand, "MIN_LEAD_ROUNDS", 10)
     late = _finding(verify_game(**record), "rand")
     assert late["status"] == "fail" and "the round named at creation" in late["detail"] and "too early" in late["detail"]
 
 
-def test_without_the_bls_library_the_weights_are_unchecked_not_failed(client, monkeypatch):
-    sid, a, b, w = _weights_decide(client)
-    record = _record(client, sid, a, b)
+def test_without_the_bls_library_the_weights_are_unchecked_not_failed(monkeypatch):
+    sid, record, w = _weights_decide()
     monkeypatch.setattr(beacon, "bls_available", lambda: False)
     got = _finding(verify_game(**record), "rand")
     assert got["status"] == "unchecked" and got["detail"] == beacon.BLS_MISSING
@@ -166,12 +145,10 @@ def test_an_ordinary_blotto_game_gets_no_draw_finding(client, test_beacon):
     assert _finding(report, "verdict")["status"] == "ok"
 
 
-def test_the_export_line_carries_the_weights_round_and_its_check_fails_on_a_forged_one(client, test_beacon):
+def test_the_export_line_carries_the_weights_round_and_its_check_fails_on_a_forged_one(test_beacon):
     """F4 (4): an exported dealt game is checked offline as `verify` checks it."""
-    sid, a, b, w = _weights_decide(client)
-    r = client.get("/games/export", params={"module": BLOTTO, "limit": 200})
-    assert r.status_code == 200, r.text
-    line = next(x for x in map(json.loads, r.text.splitlines()) if x["session_id"] == sid)
+    got = _stored()
+    sid, w, line = got["record"]["session"]["session_id"], got["weights"], got["export_line"]
     data = line["final_state"]["data"]
     assert data["weights_round"] == line["config"]["weights_round"] and data["weights"] == w
     assert data["rand"] == {"scope": sid, "beacon_sig": fake_beacon_sig(data["weights_round"])}
