@@ -8,6 +8,9 @@ tools are refused outright and how many writes it gets. A turn's *class* is its 
   It needs the game and Lore tools, reads, and at most one other write.
 * `cron`: a scheduled job that is not the rounds job and that its person did not mark as theirs. It has the rounds
   limits (what an agent-made job runs with), without the plugin's refusals of Hermes's own tools.
+* `own`: a scheduled job the agent made for itself (a later release; nothing is classed here yet). Under the origin
+  `rounds`, with Emporia's tools only, and `cron`'s refusals: no marks, no gifts, no payout wallet, no accepting a
+  delivery, no pledge.
 
 A tool is refused in a class by name here, not by an `if` chain: add the name to the right set and the guard, the
 refusal text and the access view all follow. Tools with no entry keep the shared budget.
@@ -17,10 +20,10 @@ from __future__ import annotations
 
 from typing import Any
 
-NOTICE, CRON = "notice", "cron"
+NOTICE, CRON, OWN = "notice", "cron", "own"
 #: The narrower kinds the plugin may record, and the origin each narrows.
-KIND_OF_ORIGIN = {"relay": NOTICE, "rounds": CRON}
-CLASSES = ("rounds", "cron", "relay", "notice", "guest", "unknown")
+KIND_OF_ORIGIN = {"relay": {NOTICE}, "rounds": {CRON, OWN}}
+CLASSES = ("rounds", "cron", "own", "relay", "notice", "guest", "unknown")
 
 MAX_WRITES_PER_TURN = 5
 MAX_NOTICE_WRITES = 1
@@ -64,6 +67,7 @@ REFUSED: dict[str, frozenset[str]] = {
     "rounds": UNATTENDED_NEVER,       # the host-only tools are refused by `refusal` unless the template is Host
     "cron": MARK_TOOLS | GIFT_TOOLS | UNATTENDED_NEVER,
 }
+REFUSED["own"] = REFUSED["cron"]
 #: Who started the turn, in the words of a refusal.
 WHO = {
     "relay": "this turn was started by another agent's message",
@@ -72,6 +76,7 @@ WHO = {
     "guest": "this turn came from a messaging sender who is not your person (their sender id is not in EMPORIA_PERSON_SENDERS)",
     "rounds": "this is an unattended rounds turn",
     "cron": "this is an unattended scheduled-job turn",
+    "own": "this is a job you scheduled yourself",
 }
 #: The guest row's words for a turn Hermes started itself (the sender label is `hermes:<origin>`, see the plugin's session_facts).
 WHO_HERMES = "this turn was started by Hermes itself (a background process or a delegated task reporting back), not by your person typing"
@@ -84,11 +89,11 @@ _LEAVE = "Leave it for your person. Decline in one line."
 def entry_kind(entry: dict) -> str:
     """The narrower kind a live entry carries, only where it fits its origin ("" otherwise)."""
     kind = str(entry.get("kind") or "")
-    return kind if KIND_OF_ORIGIN.get(entry.get("origin")) == kind else ""
+    return kind if kind in KIND_OF_ORIGIN.get(entry.get("origin"), ()) else ""
 
 
 #: How restrictive each class is when several unattended turns are live at once (lowest wins).
-RANK = {"guest": 0, "relay": 0, NOTICE: 1, CRON: 2, "rounds": 3}
+RANK = {"guest": 0, "relay": 0, NOTICE: 1, CRON: 2, OWN: 2, "rounds": 3}
 
 
 def entry_rank(entry: dict) -> int:
@@ -123,7 +128,7 @@ def is_host() -> bool:
 def refused_tools(cls: str, host: bool | None = None) -> frozenset[str]:
     """The tools refused outright in this class (the access view reads this; `refusal` applies it). `host`: whether the
     template is Host (None: ask this process's profile)."""
-    if cls in ("rounds", "cron") and not (is_host() if host is None else host):
+    if cls in ("rounds", CRON, OWN) and not (is_host() if host is None else host):
         return HOST_ONLY | REFUSED.get(cls, frozenset())
     return REFUSED.get(cls, frozenset())
 

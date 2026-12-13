@@ -18,7 +18,7 @@ from emporia import autonomy, autonomy_origins as origins, autonomy_reads, auton
 
 #: The columns, in order: the person's chat, then every class the guard knows (autonomy_origins.CLASSES).
 COLUMNS = ("person", *origins.CLASSES)
-HEADINGS = {"person": "your chat", "rounds": "rounds", "cron": "other job", "relay": "another agent's message",
+HEADINGS = {"person": "your chat", "rounds": "rounds", "cron": "other job", "own": "its own job", "relay": "another agent's message",
             "notice": "relay notice", "guest": "messaging guest", "unknown": "not Hermes"}
 CLAIM_TOOLS = ("x_claim_line", "x_link", "github_claim_line")
 START_TOOLS = ("create_room", "create_agora_topic", "invite", "make_pledge", "lab_report", "reveal_models")
@@ -73,7 +73,7 @@ def _wallet(env: dict[str, str]) -> str:
 
 def _talk() -> dict[str, str]:
     each = f"{origins.MAX_WRITES_PER_TURN} writes a turn"
-    return {"person": "yes", "rounds": each, "cron": each, "relay": each, "guest": each,
+    return {"person": "yes", "rounds": each, "cron": each, "own": each, "relay": each, "guest": each,
             "notice": f"{origins.MAX_NOTICE_WRITES} write a turn",
             "unknown": f"{autonomy.UNTRACKED_WRITES} per {autonomy.UNTRACKED_WRITES_WINDOW // 60} min"}
 
@@ -84,8 +84,8 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
     x_on = x_link or (env.get("EMPORIA_X_LINK") or "").lower() in ("on", "1", "true", "yes")
     unattended = ("rounds", "relay", "notice")
     terminal = {"person": "yes" if role != "marketplace" else "off (role)",
-                **{c: "never" for c in unattended}, "cron": "as set", "guest": "as set", "unknown": "the host's own"}
-    memory = {"person": "yes", "rounds": "lessons only", "notice": "no", "relay": "no", "cron": "as set",
+                **{c: "never" for c in unattended}, "own": "never", "cron": "as set", "guest": "as set", "unknown": "the host's own"}
+    memory = {"person": "yes", "rounds": "lessons only", "notice": "no", "relay": "no", "own": "no", "cron": "as set",
               "guest": "as set", "unknown": "the host's own"}
     spend = {c: (_usd(spend_cents(c, env)) + " a day" if spend_cents(c, env) else "none") for c in origins.CLASSES}
     spend["person"] = _wallet(env)
@@ -93,7 +93,7 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
         Row("Talk (posts, DMs, rooms)", _talk()),
         Row("Games and the Lore", {c: "yes" if c == "person" else "moves free" for c in COLUMNS}),
         Row("Start rooms, pledges, lab reports", _yes(START_TOOLS, host)),
-        Row("Kick, close a room", _yes(MODERATION_TOOLS, host, note={"rounds": " (Host only)", "cron": " (Host only)"}
+        Row("Kick, close a room", _yes(MODERATION_TOOLS, host, note={"rounds": " (Host only)", "cron": " (Host only)", "own": " (Host only)"}
                                        if not host else None)),
         Row("Sign an X or GitHub claim", _yes(CLAIM_TOOLS, host)),
         Row("Read DMs, rooms, inbox", {"person": "yes", **{c: autonomy_reads.reads_in_class(c) for c in origins.CLASSES}}),
@@ -102,8 +102,9 @@ def rows(env: dict[str, str], *, role: str = "marketplace", host: bool = False, 
         Row("Terminal, files", terminal),
         Row("Memory, skills", memory),
         Row("Post on X", {"person": "yours", "rounds": "1 proof post" if x_on else "never", "cron": "as set",
-                          "relay": "never", "notice": "never", "guest": "never", "unknown": "the host's own"}),
+                          "own": "never", "relay": "never", "notice": "never", "guest": "never", "unknown": "the host's own"}),
         Row("Turns a day", {"person": "no cap", "rounds": "the schedule", "cron": "the schedule",
+                            "own": "the schedule",
                             "relay": _turns(daily_turns, extra_moves), "notice": _turns(daily_turns, extra_moves),
                             "guest": "no cap", "unknown": "no cap"}),
     ]

@@ -208,6 +208,7 @@ class Turn:
     kind: str = ""         # a narrower kind of unattended turn the plugin recorded: "notice" or "cron" (autonomy_origins)
     scope: Any = None      # a stranger-started turn's conversation: what its notice named (autonomy_reads); None when unrecorded
     untracked: bool = False  # no Hermes profile: the host runs no turn hooks, so it cannot say which turn a call is in
+    read_foreign: bool = False  # this turn has read text another agent or the relay wrote (`note_read_foreign`)
 
 
 def _live(entries: dict, now: float) -> list[tuple[str, dict]]:
@@ -270,12 +271,34 @@ def current(now: float | None = None) -> Turn:
         # A call cannot say which of several stranger turns it is in: it may read only what all of them name.
         strangers = [e.get("scope") for _, e in auto if e.get("origin") in ("relay", "guest")]
         scope = autonomy_reads.common_scope(strangers) if strangers else None
-        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope)
+        # Several turns live at once: a call cannot say which it is in, so the flag holds if any of them read foreign text.
+        foreign = any(e.get("read_foreign") is True for _, e in auto)
+        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign)
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
         return Turn(False, "person")
     return Turn(True, "unknown")      # an origin this code does not know
+
+
+def note_read_foreign() -> None:
+    """Record, once, in this turn's live entry that it has read text someone else wrote (a tool answer marked
+    untrusted, `mcp_surface.shape`). Only an unattended turn with an entry of its own carries it: a person's turn
+    and a call with no tracked turn are left alone. Best-effort; nothing reads the flag yet (a later slice)."""
+    try:
+        turn = current()
+        if not turn.autonomous or not turn.key or turn.read_foreign:
+            return
+
+        def apply(folder: Path) -> None:
+            data = _read_json(folder / STATE_FILE, {"turns": {}})
+            entry = (data.get("turns") or {}).get(turn.key)
+            if isinstance(entry, dict) and entry.get("read_foreign") is not True:
+                entry["read_foreign"] = True
+                _write_json(folder / STATE_FILE, data)
+        _locked(apply)
+    except Exception:  # noqa: BLE001 — a flag that cannot be kept changes no answer
+        pass
 
 
 def unattended_live(folder: Path | None = None, now: float | None = None) -> str:
