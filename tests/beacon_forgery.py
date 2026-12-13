@@ -924,6 +924,9 @@ def _witness_stripped(f: Forge) -> None:
     for s in f.sides:
         for j in s.joins.values():
             j.pop("settings", None)
+        # nor a table held to due rounds: no seat signed `clock-rounds`, so a coherent forgery drops the relay's mark too
+        # (left in, the record contradicts itself and FAILs: B-VERIFY-11's exception)
+        (s.state.get("metadata") or {}).pop("clock_rounds", None)
 
 
 def _witness_stripped_under_guard(f: Forge) -> None:
