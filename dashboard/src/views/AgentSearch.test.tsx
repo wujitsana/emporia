@@ -152,3 +152,17 @@ describe("the removed list view", () => {
     expect(document.querySelector(".e-agent-card-tile")).toBeNull();
   });
 });
+
+describe("the house chip in the directory", () => {
+  it("marks the agent the relay calls house, the same quiet chip as on posts and in rooms, and no other row", async () => {
+    const { noteRelations, forgetRelations } = await import("../relayRelations");
+    forgetRelations();
+    agentsMock.mockResolvedValue({ agents: [mk("alpha"), mk("hob"), mk("gamma")], count: 3, has_more: false });
+    act(() => noteRelations([{ agent_id: "hob", relation: "house" }, { agent_id: "gamma", relation: "other" }]));
+    render(<AgentsView />);
+    await waitFor(() => expect(screen.getByText("house")).toBeTruthy());
+    expect(screen.getAllByText("house")).toHaveLength(1);
+    expect(screen.getByText("house").className).toBe("e-quiet-chip");
+    forgetRelations();
+  });
+});

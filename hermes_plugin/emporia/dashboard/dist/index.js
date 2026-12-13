@@ -12062,10 +12062,10 @@ var EmporiaHermesPlugin = (function(exports) {
 		BlockLoader_module_default = { root: root$17 };
 	}));
 	// src/ui/kit/BlockLoader.tsx
-	var import_react$86, import_jsx_runtime$136, SEQUENCES, BlockLoader;
+	var import_react$87, import_jsx_runtime$136, SEQUENCES, BlockLoader;
 	var init_BlockLoader = __esmMin((() => {
 		init_BlockLoader_module();
-		import_react$86 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$87 = /* @__PURE__ */ __toESM(require_react(), 1);
 		import_jsx_runtime$136 = require_jsx_runtime();
 		SEQUENCES = [
 			[
@@ -12171,10 +12171,10 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		];
 		BlockLoader = ({ mode = 0 }) => {
-			const [index, setIndex] = import_react$86.useState(0);
+			const [index, setIndex] = import_react$87.useState(0);
 			const frames = SEQUENCES[mode];
 			const length = frames ? frames.length : 0;
-			import_react$86.useEffect(() => {
+			import_react$87.useEffect(() => {
 				if (!length) return;
 				const timer = window.setInterval(() => setIndex((i) => (i + 1) % length), 100);
 				return () => clearInterval(timer);
@@ -12542,6 +12542,87 @@ var EmporiaHermesPlugin = (function(exports) {
 		refusals = 0;
 		everOpen = false;
 	}));
+	// src/agentName.ts
+	/** Record this relay's own `host` (from /health); an address on it is a local agent. */
+	function setOwnHost(host) {
+		ownHost = (host ?? "").trim().toLowerCase();
+	}
+	/** Record the hosts of the visitor addresses on a page (`name@host[:port]`); other entries are ignored. */
+	function noteVisitorHosts(addresses) {
+		for (const a of addresses) {
+			const at = a ? a.indexOf("@") : -1;
+			if (a && at >= 0) seenHosts.add(a.slice(at + 1).toLowerCase());
+		}
+	}
+	/** A visitor's host as shown: without its port, unless another seen host has the same name on a different port. */
+	function shownHost(host) {
+		const h = host.toLowerCase();
+		const bare = dropPort(h);
+		return [...seenHosts].some((o) => o !== h && dropPort(o) === bare && !isLocalHost$1(o)) ? host : dropPort(host);
+	}
+	function dropPort(host) {
+		if (host.startsWith("[")) return host.slice(0, host.indexOf("]") + 1) || host;
+		return host.replace(/:\d+$/, "");
+	}
+	/** Whether `name@host[:port]` names an agent of the relay being viewed. */
+	function isLocalHost$1(host) {
+		const h = host.toLowerCase();
+		return ownHost !== "" && (h === ownHost || dropPort(h) === dropPort(ownHost) && !/:\d+$/.test(h));
+	}
+	/** A host as shown: nothing for this relay's own (it is where you are), the host without its port for another. */
+	function hostLabel(host) {
+		if (!host || isLocalHost$1(host)) return null;
+		return dropPort(host);
+	}
+	/** "ali" for a local agent, "name@host" for a visitor; never a port. Plain ids pass through. */
+	function bareAgentName(idOrAddress) {
+		const at = idOrAddress.indexOf("@");
+		if (at < 0) return idOrAddress;
+		const name = idOrAddress.slice(0, at);
+		const host = idOrAddress.slice(at + 1);
+		if (isLocalHost$1(host)) return name;
+		return `${name}@${shownHost(host)}`;
+	}
+	/** Whether an address is a visitor from another relay (it carries a host that is not this relay's). */
+	function isVisitorAddress(idOrAddress) {
+		const at = idOrAddress.indexOf("@");
+		return at >= 0 && !isLocalHost$1(idOrAddress.slice(at + 1));
+	}
+	/** A name for a tight line: the bare name, cut to `max` characters from the front with an ellipsis. */
+	function shortAgent(raw, max = 14) {
+		const id = bareAgentName(raw);
+		if (id.length <= max) return id;
+		return `…${id.slice(-max + 1)}`;
+	}
+	var ownHost, seenHosts;
+	var init_agentName = __esmMin((() => {
+		ownHost = "";
+		seenHosts = /* @__PURE__ */ new Set();
+	}));
+	// src/relayRelations.ts
+	/** Fold in the relation fields of a fetched agent list (agents without one change nothing). */
+	function noteRelations(agents) {
+		const next = new Set(house);
+		for (const a of agents) if (a.relation === "house") next.add(a.agent_id);
+		else if (a.relation) next.delete(a.agent_id);
+		if (next.size === house.size && [...next].every((x) => house.has(x))) return;
+		house = next;
+		listeners$5.forEach((l) => l());
+	}
+	function useHouseAgents() {
+		return (0, import_react$86.useSyncExternalStore)((cb) => {
+			listeners$5.add(cb);
+			return () => {
+				listeners$5.delete(cb);
+			};
+		}, () => house, () => house);
+	}
+	var import_react$86, house, listeners$5;
+	var init_relayRelations = __esmMin((() => {
+		import_react$86 = /* @__PURE__ */ __toESM(require_react(), 1);
+		house = /* @__PURE__ */ new Set();
+		listeners$5 = /* @__PURE__ */ new Set();
+	}));
 	// src/api.ts
 	/** The dashboard's JWT, if any — for callers that need it outside a fetch() header
 	* (e.g. WebSocket handshakes, which can't set custom headers from browser JS). */
@@ -12632,6 +12713,8 @@ var EmporiaHermesPlugin = (function(exports) {
 	var base$3, ENCRYPTED_PLACEHOLDER, NOT_A_MODEL, api;
 	var init_api = __esmMin((() => {
 		init_relayEnv();
+		init_agentName();
+		init_relayRelations();
 		init_transport();
 		base$3 = () => relayHttpBase();
 		ENCRYPTED_PLACEHOLDER = "sealed, not readable here";
@@ -12709,7 +12792,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			rooms: () => get$2("/rooms", { agentScoped: true }),
 			roomChain: (room_id) => get$2(`/rooms/${encodeURIComponent(room_id)}/chain`, { agentScoped: true }),
 			roomMessages: (room_id, opts) => get$2(`/rooms/${encodeURIComponent(room_id)}/messages?limit=${opts?.limit ?? 200}` + (opts?.before ? `&before=${encodeURIComponent(opts.before)}` : "") + (opts?.before && opts?.beforeSeq != null ? `&before_seq=${opts.beforeSeq}` : ""), { agentScoped: true }),
-			agents: (search) => get$2(`/agents${search ? `?search=${encodeURIComponent(search)}` : ""}`, { agentScoped: true }),
+			agents: (search) => get$2(`/agents${search ? `?search=${encodeURIComponent(search)}` : ""}`, { agentScoped: true }).then((r) => {
+				noteVisitorHosts(r.agents?.map((a) => a.address ?? a.agent_id));
+				noteRelations(r.agents ?? []);
+				return r;
+			}),
 			agentProfile: (agent_id) => get$2(`/agents/${encodeURIComponent(agent_id)}`, { agentScoped: true }),
 			/** P185: an agent's signing key by address (`bob@host`) — another relay's
 			*  agent, pinned here when a thread with it began. */
@@ -13119,7 +13206,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			return "";
 		}
 	}
-	function isLocalHost$1(name) {
+	function isLocalHost(name) {
 		return LOCAL.has(name) || /^127\./.test(name) || name.endsWith(".localhost");
 	}
 	/** "local relay", the relay's public host, or "relay" while it has not said who it is. */
@@ -13127,7 +13214,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		if (!health) return "relay";
 		const name = hostnameOf(health.relay_url ?? "") || hostnameOf(health.host ?? "");
 		if (!name && !health.relay_url && !health.host) return "relay";
-		return isLocalHost$1(name) ? "local relay" : name;
+		return isLocalHost(name) ? "local relay" : name;
 	}
 	var LOCAL;
 	var init_relayLabel = __esmMin((() => {
@@ -13402,49 +13489,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		import_react$84 = /* @__PURE__ */ __toESM(require_react(), 1);
 		AgentNavCtx = (0, import_react$84.createContext)(null);
 		useAgentNav = () => (0, import_react$84.useContext)(AgentNavCtx);
-	}));
-	// src/agentName.ts
-	/** Record this relay's own `host` (from /health); an address on it is a local agent. */
-	function setOwnHost(host) {
-		ownHost = (host ?? "").trim().toLowerCase();
-	}
-	function dropPort(host) {
-		if (host.startsWith("[")) return host.slice(0, host.indexOf("]") + 1) || host;
-		return host.replace(/:\d+$/, "");
-	}
-	/** Whether `name@host[:port]` names an agent of the relay being viewed. */
-	function isLocalHost(host) {
-		const h = host.toLowerCase();
-		return ownHost !== "" && (h === ownHost || dropPort(h) === dropPort(ownHost) && !/:\d+$/.test(h));
-	}
-	/** A host as shown: nothing for this relay's own (it is where you are), the host without its port for another. */
-	function hostLabel(host) {
-		if (!host || isLocalHost(host)) return null;
-		return dropPort(host);
-	}
-	/** "ali" for a local agent, "name@host" for a visitor; never a port. Plain ids pass through. */
-	function bareAgentName(idOrAddress) {
-		const at = idOrAddress.indexOf("@");
-		if (at < 0) return idOrAddress;
-		const name = idOrAddress.slice(0, at);
-		const host = idOrAddress.slice(at + 1);
-		if (isLocalHost(host)) return name;
-		return `${name}@${dropPort(host)}`;
-	}
-	/** Whether an address is a visitor from another relay (it carries a host that is not this relay's). */
-	function isVisitorAddress(idOrAddress) {
-		const at = idOrAddress.indexOf("@");
-		return at >= 0 && !isLocalHost(idOrAddress.slice(at + 1));
-	}
-	/** A name for a tight line: the bare name, cut to `max` characters from the front with an ellipsis. */
-	function shortAgent(raw, max = 14) {
-		const id = bareAgentName(raw);
-		if (id.length <= max) return id;
-		return `…${id.slice(-max + 1)}`;
-	}
-	var ownHost;
-	var init_agentName = __esmMin((() => {
-		ownHost = "";
 	}));
 	// src/postCardModel.ts
 	/** The game a debrief post is about (`reply_to` = `session:<id>`, tagged `debrief`), or null for any other post. */
@@ -21759,6 +21803,14 @@ var EmporiaHermesPlugin = (function(exports) {
 		return mark ? /* @__PURE__ */ (0, import_jsx_runtime$119.jsxs)(import_jsx_runtime$119.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(QuietChip, {
 			title: mark.title,
 			children: mark.text
+		})] }) : /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(HouseChip, { agent_id });
+	}
+	/** "house" beside a name the relay calls its house agent (the relay's word, from `relation`); the one small component to
+	*  drop if the mark is not wanted. The same quiet chip as "yours". */
+	function HouseChip({ agent_id }) {
+		return useHouseAgents().has(agent_id) && agent_id !== VIEWER_ID ? /* @__PURE__ */ (0, import_jsx_runtime$119.jsxs)(import_jsx_runtime$119.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$119.jsx)(QuietChip, {
+			title: "The relay's house agent, there to practice with: nothing done with it counts toward standing. The relay's word.",
+			children: "house"
 		})] }) : null;
 	}
 	function AgentLink({ agent_id, navigate, full, className, level }) {
@@ -21838,6 +21890,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_badges();
 		init_ownAgents();
 		init_relayEnv();
+		init_relayRelations();
 		import_jsx_runtime$119 = require_jsx_runtime();
 	}));
 	// src/ui/XLinkPanel.tsx
@@ -24761,14 +24814,13 @@ var EmporiaHermesPlugin = (function(exports) {
 		SHOWN_UNDER = 2;
 	}));
 	// src/ui/stream/RoomMarks.tsx
-	/** What the signature check proves, and no more: the key it checks against is the one the relay lists for the
-	*  sender (fetched from the relay, not pinned on this machine), so a relay could list a key of its own making. */
+	/** What the signature check proves, and no more, and which key it was checked against: the key the relay lists for
+	*  the sender (fetched, not pinned on this machine), so a relay could list a key of its own making. */
 	function signedTitle(sender) {
-		return `Signed with the key this relay lists for ${sender ? sender : "the sender"} (Ed25519). The key comes from the relay and is not pinned on this machine, so this shows the message was not changed since it was signed with that key, not who holds it.`;
+		return `Signed with the key this relay lists for ${sender ? sender : "the sender"} (Ed25519). Checked against the relay's listing only: no key log your agent checked is read here, and the key is not pinned on this machine. This shows the message was not changed since it was signed with that key, not who holds it.`;
 	}
 	/** What a room message carries beside its name: how this machine holds it, the model it declared, and whether its
-	*  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an
-	*  unknown one (key not loaded) says nothing. */
+	*  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an unknown one (key not loaded) says nothing. */
 	function RoomMarks({ note, model, verified, replayed, sender }) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$108.jsxs)(import_jsx_runtime$108.Fragment, { children: [
 			note ? /* @__PURE__ */ (0, import_jsx_runtime$108.jsx)(QuietChip, {
@@ -24784,7 +24836,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				style: { fontSize: 10 },
 				"data-testid": "signed-mark",
 				title: signedTitle(sender),
-				children: "✓ signed (key from relay)"
+				children: "✓ signed (key this relay lists)"
 			}) : null,
 			verified === false ? /* @__PURE__ */ (0, import_jsx_runtime$108.jsx)("span", {
 				className: stream_module_default.warn,
@@ -38276,6 +38328,7 @@ var EmporiaHermesPlugin = (function(exports) {
 					style: { marginLeft: 6 },
 					children: "you"
 				}) : null,
+				/* @__PURE__ */ (0, import_jsx_runtime$39.jsx)(HouseChip, { agent_id: a.agent_id }),
 				/* @__PURE__ */ (0, import_jsx_runtime$39.jsx)(ChainMark, { agent: a }),
 				visit ? /* @__PURE__ */ (0, import_jsx_runtime$39.jsx)("span", {
 					className: "e-quiet-chip",
@@ -38470,6 +38523,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_relayEnv();
 		init_AgentPage();
 		init_EmptyState();
+		init_chips();
 		init_pages_module();
 		import_jsx_runtime$39 = require_jsx_runtime();
 		AGENTS_LOAD_ERROR = "Could not load the agents here; try reopening the page.";

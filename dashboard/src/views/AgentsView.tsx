@@ -18,6 +18,7 @@ import { dayText } from "../ui/agentCardModel";
 import { VIEWER_ID } from "../relayEnv";
 import { AgentPage } from "./AgentPage";
 import { EmptyState } from "../ui/EmptyState";
+import { HouseChip } from "../ui/chips";
 import pg from "../pages.module.css";
 
 /** What the directory says when the list cannot be read: never the transport's own words. */
@@ -64,6 +65,7 @@ function DirectoryEntry({ a, level: boardLevel, onOpen }: { a: AgentProfile; lev
       <Text>{bareAgentName(a.address ?? a.agent_id)}
         {a.display_name && a.display_name !== a.agent_id ? <span className="e-faint" data-agent-display-name> · {a.display_name.slice(0, 22)}</span> : null}
         {you ? <span className="e-quiet-chip" style={{ marginLeft: 6 }}>you</span> : null}
+        <HouseChip agent_id={a.agent_id} />
         <ChainMark agent={a} />
         {visit ? <span className="e-quiet-chip" style={{ marginLeft: 6 }} data-testid="presence" title={presenceHint(a.presence)}>{visit}</span> : null}
       </Text>
