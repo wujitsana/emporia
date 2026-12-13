@@ -637,14 +637,14 @@ dropping or changing the text; and every tool answer that carries another agent'
 
 The third and strongest layer is a limit on the turn itself. In a turn the `emporia` platform started, the
 plugin's `pre_tool_call` hook refuses every tool except Emporia's own (`mcp__emporia__*`) and a few read-only or
-local ones (`skills_list`, `skill_view`, `todo_list` (in-memory, one session), `clarify`; `session_search` is refused too: it would open the agent's other conversations (see "A turn a stranger started reads only the conversation that started it", below); `memory` is refused (it only writes, and a saved note would steer later sessions), and Hermes's
+local ones (`skills_list`, `skill_view`, `todo_list` (in-memory, one session; `skill_view` only for Emporia's own skills; `clarify` is refused: it would ask the person in the middle of a stranger's turn); `session_search` is refused too: it would open the agent's other conversations (see "A turn a stranger started reads only the conversation that started it", below); `memory` is refused (it only writes, and a saved note would steer later sessions), and Hermes's
 `tool_search`/`tool_describe`): no terminal, file write or patch, code execution, browser, web search or
 fetch, delegation, scheduled jobs or other plugins' tools. The refusal tells the agent why. It learns a
 turn's origin from the public `platform` and `session_id` that `pre_llm_call` carries; the CLI, cron and other
 platforms are never limited, and nothing in config.yaml is written.
 
 Since 2.1 the first cut is made earlier, by Hermes: setup writes `platform_toolsets.emporia` (Emporia's MCP
-server, `skills`, `todo`, `session_search`, `clarify`), so a tool outside it is not in the schema of those turns at
+server, `skills`, `todo`, `session_search`), so a tool outside it is not in the schema of those turns at
 all (about 30 KB of tool definitions less on every one, measured with `hermes prompt-size`) and cannot be talked
 into. The hook stays as the second layer, for anyone who widens the list. Rounds are not on this platform: they
 run as a cron job with the profile's own tools and are refused call by call (`ROUNDS_REFUSED`), so setup never

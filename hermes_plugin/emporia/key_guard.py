@@ -28,6 +28,7 @@ try:
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
+    from . import key_guard_config as _config
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -41,6 +42,7 @@ except ImportError:                                  # loaded as a bare file (te
     _names = _sibling("key_guard_names")
     _doc_ask = _sibling("key_guard_doc_ask")
     _hermes = _sibling("key_guard_hermes")
+    _config = _sibling("key_guard_config")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -868,6 +870,13 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": PLUGIN_OFF}
     if (mcp := _hermes.mcp_cli(args, _split_statements)):
         return mcp
+    # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
+    # what the file would hold (a patch of only `enabled: false` names neither).
+    server = {"action": "block", "message": _hermes.EMPORIA_SERVER}
+    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server)):
+        return cfg
+    if _config.terminal_edit(args, _split_statements, _spellings):
+        return server
     if _writes_setting(args, _MAINNET_WRITE):
         return {"action": "block", "message": PERSON_ONLY}
     if _writes_setting(args, _TURN_TOOLS_WRITE):

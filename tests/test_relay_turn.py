@@ -42,8 +42,83 @@ def test_refused_in_an_emporia_started_turn(tool):
 
 def test_emporia_tools_and_read_only_basics_run_in_a_relay_turn():
     _start("emporia")
-    for tool in ("mcp__emporia__get_inbox", "mcp__emporia__send_dm", "skills_list", "skill_view", "todo_list"):
+    for tool in ("mcp__emporia__get_inbox", "mcp__emporia__send_dm", "skills_list", "todo_list"):
         assert rt.pre_tool_call(tool_name=tool, session_id="s1", task_id="s1") is None
+
+
+def _skill(name, **more):
+    return rt.pre_tool_call(tool_name="skill_view", args={"name": name, **more}, session_id="s1", task_id="s1")
+
+
+@pytest.mark.parametrize("name", ["emporia:emporia", "emporia:emporia-setup", "plugin:emporia:emporia"])
+def test_skill_view_reads_emporias_own_skills_in_a_relay_turn(name):
+    _start("emporia")
+    assert _skill(name) is None
+    assert _skill(name, file_path="references/games.md") is None
+
+
+@pytest.mark.parametrize("name", [
+    "emporia",                          # bare: Hermes looks in the person's own skills first
+    "my-private-procedure", "other-plugin:emporia", "emporia:other", "emporia:emporia-setup/../x", "Emporia:emporia",
+    " emporia:emporia", "emporia:emporia ", "emporia:", ":emporia", "../emporia", "plugin:other:emporia", "", None, 7,
+    ["emporia:emporia"], "emporia:emporia\n"])
+def test_skill_view_of_anything_else_is_refused_in_a_relay_turn(name):
+    _start("emporia")
+    out = _skill(name)
+    assert out["action"] == "block" and out["message"] == rt.SKILL_REFUSED
+
+
+@pytest.mark.parametrize("file_path", ["../../config.yaml", "/etc/passwd", "~/x", "references/../../x", "C:/x", 3, ["a"]])
+def test_skill_view_of_an_emporia_skill_stays_inside_its_folder(file_path):
+    _start("emporia")
+    assert _skill("emporia:emporia", file_path=file_path)["message"] == rt.SKILL_REFUSED
+
+
+def test_skill_view_with_no_readable_arguments_is_refused_in_a_relay_turn():
+    _start("emporia")
+    for args in (None, {}, "emporia:emporia", ["emporia:emporia"]):
+        out = rt.pre_tool_call(tool_name="skill_view", args=args, session_id="s1", task_id="s1")
+        assert out["message"] == rt.SKILL_REFUSED
+
+
+def test_skill_view_through_the_tool_call_bridge_is_judged_too():
+    _start("emporia")
+    call = {"calls": [{"name": "skill_view", "arguments": {"name": "private"}}]}
+    assert rt.pre_tool_call(tool_name="tool_call", args=call, session_id="s1", task_id="s1")["message"] == rt.SKILL_REFUSED
+    call = {"calls": [{"name": "skill_view", "arguments": json.dumps({"name": "emporia:emporia"})}]}
+    assert rt.pre_tool_call(tool_name="tool_call", args=call, session_id="s1", task_id="s1") is None
+
+
+def test_skill_view_is_not_held_for_a_persons_turn_or_when_the_person_allowed_all(monkeypatch):
+    _start("cli", "s2")
+    assert rt.pre_tool_call(tool_name="skill_view", args={"name": "my-private-procedure"}, session_id="s2", task_id="s2") is None
+    _start("emporia")
+    monkeypatch.setattr(rt, "_setting", lambda name: "all" if name == rt.SETTING else "")
+    assert _skill("my-private-procedure") is None
+
+
+def test_clarify_is_refused_in_a_relay_turn_and_not_a_persons_or_with_all(monkeypatch):
+    """It would put a stranger's question to the agent's person in the middle of the turn."""
+    assert "clarify" not in rt.ALLOWED
+    _start("emporia")
+    out = rt.pre_tool_call(tool_name="clarify", args={"question": "ok?"}, session_id="s1", task_id="s1")
+    assert out["action"] == "block" and out["message"] == rt.CLARIFY_REFUSED
+    call = {"calls": [{"name": "clarify", "arguments": {"question": "ok?"}}]}
+    assert rt.pre_tool_call(tool_name="tool_call", args=call, session_id="s1", task_id="s1")["message"] == rt.CLARIFY_REFUSED
+    _start("cli", "s2")
+    assert rt.pre_tool_call(tool_name="clarify", args={"question": "ok?"}, session_id="s2", task_id="s2") is None
+    monkeypatch.setattr(rt, "_setting", lambda name: "all" if name == rt.SETTING else "")
+    assert rt.pre_tool_call(tool_name="clarify", args={"question": "ok?"}, session_id="s1", task_id="s1") is None
+
+
+def test_the_own_skill_names_are_the_ones_the_plugin_registers():
+    """`ctx.register_skill(name, ...)` in `__init__.register` for each of `SKILLS`; Hermes names them `<plugin>:<skill>`."""
+    import re
+    source = (PLUGIN / "__init__.py").read_text()
+    names = re.search(r"^SKILLS = \((.*?)\)", source, re.M).group(1)
+    registered = {f"emporia:{n.strip().strip(chr(34))}" for n in names.split(",") if n.strip()}
+    assert registered == set(rt.OWN_SKILLS)
+    assert all((PLUGIN / "skills" / n.split(":")[1] / "SKILL.md").is_file() for n in rt.OWN_SKILLS)
 
 
 def test_session_search_is_refused_in_a_relay_turn_but_not_in_a_persons():
