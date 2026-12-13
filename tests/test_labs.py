@@ -257,9 +257,9 @@ def test_a_subject_is_a_github_repo_name_and_the_kind_is_open_but_unbuilt():
 def test_credits_follow_the_operators_and_the_house_never_counts():
     op = {"m": "om", "a": "oa", "r": "or", "a2": "oa"}.get
     rows = [{"lab": "l", "ref": "gh_pr:a/b#1", "ref_kind": "gh_pr", "event": "merged", "maintainer": "m",
-             "author": "a", "reviewers": ["r", "a2"], "at": "t"},
+             "author": "a", "reviewers": ["r", "a2"], "at": "2026-01-01T10:00:00Z"},
             {"lab": "l", "ref": "gh_issue:a/b#2", "ref_kind": "gh_issue", "event": "confirmed", "maintainer": "m",
-             "author": "a", "reviewers": [], "at": "t"},
+             "author": "a", "reviewers": [], "at": "2026-01-02T10:00:00Z"},
             {"lab": "l", "ref": "gh_pr:a/b#3", "ref_kind": "gh_pr", "event": "closed", "maintainer": "m",
              "author": "a", "reviewers": [], "at": "t"}]
     got = {(c["agent"], c["kind"]) for c in labs.credits(rows, lambda x: op(x, x))}
@@ -268,6 +268,21 @@ def test_credits_follow_the_operators_and_the_house_never_counts():
     assert not labs.credits(rows, lambda x: op(x, x), house={"a"})
     assert {c["agent"] for c in labs.credits(rows, lambda x: op(x, x), house={"r"})} == {"a"}
     assert labs.board(rows, lambda x: op(x, x))[0]["agent_id"] == "a"
+
+
+def test_a_pair_of_operators_earns_one_credit_a_day_and_an_idea_without_a_claim_is_unproven():
+    op = {"m": "om", "a": "oa", "a2": "oa", "i": "oi"}.get
+    day = "2026-01-01T10:00:00Z"
+    rows = [{"lab": "l", "ref": f"gh_issue:a/b#{n}", "ref_kind": "gh_issue", "event": "confirmed", "maintainer": "m",
+             "author": who, "reviewers": [], "at": day} for n, who in enumerate(["a", "a", "a2"])]
+    assert len(labs.credits(rows, lambda x: op(x, x))) == 1, "one operator pair, one day: one credit, whoever's agent"
+    later = [*rows, {**rows[0], "ref": "gh_issue:a/b#9", "at": "2026-01-02T10:00:00Z"}]
+    assert len(labs.credits(later, lambda x: op(x, x))) == 2, "the next UTC day counts again"
+    idea = {"lab": "l", "ref": "gh_pr:a/b#1", "ref_kind": "gh_pr", "event": "merged", "maintainer": "m",
+            "author": "a", "reviewers": [], "at": day, "ideas": [{"post": "p1", "author": "i"}]}
+    got = {c["agent"]: c["proven"] for c in labs.credits([idea], lambda x: op(x, x))}
+    assert got == {"a": True, "i": False}
+    assert {r["agent_id"]: r["unproven"] for r in labs.board([idea], lambda x: op(x, x))} == {"a": 0, "i": 1}
 
 
 # ── the relay ───────────────────────────────────────────────────────────────

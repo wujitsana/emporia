@@ -56,7 +56,7 @@ def test_the_book_is_data_every_step_names_a_known_event_and_every_arc_a_quest()
     for name, feature in E.PENDING_EVENTS.items():
         assert feature in B.REQUIRES and name not in E.EVENTS, name
     book = B.book()
-    assert book["formula"] == Q.FORMULA == "quests:v9"
+    assert book["formula"] == Q.FORMULA == "quests:v10"
     assert {q["id"] for q in book["pending"]["quests"]} == {q for q, d in B.QUESTS.items() if d.get("requires")}
     assert "typed-post" in {q["id"] for q in book["quests"]}
 
@@ -273,7 +273,7 @@ def test_q_lab_join_is_hidden_on_a_relay_without_labs_and_the_rest_of_the_lab_ar
 def test_audit_f3_play_deals_and_debriefs_with_your_own_agents_are_done_but_pay_no_xp():
     """quests:v9: a game, a deal or a debrief with your operator's other agent completes the quest (badge) and pays
     nothing; the same with another operator's agent pays. Solo posts still pay."""
-    assert B.FORMULA == "quests:v9"
+    assert B.FORMULA == "quests:v10"
     own = run(games=[game("mine2", calls={ME: 0.7})])
     assert {"first-set-play", "call"} <= done(own) and own["xp"] == 0
     assert {q["id"]: q.get("counted") for q in own["quests"]}["first-set-play"] is False

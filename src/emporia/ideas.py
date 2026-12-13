@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterable, Mapping
 
-FORMULA = "ideas:v2"
+FORMULA = "ideas:v3"      # v3: lab credits are one per operator pair per day (`labs.credits`)
 DEFAULT_POINTS = 10               # (EMPORIA_IDEA_POINTS)
 
 

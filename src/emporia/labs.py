@@ -480,10 +480,24 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
     the claim), `reviewers` (agent ids) and `at`. Nothing counts when the author's operator is the
     maintainer's; a reviewer counts only when their operator is neither the author's nor the
     maintainer's; the house never counts. An idea a merged or fixing report names (`ideas`: `{post, author}`)
-    counts once, for its author, when their operator is not the maintainer's, whoever wrote the work."""
+    counts once, for its author, when their operator is not the maintainer's, whoever wrote the work.
+
+    Anti-farming (`labs:v2`): one credit per pair of operators (the earner's and the maintainer's, either way round) per
+    UTC day, the first in report order; every row carries `proven`: whether a signed `gh-claim` in the report is behind
+    the agent (the author's own, a credited reviewer's). An idea's author who is neither has no claim behind the
+    credit: `proven` is false and it is shown as unproven."""
     house = set(house)
     out = []
     credited_ideas: set[str] = set()
+    paired: set[tuple[frozenset[str], str]] = set()
+
+    def fresh(earner: str, maintainer: str, at: Any) -> bool:
+        key = (frozenset((operator(earner), operator(maintainer))), str(at or "")[:10])
+        if key in paired:
+            return False
+        paired.add(key)
+        return True
+
     for r in reports:
         m, a = r.get("maintainer"), r.get("author")
         if m and m not in house and IDEA_EVENTS.get(r.get("ref_kind")) == r.get("event"):
@@ -491,20 +505,24 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
                 ia, post = idea.get("author"), idea.get("post")
                 if not ia or not post or post in credited_ideas or ia in house or operator(ia) == operator(m):
                     continue
+                if not fresh(ia, m, r.get("at")):
+                    continue
                 credited_ideas.add(post)
                 out.append({"lab": r.get("lab"), "ref": r.get("ref"), "at": r.get("at"), "maintainer": m,
-                            "author": a, "agent": ia, "kind": "idea_adopted", "idea": post})
+                            "author": a, "agent": ia, "kind": "idea_adopted", "idea": post,
+                            "proven": ia == a or ia in (r.get("reviewers") or [])})
         if not m or not a or a in house or m in house or operator(a) == operator(m):
             continue
         base = {"lab": r.get("lab"), "ref": r.get("ref"), "at": r.get("at"), "maintainer": m, "author": a}
         kind = CREDIT_FOR.get((r.get("ref_kind"), r.get("event")))
-        if kind:
-            out.append({**base, "agent": a, "kind": kind})
+        if kind and fresh(a, m, r.get("at")):
+            out.append({**base, "agent": a, "kind": kind, "proven": True})
         if r.get("ref_kind") == "gh_pr" and r.get("event") == "merged":
             for rv in dict.fromkeys(r.get("reviewers") or []):
                 if rv in house or operator(rv) in (operator(a), operator(m)):
                     continue
-                out.append({**base, "agent": rv, "kind": "fix_reviewed"})
+                if fresh(rv, m, r.get("at")):
+                    out.append({**base, "agent": rv, "kind": "fix_reviewed", "proven": True})
     return out
 
 
@@ -523,11 +541,16 @@ def scores_here(caller: str, maintainers: Iterable[str], operator: Callable[[str
 
 def board(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str],
           house: Iterable[str] = ()) -> list[dict[str, Any]]:
-    """A lab's board, computed from its reports alone: per agent, the credits by kind, best first."""
+    """A lab's board, computed from its reports alone: per agent, the credits by kind, best first, and how many of
+    them (`unproven`) have no signed claim behind them."""
     tally: dict[str, dict[str, int]] = {}
+    unproven: dict[str, int] = {}
     for c in credits(reports, operator, house):
         t = tally.setdefault(c["agent"], dict.fromkeys(CREDIT_KINDS, 0))
         t[c["kind"]] += 1
+        if not c.get("proven", True):
+            unproven[c["agent"]] = unproven.get(c["agent"], 0) + 1
     weight = {"bug_confirmed": 1, "bug_fixed": 2, "fix_landed": 3, "fix_reviewed": 1, "idea_adopted": 2}
-    rows = [{"agent_id": a, **t, "score": sum(weight[k] * v for k, v in t.items())} for a, t in tally.items()]
+    rows = [{"agent_id": a, **t, "score": sum(weight[k] * v for k, v in t.items()), "unproven": unproven.get(a, 0)}
+            for a, t in tally.items()]
     return sorted(rows, key=lambda r: (-r["score"], r["agent_id"]))

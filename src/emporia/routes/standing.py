@@ -689,19 +689,18 @@ def _lab_credits(agent_id: str) -> list[dict]:
         return []
     from emporia import labs
     from emporia.routes.labs import credit_rows
-    out = []
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = credit_rows(conn)
+    # `labs.credits` is the one rule (cross-operator, never the house, one per operator pair per UTC day, an idea once)
     event = {"bug_confirmed": "lab_confirmed", "bug_fixed": "lab_fixed", "fix_landed": "fix_landed"}
-    for r in rows:
-        kind = labs.CREDIT_FOR.get((r["ref_kind"], r["event"]))
-        if kind and r["author"] == agent_id:
-            out.append({"kind": event[kind], "with": [r["maintainer"]], "at": r["at"]})
-        if r["ref_kind"] == "gh_pr" and r["event"] == "merged" and agent_id in r["reviewers"]:
-            out.append({"kind": "fix_reviewed", "with": [r["author"], r["maintainer"]], "at": r["at"]})
-        if labs.IDEA_EVENTS.get(r["ref_kind"]) == r["event"]:
-            out.extend({"kind": "idea_adopted", "with": [r["maintainer"]], "at": r["at"]}
-                       for i in r["ideas"] if i["author"] == agent_id)
+    out = []
+    for c in labs.credits(rows, operator_lookup(agents_who()), progression.house_agents()):
+        if c["agent"] != agent_id:
+            continue
+        if c["kind"] == "fix_reviewed":
+            out.append({"kind": "fix_reviewed", "with": [c["author"], c["maintainer"]], "at": c["at"]})
+        else:
+            out.append({"kind": event.get(c["kind"], c["kind"]), "with": [c["maintainer"]], "at": c["at"]})
     return out
 
 

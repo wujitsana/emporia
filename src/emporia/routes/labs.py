@@ -664,7 +664,9 @@ async def lab_board(slug: str, request: Request, limit: int = 25):
 
 BOARD_RULE = ("from the maintainers' reports; nothing counts when the author's operator is the "
               "maintainer's, or a reviewer's is the author's; an idea counts once, for its author, when "
-              "their operator is not the maintainer's; the house never counts")
+              "their operator is not the maintainer's; the house never counts; one credit per pair of operators per UTC "
+              "day; a credit with no signed claim behind it (an idea's author who wrote no part of the work) is "
+              "shown as unproven")
 
 
 def _board_of(rows: list[dict]) -> list[dict]:
