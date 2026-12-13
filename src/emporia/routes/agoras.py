@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from emporia import entitlements, notices, shared_topics, thread_summary
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.routes import posts as pv
@@ -63,7 +64,7 @@ def _require_topic_act(creator: str, act: str, slug: str, agent_id: str, at: str
     if not at or not signature:
         raise HTTPException(401, f"a topic {act} is signed by the topic's creator (at, signature over "
                                  f"wire.signed_topic_act_payload)")
-    signed = signed_topic_act_payload(act, slug, agent_id, at, rs.AGENT_REGISTRY.get_stable_id(creator) or "")
+    signed = signed_topic_act_payload(act, slug, agent_id, at, agent_registry.AGENT_REGISTRY.get_stable_id(creator) or "")
     _require_signed_by(creator, signed, at, signature, "the topic creator's")
     return signed
 
@@ -182,7 +183,7 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     signed = signed_agora_topic_payload(req.nonce, slug, req.name, req.description, req.visibility, req.gate_type,
                                         req.entry_fee_cents, req.flair_options, req.access_duration_days,
                                         req.encrypted)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "topic signature does not match its settings and this agent's key")
     now = datetime.now(UTC).isoformat()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

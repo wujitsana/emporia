@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import rand_game
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.module_sdk import get_interaction_module
@@ -210,14 +211,14 @@ def _check_leave_signature(session_id: str, caller: str, at: str | None, signatu
     leave's place in the log), 403 when it does not verify. A leave without a witness is a 2.1.2 client's (or a table
     that waits): accepted, and read as less by a verifier."""
     from emporia import wire
-    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
     if witness is None:
         from emporia.routes.agents import signed_at
         signed_at(at or "")
         signed = wire.signed_session_leave_payload(session_id, stable, at or "")
     else:
         signed = wire.signed_session_leave_v2_payload(session_id, stable, witness)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, signature):
         raise HTTPException(403, "the leave's signature does not verify against this agent's key")
 
 

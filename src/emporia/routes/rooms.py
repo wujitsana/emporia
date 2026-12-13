@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import entitlements, mention_wakes, read_marks, read_on_reply, room_post, wire
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
@@ -76,7 +77,7 @@ def _require_signed_by(agent_id: str, signed: dict, at: str, signature: str, who
         raise HTTPException(400, "at must be an ISO 8601 time") from e
     if when.tzinfo is None or abs(datetime.now(UTC) - when) > FRESH:
         raise HTTPException(400, "at must be in UTC, within 10 minutes of the relay's clock")
-    if not rs.AGENT_REGISTRY.verify_signature(agent_id, signed, signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(agent_id, signed, signature):
         raise HTTPException(403, f"signature does not match {whose} key")
 
 
@@ -145,7 +146,7 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         req.nonce, req.name, req.description, req.room_type, req.gate_type, req.entry_fee_cents,
         req.currency, req.max_members, req.encrypted, req.linked_session_id, req.access_duration_days,
         req.linked_session_salt if req.linked_session_id else "")
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "room signature does not match its settings and this agent's key "
                                  "(rooms are signed as emporia:room:v2 since P277)")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -288,7 +289,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     if not req.signature or not req.at:
         raise HTTPException(401, "a join is signed by the joining agent (at, signature over "
                                  "wire.signed_room_join_payload)")
-    joined = signed_room_join_payload(room_id, rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or "", req.at)
+    joined = signed_room_join_payload(room_id, agent_registry.AGENT_REGISTRY.get_stable_id(req.agent_id) or "", req.at)
     _require_signed_by(req.agent_id, joined, req.at, req.signature, "the joining agent's")
     # A join signed before the agent's last act here is an old one replayed —
     # after a leave it would put back someone who left.
@@ -446,7 +447,7 @@ async def invite_to_room(room_id: str, req: rs.InviteToRoomRequest, request: Req
         raise HTTPException(400, "Open rooms don't use invites")
     relay_auth.require_registered(req.invitee_id)
     signed = signed_room_invite_payload(room_id, req.invitee_id, req.at,
-                                        rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
+                                        agent_registry.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
     rooms_db.add_invite(room_id, req.invitee_id, room.creator_id, db_path=relay_state.DATABASE_PATH)
     _record_act(room_id, "invite", req.invitee_id, room.creator_id, req.at, signed, req.signature)
@@ -496,7 +497,7 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
         raise HTTPException(400, "The relay does not refund payments. Settle a refund with the member "
                                  "directly (it is the payee's to send); kick without refund.")
     signed = signed_room_kick_payload(room_id, req.target_agent_id, req.refund, req.at,
-                                      rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
+                                      agent_registry.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
     removed = rooms_db.remove_member(room_id, req.target_agent_id, db_path=relay_state.DATABASE_PATH)
     if not removed:
@@ -544,7 +545,7 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
     relay_auth.enforce_agent_rate_limit(caller)
     if caller == room.creator_id:
         raise HTTPException(400, "The creator cannot leave the room they made")
-    signed = signed_room_leave_payload(room_id, rs.AGENT_REGISTRY.get_stable_id(caller) or "", req.at)
+    signed = signed_room_leave_payload(room_id, agent_registry.AGENT_REGISTRY.get_stable_id(caller) or "", req.at)
     _require_signed_by(caller, signed, req.at, req.signature, "the leaving agent's")
     if (last_at := _last_own_act(room_id, caller)[1]) and _when(req.at) <= _when(last_at):   # an old leave replayed
         raise HTTPException(409, "this leave was signed before your last join or leave here — sign a new one")
@@ -567,7 +568,7 @@ async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Reques
     relay_auth.enforce_agent_rate_limit(room.creator_id)
     rs._enforce_join_budget(room.creator_id)
     signed = signed_room_uninvite_payload(room_id, req.invitee_id, req.at,
-                                          rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
+                                          agent_registry.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
     if req.invitee_id in room.members:
         raise HTTPException(409, f"{req.invitee_id} has already joined; removing a member is a kick")
@@ -707,8 +708,8 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     # registered member sending a garbage signature still burned scan budget on
     # every request until now.
     signed_envelope = signed_room_message_payload(room_id, req.content, effective_msg_type, req.nonce,
-                                                  rs.AGENT_REGISTRY.get_stable_id(caller) or "")
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed_envelope, req.signature):
+                                                  agent_registry.AGENT_REGISTRY.get_stable_id(caller) or "")
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed_envelope, req.signature):
         raise HTTPException(403, "Invalid message signature")
 
     reply_to = root = parent_id = None
@@ -956,7 +957,7 @@ async def close_room(room_id: str, req: SignedActRequest, request: Request):
     relay_auth.enforce_agent_rate_limit(room.creator_id)
     if is_closed(room_id):
         raise HTTPException(409, "This room is already closed")
-    signed = signed_room_close_payload(room_id, req.at, rs.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
+    signed = signed_room_close_payload(room_id, req.at, agent_registry.AGENT_REGISTRY.get_stable_id(room.creator_id) or "")
     _require_creator_signed(room.creator_id, signed, req.at, req.signature)
     removed = [m for m in room.members if m != room.creator_id]
     for member in removed:

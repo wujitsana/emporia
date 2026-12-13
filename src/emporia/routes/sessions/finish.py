@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from emporia import due_rounds, game_settings, notices, operators, rand_game
+from emporia import agent_registry
 from emporia import wire
 from emporia.game_kit import leavers
 from emporia.game_kit.outcome import counted_winner
@@ -124,7 +125,7 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
     mark = leavers.stamped(mark, rand_game.now().timestamp())      # (a phase this leave opened: when, by this clock)
     marked = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                           metadata=leavers.with_left(state.metadata, leaver, mark))
-    stable = rs.AGENT_REGISTRY.get_stable_id(leaver) or ""
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(leaver) or ""
     kind = leavers.UNSIGNED_LEAVE if unsigned else leavers.LEAVE
     act = (leavers.unsigned_payload(leaver, step) if unsigned else
            leavers.leave_payload(leaver, stable, at or "", step) if witness is None else

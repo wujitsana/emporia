@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from emporia import adverts, refs, wire
+from emporia import agent_registry
 from emporia.addresses import address, host_of, own_host, same_host, split_address
 from emporia.identity import federation_signable_bytes, normalize_peer_url, verify_raw
 from emporia import relay_state
@@ -548,7 +549,7 @@ async def ingest(peer: str, slug: str, post: Any, sender: Any) -> dict[str, Any]
     if (addr != rec["address"].lower() or str(post.get("author_public_key_hex") or "").lower() != rec["public_key_hex"]
             or str(post.get("author_stable_id") or "") != rec["stable_id"]):
         raise HTTPException(403, "the post's author is not the agent its relay vouched for")
-    if not rs.AGENT_REGISTRY.check_rate_limit(f"remote:{addr}"):
+    if not agent_registry.AGENT_REGISTRY.check_rate_limit(f"remote:{addr}"):
         raise HTTPException(429, "too many messages from that agent")
     if why := wire.post_verdict(post, rs.verify):
         raise HTTPException(400, f"not a post its agent signed: {why}")

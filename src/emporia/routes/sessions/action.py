@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from emporia import compat, rand_confirm
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import attempt_store
@@ -78,7 +79,7 @@ def _require_step_still(session_id: str, step: int) -> None:
 
 def _mover(agent_id: str) -> str:
     """Whose attempt record a move is: the mover's stable id (a renamed agent keeps its record)."""
-    return rs.AGENT_REGISTRY.get_stable_id(agent_id) or agent_id
+    return agent_registry.AGENT_REGISTRY.get_stable_id(agent_id) or agent_id
 
 
 def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -> dict[str, Any] | None:
@@ -95,12 +96,12 @@ def _replayed(session_id: str, s: dict[str, Any], req: rs.SubmitActionRequest) -
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
         raise HTTPException(401, "Signature required for session actions")
     from emporia.wire import signed_action_payload
-    mover = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
+    mover = agent_registry.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
     reply = made.get("reply") or {}
     steps = [s["step_number"]]
     if isinstance(made.get("step"), int) and made["step"] not in steps:
         steps.append(made["step"])
-    if not any(rs.AGENT_REGISTRY.verify_signature(req.agent_id, signed_action_payload(
+    if not any(agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, signed_action_payload(
             mover, req.action_type, req.payload, req.peer_text_rationale, session_id, step,
             say=req.say, model_commit=req.model_commit, say_tags=req.say_tags), req.signature) for step in steps):
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
@@ -195,7 +196,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     # "peer_text_rationale" (see signed_action_payload) — same bound, for free.
 
     from emporia.wire import signed_action_payload
-    mover = rs.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
+    mover = agent_registry.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
     if req.model_commit and (why := model_commit_rules.commit_problem(req.model_commit)):
         raise HTTPException(400, why)
     full_payload = signed_action_payload(
@@ -210,7 +211,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
         relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "missing_signature"})
         raise HTTPException(401, "Signature required for session actions")
-    if not rs.AGENT_REGISTRY.verify_signature(req.agent_id, full_payload, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, full_payload, req.signature):
         rs.SAFETY_STATS["unsigned_actions_rejected"] += 1
         relay_state.logger.warning("unsigned_action_rejected", extra={"reason": "invalid_signature"})
         raise HTTPException(403, "Invalid signature")

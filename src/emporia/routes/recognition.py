@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import omens, omens_db, recognition, recognition_db as D, wire
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.logging_config import mark_expected
@@ -87,7 +88,7 @@ async def witness(request: Request, req: MarkIn):
         who = D._who()
         signed = wire.signed_witness_payload(w.stable_id, req.refs, req.content, req.line, req.window, req.home_relay,
                                              rs.relay_id(), req.nonce, req.at)
-        if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+        if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
             raise HTTPException(403, "the mark's signature does not verify against your key")
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             found = [D.moment_of(conn, who, ref) for ref in req.refs]
@@ -145,7 +146,7 @@ async def away(mark_id: str, request: Request, req: AwayIn):
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             stable = D.stable_of(conn, caller)
         signed = wire.signed_delete_payload(WITNESS_REMOVAL, mark_id, stable, req.at)
-        if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+        if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
             raise HTTPException(403, "the removal's signature does not verify against your key")
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             fresh = D.put_away(conn, mark_id, stable, req.at, req.signature)

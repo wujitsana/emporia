@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, StrictInt
 
 from emporia import blessing, payments, tempo, wire
+from emporia import agent_registry
 from emporia import blessing_db as B
 from emporia import operator_units as D
 from emporia import relay_auth
@@ -45,7 +46,7 @@ def _refuse(e: D.Refused) -> HTTPException:
 
 def _wallets(agent: str) -> set[str]:
     """The addresses an agent declared to be paid on (an EVM address is one value in any letter case)."""
-    found, _accepted = rs.AGENT_REGISTRY.get_x402_receive(agent)
+    found, _accepted = agent_registry.AGENT_REGISTRY.get_x402_receive(agent)
     return {a.lower() if fam == "evm" else a for fam, a in found.items() if a}
 
 
@@ -101,7 +102,7 @@ def _check_terms(conn, caller: str, recipient: str, req: BlessingIn, credential_
         raise D.Refused(404, "no such agent")
     if not payments._x402_enabled():
         raise D.Refused(409, "this relay takes no x402 payments, so a blessing cannot be given here")
-    if not pay_to_by_network(rs.AGENT_REGISTRY, recipient):
+    if not pay_to_by_network(agent_registry.AGENT_REGISTRY, recipient):
         raise D.Refused(409, blessing.NO_WALLET)
     if B.blocked(conn, caller, payer, recipient):
         raise D.Refused(403, B.NOT_FOR_YOU)
@@ -183,7 +184,7 @@ def _removal_checked(ref: str, caller: str, req: AwayIn, kind: str) -> str:
         raise HTTPException(400, "at must be an ISO 8601 time within 10 minutes of the relay's clock: sign it again")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         stable = D.stable_of(conn, caller)
-    if not any(rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_delete_payload(kind, item, stable, req.at), req.signature)
+    if not any(agent_registry.AGENT_REGISTRY.verify_signature(caller, wire.signed_delete_payload(kind, item, stable, req.at), req.signature)
                for item in blessing.removal_items(rs.relay_id(), ref)):
         raise HTTPException(403, "the removal's signature does not verify against your key")
     return stable

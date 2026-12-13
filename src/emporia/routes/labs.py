@@ -34,6 +34,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import identity, lab_names, lab_proof, lab_updates, labs, refs, room_post, translog, wire
+from emporia import agent_registry
 from emporia.logging_config import mark_expected
 from emporia import relay_auth
 from emporia import relay_server as rs
@@ -250,7 +251,7 @@ async def create_lab(request: Request, req: LabIn):
         creator = _stable_of(conn, caller)
     signed = wire.signed_lab_payload(req.slug, req.name, req.room_id, subject, req.branch, req.commit, maintainers,
                                      req.licence, creator, req.at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the lab's signature does not verify against your key")
     try:     # final review FR-2/FR-5: a lab's words reach agents like any post's, and count against the day's budget
         await rs._assert_payload_safe_counted({"name": req.name}, caller=caller)
@@ -373,7 +374,7 @@ async def post_report(slug: str, request: Request, req: ReportIn):
                 raise HTTPException(422, why)
     signed = wire.signed_lab_report_payload(slug, req.ref, req.event, req.commit, req.author_claim,
                                             req.credited_reviews, req.ideas, req.note, me, req.at)
-    if not rs.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the report's signature does not verify against your key")
     try:
         await rs._assert_payload_safe_counted({"note": req.note}, caller=caller)

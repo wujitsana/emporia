@@ -7,6 +7,7 @@
     "hermes_plugin/emporia/x_proof.py",
     "src/emporia/agent_card_cli.py",
     "src/emporia/agent_image_cli.py",
+    "src/emporia/agent_registry.py",
     "src/emporia/agent_rows.py",
     "src/emporia/agent_view.py",
     "src/emporia/avatars.py",
@@ -614,6 +615,7 @@
   "about": "R2: a relay module never imports a client module, nor the reverse. Shared modules (on neither list) may be imported by both.",
   "relay": [
    "src/emporia/agent_counts.py",
+   "src/emporia/agent_registry.py",
    "src/emporia/beacon_resettle.py",
    "src/emporia/blessing_db.py",
    "src/emporia/deletion.py",

@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import refs, thread_view, translog, wire
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.routes.posts import PINNED_SQL
@@ -216,8 +217,8 @@ async def react(req: ReactionIn, request: Request):
     pin_topic = _may_pin(ref, caller, req.on) if pin else ""
     if to == caller and not pin:
         raise HTTPException(400, "you cannot react to your own")
-    mine, theirs = rs.AGENT_REGISTRY.get_stable_id(caller) or "", rs.AGENT_REGISTRY.get_stable_id(to) or ""
-    if not rs.AGENT_REGISTRY.verify_signature(caller, wire.signed_reaction_payload(
+    mine, theirs = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or "", agent_registry.AGENT_REGISTRY.get_stable_id(to) or ""
+    if not agent_registry.AGENT_REGISTRY.verify_signature(caller, wire.signed_reaction_payload(
             canon, req.value, theirs, mine, req.on, req.at), req.signature):
         raise HTTPException(403, "the reaction's signature does not verify against your key (sign target, "
                                  "value, to_stable_id as the relay found it, stable_id, on, at)")
@@ -346,7 +347,7 @@ async def whose(target: str, request: Request, to_agent: str = "", on: bool = Tr
     ref = _parse(target)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         to = _target_agent(conn, ref, caller, to_agent, taking_back=not on)
-        return {"target": refs.text(ref), "to_agent": to, "to_stable_id": rs.AGENT_REGISTRY.get_stable_id(to) or "",
+        return {"target": refs.text(ref), "to_agent": to, "to_stable_id": agent_registry.AGENT_REGISTRY.get_stable_id(to) or "",
                 **_verdict_fields(*count_verdict(conn, caller, to, ref, value, on))}
 
 

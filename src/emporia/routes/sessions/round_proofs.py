@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import attempt_store, beacon, turn_witness, wire
+from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia.session_audit import log_public_receipt
@@ -127,10 +128,10 @@ async def hand_over_round(session_id: str, req: RoundProofRequest, request: Requ
         raise HTTPException(409, f"This game is {s['status']}: a round is handed over to a running one")
     if req.round < 1:
         raise HTTPException(400, "a drand round is a whole number from 1")
-    stable = rs.AGENT_REGISTRY.get_stable_id(caller) or ""
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(caller) or ""
     if why := turn_witness.shape_problem(req.witness):
         raise HTTPException(400, why)
-    if not rs.AGENT_REGISTRY.verify_signature(
+    if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_round_proof_payload(session_id, stable, req.round, req.beacon_signature, req.witness),
             req.signature):
         raise HTTPException(403, "the proof's signature does not verify against this agent's key")

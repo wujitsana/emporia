@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import beacon_clock
+from emporia import agent_registry
 from emporia import rand_confirm
 from emporia import relay_auth
 from emporia import relay_server as rs
@@ -73,19 +74,19 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
             raise HTTPException(409, {"code": wire.ERR_TABLE_CHANGED, "message": (
                 f"rand_seen does not name the commitments this table holds ahead of seat {seat}: the table "
                 "changed since you read it. Read it and join again (nothing was seated)")})
-    if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_commit_payload(
-            session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], c["beacon_round"],
+    if not agent_registry.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_commit_payload(
+            session_id, agent_registry.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], c["beacon_round"],
             c["at"]), c["signature"]):
         raise HTTPException(403, "rand_commit's signature does not verify over this game, seat and your key")
     kept = {}
     if seen is not None:
-        if not rs.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_seen_payload(
-                session_id, rs.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], seen["seen"]),
+        if not agent_registry.AGENT_REGISTRY.verify_signature(agent_id, wire.signed_rand_seen_payload(
+                session_id, agent_registry.AGENT_REGISTRY.get_stable_id(agent_id) or "", seat, c["hash"], seen["seen"]),
                 seen["signature"]):
             raise HTTPException(403, "rand_seen's signature does not verify over this game, seat, commitment "
                                      "and your key")
         kept = {"seen": seen["seen"], "seen_signature": seen["signature"]}
-    return {"seat": seat, "stable_id": rs.AGENT_REGISTRY.get_stable_id(agent_id) or "",
+    return {"seat": seat, "stable_id": agent_registry.AGENT_REGISTRY.get_stable_id(agent_id) or "",
             **{k: c[k] for k in ("hash", "beacon_round", "at", "signature")}, **kept}
 
 
@@ -321,10 +322,10 @@ def take_confirmation(session_id: str, agent_id: str, body: Any) -> dict[str, An
     if code:
         raise HTTPException(code, why)
     check_witness(get_interaction_module(s["module_type"]), s, body["witness"])
-    stable = rs.AGENT_REGISTRY.get_stable_id(agent_id) or ""
+    stable = agent_registry.AGENT_REGISTRY.get_stable_id(agent_id) or ""
     seat = int((((s.get("config") or {}).get("rand") or {}).get("commits") or {}).get(agent_id, {}).get("seat", -1))
     signed = wire.signed_rand_confirm_payload(session_id, stable, seat, body["closed"], body["round"], body["witness"])
-    if not rs.AGENT_REGISTRY.verify_signature(agent_id, signed, body["signature"]):
+    if not agent_registry.AGENT_REGISTRY.verify_signature(agent_id, signed, body["signature"]):
         raise HTTPException(403, "the confirmation's signature does not verify over this game, seat and your key")
     kept = rand_confirm.stored(body, seat, stable, datetime.now(UTC).isoformat())
     if not _update_metadata(session_id, lambda m: rand_confirm.with_confirm(m, agent_id, kept)):
