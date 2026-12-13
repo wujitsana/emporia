@@ -124,6 +124,7 @@ GATE_CHANGED = ("Blocked by Emporia: this scheduled turn started in a profile wh
 GATE_SCRIPT = "emporia_rounds_gate.py"
 
 _lock = threading.Lock()
+_journal_lock = threading.Lock()
 _origin: OrderedDict[str, str] = OrderedDict()   # session or task id -> platform
 _kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person"
 _halted: OrderedDict[str, float] = OrderedDict()  # session or task id of a rounds turn behind a changed gate
@@ -131,6 +132,8 @@ _stamped: dict[str, float] = {}                  # session id -> when its unatte
 _ended: OrderedDict[str, float] = OrderedDict()  # session ids whose turn ended: a late tool call re-makes nothing
 _MAX = 4096
 STATE_FILE, LOG_FILE = "autonomy.json", "autonomous-actions.jsonl"
+JOURNAL_FILE = "turn-journal.jsonl"       # ids only: when a turn started, who started it, each tool it called and the verdict
+JOURNAL_MAX = 256_000
 TURN_TTL = 20 * 60          # a live entry older than this is ignored (a missed post_llm_call)
 #: How often a live unattended turn's entry is stamped again (each tool call, at most this often): its entry then
 #: never lapses while the turn runs, so a person's turn beside it is never read as this one.
@@ -289,6 +292,26 @@ def log_action(origin: str, trigger: str, tool: str, target: str, outcome: str, 
         pass
 
 
+def journal(event: dict) -> None:
+    """One line in the local turn journal ("why did my agent do that"): times, ids, tool names and verdicts. Never a
+    message, a tool argument or a result. Bounded: past JOURNAL_MAX the oldest lines go."""
+    line = json.dumps({"at": round(time.time(), 1), **event}, separators=(",", ":"))
+    try:
+        folder = data_dir()
+        make_folder(folder)
+        path = folder / JOURNAL_FILE
+        with _journal_lock:
+            with open(path, "a") as f:
+                f.write(line + "\n")
+            if path.stat().st_size > JOURNAL_MAX:
+                keep = path.read_text().splitlines()[-(JOURNAL_MAX // 400):]
+                tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+                tmp.write_text("\n".join(keep) + "\n")
+                os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", parent_session_id: str = "",
                  user_message: Any = None, sender_id: str = "", **_ignored: Any) -> None:
     """Note which platform started this session's turn (every turn, so a session that moves is right),
@@ -317,6 +340,9 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         # A turn another agent's message started also records the conversation that woke it: its reads are held to it.
         _note_turn(session_id, kind, sender, narrow,
                    wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" else None)
+    if session_id and kind in ("relay", "rounds"):
+        journal({"ev": "turn", "turn": session_id[:64], "origin": kind, **({"kind": narrow} if narrow else {}),
+                 "sender": sender[:80]})
     if kind == "rounds" and notices.script_changed(_home(), GATE_SCRIPT):    # a rounds turn or any other cron job
         with _lock:
             for key in (session_id, task_id):
@@ -675,6 +701,16 @@ def _wrapped_verdict(session_id: str, task_id: str, args: Any) -> dict | None:
 
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", args: Any = None,
                   **_ignored: Any) -> dict | None:
+    """The guard's verdict (`_verdict`), and one journal line for it in a relay-started or rounds turn."""
+    out = _verdict(tool_name, session_id, task_id, args)
+    kind = autonomous_kind(session_id, task_id)
+    if kind in ("relay", "rounds"):
+        journal({"ev": "tool", "turn": (session_id or task_id)[:64], "tool": (tool_name or "")[:60],
+                 "verdict": "refused" if out else "allowed"})
+    return out
+
+
+def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args: Any = None) -> dict | None:
     """Refuse a side-effecting tool during an autonomous turn (unless a person allowed all); and, in rounds and
     relay-started turns (never a person's own), any X command but the one verification post."""
     name = (tool_name or "").lower()

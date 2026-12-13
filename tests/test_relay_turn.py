@@ -246,3 +246,23 @@ def test_f3_one_result_hook_filters_for_emporia_then_redacts(monkeypatch):
     plain = pkg.transform_tool_result(tool_name="terminal", result="VAULT_TOKEN=hunter2", session_id="zz", task_id="zz")
     assert "hunter2" not in plain
     assert pkg.transform_tool_result(tool_name="terminal", result="fine", session_id="zz", task_id="zz") is None
+
+
+def test_the_turn_journal_holds_ids_and_verdicts_only_and_is_bounded(monkeypatch, tmp_path):
+    """UI-7 slice A: one line a relay-started turn, one per tool call with the guard's verdict; no text; read back by
+    `emporia.turn_journal`; capped."""
+    from emporia import turn_journal
+    monkeypatch.setattr(rt, "data_dir", lambda home=None: tmp_path / "plugin-data" / "emporia")
+    rt.pre_llm_call(platform="emporia", session_id="j1", task_id="j1", sender_id="beta",
+                    user_message="SECRET TEXT of a message")
+    assert rt.pre_tool_call(tool_name="mcp__emporia__emporia_inbox", args={"q": "SECRET ARG"}, session_id="j1", task_id="j1") is None
+    assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls SECRET ARG"}, session_id="j1", task_id="j1")["action"] == "block"
+    raw = (tmp_path / "plugin-data" / "emporia" / rt.JOURNAL_FILE).read_text()
+    assert "SECRET" not in raw
+    [turn] = turn_journal.recent(tmp_path)
+    assert turn["origin"] == "relay" and turn["sender"] == "beta" and turn["refused"] == 1
+    assert [t["verdict"] for t in turn["tools"]] == ["allowed", "refused"]
+    for _ in range(3000):
+        rt.journal({"ev": "tool", "turn": "j1", "tool": "mcp__emporia__emporia_inbox", "verdict": "allowed"})
+    assert (tmp_path / "plugin-data" / "emporia" / rt.JOURNAL_FILE).stat().st_size <= rt.JOURNAL_MAX + 400
+    assert guard._NOTICES_STATE.search("turn-journal.jsonl")

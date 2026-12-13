@@ -34,6 +34,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+PACE_PER_MINUTE = 30       # frame-driven reads (`move_landed`, `session_started`) per relay a minute
+
 logger = logging.getLogger("emporia.autoreveal")
 
 SETTING = "EMPORIA_AUTO_REVEAL"
@@ -192,6 +194,8 @@ class AutoReveal:
         self._done: set[tuple[str, str, int | str]] = set()
         self._notes: dict[str, list[str]] = {}
         self._over: set[str] = set()          # tables seen finished: not looked at again
+        self._reads: dict[str, list[float]] = {}      # per relay: when the frame-driven reads of the last minute were made
+        self._later: dict[tuple[str, str, str], None] = {}      # (kind, relay, session) read over the pace: read once in `look`
 
     # ── what the model is told ────────────────────────────────────────────────────────────────────
     def note_for(self, session_id: str) -> str:
@@ -206,6 +210,22 @@ class AutoReveal:
                 self._done.clear()
             self._done.add(key)
             self._notes.setdefault(session_id, []).append(note)
+
+    def _pace(self, kind: str, relay: str, session_id: str) -> bool:
+        """T-L3: a small bucket per relay for the reads a frame asks for (`PACE_PER_MINUTE` a minute), so a visited relay
+        cannot hold the bridge's thread by sending frames. Over the pace the read is not made now and not lost: it is
+        kept (one entry per kind, relay and table) and made by the next `look`. True: read now."""
+        now = self._clock()
+        with self._guard:
+            recent = [t for t in self._reads.get(relay, []) if now - t < 60.0]
+            if len(recent) < PACE_PER_MINUTE:
+                recent.append(now)
+                self._reads[relay] = recent
+                return True
+            self._reads[relay] = recent
+            if len(self._later) < 400:
+                self._later[(kind, relay, session_id)] = None
+            return False
 
     def _lock(self, name: str) -> threading.Lock:
         with self._guard:
@@ -326,6 +346,8 @@ class AutoReveal:
         with self._lock(tag), self._in(relay):
             if (tag, "confirm", 0) in self._done:
                 return "nothing"
+            if not self._pace("confirm", relay, session_id):
+                return "later"
             try:
                 done = self._confirm(session_id)
             except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read confirms
@@ -344,6 +366,8 @@ class AutoReveal:
         if not self._on() or self._landed is None or not _ID.fullmatch(session_id or ""):
             return "nothing"
         with self._lock(f"{relay}#{session_id}" if relay else session_id), self._in(relay):
+            if not self._pace("landed", relay, session_id):
+                return "later"
             try:
                 return self._landed(session_id)
             except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: the next read notes it
@@ -443,11 +467,20 @@ class AutoReveal:
             return False
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"
 
+    def _catch_up(self) -> None:
+        """The frame-driven reads kept back by `_pace`, made now as far as the pace allows (the rest stay for the next look)."""
+        with self._guard:
+            waiting = list(self._later)
+            self._later.clear()
+        for kind, relay, sid in waiting:
+            (self.landed if kind == "landed" else self.confirm_table)(sid, relay)
+
     def look(self) -> None:
         """The periodic pass, also the first one after a start: finish what is sealed here and due now (a restart in
         the middle of a round, a missed frame). It reads local files first and asks the relay only about those."""
         if not self._on():
             return
+        self._catch_up()
         self.hand_over_held()          # a table held for a round only another machine can read (home relay)
         sessions, lore_waits = self._local()
         for sid in sessions:
