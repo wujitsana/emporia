@@ -164,3 +164,127 @@ def test_the_hub_keeps_the_parsing_it_had(monkeypatch):
 def test_the_fingerprint_default_is_the_hubs_own():
     from emporia import relay_server
     assert relay_config._ROWS["BOT_FINGERPRINTS"].default == relay_server._DEFAULT_FINGERPRINTS
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# One row per name (code-quality plan 3.4, T8)
+# ---------------------------------------------------------------------------------------------------------------
+
+import ast
+import warnings
+
+from emporia import settings_rows
+
+CODE_DIRS = ("src", "hermes_plugin", "scripts")
+LITERAL = re.compile(r"""["'](EMPORIA_[A-Z0-9_]+)["']""")
+
+
+def _python_files():
+    for d in CODE_DIRS:
+        yield from sorted((ROOT / d).rglob("*.py"))
+
+
+def _all_row_names() -> set[str]:
+    named = {s.name for s in reg.all_settings()} | {s.env_name for s in reg.all_settings()} | set(relay_config._ROWS)
+    return {n for n in named if n} | {r.name for r in settings_rows.ROWS} | {r.name for r in settings_rows.PREFIXES}
+
+
+def test_the_new_rows_are_well_formed_and_unique():
+    rows = (*settings_rows.ROWS, *settings_rows.PREFIXES)
+    names = [r.name for r in rows]
+    assert len(names) == len(set(names)), "a name has one row"
+    assert not set(names) & ({s.name for s in reg.all_settings()} | {s.env_name for s in reg.all_settings()}), "a name has one home"
+    assert not set(names) & set(relay_config._ROWS)
+    for r in rows:
+        assert r.kind in ("bool", "int", "float", "str", "path", "list", "prefix"), r.name
+        assert r.who in ("relay operator", "agent operator", "test-only", "internal"), r.name
+        assert r.about and r.name.startswith("EMPORIA_"), r.name
+        assert (r.kind == "prefix") == r.name.endswith("_"), r.name
+
+
+def test_every_emporia_name_the_code_writes_as_a_literal_has_a_row():
+    rowed = _all_row_names()
+    prefixes = tuple(r.name for r in settings_rows.PREFIXES)
+    missing = {}
+    for path in _python_files():
+        for n in LITERAL.findall(path.read_text(errors="ignore")):
+            if n not in rowed:
+                missing.setdefault(n, str(path.relative_to(ROOT)))
+    assert not missing, f"names with no row (add one to settings_rows.ROWS): {missing}"
+    assert all(n.endswith("_") for n in prefixes)
+
+
+def test_the_four_env_int_names_are_relay_settings_that_relay_config_lists_and_checks():
+    for n in ("EMPORIA_MAX_DATA_GB", "EMPORIA_DAILY_WRITE_MB_PER_AGENT", "EMPORIA_DAILY_WRITE_WARN_GB", "EMPORIA_MIN_FREE_DISK_MB"):
+        st = relay_config.BY_NAME[n]
+        assert st.kind == "int" and st.who == "operator"
+        assert relay_config.check(st, "7") == "7"
+        with pytest.raises(ValueError):
+            relay_config.check(st, "many")
+    assert reg.read("EMPORIA_MAX_DATA_GB") == 40 and reg.read("EMPORIA_MIN_FREE_DISK_MB") == 15360
+
+
+def test_settings_read_parses_by_the_rows_kind_and_keeps_each_sites_parse():
+    assert reg.read("EMPORIA_X402_RECONCILE_BLOCKS", {}) == 10000
+    assert reg.read("EMPORIA_X402_RECONCILE_BLOCKS", {"EMPORIA_X402_RECONCILE_BLOCKS": ""}) == 10000
+    with pytest.raises(ValueError):                                        # payments.py reads it with a strict int()
+        reg.read("EMPORIA_X402_RECONCILE_BLOCKS", {"EMPORIA_X402_RECONCILE_BLOCKS": "x"})
+    assert reg.read("EMPORIA_IDEA_POINTS", {"EMPORIA_IDEA_POINTS": "x"}) == 10     # ideas.points() falls back
+    assert reg.read("EMPORIA_PUBLIC_CACHE_SECONDS", {}) == 30.0
+    assert reg.read("EMPORIA_ACCEPT_COPIES", {"EMPORIA_ACCEPT_COPIES": "true"}) is False   # only "1", as the route reads it
+    assert reg.read("EMPORIA_ACCEPT_COPIES", {"EMPORIA_ACCEPT_COPIES": "1"}) is True
+    assert reg.read("EMPORIA_PLEDGES_TRUST", {"EMPORIA_PLEDGES_TRUST": "Yes"}) is True
+    assert reg.read("EMPORIA_READ_STATUS", {}) is True and reg.read("EMPORIA_READ_STATUS", {"EMPORIA_READ_STATUS": "No"}) is False
+    assert reg.read("EMPORIA_LOG_WITNESS", {"EMPORIA_LOG_WITNESS": "never"}) is False
+    assert reg.read("EMPORIA_VISIT_RELAYS", {"EMPORIA_VISIT_RELAYS": "a, b,"}) == ["a", "b"]
+    assert reg.read("EMPORIA_VISIT_POLICY", {}) == "ask"
+
+
+def test_a_name_whose_read_sites_disagree_is_not_given_a_default():
+    disputed = [r for r in settings_rows.ROWS if r.conflict]
+    assert {r.name for r in disputed} == {"EMPORIA_DB_BACKUP_DIR", "EMPORIA_DB_PATH", "EMPORIA_RELAY_TURN_TOOLS"}
+    for r in disputed:
+        with pytest.raises(ValueError):
+            reg.read(r.name, {})
+        assert reg.read(r.name, {}, default="x") == "x"
+    with pytest.raises(KeyError):
+        reg.read("EMPORIA_NO_SUCH_SETTING", {})
+
+
+# T8, second half, as a report: how many reads of a rowed name still bypass `settings.read`. It never fails; a count above
+# the baseline warns, and the baseline is lowered as call sites convert (wave 2C).
+DIRECT_READS_BASELINE = 225   # today's count: reads, pops and setdefaults of a rowed name by literal, outside settings.read
+
+
+def _direct_reads() -> list[str]:
+    rowed = _all_row_names()
+    found = []
+    for path in _python_files():
+        if path.name in ("settings_registry.py",):
+            continue
+        try:
+            tree = ast.parse(path.read_text(errors="ignore"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            name = None
+            if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                f = ast.unparse(node.func)
+                if f in ("os.getenv", "os.environ.get", "os.environ.pop", "os.environ.setdefault"):
+                    name = node.args[0].value
+                elif f in ("env", "env_int", "env_config.env", "env_config.env_int"):
+                    name = "EMPORIA_" + node.args[0].value
+            elif isinstance(node, ast.Subscript) and ast.unparse(node.value) == "os.environ" \
+                    and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                name = node.slice.value
+            if name in rowed:
+                found.append(f"{path.relative_to(ROOT)}:{node.lineno} {name}")
+    return found
+
+
+def test_report_reads_of_a_rowed_name_that_do_not_go_through_settings_read():
+    found = _direct_reads()
+    if len(found) > DIRECT_READS_BASELINE:
+        warnings.warn(f"{len(found)} direct environment reads of a rowed name (baseline {DIRECT_READS_BASELINE}); "
+                      "convert them to settings.read", stacklevel=1)
+    assert isinstance(found, list)
