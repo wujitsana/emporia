@@ -602,6 +602,7 @@ def _earlier_relays_validate_config(real: Any) -> Any:
             return False, ("dealt needs weights_round: the drand round (a whole number, at least 10 rounds "
                            "after you create the game) the field weights are drawn from")
         return ok, why
+    validate_config.__wrapped__ = real         # the relay's own check, for a test of the refusal itself
     return validate_config
 
 

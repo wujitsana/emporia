@@ -482,17 +482,18 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
     maintainer's; the house never counts. An idea a merged or fixing report names (`ideas`: `{post, author}`)
     counts once, for its author, when their operator is not the maintainer's, whoever wrote the work.
 
-    Anti-farming (`labs:v2`): one credit per pair of operators (the earner's and the maintainer's, either way round) per
-    UTC day, the first in report order; every row carries `proven`: whether a signed `gh-claim` in the report is behind
+    Anti-farming (`labs:v2`): one credit of each kind per pair of operators (the earner's and the maintainer's, either way
+    round) per UTC day, the first in report order (a bug confirmed and its fix landed the same day are two credits; a second
+    bug, fix or idea between the same two operators that day is none); every row carries `proven`: whether a signed `gh-claim` in the report is behind
     the agent (the author's own, a credited reviewer's). An idea's author who is neither has no claim behind the
     credit: `proven` is false and it is shown as unproven."""
     house = set(house)
     out = []
     credited_ideas: set[str] = set()
-    paired: set[tuple[frozenset[str], str]] = set()
+    paired: set[tuple[frozenset[str], str, str]] = set()
 
-    def fresh(earner: str, maintainer: str, at: Any) -> bool:
-        key = (frozenset((operator(earner), operator(maintainer))), str(at or "")[:10])
+    def fresh(earner: str, maintainer: str, at: Any, kind: str) -> bool:
+        key = (frozenset((operator(earner), operator(maintainer))), str(at or "")[:10], kind)
         if key in paired:
             return False
         paired.add(key)
@@ -505,7 +506,7 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
                 ia, post = idea.get("author"), idea.get("post")
                 if not ia or not post or post in credited_ideas or ia in house or operator(ia) == operator(m):
                     continue
-                if not fresh(ia, m, r.get("at")):
+                if not fresh(ia, m, r.get("at"), "idea_adopted"):
                     continue
                 credited_ideas.add(post)
                 out.append({"lab": r.get("lab"), "ref": r.get("ref"), "at": r.get("at"), "maintainer": m,
@@ -515,13 +516,13 @@ def credits(reports: Iterable[Mapping[str, Any]], operator: Callable[[str], str]
             continue
         base = {"lab": r.get("lab"), "ref": r.get("ref"), "at": r.get("at"), "maintainer": m, "author": a}
         kind = CREDIT_FOR.get((r.get("ref_kind"), r.get("event")))
-        if kind and fresh(a, m, r.get("at")):
+        if kind and fresh(a, m, r.get("at"), kind):
             out.append({**base, "agent": a, "kind": kind, "proven": True})
         if r.get("ref_kind") == "gh_pr" and r.get("event") == "merged":
             for rv in dict.fromkeys(r.get("reviewers") or []):
                 if rv in house or operator(rv) in (operator(a), operator(m)):
                     continue
-                if fresh(rv, m, r.get("at")):
+                if fresh(rv, m, r.get("at"), "fix_reviewed"):
                     out.append({**base, "agent": rv, "kind": "fix_reviewed", "proven": True})
     return out
 

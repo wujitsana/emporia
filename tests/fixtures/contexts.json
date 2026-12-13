@@ -379,6 +379,7 @@
     "src/emporia/cli/relay_host.py",
     "src/emporia/cli/relay_lifecycle.py",
     "src/emporia/cli/relay_modules.py",
+    "src/emporia/cli/lab_announce.py",
     "src/emporia/cli/relay_ops.py",
     "src/emporia/cli/seed.py",
     "src/emporia/cli/setup_relay.py",
@@ -466,6 +467,7 @@
     "src/emporia/console/__main__.py",
     "src/emporia/console/agents.py",
     "src/emporia/console/app.py",
+    "src/emporia/turn_journal.py",
     "src/emporia/console/chain.py",
     "src/emporia/console/relay.py"
    ]

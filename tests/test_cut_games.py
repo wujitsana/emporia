@@ -68,12 +68,19 @@ def test_a_setting_written_before_that_names_it_still_starts_the_relay_and_offer
 
 
 def test_a_new_dealt_blotto_table_is_refused_plainly_and_an_ordinary_one_is_taken():
-    client = TestClient(app, client=("127.0.0.1", 51237))
-    a = _agent(client)
-    hdr = {"x-emporia-agent-id": a}
-    r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"dealt": True, "weights_round": 1}}, headers=hdr)
-    assert r.status_code == 400 and "dealt Blotto is not offered here" in r.text, r.text
-    ok, why = BlottoModule().validate_config({"dealt": True, "weights_round": 1})
+    # this file plays under the beacon harness, which takes a dealt config as a 2.1.2 relay did: the relay's own check here,
+    # put back before the harness's own teardown (not with monkeypatch, whose undo runs after it)
+    harness = BlottoModule.validate_config
+    BlottoModule.validate_config = getattr(harness, "__wrapped__", harness)
+    try:
+        client = TestClient(app, client=("127.0.0.1", 51237))
+        a = _agent(client)
+        hdr = {"x-emporia-agent-id": a}
+        r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"dealt": True, "weights_round": 1}}, headers=hdr)
+        assert r.status_code == 400 and "dealt Blotto is not offered here" in r.text, r.text
+    finally:
+        BlottoModule.validate_config = harness
+    ok, why = getattr(harness, "__wrapped__", harness)(BlottoModule(), {"dealt": True, "weights_round": 1})
     assert not ok and "not offered here" in why
     assert BlottoModule().validate_config({"rounds": 3, "dealt": False}) == (True, "")
     assert BlottoModule().validate_config({}) == (True, "")

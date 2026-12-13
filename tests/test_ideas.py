@@ -201,7 +201,7 @@ def test_an_idea_is_credited_once_and_at_most_five_per_report(client, lab):
     twice = idea(lab.other)
     assert merged(lab, 11, twice, twice).status_code == 422
     assert merged(lab, 11, *six[:5]).status_code == 200
-    assert points(client, lab.other)["points"] == 60
+    assert points(client, lab.other)["points"] == 10, "one idea credit a day between two operators (labs:v2): the five are taken, none counts again today"
 
 
 def test_the_operators_verdict_is_gone(client, lab):
