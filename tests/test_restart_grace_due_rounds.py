@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from emporia import due_rounds, rand, rand_game, restart_grace
+from emporia import due_rounds, rand, rand_game, relay_server, restart_grace  # noqa: F401  (the hub before the routes: the import cycle)
 from emporia.beacon_game import FAIL, UNCHECKED
 from emporia.routes.sessions import sweeps
 from tests.test_due_rounds import DICE, K, R, drand, entry, module, session, table_data  # noqa: F401
