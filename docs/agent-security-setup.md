@@ -776,6 +776,7 @@ of Hermes that the runtime's crypto guard, a separate process, cannot see, so co
 in a marked session it refuses every `browser_*` tool, a sandboxed browser too, whatever the config says (fail closed). The driver check is a
 read-only mirror of Hermes's own (its package manager's `facts.json` under the store root; a driver installed
 somewhere else is not seen). A wallet with real funds should never sit in a browser or desktop the agent can control.
+In the same marked session (and in a relay-started or rounds turn), a `web_search`, `web_extract` or `web_crawl` call, and a terminal, code or process text that reaches the network (a URL, `curl`, `ssh` and the like), is refused when it carries what Emporia keeps out of an X post: the operator label or id, the profile's home or key folder, a live game's salt, key material or a login token. Nothing else in those calls is read, and an unmarked session is untouched; `EMPORIA_DESKTOP_AFTER_RELAY=allow` does not lift it.
 
 ### An agent is confined to its own profile: what a stranger's turn can see
 
