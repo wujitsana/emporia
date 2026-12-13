@@ -66,7 +66,7 @@ def _tokens(statement: str) -> list[str]:
 
 def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset()):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`;
-    as `python -m hermes_cli.main`, as `$(which hermes)`, and by an alias set in the same text)."""
+    as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same text)."""
     for stmt in statements:
         words, i = _tokens(stmt), 0
         while i < len(words) and (re.match(r"\w+=", words[i]) or words[i].rsplit("/", 1)[-1] in _WRAPPERS
@@ -75,8 +75,8 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset()):
             i += 1
         if i >= len(words):
             continue
-        if words[i].startswith(("$(", "`")):                 # `$(which hermes) config set ...`: the command is built
-            j = next((k for k in range(i, len(words)) if words[k].endswith((")", "`"))), None)
+        if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
+            j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and "hermes" in " ".join(words[i:j + 1]).lower():
                 yield stmt, words[j + 1:]
             continue
@@ -113,6 +113,7 @@ def _digest(text: str) -> str:
     return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
 
 
+_OPENS_SUBST, _TICK = "$" + "(", chr(96)
 _ALIAS = re.compile(r"""\balias\s+(\w+)=['"]?hermes\b""")
 
 
@@ -745,8 +746,7 @@ _READER_OUTPUT = {"sort": ("-o", "--output"), "tree": ("-o",), "less": ("-o", "-
 _SED_WRITES = re.compile(r"(?:^|[;{}/\s])[wW][ \t]+\S")
 #: Words that put a command's own words under another command (read past them to find who leads), and the words of
 #: a shell's control structure: `do rm $f`, `then rm x`, `! rm x`.
-_LEAD_SKIP = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "time", "nohup", "command", "builtin",
-                        "env", "sudo", "doas", "nice", "ionice", "setsid", "stdbuf", "timeout", "exec"})
+_LEAD_SKIP = (_WRAPPERS - {"xargs", "watch"}) | {"do", "then", "else", "elif", "if", "while", "until", "!"}
 #: Statements that only open or close a structure (`for f in P/*.json`): their body is judged on its own.
 _STRUCT = frozenset({"for", "select", "case", "in", "done", "fi", "esac", "function", "{", "}", ";;"})
 _RUNNERS = frozenset({"xargs", "parallel"})
@@ -967,8 +967,8 @@ class _Target:
 
 # -- reading a statement ----------------------------------------------------------------------------------------------
 def _strip_subshells(stmt: str) -> tuple[str, list[str]]:
-    """The statement with each `$(...)`, `<(...)`, `>(...)` and backtick run replaced by one marker character, and the
-    command lines that were inside them. One pass."""
+    """The statement with each command substitution (dollar-paren, the two process-substitution forms, a backtick
+    run) replaced by one marker character, and the command lines that were inside them. One pass."""
     if "$(" not in stmt and "<(" not in stmt and ">(" not in stmt and "`" not in stmt:
         return stmt, []
     out: list[str] = []
@@ -1006,8 +1006,8 @@ def _strip_subshells(stmt: str) -> tuple[str, list[str]]:
 
 def _lead(words: list[str]) -> tuple[int, str]:
     """(index, basename in lowercase) of the command a statement runs: past `NAME=value` words, the words of a shell
-    structure (`do`, `then`, `!`), a glued `(` or `{`, and the wrappers of `_LEAD_SKIP` with their options. ("", end)
-    for a statement that runs nothing (`Q=x`)."""
+    structure (`do`, `then`, a leading bang), a glued `(` or `{`, and the wrappers of `_LEAD_SKIP` with their options.
+    ("", end) for a statement that runs nothing (`Q=x`)."""
     i = 0
     while i < len(words):
         word = words[i].lstrip("({")
@@ -1052,7 +1052,7 @@ class _Statement:
         self.bases, self.target = bases, target
         self.at, self.head = _lead(self.words)
         self.rest = self.words[self.at:]
-        self.marked = bool(self.rest) and "\x01" in self.rest[0]          # `$(echo rm) x`: the command is built
+        self.marked = bool(self.rest) and "\x01" in self.rest[0]          # the command word is a substitution
         self.struct = self.head in _STRUCT
         self.raw = unit or self.head == "sed" or self.head not in _TOKEN_HEADS and self.head not in READERS and self.head != ""
         self.code = unit or bool(_INTERP.match(self.head))
@@ -1198,9 +1198,9 @@ def _statement_blocks(st: _Statement, names_before: bool, names_any: bool) -> bo
         child = next((w for w in st.rest[1:] if not w.startswith("-")), "").rsplit("/", 1)[-1].lower()
         if names_any and child not in READERS:           # `ls P/x | xargs rm`
             return True
-    if names_any and any("\x01" in r for r in st.redirects):     # `echo x >$(echo P)/f`
+    if names_any and any("\x01" in r for r in st.redirects):     # a redirect target built by a substitution
         return True
-    if st.marked and names_any:                          # `$(echo rm) P/x`
+    if st.marked and names_any:                          # a command word built by a substitution
         return True
     if names_before and head and head not in READERS and head not in ("cd", "pushd") and ("$" in st.outer or "{}" in st.outer):
         return True                                      # `for f in P/*; do rm $f; done`
