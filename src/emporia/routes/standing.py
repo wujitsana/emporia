@@ -629,17 +629,32 @@ def _public_games_of(agent_id: str, *, also: tuple[str, ...] = ()) -> list[dict]
     return out
 
 
+_FINISH_RANKS: dict[tuple[str, int], int | None] = {}     # (session_id, games up to its end) -> rank; bounded
+_FINISH_RANKS_MAX = 512
+
+
 def _ladder_finish(game: dict) -> None:
-    """quests:v10: a ladder game's places are read from the game's Craft board now, not from the ranks stored when the
-    challenge was issued: `ladder_finish` = {rank_from (as issued), rank_now (the challenger's rank on the board, or
-    None when it is not on it)}. `quest_engine.ladder_places` turns it into at most 3 places."""
+    """quests:v10: a ladder game's places are read from the game's Craft ladder as it stood when the game ended, not
+    from the ranks stored at issue and not from today's board: `ladder_finish` = {rank_from (as issued), rank_now
+    (the challenger's rank on the ladder computed from the games that ended at or before this one, or None when it
+    is not on it)}. The same records always give the same places: a later loss changes nothing.
+    `quest_engine.ladder_places` turns it into at most 3 places."""
     ch = game.get("challenge")
     if not (isinstance(ch, dict) and ch.get("kind") == "ladder" and game.get("participants")):
         return
-    issued = (ch.get("ladder") or {}).get("rank_from")
-    order = [r["agent_id"] for r in progression.ladder(craft_table()[0], game["module_type"], time.time())]
     me = game["participants"][0]
-    game["ladder_finish"] = {"rank_from": issued, "rank_now": order.index(me) + 1 if me in order else None}
+    _, games, who = craft_table()
+    sid = str(game.get("session_id", ""))
+    end = (progression._ts(game["ended_at"]), sid)
+    upto = [g for g in games if (progression._ts(g["ended_at"]), str(g.get("session_id", ""))) <= end]
+    key = (sid, len(upto))
+    if key not in _FINISH_RANKS:
+        table = progression.craft_ratings(upto, who)
+        order = [r["agent_id"] for r in progression.ladder(table, game["module_type"], end[0])]
+        if len(_FINISH_RANKS) >= _FINISH_RANKS_MAX:
+            _FINISH_RANKS.pop(next(iter(_FINISH_RANKS)))
+        _FINISH_RANKS[key] = order.index(me) + 1 if me in order else None
+    game["ladder_finish"] = {"rank_from": (ch.get("ladder") or {}).get("rank_from"), "rank_now": _FINISH_RANKS[key]}
 
 
 def _expeditions(conn, topic: str, limit: int = 1) -> list:
