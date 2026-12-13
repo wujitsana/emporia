@@ -562,8 +562,12 @@ round covers nothing) reads "unverified" too.
   hours, and its clocks stand still all that time; what keeps that from being a long freeze is B-LOST-4: the bridge of ANY seat
   that can read drand hands the round over within `HELD_LOOK_EVERY_S` (2 minutes), and the hold ends. A seat with no bridge hands
   it over on its next read of the table, as before. The hold is still the relay's fact (B-HOLD-2) and still never decides a draw.
-  Known residual (found 12-13): a table held to due rounds gets no restart grace (`restart_grace.py` spares only relay-clock
-  tables): relay downtime past its due round can time a seat out. To be fixed with a hold-style mark.
+  The relay's own downtime is such a hold too: a table held to due rounds that was running when the relay started, and whose
+  due round fell while the relay was down (or falls inside the grace after start), gets the wait mark at the start
+  (`sweeps.hold_for_restart`, `due_rounds.restart_hold`; the start is the release, since the relay stores no time of going
+  down), so its due round counts from the first round after the start and no seat is timed out for a move it could not
+  deliver. A mark only moves a due round later, never touches a table that is not marked or was made after the start, and an
+  end that rests on it reads "unverified" in every reader, never "ok" (B-HOLD-2).
 
 ### B-HOLD-2
 - **Rule:** The mark of a wait is the relay's fact: it is kept in `state.metadata`, never in `state.data`, and no
@@ -1323,7 +1327,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-TURN-5 | `tests/test_tesseract_v2.py::test_the_round_of_a_v2_draw_is_the_same_whoever_acted` | the relay's times: `tests/test_tesseract_v2.py::test_the_relays_times_never_move_a_v2_draw`; v1's rule: `tests/test_beacon_refusals_seats.py::test_a_flagged_table_with_a_silent_sealer_takes_the_deadline_round`; a real v2 table and the H1 forgery: `tests/test_tesseract_v2.py::test_an_honest_v2_table_reads_ok_and_the_relays_clock_moved_changes_nothing_the_draws_rest_on` |
 | B-TURN-6 | `tests/test_beacon_review_verifier.py::test_a_tesseract_round_with_a_seat_that_sealed_and_did_not_open_is_the_relays_word` | |
 | B-TURN-7 | `tests/test_rand_turns.py::test_the_gate_round_is_fetched_and_stored_under_beacons` | |
-| B-HOLD-1 | `tests/test_beacon_wait.py::test_a_game_waits_for_an_unread_beacon_round_and_then_completes` | |
+| B-HOLD-1 | `tests/test_beacon_wait.py::test_a_game_waits_for_an_unread_beacon_round_and_then_completes` | the relay's downtime: `tests/test_restart_grace_due_rounds.py::test_a_marked_table_running_at_start_whose_due_round_passed_in_the_downtime_counts_it_from_the_start_and_reads_unverified`; never earlier, never another table: `tests/test_restart_grace_due_rounds.py::test_a_hold_never_moves_a_due_round_earlier_and_a_table_not_due_by_then_is_left_alone`; a mark with no restart: `tests/test_restart_grace_due_rounds.py::test_a_hold_that_claims_a_downtime_with_no_restart_reads_unverified_and_is_never_ok` |
 | B-HOLD-2 | `tests/test_tesseract_v2.py::test_a_wait_mark_is_read_from_the_metadata_never_from_the_data` | a held Tesseract table: `tests/test_beacon_wait.py::test_a_tesseract_table_waits_for_its_unread_first_round_and_its_clock_starts_when_it_is_read`; `tests/test_verify_safe_ends.py::test_a_game_that_waited_for_a_round_and_then_ended_on_the_clock_still_verifies` |
 | B-HOLD-3 | `tests/test_beacon_relay_waits.py::test_a_game_that_is_not_clocked_by_phases_ends_when_its_last_round_lands_by_the_wake_on_the_sweeps_path` | `tests/test_beacon_contract.py::test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_one_voids` |
 | B-HOLD-4 | `tests/test_beacon_contract.py::test_6_a_late_round_holds_the_clocks_and_wakes_the_seats_waited_on_a_lost_one_voids` | |

@@ -175,11 +175,37 @@ async def _end_on_time(module, s: dict) -> str:
 
 def _spared_for_restart(module, session_id: str, state: SessionState, outcome: Any) -> bool:
     """Whether an end on a move limit waits because the relay started a moment ago (`restart_grace`): a seat is never timed
-    out for the relay's downtime. Never a table held to due rounds (its end is a drand round, B-DUE-1: downtime moves
-    nothing there), and never an end that is not a deadline's (a win, a seat's own leave)."""
+    out for the relay's downtime. Never a table held to due rounds (its end is a drand round, B-DUE-1: its downtime is a
+    hold instead, `hold_for_restart`), and never an end that is not a deadline's (a win, a seat's own leave)."""
     if due_rounds.keeps_to_rounds(module, state.metadata) or not due_rounds.deadline_term(outcome):
         return False
     return restart_grace.in_grace(session_id, state.data.get("move_time_limit_s"))
+
+
+def hold_for_restart(module, s: dict) -> bool:
+    """A table held to due rounds that was running when the relay started: the relay's own downtime is a hold on it
+    (B-HOLD-1). If its due round fell while the relay was down (or falls inside the grace after start), the wait mark
+    (`rand_game.note_wait`, the mark a hold on an unread round leaves) is put at the start, so the due round counts from the
+    first round after it (`due_rounds.counted_from`) and the seat is not timed out for a move it could not deliver. The
+    relay's word: it only moves a due round later, and an end that rests on it reads "unverified" in every reader
+    (`due_rounds.held_end`). The start is the release of the downtime (a relay keeps no record of when it went down; the
+    start is the latest honest value, and a later release only moves the deadline further, never earlier). True when it wrote a mark."""
+    started = restart_grace.STARTED_AT
+    if started is None:
+        return False
+    state = SessionState.from_dict(s["state"])
+    found = due_rounds.restart_hold(module, state.data, state.metadata, started,
+                                    restart_grace.grace_s(state.data.get("move_time_limit_s")))
+    if found is None:
+        return False
+    rnd, mark = found
+    data, meta = rand_game.note_wait(s["state"]["data"], s["state"].get("metadata") or {}, rnd, mark, None)    # no clock key: only the mark
+    stored = {**s["state"], "data": data, "metadata": meta}
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
+                     (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"], s["step_number"]))
+    relay_state.logger.info("restart_hold", extra={"session_id": s["session_id"], "round": rnd})
+    return True
 
 
 def rearm_timers(limit: int = 200) -> int:
@@ -194,6 +220,8 @@ def rearm_timers(limit: int = 200) -> int:
         for s in rs.active_sessions_of(module_type, limit):
             try:
                 running.append(s["session_id"])
+                if due_rounds.keeps_to_rounds(module, (s.get("state") or {}).get("metadata")):
+                    hold_for_restart(module, s)      # the downtime is a hold on a table held to due rounds (B-HOLD-1)
                 _watch_table(s["session_id"], module)
                 n += 1
             except Exception:  # noqa: BLE001 — the sweep tries again

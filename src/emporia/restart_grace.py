@@ -8,8 +8,9 @@ reads every other fact as usual.
 
 The grace is `min(GRACE_CAP_S, the table's move limit)`: two minutes is long enough for clients to reconnect and send what
 they held (the bridge reconnects within seconds), and a table whose whole move limit is shorter than that is not owed more
-than one limit. A table held to due rounds (B-DUE-1) is outside it: its end is a drand round, published or not, and
-downtime neither moves that round nor delays its end by the relay's clock (B-DUE-2, B-HOLD-1 keep it as they were).
+than one limit. A table held to due rounds (B-DUE-1) is outside it: its end is a drand round, published or not, and the relay's clock does
+not delay it. Its downtime is a hold instead (B-HOLD-1, `sweeps.hold_for_restart`): the start is written as a wait mark, so
+the due round counts from the first round after it, and an end that rests on that reads "unverified", never "ok".
 """
 
 from __future__ import annotations

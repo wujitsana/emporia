@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from emporia import clock_rounds, rand_game, round_gate
+from emporia import clock_rounds, rand, rand_game, round_gate
 
 CHAINED, PHASE, BANK = "chained", "phase", "bank"
 KINDS = (CHAINED, PHASE, BANK)
@@ -85,6 +85,44 @@ def due_round(kind: str, data: Mapping[str, Any], *, index: int = 0, phase: int 
         return clock_rounds.bank_due(counted_from(data, table), index, limit)
     except (ValueError, TypeError):
         return None
+
+
+def counted_round(kind: str, data: Mapping[str, Any]) -> int | None:
+    """The round the due round of the act the table waits on counts from (before any hold): the table's round, or for a
+    chained game the round the last move named. The round a wait mark must be keyed by to move that due round."""
+    table = table_round(data)
+    if table is None or kind not in KINDS:
+        return None
+    if kind == CHAINED:
+        moves = data.get("moves") or []
+        named = moves[-1].get("round") if moves and isinstance(moves[-1], Mapping) else None
+        return named if clock_rounds.is_round(named) else table
+    return table
+
+
+def restart_hold(module: Any, data: Mapping[str, Any], metadata: Mapping[str, Any] | None, started_at: float, grace_s: float,
+                 ) -> tuple[int, float] | None:
+    """`(round, mark)` for the wait mark that treats the relay's own downtime as a hold on a marked table found running at a
+    start (B-HOLD-1), or None when nothing changes. `started_at`: when this relay process started, the release of the
+    downtime. The table's due round (read with the marks it already has) falls no later than `grace_s` after the start (so the
+    relay was down across it, or it falls in the grace): the deadline then counts from the first round after the start
+    (`counted_from`, the same mark a hold on an unread round leaves), so the seat is not timed out for a move it could not
+    deliver. Never a table that is not marked or has no due round; never a mark that would move the due round earlier (it
+    must be later than the mark the table already has). `data`: the stored state data."""
+    if not keeps_to_rounds(module, metadata):
+        return None
+    ruled = rand_game.ruled(dict(data), dict(metadata or {}))
+    base = counted_round(module.CLOCK_ROUNDS, ruled)
+    due = module.due_round(ruled)
+    if base is None or due is None or isinstance(started_at, bool) or started_at != started_at:
+        return None
+    if rand.round_time(int(due)) > started_at + max(float(grace_s), 0.0):
+        return None
+    had = rand_game.wait_mark(ruled, base)
+    if round_gate.held_from(base, started_at, rand_game.BEACON_GIVE_UP_S) <= round_gate.held_from(
+            base, had, rand_game.BEACON_GIVE_UP_S):
+        return None          # the mark would not move the due round later (or the downtime is past the give-up)
+    return base, max(float(started_at), had)
 
 
 def act_dues(kind: str, data: Mapping[str, Any], acts: list[Mapping[str, Any]], phase_of: Callable[[Mapping[str, Any]], int],
