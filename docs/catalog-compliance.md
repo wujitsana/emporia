@@ -44,7 +44,7 @@ runtime it installs.
 | 11 | Credentials through Hermes | pass | Every profile setting and key is read and written through Hermes. The MCP server gets them as `${NAME}`. Nothing opens a profile's `.env` or `auth.json`. No Nous token is read or sent. |
 | 12 | Approvals, unattended runs | pass | No child inherits an approval bypass. No install or delete is forced past Hermes's own question (`--force` and `--yes` are gone). Nothing waits on a terminal that is not there; a docker or sudo hosting step needs a terminal and a yes. |
 | 13 | Disclosure | pass | The README and PR text disclose network calls, background processes, reads outside plugin-data, every file written (config.yaml isolation settings, each plugin-data file, `log_states.json`, `log_witness.json`, `notices_state.json`, the notices script), shell commands and stored credentials. 2.1 additions, each in both: the daily log check (the agent's own relay only, nothing else contacted), the opt-in notices job, `update` (prints commands, never installs), automatic opens and reveals (also on relays the agent visits), the bridge's log files, the setup snapshot sent with a game create or join, and standing statements (relay to relay). 2.1.1 additions, each in both: the one transaction of `update-8004-image` (`--from-agent-wallet --max-gas`) and its `--browser` page, the platform allowed-user reads that tell the person from a guest (`turn_kinds.py`), guest turns and `EMPORIA_PERSON_SENDERS`, `person-jobs.json` and `--mark-job`, the sign-in renewal at 80% with the replay of missed replies, mentions and DMs, the Desktop notify switches, `EMPORIA_DAILY_MOVE_TURNS` and `EMPORIA_PLAYBOOK_AUTONOMOUS_RELAY_SPEND_CENTS_PER_DAY`, blessings and their record `<wallet>.blessings.json`, the `made-by-setup` mark on a profile setup made, and setup asking the relay you name whether a name is free (only the name is sent). 2.1.2 additions, each in both: the agent-tool mark, the Hermes-started turn and review limits, `cron/jobs.json` read by doctor, `hermes auth list`, the skills move to `backups/emporia`, `*.world.<game>.json`; removed: escrow, chess, 2.0.1. |
-| 14 | Compatibility metadata | pass | `requires_hermes: ">=0.23.0"` in both places: the oldest Hermes the plugin code needs (the turn cap's `pre_llm_call` block, the MCP price declarations, `hermes cron --catch-up`). Hermes 0.23.1 is only the first release whose catalog lists Emporia (a visibility floor, `hermes_version.MIN_VERSION`), not a code requirement; setup and doctor say so. `version` 2.1.2 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
+| 14 | Compatibility metadata | pass | `requires_hermes: ">=1.0.0"` in both places (2.1.3; it was `>=0.23.0`): Hermes 1.0 is the release the plugin is tested on, and operators keep Hermes current. The code's older needs (the turn cap's `pre_llm_call` block, 0.22.6; the MCP price declarations and `hermes cron --catch-up`, 0.23.0) sit under it. `hermes_version.MIN_VERSION` is the same 1.0.0; setup and doctor print the upgrade step. `version` 2.1.3 is the same in `plugin.yaml`, the dashboard manifest, the entry, the runtime package (`pyproject.toml`, `emporia.__version__`) and the built bundles; `tests/test_version_single.py` fails if any differs. |
 | 15 | No skins/forks of bundled | pass | Not a bundled plugin. |
 | 16 | One listing per lineage | pass | Original work. |
 | 17 | No unscannable payloads | pass | A header scan of every tracked file at each release commit (the counts at each pin are in the release notes) (all regular files; none is a link) found no ELF, Mach-O, PE, wasm, archive or bytecode. The tab, Desktop and console bundles are all unminified source. |
@@ -181,7 +181,7 @@ neither a hook, a tool, middleware nor a declared capability: it is not a row of
 (`hermes_cli/plugin_capabilities.py`), `hermes plugins validate`'s probe records only tools, hooks and middleware,
 and the re-pin consent in `hermes plugins update` compares only declared capabilities, tools, hooks, Python
 dependencies, sign-in and the Desktop half (`hermes_cli/plugins_cmd_catalog.py:plugin_surface`). So the entry
-does not change and an update asks nothing new. (Hermes older than 0.23.0 is already refused by `requires_hermes`.)
+does not change and an update asks nothing new. (Hermes older than 1.0.0 is already refused by `requires_hermes`.)
 
 2.1.2 adds three callbacks on hooks already declared (`session_facts.py`: `pre_tool_call`, `pre_llm_call`,
 `post_compaction`, reading Hermes 0.23.6's `ctx.turn_origin()` and `ctx.fork_origin()` and, where Hermes has them,
@@ -476,18 +476,17 @@ terminal, which the key guard blocks from the agent; the README says so.
 ### 14. Compatibility metadata — pass
 - **As of Hermes 0.23.6 (checked 2026-12-03): 20 rules, unchanged in number.** Rule 14's wording changed: CI runs
   `hermes plugins validate --install-deps` on the PR's own Hermes, and for an entry whose `requires_hermes` excludes
-  that Hermes only the import probe may fail. Ours is `>=0.23.0`, so the plugin has to import on current main, and it
+  that Hermes only the import probe may fail. Ours is `>=1.0.0` (since 2.1.3), so the plugin has to import on current main, and it
   does. The validator also gained format checks (`scripts/ci/catalog_entry_fields.py`): `requires_hermes` must be
-  comparator clauses (ours, `">=0.23.0"` in `plugin.yaml` and the entry, is one) and `platforms` only `linux`,
+  comparator clauses (ours, `">=1.0.0"` in `plugin.yaml` and the entry, is one) and `platforms` only `linux`,
   `macos`, `windows` (the entry's `platforms: [linux, macos]` passes). Re-run the validator and the scan at the pin.
-- `requires_hermes: ">=0.23.0"` is in `plugin.yaml` and the entry. It is the oldest Hermes release the code needs
-  (v0.23.0, 2026-11-05): the plugin writes the MCP price declarations (`tool_costs`, `spend_limit`)
-  and passes `hermes cron --catch-up`, both new in 0.23.0, besides the turn cap's
-  `pre_llm_call` block (0.22.6). Nothing in the code needs 0.23.1: that release only fixed Hermes's catalog index
-  (it passed a 2 MiB read cap), so a person on 0.23.0 can run Emporia from the URL install but cannot find it in the
-  catalog. The runtime's `hermes_version.MIN_VERSION` (0.23.1) is that visibility floor, used for the hint setup and
-  doctor print; `requires_hermes` is the code's floor.
-- The entry's `version: "2.1.2"` is `plugin.yaml`'s, the dashboard manifest's, the Desktop page's and the runtime
+- `requires_hermes: ">=1.0.0"` is in `plugin.yaml` and the entry (2.1.3; 2.1.2 had `>=0.23.0`). Hermes 1.0 is the
+  release the plugin is tested on, and the guard for 1.0's connection manager (`manage_connections`, `setup_mcp`,
+  `hermes mcp`) assumes it; operators keep Hermes current. The code's older needs sit under it: the MCP price
+  declarations (`tool_costs`, `spend_limit`) and `hermes cron --catch-up` (0.23.0) and the turn cap's
+  `pre_llm_call` block (0.22.6). The runtime's `hermes_version.MIN_VERSION` is the same 1.0.0, used for the upgrade
+  step setup and doctor print.
+- The entry's `version: "2.1.3"` is `plugin.yaml`'s, the dashboard manifest's, the Desktop page's and the runtime
   package's (`pyproject.toml`, `emporia.__version__`, which the relay reports). `tests/test_version_single.py`
   keeps them one number.
 
