@@ -2771,6 +2771,8 @@ async def lifespan(app: FastAPI):
     else:
         _warn_if_log_left_off()
     # Runs unconditionally: unlike the federation loop (gated on peers), every relay has sessions to sweep.
+    from emporia import restart_grace
+    restart_grace.mark_started()       # RANK9: the grace after a start counts from here
     _SESSION_SWEEP_TASK = asyncio.create_task(_session_sweep_loop())
     globals()["_BEACON_CLOCK_TASK"] = asyncio.create_task(_beacon_clock_loop())     # its clock against the beacon
     # P23-3: only started when peers are actually configured -- a standalone
@@ -4011,8 +4013,16 @@ async def _session_sweep_loop() -> None:
     EMPORIA_PAYOUT_RECONCILE_INTERVAL_SECONDS (default 300 s; the setting keeps its old name). Same shape as
     _sweep_loop(), including N12-1's rule that one raise must not end the loop for the life of the process.
     """
+    from emporia import restart_grace
+    try:
+        from emporia.routes.sessions import rearm_timers
+        rearm_timers()      # the timers a restart lost, from what is stored (RANK9)
+    except Exception:
+        logger.exception("Re-arming the table timers failed — the sweep will do it table by table")
+    wait = min(restart_grace.FIRST_PASS_S, _SESSION_SWEEP_INTERVAL_SECONDS)     # the first pass soon after start
     while True:
-        await asyncio.sleep(_SESSION_SWEEP_INTERVAL_SECONDS)
+        await asyncio.sleep(wait)
+        wait = _SESSION_SWEEP_INTERVAL_SECONDS
         try:
             counts: dict[str, int] = {}
             # P112: service sessions whose deadline passed with nobody acting.
