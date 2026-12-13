@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # The operator's settings (relay URL, escrow, …) before anything reads them.
+    # The operator's settings (relay URL, …) before anything reads them.
     from emporia.config import load_profile_dotenv
     if (sys.argv[1:2] if argv is None else argv[:1]) != ["quickstart"]:    # the quickstart reads nothing of yours
         load_profile_dotenv()
@@ -61,9 +61,6 @@ def main(argv: list[str] | None = None) -> int:
         print(text)                    # `agent init --help`: init's own options, not the whole `agent` command's
         return 0
     args = build_parser().parse_args(argv)
-    if getattr(args, "escrow", None) is True:
-        print(ESCROW_OFF_MESSAGE)
-        return 2
     try:
         return args.func(args)
     except Cancelled:
@@ -79,7 +76,6 @@ def main(argv: list[str] | None = None) -> int:
 from emporia.cli.doctor_hardening import cmd_doctor
 from emporia.cli.menu import cmd_menu
 from emporia.cli.seed import cmd_register, cmd_welcome
-from emporia.cli.setup_relay import ESCROW_OFF_MESSAGE
 from emporia.cli.update import cmd_update
 from emporia.cli.parser_agent import add_agent_parsers, add_agent_routine_parsers, add_agent_settings_parsers
 from emporia.cli.parser_relay import add_operator_parsers, add_relay_ops_parsers, add_relay_parsers

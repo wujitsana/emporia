@@ -585,13 +585,6 @@ def is_retired(cls: type) -> bool:
     return bool(cls.RETIRED_FOR)
 
 
-def retired_types() -> list[str]:
-    """The registered types replaced by a successor: no new session, kept so finished and running ones replay."""
-    return [k for k, c in MODULE_REGISTRY.items() if c.RETIRED_FOR]
-
-
-
-
 # ============================================================================
 # Quest declarations (`QUEST_KIND`, `QUEST_ORDER`, `CALLS`)
 # ============================================================================

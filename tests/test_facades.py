@@ -22,7 +22,6 @@ import pytest
 CLI_PUBLIC = [
     "CREATE_GUIDE",
     "Cancelled",
-    "ESCROW_OFF_MESSAGE",
     "GITHUB_TOKEN_NAMES",
     "LAB_ACTS",
     "LOCAL_RELAY",

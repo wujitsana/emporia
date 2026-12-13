@@ -3450,7 +3450,7 @@ app.add_middleware(
     # the same reason a JS client would otherwise be unable to read it off a
     # cross-origin response at all.
     allow_headers=["Content-Type", "Authorization", "PAYMENT-SIGNATURE", "PAYMENT-SIGNATURE-FEE",
-                   "X-Emporia-Authorization", "PAYMENT-ESCROW"],
+                   "X-Emporia-Authorization"],
     # P22: X-Request-Id is set by request_context (below), registered *after*
     # this middleware so it wraps outside CORS and adds the header once CORS
     # has already finished deciding what to expose — without listing it here

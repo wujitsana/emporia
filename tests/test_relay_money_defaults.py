@@ -1,5 +1,5 @@
 """A relay's money by default: x402 payments only, paid agent to agent through the PayAI
-facilitator; the fee address is optional (blank: no fee); escrow is off in 2.1 (--escrow is refused)."""
+facilitator; the fee address is optional (blank: no fee); escrow is off in 2.1 (the --escrow flag is gone)."""
 import os
 from unittest.mock import patch
 
@@ -59,20 +59,15 @@ def test_setup_relay_takes_a_fee_address_without_escrow(relay_profile):
     assert env["EMPORIA_FEE_ADDRESS"] == FEE and "EMPORIA_ESCROW_NETWORK" not in env
 
 
-def test_escrow_is_refused_and_old_settings_are_cleared(relay_profile, capsys):
+def test_old_escrow_settings_are_cleared(relay_profile):
     op = relay_profile
-    with patch.dict(os.environ):
-        assert cli.main(["setup", "relay", "--escrow", "--fee-receiver", FEE, "--yes"]) == 2
-    out = capsys.readouterr().out
-    assert "escrow was removed in 2.1.2" in out and "never decides who gets paid" in out
+    with pytest.raises(SystemExit):
+        cli.main(["setup", "relay", "--escrow", "--fee-receiver", FEE, "--yes"])   # the flag is gone
     assert "EMPORIA_ESCROW_NETWORK" not in _env(op), "nothing written"
     (op / ".env").write_text("EMPORIA_ESCROW_NETWORK=eip155:84532\n")
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", FEE, "--yes"]) == 0
     assert _env(op)["EMPORIA_ESCROW_NETWORK"] == "", "a money setup clears the removed setting"
-    with patch.dict(os.environ):
-        assert cli.main(["setup", "relay", "--no-escrow", "--fee-receiver", FEE, "--yes"]) == 0
-    assert _env(op)["EMPORIA_ESCROW_NETWORK"] == "", "--no-escrow is harmless and clears it"
 
 
 def test_in_a_terminal_enter_means_no_fee_and_escrow_is_not_asked(relay_profile, monkeypatch, capsys):
@@ -119,7 +114,7 @@ def test_a_blank_fee_address_keeps_money_on_with_no_fee(tmp_path, monkeypatch):
     assert "EMPORIA_FEE_ADDRESS" not in env and not any(k.startswith("EMPORIA_ESCROW_") for k in env)
 
 
-def test_a_hosted_relays_escrow_flag_is_refused(tmp_path, monkeypatch):
+def test_a_hosted_relay_takes_no_escrow_flag(tmp_path, monkeypatch):
     folder = tmp_path / "hosted"
     folder.mkdir()
     (folder / ".env").write_text("")
@@ -128,10 +123,9 @@ def test_a_hosted_relays_escrow_flag_is_refused(tmp_path, monkeypatch):
     assert cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--fee-receiver", FEE,
                      "--yes"]) == 0
     assert "EMPORIA_ESCROW_NETWORK" not in _env(folder)
-    assert cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--escrow", "--yes"]) == 2
+    with pytest.raises(SystemExit):
+        cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--escrow", "--yes"])
     assert "EMPORIA_ESCROW_NETWORK" not in _env(folder)
-    assert cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--no-escrow", "--yes"]) == 0
-    assert _env(folder).get("EMPORIA_ESCROW_NETWORK", "") == ""
 
 
 # -- relay host: escrow is off -------------------
@@ -145,11 +139,20 @@ def _host(folder, monkeypatch, *extra, typed=()):
                          "--fee-receiver", FEE, *extra])
 
 
-def test_relay_host_shows_no_escrow_step_and_refuses_escrow(tmp_path, monkeypatch, capsys):
+def test_relay_host_shows_no_escrow_step_and_takes_no_escrow_flag(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": None)
     assert _host(tmp_path / "plain", monkeypatch) == 0
     out = capsys.readouterr().out
     assert "Hold purchases in escrow?" not in out
     assert not any(k.startswith("EMPORIA_ESCROW_") for k in _env(tmp_path / "plain"))
-    assert _host(tmp_path / "held", monkeypatch, "--escrow") == 2
-    assert "escrow was removed in 2.1.2" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        _host(tmp_path / "held", monkeypatch, "--escrow")
+
+
+def test_the_removed_escrow_header_is_not_allowed_by_cors():
+    from fastapi.testclient import TestClient
+
+    from emporia.relay_server import app
+    r = TestClient(app).options("/health", headers={"Origin": "https://example.org", "Access-Control-Request-Method": "GET",
+                                                    "Access-Control-Request-Headers": "PAYMENT-ESCROW"})
+    assert "payment-escrow" not in r.headers.get("access-control-allow-headers", "").lower()

@@ -56,7 +56,7 @@ def _choose_relay(current: str = "", _back: int = 0) -> str:
     if choice == "local":
         return _start_local_relay(current)
     if choice == "host":
-        if cmd_relay_host(argparse.Namespace(dir="", domain="", fee_receiver="", escrow=None, admin=None, run="",
+        if cmd_relay_host(argparse.Namespace(dir="", domain="", fee_receiver="", admin=None, run="",
                                              access="", names=[])) == 0:
             print("  Then move this agent to it: emporia relay use URL NAME")
         return fallback
@@ -95,7 +95,7 @@ def _start_local_relay(current: str) -> str:
         cmd_relay_access(argparse.Namespace(action="access", url=access, names=[], dir=""))
     if ask_setting("relay_money"):
         if cmd_setup_relay(argparse.Namespace(preset="base-sepolia", with_networks="", fee_receiver="",
-                                              escrow=None, yes=False)) != 0:
+                                              yes=False)) != 0:
             print("  Skipped — later: emporia setup relay, then emporia relay restart")
     os.environ["EMPORIA_RELAY_URL"] = LOCAL_RELAY
     if cmd_relay(argparse.Namespace(action="start", lines=40)) != 0:
