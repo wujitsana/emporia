@@ -230,9 +230,19 @@ def head_of_session(sess: Mapping[str, Any] | None) -> str:
     return prev_for(sess.get("log_head"), sess) if isinstance(sess, Mapping) else ""
 
 
-def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int] | None = None) -> int | None:
+#: The key, in this machine's record of a game, of `{head: round}`: the newest drand round read when this seat's MODEL was
+#: first handed its turn at that head (a turn notice for it) or read the table at it (B-DUE-3). Never set by the bridge's own
+#: read on the relay's `move_landed` frame, which the relay sends with no word to the model: a lapse is signed only for a
+#: miss the model could have made.
+TURN_DELIVERED = "turn_delivered"
+
+
+def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int] | None = None,
+              delivered: bool = False) -> int | None:
     """Keep, in this machine's record of the game, the newest drand round read when `head` was first read, and return it
-    (the first sight is the one that binds: a head already noted is left alone). Best effort."""
+    (the first sight is the one that binds: a head already noted is left alone). `delivered`: the model was handed its turn
+    at this head or read the table at it (a model's read, a turn notice): kept apart as `TURN_DELIVERED`, first time wins.
+    Best effort."""
     if rec is None or not rand.is_hex(head, 32):
         return None
     if not isinstance(rec.get(ATTEMPTS), list):
@@ -244,6 +254,14 @@ def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int
         kept[head] = int((now_round or newest)())
         while len(kept) > _KEPT:
             kept.pop(next(iter(kept)))
+    if delivered:
+        given = rec.get(TURN_DELIVERED)
+        if not isinstance(given, dict):
+            given = rec[TURN_DELIVERED] = {}
+        if head not in given:
+            given[head] = int((now_round or newest)())     # the round of THIS delivery, not of an earlier bridge read
+            while len(given) > _KEPT:
+                given.pop(next(iter(given)))
     return kept[head]
 
 
@@ -292,9 +310,11 @@ def attempt_problem(rec: Any, step: int, receipts: list[Any] | None) -> str:
     return ""
 
 
-def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None) -> None:
-    """Called on every read of the game: note the head the table shows."""
-    note_head(rec, head_of_session(sess), now_round)
+def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,
+         delivered: bool = False) -> None:
+    """Called on every read of the game: note the head the table shows (`delivered`: a read the model made, or its turn
+    notice: see `note_head`)."""
+    note_head(rec, head_of_session(sess), now_round, delivered)
 
 
 def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,

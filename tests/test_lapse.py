@@ -351,3 +351,44 @@ def test_a_lapse_changes_neither_the_rules_result_nor_what_a_game_replays():
     with_lapse = copy.deepcopy(state)
     with_lapse["metadata"][lapse.KEY] = {"A": {"ending": lapse.TIMEOUT, "step": 2}}
     assert rules_outcome(_Late(), with_lapse) == rules_outcome(_Late(), state)
+
+
+def test_a_seat_never_handed_its_turn_signs_no_lapse_and_the_timeout_reads_unverified():
+    """B-DUE-4 (SF-1, rule zero B-ZERO-1): a bridge's own read on the relay's `move_landed` frame (`head_seen`) is no turn: a
+    relay that sends it and withholds the turn notice must not get the seat to sign its own loss. Only a turn the model was
+    handed (`turn_delivered`) lets `_sign_lapse` find a round to count the lead from; without it `lapse_problem` refuses and
+    the timeout stays unverified for the clock. The honest case, a turn handed early and the seat silent, signs."""
+    from emporia import turn_witness as tw
+    head = "ab" * 32
+    sess = {"status": "completed", "participants": ["A", "B"], "log_head": head,
+            "outcome": {"winner": "B", "outcome_type": "won", "termination": "timeout"},
+            "state": {"data": {"move_time_limit_s": 600}, "metadata": {}}}
+    now = 10_000
+    landed = {"attempts": []}
+    tw.note_head(landed, head, lambda: now - 200)                 # the bridge read it on `move_landed`, no model turn
+    assert tw.TURN_DELIVERED not in landed and landed["head_seen"][head] == now - 200
+    kept = landed.get(tw.TURN_DELIVERED)
+    seen = kept.get(head) if isinstance(kept, dict) else None     # what `_sign_lapse` passes to the guard
+    assert seen is None and "no record" in tools.lapse_problem(sess, "A", seen, now, landed, 2, [])
+    handed = {"attempts": []}
+    tw.note_head(handed, head, lambda: now - 200)
+    tw.note_head(handed, head, lambda: now - 190, delivered=True)  # the turn notice reached the model 190 rounds before the end
+    assert handed[tw.TURN_DELIVERED][head] == now - 190            # the round of the delivery, not of the earlier bridge read
+    assert tools.lapse_problem(sess, "A", handed[tw.TURN_DELIVERED][head], now, handed, 2, []) == ""
+    tw.note_head(handed, head, lambda: now - 5, delivered=True)    # the first delivery binds
+    assert handed[tw.TURN_DELIVERED][head] == now - 190
+    late = {"attempts": []}
+    tw.note_head(late, head, lambda: now - 50, delivered=True)     # the turn handed with the clock nearly out
+    assert "too late" in tools.lapse_problem(sess, "A", late[tw.TURN_DELIVERED][head], now, late, 2, [])
+
+
+@pytest.mark.real_beacon
+def test_a_timeout_with_no_lapse_for_a_turn_never_delivered_reads_unverified_in_both_readers(relay):  # noqa: F811
+    """B-DUE-4 / B-ZERO-1 (SF-1): with no lapse stored (what a bridge never handed its turn leaves), the table the clock ended
+    reads unverified for the clock in the game's reader and in the exported line's, never ok; with the loser's lapse it reads
+    ok (the honest case: `test_an_honest_timeout_reads_ok_with_the_lapse_of_the_seat_that_ran_out_and_unverified_without_it`)."""
+    t, _winner, _loser = _timed_out(relay)
+    played = F.played_from(relay, t)
+    assert played.line is not None
+    for reading in (F.read_game(played.record), F.read_line(played.line)):
+        assert reading.verdict == F.UNVERIFIED and "clock" in reading.why, reading

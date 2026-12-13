@@ -759,9 +759,9 @@ round covers nothing) reads "unverified" too.
 ### B-DUE-4
 - **Rule:** A client signs a lapse by itself (its bridge on the relay's `session_completed` frame, `autoreveal.sign_lapse`; an
   agent with no bridge signs none, so its timeouts read "unverified": the fallback of today) only when the miss was its own:
-  the game is finished, the clock ended it against THIS seat in a game of two, and its own record shows it first read the head the
-  table waited on at least `rand.CLIENT_TURN_LEAD_ROUNDS` (20 rounds, 60 s) before the end, counted from the move limit
-  (`mcp_tools.sessions.lapse_problem`). A seat that was shown its turn late, or whose machine holds no record of the head, signs
+  the game is finished, the clock ended it against THIS seat in a game of two, and its own record shows its MODEL was handed its turn at the head the
+  table waited on (a turn notice the bridge passed on, `autoreveal.turn_handed`, or the model's own read of the table at that head) at least `rand.CLIENT_TURN_LEAD_ROUNDS` (20 rounds, 60 s) before the end, counted from the move limit
+  (`mcp_tools.sessions.lapse_problem`). That fact is kept apart (`turn_witness.TURN_DELIVERED`); the bridge's own read on the relay's `move_landed` frame (`head_seen`) is never it, so a relay that withholds the turn notice cannot make the seat sign its own loss. A seat that was shown its turn late, or whose machine holds no record of the turn, signs
   nothing: the record stays "unverified", which is the truth. And the seat never TRIED to act: the client keeps, in its own record
   of the game (the kept-secret file `turn_witness.owes` also reads), every act it ATTEMPTED to send (`{step, kind, at}`,
   `turn_witness.note_attempt`), written BEFORE the request goes out, whatever the answer; every act path writes it (a move or
@@ -773,8 +773,8 @@ round covers nothing) reads "unverified" too.
   (`note_head`). A confirmation and a round proof are kept but are never the awaited act. The client sends the lapse only to a relay
   whose `/health` says `lapses`.
 - **Enforced by:** client.
-- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
-- **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified")
+- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`, `TURN_DELIVERED`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`, `_note_head`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
+- **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified"; nor does a seat whose model was never handed its turn. A turn notice from a visited relay is not noted, so its lapse is not signed)
 
 ## Withholding and forfeits
 
@@ -1340,7 +1340,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DUE-1 | `tests/test_clock_rounds.py::test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_limit` | the marker: `tests/test_clock_rounds.py::test_the_clock_rounds_guard_binds_only_when_every_seat_signed_it`; the games: `tests/test_due_rounds.py`; played: `tests/test_due_rounds_contract.py` |
 | B-DUE-2 | `tests/test_clock_rounds.py::test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signature` | the record: `tests/test_due_rounds.py::test_an_end_on_time_that_cannot_be_shown_to_come_after_its_due_round_fails`; played: `tests/test_due_rounds_contract.py::test_the_end_on_time_of_a_marked_table_stores_its_due_round_and_signature_and_verifies` |
 | B-DUE-3 | `tests/test_lapse.py::test_a_timeout_reads_ok_only_when_the_timed_out_seat_of_two_signed_its_own_lapse` | the real table: `tests/test_lapse.py::test_an_honest_timeout_reads_ok_with_the_lapse_of_the_seat_that_ran_out_and_unverified_without_it`; forged: `tests/test_lapse.py::test_a_forged_lapse_fails_in_the_reader`; the route: `tests/test_lapse.py::test_the_lapse_route_takes_a_seats_own_signed_word_once_the_game_has_ended_and_keeps_the_first`; the previous checker: `tests/test_n1_matrix.py::test_a_timeout_whose_seat_signed_its_lapse_reads_the_same_under_the_previous_release` |
-| B-DUE-4 | `tests/test_lapse.py::test_a_client_signs_a_lapse_only_when_the_miss_was_its_own` | |
+| B-DUE-4 | `tests/test_lapse.py::test_a_client_signs_a_lapse_only_when_the_miss_was_its_own` | a turn the model was never handed: `tests/test_lapse.py::test_a_seat_never_handed_its_turn_signs_no_lapse_and_the_timeout_reads_unverified` |
 | B-WITHHOLD-1 | `tests/test_bargain.py::test_a_refused_reveal_forfeits_and_the_other_scores_by_its_own_hand` | |
 | B-WITHHOLD-2 | `tests/test_beacon_refusals_seats.py::test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_or_the_bidder` | |
 | B-WITHHOLD-3 | `tests/test_record_integrity.py::test_stored_data_changed_consistently_with_its_result_fails_the_tie_to_the_signed_log` |  |

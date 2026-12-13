@@ -174,6 +174,7 @@ class AutoReveal:
                  scope: Callable[[str], Any] | None = None, clock: Callable[[], float] = time.time,
                  confirm: Callable[[str], str] | None = None,
                  landed: Callable[[str], str] | None = None,
+                 turn: Callable[[str], str] | None = None,
                  reveal: Callable[[str], str] | None = None,
                  lapse: Callable[[str], str] | None = None,
                  held: Callable[[], int] | None = None):
@@ -182,6 +183,7 @@ class AutoReveal:
         self._relays, self._local_for, self._scope = relays, local_for, scope
         self._confirm = confirm        # `confirm(session_id)`: the agent's own tool, `mcp_tools.sessions._confirm_table`
         self._landed = landed          # `landed(session_id)`: the agent's own tool, `mcp_tools.sessions._note_head`
+        self._turn = turn              # `turn(session_id)`: `mcp_tools.sessions._note_head(..., turn=True)`: the model's turn notice
         self._reveal = reveal          # `reveal(session_id)`: the agent's own tool, `mcp_tools.sessions._reveal_secret`
         self._lapse = lapse            # `lapse(session_id)`: the agent's own tool, `mcp_tools.sessions._sign_lapse`
         self._held = held              # `held()`: the agent's own tool, `mcp_tools.sessions._hand_over_held`
@@ -374,6 +376,22 @@ class AutoReveal:
                 self._log("note-head: table %s could not be read (%s)", session_id, type(e).__name__)
                 return "failed"
 
+    def turn_handed(self, session_id: str, relay: str = "") -> str:
+        """B-DUE-3: the relay's `your_turn` frame is about to go on to the model: keep the table's log head as one the model
+        was handed its turn at (a read, no model turn of its own). Only this, or the model's own read of the table, lets this
+        seat sign a lapse for its own loss on the clock. "noted", "nothing", "later" (over the pace: made by the next `look`)
+        or "failed"."""
+        if not self._on() or self._turn is None or not _ID.fullmatch(session_id or ""):
+            return "nothing"
+        with self._lock(f"{relay}#{session_id}" if relay else session_id), self._in(relay):
+            if not self._pace("turn", relay, session_id):
+                return "later"
+            try:
+                return self._turn(session_id)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: no note is no lapse
+                self._log("note-turn: table %s could not be read (%s)", session_id, type(e).__name__)
+                return "failed"
+
     def reveal_secret(self, session_id: str, relay: str = "") -> str:
         """The end reveal of a game whose module says it needs no thought (`AUTO_REVEAL`: Spillway v2): the agent's own
         tool sends the kept secret once the signed log shows the play has ended, so a bridge keeps a seat from
@@ -464,6 +482,8 @@ class AutoReveal:
                 and self._sends_reveal(frame.get("module_type")):       # the game is over and waits on the reveals
             return self.reveal_secret(str(frame.get("session_id") or ""), relay) == "done"
         if not isinstance(frame, dict) or frame.get("type") != "your_turn" or frame.get("module_type") not in (TESSERACT, "emporia:tesseract:v2"):
+            if isinstance(frame, dict) and frame.get("type") == "your_turn":
+                self.turn_handed(str(frame.get("session_id") or ""), relay)      # the notice goes on to the model: note it (B-DUE-3)
             return False
         return self.tesseract(str(frame.get("session_id") or ""), relay) == "done"
 
@@ -473,7 +493,7 @@ class AutoReveal:
             waiting = list(self._later)
             self._later.clear()
         for kind, relay, sid in waiting:
-            (self.landed if kind == "landed" else self.confirm_table)(sid, relay)
+            (self.landed if kind == "landed" else self.turn_handed if kind == "turn" else self.confirm_table)(sid, relay)
 
     def look(self) -> None:
         """The periodic pass, also the first one after a start: finish what is sealed here and due now (a restart in

@@ -2596,7 +2596,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
         def keep() -> None:
             with self._rand_store(session_id) as saved:
-                turn_witness.note(saved, session)
+                turn_witness.note(saved, session, delivered=True)       # the agent's own read (B-DUE-3)
         await asyncio.to_thread(keep)
 
     async def _witnessed(self, session_id: str, session: dict[str, Any], action_type: str,

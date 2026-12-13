@@ -139,7 +139,7 @@ def submit_action(
     from emporia import turn_witness
     if turn_witness.wants(cls, action_type):      # B-TURN-4: when this head was first read, before any wait for a gate
         with _commitments(ms._rand_file(aid, session_id)) as saved:
-            turn_witness.note(saved, sess)
+            turn_witness.note(saved, sess, delivered=True)
     if cls is not None and action_type in getattr(cls, "CHECKED_ACTIONS", ()):
         sess = _await_gate(aid, session_id, sess)
         step_number = sess["step_number"]
@@ -215,7 +215,7 @@ def submit_action(
                                           timeout=10).json()          # read the head again, then once more
                 step_number = sess["step_number"]
                 with keeps() as saved:
-                    turn_witness.note(saved, sess)
+                    turn_witness.note(saved, sess, delivered=True)
                 action_payload = bare
                 continue
             body = action_envelope(
@@ -235,7 +235,7 @@ def submit_action(
                                           timeout=10).json()
                 step_number = sess["step_number"]
                 with keeps() as saved:
-                    turn_witness.note(saved, sess)
+                    turn_witness.note(saved, sess, delivered=True)
                 continue
             break
         if r.status_code == 200:

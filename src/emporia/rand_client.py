@@ -917,7 +917,7 @@ def private_view(sess: dict[str, Any], agent_id: str, rec: dict[str, Any] | None
         return {**base, "error": why} if why == NO_BLS else {**base, **stop_message(why)}
     mod = module_of(sess)
     if getattr(getattr(mod, "DRAWS", None), "turn", None) is not None:     # B-TURN-4: when this head was first read
-        turn_witness.note(rec, sess)
+        turn_witness.note(rec, sess, delivered=True)       # the model's own read (B-DUE-3)
     turn = turn_sight(rec, _watch(mod, sess, agent_id, now), now, clock_ahead)      # a draw per turn: F1
     if turn.get("unsafe_draw"):
         return {**base, **turn}
