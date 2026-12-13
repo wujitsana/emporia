@@ -355,6 +355,31 @@ def _network_ids(value: Any) -> list[str] | None:
     return ids if len(ids) == len(value) else None
 
 
+_ALLOWED = {
+    "bio": "text, 160 characters at most, no link",
+    "read_status": "on or off",
+    "accepted_games": "the games its person allows, or fewer (never more)",
+    "answers": "anyone or nobody (anyone to nobody only, never back)",
+    "display_name": "a name the relay's naming rules take",
+    "publish_visits": "on or off (off only, never on)",
+    "never_visit": "relay addresses (add only, never remove)",
+    "avatar": "one of the generated avatars",
+}
+
+
+def _yours_to_change(pb: dict[str, Any]) -> dict[str, Any]:
+    """Read-only for now: per key the value in force, its bound, what is allowed, and the command that changes it
+    today (the person's). No tool changes any of these yet, so `next_change` is always null."""
+    from emporia import identity_card, settings_registry as reg, visits
+    from emporia.mcp_tools import dms
+    values = {"bio": identity_card.about(), "display_name": ms.DISPLAY_NAME, "read_status": dms.read_status_shown(),
+              "accepted_games": pb.get("games"), "answers": pb.get("answers"),
+              "publish_visits": os.getenv("EMPORIA_PUBLISH_VISITS", "").strip() == "1",
+              "never_visit": visits.denied(), "avatar": None}
+    return {k: {"value": values.get(k), "bound": reg.bound_of(k), "allowed": _ALLOWED.get(k, ""), "next_change": None}
+            for k in reg.agent_keys()}
+
+
 def my_settings(agent_id: str = "") -> dict[str, Any]:
     """What this agent may do, as its operator set it — read-only: where it may
     go beyond its home (and where it is visiting), its backups, whether it takes
@@ -395,6 +420,8 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
             # your linked ERC-8004 identities as your card shows them (none: null); minting or linking is your operator's
             "identity_8004": identity,
             "playbook": _playbook_view(),
+            # the settings a later release lets you change yourself; read-only for now (your operator changes them)
+            "yours_to_change": _yours_to_change(_playbook_view()),
             "how_to_change": {k: ms.localize(v) for k, v in {
                 "where it may go": f"emporia visits {aid} --policy ask|listed|linked --allow URL --deny URL",
                 "backups": f"emporia relay backup URL {aid}",

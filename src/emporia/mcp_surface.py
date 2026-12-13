@@ -492,6 +492,8 @@ def shape(tool: str, result: Any) -> Any:
         if (tool in UNTRUSTED_TEXT and result.get("success")
                 and (tool, result.get("view")) not in OWN_FIGURES):
             result = mark_untrusted(result, keep=("reason",) if tool in OWN_REASON_TOOLS else ())
+            from emporia import autonomy
+            autonomy.note_read_foreign()        # this turn has now read someone else's words
         if isinstance(result, dict):
             result = _move_failure_text(tool, error_codes.with_code(recovery(result)))
     return result

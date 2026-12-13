@@ -30,9 +30,23 @@ class SettingError(ValueError):
     """A value that cannot be used; its text names the allowed range."""
 
 
+#: Why each row is the person's (section 4.3 of the autonomy design): the registry's `guard` column. `new_rooms_per_day` is
+#: fixed in code (wiring); `playbook_detail` is split: games and answers are the agent's through the playbook rows of
+#: `settings_rows`, selling, buying and pledges are money (it carries the strictest word), runs is wake.
+GUARD: dict[str, str] = {
+    "games_per_operator": "wake", "open_games": "wake", "new_rooms_per_day": "wiring", "daily_turns": "wake",
+    "daily_move_turns": "wake", "thread_limit": "wake",
+    "unattended_spend_cents": "money", "stranger_spend_cents": "money", "max_payment_cents": "money",
+    "max_daily_cents": "money", "payment_approval_cents": "money", "networks": "money", "mainnet": "money",
+    "wake": "wake", "rounds": "wake", "features": "reach", "playbook": "money", "playbook_detail": "money",
+}
+
+
 def _row(key: str, group: str, label: str, about: str, kind: str = "count", **more: Any) -> Setting:
     """One of an agent's settings: the shared `Setting`, on the agent's side."""
     more.setdefault("who", "person")
+    if more["who"] != "agent":
+        more.setdefault("guard", GUARD[key])
     return Setting(key, group, about, kind, scope="agent", label=label, **more)
 
 
