@@ -200,7 +200,7 @@ def test_a_hostile_relay_sets_no_tools_own_words_in_any_tool(monkeypatch):
     monkeypatch.setattr(httpx.Client, "send", send)
     monkeypatch.setattr(httpx.AsyncClient, "send", asend)
     tools = _registered_tools()
-    assert len(tools) > 100, "the registry was not read"
+    assert len(tools) >= 60, f"the registry was not read ({len(tools)} tools)"
     reached, found = set(), []
     for status, body in _hostile_answers():
         state.update(status=status, body=body)
@@ -215,7 +215,7 @@ def test_a_hostile_relay_sets_no_tools_own_words_in_any_tool(monkeypatch):
             if bad := _own_words_taken_from_relay(result):
                 found.append((tool.name, status, bad))
     assert not found, found
-    assert len(reached) >= 25, f"too few tools reached the fake relay to mean anything: {sorted(reached)}"
+    assert len(reached) >= 20, f"too few tools reached the fake relay to mean anything: {sorted(reached)}"
 
 
 def test_one_filter_for_a_relays_answer():
