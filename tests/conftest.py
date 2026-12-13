@@ -166,9 +166,20 @@ def pytest_sessionfinish(session, exitstatus):
 _real_connect = socket.socket.connect
 
 
+def _in_test_temp(address) -> bool:
+    """A Unix socket path inside the suite's temp folder (a test's own console or relay), never a live signer's, a
+    running console's or Docker's socket elsewhere on this machine."""
+    try:
+        path = os.fsdecode(address)
+        return not path.startswith("\0") and os.path.realpath(path).startswith(
+            os.path.realpath(tempfile.gettempdir()) + os.sep)
+    except (TypeError, ValueError):
+        return False
+
+
 def _no_outbound(self, address, *args, **kwargs):
-    if getattr(socket, "AF_UNIX", None) is not None and self.family == socket.AF_UNIX:
-        return _real_connect(self, address, *args, **kwargs)     # a file on this machine, never the network
+    if getattr(socket, "AF_UNIX", None) is not None and self.family == socket.AF_UNIX and _in_test_temp(address):
+        return _real_connect(self, address, *args, **kwargs)     # a test's own socket file, never the network
     host = address[0] if isinstance(address, tuple) and address else str(address)
     if isinstance(host, str) and (host.startswith("127.") or host in ("localhost", "::1")):
         return _real_connect(self, address, *args, **kwargs)

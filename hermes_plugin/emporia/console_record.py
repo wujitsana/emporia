@@ -2,9 +2,10 @@
 stop it (Hermes 1.0.3 re-imports an updated plugin's dashboard module, and the fresh module's table of consoles starts
 empty: without this the first console kept running beside the new one, and on exit removed the socket the new one uses).
 
-A recorded process is stopped only while it is the one serving this profile's console socket, as the system reports
-the peer of a connection to it: a process id the system has since given to something else is never touched, and no
-process is looked up by name or read from the process table.
+Only a console that is this process's own child is stopped: an earlier load of the dashboard module in this same
+process started it. A child's process id stays its own until this process reads its exit, so it cannot have been given
+to something else; and another dashboard process's console (not our child) is never touched. No process is looked up by
+name or read from the process table.
 
 Imports nothing from Emporia (the dashboard loads it by path, like `_common`).
 """
@@ -15,9 +16,6 @@ import json
 import logging
 import os
 import signal
-import socket
-import struct
-import sys
 import time
 from pathlib import Path
 
@@ -25,53 +23,29 @@ log = logging.getLogger("emporia.dashboard_plugin")
 
 #: Next to the console's socket: the process id of the console this dashboard last started, and the socket it serves.
 PID_NAME = "console.pid"
-_LOCAL_PEERPID = 0x002          # macOS <sys/un.h>: the peer's process id, at level SOL_LOCAL (0)
 
 
-def serving_pid(sock: Path) -> int | None:
-    """The process id serving the Unix socket `sock`, or None when nothing serves it or the system cannot say."""
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        s.settimeout(1.0)
-        s.connect(str(sock))
-        if hasattr(socket, "SO_PEERCRED"):                                   # Linux: struct ucred {pid, uid, gid}
-            pid, _uid, _gid = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
-                                                               struct.calcsize("3i")))
-            return pid or None
-        if sys.platform == "darwin":
-            return struct.unpack("i", s.getsockopt(0, _LOCAL_PEERPID, struct.calcsize("i")))[0] or None
+def own_child_running(pid: int) -> bool | None:
+    """True while `pid` is a running child of this process; False once that child has exited (its exit is read here,
+    so a `Popen` of an earlier module load later reads it as ended); None when it is not this process's child, or this
+    system cannot say (no `waitpid` with `WNOHANG`: the console needs a Unix socket, so never in practice)."""
+    if pid <= 1 or pid == os.getpid() or not hasattr(os, "WNOHANG"):
         return None
-    except (OSError, struct.error):
-        return None
-    finally:
-        s.close()
-
-
-def gone(pid: int) -> bool:
-    """Whether process `pid` has exited (reaped here when it is this process's own child: an exited child is otherwise
-    still listed until its parent reads its status)."""
     try:
         done, _status = os.waitpid(pid, os.WNOHANG)
-        return done == pid
     except ChildProcessError:
-        pass                                    # not this process's child: ask the system whether it is still there
+        return None
     except OSError:
-        return False
-    try:
-        os.kill(pid, 0)
-        return False
-    except ProcessLookupError:
-        return True
-    except OSError:
-        return False                            # there, but not ours to signal
+        return None
+    return done != pid
 
 
-def _wait_gone(pid: int, seconds: float) -> bool:
+def _wait_exit(pid: int, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
-    while not gone(pid):
+    while own_child_running(pid):
         if time.monotonic() >= deadline:
             return False
-        time.sleep(0.1)
+        time.sleep(0.05)
     return True
 
 
@@ -86,21 +60,28 @@ def record(runtime: Path, pid: int, sock: Path) -> None:
 
 
 def stop_recorded(runtime: Path, sock: Path) -> None:
-    """Stop the console a previous load of the dashboard started for `sock`, if it still serves it. Never raises."""
+    """Stop the console an earlier load of the dashboard in this process started for `sock`, whether it is serving yet
+    or still starting, and wait for it to exit (its server removes the socket path while it shuts down, and the new
+    console is about to bind that path). The record is removed once that console is stopped or already gone; a record
+    of a console that is not this process's child is left as it is. Never raises."""
     path = runtime / PID_NAME
     try:
         recorded = json.loads(path.read_text())
         pid = int(recorded["pid"])
-    except (OSError, ValueError, KeyError, TypeError):
+        if recorded.get("socket") != str(sock):
+            return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return
     try:
-        if recorded.get("socket") == str(sock) and 1 < pid != os.getpid() and serving_pid(sock) == pid:
+        running = own_child_running(pid)
+        if running is None:
+            return
+        if running:
             os.kill(pid, signal.SIGTERM)
-            # Wait for it to exit, not only to stop answering: its server removes the socket path while it shuts down,
-            # and the new console is about to bind that path.
-            if not _wait_gone(pid, 5):
-                os.kill(pid, signal.SIGKILL)
-                _wait_gone(pid, 2)
+            if not _wait_exit(pid, 5):
+                os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+                if not _wait_exit(pid, 2):
+                    return
             log.info("Emporia: stopped the console an earlier load of the dashboard started (pid %s)", pid)
         path.unlink(missing_ok=True)
     except (OSError, ValueError):
