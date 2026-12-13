@@ -802,30 +802,44 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
     return None
 
 
-#: Whole sections of Hermes's config that hold Emporia's server or switch the plugin (and with it every guard) off.
-_SECTION_KEYS = frozenset({"mcp_servers", "plugins", "plugins.enabled", "plugins.disabled", "auxiliary"})
-#: Keys a person alone sets: Hermes's approvals, shell hooks, the plugin hook timeout, the background review.
-_PERSON_KEY = re.compile(r"(?:approvals|hooks|hooks_auto_accept|plugins\.hook_callback_timeout|auxiliary\.background_review)(?:\.[\w-]++)*+", re.I)
+CONFIG_EDITOR = ("Blocked by Emporia: `hermes config edit` opens the whole config.yaml in an editor, where no guard sees "
+                 "what changes. Set one key with `hermes config set KEY VALUE`; your person edits the file themselves.")
 
 
-def _config_key(plain: list[str]) -> str:
-    """The key of `config set|unset KEY ...` in a statement's plain words (lowercased, quotes dropped), else ""."""
+def _config_call(plain: list[str]) -> tuple[str, str]:
+    """(verb, key) of `config set|unset KEY ...` or `config edit` in a statement's plain words (lowercased), else
+    ("", "")."""
     if "config" in plain:
         after = plain[plain.index("config") + 1:]
+        if after and after[0] == "edit":
+            return "edit", ""
         if len(after) >= 2 and after[0] in ("set", "unset"):
-            return after[1].strip("'\"")
-    return ""
+            return after[0], after[1].strip("'\"")
+    return "", ""
 
 
-def person_config_key(args: dict, split) -> bool:
-    """A `hermes config set|unset` of a key a person alone sets (`approvals.*`, `hooks`, the hook timeout)."""
-    return any(_PERSON_KEY.fullmatch(_config_key([w.strip().lower() for w in rest if not w.startswith("-")]))
-               for _, rest in _calls(args, split))
+def config_cli(args: dict, split, owner) -> str:
+    """What a terminal `hermes config ...` changes: "edit" for `config edit` (the whole file, in an editor), else whose
+    key a `config set|unset KEY` names. `owner` is the config rows' reading of a dotted key
+    (`key_guard_config.Keys.owner`: "emporia", "person" or ""), so a key, anything under it, a parent of it and a whole
+    section that holds it are all one rule. Emporia's own keys come before the person's."""
+    found = ""
+    for _, rest in _calls(args, split):
+        verb, key = _config_call([w.strip().lower() for w in rest if not w.startswith("-")])
+        if verb == "edit":
+            return "edit"
+        who = owner(key) if key else ""
+        if who == "emporia":
+            found = "emporia"
+        elif who and not found:
+            found = who
+    return found
 
 
 def mcp_cli(args: dict, split) -> dict | None:
     """The block for a terminal `hermes mcp add|remove|enable|disable|configure|login|logout` that names Emporia's server
-    or runs Emporia, and for `hermes config set mcp_servers.emporia...` (the same changes, by the CLI)."""
+    or runs Emporia, and for a `hermes config` statement that names Emporia's server entry (the same changes, by the
+    CLI). Which config keys are refused by themselves is `config_cli`'s."""
     for stmt, rest in _calls(args, split):
         words = [w.strip().lower() for w in rest]
         plain = [w for w in words if not w.startswith("-")]
@@ -833,9 +847,6 @@ def mcp_cli(args: dict, split) -> dict | None:
             after = plain[plain.index("mcp") + 1:]
             if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)):
                 return {"action": "block", "message": EMPORIA_SERVER}
-        key = _config_key(plain)
-        if key in _SECTION_KEYS or key.startswith(("plugins.enabled.", "plugins.disabled.")):
-            return {"action": "block", "message": EMPORIA_SERVER}
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):
             return {"action": "block", "message": EMPORIA_SERVER}

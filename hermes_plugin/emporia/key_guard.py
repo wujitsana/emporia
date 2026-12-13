@@ -893,8 +893,10 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": PLUGIN_OFF}
     if (mcp := _hermes.mcp_cli(args, _split_statements)):
         return mcp
-    if _hermes.person_config_key(args, _split_statements):
-        return {"action": "block", "message": PERSON_SETTING}
+    # `hermes config set|unset KEY` and `hermes config edit`: whose key it is comes from the config rows
+    # (`guard_facts.CONFIG_KEYS`), the same rows the file and terminal edits below are judged by.
+    if (cli := _hermes.config_cli(args, _split_statements, _config.KEYS.owner)):
+        return {"action": "block", "message": {"emporia": _hermes.EMPORIA_SERVER, "edit": _hermes.CONFIG_EDITOR}.get(cli, PERSON_SETTING)}
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
     # what the file would hold (a patch of only `enabled: false` names neither).
     server = {"action": "block", "message": _hermes.EMPORIA_SERVER}

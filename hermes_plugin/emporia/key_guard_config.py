@@ -13,6 +13,9 @@ Fail closed, for a Hermes profile's config.yaml only: an edit whose result canno
 nowhere, an addition with no anchor, a tool shape not known here, no PyYAML) or cannot be parsed while the current
 file could is refused with `CONFIG_UNCHECKED`. Any other YAML file is judged by the same difference and nothing else.
 
+Which keys count is not written here: `build` reads the rows of `guard_facts.CONFIG_KEYS` (the same rows the CLI rule
+and setup's own writers are held to), so a key has one spelling.
+
 Self-contained: imports nothing from Emporia (see plugin.yaml).
 """
 
@@ -22,12 +25,19 @@ import os
 import re
 from pathlib import Path
 
+try:
+    from . import guard_facts as _facts
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("emporia_guard_facts", Path(__file__).with_name("guard_facts.py"))
+    _facts = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_facts)
+
 CONFIG_UNCHECKED = ("Blocked by Emporia: this edit to a Hermes profile's config.yaml cannot be checked against "
                     "Emporia's own settings (the file would not parse afterward, or the change could not be worked "
                     "out). Make it with `hermes config set` in a terminal, or have your operator edit the file.")
 
 _MAX_BYTES = 1_000_000          # a config larger than this is not parsed here (a profile's is a few KB)
-_BUDGET = 20_000                # nodes of a server entry read before it counts as changed (an alias bomb)
 _NAME = re.compile(r"(?:^|/)config\.ya?ml$", re.I)
 _CONFIG = re.compile(r"config\.ya?ml", re.I)
 _WRITE_KEYS = ("content", "text", "file_text")
@@ -35,6 +45,15 @@ _OLD_KEYS, _NEW_KEYS = ("old_string", "old_str"), ("new_string", "new_str")
 _HEADER = re.compile(r"\*\*\*[^\S\n]*+(Update|Add|Delete)[^\S\n]*+File[^\S\n]*+:?+[^\S\n]*+([^\n]++)", re.I)
 _MOVE_TO = re.compile(r"\*\*\*[^\S\n]*+Move[^\S\n]*+to[^\S\n]*+:?+[^\S\n]*+([^\n]++)", re.I)
 _MOVE_FILE = re.compile(r"\*\*\*[^\S\n]*+Move[^\S\n]*+File[^\S\n]*+:?+[^\S\n]*+([^\n]++)", re.I)
+
+
+def _first(word: str) -> str:
+    """`word`, tried once a line (the text of `_shell.first_on_line`: this file imports nothing)."""
+    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+
+
+# -- a terminal command ---------------------------------------------------------------------------------------------
+_BUDGET = 20_000                # nodes of a value read before it counts as changed (an alias bomb)
 
 
 class _Unknown(Exception):
@@ -45,17 +64,90 @@ class _Cannot(_Unknown):
     """A file that is not read at all (too large, unreadable, no PyYAML): for a profile's config that is no "allow"."""
 
 
-def _first(word: str) -> str:
-    """`word`, tried once a line (the text of `_shell.first_on_line`: this file imports nothing)."""
-    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+def _canon(value, left: list[int]) -> str:
+    """A value as text, in a fixed order; the node count left runs out on an alias bomb (`_Unknown`)."""
+    left[0] -= 1
+    if left[0] < 0:
+        raise _Unknown
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_canon(k, left)}:{_canon(v, left)}" for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))) + "}"
+    if isinstance(value, (list, tuple, set)):
+        return "[" + ",".join(_canon(v, left) for v in value) + "]"
+    return repr(value)
 
 
-# -- a terminal command ---------------------------------------------------------------------------------------------
-_SERVER_SUBJECT = re.compile(r"\bmcp_servers\b|\bemporia\b|\benabled\b", re.I)
-#: The person's own keys of Hermes's config (what the structural compare reads, `_person_part`): the approvals, the
-#: background review, the shell hooks and the plugin hook timeout.
-_PERSON_SUBJECT = re.compile(r"\bapprovals\b|\bbackground_review\b|\bhooks\b|\bhooks_auto_accept\b|\bhook_callback_timeout\b", re.I)
-_SUBJECT = re.compile(_SERVER_SUBJECT.pattern + "|" + _PERSON_SUBJECT.pattern, re.I)
+def _at(node, parts: tuple[str, ...]):
+    """The value at a row's key in a parsed config, None where there is none. A `*` part gives every name its value
+    (names without one are left out, so a new platform with no flag of its own is no change to the flag)."""
+    if not parts:
+        return node
+    if not isinstance(node, dict):
+        return None
+    if parts[0] == "*":
+        found = {k: _at(v, parts[1:]) for k, v in node.items()}
+        return {k: v for k, v in found.items() if v is not None}
+    return _at(node.get(parts[0]), parts[1:])
+
+
+class Keys:
+    """What the rows of `guard_facts.CONFIG_KEYS` come to, built once (`build`): who a dotted key belongs to, the
+    words of a terminal edit that name one, and the part of a parsed config a file edit must leave as it was.
+
+    Every pattern here is one alternation of plain words behind a fixed-width look, read once: linear time."""
+
+    def __init__(self, rows) -> None:
+        self.rows = tuple((tuple(str(r["key"]).lower().split(".")), str(r["who"])) for r in rows)
+        whos = sorted({who for _, who in self.rows})
+        # A row's own words: its last part, and any part with an underscore (`mcp_servers`, `platform_toolsets`).
+        # They name the key wherever they stand in a command. The other parts are section names (`memory`,
+        # `terminal`, `agent`, `plugins`): plain words of everyday text, so they count only where a key is spelled
+        # (`.memory`, `["memory"]`, `memory:` at the start of a line).
+        self._words = {who: self._pattern(who, own=True) for who in whos}
+        self._sections = {who: self._pattern(who, own=False) for who in whos}
+
+    def _pattern(self, who: str, own: bool) -> re.Pattern | None:
+        words = sorted({part for row, w in self.rows if w == who for i, part in enumerate(row)
+                        if part != "*" and (i == len(row) - 1 or "_" in part) == own}, key=lambda w: (-len(w), w))
+        if not words:
+            return None
+        alt = "|".join(re.escape(w) for w in words)
+        if own:
+            return re.compile(rf"\b(?:{alt})\b", re.I)
+        return re.compile(rf"(?<=[.'\"\[])(?:{alt})\b|(?:^|(?<=\n))[^\S\n]*+(?:{alt})[^\S\n]*+:", re.I)
+
+    def owner(self, key: str) -> str:
+        """Who a dotted key of `hermes config set|unset KEY` belongs to: "emporia" or "person" when it is a row's
+        key, lies under one, or is a parent or whole section that holds one; "" for any other key."""
+        parts = tuple(p for p in key.replace("\\", "").strip().strip("'\"").strip(".").lower().split("."))
+        if not parts or not parts[0]:
+            return ""
+        found = set()
+        for row, who in self.rows:
+            if all(r in ("*", p) for r, p in zip(row, parts, strict=False)):     # equal as far as the shorter goes
+                found.add(who)
+        return "emporia" if "emporia" in found else "person" if found else ""
+
+    def named(self, text: str) -> str:
+        """Who the key a text names belongs to ("emporia" before "person"), "" when it names none."""
+        for who in ("emporia", "person"):
+            for pattern in (self._words.get(who), self._sections.get(who)):
+                if pattern is not None and pattern.search(text):
+                    return who
+        return ""
+
+    def part(self, doc: dict, who: str) -> tuple:
+        """The values of `who`'s rows in a parsed config, in a fixed form: equal before and after an edit, or the edit
+        changed one."""
+        left = [_BUDGET]
+        return tuple(_canon(_at(doc, row), left) for row, w in self.rows if w == who)
+
+
+def build(rows) -> Keys:
+    """The one builder of the config rules: every reader of `CONFIG_KEYS` in the guard goes through it."""
+    return Keys(rows)
+
+
+KEYS = build(_facts.CONFIG_KEYS)
 #: A statement that edits a file in place or writes through a redirect (a `>` that is not `2>`, `>&`, `<>`).
 _SHELL_EDIT = re.compile(
     r"(?<![<>&\d])>(?![&(])|\btee\b|\bsponge\b|\b(?:mv|cp|install|truncate|dd|rsync|patch|ln)\b|"
@@ -67,21 +159,21 @@ _CODE_EDIT = re.compile(r"\bwrite_text\b|\bwrite_bytes\b|\.write\s*\(|\bdump\s*\
 
 
 def terminal_edit(args: dict, split, spell) -> str:
-    """"server" when a command edits a config.yaml and names Emporia's server, the plugin or an `enabled` flag; "person"
-    when it names the approvals, the background review, the hooks or the hook timeout instead; "" for neither."""
+    """"server" when a command edits a config.yaml and names one of Emporia's own keys (its server, the plugin lists);
+    "person" when it names one of the person's keys instead (`guard_facts.CONFIG_KEYS`); "" for neither."""
     found = ""
     for key in ("command", "cmd", "code", "script"):
         value = args.get(key)
         for text in spell([value]) if isinstance(value, str) else ():
-            if not _CONFIG.search(text) or not _SUBJECT.search(text):
+            if not _CONFIG.search(text) or not (whole := KEYS.named(text)):
                 continue
-            if _CODE_EDIT.search(text) and _SUBJECT.search(text):
-                if _SERVER_SUBJECT.search(text):
+            if _CODE_EDIT.search(text):
+                if whole == "emporia":
                     return "server"
                 found = "person"
             for stmt in split(text):
-                if _CONFIG.search(stmt) and _SUBJECT.search(stmt) and _SHELL_EDIT.search(stmt):
-                    if _SERVER_SUBJECT.search(stmt):
+                if _CONFIG.search(stmt) and _SHELL_EDIT.search(stmt) and (who := KEYS.named(stmt)):
+                    if who == "emporia":
                         return "server"
                     found = "person"
     return found
@@ -230,18 +322,6 @@ def _load(text: str | None):
     return doc
 
 
-def _canon(value, left: list[int]) -> str:
-    """A value as text, in a fixed order; the node count left runs out on an alias bomb (`_Unknown`)."""
-    left[0] -= 1
-    if left[0] < 0:
-        raise _Unknown
-    if isinstance(value, dict):
-        return "{" + ",".join(f"{_canon(k, left)}:{_canon(v, left)}" for k, v in sorted(value.items(), key=lambda kv: repr(kv[0]))) + "}"
-    if isinstance(value, (list, tuple, set)):
-        return "[" + ",".join(_canon(v, left) for v in value) + "]"
-    return repr(value)
-
-
 def _listed(section, key: str) -> bool:
     items = section.get(key) if isinstance(section, dict) else None
     items = items if isinstance(items, (list, tuple)) else [items]
@@ -258,18 +338,6 @@ def _emporia(doc: dict) -> tuple:
                      if isinstance(k, str) and k.strip().lower() == "emporia") if isinstance(servers, dict) else []
     plugins = doc.get("plugins")
     return tuple(entries), _listed(plugins, "disabled"), _listed(plugins, "enabled")
-
-
-def _person_part(doc: dict) -> tuple:
-    """What a person alone sets in a config: `approvals` (Hermes answers an "approve" verdict by itself with
-    `approvals.mode: off`), `hooks` and `hooks_auto_accept` (commands run at each tool call, accepted without a
-    question), `auxiliary.background_review` (what a stranger's text may leave in memory) and
-    `plugins.hook_callback_timeout` (how long a guard may take before Hermes goes on without it)."""
-    left = [_BUDGET]
-    aux, plugins = doc.get("auxiliary"), doc.get("plugins")
-    return (_canon(doc.get("approvals"), left), _canon(doc.get("hooks"), left), _canon(doc.get("hooks_auto_accept"), left),
-            _canon(aux.get("background_review") if isinstance(aux, dict) else None, left),
-            _canon(plugins.get("hook_callback_timeout") if isinstance(plugins, dict) else None, left))
 
 
 def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict, person: dict) -> dict | None:
@@ -295,7 +363,7 @@ def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict, pers
             current = {}
         if _emporia(current) != _emporia(result):
             return blocked
-        return None if _person_part(current) == _person_part(result) else person
+        return None if KEYS.part(current, "person") == KEYS.part(result, "person") else person
     except _Unknown:
         return blocked
 

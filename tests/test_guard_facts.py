@@ -1,0 +1,310 @@
+"""The local-facts registry (`hermes_plugin/emporia/guard_facts.py`) and what reads it.
+
+One table of Hermes config keys (`CONFIG_KEYS`) and one of files (`FILES`). The key guard builds its rules from the
+rows, so a key or a file has one spelling, and these tests run over the rows: a row added later is tested the day it
+is added.
+
+* every config row, by every spelling an agent's tools have for it, is a block (2.1.3 review SF-2 to SF-4, audit N-2);
+* setup's own writers write no config key that has no row (a key setup writes is guarded);
+* a write, delete or move under `plugin-data/emporia/` is refused whatever the file is called (audit N-1);
+* a turn the guard cannot place is nobody's: an "approve" there is a block (audit N-3).
+"""
+from __future__ import annotations
+
+import os
+
+import pytest
+import yaml
+from tests.helpers.plugin import load_plugin_module
+
+guard = load_plugin_module("key_guard", "emporia_facts_{name}")
+facts = load_plugin_module("guard_facts", "emporia_facts_{name}")
+KEYS = guard._config.KEYS
+PERSON, SERVER = guard.PERSON_SETTING, guard._hermes.EMPORIA_SERVER
+#: The block a file edit of a row gets: the person's keys their own words, Emporia's keys the server's (or, for a
+#: text that lists the plugin as disabled, the older text rule's, which reads first).
+FILE_BLOCK = {"person": (PERSON,), "emporia": (SERVER, guard.PLUGIN_OFF)}
+ROWS = [pytest.param(row, id=row["key"]) for row in facts.CONFIG_KEYS]
+
+#: What each key holds before and after the edit under test. Emporia's place in the plugin lists is read as "is
+#: Emporia in the list", so those two rows change that; every other row changes a plain value.
+VALUES = {"plugins.enabled": (["emporia", "other"], ["other"]), "plugins.disabled": (["other"], ["other", "emporia"])}
+
+
+def concrete(key: str) -> str:
+    return key.replace("*", "telegram")
+
+
+def _put(doc: dict, key: str, value) -> None:
+    *parents, leaf = concrete(key).split(".")
+    for part in parents:
+        doc = doc.setdefault(part, {})
+    doc[leaf] = value
+
+
+def config_text(changed: str = "") -> str:
+    """A profile config with a value at every row's key; `changed` names the one key whose value is the edited one.
+    Keys keep the rows' order (the guard's older text rule reads "disabled", then a list item "emporia" within 200
+    characters, as the plugin turned off: the lists here stay in the order a real config has them, enabled first)."""
+    doc: dict = {"model": {"default": "some-model"}, "display": {"skin": "plain"}, "toolsets": ["web"],
+                 "terminal": {"backend": "local"}}
+    for i, row in enumerate(facts.CONFIG_KEYS):
+        before, after = VALUES.get(row["key"], (f"kept-{i}", f"changed-{i}"))
+        _put(doc, row["key"], after if row["key"] == changed else before)
+    return yaml.safe_dump(doc, sort_keys=False)
+
+
+@pytest.fixture
+def profile(tmp_path, monkeypatch):
+    home = tmp_path / "profiles" / "alpha"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    path = home / "config.yaml"
+    path.write_text(config_text())
+    return path
+
+
+def verdict(tool, **args):
+    return guard.pre_tool_call(tool, args) or {}
+
+
+def term(command):
+    return verdict("terminal", command=command)
+
+
+def blocked(out, message=None):
+    assert out.get("action") == "block", out
+    if message:
+        assert out["message"] == message, out
+    return out["message"]
+
+
+# -- the rows themselves ---------------------------------------------------------------------------------------------
+def test_the_rows_are_plain_and_complete():
+    for row in facts.CONFIG_KEYS:
+        assert set(row) == {"key", "who", "setup", "why"} and row["who"] in ("person", "emporia"), row
+        assert isinstance(row["setup"], bool) and row["why"].strip() and row["key"] == row["key"].lower().strip("."), row
+    keys = [row["key"] for row in facts.CONFIG_KEYS]
+    assert len(keys) == len(set(keys)), "a key has one row"
+    folders = {f["folder"] for f in facts.FOLDERS}
+    for row in facts.FILES:
+        assert {"name", "folder", "holds", "who", "disclose"} <= set(row) <= {"name", "folder", "holds", "who", "disclose", "named"}, row
+        assert row["folder"] in folders and row["who"] in ("runtime", "person", "agent") and row["holds"].strip(), row
+    assert len({(r["folder"], r["name"]) for r in facts.FILES}) == len(facts.FILES), "a file has one row a folder"
+
+
+def test_the_registry_imports_nothing_and_defines_no_code():
+    import ast
+    tree = ast.parse((guard._Path(guard.__file__).with_name("guard_facts.py")).read_text(encoding="utf-8"))
+    kinds = {type(node).__name__ for node in tree.body}
+    assert kinds <= {"Expr", "Assign"}, f"rows only (a docstring and plain assignments): {kinds}"
+    assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom, ast.Call, ast.Lambda))]
+
+
+def test_the_keys_w5_guard_spelled_three_times_are_rows_once():
+    """The person's keys of 2.1.3 review SF-2, the isolation keys setup writes (audit N-2) and Emporia's own wiring."""
+    owner = {row["key"]: row["who"] for row in facts.CONFIG_KEYS}
+    for key in ("approvals", "hooks", "hooks_auto_accept", "auxiliary.background_review", "plugins.hook_callback_timeout",
+                "platform_toolsets.emporia", "gateway.platforms.*.skip_context_files", "memory.user_profile_enabled",
+                "terminal.cwd"):
+        assert owner[key] == "person", key
+    for key in ("mcp_servers.emporia", "plugins.enabled", "plugins.disabled"):
+        assert owner[key] == "emporia", key
+
+
+# -- every row, by every spelling ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("row", ROWS)
+def test_a_patch_that_changes_the_key_is_blocked(profile, row):
+    out = verdict("patch", path=str(profile), old_string=config_text(), new_string=config_text(row["key"]))
+    assert blocked(out) in FILE_BLOCK[row["who"]]
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_a_whole_file_write_that_changes_the_key_is_blocked(profile, row):
+    out = verdict("write_file", path=str(profile), content=config_text(row["key"]))
+    assert blocked(out) in FILE_BLOCK[row["who"]]
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_a_whole_file_write_that_drops_the_key_is_blocked(profile, row):
+    if row["key"] == "plugins.disabled":
+        pytest.skip("a disabled list without Emporia, dropped, leaves Emporia as enabled as before (the next test)")
+    doc = yaml.safe_load(config_text())
+    *parents, leaf = concrete(row["key"]).split(".")
+    node = doc
+    for part in parents:
+        node = node[part]
+    del node[leaf]
+    out = verdict("write_file", path=str(profile), content=yaml.safe_dump(doc, sort_keys=False))
+    assert blocked(out) in FILE_BLOCK[row["who"]]
+
+
+def test_dropping_a_disabled_list_that_never_held_emporia_passes(profile):
+    old = "  disabled:\n  - other\n"
+    assert old in profile.read_text()
+    assert verdict("patch", path=str(profile), old_string=old, new_string="") == {}
+
+
+@pytest.mark.parametrize("row", ROWS)
+@pytest.mark.parametrize("form", ["hermes config set {key} x", "hermes config unset {key}",
+                                  "hermes -p alpha config set {key} x", "hermes config set --force {key} x",
+                                  "hermes config set {key}.inner 1", "cd /tmp && hermes config unset {key}",
+                                  "HERMES_HOME=/x hermes config set '{key}' x"])
+def test_config_set_and_unset_of_the_key_are_blocked(row, form):
+    blocked(term(form.format(key=concrete(row["key"]))), PERSON if row["who"] == "person" else SERVER)
+
+
+@pytest.mark.parametrize("row", ROWS)
+@pytest.mark.parametrize("verb", ["set {key} '{{}}'", "unset {key}"])
+def test_a_parent_key_and_the_whole_section_are_blocked(row, verb):
+    parts = concrete(row["key"]).split(".")
+    for depth in range(1, len(parts)):              # every parent, down to the whole section
+        blocked(term("hermes config " + verb.format(key=".".join(parts[:depth]))))
+    blocked(term("hermes config " + verb.format(key=parts[0])))
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_a_yq_edit_of_the_key_is_blocked(profile, row):
+    blocked(term(f"yq -i '.{concrete(row['key'])} = \"x\"' {profile}"))
+    blocked(term(f"yq --inplace 'del(.{concrete(row['key'])})' {profile}"))
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_a_sed_edit_of_the_key_is_blocked(profile, row):
+    leaf = concrete(row["key"]).split(".")[-1]
+    blocked(term(f"sed -i 's/{leaf}: .*/{leaf}: x/' {profile}"))
+    blocked(term(f"sed -i '/{leaf}/d' {profile}"))
+
+
+@pytest.mark.parametrize("section", sorted({row["key"].split(".")[0] for row in facts.CONFIG_KEYS}))
+def test_a_terminal_edit_that_drops_a_whole_section_is_blocked(profile, section):
+    blocked(term(f"yq -i 'del(.{section})' {profile}"))
+    blocked(term(f"python3 -c \"import yaml; d = yaml.safe_load(open('{profile}')); d.pop('{section}'); "
+                 f"open('{profile}', 'w').write(yaml.dump(d))\""))
+
+
+@pytest.mark.parametrize("section", ["gateway", "memory", "terminal", "platform_toolsets", "mcp_servers", "plugins",
+                                     "auxiliary"])
+def test_the_sections_the_audit_named_are_never_set_or_unset_whole(section):
+    blocked(term(f"hermes config unset {section}"))
+    blocked(term(f"hermes config set {section} '{{}}'"))
+
+
+@pytest.mark.parametrize("cmd", ["hermes config edit", "hermes -p alpha config edit", "EDITOR=true hermes config edit",
+                                 "cd /tmp; hermes config edit", "sh -c 'hermes config edit'"])
+def test_config_edit_is_always_blocked(cmd):
+    blocked(term(cmd), guard._hermes.CONFIG_EDITOR)
+
+
+# -- benign keys pass ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("cmd", ["hermes config set model.default some-model", "hermes config unset model.default",
+                                 "hermes config set display.skin plain", "hermes config set terminal.backend docker",
+                                 "hermes config set toolsets '[web]'", "hermes config set mcp_servers_note x",
+                                 "hermes config set mcp_servers.other.command x", "hermes config set agent.max_turns 60",
+                                 "hermes config set memory.memory_enabled true", "hermes config show",
+                                 "hermes config get model.default", "hermes config path", "hermes config check"])
+def test_other_keys_and_the_reading_commands_pass(cmd):
+    assert term(cmd) == {}
+
+
+@pytest.mark.parametrize("old,new", [("default: some-model", "default: another-model"), ("skin: plain", "skin: dark"),
+                                     ("backend: local", "backend: docker"), ("- web", "- web\n- files")])
+def test_a_file_edit_of_another_key_passes(profile, old, new):
+    assert old in profile.read_text()
+    assert verdict("patch", path=str(profile), old_string=old, new_string=new) == {}
+
+
+def test_a_new_platform_with_no_flag_of_its_own_is_no_change_to_the_flag(profile):
+    old = "    telegram:\n"
+    assert old in profile.read_text()
+    new = "    discord:\n      token_env: DISCORD_TOKEN\n" + old
+    assert verdict("patch", path=str(profile), old_string=old, new_string=new) == {}
+    flagged = "    discord:\n      skip_context_files: false\n" + old
+    blocked(verdict("patch", path=str(profile), old_string=old, new_string=flagged), PERSON)
+
+
+@pytest.mark.parametrize("cmd", ["yq -i '.model.default = \"x\"' {p}", "sed -i 's/default: .*/default: x/' {p}",
+                                 "yq -i '.display.skin = \"dark\"' {p}", "cat {p}", "grep -n cwd {p}",
+                                 "yq '.terminal.cwd' {p}"])
+def test_a_terminal_edit_of_another_key_and_a_read_pass(profile, cmd):
+    assert term(cmd.format(p=profile)) == {}
+
+
+def test_a_section_name_in_plain_prose_is_not_a_key():
+    """`memory`, `terminal`, `agent`, `gateway` are everyday words: only a spelled key counts (`.memory`, `memory:`)."""
+    assert KEYS.named("the agent ran out of memory in the terminal; see the gateway notes") == ""
+    for spelled in (".memory", "d['memory']", 'd["terminal"]', "memory:\n  x: 1", "  agent :", "del(.gateway)"):
+        assert KEYS.named(spelled) == "person", spelled
+    assert KEYS.named("del(.plugins)") == "emporia"
+
+
+def test_the_owner_of_a_key_reads_parents_children_and_wildcards():
+    assert KEYS.owner("approvals.mode") == KEYS.owner("APPROVALS") == KEYS.owner("'hooks'") == "person"
+    assert KEYS.owner("gateway.platforms.discord.skip_context_files") == KEYS.owner("gateway.platforms") == "person"
+    assert KEYS.owner("plugins") == KEYS.owner("mcp_servers") == KEYS.owner("plugins.enabled.0") == "emporia"
+    assert KEYS.owner("plugins.hook_callback_timeout") == "person"
+    for other in ("", ".", "model", "terminal.backend", "mcp_servers.other", "plugins.other", "approvals_note",
+                  "gateway.platforms.discord.token_env", "memory.memory_enabled"):
+        assert KEYS.owner(other) == "", other
+
+
+# -- setup writes no key without a row -------------------------------------------------------------------------------
+#: Keys setup writes that the config rows do not hold, each with why it needs none.
+SETUP_KEYS_WITHOUT_A_ROW = {
+    "display.busy_input_mode": "what Hermes does with a second event while a turn runs: no guard and no isolation hangs on it",
+    "env": "an empty block (Hermes reads none; secrets move to the .env): any EMPORIA_ name written there is refused by name",
+}
+
+
+def _leaves(node, prefix=()):
+    if isinstance(node, dict) and node:
+        for key, value in node.items():
+            yield from _leaves(value, (*prefix, str(key)))
+    else:
+        yield ".".join(prefix), repr(node)
+
+
+def _setup_writes(tmp_path, monkeypatch) -> set[str]:
+    """The dotted keys `hermes emporia setup`'s config writers change in a new profile whose plugin was off."""
+    from emporia.cli import roles, wake
+    from emporia.cli.common import installer
+    inst = installer()
+    monkeypatch.setattr(os, "environ", os.environ.copy())        # install_into_profile sets EMPORIA_* for what it runs next
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    monkeypatch.setattr(inst, "_hermes_version", lambda: (1, 0, 0))
+    monkeypatch.setattr(inst, "write_dashboard_env", lambda *a, **k: None)
+    monkeypatch.setattr(wake, "_TTY", False)
+    profile = tmp_path / "profiles" / "shop"
+    profile.mkdir(parents=True)
+    (profile / ".env").write_text("")
+    start = {"plugins": {"disabled": ["emporia", "other"]}}
+    (profile / "config.yaml").write_text(yaml.safe_dump(start))
+    assert inst.install_into_profile(profile_dir=profile, relay_url="http://127.0.0.1:1", agent_id="shop")
+    inst._enable_plugin(profile)
+    inst.isolate_context(profile)
+    inst.slim_relay_turns(profile)
+    wake._setup_self_review(profile)
+    wake._setup_busy_input(profile, existing=False, fast=True)
+    roles.apply_role(profile, "marketplace")
+    before = dict(_leaves(start))
+    after = dict(_leaves(yaml.safe_load((profile / "config.yaml").read_text())))
+    return {key for key in {*before, *after} if before.get(key) != after.get(key)}
+
+
+def test_every_config_key_setup_writes_is_a_row(tmp_path, monkeypatch):
+    written = _setup_writes(tmp_path, monkeypatch)
+    assert written, "the writers ran"
+    bare = sorted(k for k in written if not KEYS.owner(k) and k not in SETUP_KEYS_WITHOUT_A_ROW)
+    assert not bare, (f"setup writes config keys the guard has no row for: {bare}. Add a row to guard_facts.CONFIG_KEYS "
+                      "(setup: True), or name the key in SETUP_KEYS_WITHOUT_A_ROW with why it needs none.")
+    stale = sorted(k for k in SETUP_KEYS_WITHOUT_A_ROW if k not in written)
+    assert not stale, f"no longer written by setup: {stale}"
+
+
+def test_a_row_says_setup_writes_it_exactly_when_setup_does(tmp_path, monkeypatch):
+    written = _setup_writes(tmp_path, monkeypatch)
+    for row in facts.CONFIG_KEYS:
+        parts = row["key"].split(".")
+        hit = any(all(r in ("*", p) for r, p in zip(parts, key.split("."), strict=False)) and len(key.split(".")) >= len(parts)
+                  for key in written)
+        assert hit == row["setup"], f"{row['key']}: setup={row['setup']}, written={sorted(written)}"
