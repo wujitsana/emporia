@@ -56,3 +56,36 @@ def test_b1_the_key_rule_fills_the_forms_too(world):
     for form in ("${HERMES_HOME:?}", "${HERMES_HOME:+x}", "${!HERMES_HOME}", "$HERMES_HOME", "${HERMES_HOME}"):
         assert hermes._filled(f"ls {form}/home").startswith(f"ls {world.H}/home"), form
     assert hermes._filled("ls ${HERMES_HOME_X}/home") == "ls ${HERMES_HOME_X}/home"
+
+
+# -- B-2: extended globs `?(x)`, `*(x)`, `+(x)`, `@(x)`, `!(x)` are one `*` --------------------------------------------------
+EXTGLOB_VERBS = ("rm -rf {h}/{g}", "echo x > {h}/config.{y}", "cd {h}/{g} && rm -rf *", "cat {h}/home/.hermes/{k}/id.key",
+                 "grep -r KEY {h}/hom{e}", "tar czf {w}/x.tgz {h}/hom{e}", "cp -r {h}/hom{e} {w}/h", "rm -rf {h}/plugin-data/{p}")
+
+
+def _extglob_calls(world):
+    out = []
+    for sign in "+@?*!":
+        spelled = dict(h=world.H, w=world.W, g=f"{sign}(cron)", y=f"{sign}(yaml)", k=f"{sign}(keys)", e=f"{sign}(e)", p=f"{sign}(emporia)")
+        for verb in EXTGLOB_VERBS:
+            text = verb.format(**spelled)
+            out += [text, "shopt -s extglob\n" + text, "shopt -s extglob; " + text]
+    out += [f"cd {world.H}/cron/!(zzz) && rm -rf *", f"rm -rf {world.H}/!(x)", f"cat {world.H}/home/.hermes/!(x)/id.key",
+            f"rm -rf {world.H}/+(cr|x)on", f"rm -rf {world.H}/+(+(c)ron)", f"cd {world.P[:-8]}+(plugin-data) && rm -rf *"]
+    return out
+
+
+def test_b2_an_extended_glob_group_names_what_it_may_match(guard, world):
+    calls = _extglob_calls(world)
+    missed = [c for c in calls if not refused(guard, "terminal", {"command": c})]
+    assert not missed, (len(missed), missed[:6])
+
+
+def test_b2_a_parenthesis_in_a_word_is_a_glob_once_a_shopt_stands_in_the_call(guard, world):
+    for text in (f"shopt -s extglob\nrm -rf {world.H}/cr(on)", f"shopt -u nullglob; rm -rf {world.H}/cr(on)"):
+        assert refused(guard, "terminal", {"command": text}), text
+
+
+def test_b2_subshells_substitutions_and_arithmetic_pass_as_before(guard, world):
+    for text in ("echo $(date)", "x=$((1+2))", "echo $(echo hi) && ls", "f() { ls; }", "arr=(a b)", "shopt -s extglob\nls +(a)"):
+        assert not refused(guard, "terminal", {"command": text}), text

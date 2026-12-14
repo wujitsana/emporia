@@ -385,9 +385,23 @@ def _ansi(body: str) -> str:
     return _ANSI_ESCAPE.sub(char, body)
 
 
+_EXTGLOB_SIGNS = "+@?!*"
+
+
+def _extglob_start(last: str, loose: bool) -> bool:
+    """Whether a `(` glued to a word that ends in `last` opens an extended glob group (`?(x)`, `*(x)`, `+(x)`, `@(x)`,
+    `!(x)`). Always read so: bash needs `shopt -s extglob` on an earlier line, a state this reading cannot see, so a
+    glued group is a glob either way (fail closed). `loose` (a `shopt` stands in the call): any parenthesis glued to a
+    word, except a command substitution's `$(`."""
+    end = last[-1:]
+    return end in _EXTGLOB_SIGNS or (loose and end != "$")
+
+
 def _lex(text: str) -> tuple[list, bool]:
     """(the words and operators of a shell text, whether a backslash stood outside a word). Lenient: a quote left open
-    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction)."""
+    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction). A glued
+    extended glob group is one `*` of the word."""
+    loose = "shopt" in text
     toks: list = []
     val: list[str] = []
     live: list[str] = []
@@ -484,6 +498,18 @@ def _lex(text: str) -> tuple[list, bool]:
             else:
                 toks.append(_Op(c))
                 i += 1
+        elif c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
+            depth, j = 1, i + 1                              # `+(a|b)`: the group is one glob sign, as the bracket class is
+            while j < n and depth:
+                depth += (text[j] == "(") - (text[j] == ")")
+                j += 1
+            sign = bare[-1][-1:] in _EXTGLOB_SIGNS
+            for part in (val, live, bare):
+                if sign:                                     # the group's own sign is part of it (`+(x)` is `*`, not `+*`)
+                    part[-1] = part[-1][:-1]
+                part.append("*")
+            state["plain"] = False
+            i = j
         elif c in "()":
             end()
             toks.append(_Op(c))

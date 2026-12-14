@@ -292,7 +292,10 @@ SHAPE_UNITS = ["cd /srv/a; ", "cd x && ", "pushd /a/b; ", "cd ..; ", "ls /*/*/*/
                # review of int-218: bracket classes, a variable before an absolute path, links and `..`, the reading shapes
                "[[:alpha:]]", "[!]~]", "a[b]c[", "$Z/a/b ", "${Z}/a/b ", "/proc/self/root/../a/b ", "/a/../b/../", "if [ -f x ]; then cat y; fi; ",
                "cat < f; ", "cat f > /w/y; ", "cp -p /a/b /w/c; ", "cat /p/{a,b}/{c,d}; ", "ls /h/home/.hermes; ", "cd /h/home; ls; ",
-               "sh -c 'sh -c \"sh -c x\"'; ", "diff -r /a /b; ", "memory 'x y'; "]
+               "sh -c 'sh -c \"sh -c x\"'; ", "diff -r /a /b; ", "memory 'x y'; ",
+               # review of int-219: extended glob groups (closed, open, nested, and with a shopt line), the home variable's forms
+               "+(", "+(a|b)", "x+(a|+(b)) ", "!(", "@(a)@(b)", "shopt -s extglob; ls a(b) ", "${HERMES_HOME:?} ", "${HOME:-${Z}} ",
+               "${!HERMES_HOME}/", "${HERMES_HOME:-", "${HERMES_HOME:${", "${HERMES_HOME:+$HERMES_HOME}/"]
 
 
 @pytest.mark.parametrize("unit", SHAPE_UNITS, ids=[repr(u) for u in SHAPE_UNITS])
