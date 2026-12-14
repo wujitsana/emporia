@@ -483,7 +483,8 @@ def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
     if _hermes.own_tool(tool_name):
         return frozenset()                                 # Emporia's own tools are the runtime
     table = _shape.places(_facts.PLACES, _DATA_WRITABLE)
-    return _shape.judge(tool_name, args, workdir, table, FILE_WRITE_TOOLS, extra_paths=_hermes.patch_paths(args))
+    return _shape.refused(_shape.judge(tool_name, args, workdir, table, FILE_WRITE_TOOLS,
+                                       extra_paths=_hermes.patch_paths(args)))
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",

@@ -61,6 +61,10 @@ READ_TOOLS = frozenset({"read_file", "search_files"} | {"mcp__filesystem__" + na
 #: Tools of `READ_TOOLS` that list names and never contents: they may be aimed at a folder holding the keys.
 NAMES_ONLY_TOOLS = frozenset("mcp__filesystem__" + name for name in (
     "list_directory", "list_directory_with_sizes", "directory_tree", "get_file_info", "list_allowed_directories"))
+#: Hermes's own tools whose arguments are text for a person or a model, not paths (exact names, as `READ_TOOLS`): a value
+#: of theirs with a blank in it is prose. A single word is still read as a path, and a `MEDIA:` path in it as a file sent.
+TEXT_TOOLS = frozenset(("memory", "send_message", "clarify", "delegate_task", "todo"))
+_MEDIA = re.compile(r"MEDIA:(\S+)")
 #: Argument names: a command line, code, the folder a call runs in, and what a tool writes or searches for.
 SHELL_KEYS = frozenset({"command", "cmd", "argv"})
 CODE_KEYS = frozenset({"code", "script"})
@@ -163,6 +167,17 @@ class Places:
                 hits.add(place.name)
         return hits
 
+    def far_only(self, path: str) -> bool:
+        """Whether `path` is a folder above the Hermes root and nothing more (`~`, `/`): it holds a place far below."""
+        held = self.exact.get(posixpath.normpath(path).lower(), ())
+        return bool(held) and all(kind == "far" for _, kind in held)
+
+    def name_words(self) -> frozenset[str]:
+        """The names a place or a home is made of (`config.yaml`, `cron`, `plugin-data`, `.hermes`, the profile's name)."""
+        words = {part for p in self.rows for text in (*p.ats, *p.tails) for part in text.split("/") if part and part != "*"}
+        words |= {os.path.basename(h).lower() for h in self.homes}
+        return frozenset(words)
+
     def behind_variable(self, tail: str) -> set[str]:
         """The places an absolute-looking path names behind a variable nobody can fill (`$Z/abs/home/cron`): the tail as
         a path of its own, and as the end of any place's path or any folder holding one, as if the variable could be any
@@ -197,13 +212,21 @@ class Places:
                 if not (at.startswith(lit) or lit.startswith(at + "/")):
                     continue
                 if toks is None or _glob_reaches(toks, at, place.folder, place.read and place.above):
-                    hits.add(place.name)                 # too long to match part by part: its literal start decides
+                    hits.add(place.name if place.read or not unknown else place.name + HELD)    # too long to match: its start decides; a variable is no sure name of the keys
                     break
                 if not place.read and place.above and _glob_reaches(toks, at, place.folder, True):
                     hits.add(place.name + HELD)          # a glob that can match a folder holding the keys
             if place.name not in hits and place.read and segs and place.tail and _tail_glob(segs, place):
                 hits.add(place.name)
         return hits
+
+
+def refused(found) -> frozenset[str]:
+    """The places a call is refused for, by short name: a folder that holds the keys is the keys' refusal when no other place
+    is named, and is left to the message of the places it holds otherwise (`rm -rf <home>` gets the folder rule's)."""
+    held = {n for n in found if n.endswith(HELD)}
+    rest = set(found) - held
+    return frozenset(rest or {n[:-len(HELD)] for n in held})
 
 
 def places(rows, writable: tuple[str, ...] = ()) -> Places:
@@ -773,14 +796,11 @@ def _coarse(text: str, table: Places, hint: str) -> set[str]:
     return hits
 
 
-def settle(found, names_only: bool) -> frozenset[str]:
+def settle(found, ok: bool) -> frozenset[str]:
     """`found` (the places a call names) with the keys' holders settled: a call that names only a folder holding the keys
-    passes when the whole call is a names-only reader (`NAMES_ONLY`); otherwise it names the keys."""
-    held = {n for n in found if n.endswith(HELD)}
-    base = set(found) - held
-    if held and not names_only:
-        base |= {n[:-len(HELD)] for n in held}
-    return frozenset(base)
+    passes when the whole call is a keys-safe reader (`ok`: `_keys_safe`, names or a flat read of given files). Otherwise
+    the holder stays in the set under its own name (`keys-held`), which `refused` turns into the keys' refusal."""
+    return frozenset(n for n in found if not (ok and n.endswith(HELD)))
 
 
 def _variants(text: str):
@@ -874,7 +894,7 @@ READERS = {
                  "numeric-sort reverse unique ignore-case human-numeric-sort version-sort stable check merge "
                  "ignore-leading-blanks dictionary-order general-numeric-sort month-sort zero-terminated",
                  "key field-separator"),
-    "uniq": _row("cdui", "fsw", "count repeated unique ignore-case", "skip-fields skip-chars check-chars", operands=0),
+    "uniq": _row("cdui", "fsw", "count repeated unique ignore-case", "skip-fields skip-chars check-chars", operands=1),
     "tr": _row("dscCt", long="delete squeeze-repeats complement truncate-set1", operands=2),
     "column": _row("tx", "sc", "table", "separator"),
     "fold": _row("sb", "w", "spaces bytes", "width"),
@@ -902,12 +922,12 @@ READERS = {
     "realpath": _row("emLPqsz", long="canonicalize-existing canonicalize-missing logical physical quiet strip no-symlinks",
                      long_valued="relative-to relative-base"),
     "readlink": _row("femnqsvz", long="canonicalize canonicalize-existing canonicalize-missing no-newline"),
-    "find": _row(check="find"), "tar": _row(check="tar"),
+    "find": _row(check="find"), "tar": _row(check="tar"), "cp": _row(check="cp"),
 }
 #: `find`: what it may carry. Tests with one value, tests with none, the operators, and the options that come before
 #: the paths. Nothing that deletes, runs a command, or writes a file (`-delete`, `-exec` and its kin, `-fprint*`, `-fls`,
 #: `-printf`) is in any list: a word not here ends it.
-_FIND_VALUED = frozenset("-name -iname -path -ipath -type -maxdepth -mindepth -mtime -mmin -size -newer".split())
+_FIND_VALUED = frozenset("-name -iname -path -ipath -type -maxdepth -mindepth -mtime -mmin -size -newer -printf".split())
 _FIND_PLAIN = frozenset("-empty -print -print0 ! -not -o -a ( )".split())
 _FIND_LEAD = frozenset(("-L", "-H", "-P"))
 #: `tar` in create mode: the letters of a cluster (`czf`, `-czf`), and the long flags.
@@ -933,7 +953,9 @@ def _plain_word(word: _Word) -> bool:
     if word.esc or _TICK in word.live or "$" in _HOME_ONLY.sub("", word.live):
         return False
     bare = _HOME_ONLY.sub("", word.bare)
-    return not ("{" in bare or "}" in bare or (bare[:1] in ("*", "?", "[", "#") and word.value != "["))
+    if ("{" in bare or "}" in bare) and not _brace_ok(bare):
+        return False
+    return not (bare[:1] in ("*", "?", "[", "#") and word.value != "[")
 
 
 def _reader_args(spec: dict, words: list[_Word]):
@@ -1042,13 +1064,15 @@ def _tar_file(args: list[str]) -> tuple[str | None, bool]:
     return (out, True) if create and out else (None, False)
 
 
-def _reader_statement(words: list[_Word], table=None, cwd_hint: str = "", only=None, piped: bool = False) -> bool:
+def _reader_statement(words: list[_Word], table=None, cwd_hint: str = "", only=None) -> bool:
     head = words[0]
     spec = READERS.get(head.value) if head.plain else None
     if spec is None or not all(_plain_word(w) for w in words) or any(w.value in _DEFINES for w in words):
         return False
-    if only is not None and head.value not in only and not (piped and _filter_ok(head.value, spec, words[1:])):
+    if only is not None and not _keys_safe(head.value, spec, words[1:]):
         return False
+    if spec["check"] == "cp":
+        return _cp_ok(words, table, cwd_hint)
     if spec["check"] == "find":
         return _find_ok([w.value for w in words[1:]])
     if spec["check"] == "tar":
@@ -1082,26 +1106,115 @@ def _reader_statement(words: list[_Word], table=None, cwd_hint: str = "", only=N
     return True
 
 
-#: The readers that print names, never contents: all a call over a folder holding the keys may carry (review B-3).
+#: What a call over a folder that holds the keys may carry (review B-3): a reader that prints names (`NAMES_ONLY`), or
+#: one that reads only the files it is given and cannot walk a folder (everything in `READERS` but the walkers below, and
+#: `grep` or `diff` without a recursion flag). A reader that can walk a folder, or that is no reader, is refused there.
 NAMES_ONLY = frozenset("ls stat du df tree find test [ realpath readlink basename dirname echo printf true false pwd "
                        "whoami id date sleep".split())
-#: A reader that only filters what is piped into it (no file operand, no recursion): the count of operands it may hold.
-_FILTERS = {"head": 0, "tail": 0, "sort": 0, "uniq": 0, "cut": 0, "wc": 0, "rev": 0, "column": 0, "fold": 0, "nl": 0,
-            "tr": 2, "grep": -1, "egrep": -1, "fgrep": -1}
+_WALKERS = frozenset(("rg", "tar"))
+_RECURSION = frozenset(("r", "R", "--recursive", "--dereference-recursive"))
 
 
-def _filter_ok(name: str, spec: dict, words: list[_Word]) -> bool:
-    if name not in _FILTERS:
+def _keys_safe(name: str, spec: dict, words: list[_Word]) -> bool:
+    if name in NAMES_ONLY or name == "cp":                   # `cp`: `_cp_ok` takes no source that holds the keys
+        return True
+    if name in _WALKERS:
         return False
     parsed = _reader_args(spec, words)
-    if parsed is None:
+    return parsed is not None and not parsed[2] & _RECURSION
+
+
+_CONTROL_WORDS = frozenset(("if", "then", "else", "elif"))
+_BRACE_ITEM = re.compile(r"[\w.@%+=:/~-]*")
+_BRACE_GROUP = re.compile(r"\{([^{}]*)\}")
+
+
+def _strip_control(statement: list[_Word], ifs: int):
+    """(the statement without its leading `if`, `then`, `else`, `elif` or a lone `fi`, the open `if`s) or None."""
+    while statement and statement[0].plain:
+        word = statement[0].value
+        if word == "if":
+            ifs += 1
+        elif word in _CONTROL_WORDS:
+            if not ifs:
+                return None
+        elif word == "fi":
+            if not ifs or len(statement) > 1:
+                return None
+            ifs -= 1
+        else:
+            break
+        statement = statement[1:]
+    return statement, ifs
+
+
+def _cd_target(statement: list[_Word], here: str):
+    """The folder after `cd [-P|-L] [--] PLAINWORD`, or None when the statement is anything else."""
+    words = [w for w in statement[1:] if w.value not in ("-P", "-L", "--")]
+    if len(words) != 1 or len(statement) > 4 or not all(_plain_word(w) for w in statement):
+        return None
+    target = os.path.expanduser(_fill(words[0].value))
+    if not target or target.startswith("-") or _ANY in target or _GLOB_CHARS.search(target) or "{" in target:
+        return None
+    return posixpath.normpath(posixpath.join(here, target)) if here else target
+
+
+def _redirect_ok(tok: _Op, target: str, table, here: str) -> bool:
+    """The redirects a reader may carry: output or errors to /dev/null, errors onto the output and the output onto the
+    errors, a file read as input, and its output written to a new file that names no place (an absolute path)."""
+    if target == _NULL and ((tok.op in (">", ">>") and tok.fd in ("", "1", "2")) or tok.op in ("&>", "&>>")):
+        return True
+    if tok.op == ">&":
+        return (tok.fd == "2" and target == "1") or (tok.fd in ("", "1") and target == "2")
+    if tok.op == "<":
+        return tok.fd in ("", "0")
+    if tok.op in (">", ">>") and tok.fd in ("", "1") and table is not None:
+        path = os.path.expanduser(_fill(target))
+        return (path.startswith("/") and not path.startswith(("/dev/", "/proc/")) and _ANY not in path
+                and not _GLOB_CHARS.search(path) and "{" not in path and not named(path, table, here))
+    return False
+
+
+def _brace_ok(bare: str) -> bool:
+    """A word whose braces are lists of plain items, at most 16 words in all, and which does not start with a flag."""
+    count, rest = 1, bare
+    while (m := _BRACE_GROUP.search(rest)):
+        items = m.group(1).split(",")
+        if len(items) < 2 or not all(_BRACE_ITEM.fullmatch(item) for item in items) or (
+                m.start() == 0 and any(item[:1] in ("-", "") for item in items)):
+            return False                                     # a flag, or a word that may be empty, in the first place
+        count *= len(items)
+        rest = rest[:m.start()] + "x" + rest[m.end():]
+    return count <= 16 and "{" not in rest and "}" not in rest and not rest.startswith("-")
+
+
+def _cp_ok(words: list[_Word], table, here: str) -> bool:
+    """`cp [-p -a -v] SRC... DEST`: copies out. Every SRC names only places a reader may read (never the keys or a
+    folder holding them); DEST is an absolute path that names no place, or a folder above the Hermes root that takes
+    one file whose name is no place's, with no `-a` (`cp x.txt ~/`)."""
+    if table is None:
         return False
-    operands, _, seen = parsed
-    if _FILTERS[name] >= 0:
-        return len(operands) <= _FILTERS[name]
-    if seen & {"r", "R", "--recursive", "--dereference-recursive"}:
+    flags: set[str] = set()
+    ops: list[str] = []
+    for w in words[1:]:
+        v = w.value
+        if v.startswith("-") and len(v) > 1:
+            if not set(v[1:]) <= set("pav"):
+                return False
+            flags |= set(v[1:])
+        else:
+            ops.append(v)
+    if len(ops) < 2:
         return False
-    return len(operands) <= (0 if seen & {"e", "--regexp"} else 1)
+    dest = os.path.expanduser(_fill(ops[-1]))
+    if not dest.startswith("/") or _ANY in dest or _GLOB_CHARS.search(dest) or "{" in dest:
+        return False
+    if any(named(src, table, here) - table.readable for src in ops[:-1]):
+        return False
+    if not named(dest, table, here):
+        return True
+    base = posixpath.basename(ops[0].rstrip("/")).lower()
+    return len(ops) == 2 and "a" not in flags and table.far_only(dest) and base not in table.name_words()
 
 
 def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
@@ -1118,7 +1231,8 @@ def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
     if stray or len(toks) > 1024:
         return False
     statement: list[_Word] = []
-    count, i, need, piped = 0, 0, False, False               # need: a `|`, `&&` or `||` waits for its next statement
+    count, i, need, ifs, ended_cd = 0, 0, False, 0, False      # need: a `|`, `&&` or `||` waits for its next statement
+    here = cwd_hint                                          # the folder the next statement runs in (a `cd` moves it)
     toks.append(_Op("\n"))
     while i < len(toks):
         tok = toks[i]
@@ -1127,22 +1241,36 @@ def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
             statement.append(tok)
         elif tok.op in (";", "&&", "||", "|", "\n"):
             if statement:
-                count += 1
-                if count > 64 or not _reader_statement(statement, table, cwd_hint, only, piped):
+                stripped = _strip_control(statement, ifs)
+                if stripped is None:
                     return False
-                statement, need, piped = [], tok.op in ("&&", "||", "|"), tok.op == "|"
+                statement, ifs = stripped
+            if statement:
+                count += 1
+                ended_cd = False
+                if count > 64:
+                    return False
+                if statement[0].plain and statement[0].value == "cd":
+                    here = _cd_target(statement, here)       # `cd PLAINWORD`: the folder later statements run in
+                    if here is None:
+                        return False
+                    ended_cd = True
+                elif not _reader_statement(statement, table, here, only):
+                    return False
+                statement, need = [], tok.op in ("&&", "||", "|")
             elif tok.op != "\n":
-                return False                                 # `| cat`, `;;`, a `;` with nothing before it
+                if not (tok.op == ";" and ifs):
+                    return False                             # `| cat`, `;;`, a `;` with nothing before it
         else:
             target = toks[i] if i < len(toks) else None
             i += 1
             if not statement or not isinstance(target, _Word) or not target.plain:
                 return False
-            null = target.value == _NULL
-            if not ((tok.op in (">", ">>") and tok.fd in ("", "1", "2") and null) or (tok.op in ("&>", "&>>") and null)
-                    or (tok.op == ">&" and tok.fd == "2" and target.value == "1")):
+            if not _redirect_ok(tok, target.value, table, here):
                 return False
-    return count > 0 and not need
+    if ifs:
+        return False
+    return count > 0 and not need and not ended_cd           # a call that ends in a `cd` leaves the shell in a new folder
 
 
 # -- a tool call --------------------------------------------------------------------------------------------------------
@@ -1278,19 +1406,22 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
             found = named(value, table, cwd_hint)
             if found:
                 reader = simple_reader(value, table, cwd_hint)
-                found = settle(found, reader and simple_reader(value, table, cwd_hint, NAMES_ONLY))
+                found = settle(found, reader and simple_reader(value, table, cwd_hint, True))
                 refuse |= found if not reader else found - keep_reading
         elif kind == "deep":
             scan.hits |= set(table.names) if value == _EVERY else _coarse(value, table, scan.hint)
         elif kind == "code":
-            refuse |= settle(named(value, table, cwd_hint, code=True), False)
+            refuse |= named(value, table, cwd_hint, code=True)
+        elif tool_name in TEXT_TOOLS and re.search(r"\s", value.strip()):
+            for m in _MEDIA.finditer(value):
+                _value_names(scan, m.group(1), True)
         elif not (is_editor and key in CONTENT_KEYS):
             if tool_name not in readers and looks_shell(value):      # a command line under any argument name
                 found = named(value, table, cwd_hint)
-                refuse |= settle(found, simple_reader(value, table, cwd_hint, NAMES_ONLY))
+                refuse |= settle(found, simple_reader(value, table, cwd_hint, True))
             _value_names(scan, value, key in CONTENT_KEYS)
     for path in extra_paths:
         _value_names(scan, path, True)
     hits = settle(scan.hits, tool_name in NAMES_ONLY_TOOLS or (tool_name == "search_files" and args.get("target") == "files"))
     refuse |= hits - keep_reading if tool_name in readers else hits
-    return settle(refuse, False)
+    return frozenset(refuse)
