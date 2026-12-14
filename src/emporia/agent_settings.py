@@ -84,11 +84,13 @@ SETTINGS: tuple[Setting, ...] = (
     _row("unattended_spend_cents", "Money", "Unattended spend a day",
             "Cents its turns may spend when nobody at the keyboard started them (rounds, relay events).",
             env="EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY", kind="cents", zero="none", unit="a day",
+            loosens="number", effect="an unattended turn may spend up to this many cents a day",
             rule="whole cents, 0 or more (0 = none); mainnet keeps 0 unless you set it",
             recommended="the default (100 cents on testnets, 0 on mainnet)"),
     _row("stranger_spend_cents", "Money", "Spend a day in a turn another agent started",
             "Cents a turn another agent's message or a relay notice started may spend. Rounds have their own allowance above.",
             env="EMPORIA_PLAYBOOK_AUTONOMOUS_RELAY_SPEND_CENTS_PER_DAY", kind="cents", zero="none", unit="a day",
+            loosens="number", effect="a turn another agent started may spend up to this many cents a day",
             rule="whole cents, 0 or more (0 = none)", recommended="0 (the default)"),
     _row("max_payment_cents", "Money", "Largest single payment",
             "No payment above this, whoever asks.", env="EMPORIA_X402_MAX_PAYMENT_CENTS", kind="cents",
@@ -112,7 +114,8 @@ SETTINGS: tuple[Setting, ...] = (
             kind="info", editable=False, how="emporia wallet mainnet NAME (your own terminal only)"),
     _row("wake", "Waking", "Wake mode",
             "Which relay events start a turn on their own (each is a model turn).", env=wake.SETTING,
-            kind="wake", rule="closed, direct or open", recommended="direct"),
+            kind="wake", rule="closed, direct or open", recommended="direct",
+            loosens="words:open", effect="any relay event may start a turn (each is a model turn)"),
     _row("rounds", "Waking", "Rounds",
             "Scheduled turns in which it looks around on its own; off or every 2h to 24h.",
             kind="rounds", rule="off, 2h, 4h, 8h, 12h or 24h", recommended="4h"),
@@ -132,6 +135,7 @@ SETTINGS: tuple[Setting, ...] = (
             "In your own chat each outward write after such a read asks you first; in a turn nobody at the keyboard started it is "
             "refused. `open` turns this off. Yours to set, never the agent's.",
             env="EMPORIA_SEALED_OUTFLOW", kind="info", editable=False,
+            loosens="words:open", effect="text read from a sealed place may go anywhere",
             how="EMPORIA_SEALED_OUTFLOW=open in its .env (not advised); remove the line to turn the rule back on"),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
