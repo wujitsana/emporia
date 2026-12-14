@@ -14,6 +14,9 @@ _spec.loader.exec_module(guard)
     "emporia agent access alpha --mark-job abc123",
     "emporia agent access alpha --unmark-job abc123",
     "emporia agent access alpha --clear-lessons",
+    "emporia agent access alpha --revert bio",
+    "emporia agent access alpha --revert all",
+    "emporia agent access alpha --self-change none",
 ])
 def test_marking_a_job_and_clearing_lessons_are_the_persons(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command})
@@ -24,7 +27,7 @@ def test_reading_the_access_view_is_free():
     assert guard.pre_tool_call(tool_name="terminal", args={"command": "emporia agent access alpha --detail"}) is None
 
 
-@pytest.mark.parametrize("name", ["lessons.json", "person-jobs.json", "template.json"])
+@pytest.mark.parametrize("name", ["lessons.json", "person-jobs.json", "template.json", "self.json"])
 def test_the_state_files_behind_the_new_rules_are_the_persons(name):
     path = f"/opt/data/profiles/a/plugin-data/emporia/{name}"
     out = guard.pre_tool_call(tool_name="write_file", args={"path": path, "content": "[]"})

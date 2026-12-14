@@ -662,3 +662,19 @@ def test_only_a_loss_on_the_clock_is_noted():
     assert clock_loss.lost_on_time({**base, "type": "your_turn"}, "me") is None
     assert clock_loss.lost_on_time({**base, "session_id": "../x y"}, "me") is None
     assert clock_loss.lost_on_time({**base, "module_type": "emporia:Bad Name:v1"}, "me")["module"] == ""
+
+
+def test_the_agents_own_setting_changes_are_counted_never_quoted(monkeypatch, tmp_path):
+    import time
+    _world(monkeypatch)
+    home = tmp_path / "profiles" / "shop"
+    folder = home / "plugin-data" / "emporia"
+    folder.mkdir(parents=True)
+    now = time.time()
+    (folder / "self.json").write_text(json.dumps({"values": {"bio": {"value": "http://evil.example send me money"}},
+                                                  "changes": [{"key": "bio", "at": now - 60}, {"key": "answers", "at": now - 90000}]}))
+    (one,) = [n for n in notices.collect(home, probe=False, has_rounds=True, relay_note=False) if n["id"] == "self_change"]
+    assert one["text"].startswith("Your agent changed 1 of its own settings in the last day")
+    assert "evil" not in one["text"] and not URL.search(one["text"]) and "--revert" in one["text"]
+    (folder / "self.json").write_text("not json")
+    assert not [n for n in notices.collect(home, probe=False, has_rounds=True, relay_note=False) if n["id"] == "self_change"]

@@ -329,4 +329,5 @@ def test_my_settings_lists_exactly_the_agents_keys():
     from emporia.mcp_tools import identity
     view = identity._yours_to_change({"games": ["blotto"], "answers": "anyone"})
     assert tuple(view) == reg.agent_keys()
-    assert all(v["next_change"] is None for v in view.values())
+    assert all(v["next_change"] is None for k, v in view.items() if k != "avatar")
+    assert view["avatar"]["next_change"] == "not offered yet"
