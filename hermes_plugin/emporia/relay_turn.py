@@ -566,6 +566,13 @@ _looked: OrderedDict[str, float] = OrderedDict()      # session id -> when the t
 RECOVER_RETRY_S = 15
 
 
+def _remember_bounded(table: OrderedDict, key: Any, value: Any) -> None:
+    table[key] = value
+    table.move_to_end(key)
+    while len(table) > _MAX:
+        table.popitem(last=False)
+
+
 def _recover(session_id: str = "", task_id: str = "") -> None:
     """A turn that runs while Hermes reloads this plugin (an update lands: the modules are imported again and this
     module's memory is empty) is still in the turn table file. A session with no label here is looked up there once
