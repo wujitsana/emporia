@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
-from emporia import hermes_layout
+import sys
+from emporia import hermes_layout, profile_paths
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _person_sets, ask, choose, choose_setting, heading, installer, profile_dir, prompt, this_profile
+from emporia.cli.common import _TTY, _person_sets, ask, choose, choose_setting, heading, hermes_root, installer, profile_dir, prompt
 
 
 # ─── wake mode and rounds ────────────────────────────────────────────────────
@@ -19,15 +19,19 @@ def this_profile_name(profile: Path) -> str:
 
 
 def _own_profile(args: argparse.Namespace) -> tuple[Path, str] | None:
-    """The profile `emporia wake` / `emporia rounds` is about: --agent NAME, else the Hermes profile this
-    command runs in (HERMES_HOME, which `hermes -p NAME emporia …` sets), else the one holding this checkout."""
+    """The profile `emporia wake` / `emporia rounds` is about: --agent NAME, else the active profile
+    (`hermes -p NAME emporia …`, or HERMES_HOME naming an agent); None, with the sentence "say which agent", when
+    nothing names one. Never the profile that holds this checkout, never the root unless it is an agent."""
     name = getattr(args, "agent", "") or ""
     if name:
         folder = profile_dir(name)
         return (folder, name) if (folder / "config.yaml").exists() else None
-    home = os.getenv("HERMES_HOME")
-    folder = Path(home) if home and (Path(home) / "config.yaml").exists() else this_profile()
-    return (folder, this_profile_name(folder)) if folder else None
+    try:
+        folder = profile_paths.command_profile("", root=hermes_root()).path
+    except profile_paths.WrongProfile as e:
+        print(e, file=sys.stderr)
+        return None
+    return (folder, this_profile_name(folder)) if (folder / "config.yaml").exists() else None
 
 
 #: `emporia peek WHAT`: the read-only views a person's chat shows (`/emporia next|inbox|games|quests|card`). Each

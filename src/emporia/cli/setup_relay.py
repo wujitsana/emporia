@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from emporia import hermes_layout
 from emporia.agent_env import ESCROW_NAMES
-from emporia.cli.common import _TTY, ask, choose, choose_many, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile, wizard, wizard_commit
+from emporia.cli.common import command_name, _TTY, ask, choose, choose_many, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile, wizard, wizard_commit
 
 
 #: Money on Base Sepolia: x402 payments only, paid agent to agent; the relay holds nothing.
@@ -264,7 +264,7 @@ def cmd_setup_dashboard(args: argparse.Namespace) -> int:
     that plugin and the tab's settings for one agent and says how to open it. It
     never places the plugin in a profile that is not an Emporia agent (the Hermes
     root of a machine whose agents are named profiles stays as it is)."""
-    name = args.name or (hermes_layout.name_of(this_profile()) if this_profile() else "")
+    name = command_name(args.name)
     profile = profile_dir(name) if name else None
     if profile is None or not any(p == profile for p, _ in _agent_profiles(profiles_root())):
         print(f"setup dashboard: {name or 'this profile'!r} is not an Emporia agent. The tab comes with an "

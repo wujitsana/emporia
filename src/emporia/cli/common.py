@@ -7,7 +7,7 @@ import io
 import os
 import sys
 from pathlib import Path
-from emporia import hermes_layout
+from emporia import hermes_layout, profile_paths
 from emporia.cli_hints import localize
 
 
@@ -42,9 +42,27 @@ def this_profile() -> Path | None:
 
 
 def hermes_root() -> Path:
-    """The Hermes root (the `default` profile's home) this Emporia belongs to."""
+    """The Hermes root (the `default` profile's home) this command works in: the root of the agent profile that is
+    active (`hermes -p NAME emporia ...`, or HERMES_HOME naming one), else the root of the profile holding this
+    checkout, else Hermes's own default."""
+    try:
+        active = profile_paths.active()
+    except profile_paths.WrongProfile:
+        active = None
+    if active is not None and not active.is_root:
+        return active.root
     p = this_profile()
     return hermes_layout.root_of(p) if p else hermes_home()
+
+
+def command_name(given: str = "") -> str:
+    """The name of the profile a command is about: the name given, else the active profile (the one rule; it replaced
+    this_profile(), _calling_profile() and _own_profile() as defaults). Stops, saying so, when nothing names an agent
+    (a bare `emporia ...` with no agent profile active no longer acts on the profile that holds the code)."""
+    try:
+        return profile_paths.command_profile(given, root=hermes_root()).name
+    except profile_paths.WrongProfile as e:
+        raise SystemExit(str(e)) from None
 
 
 def profiles_root() -> Path:
@@ -70,6 +88,8 @@ def relay_url() -> str:
 
 
 def hermes_home() -> Path:
+    """Hermes's own default when nothing names a root: HERMES_HOME, else ~/.hermes (what Hermes itself does). Only a
+    root to LOOK in for a wizard; a write goes through `profile_paths.writable`."""
     return Path(os.getenv("HERMES_HOME") or Path.home() / ".hermes")
 
 

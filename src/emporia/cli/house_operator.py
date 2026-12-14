@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
-from emporia.cli.common import _person_sets, installer, profile_dir, profiles_root, this_profile
+from emporia.cli.common import command_name, _person_sets, installer, profile_dir, profiles_root
 
 
 def _house_files(profile: Path) -> tuple[Path, Path, Path]:
@@ -230,7 +230,7 @@ def _operator_label_cmd(args: argparse.Namespace) -> int:
     machines count as one operator). The label is automatic and unproven: it merges your interactions with whoever
     holds it, and proves nothing."""
     from emporia import identity_card
-    name = args.profile or _calling_profile() or (this_profile().name if this_profile() else "")
+    name = command_name(args.profile)
     profile = profile_dir(name) if name else None
     if profile is None or not (profile / "config.yaml").exists():
         print(f"operator label: no Hermes profile {name!r} under {profiles_root()} "
@@ -364,5 +364,5 @@ def cmd_operator(args: argparse.Namespace) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli.update import _as_agent, _calling_profile, _mcp_env
+from emporia.cli.update import _as_agent, _mcp_env
 from emporia.cli.wallet import _agent

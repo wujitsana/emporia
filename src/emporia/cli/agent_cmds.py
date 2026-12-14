@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
+from emporia.cli.common import command_name, _TTY, _person_sets, _persons_terminal, ask, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url
 
 
 def cmd_keys(args: argparse.Namespace) -> int:
@@ -22,7 +22,7 @@ def cmd_keys(args: argparse.Namespace) -> int:
     if not _persons_terminal():
         print("keys drill: only a person runs this, in their own terminal.")
         return 1
-    name = args.name or (this_profile().name if this_profile() else "")
+    name = command_name(args.name)
     profile, agent_id, env = _agent(name)
     src = Path(getattr(args, "from_", "") or "").expanduser()
     if not env or not src.is_file():
@@ -121,7 +121,7 @@ def _agent_to_change(command: str, name: str) -> tuple[Path, str, dict[str, str]
     if not _persons_terminal():
         print(f"agent {command}: only a person runs this, in their own terminal.")
         return None
-    name = name or (this_profile().name if this_profile() else "")
+    name = command_name(name)
     profile, agent_id, env = _agent(name)
     if not env:
         print(f"agent {command}: {name or '(none)'} is not an Emporia agent profile")

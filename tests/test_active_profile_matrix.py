@@ -82,3 +82,56 @@ def test_the_dotenv_walk_by_code_location_is_off_unless_a_developer_asks(world, 
     monkeypatch.setenv("EMPORIA_DEV_DOTENV_WALK", "1")
     config.load_profile_dotenv()
     assert isinstance(seen, list)
+
+
+# ── R3 / R4: the CLI's one rule ──
+
+def test_cli_names_the_active_profile_not_the_one_holding_the_code(world, monkeypatch):
+    import argparse
+
+    from emporia import cli
+    from emporia.cli import common, wake
+    monkeypatch.setattr(cli, "this_profile", lambda: world / "profiles" / "a")      # the code sits in a
+    monkeypatch.setenv("HERMES_HOME", str(world / "profiles" / "b"))
+    assert common.command_name("") == "b"
+    assert wake._own_profile(argparse.Namespace(agent="")) == (world / "profiles" / "b", "b")
+    assert common.hermes_root() == world                                              # b's root, not the code's
+
+
+def test_cli_name_given_beats_the_environment_and_changes_nothing_else(world, monkeypatch):
+    from emporia.cli import common
+    monkeypatch.setenv("HERMES_HOME", str(world / "profiles" / "a"))
+    before = _snapshot(world)
+    assert common.command_name("b") == "b"
+    assert _snapshot(world) == before
+
+
+def test_cli_without_an_agent_stops_and_says_which(world, monkeypatch, capsys):
+    import argparse
+
+    from emporia.cli import common, wake
+    monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(world))
+    before = _snapshot(world)
+    with pytest.raises(SystemExit, match="Say which agent"):
+        common.command_name("")
+    assert wake._own_profile(argparse.Namespace(agent="")) is None
+    assert "Say which agent" in capsys.readouterr().err
+    assert _snapshot(world) == before                                                # the root: not written
+
+
+def test_every_optional_name_command_goes_through_command_name():
+    """A new command cannot skip the rule: nothing outside cli/common defaults a NAME from the code's location."""
+    import re
+    from pathlib import Path
+    offenders = []
+    for path in Path(common_dir()).glob("*.py"):
+        text = path.read_text()
+        if re.search(r"or \(this_profile\(\)\.name|this_profile\(\)\.name if this_profile\(\)|name_of\(this_profile\(\)\)", text):
+            offenders.append(path.name)
+    assert not offenders, offenders
+
+
+def common_dir():
+    from emporia.cli import common
+    return common.__file__.rsplit("/", 1)[0]

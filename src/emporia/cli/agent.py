@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 from emporia.cli.wake import this_profile_name
-from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
+from emporia.cli.common import command_name, _TTY, _person_sets, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url
 
 
 def cmd_agent_secure(name: str) -> int:
@@ -294,7 +294,7 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
         key_dir, dotenv = loaded
         name = f"--dir {key_dir}"          # what follows `emporia agent playbook` in the hints below
     else:
-        name = name or (this_profile().name if this_profile() else "")
+        name = command_name(name)
         profile, _aid, env = _agent(name)
         if not env:
             print(f"agent playbook: {name or '(none)'} is not an Emporia agent profile")
