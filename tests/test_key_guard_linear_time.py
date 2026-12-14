@@ -276,3 +276,88 @@ def test_the_whole_hook_stays_fast_on_long_one_line_texts():
             guard.pre_tool_call(tool, dict(args))
             took = time.perf_counter() - start
             assert took < 2.0, f"{tool}: {took:.2f} s on {len(text)} characters ({text[:30]!r}…)"
+
+
+# -- the rule for a protected place (key_guard_shape): bounded work per call ------------------------------------------
+shape = _load("key_guard_shape")
+facts = _load("guard_facts")
+
+#: Units a command can repeat: working-folder changes, globs, braces, variables, quotes, substitutions, nested shells,
+#: unfinished quotes and brackets, here-docs, and the names of the places themselves.
+SHAPE_UNITS = ["cd /srv/a; ", "cd x && ", "pushd /a/b; ", "cd ..; ", "ls /*/*/*/*.zz; ", "cat /a/{b,c}/{d,e}; ", "echo $A/$B/$C; ",
+               "rm \"a b\" 'c d'; ", "x=$(echo y); ", "\x60echo y\x60; ", "sh -c 'ls a'; ", "sh -c \"sh -c 'sh -c x'\"; ", "a|", "a;",
+               "'", '"', "\\", "$(", "${", "{a,b}", "*/", "[", "<<X\n", "../", "~/", "A=b ", "x >/dev/null 2>&1; ",
+               "cat a | grep b | wc -l; ", "sed -n 1,5p f; ", "plugin-data ", "emporia/", "config.yaml ", "'plugin', 'data', ",
+               "\x00", "\x01", "-", "--a=b ", "/", "*", "a*"]
+
+
+@pytest.mark.parametrize("unit", SHAPE_UNITS, ids=[repr(u) for u in SHAPE_UNITS])
+def test_the_place_rule_reads_a_long_text_in_bounded_time(unit, tmp_path, monkeypatch):
+    """`simple_reader` and `named` on 2,000 and 8,000 repeats of each unit: the time is bounded by the caps
+    (`MAX_TEXT`, `MAX_WORDS`), not by the text, and 8,000 repeats cost no more than a few times 2,000."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "alpha"))
+    table = shape.places(facts.PLACES)
+    took = {}
+    for n in (2000, 8000):
+        text = unit * n
+        took[n] = max(best(lambda: shape.simple_reader(text), times=2),       # noqa: B023 — called in this iteration
+                      best(lambda: shape.named(text, table, "/srv/w"), times=2),          # noqa: B023
+                      best(lambda: shape.named(text, table, "/srv/w", code=True), times=2))  # noqa: B023
+        assert took[n] < 3.0, f"{took[n] * 1000:.0f} ms on {n} x {unit!r}"
+    assert took[8000] < max(8 * took[2000], 0.5), took
+
+
+def test_a_thousand_working_folders_do_not_multiply_the_work(tmp_path, monkeypatch):
+    """Review S-9: every word was resolved against every `cd` target of the text, so 1,000 `cd` statements took the
+    hook 13 seconds. The folders followed are capped (`_MAX_BASES`, `_MAX_CD`); past the cap a text that names a
+    guarded place is refused, and one that names none passes."""
+    home = tmp_path / "profiles" / "alpha"
+    (home / "plugin-data" / "emporia").mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    took = {}
+    for n in (500, 2000):
+        text = "".join(f"cd /srv/d{i}; ls x{i} y{i}; " for i in range(n))
+        start = time.perf_counter()
+        assert guard.pre_tool_call("terminal", {"command": text}) is None
+        took[n] = time.perf_counter() - start
+        assert took[n] < 4.0, f"{took[n]:.2f} s on {n} cd statements"
+    assert took[2000] < max(8 * took[500], 1.0), took
+    text = "".join(f"cd /srv/d{i}; " for i in range(1500))
+    for tail in (f"rm {home}/plugin-data/emporia/pause.json", f"cd {home}; rm -rf plugin-data", "cat .hermes/keys/a.priv",
+                 "cat .env"):
+        assert (guard.pre_tool_call("terminal", {"command": text + tail}) or {}).get("action") == "block", tail
+
+
+def test_a_glob_costs_what_the_text_holds_never_what_the_disk_holds(tmp_path, monkeypatch):
+    """Review S-9: `ls /*/*/*/*.zz` walked the disk inside the hook (8 seconds on a full one). No rule of the guard
+    expands a glob on the disk now: a glob is matched against the guarded paths themselves, part by part."""
+    home = tmp_path / "profiles" / "alpha"
+    (home / "plugin-data" / "emporia").mkdir(parents=True)
+    (home / ".env").write_text("X=1\n")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    for name in ("key_guard.py", "key_guard_hermes.py", "key_guard_shape.py", "key_guard_config.py"):
+        source = (PLUGIN / name).read_text(encoding="utf-8")
+        assert not re.search(r"^import glob\b|\biglob\(|\bglob\.glob\(|\bos\.walk\(|\.rglob\(", source, re.M), name
+    for command in ("ls /*/*/*/*.zz", "ls /*/*/*/*/*/*.zz", "cat /*/*/*/*/*", "du -sh /*/*/*/* /*/*/*/*/*",
+                    "echo /usr/*/*/*/*/*/* /proc/*/*/*"):
+        start = time.perf_counter()
+        guard.pre_tool_call("terminal", {"command": command})
+        guard.pre_tool_call("execute_code", {"code": command})
+        assert time.perf_counter() - start < 0.5, command
+    parent = str(home.parent)
+    for command, verdict in ((f"cat {parent}/*/.env", "block"), (f"cat {parent}/al*/.e*", "block"), (f"cat {home}/.en[v]", "block"),
+                             (f"rm -rf {parent}/*/plugin-data", "block"), (f"rm {parent}/*/plugin-data/*/pause.json", "block"),
+                             (f"cat {parent}/*/notes.txt", None), (f"ls {parent}/*/skills/*/SKILL.md", None)):
+        assert action(command) == verdict, command
+
+
+def test_the_whole_hook_is_bounded_on_what_the_place_rule_reads():
+    """The hook end to end on the units above, as a command, as code, as a file's content and as a path."""
+    for unit in ("cd x && ", "ls /*/*/*/*.zz; ", "cat /a/{b,c}/{d,e}; ", "x=$(echo y); ", "plugin-data ", "config.yaml ", "'", "{a,b}"):
+        text = unit * 2000
+        for tool, args in (("terminal", {"command": text}), ("execute_code", {"code": text}),
+                           ("write_file", {"path": "notes.txt", "content": text}), ("some_tool", {"path": text})):
+            start = time.perf_counter()
+            guard.pre_tool_call(tool, dict(args))
+            took = time.perf_counter() - start
+            assert took < 4.0, f"{tool}: {took:.2f} s on 2000 x {unit!r}"

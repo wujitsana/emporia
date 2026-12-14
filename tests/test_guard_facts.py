@@ -509,13 +509,17 @@ def test_nothing_is_put_into_the_folder_itself(data):
         blocked(term(command))
 
 
-def test_reading_the_folder_and_running_the_runtime_stay_free(data):
+def test_reading_the_folder_stays_free_and_only_a_plain_reader_names_it(data):
+    """A call that names the folder passes only as a simple reader (tests/test_key_guard_shape.py): a copy out, or
+    the runtime's own program run by its path, was free while the guard worked out what a command does."""
     for command in (f"cat {data}/logs/bridge.log", f"tail -n 50 {data}/logs/bridge.log | grep error", f"ls -la {data}",
-                    f"{data}/runtime/.venv/bin/python --version", f"{data}/runtime/.venv/bin/python --version > /srv/out.txt",
-                    f"cp {data}/logs/bridge.log /srv/copy.log", f"stat {data}/pause.json 2>/dev/null",
+                    f"stat {data}/pause.json 2>/dev/null",
                     f"grep -rn pause {data}/runtime/src | head", "echo 'state lives in plugin-data/emporia/ and stays there'"):
         assert term(command) == {}, command
     assert verdict("read_file", path=f"{data}/pause.json") == {}
+    for command in (f"{data}/runtime/.venv/bin/python --version", f"{data}/runtime/.venv/bin/python --version > /srv/out.txt",
+                    f"cp {data}/logs/bridge.log /srv/copy.log"):
+        blocked(term(command), DATA)
 
 
 def test_a_reader_is_read_by_its_command_not_by_the_words_it_searches_for(data):

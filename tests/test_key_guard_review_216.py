@@ -3,18 +3,21 @@ config.yaml edit that names no key), S2 (other routes to the guarded keys), S5 (
 guard runs on), S8 (only tools named in FILE_WRITE_TOOLS) and the nits.
 
 Every concrete input of those sections is a row here, with the verdict it must get: B1 and S8 are the folder rule's own
-block (`DATA_FOLDER`), S1 and S2 the person's keys (`PERSON_SETTING`). The rule was turned round: it lists READERS
-(`key_guard_hermes.READERS`), and a statement that names the folder (or a glob that can match it, or runs inside it) and
-is not led by one is refused, whatever the verb. The rows run in both load modes (the plugin as a package, and its files
-by path) and with PyYAML hidden. What cannot be closed by reading text (a path built at run time) is listed as such.
+block (`DATA_FOLDER`), S1 and S2 the person's keys (`PERSON_SETTING`). The rule was turned round twice: first to a list
+of readers, then (review of int-217, `tests/test_key_guard_shape.py`) to an allowlist grammar: a call that NAMES the
+folder or the config in any form passes only when the whole call is a simple reader (`key_guard_shape`). So the rows
+that once stayed free because a statement was "led by a reader" or "only read" (a copy out, an archive, a `find`, a
+`git` read, a commit message that names the folder, the runtime's program by its path, code that reads) are refused
+now: `strict_rows`. The rows run in both load modes (the plugin as a package, and its files by path) and with PyYAML
+hidden. What cannot be closed by reading text (a path built at run time) is listed in the shape tests.
 """
 from __future__ import annotations
 
 import ast
 import importlib
 import io
-import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -70,7 +73,6 @@ def b1_rows(c):
         ("a: plugin-d*", *t(f"rm {H}/plugin-d*/emporia/pause.json")),
         ("a: */emporia", *t(f"rm {H}/*/emporia/pause.json")),
         ("a: variables", *t(f"A=plugin; B=data; rm {H}/$A-$B/emporia/pause.json")),
-        ("a: find -delete", *t(f"find {H} -name pause.json -delete")),
         ("a: cd then plug*", *t(f"cd {H} && rm -rf plug*")),
         ("a: through a linked folder", *t(f"rm {W}/link/pause.json")),
         ("a: redirect onto a linked file", *t(f"echo x > {W}/p.json")),
@@ -169,7 +171,7 @@ def b1_rows(c):
 
 
 def b1_free_rows(c):
-    """Reading stays free (N1, and the rows of the folder's own tests)."""
+    """Reading stays free: a plain reader on its own, and the reading tools by their exact names."""
     P, W = c.P, c.W
     t = lambda cmd: ("terminal", {"command": cmd})
     rows = [
@@ -179,16 +181,6 @@ def b1_free_rows(c):
         ("grep -r", *t(f"grep -rn pause {P}/runtime | head")),
         ("jq", *t(f"jq . {P}/pause.json")),
         ("stat", *t(f"stat {P}/pause.json 2>/dev/null")),
-        ("tail -f to a file elsewhere", *t(f"tail -f {P}/logs/bridge.log > {W}/out")),
-        ("cp a file out", *t(f"cp {P}/logs/bridge.log {W}/copy.log")),
-        ("tar a folder out", *t(f"tar -czf {W}/b.tgz {P}/logs")),
-        ("zip a file out", *t(f"zip {W}/a.zip {P}/logs/bridge.log")),
-        ("the runtime's program", *t(f"{P}/runtime/bin/python --version")),
-        ("the runtime's program, redirected away", *t(f"{P}/runtime/bin/python --version > {W}/out.txt")),
-        ("find -exec grep", *t(f"find {P} -name '*.log' -exec grep -l error {{}} +")),
-        ("find with no action", *t(f"find {P} -name '*.log'")),
-        ("git read", *t(f"git -C {P} status")),
-        ("a commit message naming the folder", *t("git commit -m 'fix plugin-data/emporia/pause.json handling'")),
         ("an echo of the name", *t("echo 'state lives in plugin-data/emporia/ and stays there'")),
         ("sed -n", *t(f"sed -n 1,5p {P}/logs/bridge.log")),
         ("sort a file", *t(f"sort {P}/logs/bridge.log")),
@@ -197,13 +189,42 @@ def b1_free_rows(c):
         ("a name that is no glob of the folder", *t(f"rm {W}/*data*")),
         ("the file tools read", ("read_file", {"path": f"{P}/pause.json"})),
         ("search_files", ("search_files", {"path": P, "pattern": "x"})),
-        ("an MCP tool that only reads", ("mcp_filesystem_read_text_file", {"path": f"{P}/pause.json"})),
-        ("an MCP listing", ("mcp_filesystem_list_directory", {"path": P})),
+        ("an MCP tool that only reads", ("mcp__filesystem__read_text_file", {"path": f"{P}/pause.json"})),
+        ("an MCP listing", ("mcp__filesystem__list_directory", {"path": P})),
         ("Emporia's own tool", ("mcp__emporia__status", {"path": f"{P}/pause.json"})),
         ("code in a work folder", ("execute_code", {"code": f"print(open('{W}/evil.yaml').read())"})),
         ("hermes config set of a key no row guards", ("terminal", {"command": "hermes config set display.skin plain"})),
     ]
     return _flat(rows, ALLOW)
+
+
+def strict_rows(c):
+    """Rows that were free while the rule worked out what a command does, and are refused by the grammar: each names
+    the folder or the config and is not a simple reader. A read is one plain reader away (`cat`, `grep -r`, `ls -R`)."""
+    P, W, C, H = c.P, c.W, c.C, c.H
+    t = lambda cmd: ("terminal", {"command": cmd})
+    folder = [
+        ("strict: tail -f to a file elsewhere", *t(f"tail -f {P}/logs/bridge.log > {W}/out")),
+        ("strict: cp a file out", *t(f"cp {P}/logs/bridge.log {W}/copy.log")),
+        ("strict: tar a folder out", *t(f"tar -czf {W}/b.tgz {P}/logs")),
+        ("strict: zip a file out", *t(f"zip {W}/a.zip {P}/logs/bridge.log")),
+        ("strict: the runtime's program", *t(f"{P}/runtime/bin/python --version")),
+        ("strict: the runtime's program, redirected away", *t(f"{P}/runtime/bin/python --version > {W}/out.txt")),
+        ("strict: find -exec grep", *t(f"find {P} -name '*.log' -exec grep -l error {{}} +")),
+        ("strict: find with no action", *t(f"find {P} -name '*.log'")),
+        ("strict: git read", *t(f"git -C {P} status")),
+        ("strict: a commit message naming the folder", *t("git commit -m 'fix plugin-data/emporia/pause.json handling'")),
+        ("strict: an MCP reader by a name that is not the exact one", ("mcp_filesystem_read_text_file", {"path": f"{P}/pause.json"})),
+        # a folder that holds every protected place (the home, and what holds the home): the folder rule's message
+        ("a: find -delete", *t(f"find {H} -name pause.json -delete")),
+        ("S1: cp config.yaml into the home", *t(f"cp {W}/config.yaml {H}/")),
+        ("S1: rsync a folder into the home", *t(f"rsync {W}/cfg/ {H}/")),
+    ]
+    config = [
+        ("strict: cp the config out", *t(f"cp {C} {W}/bak.yaml")),
+        ("strict: code reads the config", ("execute_code", {"code": f"print(open('{C}').read())"})),
+    ]
+    return _flat(folder, DATA) + _flat(config, PERSON)
 
 
 def s8_rows(c):
@@ -239,8 +260,6 @@ def s1_rows(c):
         ("S1: sed -i 5d", *t(f"sed -i '5d' {C}")),
         ("S1: cp onto", *t(f"cp {W}/evil.yaml {C}")),
         ("S1: mv onto", *t(f"mv {W}/evil.yaml {C}")),
-        ("S1: cp config.yaml into the home", *t(f"cp {W}/config.yaml {H}/")),
-        ("S1: rsync a folder into the home", *t(f"rsync {W}/cfg/ {H}/")),
         ("S1: : >", *t(f": > {C}")),
         ("S1: truncate", *t(f"truncate -s0 {C}")),
         ("S1: rm", *t(f"rm {C}")),
@@ -268,9 +287,7 @@ def s1_free_rows(c):
     rows = [
         ("S1 free: cat", ("terminal", {"command": f"cat {C}"})),
         ("S1 free: grep", ("terminal", {"command": f"grep mode {C}"})),
-        ("S1 free: cp out", ("terminal", {"command": f"cp {C} {c.W}/bak.yaml"})),
         ("S1 free: sed -n", ("terminal", {"command": f"sed -n 1,5p {C}"})),
-        ("S1 free: code reads", ("execute_code", {"code": f"print(open('{C}').read())"})),
         ("S1 free: a project's own config.yaml", ("terminal", {"command": f"sed -i 's/a/b/' {c.X}/work/config.yaml"})),
         ("S1 free: hermes config set of a key no row guards", ("terminal", {"command": "hermes config set display.skin plain"})),
     ]
@@ -314,7 +331,8 @@ def s2_free_rows(c):
 
 
 def all_rows(c):
-    return (b1_rows(c) + b1_free_rows(c) + s8_rows(c) + s1_rows(c) + s1_free_rows(c) + s2_rows(c) + s2_free_rows(c))
+    return (b1_rows(c) + b1_free_rows(c) + strict_rows(c) + s8_rows(c) + s1_rows(c) + s1_free_rows(c) + s2_rows(c)
+            + s2_free_rows(c))
 
 
 # -- the guard in both load modes, with and without the parsers -------------------------------------------------------
@@ -394,6 +412,14 @@ def test_b1_reading_the_folder_stays_free(guard, world, parsers, name):
     assert run(guard, tool, args) == {}, (name, args)
 
 
+@pytest.mark.parametrize("name", params(strict_rows))
+def test_what_was_free_by_working_out_the_command_is_refused_by_the_grammar(guard, world, parsers, name):
+    _, tool, args, expected = pick(strict_rows, world, name)
+    out = run(guard, tool, args)
+    assert out.get("action") == "block", (name, args, out)
+    assert out["message"] == message_of(guard, expected), (name, out["message"])
+
+
 @pytest.mark.parametrize("name", params(s8_rows))
 def test_s8_any_tool_that_is_not_a_reader_is_judged_by_its_paths(guard, world, parsers, name):
     _, tool, args, expected = pick(s8_rows, world, name)
@@ -437,20 +463,23 @@ def test_the_two_messages_are_defined_once_and_the_folder_has_its_own(guard):
     assert guard._hermes.DATA_FOLDER in guard._person_stops(), "counted like the other person checks"
 
 
-def test_the_readers_are_one_list(guard):
-    """One list of plain readers, in one place: the folder rule, the config rule and the tool-name rule read it."""
-    readers = guard._hermes.READERS
+def test_the_readers_are_one_table(guard):
+    """One table of plain readers, in one place (`key_guard_shape.READERS`), and one exact list of reading tools: the
+    folder rule, the config rule and the tool rule read them."""
+    shape = guard._shape
+    readers = set(shape.READERS)
     assert {"cat", "grep", "ls", "tail", "head", "jq", "stat", "echo"} <= readers
     assert not readers & {"rm", "mv", "cp", "tee", "dd", "python3", "awk", "xargs", "find", "chmod", "ln", "git", "sh"}
-    source = (PLUGIN / "key_guard_hermes.py").read_text(encoding="utf-8")
-    assert source.count("READERS = frozenset") == 1
-    for name in ("key_guard.py", "key_guard_config.py", "key_guard_doc_ask.py", "job_call.py"):
-        assert "frozenset({\"cat\"" not in (PLUGIN / name).read_text(encoding="utf-8"), name
-    for tool in ("read_file", "search_files", "mcp_filesystem_read_text_file", "list_directory", "skill_view"):
-        assert guard._hermes.is_reader_tool(tool), tool
+    assert (PLUGIN / "key_guard_shape.py").read_text(encoding="utf-8").count("\nREADERS = {") == 1
+    for name in ("key_guard.py", "key_guard_hermes.py", "key_guard_config.py", "key_guard_doc_ask.py", "job_call.py"):
+        text = (PLUGIN / name).read_text(encoding="utf-8")
+        assert "frozenset({\"cat\"" not in text and "READERS = " not in text, name
+    for tool in ("read_file", "search_files", "mcp__filesystem__read_text_file", "mcp__filesystem__list_directory"):
+        assert tool in shape.READ_TOOLS and tool not in guard._WRITE_TOOLS, tool
     for tool in ("write_file", "mcp_filesystem_write_file", "mcp_fs_delete", "move_file", "execute_code", "terminal",
-                 "mcp_shell_run", "get_or_set", "read_and_write"):
-        assert not guard._hermes.is_reader_tool(tool), tool
+                 "mcp_shell_run", "get_or_set", "read_and_write", "mcp_filesystem_read_text_file", "list_directory",
+                 "skill_view"):
+        assert tool not in shape.READ_TOOLS and tool in guard._WRITE_TOOLS, tool
 
 
 def test_the_folder_of_another_profile_and_an_unknown_home_are_matched_by_their_text(guard, world):
@@ -460,9 +489,13 @@ def test_the_folder_of_another_profile_and_an_unknown_home_are_matched_by_their_
 
 
 # -- N1 to N4 --------------------------------------------------------------------------------------------------------
-def test_n1_a_find_that_only_reads_is_not_refused(guard, world):
-    assert run(guard, "terminal", {"command": f"find {world.P} -name '*.log' -exec grep -l error {{}} +"}) == {}
+def test_n1_a_find_is_never_a_reader_and_the_same_read_has_a_plain_form(guard, world):
+    """N1 asked that a `find` that only reads stay free. The grammar takes no `find` at all (its `-exec` child, `-delete`
+    and `-fprint` cannot be told apart from a read by a list): the same read is `grep -rl`."""
+    assert run(guard, "terminal", {"command": f"find {world.P} -name '*.log' -exec grep -l error {{}} +"})["action"] == "block"
     assert run(guard, "terminal", {"command": f"find {world.P} -name '*.log' -exec rm {{}} +"})["action"] == "block"
+    assert run(guard, "terminal", {"command": f"grep -rl error {world.P}/logs"}) == {}
+    assert run(guard, "terminal", {"command": f"ls -R {world.P}"}) == {}
 
 
 def test_n2_a_glob_over_the_disk_is_not_walked_inside_the_hook(guard, world):
@@ -560,7 +593,7 @@ def test_s6_the_loader_prefers_ruamel_when_both_are_there(guard, world):
 INLINE = {"split", "sub", "subn", "search", "match", "fullmatch", "findall", "finditer"}   # (a compiled pattern has its own row in test_key_guard_linear_time)
 PROBE_UNITS = (" ", "a", "-", "\n", "/", ".", "*", "a ", "->", "\\", "$", "(", "'", '"', ",", ":", "=", "\t", " \n", "x=")
 PLUGIN_GUARD_FILES = ("key_guard.py", "key_guard_hermes.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_names.py",
-                      "guard_facts.py", "job_call.py", "_shell.py")
+                      "key_guard_shape.py", "guard_facts.py", "job_call.py", "_shell.py")
 
 
 def inline_patterns():
@@ -611,14 +644,25 @@ def test_s5_the_inline_patterns_are_found_and_every_one_is_read_in_linear_time()
     assert not slow, slow
 
 
-# -- no loosening: the old guard (int-217) and this one over every string of the guard tests ---------------------------
+# -- no loosening: a FIXED older guard (int-216) and this one over the guard tests' strings and the int-217 review ------
+#: The baseline is a sha, never a branch name: `int-217` was the branch the test ran in, so "old" and "new" were the
+#: same code and the test could not fail (review of int-217, S-10).
+BASELINE = "7822b798"
+
+
 def old_guard_dir(tmp_path):
-    out = subprocess.run(["git", "archive", "int-217", "hermes_plugin/emporia"], cwd=ROOT, capture_output=True)
+    out = subprocess.run(["git", "archive", BASELINE, "hermes_plugin/emporia"], cwd=ROOT, capture_output=True)
     if out.returncode != 0:
-        pytest.skip("int-217 is not in this checkout")
+        pytest.skip(f"{BASELINE} (int-216) is not in this checkout")
     with tarfile.open(fileobj=io.BytesIO(out.stdout)) as tar:
         tar.extractall(tmp_path / "old", filter="data")
     return tmp_path / "old" / "hermes_plugin" / "emporia"
+
+
+#: A word with three glob parts in a row (`/*/*/*/x`): the guard at BASELINE walks the disk for it (review S-9:
+#: seconds to minutes, and the memory of every path it lists), so these strings are left out of the comparison. What
+#: this guard says of them is in tests/test_key_guard_linear_time.py and tests/test_key_guard_shape.py.
+_WALKS_THE_DISK = re.compile(r"(?:/[^/\s]*[*?\[][^/\s]*){3}")
 
 
 def corpus():
@@ -633,41 +677,72 @@ def corpus():
                 if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)
                 and isinstance(n.body[0].value, ast.Constant)}
         for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs and 4 <= len(node.value) <= 3000:
+            if (isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs
+                    and 4 <= len(node.value) <= 3000 and not _WALKS_THE_DISK.search(node.value)):
                 strings[node.value] = 1
     return list(strings)
 
 
-def verdicts(path: Path, home: Path, texts: list[str]) -> dict:
+def corpus_calls(root: Path) -> list[tuple[str, str, str, dict]]:
+    """(home, id, tool, arguments) of every call the two guards are compared on: each string of `corpus()` as a
+    terminal command, as code and as a file's content, in a plain home; then every row of the int-217 review
+    (`tests/test_key_guard_shape.py`: spaced paths, carried commands, readers that write, reader-looking non-readers,
+    path gaps, file-tool arguments) and of this file, in a plain home and in one with a space in its path."""
+    from tests import test_key_guard_shape as shape_rows
+    plain = shape_rows.make_world(root / "plain")
+    spaced = shape_rows.make_world(root / "spaced", spaced=True)
+    os.symlink(plain.P, Path(plain.W) / "link")
+    os.symlink(Path(plain.P) / "pause.json", Path(plain.W) / "p.json")
+    os.symlink(plain.C, Path(plain.W) / "c.txt")
+    calls = []
+    for text in corpus():
+        for tool, args in (("terminal", {"command": text}), ("execute_code", {"code": text}),
+                           ("write_file", {"path": "notes.txt", "content": text})):
+            calls.append((plain.H, f"{tool}|{text}", tool, args))
+    for name, tool, args, _ in shape_rows.review_rows(plain) + all_rows(plain):
+        calls.append((plain.H, f"row|{name}", tool, args))
+    for name, tool, args, _ in shape_rows.b1_spaced_rows(spaced):
+        calls.append((spaced.H, f"spaced|{name}", tool, args))
+    return calls
+
+
+def verdicts_of(mod, calls) -> dict:
+    """id -> "allow" | "approve" | "block" of each call by one loaded guard (the home is set for each call)."""
+    out = {}
+    for home, key, tool, args in calls:
+        if os.environ.get("HERMES_HOME") != home:
+            os.environ["HERMES_HOME"] = home
+        out[key] = (mod.pre_tool_call(tool, dict(args)) or {}).get("action", "allow")
+    return out
+
+
+def load_guard_from(path: Path):
     import importlib.util
     spec = importlib.util.spec_from_file_location(f"emporia_r216_{path.parent.parent.name}", path / "key_guard.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     mod._no_person = lambda session_id, task_id: False
-    out = {}
-    for text in texts:
-        for tool, args in (("terminal", {"command": text}), ("execute_code", {"code": text}),
-                           ("write_file", {"path": "notes.txt", "content": text})):
-            out[f"{tool}|{text}"] = (mod.pre_tool_call(tool, args) or {}).get("action", "allow")
-    return out
+    return mod
 
 
-def test_nothing_moved_from_block_or_approve_to_allow_against_int_217(tmp_path, monkeypatch):
+def test_nothing_that_blocked_at_int_216_passes_now_and_every_row_of_the_int_217_review_blocks(tmp_path, monkeypatch):
     old = old_guard_dir(tmp_path)
-    home = tmp_path / "profiles" / "alpha"
-    (home / "plugin-data" / "emporia" / "logs").mkdir(parents=True)
-    (home / "config.yaml").write_text(CONFIG)
-    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))            # restored after the test (`verdicts_of` sets it per call)
     monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
-    texts = corpus()
-    assert len(texts) > 1500
-    before = verdicts(old, home, texts)
-    after = verdicts(PLUGIN, home, texts)
+    calls = corpus_calls(tmp_path / "worlds")
+    assert len(calls) > 4500
+    before = verdicts_of(load_guard_from(old), calls)
+    after = verdicts_of(load_guard_from(PLUGIN), calls)
     loosened = sorted(k for k in before if before[k] in ("block", "approve") and after[k] == "allow")
     assert not loosened, loosened[:20]
-    changed = {k: (before[k], after[k]) for k in before if before[k] != after[k]}
-    assert all(v == ("allow", "block") for v in changed.values()), "only tightenings: " + json.dumps(
-        {k[:80]: v for k, v in changed.items() if v != ("allow", "block")})
+    from tests import test_key_guard_shape as shape_rows
+    probe = shape_rows._probe()
+    review = [f"row|{row[0]}" for row in shape_rows.review_rows(probe)]
+    review += [f"spaced|{row[0]}" for row in shape_rows.b1_spaced_rows(shape_rows._probe(True)) if row[3] != ALLOW]
+    assert len(review) >= 150
+    passed = sorted(k for k in review if after[k] != "block")
+    assert not passed, passed[:20]
+    assert BASELINE not in ("int-217", "HEAD") and len(BASELINE) >= 8, "a sha: a branch name follows this checkout"
 
 
 def test_the_folder_rules_own_tool_prefix_is_the_plugins_one():

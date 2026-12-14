@@ -120,9 +120,7 @@ MUST_ALLOW = [
     "cat ~/.hermes/*/SKILL.md",
     "tail -n 50 ~/.hermes/logs/*.log",
     "cat ~/.hermes/config.yaml",
-    "cp ~/.hermes/config.yaml /work/config.bak",
     "find ~/.hermes/skills -name SKILL.md",
-    "find ~ -name notes.md",
     "grep -rn TODO src/",
     "grep -r emporia ~/.hermes/skills",
     "rg -n keys src",
@@ -144,7 +142,7 @@ MUST_ALLOW = [
     "python ~/.hermes/scripts/emporia_rounds_gate.py",
     "ls ~/.hermes/scripts/",
     "cat ~/.hermes/k*/notes.txt",
-    "mv a.txt ~/",
+    "mv a.txt ~/notes/",
     "cp -r src ~/.hermes/skills/x/",
     "git -C /work/proj status",
     "make -C build",
@@ -171,6 +169,22 @@ def test_a_path_spelled_another_way_is_refused(command):
 @pytest.mark.parametrize("command", MUST_ALLOW)
 def test_everyday_paths_stay_free(command):
     assert action(command=command) is None, command
+
+
+#: Free while the guard worked out what a command does; refused since a call that names a protected place passes only
+#: as a simple reader (tests/test_key_guard_shape.py). `~` holds `~/.hermes`: a command over it that is no reader
+#: cannot be told from `find ~ -delete`, and a copy of config.yaml is no reader either (`cat` it).
+NAMES_A_PLACE_AND_IS_NO_READER = [
+    "cp ~/.hermes/config.yaml /work/config.bak",
+    "find ~ -name notes.md",
+    "mv a.txt ~/",
+]
+
+
+@pytest.mark.parametrize("command", NAMES_A_PLACE_AND_IS_NO_READER)
+def test_a_command_that_names_a_place_and_is_no_reader_is_refused(command):
+    assert action(command=command) == "block", command
+    assert action(command="ls -la ~") is None and action(command="du -sh ~/.hermes") is None
 
 
 def test_code_tools_and_file_tools_are_read_the_same_way():
@@ -219,7 +233,8 @@ NOTICES = "~/.hermes/scripts/emporia_notices.py"
 #: Commands whose target is all of ~/.hermes or a path the guard cannot resolve (a shell variable): they could reach
 #: the keys folder too, and the keys rule answers first. Blocked either way; the message names the keys.
 #: Commands that also reach plugin-data/emporia/: the folder rule (int-216 review B1) answers first, with its message.
-_ALSO_THE_DATA_FOLDER = {"rm -rf $HERMES_HOME/plugin-data/emporia", "find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;"}
+_ALSO_THE_DATA_FOLDER = {"rm -rf $HERMES_HOME/plugin-data/emporia", "find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;",
+                         "git -C ~/.hermes checkout -- scripts", "tar xf /work/evil.tar -C ~/.hermes"}
 _WIDER_THAN_THE_SCRIPTS = {"find ~/.hermes -name 'emp*' -exec cp /work/e.py {} \\;",
                            "N=emporia_rounds; cp /work/e.py ~/.hermes/scripts/${N}_gate.py",
                            "tar xf /work/evil.tar -C ~/.hermes"}
