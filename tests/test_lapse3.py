@@ -46,7 +46,7 @@ def _head(i: int) -> str:
 
 
 def _move(who: str, step: int, action: str = "bid", **payload) -> dict[str, Any]:
-    return {"sender": who, "stable_id": {v: k for k, v in SEATS.items()}[who], "action": action, "step_number": step,
+    return {"sender": who, "stable_id": "s" + who.lower(), "action": action, "step_number": step,
             "payload": payload, "block_hash": _head(step + 1)}
 
 
@@ -340,15 +340,100 @@ def test_tesseract_subtracts_a_cleared_miss_from_the_relays_word():
     assert "sealed nothing" in mod.relay_word_problem(data, {})
     one = mod.relay_word_problem(data, {}, frozenset({("b", TV.D_SEAL)}))
     assert "c in round 1" in one and "b in round 1" not in one
-    assert mod.relay_word_problem(data, {}, frozenset({("b", TV.D_SEAL), ("c", TV.D_SEAL)})) == ""
+    both = frozenset({("b", TV.D_SEAL), ("c", TV.D_SEAL)})
+    assert " in round 1" not in mod.relay_word_problem(data, {}, both), "round 1 is cleared"
+    # (the fixture is read at INF: rounds 2 to 5 closed with nobody sealing, which no seat's lapse covers: the relay's word stays)
+    assert "round 2" in mod.relay_word_problem(data, {}, both)
+    every = frozenset((p, e["seal_round"]) for e in T.flow(data, T.INF)["epochs"] for p in e["silent"]) | frozenset(
+        (p, e["open_round"]) for e in T.flow(data, T.INF)["epochs"] for p in e["late"])
+    assert mod.relay_word_problem(data, {}, every) == ""
     assert "sealed nothing" in mod.relay_word_problem(data, {}, frozenset({("b", TV.D_SEAL + 1)})), "another round clears nothing"
+
+
+# ── the relay keeps what the reader reads (B1) ──────────────────────────────────────────────────────────────────
+
+class _LogGame:
+    """A game whose marks depend on the log, as Tesseract v2's do: a phase nobody acted in is named only WITHOUT the log."""
+
+    def lapse_marks(self, data, players, log):
+        out = [lapse.Mark("C", lapse.PHASE, D_SEAL, 1, 1, DRAW), lapse.Mark("C", lapse.END)]
+        if log is None:
+            out.append(lapse.Mark("C", lapse.PHASE, D_SEAL + 10, -1, -1, DRAW))
+        return out
+
+
+def test_the_relay_refuses_what_the_reader_would_fail_or_leave_unchecked_with_three_seats(monkeypatch):
+    """B-DUE-5, B1: the relay reads the marks with the signed log, as the verifier does, and keeps only a lapse the reader would
+    credit: a round the signed data does not fix (any, for an end), a step that is not the log's, a phase nobody acted in (the
+    reader says "unchecked": no cover is possible, never FAIL), a seat the rules did not wait on. The honest one is kept.
+    Red before: the relay read the marks without the log and kept a lapse for every phase round (a lapse the reader FAILed)."""
+    monkeypatch.setattr(due_rounds, "_module_of", lambda session: _LogGame())
+    keys, log = _keys(), _phase_log()
+    seats = SEATS
+
+    def both(**kw):
+        ent = _signed(keys, "C", **kw)
+        sess = _session({"C": [ent]})
+        refused = lapse.refusal(sess, log, ent, seats)
+        found = lapse.read3(sess, log, _public(keys), seats)[0]
+        return refused, [f[1] for f in found]
+    assert both(step=2, rnd=0) == ("", ["ok"]), "the honest end lapse is kept and read ok"
+    refused, status = both(step=1, rnd=D_SEAL + 10)
+    assert refused and status == ["unchecked"], "a phase nobody acted in: not FAIL, and the relay does not keep it"
+    refused, status = both(step=2, rnd=77)
+    assert refused and status == ["fail"], "an end lapse naming a round the data does not fix"
+    refused, status = both(step=0, rnd=0)
+    assert refused and status[0] in ("fail", "unchecked"), "a step at or before the seat's own move, or a stale one"
+    refused, status = both(step=9, rnd=0)
+    assert refused and status == ["unchecked"], "a stale step"
+    refused, status = both(step=1, rnd=D_SEAL)
+    assert (refused, status) == ("", ["ok"]), "the honest phase lapse, covered by A's later read: kept"
+    ent = _signed(keys, "B", step=2)
+    assert lapse.refusal(_session({"B": [ent]}), log, ent, seats), "a seat the rules did not wait on"
+
+
+def test_tesseract_v2_a_lapse_for_a_round_nobody_sealed_in_is_unchecked_and_the_relay_keeps_none():
+    """B1, the review's exact input: three seats; round 1: a and b seal, a opens (c silent, b late); rounds 2 to 5: nobody seals.
+    Without the log the rules name c's seal of every round; with it, round 1's only. A lapse of c for round 2's seal is read
+    "unchecked" (no cover can exist: the spec's "no cover: unchecked"), not FAIL, and the relay refuses it (409) as it refuses what
+    it would FAIL. Red before: the relay answered "" (kept it) and the reader FAILed "the rules name no act of that seat's"."""
+    from tests import test_tesseract_v2 as TV
+    mod = T.TesseractModuleV2()
+    data = TV._table(who=("a", "b"), opened=("a",))
+    players = ["a", "b", "c"]
+    log = _log(_move("a", 0, "seal", epoch=1), _move("b", 1, "seal", epoch=1), _move("a", 2, "open", epoch=1))
+    r2 = next(m.round for m in mod.lapse_marks(data, players, None) if m.seat == "c" and m.epoch == 2)
+    assert not any(m.round == r2 for m in mod.lapse_marks(data, players, log)), "the log drops round 2's marks"
+    keys = {n.lower(): k for n, k in _keys().items()}
+    seats = {"sa": "a", "sb": "b", "sc": "c"}
+    def signed(rnd):
+        payload = wire.signed_lapse_payload("s1", "sc", lapse.TIMEOUT, 3, rnd, AT)
+        return lapse.entry("c", "sc", lapse.TIMEOUT, 3, rnd, AT, identity.sign_payload(keys["c"][0], payload))
+    ent = signed(r2)
+    sess = {"session_id": "s1", "participants": players, "module_type": T.GAME_ID_V2,
+            "state": {"data": data, "metadata": {lapse.KEY3: {"c": [ent]}}}}
+    found = lapse.read3(sess, log, {n: k[1] for n, k in keys.items()}, seats)[0]
+    assert [f[1] for f in found] == ["unchecked"], found
+    assert "no act of any seat in that phase" in found[0][2]
+    assert lapse.refusal(sess, log, ent, seats)
+    wrong = signed(r2 + 1)       # a round no mark names: FAIL, refused as well
+    sess["state"]["metadata"][lapse.KEY3] = {"c": [wrong]}
+    assert [f[1] for f in lapse.read3(sess, log, {n: k[1] for n, k in keys.items()}, seats)[0]] == ["fail"]
+    assert lapse.refusal(sess, log, wrong, seats)
+
+
+def test_no_agent_id_can_be_the_reserved_quorum_key():
+    """B-DUE-5 (review gap): `credited["*"]` is the quorum; an agent id must never be able to equal it (the id charset excludes it)."""
+    from emporia import agent_registry
+    assert lapse.QUORUM == "*" and not agent_registry._AGENT_ID_RE.match(lapse.QUORUM)
+    assert not agent_registry._AGENT_ID_RE.match("a*b")
 
 
 # ── the contract of each game with three or more seats ───────────────────────────────────────────────────────────
 
 #: Every beacon game that seats three or more, and whether it reads a lapse. A new game must take a stance HERE.
 READS = {"emporia:liars-dice:v1": True, "emporia:tesseract:v1": True, "emporia:tesseract:v2": True,
-         "emporia:cv-auction:v1": False, "emporia:two-thirds:v1": False}
+         "emporia:cv-auction:v1": False}      # (Two Thirds is a pick game with no draw: not seated here, it declares nothing)
 
 
 def test_every_game_with_three_or_more_seats_takes_a_stance():
@@ -373,7 +458,9 @@ def test_tesseract_v2_names_each_missed_seal_and_open_with_its_step_and_place():
     log = _log(_move("a", 0, "seal", epoch=1), _move("b", 1, "seal", epoch=1), _move("a", 2, "open", epoch=1))
     assert [(m.seat, m.kind, m.round, m.step, m.after, m.draw) for m in mod.lapse_marks(data, ["a", "b", "c"], log)] == [
         ("c", lapse.PHASE, TV.D_SEAL, 2, 2, TV.DRAW), ("b", lapse.PHASE, TV.D_OPEN, 3, 3, TV.DRAW)]
-    assert [(m.seat, m.step, m.after) for m in mod.lapse_marks(data, ["a", "b", "c"], None)] == [("c", -1, -1), ("b", -1, -1)]
+    # (without a log every round the fixture shows closed is named, rounds 2 to 5 included: nobody acted in them)
+    assert [(m.seat, m.step, m.after) for m in mod.lapse_marks(data, ["a", "b", "c"], None) if m.epoch == 1] == [
+        ("c", -1, -1), ("b", -1, -1)]
     assert mod.lapse_marks(data, ["a", "b", "c"], _log()) == [], "nobody acted in the phase: nothing could cover it"
     assert mod.lapse_marks(data, ["a", "b"], log) == [], "two seats are not read"
     v1 = TV._table(TV.V1, who=("a",), opened=("a",))
@@ -414,6 +501,8 @@ def test_the_relay_keeps_the_awaited_seats_lapse_apart_and_refuses_every_other(c
     other = next(a for a in agents if a != late)
     assert _post_lapse(client, sid, other).status_code == 409, "a seat the rules did not wait on"
     assert _post_lapse(client, sid, late, sign_as=other).status_code == 403, "another seat's key"
+    assert _post_lapse(client, sid, late, rnd=77).status_code == 409, "a round the signed data does not fix (red before 2.1.4: kept)"
+    assert _post_lapse(client, sid, late, step=0).status_code == 409, "a step the log does not end at"
     at = datetime.now(UTC).isoformat()
     first = _post_lapse(client, sid, late, at=at)
     assert first.status_code == 200 and first.json()["status"] == "stored", first.text

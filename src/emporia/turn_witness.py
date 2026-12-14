@@ -328,12 +328,29 @@ def play_of(sess: Any) -> tuple[int, str, list[str]] | None:
     return None
 
 
+#: The tag of an act that is for no seal or open phase: a reveal sent once only secrets are owed (matches no `[epoch, phase]` a mark names).
+SECRETS = (0, "secrets")
+
+
+def _in_secrets(sess: Any) -> bool:
+    """Whether the game says the table owes only secrets now (`in_secrets` on its module, Tesseract v2 only)."""
+    try:
+        from emporia import due_rounds
+        hook = getattr(due_rounds._module_of(sess), "in_secrets", None)
+        return bool(hook is not None and hook(dict(sess["state"]["data"])))
+    except Exception:  # noqa: BLE001 - a table this cannot read has no tag, which signs nothing
+        return False
+
+
 def _play_tag(sess: Any, kind: str, payload: Any, act: str = "") -> list[list[Any]] | None:
     """The rounds of play an attempt may have been for: the one the table showed (`play_of`) and the one the act names (a seal or
     open names its `epoch`). None when the table shows none: an attempt with no tag blocks every phase lapse (B-DUE-5)."""
     shown = play_of(sess)
     if shown is None:
-        return None
+        # A reveal sent while the table shows only secrets owed (every seal and open phase over) is for no phase: its tag names
+        # none (`SECRETS`), so it does not block a lapse for a seal or open the table closed on this seat before. Any other
+        # act on a table that shows no round of play stays untagged, and blocks every phase lapse.
+        return [list(SECRETS)] if kind == "reveal" and _in_secrets(sess) else None
     tag = [[shown[0], shown[1]]]
     ep = payload.get("epoch") if isinstance(payload, Mapping) else None
     if kind in ("move", "reveal") and isinstance(ep, int) and not isinstance(ep, bool):

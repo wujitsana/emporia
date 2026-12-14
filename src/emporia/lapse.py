@@ -204,6 +204,63 @@ def _entry_problem(who: str, ent: Any, players: list[str], seats: Mapping[str, s
     return None
 
 
+class _Ctx3(NamedTuple):
+    """What a table's marks and log say, read once for every entry (`reading3`)."""
+    marks: list[Mark]              # the rules' misses, read with the signed log (a phase nobody acted in is not one)
+    dropped: list[Mark]            # the misses read WITHOUT the log, which the log's reading no longer names
+    mine: dict[str, list[Mark]]
+    missed_at: dict[int, frozenset[str]]
+    log: list[dict[str, Any]] | None
+    seats: Mapping[str, str]
+    players: list[str]
+    due: int
+    held: bool
+
+
+def _context3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, seats: Mapping[str, str], due: int, held: bool) -> _Ctx3:
+    marks = marks_of(session, log)
+    mine: dict[str, list[Mark]] = {}
+    missed_at: dict[int, frozenset[str]] = {}
+    for m in marks:
+        mine.setdefault(m.seat, []).append(m)
+        if m.kind == PHASE:
+            missed_at[m.round] = missed_at.get(m.round, frozenset()) | {m.seat}
+    named = {(m.seat, m.kind, m.round) for m in marks}
+    dropped = [m for m in marks_of(session) if (m.seat, m.kind, m.round) not in named] if log is not None else []
+    return _Ctx3(marks, dropped, mine, missed_at, log, seats, list(session.get("participants") or []), due, held)
+
+
+def reading3(who: str, ent: Mapping[str, Any], c: _Ctx3) -> tuple[str, str, int]:
+    """`(status, detail, phase_round)` for one signed timeout lapse of `who` at a table of three or more seats (shape, seat and
+    signature already read): "ok", "fail" or "unchecked", and for an "ok" phase miss the round it clears (else 0). The one reading
+    `read3` (the verifier) and `refusal` (the relay's route) share (B-DUE-5)."""
+    phase = next((m for m in c.mine.get(who, []) if m.kind == PHASE and m.round == ent["round"]), None)
+    if phase is not None:
+        if phase.step >= 0 and ent["step"] != phase.step:
+            return "unchecked", (f"lapse of {who}: it names step {ent['step']}, and the signed log holds {phase.step} moves when "
+                                 "that round's phase closed: it credits nothing"), 0
+        if c.log is None:
+            return "unchecked", (f"lapse of {who}: no signed log was given, so it was not checked that another seat saw the log "
+                                 "before the draw"), 0
+        if why := cover_problem(c.log, phase, c.seats, c.players, c.missed_at.get(phase.round, frozenset())):
+            return "unchecked", f"lapse of {who}: {why}: it credits nothing", 0
+        return "ok", (f"lapse of {who}: signed by that seat for the act due before drand round {phase.round} (step {ent['step']}), "
+                      "and another seat read the log before the draw"), phase.round
+    if any(m.seat == who and m.kind == PHASE and m.round == ent["round"] for m in c.dropped):
+        return "unchecked", (f"lapse of {who}: the signed log shows no act of any seat in that phase, so nothing shows the table "
+                             f"waited on this seat's act before drand round {ent['round']}: it credits nothing"), 0
+    if not c.marks:
+        return "ok", f"lapse of {who}: signed by that seat, and bears on nothing here (the game names no act any seat missed)", 0
+    if not any(m.seat == who and m.kind == END for m in c.marks):
+        return "fail", (f"lapse of {who}: the rules name no act of that seat's as missed"
+                        + (f" at drand round {ent['round']}" if c.mine.get(who) else "")), 0
+    status, detail = timeout_reading(ent, who, c.log, c.seats, c.players, due=c.due, held=c.held)
+    if status != "ok":
+        return status, detail, 0
+    return "ok", (f"lapse of {who}: signed by that seat (timeout, step {ent['step']}"
+                  + (f", round {ent['round']})" if ent["round"] else ")")), 0
+
+
 def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_keys: Mapping[str, Any] | None,
           seats: Mapping[str, str], *, due: int = 0, held: bool = False,
           ) -> tuple[list[tuple[str, str, str]], dict[str, dict[str, Any]], frozenset[tuple[str, int]]]:
@@ -226,14 +283,8 @@ def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_k
     if len(players) < MIN_SEATS3 or not kept:
         return [], {}, frozenset()
     sid = str(session.get("session_id") or "")
-    marks = marks_of(session, log)
-    mine: dict[str, list[Mark]] = {}
-    missed_at: dict[int, frozenset[str]] = {}
-    for m in marks:
-        mine.setdefault(m.seat, []).append(m)
-        if m.kind == PHASE:
-            missed_at[m.round] = missed_at.get(m.round, frozenset()) | {m.seat}
-    ended = awaited_step(log)
+    ctx = _context3(session, log, seats, due, held)
+    marks = ctx.marks
     out: list[tuple[str, str, str]] = []
     credited: dict[str, dict[str, Any]] = {}
     cleared: set[tuple[str, int]] = set()
@@ -253,46 +304,12 @@ def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_k
                 out.append(("lapse", "fail", f"lapse of {who}: two lapses for one miss (drand round {ent['round']})"))
                 continue
             seen_rounds.add(ent["round"])
-            phase = next((m for m in mine.get(who, []) if m.kind == PHASE and m.round == ent["round"]), None)
-            if phase is not None:
-                if phase.step >= 0 and ent["step"] != phase.step:
-                    out.append(("lapse", "unchecked", f"lapse of {who}: it names step {ent['step']}, and the signed log holds "
-                                                      f"{phase.step} moves when that round's phase closed: it credits nothing"))
-                elif log is None:
-                    out.append(("lapse", "unchecked", f"lapse of {who}: no signed log was given, so it was not checked that "
-                                                      "another seat saw the log before the draw"))
-                elif why := cover_problem(log, phase, seats, players, missed_at.get(phase.round, frozenset())):
-                    out.append(("lapse", "unchecked", f"lapse of {who}: {why}: it credits nothing"))
-                else:
-                    cleared.add((who, phase.round))
-                    out.append(("lapse", "ok", f"lapse of {who}: signed by that seat for the act due before drand round "
-                                               f"{phase.round} (step {ent['step']}), and another seat read the log before the draw"))
-                continue
-            if not marks:
-                out.append(("lapse", "ok", f"lapse of {who}: signed by that seat, and bears on nothing here (the game names no "
-                                           "act any seat missed)"))
-                continue
-            end_mark = next((m for m in mine.get(who, []) if m.kind == END), None)
-            if end_mark is None:
-                out.append(("lapse", "fail", f"lapse of {who}: the rules name no act of that seat's as missed"
-                                              + (f" at drand round {ent['round']}" if mine.get(who) else "")))
-            elif held:
-                out.append(("lapse", "unchecked", f"lapse of {who}: the table's due round counts from a hold the relay states, so "
-                                                  "the miss is not shown to be that seat's own: it credits nothing"))
-            elif ent["round"] != due:
-                out.append(("lapse", "fail", f"lapse of {who}: it names drand round {ent['round']}, and "
-                            + (f"the signed data of this table fixes round {due}" if due else
-                               "this table's deadlines are the relay's clock")))
-            elif _moved_at_or_after(log, who, ent["step"], seats, players):
-                out.append(("lapse", "fail", f"lapse of {who}: it says no act was sent at step {ent['step']}, and the signed "
-                                              "log holds one from that seat"))
-            elif ent["step"] != ended:
-                out.append(("lapse", "unchecked", f"lapse of {who}: it names step {ent['step']}, and the log ends waiting at "
-                                                  f"step {ended}: it credits nothing"))
-            else:
+            status, detail, phase_round = reading3(who, ent, ctx)
+            out.append(("lapse", status, detail))
+            if status == "ok" and phase_round:
+                cleared.add((who, phase_round))
+            elif status == "ok" and any(m.seat == who and m.kind == END for m in marks):
                 credited[who] = ent
-                out.append(("lapse", "ok", f"lapse of {who}: signed by that seat (timeout, step {ent['step']}"
-                                           + (f", round {ent['round']})" if ent["round"] else ")")))
     waited = sorted({m.seat for m in marks if m.kind == END})
     if waited and all(s in credited for s in waited):
         credited[QUORUM] = {"ending": TIMEOUT, "seats": waited}
@@ -308,6 +325,50 @@ def cleared_marks(session: Mapping[str, Any], log: list[dict[str, Any]] | None, 
         return frozenset()
     return read3(session, log, public_keys, beacon_game.seats_by_stable_id(dict(session)),
                  due=due_rounds.record_end_due(session), held=due_rounds.record_held(session))[2]
+
+
+def timeout_reading(ent: Mapping[str, Any], who: str, log: list[dict[str, Any]] | None, seats: Mapping[str, str],
+                    players: list[str], *, due: int = 0, held: bool = False) -> tuple[str, str]:
+    """`(status, detail)`: what a TIMEOUT lapse of `who` (shape, signature and seat already checked) says against the table's
+    signed data: "ok" (credited), "fail" (the data contradicts it) or "unchecked" (it credits nothing). The one reading the
+    reader (`read`) and the relay's route (`refusal`) share, so the relay keeps nothing the reader would FAIL or leave
+    unchecked (B-DUE-3)."""
+    if held:
+        return "unchecked", (f"lapse of {who}: the table's due round counts from a hold the relay states, so the miss is not "
+                             "shown to be that seat's own: it credits nothing")
+    if ent["round"] != due:
+        return "fail", (f"lapse of {who}: it names drand round {ent['round']}, and the signed data of this table fixes round "
+                        f"{due}" if due else f"lapse of {who}: it names drand round {ent['round']}, and this table's "
+                        "deadlines are the relay's clock")
+    if _moved_at_or_after(log, who, ent["step"], seats, players):
+        return "fail", (f"lapse of {who}: it says no act was sent at step {ent['step']}, and the signed log holds one from "
+                        "that seat")
+    end = awaited_step(log)
+    if ent["step"] != end:
+        return "unchecked", (f"lapse of {who}: it names step {ent['step']}, and the log ends waiting at step {end}: it "
+                             "credits nothing")
+    return "ok", ""
+
+
+def refusal(session: Mapping[str, Any], log: list[dict[str, Any]] | None, ent: Mapping[str, Any], seats: Mapping[str, str], *,
+            due: int = 0, held: bool = False) -> str:
+    """Why a relay does not keep this lapse (""= it keeps it): a timeout lapse the reader would not credit, because it names
+    a round or step the signed data does not fix, a step after one of the seat's own moves, and (three or more seats) an act the
+    rules, read with the log, do not name as that seat's missed, or a phase nothing covers. A seat can then never turn a
+    finished record to FAIL, or lock itself out with a stale step, by a lapse the relay took (B-DUE-3). A void's lapse is
+    read by `read` against the record's lost rounds, apart."""
+    if ent.get("ending") != TIMEOUT:
+        return ""
+    who = str(ent.get("agent_id") or "")
+    players = list(session.get("participants") or [])
+    if len(players) >= MIN_SEATS3:
+        ctx = _context3(session, log, seats, due, held)
+        if not ctx.marks:
+            return "the rules name no act of any seat that this table waited on in vain, so there is no lapse to keep"
+        status, detail, _ = reading3(who, ent, ctx)
+    else:
+        status, detail = timeout_reading(ent, who, log, seats, players, due=due, held=held)
+    return "" if status == "ok" else f"a lapse the table's signed record would not credit: {detail}"
 
 
 def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_keys: Mapping[str, Any] | None,
@@ -327,29 +388,14 @@ def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_ke
     meta = (session.get("state") or {}).get("metadata") if isinstance(session.get("state"), Mapping) else None
     out: list[tuple[str, str, str]] = []
     credited: dict[str, dict[str, Any]] = {}
-    end = awaited_step(log)
     for who, ent in stored(meta).items():
         if (bad := _entry_problem(who, ent, players, seats, public_keys, sid)) is not None:
             out.append(("lapse", *bad))
             continue
         if ent["ending"] == TIMEOUT:
-            if held:
-                out.append(("lapse", "unchecked", f"lapse of {who}: the table's due round counts from a hold the relay states, "
-                                                  "so the miss is not shown to be that seat's own: it credits nothing"))
-                continue
-            if ent["round"] != due:
-                out.append(("lapse", "fail", f"lapse of {who}: it names drand round {ent['round']}, and the signed data of "
-                                              f"this table fixes round {due}" if due else
-                                              f"lapse of {who}: it names drand round {ent['round']}, and this table's "
-                                              "deadlines are the relay's clock"))
-                continue
-            if _moved_at_or_after(log, who, ent["step"], seats, players):
-                out.append(("lapse", "fail", f"lapse of {who}: it says no act was sent at step {ent['step']}, and the signed "
-                                              "log holds one from that seat"))
-                continue
-            if ent["step"] != end:
-                out.append(("lapse", "unchecked", f"lapse of {who}: it names step {ent['step']}, and the log ends waiting "
-                                                  f"at step {end}: it credits nothing"))
+            status, detail = timeout_reading(ent, who, log, seats, players, due=due, held=held)
+            if status != "ok":
+                out.append(("lapse", status, detail))
                 continue
         elif ent["round"] not in (lost_rounds or []):
             out.append(("lapse", "ok", f"lapse of {who}: a signed agreement to a void for round {ent['round']}, which "

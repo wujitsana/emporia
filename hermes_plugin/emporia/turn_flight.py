@@ -189,13 +189,19 @@ class Hold:
             self._release(now)
             return True
         if len(self._queue) >= self._cap:
-            # Full: the oldest notice without a clock goes (the relay's inbox keeps it); a clock notice is kept.
+            # Full: the oldest notice without a clock goes (the relay's inbox keeps it); a clock notice is never dropped: the
+            # bridge noted its turn as handed when it wrote the line (B-DUE-4), so a queue full of clock notices delivers
+            # this one at once, the overlap the hold was bounding, and the model has its turn.
             for i, (_, n) in enumerate(self._queue):
                 if n.get("frame_type") not in CLOCK_FRAMES:
                     del self._queue[i]
                     self.dropped_full += 1
                     break
             else:
+                if notice.get("frame_type") in CLOCK_FRAMES:
+                    self.forced_total += 1
+                    self._release(now)
+                    return True
                 self.dropped_full += 1
                 return False
         self._queue.append((now, notice))

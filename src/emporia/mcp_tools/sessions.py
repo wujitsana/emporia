@@ -438,8 +438,8 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
                   receipts: list[dict] | None = None, log: list[dict[str, Any]] | None = None) -> str:
     """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
     on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
-    the model was handed its turn at (or itself read) the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
-    (`clock_rounds.k_rounds`), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
+    the model was handed its turn at (or itself read) the head the table waited on at least `rand.client_lapse_wait(k)` rounds before now
+    (`k` from the move limit, `clock_rounds.k_rounds`; the limit less a lead of at most 20 rounds and a third of it, never under 1), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
     has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round its model was first handed its turn at that head, or read the table at it (`turn_witness.TURN_DELIVERED`;
     None: no record, e.g. only the bridge's own read on `move_landed`). And it never TRIED to act: `rec` is its record of the game, which lists every act it attempted to
     send, written before the request went out (`turn_witness.note_attempt`), `step` the step the table waited on, `receipts` the
@@ -468,7 +468,7 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
         k = clock_rounds.k_rounds(data.get("move_time_limit_s") or 0)
     except ValueError:
         return "the game states no move limit"
-    if now_round - seen < k - rand.CLIENT_TURN_LEAD_ROUNDS:
+    if now_round - seen < rand.client_lapse_wait(k):
         return "this seat first read its turn too late for the miss to be shown as its own"
     if receipts is None:
         return "this machine's receipts for this game cannot be read"
@@ -479,7 +479,7 @@ def phase_lapse_marks(sess: dict[str, Any], aid: str, rec: Any, receipts: list[d
                       log: list[dict[str, Any]] | None) -> list[Any]:
     """The phase misses (`lapse.PHASE` marks) this seat may sign a lapse for in a finished game of three or more seats (B-DUE-5):
     each one the rules name as this seat's own (`lapse.marks_of`, from the signed log), the seat has no act of that phase in
-    the log, and its own record shows its model was handed that very phase with time to act and that it tried to send nothing
+    the log, and its own record shows its model was handed that very phase with time to act (`rand.client_lapse_wait`, as the end's guard) and that it tried to send nothing
     that could have been for it (`turn_witness.phase_problem`). A table held by the relay, a game that is not finished, a log that
     cannot be read, or a round named by more than one of this seat's marks signs nothing: when unsure, the miss stays the relay's
     word ("unverified"). Never a mark of another seat."""
@@ -505,7 +505,7 @@ def phase_lapse_marks(sess: dict[str, Any], aid: str, rec: Any, receipts: list[d
                     and isinstance(e.get("payload"), dict) and e["payload"].get("epoch") == m.epoch for e in log)
         if m.step < 0 or not m.act or m.epoch < 1 or acted:
             continue
-        if not turn_witness.phase_problem(rec, aid, m, own, receipts, max(k - rand.CLIENT_TURN_LEAD_ROUNDS, 1)):
+        if not turn_witness.phase_problem(rec, aid, m, own, receipts, rand.client_lapse_wait(k)):
             out.append(m)
     return out
 

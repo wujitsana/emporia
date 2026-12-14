@@ -120,6 +120,22 @@ def test_it_signs_nothing_otherwise(monkeypatch, why, kw):
     assert _go(monkeypatch, [mark()], **kw) == [], why
 
 
+@pytest.mark.parametrize("limit", [30, 60, 63, 90, 300, 600])
+def test_a_phase_lapse_needs_a_real_part_of_the_limit_at_any_limit(monkeypatch, limit):
+    """B-DUE-4/5: at a limit of 63 s or less the wait used to be `max(k - 20, 1)` (one round, 3 s, or nothing): a seat handed its
+    phase a round before it closed signed a lapse. The wait is `rand.client_lapse_wait(k)`, the one the end's guard uses (never under
+    1 round, at least two thirds of the limit). Handed one round short of it: nothing; handed the wait before the due round: signs."""
+    from emporia import clock_rounds, rand
+    wait = rand.client_lapse_wait(clock_rounds.k_rounds(limit))
+    sess = _sess(state={"data": {"move_time_limit_s": limit}, "metadata": {}})
+
+    def handed(at):
+        return _rec(**{turn_witness.PLAYS_HANDED: {"1:seal": {"round": at, "pending": ["B"]}}})
+    assert _go(monkeypatch, [mark()], sess=sess, rec=handed(DUE - wait + 1)) == [], "handed one round too late"
+    assert _go(monkeypatch, [mark()], sess=sess, rec=handed(DUE)) == [], "handed as it closed"
+    assert _go(monkeypatch, [mark()], sess=sess, rec=handed(DUE - wait)) == [mark()]
+
+
 def test_other_attempts_that_are_not_for_this_phase_do_not_block(monkeypatch):
     """An earlier round's act, a confirmation, a round proof: none could have been this phase's act."""
     rec = _rec(attempts=[{"step": 0, "kind": "move", "at": 1.0, "play": [[0, "seal"]]},
@@ -207,6 +223,49 @@ def test_an_attempt_on_a_table_that_shows_no_round_of_play_has_no_tag(monkeypatc
     assert rec[turn_witness.ATTEMPTS][0]["play"] is None
 
 
+def test_a_reveal_sent_when_only_secrets_are_owed_is_tagged_for_no_phase_and_blocks_no_phase_lapse(monkeypatch):
+    """Review should-fix 3: a silent seat stays in the game and reveals its secret at the end; that attempt (the table shows no seal
+    or open: `play_of` is None) was untagged and so blocked every phase lapse of the seat. A reveal while the game says only
+    secrets are owed (`in_secrets`) is tagged `SECRETS`, which names no seal or open: it blocks nothing. Any other act on such a
+    table (a move, a leave) stays untagged and blocks as before, and a reveal on a table the game cannot read stays untagged.
+    A seal or open attempt is tagged as before."""
+    from emporia import clock_rounds, rand
+    secrets = type("S", (_Phase,), {"in_secrets": lambda self, data: True})
+    monkeypatch.setattr(due_rounds, "_module_of", lambda session: secrets(None))
+    rec = _Rec()
+    turn_witness.note_attempt(lambda: rec, "reveal", 9, 1.0, sess=SESS, payload={}, act="reveal")
+    turn_witness.note_attempt(lambda: rec, "move", 9, 1.0, sess=SESS, payload={}, act="seal")
+    turn_witness.note_attempt(lambda: rec, "leave", 9, 1.0, sess=SESS, payload={}, act="leave")
+    assert [a["play"] for a in rec[turn_witness.ATTEMPTS]] == [[[0, "secrets"]], None, None]
+    _shown(monkeypatch, None)                                              # a game that cannot say: untagged
+    turn_witness.note_attempt(lambda: rec, "reveal", 9, 1.0, sess=SESS, payload={}, act="reveal")
+    assert rec[turn_witness.ATTEMPTS][-1]["play"] is None
+    # ... and the tagged reveal does not stop the phase lapse of the same seat
+    wait = rand.client_lapse_wait(clock_rounds.k_rounds(LIMIT))
+    ok = _rec(**{turn_witness.PLAYS_HANDED: {"1:seal": {"round": DUE - wait, "pending": ["B"]}},
+                 "attempts": [{"step": 9, "kind": "reveal", "at": 1.0, "play": [[0, "secrets"]]}]})
+    assert _go(monkeypatch, [mark()], rec=ok) == [mark()]
+    bad = _rec(**{turn_witness.PLAYS_HANDED: {"1:seal": {"round": DUE - wait, "pending": ["B"]}},
+                  "attempts": [{"step": 9, "kind": "reveal", "at": 1.0, "play": None}]})
+    assert _go(monkeypatch, [mark()], rec=bad) == []
+
+
+def test_tesseract_v2_knows_when_only_secrets_are_owed(monkeypatch):
+    mod = T.TesseractModuleV2()
+    data = TV._table(who=(), opened=())
+    _at_start(monkeypatch, 5)
+    assert mod.in_secrets(data) is False, "a seal phase is running"
+    _at_start(monkeypatch, 10 ** 7)
+    assert mod.in_secrets(data) is True
+    assert mod.in_secrets({**data, "ended": {"how": "x"}}) is True
+    assert mod.in_secrets({**data, "voided": True}) is False
+    assert T.TesseractModule().in_secrets(TV._table(TV.V1, who=(), opened=())) is False, "v1 is not read"
+    sess = {"module_type": T.GAME_ID_V2, "state": {"data": data}}
+    rec = _Rec()
+    turn_witness.note_attempt(lambda: rec, "reveal", 9, 1.0, sess=sess, payload={}, act="reveal")
+    assert rec[turn_witness.ATTEMPTS][0]["play"] == [[0, "secrets"]]
+
+
 def test_a_handed_turn_keeps_the_first_sight_of_each_phase(monkeypatch):
     _shown(monkeypatch, (1, "seal", ["B", "C"]))
     rec: dict[str, Any] = {}
@@ -281,8 +340,9 @@ def test_the_auction_and_two_thirds_name_no_misses_and_say_so():
         cls = MODULE_REGISTRY.get(t)
         if cls is None:
             continue
-        assert cls.LAPSE_3 is False, t
-        assert cls().lapse_marks({"seats": list(NAMES), "pending": ["A"]}, list(NAMES), None) == [], t
+        assert getattr(cls, "LAPSE_3", False) is False, t         # (Two Thirds has no hook at all: nothing to read, which is right)
+        hook = getattr(cls(), "lapse_marks", None)
+        assert hook is None or hook({"seats": list(NAMES), "pending": ["A"]}, list(NAMES), None) == [], t
         assert not hasattr(cls, "play_of"), t
 
 

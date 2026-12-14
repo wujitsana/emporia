@@ -28,7 +28,6 @@ the model.
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -781,9 +780,16 @@ def _digest_notice(frame: dict[str, Any], t: str, relay_notice, who, oid) -> Not
 _CLOCK_CAP_S = {"your_turn": 12 * 3600, "lore_due": 7 * 86400}
 
 
+def _beacon_now() -> float:
+    from emporia import beacon_clock
+    return beacon_clock.now()
+
+
 def clock_left_s(frame: dict[str, Any], now: float | None = None) -> int | None:
     """Whole seconds left on the clock a `your_turn` or `lore_due` frame names in `due_at` (ISO), against this
-    machine's own clock: never negative, never more than the relay's own bound for that clock. None when the frame
+    machine's clock as the rest of the client reads it (`beacon_clock.now`: this clock, or the time the beacon proves when that is
+    later, so a machine whose clock is behind does not overstate the time left, B-CLOCK-2): never negative, never more than the
+    relay's own bound for that clock. None when the frame
     has no `due_at` (a 2.1.2 relay) or it does not parse: the plugin then assumes the shortest clock."""
     cap = _CLOCK_CAP_S.get(str(frame.get("type") or ""))
     due = frame.get("due_at")
@@ -793,7 +799,7 @@ def clock_left_s(frame: dict[str, Any], now: float | None = None) -> int | None:
     try:
         d = _dt.datetime.fromisoformat(due.replace("Z", "+00:00"))
         d = d if d.tzinfo else d.replace(tzinfo=_dt.UTC)
-        left = d.timestamp() - (time.time() if now is None else now)
+        left = d.timestamp() - (_beacon_now() if now is None else now)
     except (ValueError, OverflowError, OSError):
         return None
     if left != left:

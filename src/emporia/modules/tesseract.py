@@ -982,6 +982,18 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
             return None
         return fl["epoch"], fl["phase"], [str(p) for p in fl["pending"]]
 
+    def in_secrets(self, data: dict[str, Any]) -> bool:
+        """B-DUE-5, v2 only: whether, by the clock alone, every seal and open phase is over and only secrets are owed (or the game
+        has ended): no seal or open can be waiting on any seat, so an act sent now is a reveal and nothing for a phase."""
+        if not is_v2(data) or data.get("voided") or not data.get("seats"):
+            return False
+        if data.get("ended"):
+            return True
+        try:
+            return flow(data, _ref(data, clock.now().timestamp()))["phase"] == "secrets"
+        except (KeyError, ValueError, TypeError, IndexError):
+            return False
+
     def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any],
                            cleared: frozenset[tuple[str, int]] = frozenset()) -> str:
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
