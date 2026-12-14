@@ -176,8 +176,9 @@ def _create_session(
         from emporia.wire import session_id_for
         made_id = session_id_for(body["nonce"])
         before = None
-        if act.resend and ms._uses_rand(module_type):
-            # an earlier try of this creation may have landed: its secret record is what the relay's commitment matches
+        if (act.resend or act.twin) and ms._uses_rand(module_type):
+            # an earlier try of this creation may have landed, or another call of it is in flight beside this one: that
+            # try's secret record is what the relay's commitment matches
             with _rand_store(aid, made_id)() as saved:
                 before = dict(saved)
         extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),

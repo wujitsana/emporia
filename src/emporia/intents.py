@@ -170,6 +170,9 @@ class Act:
         # an earlier call of this act may have landed ("held" is only another turn that has not sent yet)
         self.resend = bool(entry) and entry["s"] in ("sent", "unknown")
         self.done = bool(entry) and entry["s"] == "landed"
+        #: Another call of this very act reserved the nonce and has not sent yet: both may build the same object, so the
+        #: one that gets the relay's "duplicate" must put back what it found (`resend` and `twin` are asked together).
+        self.twin = bool(entry) and entry["s"] == "held"
         self.nonce = entry["n"] if entry else fresh_nonce
         self.at = entry["at"] if entry else datetime.fromtimestamp(now, UTC).isoformat()
         self.duplicate = False          # the relay said this nonce is already stored
