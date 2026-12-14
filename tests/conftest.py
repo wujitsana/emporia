@@ -265,6 +265,14 @@ def fresh_relay_db(tmp_path):
     relay_server.init_db()
 
 
+@pytest.fixture(autouse=True)
+def _own_intent_ledger(tmp_path, monkeypatch):
+    """IDEMP: the creation tools keep a ledger so that the same act asked twice lands once. Each test gets its own,
+    so a test that sends the same words as an earlier test is not answered `already`."""
+    from emporia import intents
+    monkeypatch.setattr(intents, "_path", lambda agent: tmp_path / "intents" / f"{agent}.intents.json")
+
+
 # P270: reads from other relays go through `emporia.fetch.get`, which streams
 # within limits. Tests stand in for other relays by patching `httpx.get`, so here
 # it passes through to that; tests/test_fetch.py checks the limits with the real one back.
