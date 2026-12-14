@@ -207,3 +207,12 @@ def test_the_setting_is_the_persons_with_a_default_of_four():
     shown = {r["key"]: r for r in agent_settings.rows({})}["own_job_turns"]
     assert shown["default"] is True and shown["value"].startswith("4")
     assert {r["key"]: r for r in agent_settings.rows({"EMPORIA_OWN_JOB_TURNS": "0"})}["own_job_turns"]["value"] == "reminders only"
+
+
+def test_a_counter_that_cannot_be_read_or_written_blocks_the_turn_it_never_runs_uncounted(cap, monkeypatch):
+    # Red before: the OSError left the hook by exception and the turn then ran, uncounted.
+    def broken(*a, **k):
+        raise OSError("read-only file system")
+    monkeypatch.setattr(cap, "make_folder", broken)
+    out = fire(cap)[0]
+    assert out["action"] == "block" and "counter" in out["message"]

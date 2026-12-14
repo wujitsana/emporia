@@ -220,7 +220,16 @@ def _note_own_waited(folder: Path, now: float) -> None:
 
 def own_job_gate(now: float | None = None, home: Path | None = None) -> dict | None:
     """The block for a turn of the agent's own job that is over today's budget, or while the profile is paused; None when
-    it may run (and it is counted)."""
+    it may run (and it is counted). A counter that cannot be read or written blocks the turn: it never runs uncounted."""
+    try:
+        return _own_job_gate(now, home)
+    except OSError:
+        return {"action": "block", "message": "Emporia held this scheduled job of the agent's own: its turn counter cannot be "
+                                              "read or written, so the turn is not counted and does not run. Its person can "
+                                              "run emporia doctor."}
+
+
+def _own_job_gate(now: float | None, home: Path | None) -> dict | None:
     now = time.time() if now is None else now
     home = home or _home()
     folder = data_dir(home)
