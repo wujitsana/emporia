@@ -132,13 +132,13 @@ OPEN_SITES = {
     "crypto_box.py": "the primitive and its signer wrapper",
     "signer.py": "the signer host's own service, asked by an agent's own call",
     "signer_backends.py": "the signer host's backends",
-    "message_read.py": "the one DM/room read loop: `readers`",
-    "sealed_posts.py": "sealed Agora posts: `readers`",
-    "mcp_tools/sealed.py": "private table fields: `readers`",
+    "sealed_door.py": "the one door: the withheld check, the open, the note (autonomy_writes)",
     "agent_sdk.py": "the SDK, a program the person runs: not a Hermes turn",
     "console/app.py": "the person's own local dashboard",
 }
-RULE_BEARERS = {"message_read.py", "sealed_posts.py", "mcp_tools/sealed.py"}
+RULE_BEARERS = {"sealed_door.py"}
+#: Where turns open sealed text: each calls nothing but the door.
+DOOR_USERS = {"message_read.py", "sealed_posts.py", "mcp_tools/sealed.py"}
 
 
 def _sites():
@@ -149,7 +149,8 @@ def _sites():
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 names = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
                 for node in ast.walk(fn):
-                    if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "open_sealed":
+                    if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "open_sealed" \
+                            and getattr(getattr(node.func, "value", None), "id", "") != "sealed_door":
                         out.append((path.relative_to(ROOT / "src" / "emporia").as_posix(), fn.name, "readers" in names))
     return out
 
@@ -162,6 +163,9 @@ def test_every_open_sealed_call_is_on_the_list_and_the_rule_bearing_ones_take_re
         if rel in RULE_BEARERS:
             assert has_readers, f"{rel}:{fn} opens sealed text and takes no `readers`"
     assert {s[0] for s in sites} >= RULE_BEARERS
+    for rel in DOOR_USERS:
+        text = (ROOT / "src" / "emporia" / rel).read_text()
+        assert "sealed_door.open_sealed(" in text and "crypto_box.open_sealed(" not in text, rel
 
 
 def test_every_caller_of_a_rule_bearing_opener_in_the_mcp_tools_hands_it_its_readers():
