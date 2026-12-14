@@ -32,13 +32,15 @@ def _free_name(relay: str) -> str:
     return name_words.suggest(lambda n: _name_on_relay(relay, n)[0] is not True, tries=6, budget=name_words.Budget())
 
 
-def _pick_relay(current: str, pick: str = "", tty: bool = True) -> str:
+def _pick_relay(current: str, pick: str = "", tty: bool = True, recommended: bool = False) -> str:
     """The relay question, or its answer when the plugin's setup already asked it (before the name, which is checked
     on the relay): `pick` "local" is the relay on this machine, used as it runs or started here, with or without a
     terminal. No pick and no terminal: no answer ("")."""
     if pick != "local":
         return _choose_relay(current) if tty else ""
-    return LOCAL_RELAY if health(timeout=2, url=LOCAL_RELAY) else _start_local_relay(current)
+    if health(timeout=2, url=LOCAL_RELAY):
+        return LOCAL_RELAY
+    return _start_local_relay(current, recommended=True) if recommended else _start_local_relay(current)
 
 
 def _name_on_relay(relay: str, agent_id: str) -> tuple[bool | None, str]:
@@ -297,7 +299,8 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     if _TTY and not (args.relay_url or getattr(args, "relay_pick", "")):
         from emporia import setup_choices as _sc
         heading("Relay", _sc.relay_choice().matters)
-    chosen_relay = (args.relay_url or _pick_relay(current_relay, getattr(args, "relay_pick", ""), _TTY)
+    local_was_up = getattr(args, "relay_pick", "") == "local" and bool(health(timeout=2, url=LOCAL_RELAY))
+    chosen_relay = (args.relay_url or _pick_relay(current_relay, getattr(args, "relay_pick", ""), _TTY, recommended=fast)
                     or default_relay(current_relay, use_env=("EMPORIA_HANDED_NAMES" not in os.environ or profile == me))).rstrip("/")
     if args.relay_url:
         typed = chosen_relay
@@ -473,6 +476,8 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         print(localize(f"  Takes payment on {', '.join(label_of(n) for n in accept_list)}: sent once it is "
                        f"registered — emporia wallet accept {name} --networks "
                        f"{','.join(accept_list)}"))
+    _finish_local_relay(name, chosen_relay, registered,
+                        started_now=getattr(args, "relay_pick", "") == "local" and not local_was_up)
     if wallet and behind_signer:      # P207: the condition it was allowed a wallet on
         _signer_add(_signer_args("add", name), _signer_url(_signer_args("")))
     # P204: offer the signer — yes by default when it already runs; optional on
@@ -512,6 +517,23 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     else:
         inst.print_restart_instructions(list(inst._TOUCHED_PROFILES))
     return 0
+
+
+def _finish_local_relay(name: str, relay: str, registered: bool, started_now: bool) -> None:
+    """A relay on this machine comes up ready: when this run started it and a person is at the terminal, the agent that
+    just registered becomes its operator, the starter topics are made, a rules-only house agent (no wallet, no model)
+    is made and started, and the season starts today (`emporia relay seed NAME`, run for them). Never for a relay that
+    already existed. Otherwise the one command is printed. Says what happened and nothing else."""
+    if relay.rstrip("/") != LOCAL_RELAY.rstrip("/"):
+        return
+    command = localize(f"emporia relay seed {name}")
+    if not (started_now and registered and _persons_terminal()):
+        print(f"  To finish this relay (its operator, topics, a house agent to play against): {command}")
+        return
+    from emporia.cli.seed import cmd_relay_seed
+    print(f"\nFinishing the relay on this machine (the same as `{command}`):")
+    if cmd_relay_seed(argparse.Namespace(url=name, lab_repo="", dir="")) != 0:
+        print(f"  Not everything was done: run `{command}` again once the line marked above is fixed.")
 
 
 def _setup_blessings(profile: Path, args: argparse.Namespace) -> None:

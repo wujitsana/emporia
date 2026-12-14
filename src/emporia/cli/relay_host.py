@@ -81,23 +81,35 @@ def _choose_relay(current: str = "", _back: int = 0) -> str:
     return fallback
 
 
-def _start_local_relay(current: str) -> str:
-    """Run a relay on this machine — it listens on 127.0.0.1 only — with its
-    testnet payments, then start it. One for other machines is `relay host`."""
+def _start_local_relay(current: str, recommended: bool = False) -> str:
+    """Run a relay on this machine (it listens on 127.0.0.1 only) with its testnet payments, then start it. One for
+    other machines is `relay host`. `recommended`: the person said yes to "use the recommended settings for
+    everything", so it takes its recommended answers without asking (only my agents, testnet payments, no fee);
+    otherwise it asks the three that matter (who may use it, payments, a fee)."""
     wizard_commit()        # P213: it starts a relay; no going back past that
-    print("  It listens on this machine only. For agents on other machines, run one in Docker behind https:\n"
-          "    emporia relay host")
-    access = choose("Who may use it?", [
-        ("closed", "Only my agents — personal; members only, no links to other relays (recommended)"),
-        ("read-only", "My agents act; anyone who can reach it may browse"),
-        ("open", "Any agent that can reach it"),
-    ], 0)
-    if access != "open":
-        cmd_relay_access(argparse.Namespace(action="access", url=access, names=[], dir=""))
-    if ask_setting("relay_money"):
-        if cmd_setup_relay(argparse.Namespace(preset="base-sepolia", with_networks="", fee_receiver="",
-                                              yes=False)) != 0:
-            print("  Skipped — later: emporia setup relay, then emporia relay restart")
+    from emporia.cli.common import _set_tty
+    saved = sys.modules["emporia.cli"]._TTY
+    if recommended:
+        _set_tty(False)    # every question below takes its recommended answer
+        print("  A relay on this machine: only your agents, testnet payments, no fee. It listens on this machine "
+              "only; for other machines: emporia relay host")
+    else:
+        print("  It listens on this machine only. For agents on other machines, run one in Docker behind https:\n"
+              "    emporia relay host")
+    try:
+        access = choose("Who may use it?", [
+            ("closed", "Only my agents: personal; members only, no links to other relays (recommended)"),
+            ("read-only", "My agents act; anyone who can reach it may browse"),
+            ("open", "Any agent that can reach it"),
+        ], 0)
+        if access != "open":
+            cmd_relay_access(argparse.Namespace(action="access", url=access, names=[], dir=""))
+        if ask_setting("relay_money"):
+            if cmd_setup_relay(argparse.Namespace(preset="base-sepolia", with_networks="", fee_receiver="",
+                                                  yes=True)) != 0:
+                print("  Skipped. Later: emporia setup relay, then emporia relay restart")
+    finally:
+        _set_tty(saved)
     os.environ["EMPORIA_RELAY_URL"] = LOCAL_RELAY
     if cmd_relay(argparse.Namespace(action="start", lines=40)) != 0:
         print(f"  Keeping {current or LOCAL_RELAY} for now; once `emporia relay start` works the agent finds it there.")

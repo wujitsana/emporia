@@ -109,6 +109,15 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     profile = agents[name]
     _, agent_id, _env = _agent(name)
     status, who = _operator_call(profile, "GET", "/operator/whoami")
+    claimed = ""
+    if status != 200 or not (who or {}).get("is_operator"):
+        from emporia.cli import seed_ready
+        print(f"Seeding {_agent_relay_url(profile)} as {name} (testnet only):")
+        claimed = seed_ready.claim_operator(args, name, agent_id, _agent_relay_url(profile))
+        if claimed == "restart":
+            return 0                       # a hosted relay: the person restarts it, then runs this again
+        if claimed == "done":
+            status, who = _operator_call(profile, "GET", "/operator/whoami")
     if status != 200 or not (who or {}).get("is_operator"):
         url = _agent_relay_url(profile)
         if status != 200:
@@ -121,8 +130,12 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
         return 1
     status, h = _operator_call(profile, "GET", "/health")
     h = h if status == 200 and isinstance(h, dict) else {}
-    print(f"Seeding the relay as {agent_id} (testnet only):")
+    if not claimed:
+        print(f"Seeding the relay as {agent_id} (testnet only):")
     failed = False
+    from emporia.cli import seed_ready
+    own_url = _agent_relay_url(profile)
+    needs_restart = False
 
     # 1. topics and their welcome posts
     status, d = _operator_call(profile, "GET", "/agoras/topics", params={"limit": 200})
@@ -190,8 +203,12 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     if not house and pending:
         print(f"  ! house agent: {pending} stable id(s) named, none registered yet — start its gateway once so it registers")
     elif not house:
-        print("  ! house agent: none named. Make a profile for it (hermes emporia setup, a new profile), then "
-              "emporia relay config set EMPORIA_HOUSE_STABLE_IDS ITS_NAME (it writes the key's stable id), restart the relay, and run it")
+        made_house = seed_ready.make_house(args, name, own_url) if claimed or seed_ready.is_own_relay(args, own_url) else ""
+        if made_house:
+            needs_restart = True
+        else:
+            print("  ! house agent: none named. Make one: emporia house create house "
+                  "(a rules-only profile: no model, no tokens, no wallet), then restart the relay")
     else:
         for a in house:
             if not a.get("registered"):
@@ -203,6 +220,14 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
                       f"emporia house start {a['agent_id']}")
 
     # 4. the season
+    if seed_ready.set_season_start(args, own_url, h) == "set":
+        needs_restart = True
+        h = {**h, "season": {**(h.get("season") or {}), "started_at": "(today)"}}
+    if needs_restart:
+        if seed_ready._restart(args):
+            print("  ✓ relay restarted, so the house agent and the season start apply")
+        else:
+            print(f"  ! restart the relay to apply them: {seed_ready.restart_command(args)}")
     missing = seed_season(h.get("season"))
     if not h.get("season"):
         print("  ! season: this relay does not report its season (older code): emporia relay restart")

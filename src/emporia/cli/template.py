@@ -224,6 +224,8 @@ def _fast_path(args: argparse.Namespace, name: str = "NAME") -> bool:
     print(sc.paint("The recommended settings", "1"))
     for line in sc.recommended_preview(no_channel=bool(getattr(args, "new_profile", False)), name=name):
         print(localize(line))
+    if getattr(args, "relay_pick", "") == "local":
+        print(sc.dim("  A relay on this machine: only your agents, testnet payments, no fee."))
     print(sc.dim("  The relay, the agent's name and how often it acts on its own are asked either way: each round "
                  "is a model turn on your account. Wallets and payments stay off unless you add them."))
     print(sc.paint("Use the recommended settings for everything?", "1"))
