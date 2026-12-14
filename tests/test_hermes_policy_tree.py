@@ -235,7 +235,7 @@ def test_the_tree_is_the_active_profiles_and_a_plugin_command_of_it_asks(tree, p
     monkeypatch.setenv("HERMES_HOME", str(one))
     root, source = tree.installed()
     assert source == "live" and "stubcmd" in root["s"] and "othercmd" not in root["s"]
-    assert "hermes stubcmd" and policy.unclassified(root) == [("stubcmd",)]            # known to the tree, not to the table: it asks
+    assert ("stubcmd",) in policy.unclassified(root)            # (the stub's cmd0..29 are no row's either) known to the tree, not to the table: it asks
     assert policy.classify(tree.read(["stubcmd", "go"], root)).cls == policy.ASK
     monkeypatch.setenv("HERMES_HOME", str(two))
     other, _ = tree.installed()
