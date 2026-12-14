@@ -43,6 +43,8 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from emporia.canonical import canonical_lenient
+
 logger = logging.getLogger(__name__)
 
 #: A landed act answers "already" for this long; two minutes later the same words are a new act.
@@ -144,7 +146,7 @@ def _expired(e: dict[str, Any], now: float) -> bool:
 
 
 def _canonical(*parts: Any) -> bytes:
-    return json.dumps(parts, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode()
+    return canonical_lenient(parts).encode()
 
 
 def key_for(secret_hex: str, agent: str, relay: str, tool: str, target: Any, meaning: Any) -> str:
