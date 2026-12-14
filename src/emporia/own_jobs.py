@@ -249,7 +249,8 @@ def add(label: str, note: str, every: str = "", at: str = "", after: str = "", e
             _write(where, {"jobs": [*data["jobs"], pending], "adds": [*adds, now]})
             try:
                 hermes_id = hermes_cron.create(home, label, _schedule(every_s, due), _repeat(every_s),
-                                               bool(getattr(turn, "autonomous", False)), JOB_PREFIX)
+                                               bool(getattr(turn, "autonomous", False) or getattr(turn, "scheduled", False)),
+                                               JOB_PREFIX)
             except hermes_cron.CronUnavailable as e:
                 if getattr(e, "maybe_made", False):      # Hermes may have saved it: kept as unconfirmed, settled by the next listing
                     _write(where, {"jobs": [*data["jobs"], {**pending, "state": UNKNOWN}], "adds": [*adds, now]})

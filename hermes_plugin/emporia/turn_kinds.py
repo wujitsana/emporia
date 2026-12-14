@@ -140,6 +140,13 @@ def describe(setting: Any) -> str:
             + f". Any other messaging sender is a guest: nothing is paid in its turns. Name yours: {PERSON_SENDERS}=platform:id")
 
 
+def is_scheduled(platform: str, cron: Any = NO_FACT) -> bool:
+    """Whether this turn is a scheduled run: Hermes says so (`cron` is the run), or it is on the cron platform. The runtime
+    asks it of a person's marked job too, whose turn is the person's in every other way (Hermes's own switch for agents
+    scheduling jobs, `cron.allow_agent_scheduling`, applies to any scheduled run)."""
+    return platform == CRON_PLATFORM or (cron is not NO_FACT and cron is not None)
+
+
 def classify(platform: str, session_id: str, user_message: Any, sender_id: str, data_dir: Path,
              setting: Any = None, cron: Any = NO_FACT) -> tuple[str, str, str]:
     """(origin, kind, sender label) of this turn. `setting` reads a profile setting by name (default: the environment).

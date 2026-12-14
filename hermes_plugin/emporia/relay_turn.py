@@ -321,14 +321,16 @@ def _origin_of(label: str) -> tuple[str, str]:
     return ("rounds", label) if label in NARROWED else (label, "")
 
 
-def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope: dict | None = None) -> None:
+def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope: dict | None = None,
+               scheduled: bool = False) -> None:
     now = time.time()
 
     def apply(data: dict) -> None:
         turns = {k: v for k, v in data["turns"].items()
                  if isinstance(v, dict) and now - float(v.get("at", 0) or 0) < (6 * 3600 if v.get("origin") == "person" else TURN_TTL)}
         turns[session_id or "?"] = {"origin": kind, "sender": sender[:80], "at": now, "writes": 0, "new_dms": [],
-                                    **({"kind": narrow} if narrow else {}), **({"scope": scope} if scope else {})}
+                                    **({"kind": narrow} if narrow else {}), **({"scope": scope} if scope else {}),
+                                    **({"scheduled": True} if scheduled else {})}
         data["turns"] = turns
     try:
         _locked_update(apply)
@@ -437,7 +439,7 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             parent = next((p for p in (parent_session_id, _children.get(session_id, "")) if p in _kind), "")
             tool_kind = _adopt_locked(session_id, task_id, parent, kinds)
     if is_child:
-        sender = tool_kind
+        sender, scheduled = tool_kind, False
         kind, narrow = _origin_of(tool_kind)
         if not session_id:
             return None            # a parent-only call has no session of its own to note, and the parent's entry stays
@@ -448,6 +450,7 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         # `cron`: Hermes's own tools stay as set, config files do not. `own`: held to Emporia's tools like a rounds turn (see
         # `autonomous_kind`), kept apart in the table so a child and the runtime's entry carry the narrow word.
         tool_kind = narrow if narrow in NARROWED else kind
+        scheduled = turn_kinds.is_scheduled(platform, cron_fact())      # a person's marked job is one too
         with _lock:
             _begin_locked(session_id, task_id, platform, tool_kind)
     if session_id:
@@ -456,7 +459,8 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         # A turn another agent's message started also records the conversation that woke it: its reads are held to it.
         if kind:
             _note_turn(session_id, kind, sender, narrow,
-                       wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" and not is_child else None)
+                       wake_scope.for_turn(turn_kinds.text_of(user_message), sender) if kind == "relay" and not is_child else None,
+                       scheduled=scheduled)
     if session_id and kind in ("relay", "rounds"):
         journal({"ev": "turn", "turn": session_id[:64], "origin": kind, **({"kind": narrow} if narrow else {}),
                  "sender": sender[:80]})

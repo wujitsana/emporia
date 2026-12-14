@@ -209,6 +209,7 @@ class Turn:
     scope: Any = None      # a stranger-started turn's conversation: what its notice named (autonomy_reads); None when unrecorded
     untracked: bool = False  # no Hermes profile: the host runs no turn hooks, so it cannot say which turn a call is in
     read_foreign: bool = False  # this turn has read text another agent or the relay wrote (`note_read_foreign`)
+    scheduled: bool = False  # a scheduled run (Hermes's cron), whoever's standing it has: a person's marked job is one
 
 
 def _live(entries: dict, now: float) -> list[tuple[str, dict]]:
@@ -277,7 +278,9 @@ def current(now: float | None = None) -> Turn:
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
-        return Turn(False, "person")
+        # a person's marked scheduled job is the person's, and still a scheduled run: Hermes's switch for agents that
+        # schedule jobs applies to it (any live person entry may be it: the closed way)
+        return Turn(False, "person", scheduled=any(v.get("scheduled") is True for _, v in live))
     return Turn(True, "unknown")      # an origin this code does not know
 
 
