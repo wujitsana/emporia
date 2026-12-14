@@ -58,8 +58,9 @@ FOLDERS = (
     {"folder": "plugin-data", "path": "<profile>/plugin-data/emporia/",
      "says": "`plugin-data/emporia/`, the plugin's own data folder. The key guard refuses an agent's tools any command "
              "or code that names a path under it, or runs inside it, unless the whole command is a plain reader with "
-             "plain arguments (`cat`, `grep`, `ls`, `tail`, `jq` and the like, alone or piped into each other: "
-             "reading stays free), and any file tool aimed at it that is not a reading tool on the guard's exact "
+             "plain arguments (`cat`, `grep`, `ls`, `tail`, `jq` and the like, alone or piped into each other, "
+             "after a plain `cd`, inside `if`/`test`, with an input redirect or an output to a new file that names "
+             "no place, or `cp` of a place out to such a file: reading stays free), and any file tool aimed at it that is not a reading tool on the guard's exact "
              "list (Hermes's `read_file` and `search_files`, the filesystem server's readers). A command over a "
              "folder that holds it (the Hermes home, `~`, `/`) names it too. The same rule keeps the profile's "
              "`config.yaml` and `cron/jobs.json` (the sanctioned way to change a setting no guard holds is "
@@ -70,7 +71,9 @@ FOLDERS = (
              "message log, outside the keys folder, so a key backup never sweeps it up)"},
     {"folder": "keys", "path": "<profile>/home/.hermes/keys/",
      "says": "the keys folder (`<profile>/home/.hermes/keys/`, or where `EMPORIA_KEYS_DIR` points), which the key "
-             "guard keeps from the agent's tools altogether. Beside the keys it holds what the agent's own client "
+             "guard keeps from the agent's tools altogether (a folder that holds it, the Hermes home or `~`, may be "
+             "listed by name, and a command there may read the files it is given, but nothing that walks the folder "
+             "or prints what lies in it as a whole). Beside the keys it holds what the agent's own client "
              "remembers, so that a relay cannot tell it otherwise later"},
     {"folder": "console", "path": "<profile>/home/.hermes/emporia-console/",
      "says": "the console's socket folder beside the keys folder (`<profile>/home/.hermes/emporia-console`, mode "

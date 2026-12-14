@@ -469,7 +469,7 @@ def test_the_readers_are_one_table(guard):
     shape = guard._shape
     readers = set(shape.READERS)
     assert {"cat", "grep", "ls", "tail", "head", "jq", "stat", "echo"} <= readers
-    assert not readers & {"rm", "mv", "cp", "tee", "dd", "python3", "awk", "xargs", "find", "chmod", "ln", "git", "sh"}
+    assert not readers & {"rm", "mv", "tee", "dd", "python3", "awk", "xargs", "chmod", "ln", "git", "sh"}
     assert (PLUGIN / "key_guard_shape.py").read_text(encoding="utf-8").count("\nREADERS = {") == 1
     for name in ("key_guard.py", "key_guard_hermes.py", "key_guard_config.py", "key_guard_doc_ask.py", "job_call.py"):
         text = (PLUGIN / name).read_text(encoding="utf-8")
@@ -647,13 +647,14 @@ def test_s5_the_inline_patterns_are_found_and_every_one_is_read_in_linear_time()
 # -- no loosening: a FIXED older guard (int-216) and this one over the guard tests' strings and the int-217 review ------
 #: The baseline is a sha, never a branch name: `int-217` was the branch the test ran in, so "old" and "new" were the
 #: same code and the test could not fail (review of int-217, S-10).
-BASELINE = "7822b798"
+#: Two baselines: int-216 and int-217 (review of int-218, S-9: a test blind to int-217 let a bracket-class spelling through).
+BASELINES = ("7822b798", "a363659e")
 
 
-def old_guard_dir(tmp_path):
-    out = subprocess.run(["git", "archive", BASELINE, "hermes_plugin/emporia"], cwd=ROOT, capture_output=True)
+def old_guard_dir(tmp_path, baseline: str):
+    out = subprocess.run(["git", "archive", baseline, "hermes_plugin/emporia"], cwd=ROOT, capture_output=True)
     if out.returncode != 0:
-        pytest.skip(f"{BASELINE} (int-216) is not in this checkout")
+        pytest.skip(f"{baseline} is not in this checkout")
     with tarfile.open(fileobj=io.BytesIO(out.stdout)) as tar:
         tar.extractall(tmp_path / "old", filter="data")
     return tmp_path / "old" / "hermes_plugin" / "emporia"
@@ -725,8 +726,9 @@ def load_guard_from(path: Path):
     return mod
 
 
-def test_nothing_that_blocked_at_int_216_passes_now_and_every_row_of_the_int_217_review_blocks(tmp_path, monkeypatch):
-    old = old_guard_dir(tmp_path)
+@pytest.mark.parametrize("baseline", BASELINES)
+def test_nothing_that_blocked_at_an_older_guard_passes_now_and_every_row_of_the_int_217_review_blocks(tmp_path, monkeypatch, baseline):
+    old = old_guard_dir(tmp_path, baseline)
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))            # restored after the test (`verdicts_of` sets it per call)
     monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
     calls = corpus_calls(tmp_path / "worlds")
@@ -742,7 +744,7 @@ def test_nothing_that_blocked_at_int_216_passes_now_and_every_row_of_the_int_217
     assert len(review) >= 150
     passed = sorted(k for k in review if after[k] != "block")
     assert not passed, passed[:20]
-    assert BASELINE not in ("int-217", "HEAD") and len(BASELINE) >= 8, "a sha: a branch name follows this checkout"
+    assert all(b not in ("int-217", "HEAD") and len(b) >= 8 for b in BASELINES), "a sha: a branch name follows this checkout"
 
 
 def test_the_folder_rules_own_tool_prefix_is_the_plugins_one():

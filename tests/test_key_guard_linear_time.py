@@ -288,7 +288,11 @@ SHAPE_UNITS = ["cd /srv/a; ", "cd x && ", "pushd /a/b; ", "cd ..; ", "ls /*/*/*/
                "rm \"a b\" 'c d'; ", "x=$(echo y); ", "\x60echo y\x60; ", "sh -c 'ls a'; ", "sh -c \"sh -c 'sh -c x'\"; ", "a|", "a;",
                "'", '"', "\\", "$(", "${", "{a,b}", "*/", "[", "<<X\n", "../", "~/", "A=b ", "x >/dev/null 2>&1; ",
                "cat a | grep b | wc -l; ", "sed -n 1,5p f; ", "plugin-data ", "emporia/", "config.yaml ", "'plugin', 'data', ",
-               "\x00", "\x01", "-", "--a=b ", "/", "*", "a*"]
+               "\x00", "\x01", "-", "--a=b ", "/", "*", "a*",
+               # review of int-218: bracket classes, a variable before an absolute path, links and `..`, the reading shapes
+               "[[:alpha:]]", "[!]~]", "a[b]c[", "$Z/a/b ", "${Z}/a/b ", "/proc/self/root/../a/b ", "/a/../b/../", "if [ -f x ]; then cat y; fi; ",
+               "cat < f; ", "cat f > /w/y; ", "cp -p /a/b /w/c; ", "cat /p/{a,b}/{c,d}; ", "ls /h/home/.hermes; ", "cd /h/home; ls; ",
+               "sh -c 'sh -c \"sh -c x\"'; ", "diff -r /a /b; ", "memory 'x y'; "]
 
 
 @pytest.mark.parametrize("unit", SHAPE_UNITS, ids=[repr(u) for u in SHAPE_UNITS])
@@ -361,3 +365,24 @@ def test_the_whole_hook_is_bounded_on_what_the_place_rule_reads():
             guard.pre_tool_call(tool, dict(args))
             took = time.perf_counter() - start
             assert took < 4.0, f"{tool}: {took:.2f} s on 2000 x {unit!r}"
+
+
+def test_arguments_nested_far_past_the_cap_are_read_in_bounded_time(tmp_path, monkeypatch):
+    """Review of int-218 (B-2): what lies past the depth cap is read as one text. A call nested 5,000 deep (past Python's own
+    limit for dumping it) and a wide one are judged in bounded time, and a call that names a place in it is refused."""
+    home = tmp_path / "profiles" / "alpha"
+    (home / "plugin-data" / "emporia").mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    leaf = {"path": str(home / "plugin-data" / "emporia" / "pause.json")}
+    for depth in (12, 5000):
+        args = leaf
+        for _ in range(depth):
+            args = {"a": [args]}
+        start = time.perf_counter()
+        verdict = (guard.pre_tool_call("mcp__x__run", args) or {}).get("action")
+        assert time.perf_counter() - start < 2.0, depth
+        assert verdict == "block", depth
+    wide = {"a": [{"b": ["x y z " * 40] * 40}] * 40}
+    start = time.perf_counter()
+    assert guard.pre_tool_call("mcp__x__run", wide) is None
+    assert time.perf_counter() - start < 2.0
