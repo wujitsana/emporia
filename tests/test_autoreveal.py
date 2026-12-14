@@ -312,6 +312,10 @@ class SpyAuto:
     def note_for(self, sid):
         return self.notes.pop(sid, "")
 
+    def turn_handed(self, sid, relay=""):
+        self.handed = [*getattr(self, "handed", []), sid]
+        return "noted"
+
 
 def run_bridge(monkeypatch, frames, auto, env=None):
     for k, v in (env or {}).items():
@@ -337,6 +341,15 @@ def test_the_bridge_starts_no_model_turn_for_a_covered_open_and_says_it_with_the
     assert len(lines) == 1, "the covered frame wrote no line (no model turn); the next one wakes as usual"
     assert "done for you: your open for round 2 was done for you" in lines[0]["text"]
     assert lines[0]["frame_type"] == "your_turn" and lines[0]["sender"] == "emporia:relay"
+    assert spy.handed == [SID], "only the frame that reached the model counts as handed (B-DUE-3)"
+
+
+def test_a_failing_turn_note_never_stops_the_bridge(monkeypatch):
+    class Broken(SpyAuto):
+        def turn_handed(self, sid, relay=""):
+            raise OSError("disk")
+    got, lines = run_bridge(monkeypatch, [YOUR_TURN], Broken(covers=[False]))
+    assert got == [True] and len(lines) == 1
 
 
 def test_the_bridge_makes_a_periodic_pass_from_its_start(monkeypatch):

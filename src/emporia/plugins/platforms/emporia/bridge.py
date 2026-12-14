@@ -268,7 +268,10 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         if auto is not None and not relay and frame.get("type") == "your_turn":
             # B-DUE-3: the turn really reached the model (every gate that can drop a wake is behind us): the one place a
             # turn notice counts as delivered, so a wake the playbook, the wake mode, the brake or a cap held back signs no lapse
-            await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
+            try:        # best effort: a failure is no note (no lapse), never a stopped bridge
+                await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
+            except Exception:   # noqa: BLE001
+                logger.debug("turn_handed failed", exc_info=True)
         brake.woke(notice.frame_type, key)
         if waiting is not None:
             waiting.delivered(notice.frame_type, key or "")
