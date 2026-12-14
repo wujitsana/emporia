@@ -307,3 +307,56 @@ def test_t4_the_gate_reads_a_live_relay_turn_as_the_plugin_does(tmp_path):
         _write_turns(profile, turns)
         assert g["relay_turn_live"](now) == tf.relay_live(profile / "plugin-data" / "emporia", now), turns
     assert g["LIVE_S"] == tf.LIVE_S and g["GATE_WAIT_S"] == tf.GATE_WAIT_S
+
+
+def test_t3_the_adapter_holds_notices_behind_a_live_turn_and_hands_them_over_as_it_ends(tmp_path):
+    """The adapter, built by Hermes's own classes in Hermes's Python: three notices while a relay turn is live; none is
+    handed over until it ends, then the clock notice first, one at a time."""
+    import os
+    import subprocess
+    from pathlib import Path
+    hermes_python = Path("/opt/hermes/.venv/bin/python")
+    if not hermes_python.exists():
+        pytest.skip("Hermes is not installed here")
+    plugin = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
+    home = tmp_path / "profile"
+    _write_turns(home, {"s1": {"origin": "relay", "at": 4102444800.0}})      # live "forever" (a far-future stamp)
+    state = home / "plugin-data" / "emporia" / "autonomy.json"
+    probe = f"""
+import asyncio, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("emporia_platform", {str(plugin / "__init__.py")!r},
+                                              submodule_search_locations=[{str(plugin)!r}])
+mod = importlib.util.module_from_spec(spec); sys.modules["emporia_platform"] = mod; spec.loader.exec_module(mod)
+from gateway.platform_registry import PlatformEntry, platform_registry
+class Ctx:
+    def register_platform(self, **kw): platform_registry.register(PlatformEntry(**kw))
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+mod.register(Ctx())
+from gateway.config import PlatformConfig
+from emporia_platform.adapter import EmporiaAdapter
+from emporia_platform import turn_flight
+async def main():
+    a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{"relay_url": "http://r.test", "agent_id": "alice", "wake": "open"}}))
+    a.profile_home = {str(home)!r}
+    got = []
+    async def capture(ev): got.append(ev.text)
+    a.handle_message = capture; a._message_handler = capture
+    for i, ft in enumerate(["dm", "dm", "your_turn"]):
+        await a._dispatch({{"id": f"m{{i}}", "sender": "bob", "frame_type": ft, "topic": f"dm:b{{i}}", "text": f"t{{i}}"}})
+    held = list(got)
+    await asyncio.sleep(1.3)
+    still = list(got)
+    open({str(state)!r}, "w").write('{{"turns": {{}}}}')
+    turn_flight.ended("s1")
+    await asyncio.sleep(0.5)
+    print(json.dumps([held, still, got]))
+    await a.disconnect()
+asyncio.run(main())
+"""
+    out = subprocess.run([str(hermes_python), "-c", probe], cwd="/opt/hermes", capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "HERMES_HOME": str(tmp_path / "h"), "PYTHONPATH": "/opt/hermes"})
+    assert out.returncode == 0, out.stderr[-2000:]
+    held, still, got = json.loads(out.stdout.strip().splitlines()[-1])
+    assert held == [] and still == [], "nothing is handed over while the turn is live"
+    assert got == ["t2"], "the clock notice first, and only one: its turn has not shown in the record yet"
