@@ -541,14 +541,11 @@ def _despelled(text: str) -> str:
 _HER = re.compile(r"(?<![A-Za-z])her(?![A-Za-z])")
 _MES = re.compile(r"(?<![A-Za-z])mes(?![A-Za-z])")
 _GLOB_SIGN = re.compile(r"[*?\[]")
-_WORD = re.compile(r"\S+")
 
 
-def _glob_words(text: str):
-    """Each blank-separated word of `text` that holds a glob sign, in one pass over the text."""
-    for m in _WORD.finditer(text):
-        if _GLOB_SIGN.search(m.group()):
-            yield m.group()
+def _glob_words(plain: str):
+    """The blank-separated words that hold a glob sign (cut by `split` first: one pattern with a `\\S*` in front is quadratic on a long word)."""
+    return (w for w in plain.split() if _GLOB_SIGN.search(w))
 
 
 def _names_hermes(plain: str) -> bool:
@@ -733,10 +730,12 @@ def _candidates(text: str, workdir: str):
     if home:
         text = _home_sub(_HERMES_HOME_VAR, home, text)
     bases = _bases(text, workdir)                   # once per text: per word it made a long text quadratic (11-29)
+    seen: set[str] = set()                          # a word that stands again names the same places again: resolved once
     for m in _PATHLIKE.finditer(text):
         word = m.group().rstrip(":")
-        if not word or word.startswith("-") and "/" not in word:
+        if not word or word.startswith("-") and "/" not in word or word in seen:
             continue
+        seen.add(word)
         if word.startswith(("/", "~")):
             yield word, _real(word)
         else:
@@ -972,6 +971,7 @@ def _statement_bases(text: str, workdir: str, split):
     then each `cd`/`pushd` before it (a relative one joined to the folder before), and a `-C DIR` of its own command.
     Never the guard process's own working folder: with none of these a relative word is not judged."""
     base = _real(workdir) if workdir else None
+    seen: set[tuple] = set()                    # a statement repeated under the same folders says the same again: read once
     for stmt in split(text):
         words = _tokens(stmt)
         for k, w in enumerate(words):              # `cd X` as its own statement, or inside `sh -c "cd X; …"`
@@ -985,6 +985,9 @@ def _statement_bases(text: str, workdir: str, split):
                 w.split("=", 1)[1] if w.startswith(_DIR_FLAG_EQ) else "")
             if d and (b := _join(base, d)):
                 here.append(b)
+        if (stmt, tuple(here)) in seen:
+            continue
+        seen.add((stmt, tuple(here)))
         yield stmt, words, here
 
 

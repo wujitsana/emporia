@@ -374,13 +374,17 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
     parenthesis or brace, a negation, a control word (then, else, do, if, while, time), a case arm, and inside a command
     substitution or a backquote pair (also inside double quotes). The words are as the shell reads them, re-quoted, so the
     text splits to the same words."""
+    return list(_command_statements(text, depth)) if isinstance(text, str) else []
+
+
+@functools.lru_cache(maxsize=16)
+def _command_statements(text: str, depth: int) -> tuple[str, ...]:
+    """`command_statements` of one text, read once however many rules ask for the same text."""
     out: list[str] = []
-    if not isinstance(text, str):
-        return out
     for reading in line_readings(text):
         for toks, _ in readings(reading[:MAX_TEXT]):
             _commands(reading, toks, out, depth)
-    return out
+    return tuple(out)
 
 
 SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
@@ -849,18 +853,28 @@ _GAP = re.compile(r"\s+|\S+")
 
 
 def opaque_words(text: str, spans: list | None = None) -> list[bool]:
+    """`_opaque_words` (below) of a text, read once for every statement that is the same text again (a text that repeats a command
+    thousands of times asks the same question of each copy)."""
+    flags, where = _opaque_words(text)
+    if spans is not None:
+        spans.extend(where)
+    return list(flags)
+
+
+@functools.lru_cache(maxsize=512)
+def _opaque_words(text: str) -> tuple[tuple[bool, ...], tuple[tuple[int, int], ...]]:
     """One flag per word of `text`, whether it is no plain literal (`is_opaque`). Words are cut at blanks outside quotes, as
     `shlex.split` cuts them (an operator sign glued to a word belongs to it; one on its own is a word with no flag), so the
-    list lines up with `words` when that read the same text. `spans`: a list that gets each word's (start, end) in `text`."""
+    list lines up with `words` when that read the same text. Also each word's (start, end) in `text`."""
     toks, _ = lex(text)
     out: list[bool] = []
+    spans: list[tuple[int, int]] = []
     state = {"open": False, "flag": False, "start": -1}
 
     def close(at: int) -> None:
         if state["open"]:
             out.append(state["flag"])
-            if spans is not None:
-                spans.append((state["start"], at))
+            spans.append((state["start"], at))
             state["open"] = state["flag"] = False
 
     def opens(at: int) -> None:
@@ -884,7 +898,7 @@ def opaque_words(text: str, spans: list | None = None) -> list[bool]:
         pos = t.end
     gap(text[pos:], pos)
     close(len(text))
-    return out
+    return tuple(out), tuple(spans)
 
 
 _ASSIGN_WORD = re.compile(r"[A-Za-z_]\w*\+?=")

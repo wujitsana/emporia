@@ -310,3 +310,13 @@ def test_an_indirection_names_every_place(guard, world):
 def test_everyday_expansions_stay_allowed(guard, world):
     for c in ("cat ${HOME}/work/a.txt", "cat ${HOME:-x}/work/a.txt", "echo ${HOME%/}/work", "ls ${PWD}", "echo ${1:-default}", "cat $HOME/work/a.txt"):
         assert verdict(guard, c) is None, c
+
+
+def test_a_long_word_with_no_glob_sign_costs_what_it_holds(guard, world):
+    """Red by timing at acdc4cd1: `echo` + 64,000 characters took 152 s (the glob-word pattern `\\S*[*?[]\\S*` is quadratic on a long word
+    with no sign in it); now the words are cut by blanks first."""
+    import time
+    for text in ("echo " + "QUJD_-09" * 8000, "{a,b}" * 2000, "$HERMES_HOME/" * 2500):
+        start = time.perf_counter()
+        verdict(guard, text)
+        assert time.perf_counter() - start < 3.0, text[:20]

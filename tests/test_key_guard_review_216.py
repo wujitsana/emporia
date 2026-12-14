@@ -659,7 +659,7 @@ BASELINES = ("7822b798", "a363659e", "52fd3f30")
 #: the last two held a lone surrogate in that content, which raised at 52fd3f30 (a refusal by Hermes's rule, not by the guard).
 #: `sudo -u hermes -E` with nothing after it runs no command (`hermes` is the user name there): w14's compound reader
 #: stopped reading a user name as a Hermes call. Every form with a command after it still blocks (test_key_guard_w15).
-_SUDO_USER = frozenset({"execute_code|sudo -u hermes -E ", "terminal|sudo -u hermes -E "})
+_SUDO_USER = frozenset({"execute_code|sudo -u hermes -E ", "terminal|sudo -u hermes -E ", "execute_code|sudo -u hermes -E", "terminal|sudo -u hermes -E"})
 DELIBERATE = {"7822b798": _SUDO_USER, "a363659e": _SUDO_USER, "52fd3f30": _SUDO_USER | frozenset({
     "row|S1 free: cp the config out", "row|cp a file out", "row|tail -f to a file elsewhere",
     "terminal|cp ~/.hermes/config.yaml /work/config.bak", "write_file|/cron/jobs.json", "write_file|/srv/x/cron/jobs.json",
