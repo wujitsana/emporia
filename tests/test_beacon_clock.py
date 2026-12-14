@@ -82,6 +82,7 @@ def clocks(anchored, monkeypatch):
     return c
 
 
+@pytest.mark.spec("B-CLOCK-2")
 def test_a_checked_round_newer_than_the_clock_proves_the_lag_and_now_reads_the_proven_time(clocks):
     local = clocks.wall
     assert beacon_clock.now() == local and beacon_clock.behind_s() == 0.0

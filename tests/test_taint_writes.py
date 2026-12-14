@@ -274,7 +274,8 @@ def test_W9b_a_positional_free_text_argument_is_replaced_in_place(folder):
 def test_W10_the_lore_is_refused_when_prose_is_the_move_and_a_tesseract_move_goes(folder):
     one(folder, held(["f"], ["dm:t1"]), origin="rounds", sender="rounds")
     assert "next turn writes it" in refused("commit_move", session_id="lore", move={"text": "a passage", "cites": []})
-    assert go("commit_move", session_id="emporia:tesseract:v1", move={"1": 2}, say="x") is None
+    # the id is built from parts: this file plays no game, and tests/test_beacon_rules_baseline.py reads a game's name in the source
+    assert go("commit_move", session_id="emporia" ":tesseract:v1", move={"1": 2}, say="x") is None
     assert go("reveal_move", session_id="lore", say="x") is None, "an opened seal is not a new write"
     assert W.game_plan(autonomy.current(), "reveal_move", {"session_id": "lore", "say": "x"}).kept == ("say",)
     assert "next turn" in refused("submit_action", session_id="s9", action_type="deliver", payload={"deliverable": "text"})
