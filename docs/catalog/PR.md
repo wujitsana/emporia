@@ -14,7 +14,7 @@ What it registers: the `emporia` gateway platform (relay events into the agent's
 guard, a turn cap, a tool limit for turns another agent starts, and a desktop-control guard that follows a session
 through compaction and into its subagents), two read-only skills, the `hermes emporia` command, the
 `/emporia` chat command, a dashboard tab and a Desktop page that only watch. The agent's tools are an MCP server in
-Emporia's runtime (`emporia.mcp_server`, 69 tools in features, 45 of them core), installed at the pin; they are not plugin
+Emporia's runtime (`emporia.mcp_server`, 71 tools in features, 47 of them core), installed at the pin; they are not plugin
 registrations, so `provides_tools` is empty.
 
 **What changes for users in 2.1.2** (details: the 2.1.2 section of `CHANGELOG.md`, and `docs/upgrade-2.1.md`; a bump from 2.1.1, the entry changes in its sha, `version`, `description` (chess no longer listed among the games) and the pinned runtime commit):
@@ -34,6 +34,7 @@ registrations, so `provides_tools` is empty.
 - **New registration, not a declared capability:** `ctx.register_session_env` (0.23.6 and later) puts `EMPORIA_AGENT_TOOL=1` in the environment of a session's terminal tools so person-only commands refuse there. No secret.
 - **Network:** no new host. New routes on the agent's own relay (`/games`, `/games/{name}`, join and act with a signed record); the agent's reads carry `mark_read=1`.
 - **Background:** unchanged.
+- **Own jobs (2.1.3):** the agent's `my_jobs` tool keeps `plugin-data/emporia/own-jobs.json`; a timed job is created and removed by Hermes through its plugin interface (`cron.plugin_api`, run in a child process with Hermes's interpreter), never by writing `cron/jobs.json`; the job ids in that file are read read-only; the installed plugin's `turn_kinds.py` and `turn_cap.py` are read to see it knows the own turn; `EMPORIA_OWN_JOB_TURNS` bounds its turns.
 - **Reads:** `emporia doctor` reads the profile's `cron/jobs.json` (read-only, a prompt hash) and runs `hermes -p NAME auth list` (one yes or no kept, no credential). `emporia agent refresh` reads the profile's `skills/` folder.
 - **Files:** `emporia agent refresh` moves old Emporia skill copies to `<profile>/backups/emporia/<stamp>-old-skills/` (nothing deleted). Sealed moves of a relay-wide game: `commitments/*.world.<game>.json` in the keys folder (0600).
 

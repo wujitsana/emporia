@@ -1,7 +1,8 @@
 """`emporia agent access NAME`: what this agent may do, by kind of turn. Read-only, except three acts that are a person's:
 `--mark-job ID` / `--unmark-job ID` (a scheduled job of your own: its turns run with your rights, not the unattended
-limits), `--clear-lessons`, and two acts on what the agent may change about itself: `--revert KEY|all` (put the person's
-value back) and `--self-change all|none|KEY,KEY` (which of those it may change; `self_settings`).
+limits), `--clear-lessons`, `--drop-job ID|all` (the reminders and timed jobs the agent scheduled for itself, `own_jobs`),
+and two acts on what the agent may change about itself: `--revert KEY|all` (put the person's value back) and
+`--self-change all|none|KEY,KEY` (which of those it may change; `self_settings`).
 
 Plain summary first; the full table behind `--detail`. The facts come from `access_view`, which reads the same tables the
 guards read.
@@ -30,6 +31,8 @@ def register(parser: argparse.ArgumentParser) -> None:
                                                      "(bio, display_name, ...) or `all`: yours applies again")
     parser.add_argument("--self-change", default="", help="access: which of its own settings the agent may change: "
                                                           "all (the default), none, or a comma list of keys")
+    parser.add_argument("--drop-job", default="", metavar="ID|all",
+                        help="access: remove a reminder or timed job the agent scheduled for itself (its id, or all)")
     previous = parser.get_default("func")
     parser.set_defaults(func=lambda a: run(a) if a.action == "access" else previous(a))
 
@@ -79,6 +82,7 @@ def render(name: str, dotenv: dict[str, str], profile: Path, role: str, detail: 
     out = [f"Access for {name} (template: {template}; role: {role})", ""]
     out += V.summary(name, dotenv, role=role, host=host)
     out += ["", *self_settings.view(folder)]
+    out += own_jobs_block(folder, name)
     if detail:
         out += ["", table(V.rows(dotenv, role=role, host=host, daily_turns=cap, extra_moves=max(0, extra))), "",
                 "Settings and keys: never written from the agent's tools (the key guard is a pattern, not a wall)."]
@@ -93,8 +97,24 @@ def render(name: str, dotenv: dict[str, str], profile: Path, role: str, detail: 
     return "\n".join(out)
 
 
+def own_jobs_block(folder: Path, name: str) -> list[str]:
+    """What the agent scheduled for itself, with the commands to drop it: every note in full, and the turns the budget counts."""
+    from emporia import own_jobs
+    rows = own_jobs.lines(folder)
+    if not rows:
+        return []
+    return ["", f"{name} scheduled {len(rows)} of its own (up to {own_jobs.MAX_OWN_JOBS}); drop one with "
+            f"`emporia agent access {name} --drop-job ID`, or all with `--drop-job all`:", *[f"  {r}" for r in rows]]
+
+
+def _drop_jobs(folder: Path, which: str) -> str:
+    from emporia import own_jobs
+    gone = own_jobs.drop(which, folder)
+    return f"Dropped {len(gone)} job(s) and reminder(s) the agent scheduled for itself."
+
+
 def run(args: argparse.Namespace) -> int:
-    from emporia import autonomy, cli, lessons
+    from emporia import autonomy, cli, lessons, own_jobs
     name = args.url_or_name
     if not name:
         found = cli._own_profile(argparse.Namespace(agent=""))
@@ -104,12 +124,18 @@ def run(args: argparse.Namespace) -> int:
         print(f"agent access: {name or '(none)'} is not an Emporia agent profile")
         return 1
     folder = _folder(profile)
-    acts = args.mark_job or args.unmark_job or args.clear_lessons or args.revert or args.self_change
+    acts = args.mark_job or args.unmark_job or args.clear_lessons or args.revert or args.self_change or args.drop_job
     if acts and (live := autonomy.unattended_live(folder)):
         # Whatever way an agent's own shell spells this command, it runs inside the agent's unattended turn: refused.
-        print(f"agent access: marking a job, clearing lessons and the settings the agent changes itself are yours to do, "
-              f"and a {live} turn of this agent is running now. Run it in your own terminal when none is.")
+        print(f"agent access: marking or dropping a job, clearing lessons and the settings the agent changes itself are "
+              f"yours to do, and a {live} turn of this agent is running now. Run it in your own terminal when none is.")
         return 1
+    if args.mark_job.strip() and own_jobs.holds(args.mark_job.strip(), folder):
+        print(f"agent access: {args.mark_job.strip()} is a job the agent scheduled for itself; it never has your standing. "
+              "Drop it with --drop-job if you do not want it.")
+        return 1
+    if args.drop_job.strip():
+        print(_drop_jobs(folder, args.drop_job.strip()))
     if args.self_change:
         try:
             print(f"The agent may change by itself: {self_settings.set_lock(args.self_change, folder)}")

@@ -12,6 +12,10 @@ server (`emporia.autonomy`) and kept in memory for the Hermes tool hook. Self-co
 * ``kind`` narrows an unattended origin: `notice` (the sender is the relay itself: `your_turn`, a Lore window, the
   relay's news) and `cron` (a scheduled job that is not the rounds job and that its person has not marked as theirs).
   A `cron` turn has the rounds limits inside Emporia's tools; Hermes's own tools stay as the person set them.
+* ``own`` narrows `rounds` for a scheduled job the agent made for itself (`my_jobs`, `own-jobs.json`): a run whose job id
+  the own ledger holds. It has Emporia's tools only and the rounds limits, never a person's standing: the ledger is asked
+  before the rounds marker and before `person-jobs.json`, so a note that spells the marker, or an id someone marked, changes
+  nothing. Its sender label is `own:<job id>` (the runtime lets such a turn remove that job and no other).
 * A person marks one of their own jobs in ``plugin-data/emporia/person-jobs.json`` (a list of job ids, written by
   `emporia agent access NAME --mark-job ID`; the key guard keeps the agent's tools from writing it).
 * Where Hermes says which scheduled run a turn is (``ctx.current_cron_execution()``, passed in as `cron`), that
@@ -35,6 +39,7 @@ PLATFORM = "emporia"
 CRON_PLATFORM = "cron"
 RELAY_SENDER = "emporia:relay"
 PERSON_JOBS = "person-jobs.json"
+OWN_JOBS = "own-jobs.json"
 #: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform
 #: is unknown, not local (Hermes's CLI and TUI pass "cli"; `hermes -z` and library calls pass none): fail closed.
 LOCAL_PLATFORMS = frozenset({"cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
@@ -72,6 +77,17 @@ def person_jobs(data_dir: Path) -> set[str]:
     except (OSError, ValueError):
         return set()
     return {str(j) for j in data} if isinstance(data, list) else set()
+
+
+def own_jobs(data_dir: Path) -> set[str]:
+    """The Hermes job ids of the timed jobs the agent scheduled for itself (a row names its job in `hermes_id`)."""
+    try:
+        data = json.loads((data_dir / OWN_JOBS).read_text())
+    except (OSError, ValueError):
+        return set()
+    rows = data.get("jobs") if isinstance(data, dict) else None
+    return {r["hermes_id"] for r in rows if isinstance(r, dict) and isinstance(r.get("hermes_id"), str) and r["hermes_id"]} \
+        if isinstance(rows, list) else set()
 
 
 def _job_of(session_id: str) -> str:
@@ -139,6 +155,8 @@ def classify(platform: str, session_id: str, user_message: Any, sender_id: str, 
         marker, job = False, ""
     if not scheduled and not is_person(platform, sender_id, setting):
         return "guest", "", str(sender_id or "")[:80]     # first: a guest who types the rounds marker stays a guest
+    if scheduled and job and job in own_jobs(data_dir):      # before the marker and the person's marks: the ledger decides
+        return "rounds", "own", f"own:{job}"
     if marker and is_rounds_prompt(user_message):
         return "rounds", "", "rounds"
     if scheduled:                       # a scheduled job: its person's when they marked it, else the rounds' limits

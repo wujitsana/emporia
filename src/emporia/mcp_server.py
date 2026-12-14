@@ -351,6 +351,7 @@ from emporia.mcp_tools.lore import (  # noqa: F401 - re-exports
     _lore_client,
 )
 from emporia.mcp_tools.blessing import bless  # noqa: F401 - re-export
+from emporia.mcp_tools.jobs import my_jobs  # noqa: F401 - re-export
 from emporia.mcp_tools.hosting import invite, kick, revoke_invite  # noqa: F401 - re-exports
 from emporia.mcp_tools.recognition import (  # noqa: F401 - re-exports
     gallery,

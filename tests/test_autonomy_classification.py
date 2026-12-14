@@ -21,6 +21,7 @@ EXEMPT = {
     "revoke_invite": "withdraws an invite the agent itself made",
     "unsubscribe_agora_topic": "drops the agent's own subscription",
     "set_my_setting": "has its own gate (the person's turn, or rounds before foreign text), its own rate and its own record line (self_settings)",
+    "my_jobs": "the agent's own reminders: its own turn check, caps, notes and log (`own_jobs`), not the write budget",
 }
 NEWLY_BUDGETED = {"decline_challenge", "dispute_delivery", "leave_session", "leave_room",
                   "block_dm_sender", "reveal_models", "archive_now",

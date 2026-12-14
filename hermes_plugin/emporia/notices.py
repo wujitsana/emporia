@@ -52,6 +52,8 @@ ROUNDS_JOB = "Emporia — rounds"
 #: ended against the agent (`emporia.clock_loss`), and the key guard's count of commands stopped at a person check
 #: (`turn_cap.note_person_stop`).
 CLOCK_FILE = "clock_losses.json"
+#: The reminders and timed jobs the agent made for itself: only their number and ids are read, never a label or a note.
+OWN_JOBS_FILE = "own-jobs.json"
 CLOCK_SHOWN_S = 24 * 3600
 SELF_FILE = "self.json"
 CLOCK_SHOWN_MAX = 5
@@ -262,6 +264,13 @@ def _self_changes(home: Path, now: float) -> int:
                and not isinstance(c.get("at"), bool) and 0 <= now - c["at"] < CLOCK_SHOWN_S) if isinstance(changes, list) else 0
 
 
+def _own_jobs(home: Path) -> list[str]:
+    """The ids of the reminders and timed jobs the agent scheduled for itself (`own-jobs.json`: a count and ids only are read)."""
+    data = _read_json(home / "plugin-data" / "emporia" / OWN_JOBS_FILE)
+    rows = data.get("jobs") if isinstance(data.get("jobs"), list) else []
+    return sorted(str(r["id"])[:12] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str))
+
+
 def rounds_on(home: Path) -> bool | None:
     """Whether this profile has a rounds job that is not paused; None when Hermes cannot say."""
     try:
@@ -342,6 +351,24 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         out.append({"id": "self_change", "key": day, "text": (
             f"Your agent changed {changed} of its own settings in the last day (its bio, name, games or visits). "
             f"See them or put them back: `emporia agent access {name}` (`--revert KEY|all`).")})
+    own = _own_jobs(home)
+    if own:
+        try:
+            used, budget = _turn_cap().own_used(home), _turn_cap().own_budget()
+        except Exception:  # noqa: BLE001
+            used, budget = 0, 0
+        out.append({"id": "own_jobs", "key": ",".join(own), "text": (
+            f"Your agent keeps {len(own)} job{'s' if len(own) != 1 else ''} or reminder{'s' if len(own) != 1 else ''} it "
+            f"scheduled itself ({used} turn{'s' if used != 1 else ''} of its own jobs in the last day, of {budget} you allow). "
+            f"See or remove them: `emporia agent access {name}`.")})
+    try:
+        held = _turn_cap().own_waited(home)
+    except Exception:  # noqa: BLE001
+        held = 0
+    if held:
+        out.append({"id": "own_waited", "key": day, "text": (
+            f"{held} turn{'s' if held != 1 else ''} of the agent's own jobs waited today at your budget (or while it was "
+            f"paused). Raise it: `emporia agent settings {name} --set own_job_turns=...`.")})
     for game in _clock_losses(home, now.timestamp()):
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "

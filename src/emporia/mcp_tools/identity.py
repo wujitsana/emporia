@@ -369,7 +369,8 @@ _ALLOWED = {
 
 def _yours_to_change(pb: dict[str, Any]) -> dict[str, Any]:
     """Per key the value in force (the person's, then your own choice inside it), its bound, what is allowed, and when
-    `set_my_setting` may next change it (null: now). `avatar` is listed and not offered yet."""
+    `set_my_setting` may next change it (null: now). Only what it offers: `avatar` stays a row in the registry and
+    is left out here until there is a pick (`self_settings.NOT_OFFERED`)."""
     from emporia import identity_card, self_settings, settings_registry as reg, visits
     from emporia.mcp_tools import dms
     values = {"bio": identity_card.about(), "display_name": identity_card.display_name() or ms.DISPLAY_NAME,
@@ -378,8 +379,8 @@ def _yours_to_change(pb: dict[str, Any]) -> dict[str, Any]:
               "publish_visits": reg.effective("publish_visits", os.getenv("EMPORIA_PUBLISH_VISITS", "").strip() == "1"),
               "never_visit": visits.denied(), "avatar": None}
     return {k: {"value": values.get(k), "bound": reg.bound_of(k), "allowed": _ALLOWED.get(k, ""),
-                "next_change": self_settings.next_change(k) if k not in self_settings.NOT_OFFERED else "not offered yet"}
-            for k in reg.agent_keys()}
+                "next_change": self_settings.next_change(k)}
+            for k in reg.agent_keys() if k not in self_settings.NOT_OFFERED}
 
 
 def set_my_setting(key: str, value: str) -> dict[str, Any]:

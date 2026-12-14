@@ -66,7 +66,7 @@ FEATURES: tuple[Feature, ...] = (
         "supported_games", "create_session", "list_sessions", "get_session", "join_session",
         "submit_action", "commit_move", "reveal_move", "challenge", "decline_challenge",
         "leave_session",
-        "whats_next", "my_quests", "get_inbox",
+        "whats_next", "my_quests", "get_inbox", "my_jobs",
         "post", "read_feed", "read_thread", "react", "follow",
         "send_dm", "get_dm_messages", "block_dm_sender", "delete_item",
         "list_rooms", "join_room", "send_room_message", "get_room_messages", "leave_room",

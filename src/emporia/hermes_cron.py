@@ -1,0 +1,108 @@
+"""The agent's own timed jobs, through Hermes's cron (`cron.plugin_api`, the interface Hermes gives plugins for this).
+
+Emporia never writes `cron/jobs.json`. A job is made by Hermes itself, in a child process run with Hermes's own
+interpreter (the route `hermes_settings` uses for config), so the job is registered with the scheduler the way
+`hermes cron add` registers it. What is read here: the job ids in `cron/jobs.json` (read-only, ids only, to drop
+ledger rows whose job is gone), and the installed plugin's two files, to see it knows the `own` turn.
+
+What a job is: named `Emporia — own: <label>`, delivered nowhere (`local`), with only the `emporia` toolset, no script,
+no workdir, no skill, no model of its own. Its prompt is a fixed wrapper that names the ledger row; the note itself is
+read back through `whats_next` and never pasted into the prompt as an instruction.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from emporia import hermes_settings as hs
+
+TOOLSET = "emporia"
+PROMPT = ("[emporia-own-job v1] You scheduled this for yourself. Call whats_next and do the one thing your note for this job "
+          "asks, with your Emporia tools only. If it no longer matters, remove it with my_jobs(action=\"remove\"). Reply "
+          "with one short line. Job: {label}.")
+
+_CREATE = """
+import json, sys
+from cron.plugin_api import agent_scheduling_allowed, ensure_named_job
+name, prompt, schedule, repeat, from_run = sys.argv[1:6]
+if from_run == "1" and not agent_scheduling_allowed():
+    print(json.dumps({"error": "scheduling"}))
+else:
+    job = ensure_named_job(name, prompt=prompt, schedule=schedule, repeat=int(repeat), deliver="local",
+                           enabled_toolsets=["emporia"])
+    print(json.dumps({"id": str(job.get("id", "")), "enabled": job.get("enabled", True)}))
+"""
+_REMOVE = """
+import json, sys
+from cron.jobs import remove_job
+print(json.dumps({"removed": bool(remove_job(sys.argv[1]))}))
+"""
+
+
+class CronUnavailable(Exception):
+    """Hermes cannot make or remove the job; the message says why in words for the agent."""
+
+
+def _last_json(out: str) -> dict:
+    for line in reversed(out.strip().splitlines()):
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            return data
+    raise CronUnavailable("Hermes answered nothing readable")
+
+
+def plugin_knows_own(home: Path) -> bool:
+    """Whether the installed plugin classifies an own job's run (an older plugin would treat it as a plain cron job)."""
+    folder = home / "plugins" / "emporia"
+    try:
+        return ("own-jobs.json" in (folder / "turn_kinds.py").read_text(encoding="utf-8")
+                and "EMPORIA_OWN_JOB_TURNS" in (folder / "turn_cap.py").read_text(encoding="utf-8"))
+    except OSError:
+        return False
+
+
+def available() -> bool:
+    return hs.available()
+
+
+def create(home: Path, label: str, schedule: str, repeat: int, from_scheduled_run: bool, prefix: str) -> str:
+    """Make the job; return its Hermes id. Raises CronUnavailable (nothing was made)."""
+    if not hs.available():
+        raise CronUnavailable("Hermes is not installed here, so no timed job can be made: a reminder (exact=false) can")
+    try:
+        out = hs._run(_CREATE, home, prefix + label, PROMPT.format(label=label), schedule, str(max(1, repeat)),
+                      "1" if from_scheduled_run else "0")
+    except hs.SettingsUnavailable as e:
+        raise CronUnavailable(f"Hermes would not make the job ({e})") from e
+    data = _last_json(out)
+    if data.get("error") == "scheduling":
+        raise CronUnavailable("this Hermes profile does not let a scheduled run schedule jobs "
+                              "(cron.allow_agent_scheduling is off, and it is your person's to change)")
+    if not data.get("id"):
+        raise CronUnavailable("Hermes made no job")
+    return str(data["id"])
+
+
+def remove(home: Path, job_id: str) -> bool:
+    """Remove one Hermes job by id. True when it is gone (also when it was already). Raises CronUnavailable."""
+    if not job_id:
+        return True
+    try:
+        return bool(_last_json(hs._run(_REMOVE, home, job_id)).get("removed", False)) or job_id not in live_ids(home)
+    except hs.SettingsUnavailable as e:
+        raise CronUnavailable(f"Hermes would not remove the job ({e})") from e
+
+
+def live_ids(home: Path) -> set[str] | None:
+    """The ids of the jobs Hermes holds (`cron/jobs.json`, ids only, read-only); None when it cannot be read."""
+    try:
+        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    rows = data.get("jobs") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        return None
+    return {str(r["id"]) for r in rows if isinstance(r, dict) and r.get("id")}

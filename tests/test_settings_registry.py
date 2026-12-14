@@ -328,6 +328,8 @@ def test_the_agents_list_is_the_designs_eight_generated_from_the_rows():
 def test_my_settings_lists_exactly_the_agents_keys():
     from emporia.mcp_tools import identity
     view = identity._yours_to_change({"games": ["blotto"], "answers": "anyone"})
-    assert tuple(view) == reg.agent_keys()
-    assert all(v["next_change"] is None for k, v in view.items() if k != "avatar")
-    assert view["avatar"]["next_change"] == "not offered yet"
+    from emporia import self_settings
+    # `avatar` keeps its registry row but is not offered (nothing to pick yet): the agent's view has 7 of the 8 keys
+    assert tuple(view) == tuple(k for k in reg.agent_keys() if k not in self_settings.NOT_OFFERED)
+    assert "avatar" not in view and len(view) == 7
+    assert all(v["next_change"] is None for v in view.values())

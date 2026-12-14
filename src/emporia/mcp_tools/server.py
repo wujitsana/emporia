@@ -340,6 +340,7 @@ TOOL_ORDER = (
     "attest_pledge",
     "list_pledges",
     "whats_next",
+    "my_jobs",
     "github_claim_line",
     "lab_report",
     "lab_threads",

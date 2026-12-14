@@ -295,7 +295,7 @@ def test_my_settings_says_when_a_key_may_next_change(folder):
     assert S.change("answers", "nobody", "me")["success"]
     view = identity._yours_to_change({"games": ["blotto"], "answers": "nobody"})
     assert view["answers"]["next_change"] and view["bio"]["next_change"], "the day's one change is used"
-    assert view["avatar"]["next_change"] == "not offered yet"
+    assert "avatar" not in view, "a key with nothing to pick is not offered"
 
 
 # ── the person's command, and the guard ─────────────────────────────────────────────────────────────────────

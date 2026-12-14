@@ -18,6 +18,11 @@ and the gateway log, not with the agent that wrote. Game turns count too:
 they cost the same. Turns on other platforms (the operator's own chat, cron)
 are never counted or blocked.
 
+**Own jobs.** A scheduled run of a job the agent made for itself (`my_jobs`; `relay_turn` labels it `own`) is counted in a
+second list of the same file, `own`, against the person's `EMPORIA_OWN_JOB_TURNS` (default 4 a day, 0 = none): past it, or
+while `/emporia pause` holds (`pause.json`), the turn ends before the model call and is counted in today's alert entry
+(`own_jobs`), which the notices read. A rolling 24 hours, like the cap above.
+
 Self-contained: imports nothing from Emporia (see plugin.yaml).
 """
 
@@ -62,6 +67,10 @@ RELAY_SENDER = "emporia:relay"
 MOVE_RESERVE = 10
 #: A person-set number of turns a day beyond the cap that only a due game move may use (default 0: none).
 MOVE_TURNS_SETTING = "EMPORIA_DAILY_MOVE_TURNS"
+#: The person's daily budget of turns for the jobs the agent made for itself, and the file `/emporia pause` writes.
+OWN_TURNS_SETTING = "EMPORIA_OWN_JOB_TURNS"
+OWN_DEFAULT = 4
+PAUSE_FILE = "pause.json"
 OLD_FILE = "emporia_turns.json"     # at the profile's root, before the counter moved to plugin-data
 _lock = threading.Lock()
 
@@ -80,6 +89,15 @@ def extra_move_turns() -> int:
         return max(0, int(_setting(MOVE_TURNS_SETTING) or 0))
     except ValueError:
         return 0
+
+
+def own_budget() -> int:
+    """Turns a day the agent's own jobs may run (the person's setting; 0 = none, unset or unreadable = the default)."""
+    raw = _setting(OWN_TURNS_SETTING)
+    try:
+        return max(0, int(raw)) if raw else OWN_DEFAULT
+    except ValueError:
+        return OWN_DEFAULT
 
 
 def data_dir(home: Path | None = None) -> Path:
@@ -177,11 +195,72 @@ def moves_waited(home: Path | None = None, now: float | None = None) -> int:
     return int(entry.get("moves_waited", 0)) if isinstance(entry, dict) and entry.get("day") == _today(now) else 0
 
 
+def _is_own(session_id: str, task_id: str) -> bool:
+    """Whether `relay_turn` labeled this turn as one of the agent's own jobs (its hook runs first)."""
+    try:
+        from . import relay_turn
+    except ImportError:                              # loaded as a bare file (tests, tools): no table to ask
+        return False
+    return relay_turn.is_own(session_id, task_id)
+
+
+def _note_own_waited(folder: Path, now: float) -> None:
+    """A turn of an own job the budget or the pause held back: counted in today's alert entry."""
+    path = folder / ALERTS
+    data = _read(path)
+    entry = data.get("own_jobs") if isinstance(data.get("own_jobs"), dict) else {}
+    if entry.get("day") != _today(now):
+        entry = {"day": _today(now), "waited": 0}
+    entry["waited"] = int(entry.get("waited", 0)) + 1
+    try:
+        _write(path, {**data, "own_jobs": entry})
+    except OSError:
+        pass
+
+
+def own_job_gate(now: float | None = None, home: Path | None = None) -> dict | None:
+    """The block for a turn of the agent's own job that is over today's budget, or while the profile is paused; None when
+    it may run (and it is counted)."""
+    now = time.time() if now is None else now
+    home = home or _home()
+    folder = data_dir(home)
+    limit, paused = own_budget(), (folder / PAUSE_FILE).exists()
+    with _lock:
+        make_folder(folder)
+        with open(folder / f".{FILE}.lock", "a") as held:
+            if fcntl:
+                fcntl.flock(held, fcntl.LOCK_EX)
+            data = _counted(home)
+            own = [t for t in data.get("own", []) if isinstance(t, (int, float)) and now - t < WINDOW]
+            if not paused and len(own) < limit:
+                _write(folder / FILE, {**data, "own": [*own, now]})
+                return None
+            _note_own_waited(folder, now)
+    why = ("this profile is paused (/emporia pause)" if paused else
+           f"the {limit} turns a day {OWN_TURNS_SETTING} allows are used" if limit else
+           f"{OWN_TURNS_SETTING} is 0, so the agent's own jobs do not run")
+    return {"action": "block", "message": f"Emporia held this scheduled job of the agent's own: {why}. It runs again when "
+                                          "its person allows more turns or resumes the agent."}
+
+
+def own_used(home: Path | None = None, now: float | None = None) -> int:
+    """Turns of the agent's own jobs in the last 24 hours (the person's notices)."""
+    now = time.time() if now is None else now
+    return sum(1 for t in _counted(home or _home()).get("own", []) if isinstance(t, (int, float)) and now - t < WINDOW)
+
+
+def own_waited(home: Path | None = None, now: float | None = None) -> int:
+    """Turns of the agent's own jobs that waited today (UTC) at the budget or the pause."""
+    now = time.time() if now is None else now
+    entry = _read(data_dir(home or _home()) / ALERTS).get("own_jobs")
+    return int(entry.get("waited", 0)) if isinstance(entry, dict) and entry.get("day") == _today(now) else 0
+
+
 def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: object = "", sender_id: str = "",
-                 **_ignored):
-    """Count a relay-started turn; block it past the cap."""
+                 session_id: str = "", task_id: str = "", **_ignored):
+    """Count a relay-started turn; block it past the cap. A turn of the agent's own job is held to its own budget."""
     if (platform or "").lower() != PLATFORM:
-        return None
+        return own_job_gate() if (session_id or task_id) and _is_own(session_id, task_id) else None
     limit = cap()
     if limit == 0:
         return None
@@ -199,7 +278,7 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
             move = _game_move(user_message, sender_id)
             if len(turns) < (limit + extra_move_turns() if move else limit - reserve(limit)):
                 turns.append(now)
-                _write(path, {"turns": turns})
+                _write(path, {**data, "turns": turns})
                 _forget_old(home)
                 return None
             if move:

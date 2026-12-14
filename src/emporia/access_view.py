@@ -158,6 +158,10 @@ def today(folder: Path, now: float | None = None) -> list[str]:
                f"{_usd(spent['spend_relay'] // autonomy_spend.ATOMIC_PER_CENT)} in turns another agent started")
     if waited:
         out.append(f"{waited} game move(s) waited at the turn cap")
+    own = [t for t in load("turns.json").get("own", []) if isinstance(t, (int, float)) and now - t < 86400]
+    held = (load("alerts.json").get("own_jobs") or {}).get("waited", 0)
+    if own or held:
+        out.append(f"{len(own)} turn(s) of its own scheduled jobs" + (f", {held} held at your budget or the pause" if held else ""))
     kept = lessons.recent(folder)
     if kept:
         out.append(f"{len(kept)} lesson(s) kept")

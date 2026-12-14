@@ -127,7 +127,7 @@ GATE_SCRIPT = "emporia_rounds_gate.py"
 _lock = threading.Lock()
 _journal_lock = threading.Lock()
 _origin: OrderedDict[str, str] = OrderedDict()   # session or task id -> platform
-_kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person" | "guest" | "cron"
+_kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person" | "guest" | "cron" | "own"
 _owner: dict[str, str] = {}                      # task id -> the session it was noted under
 _children: OrderedDict[str, str] = OrderedDict()  # session id registered as a delegated child -> its parent session
 _halted: OrderedDict[str, float] = OrderedDict()  # session or task id of a rounds turn behind a changed gate
@@ -312,6 +312,15 @@ def _locked_update(fn) -> None:
         os.replace(tmp, path)
 
 
+#: Labels that narrow the origin `rounds`: the table keeps the narrow word so a delegated child takes it too.
+NARROWED = ("cron", "own")
+
+
+def _origin_of(label: str) -> tuple[str, str]:
+    """(the origin, the narrower kind) a table label stands for: `cron` and `own` are rounds turns, narrowed."""
+    return ("rounds", label) if label in NARROWED else (label, "")
+
+
 def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope: dict | None = None) -> None:
     now = time.time()
 
@@ -332,7 +341,7 @@ def _restamp(session_id: str, kind: str) -> None:
     when the turn stopped calling tools, never while it runs. An entry already dropped (another turn's start pruned it
     after a long silence) is made again with its budget spent: the server never reads its calls as a person's, and
     the lost count is never handed back."""
-    if not session_id or kind not in ("relay", "rounds", "cron", "guest"):
+    if not session_id or kind not in ("relay", "rounds", "guest", *NARROWED):
         return
     now = time.time()
     with _lock:
@@ -347,7 +356,7 @@ def _restamp(session_id: str, kind: str) -> None:
         if isinstance(entry, dict):
             entry["at"] = now
         else:
-            origin, narrow = ("rounds", "cron") if kind == "cron" else (kind, "")
+            origin, narrow = _origin_of(kind)
             # Only an unattended label is made again (the guard above), never a "person" one this code cannot prove;
             # `read_foreign` is set: what the turn read before its entry was lost is not forgotten.
             data["turns"][session_id] = {"origin": origin, "sender": origin, "at": now, "writes": SPENT,
@@ -429,14 +438,16 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             tool_kind = _adopt_locked(session_id, task_id, parent, kinds)
     if is_child:
         sender = tool_kind
-        kind, narrow = ("rounds", "cron") if tool_kind == "cron" else (tool_kind, "")
+        kind, narrow = _origin_of(tool_kind)
         if not session_id:
             return None            # a parent-only call has no session of its own to note, and the parent's entry stays
     else:
         kind, narrow, sender = turn_kinds.classify(platform, session_id, user_message, sender_id,
                                                    data_dir(), _setting, cron_fact())
         # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
-        tool_kind = "cron" if narrow == "cron" else kind      # `cron`: Hermes's own tools stay as set, config files do not
+        # `cron`: Hermes's own tools stay as set, config files do not. `own`: held to Emporia's tools like a rounds turn (see
+        # `autonomous_kind`), kept apart in the table so a child and the runtime's entry carry the narrow word.
+        tool_kind = narrow if narrow in NARROWED else kind
         with _lock:
             _begin_locked(session_id, task_id, platform, tool_kind)
     if session_id:
@@ -488,14 +499,21 @@ def post_llm_call(session_id: str = "", task_id: str = "", **_ignored: Any) -> N
 
 
 def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False) -> str:
-    """"relay", "rounds", or "" (a person's turn, or none seen); with `guest`, "guest": a sender who is not the person."""
+    """"relay", "rounds", or "" (a person's turn, or none seen); with `guest`, "guest": a sender who is not the person.
+    A job the agent made for itself (`own`) is held as a rounds turn: Emporia's tools only."""
     with _lock:
         kinds = [_kind.get(k) for k in (session_id, task_id) if k]
     if "relay" in kinds:
         return "relay"
-    if "rounds" in kinds:
+    if "rounds" in kinds or "own" in kinds:
         return "rounds"
     return "guest" if guest and "guest" in kinds else ""
+
+
+def is_own(session_id: str = "", task_id: str = "") -> bool:
+    """Whether this turn was labeled as a job the agent made for itself (the budget in `turn_cap` asks)."""
+    with _lock:
+        return "own" in [_kind.get(k) for k in (session_id, task_id) if k]
 
 
 def inherit(parent_session_id: str = "", child_session_id: str = "") -> None:

@@ -36,10 +36,11 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # 2.1.3: `intend` left core for its its own optional feature `marks` (off unless chosen): core 45, listing_core a line smaller
 # 2.1.1 blessings: one money tool (`bless`, in the money feature, so core is unchanged): +1 tool, +0.6 KB of schemas,
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
-# 2.1.3 self-settings: one core tool (`set_my_setting`): +1 tool (core 46), +150 bytes of description, +0.3 KB of schema
-BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 70, "tools_core": 46,
+# 2.1.3 self-settings (`set_my_setting`) and own jobs (`my_jobs`): two core tools, +2 tools (core 47, all 71),
+# about +0.55 KB of description (descriptions_all 17_000 -> 17_700) and +0.8 KB of schema.
+BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 71, "tools_core": 47,
           # describe_one: `challenge` is the biggest; 2.1.2 added how to invite several players (config "invite")
-          "schemas_all": 41_500, "describe_one": 1_380, "descriptions_all": 17_200,
+          "schemas_all": 41_500, "describe_one": 1_380, "descriptions_all": 17_700,
           "skill_core_bytes": 8_300, "setup_skill_bytes": 5_870}
 
 

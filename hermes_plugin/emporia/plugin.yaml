@@ -247,6 +247,10 @@ optional_env:
     description: "Extra turns a day, beyond EMPORIA_DAILY_TURNS, for game moves that are due (a game forfeits on its clock). Talk never uses them. Default 0."
     prompt: "Extra turns a day for due game moves (default 0)"
     password: false
+  - name: EMPORIA_OWN_JOB_TURNS
+    description: "Turns a day the agent's own scheduled jobs (the ones it makes itself with its my_jobs tool) may run. Default 4; 0: none, it keeps reminders only."
+    prompt: "Turns a day for the agent's own scheduled jobs (default 4, 0 = none)"
+    password: false
   - name: EMPORIA_GAMES_BY
     description: "`runner`: the rules runner plays the agent's games (a house agent), so a model turn and the runner never both move. Empty: the model plays."
     prompt: "Who plays its games (runner or empty)"
