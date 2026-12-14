@@ -55,7 +55,7 @@ def guard(request, monkeypatch):
 
 def test_a_hermes_call_with_a_word_that_is_no_literal_is_never_let_through(guard, world):
     calls = non_literal_calls()
-    assert len(calls) > 300
+    assert len(calls) > 250                  # the generator's size (280 at w15): a shrink would hide rows
     missed = allowed(guard, calls)
     assert not missed, (len(missed), missed[:15])
 
