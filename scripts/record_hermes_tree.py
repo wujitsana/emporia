@@ -3,6 +3,16 @@
 
     HERMES_HOME=<a throwaway folder> /opt/hermes/.venv/bin/python scripts/record_hermes_tree.py [HERMES_CHECKOUT]
     ... --check      # exit 1 when the recorded file differs from what this Hermes builds
+    ... --diff       # print the commands and options this Hermes adds or drops against the recorded file; writes nothing
+
+After a Hermes update (the one-liner the person or the lead runs from the repo, with the NEW Hermes's own interpreter and a
+throwaway home, never the live one):
+
+    mkdir -p /tmp/h-tree && HERMES_HOME=/tmp/h-tree/home <NEW Hermes>/.venv/bin/python scripts/record_hermes_tree.py <NEW Hermes checkout> --diff
+    HERMES_HOME=/tmp/h-tree/home <NEW Hermes>/.venv/bin/python scripts/record_hermes_tree.py <NEW Hermes checkout>
+
+then `tests/test_hermes_policy_tree.py` names each command that has no row yet. A tree recorded from a newer Hermes stays right
+for an operator on an older one: a command it has and theirs lacks only makes the reader stricter (an unknown command asks).
 
 Building the tree writes folders into HERMES_HOME: always give it a throwaway one. The recorded tree is what the guard
 reads when it cannot build the live one (`hermes_tree.installed`); `tests/test_hermes_policy.py` holds it against the
@@ -39,9 +49,53 @@ def build(checkout: str) -> dict:
     return {"hermes": str(getattr(hermes_cli, "__version__", "")), "tree": root}
 
 
+def _nodes(root: dict) -> dict:
+    """{command path: its node} for the root (the empty path) and every command under it, aliases left out."""
+    tree = _tree_module()
+    nodes = {(): root}
+    for path in tree.paths(root):
+        node = root
+        for word in path:
+            node = node["s"][word]
+        nodes[path] = node
+    return nodes
+
+
+def diff_trees(old: dict, new: dict) -> dict:
+    """What `new` adds to and drops from `old`: command paths, and per command the options (a flag and its arity)."""
+    a, b = _nodes(old), _nodes(new)
+    out = {"commands_added": sorted(set(b) - set(a)), "commands_dropped": sorted(set(a) - set(b)), "options_added": {},
+           "options_dropped": {}, "arity_changed": {}}
+    for path in sorted(set(a) & set(b)):
+        before, after = a[path].get("o", {}), b[path].get("o", {})
+        if added := sorted(set(after) - set(before)):
+            out["options_added"][path] = added
+        if dropped := sorted(set(before) - set(after)):
+            out["options_dropped"][path] = dropped
+        if changed := sorted(f for f in set(before) & set(after) if before[f] != after[f]):
+            out["arity_changed"][path] = changed
+    return out
+
+
+def _show(diff: dict) -> None:
+    for key in ("commands_added", "commands_dropped"):
+        for path in diff[key]:
+            print(f"{key.split('_')[1]:8} command  hermes {' '.join(path) or '(root)'}")
+    for key in ("options_added", "options_dropped", "arity_changed"):
+        for path, flags in diff[key].items():
+            print(f"{key.split('_')[1]:8} options  hermes {' '.join(path) or '(root)'}: {' '.join(flags)}")
+    if not any(diff[k] for k in diff):
+        print("no difference in commands or options")
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     data = build(args[0] if args else "/opt/hermes")
+    if "--diff" in sys.argv:
+        recorded = json.loads(TARGET.read_text(encoding="utf-8")) if TARGET.exists() else {"tree": {"o": {}}}
+        print(f"recorded: Hermes {recorded.get('hermes', '?')}   this one: Hermes {data['hermes']}")
+        _show(diff_trees(recorded["tree"], data["tree"]))
+        return 0
     text = json.dumps(data, ensure_ascii=True, separators=(",", ":")) + "\n"
     if "--check" in sys.argv:
         same = TARGET.exists() and TARGET.read_text(encoding="utf-8") == text
