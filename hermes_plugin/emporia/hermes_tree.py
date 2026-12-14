@@ -149,7 +149,7 @@ def _key():
 
 
 def _build(result: dict, home: str) -> None:
-    """Build in a copy of the caller's context (Hermes binds the active profile's home to it), and keep the tree only if the
+    """Build inside the caller's own context (`copy_context`; Hermes binds the active profile's home to it), and keep the tree only if the
     home in effect while building is the one the key names. Nothing is written by this: Hermes made its folders when it
     started, and the parser builders only declare options."""
     def run():
