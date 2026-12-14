@@ -393,10 +393,12 @@ def _reveal_secret(aid: str, session_id: str) -> str:
 #: Lapses this process sent a relay (relay, session), and whether a relay takes them (`/health`): once each.
 _LAPSES_SENT: set[tuple[str, str]] = set()
 _TAKES_LAPSES: dict[str, bool] = {}
+#: Whether a relay keeps the timeout lapse of a table of three or more seats (`/health` says `lapse3`, B-DUE-5): once each.
+_TAKES_LAPSE3: dict[str, bool] = {}
 
 
 def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec: Any = None, step: int = 0,
-                  receipts: list[dict] | None = None) -> str:
+                  receipts: list[dict] | None = None, log: list[dict[str, Any]] | None = None) -> str:
     """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
     on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
     the model was handed its turn at (or itself read) the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
@@ -412,8 +414,15 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
     declared = sess.get("outcome") or ((sess.get("state") or {}).get("metadata") or {}).get("clock_end") or {}
     if sess.get("status") != "completed" or aid not in (sess.get("participants") or []):
         return "the game is not a finished one of this seat's"
-    if lapse.timed_out_seat(list(sess.get("participants") or []), declared) != aid:
-        return "the clock did not end this game against this seat (or it has more than two seats)"
+    if len(sess.get("participants") or []) >= lapse.MIN_SEATS3:
+        # three or more seats (B-DUE-5): the rules name the seat the table waited on (`lapse.marks_of`); only that seat signs, and
+        # only for the act the clock ended the game on. A phase miss of a game that went on is not signed here: this client's
+        # record of what it tried to send has no round of play to tell an act of that phase from a later one
+        if not isinstance(declared, dict) or declared.get("termination") != "timeout" or log is None or not any(
+                m.seat == aid and m.kind == lapse.END for m in lapse.marks_of(sess, log)):
+            return "the clock did not end this game waiting on this seat's act"
+    elif lapse.timed_out_seat(list(sess.get("participants") or []), declared) != aid:
+        return "the clock did not end this game against this seat"
     from emporia import due_rounds
     if due_rounds.record_held(sess):
         return "the table's due round counts from a hold the relay states: the miss is not shown to be this seat's own"
@@ -525,12 +534,15 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         if base not in _TAKES_LAPSES:
             health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
             _TAKES_LAPSES[base] = health.get("lapses") is True
+            _TAKES_LAPSE3[base] = health.get("lapse3") is True
         if not _TAKES_LAPSES[base]:
             return "nothing"
         r = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
         if r.status_code != 200:
             return "failed"
         sess = r.json()
+        if len(sess.get("participants") or []) >= lapse.MIN_SEATS3 and not _TAKES_LAPSE3.get(base):
+            return "nothing"          # a relay before 2.1.4 would keep it as a two-seat lapse and read it wrongly
         chain = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}/audit", agent_id=aid, timeout=10).json()
         log = (chain or {}).get("chain") if isinstance(chain, dict) else None
         if void_round(sess):         # a lost-round void (B-LOST-7): the seat's agreement, never a timeout's lapse
@@ -544,7 +556,8 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         # (a finished table serves no `log_head`: the head is the one of the signed log just fetched, as the relay reads it)
         # (blocks that are no move, appended after the turn was handed over, move the head: `kept_delivery` looks past them)
         seen = turn_witness.kept_delivery(log, sess, kept)
-        if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
+        if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id),
+                         log if isinstance(log, list) else None):
             return "nothing"
         at = datetime.now(UTC).isoformat()
         due = due_rounds.record_end_due(sess)       # B-DUE-3: a marked table's lapse names its due round (0: the relay's clock)
