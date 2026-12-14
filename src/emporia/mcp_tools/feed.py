@@ -79,7 +79,8 @@ def post(
     try:
         nonce, at = act.nonce, act.at
         sealed_to = _encrypted_topic(aid, topic) if topic else None
-        if topic and sealed_to is None and (why := autonomy_writes.must_seal(f"topic {topic}")):
+        if topic and sealed_to is None and (why := autonomy_writes.must_seal(
+                f"topic {topic}", members_only=lambda: _topic_members_only(aid, topic))):
             return fail(why)
         if sealed_to is not None:
             # an encrypted topic: kind, label, tags, refs and text go inside the envelope; only the topic,
@@ -232,11 +233,49 @@ def read_feed(
             return fail(f"Relay {r.status_code}", detail=r.text)
         d = r.json()
         d["posts"] = _open_posts(aid, d.get("posts", []))
+        if topic or scope == "readable":
+            _note_private_topics(aid, d["posts"])
         if not detail:
             d["posts"] = [_brief_post(x) for x in d["posts"]]
         return {"success": True, **relay_body(d)}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+
+
+def _topic_members_only(aid: str, slug: str) -> bool:
+    """Whether the topic is members-only (not public and open). A topic that cannot be looked up is not: the closed way."""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/agoras/topics/{_seg(slug)}", agent_id=aid, timeout=10)
+        card = r.json() if r.status_code == 200 else {}
+        return bool(card) and (card.get("visibility") != "public" or card.get("gate_type") != "open")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _note_private_topics(aid: str, posts: list[Any]) -> None:
+    """Plain text read from a members-only topic (private, restricted, invite or paid) that is not sealed is held as sealed text
+    is, for same-place writes only (`autonomy_writes.opened_private`): the relay can read it, the public cannot. Looked up
+    only where it can matter (a call that reads a named topic, `scope='readable'` or a thread), once per topic; a topic that
+    cannot be looked up is held, the closed way. Sealed items are not asked here: the door noted them with their readers."""
+    if not autonomy_writes.tracked():
+        return
+    slugs: list[str] = []
+    for p in posts:
+        if not isinstance(p, dict) or p.get("sealed") or p.get("kind") == "sealed":
+            continue
+        where = p.get("in") if isinstance(p.get("in"), dict) else {}
+        slug = p.get("topic") or (where.get("id") if where.get("kind") == "topic" else "")
+        if isinstance(slug, str) and slug and slug not in slugs:
+            slugs.append(slug)
+    for slug in slugs[:8]:
+        try:
+            r = ms._bearer_request("get", f"{ms._base()}/agoras/topics/{_seg(slug)}", agent_id=aid, timeout=10)
+            card = r.json() if r.status_code == 200 else {}
+            private = not card or card.get("visibility") != "public" or card.get("gate_type") != "open"
+        except Exception:  # noqa: BLE001 - a topic that cannot be looked up is held, the closed way
+            private = True
+        if private:
+            autonomy_writes.opened_private(f"topic:{slug}")
 
 
 def _open_sealed_items(aid: str, items: list[dict[str, Any]]) -> None:
@@ -273,6 +312,7 @@ def read_thread(ref: str, limit: int = 30, agent_id: str = "", since: str = "", 
         for k in ("posts", "top", "latest"):
             if k in body:
                 body[k] = _open_posts(aid, body[k])
+                _note_private_topics(aid, body[k])
         _open_sealed_items(aid, [i for k in ("posts", "top", "latest") for i in body.get(k, [])])
         return {"success": True, **relay_body(body)}     # the relay's answer is data: never the tool's own verdict
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

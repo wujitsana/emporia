@@ -32,10 +32,12 @@ def folder(tmp_path, monkeypatch):
     W.take_pending()
     W._voice.set(None)
     W._process_held = None
+    W._approved.set(False)
     yield d
     W.take_pending()
     W._voice.set(None)
     W._process_held = None
+    W._approved.set(False)
 
 
 class Asker:
@@ -291,6 +293,34 @@ def test_a_private_topic_read_is_noted_and_a_public_one_is_not(folder, monkeypat
                                      {"topic": "club", "kind": "sealed"}])
     W.flush()
     assert autonomy.current().held.places == ("topic:club",)
+
+
+def test_a_reply_in_a_private_topic_that_was_read_goes_without_a_question_even_though_the_topic_is_not_sealed(folder, monkeypatch):
+    person(folder, held([], ["topic:club"]))
+    ask = Asker(True)
+    monkeypatch.setattr(W, "ASK", ask)
+    assert go("post", text="agreed", topic="club") is None
+    assert W.must_seal("topic club", members_only=lambda: True) == ""
+    assert ask.asked == []
+
+
+def test_one_question_for_one_write_the_plaintext_check_does_not_ask_again(folder, monkeypatch):
+    person(folder, DM_F)
+    ask = Asker(True)
+    monkeypatch.setattr(W, "ASK", ask)
+    assert go("post", text="hello", topic="town") is None and len(ask.asked) == 1
+    assert W.must_seal("topic town", members_only=lambda: False) == ""
+    assert len(ask.asked) == 1
+    W.attach({})        # the answer is shaped: the next write is a new question
+    assert go("post", text="again", topic="town") is None and len(ask.asked) == 2
+
+
+def test_a_downgraded_place_asks_the_person_and_no_refuses(folder, monkeypatch):
+    person(folder, held([], ["room:r1"]))
+    monkeypatch.setattr(W, "ASK", Asker(False))
+    assert "did not approve" in W.must_seal("room r1")
+    monkeypatch.setattr(W, "ASK", Asker(True))
+    assert W.must_seal("room r1") == ""
 
 
 # ── the key guard holds the switch, and it is shown ──────────────────────────────────────

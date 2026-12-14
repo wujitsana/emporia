@@ -524,6 +524,7 @@ def _ask_person(turn: Turn, tool: str, args: dict[str, Any]) -> dict[str, Any] |
     answer = autonomy_writes.ask_person(question, "Send text from a sealed place?")
     log_action(turn, tool, _target(args), "approved" if answer is True else ("declined" if answer is False else "not asked"), what[:100])
     if answer is True:
+        autonomy_writes._approved.set(True)
         return None
     return {"success": False, "error": autonomy_writes.declined(tool, what, answer), "refused_by": "emporia-autonomy"}
 

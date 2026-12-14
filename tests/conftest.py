@@ -884,6 +884,7 @@ def _scratch_hermes_home(monkeypatch, tmp_path):
     # to the next, and no test is asked a question by a person that is not there.
     from emporia import autonomy_writes
     autonomy_writes._process_held = None
+    autonomy_writes._approved.set(False)
     autonomy_writes.take_pending()
     monkeypatch.setattr(autonomy_writes, "ASK", None)
 

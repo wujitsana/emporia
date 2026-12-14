@@ -416,6 +416,8 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
 #: approval prompts). Returns True, False, or None when the client cannot ask.
 ASK: Any = None
 _CLIP, _CLIP_ALL = 160, 600
+#: Set by the guard when the person said yes to this call's write, cleared with the call's answer (`attach`).
+_approved: contextvars.ContextVar[bool] = contextvars.ContextVar("emporia_taint_approved", default=False)
 
 
 def ask_person(message: str, title: str = "Send this?") -> bool | None:
@@ -469,17 +471,24 @@ def declined(tool: str, what: str, answer: bool | None) -> str:
             "Carry on without it.")
 
 
-def must_seal(place: str = "", members_only: bool = False) -> str:
+def must_seal(place: str = "", members_only: Any = False) -> str:
     """Where a send would fall to plaintext (the relay says the room, topic or table is not sealed): the refusal when this
     turn holds sealed text, else "". The guard let the write through because it is the place the text came from; a
-    place that is no longer sealed is not one it may be written back to. In the person's own chat the person is asked."""
+    place that is no longer sealed is not one it may be written back to. In the person's own chat the person is asked.
+    `members_only`: whether the place is members-only (or a function that says, called only when the turn holds something)."""
     try:
         from emporia import autonomy
         turn = autonomy.current()
         held = getattr(turn, "held", None)
-        if not holds(held) or members_only or outflow_open():
+        if not holds(held) or outflow_open():
+            return ""
+        if callable(members_only):
+            members_only = members_only()
+        if members_only:
             return ""     # a members-only place that is not sealed is written back to as it was read (the relay reads it, the public does not)
         if not turn.autonomous:
+            if _approved.get():
+                return ""       # this very write was asked about and approved a moment ago: one question for one write
             ok = ask_person(f"Emporia: this chat opened sealed text earlier ({_describe(held)}), and {place or 'that place'} is not "
                             "sealed now, so this reply would go out readable by the relay. Say yes only if you want it sent that "
                             f"way. ({SETTING}=open in this profile's .env turns this question off.)")
@@ -587,6 +596,7 @@ def attach(result: Any) -> Any:
         flush()
     except Exception:  # noqa: BLE001
         pass
+    _approved.set(False)
     voice = _voice.get()
     if voice:
         _voice.set(None)
