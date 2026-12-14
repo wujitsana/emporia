@@ -566,6 +566,86 @@ def _readings(text: str) -> list[tuple[list, bool]]:
     return [first, _lex(text, False)]
 
 
+#: What `command_statements` holds at most: a text of many thousands of commands is read to this many.
+MAX_COMMANDS = 2048
+_SUBST = re.compile(r"\$\(|\x60")
+
+
+def _bodies(live: str) -> list[str]:
+    """The texts a word's expanding parts run: each `$(...)` (to its matching parenthesis) and each backquote pair."""
+    out: list[str] = []
+    n = len(live)
+    for m in _SUBST.finditer(live):
+        if len(out) >= 64:
+            break
+        if m.group() == _TICK:
+            end = live.find(_TICK, m.end())
+            if end > 0:
+                out.append(live[m.end():end])
+            continue
+        depth, j = 1, m.end()
+        while j < n and depth:
+            depth += (live[j] == "(") - (live[j] == ")")
+            j += 1
+        out.append(live[m.end():j - 1 if depth == 0 else j])
+    return out
+
+
+def _commands(toks: list, out: list[str], depth: int) -> None:
+    cur: list[str] = []
+    state = {"start": True, "skip": False}
+
+    def flush() -> None:
+        if cur:
+            out.append(" ".join(shlex.quote(w) for w in cur))
+            cur.clear()
+        state["start"] = True
+
+    for tok in toks:
+        if len(out) > MAX_COMMANDS:
+            return
+        if isinstance(tok, _Op):
+            if tok.op in _SEPARATORS:
+                flush()
+            else:
+                state["skip"] = True                         # a redirect's target is no argument
+            continue
+        if depth < MAX_DEPTH and ("$(" in tok.live or _TICK in tok.live):
+            for body in _bodies(tok.live):
+                out.extend(command_statements(body, depth + 1))
+        if state["skip"]:
+            state["skip"] = False
+            continue
+        value = tok.value
+        if state["start"] and value in _KEEPS_START:
+            continue
+        opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
+        closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
+        if opens:                                            # `echo \x60hermes ...\x60`: a command starts inside the word
+            flush()
+            value = value[1:]
+        if closes:
+            value = value[:-1]
+        if value:
+            cur.append(value)
+            state["start"] = False
+        if closes:
+            flush()
+    flush()
+
+
+def command_statements(text: str, depth: int = 0) -> list[str]:
+    """Every command of a shell text, one text each, wherever the shell starts one: after `;`, `&&`, `||`, `|`, `&`, a line
+    end, `(`, `)`, `{`, `!`, `then`, `else`, `do`, `if`, `while`, `time`; inside `$( )` and backquotes (also inside double
+    quotes); a `case` arm. The words are as the shell reads them, re-quoted, so the text splits to the same words."""
+    out: list[str] = []
+    if not isinstance(text, str):
+        return out
+    for toks, _ in _readings(text[:MAX_TEXT]):
+        _commands(toks, out, depth)
+    return out
+
+
 # -- names_protected ----------------------------------------------------------------------------------------------------
 _SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
 #: Words after which a statement's command word still follows: the shell's control words and an assignment.

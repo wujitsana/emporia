@@ -269,6 +269,10 @@ def test_the_whole_hook_stays_fast_on_long_one_line_texts():
         "sudo" + " -E hermes -p hermes" * 2000 + " emporia status",
         "echo " + "QUJD_-09" * 8000,
         "x\n" + " \n" * 20000 + "y",
+        # second look at int-219 (P-1): Hermes read inside compounds, substitutions and code
+        "(hermes config show) " * 1500, "if true; then hermes config show; fi; " * 800, 'echo "$(echo $(echo hermes))" ' * 1000,
+        'system("hermes ' * 2000, 'subprocess.run(["hermes","x"]) ' * 1000, "eval hermes " * 2500, "find . -exec hermes x \\; " * 1200,
+        "$h hermes " * 3000,
     ]
     for text in texts:
         for tool, args in (("terminal", {"command": text}), ("write_file", {"path": "notes.txt", "content": text})):
@@ -298,7 +302,9 @@ SHAPE_UNITS = ["cd /srv/a; ", "cd x && ", "pushd /a/b; ", "cd ..; ", "ls /*/*/*/
                "${!HERMES_HOME}/", "${HERMES_HOME:-", "${HERMES_HOME:${", "${HERMES_HOME:+$HERMES_HOME}/",
                # second look at int-219 (N-1): a quoted or escaped parenthesis inside a group; the group is read both ways
                'echo +("(") ; ', "echo +('(') ; ", "echo +(\\() ; ", 'ls a("("; ', '+("', "+('", "+(\\",
-               'shopt -s extglob; echo +("(") ; rm x ; echo ")"\n']
+               'shopt -s extglob; echo +("(") ; rm x ; echo ")"\n',
+               # second look at int-219 (P-1): Hermes inside compounds, substitutions and code
+               "(hermes config show) ", "if true; then hermes config show; fi; ", 'echo "$(echo $(echo hermes))" ', 'system("hermes ', 'subprocess.run(["hermes","x"]) ', "eval hermes ", "find . -exec hermes x \\; ", "$h hermes "]
 
 
 @pytest.mark.parametrize("unit", SHAPE_UNITS, ids=[repr(u) for u in SHAPE_UNITS])

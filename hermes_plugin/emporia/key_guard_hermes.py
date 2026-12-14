@@ -61,21 +61,65 @@ def _tokens(statement: str) -> list[str]:
         return statement.replace('"', " ").replace("'", " ").split()
 
 
-def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset()):
-    """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`;
-    as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same text)."""
-    for stmt in statements:
-        words, i = _tokens(stmt), 0
-        while i < len(words) and (re.match(r"\w+=", words[i]) or words[i].rsplit("/", 1)[-1] in _WRAPPERS
-                                  or words[i].startswith("-") and i and words[i - 1].rsplit("/", 1)[-1] in _WRAPPERS
-                                  or re.fullmatch(r"\d+[smhd]?", words[i])):
+#: Set by `key_guard` from `key_guard_shape.command_statements` (this file imports no sibling): the commands of a shell text
+#: wherever the shell starts one (inside `( )`, `{ }`, `if`, loops, `case`, `$( )`, backquotes, after `!`). The one reader of
+#: the compound structure, so every Hermes rule below sees a command in any of those places as the plain command.
+compound = None
+#: A word `hermes` anywhere in a text (not a part of a longer name, a path's folder or an option).
+_HERMES_WORD = re.compile(r"(?<![\w./-])hermes(?![\w-])", re.I)
+_WRAPPER_VALUED = {"xargs": frozenset(("-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a", "-J")),
+                   "timeout": frozenset(("-s", "-k", "--signal", "--kill-after")), "nice": frozenset(("-n",)),
+                   "env": frozenset(("-u", "-C", "-S", "--unset", "--chdir")), "su" "do": frozenset(("-u", "-g", "-C", "-h", "-p", "-D")),
+                   "doas": frozenset(("-u", "-C")), "ionice": frozenset(("-c", "-n", "-p")), "stdbuf": frozenset(("-i", "-o", "-e"))}
+_FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
+
+
+def _statements(text: str, split, shell: bool = True) -> list[str]:
+    """The statements of a shell text: the splitter's, and every command of its compound structure (`compound`)."""
+    out = list(split(text))
+    if shell and compound is not None:
+        try:
+            seen = set(out)
+            out += [c for c in compound(text) if c not in seen]
+        except Exception:  # noqa: BLE001 — the splitter's statements stand
+            pass
+    return out
+
+
+def _past_wrappers(words: list[str]) -> int:
+    """The index of the first word that is no wrapper (env assignment, `nohup`, `exec`, `command`, `time`, `xargs` and
+    its options, a duration) and no option of one."""
+    i, wrapper = 0, ""
+    while i < len(words):
+        w, base = words[i], words[i].rsplit("/", 1)[-1]
+        if re.match(r"\w+=", w) or re.fullmatch(r"\d+[smhd]?", w) or w == "!":
             i += 1
+        elif base in _WRAPPERS:
+            wrapper = base
+            i += 1
+        elif w.startswith("-") and wrapper:
+            i += 2 if w in _WRAPPER_VALUED.get(wrapper, ()) else 1
+        else:
+            break
+    return i
+
+
+def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
+    """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
+    `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
+    text). `dynamic`: the text holds a word `hermes`, so a command word that is a variable or a substitution may be it
+    (read as a call of an unknown subcommand: the guards then ask or block)."""
+    for stmt in statements:
+        words = _tokens(stmt)
+        i = _past_wrappers(words)
         if i >= len(words):
             continue
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
                 yield stmt, words[j + 1:]
+            elif dynamic:
+                yield stmt, []
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
@@ -83,9 +127,103 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset()):
         elif head in _SHELLS and depth < 3:
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
-                    yield from _hermes_calls(split(words[j + 1]), split, depth + 1, aliases)
+                    yield from _hermes_calls(_statements(words[j + 1], split), split, depth + 1, aliases, dynamic)
+        elif head == "eval" and depth < 3:
+            yield from _hermes_calls(_statements(" ".join(words[i + 1:]), split), split, depth + 1, aliases, dynamic)
+        elif head == "find" and depth < 3:
+            for j, w in enumerate(words[i + 1:], i + 1):
+                if w in _FIND_EXEC:
+                    run = []
+                    for each in words[j + 1:]:
+                        if each in (";", "+"):
+                            break
+                        run.append(each)
+                    yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
+        elif dynamic and ("$" in head or _TICK in head):
+            yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
+
+
+#: A call that starts a program from code: `subprocess.run|Popen|call|check_output|check_call`, `os.system|popen|exec*|spawn*`,
+#: `asyncio.create_subprocess_*` (also imported by name: `from subprocess import run`).
+_CODE_CALL = re.compile(r"\b(?:run|Popen|call|check_output|check_call|getoutput|getstatusoutput|system|popen|exec\w*|spawn\w*|"
+                        r"posix_spawnp?|create_subprocess_exec|create_subprocess_shell)\s*\(")
+_QUOTED_START = re.compile(r"[rbfuRBFU]{0,2}['\"]")
+_CODE_SCAN = 2048                                   # characters of one call's arguments that are read
+_CODE_CALLS = 16                                    # calls of one text that are read
+
+
+def _call_literals(text: str, at: int):
+    """(the string literals of one call's arguments, as (text, nesting) pairs; the nesting is 0 for a direct argument and 1
+    inside a list or tuple, whether the argument list starts with a literal or a list that starts with one). Read from
+    just after the call's `(` to its closing parenthesis, or `_CODE_SCAN` characters."""
+    lits, depth, j, n = [], 0, at, min(len(text), at + _CODE_SCAN)
+    first = None
+    while j < n:
+        c = text[j]
+        if c in "'\"":
+            k = j + 1
+            while k < n and text[k] != c:
+                k += 2 if text[k] == "\\" else 1
+            lits.append((text[j + 1:k], depth))
+            j = k + 1
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        j += 1
+    rest = text[at:n].lstrip()
+    if rest[:1] in "[(":
+        rest = rest[1:].lstrip()
+    first = bool(_QUOTED_START.match(rest))
+    return lits, first
+
+
+def _code_calls(text: str, split, depth: int):
+    """Hermes started from code: `subprocess.run(['hermes', 'setup'])`, `os.system('hermes setup')`, `os.execvp('hermes', ...)`,
+    `Popen('hermes ...', shell=True)`. The program and its words are read from the call's string literals and run as the
+    shell text they are (so `['sh', '-c', 'hermes setup']` and the compound forms are read too). A call whose first word
+    is no literal, in a text that holds a word `hermes`, comes out as a call of an unknown subcommand (never as none)."""
+    if depth >= 3 or "hermes" not in text.lower():
+        return
+    mentions = bool(_HERMES_WORD.search(text))
+    for count, m in enumerate(_CODE_CALL.finditer(text)):
+        if count >= _CODE_CALLS:
+            if mentions:
+                yield text[m.start():m.start() + 200], []
+            return
+        lits, literal = _call_literals(text, m.end())
+        stub = text[m.start():m.start() + 200]
+        if not lits:
+            if mentions and not literal:
+                yield stub, []
+            continue
+        starts = m.group().startswith(("exec", "spawn", "posix_spawn"))
+        if starts:
+            listed = [t for t, d in lits if d >= 1]
+            args = listed[1:] if listed else [t for t, _d in lits][2:]
+            words = [lits[0][0]] + args
+        else:
+            words = [] if lits[0][1] == 0 else [t for t, d in lits if d >= 1]
+        found = False
+        if words and (words[0].rsplit("/", 1)[-1] in ("hermes", "sh", "bash", "zsh", "dash", "ksh", "python", "python3", "env")
+                      or any(_HERMES_WORD.search(w) for w in words)):
+            statement = " ".join(shlex.quote(w) for w in words)
+            for call in _hermes_calls(_statements(statement, split), split, depth + 1, frozenset(), mentions):
+                found = True
+                yield call
+        for k, (lit, d) in enumerate(lits):
+            if "hermes" in lit.lower() and (" " in lit.strip() or (k == 0 and d == 0 and not starts)):
+                # a shell string (`shell=True`, `os.system`, `shlex.split`)
+                for call in _hermes_calls(_statements(lit, split), split, depth + 1, frozenset(), mentions):
+                    found = True
+                    yield call
+        if not found and mentions and not literal:
+            yield stub, []
 
 
 _PY_VALUED = frozenset({"-W", "-X", "-Q", "--check-hash-based-pycs"})
@@ -107,7 +245,8 @@ def _python_hermes(stmt: str, args: list[str], split, depth: int, aliases):
         if w == "-c" or (w.startswith("-c") and len(w) > 2 and not w.startswith("--")):
             code = args[i + 1] if w == "-c" and i + 1 < len(args) else w[2:]
             if depth < 3:
-                yield from _hermes_calls(split(code), split, depth + 1, aliases)
+                yield from _hermes_calls(_statements(code, split, False), split, depth + 1, aliases, bool(_HERMES_WORD.search(code)))
+                yield from _code_calls(code, split, depth + 1)
             if "hermes_cli" in code:
                 yield stmt, []                      # runpy / import of hermes_cli: unknown subcommand
             return
@@ -150,7 +289,9 @@ def _calls(args: dict, split):
         for text in _texts(args.get(key)):
             if "hermes" in text.lower():
                 text = _filled(text)                       # `h=hermes; $h config set ...`
-                yield from _hermes_calls(split(text), split, 0, frozenset(_ALIAS.findall(text)))
+                yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
+                                         bool(_HERMES_WORD.search(text)))
+                yield from _code_calls(text, split, 0)
 
 
 def yolo(args: dict, split) -> dict | None:

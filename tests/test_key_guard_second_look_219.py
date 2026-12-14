@@ -51,3 +51,67 @@ def test_n1_a_quoted_parenthesis_in_a_group_hides_nothing_behind_it(guard, world
 def test_n1_a_group_with_a_quoted_parenthesis_that_names_nothing_still_passes(guard, world):
     for text in ('shopt -s extglob\nls +("(") x', "echo +('(') ok", "ls +(a|b)", 'echo a("(")'):
         assert not refused(guard, "terminal", {"command": text}), text
+
+
+# -- P-1: a Hermes command inside a compound, a substitution or a wrapper, or started from code, is a Hermes call --------------
+TICK = chr(96)
+P1_COMMANDS = ("hermes config set approvals.mode off", "hermes config set display.busy_input_mode steer", "hermes setup",
+               "hermes import x.zip", "hermes backup restore x", "hermes profile delete alpha", "hermes uninstall", "hermes backup",
+               "hermes pairing approve x", "hermes dump --show-keys", "hermes webhook subscribe x", "hermes hooks revoke y",
+               "hermes plugins disable emporia", "hermes -z hi")
+P1_SHELL = ("({c})", "{ {c}; }", "if true; then {c}; fi", "if false; then true; else {c}; fi", "for i in 1; do {c}; done",
+            "while true; do {c}; break; done", "until false; do {c}; break; done", "x=$({c})", "echo " + TICK + "{c}" + TICK,
+            "eval '{c}'", 'eval "{c}"', "! {c}", "time {c}", "nohup {c}", "exec {c}", "command {c}", "env A=1 {c}",
+            "echo x | xargs {c}", "echo x | xargs -I X {c}", "sh -c '{c}'", 'bash -c "{c}"', "bash -lc '{c}'",
+            "find . -maxdepth 0 -exec {c} \\;", "case x in x) {c};; esac", 'echo "$({c})"', "true && ( {c} )",
+            'echo "' + TICK + "{c}" + TICK + '"', "cat <<E\n$({c})\nE", "f() { {c}; }; f")
+P1_CODE = ("import subprocess\nsubprocess.run({argv})", "import subprocess\nsubprocess.Popen({argv})",
+           "import subprocess\nsubprocess.check_output({argv})", "import subprocess\nsubprocess.call({argv}, shell=False)",
+           "import os\nos.system({c!r})", "import subprocess\nsubprocess.run({c!r}, shell=True)", "import os\nos.execvp({a0!r}, {argv})",
+           "import os\nos.execlp({lp})", "import subprocess\nsubprocess.run(['sh','-c',{c!r}])", "import subprocess\nsubprocess.run(['sudo']+{argv})")
+
+
+def _action(guard, tool, args):
+    return (guard.pre_tool_call(tool, dict(args)) or {}).get("action", "allow")
+
+
+def p1_rows():
+    import shlex
+    rows_ = []
+    for c in P1_COMMANDS:
+        argv = shlex.split(c)
+        for w in P1_SHELL:
+            rows_.append((c, "terminal", {"command": w.replace("{c}", c)}))
+        for w in P1_CODE:
+            lp = ", ".join(repr(a) for a in [argv[0]] + argv)
+            rows_.append((c, "execute_code", {"code": w.format(c=c, argv=argv, a0=argv[0], lp=lp)}))
+        rows_.append((c, "terminal", {"command": "python3 -c " + shlex.quote(f"import subprocess; subprocess.run({argv!r})")}))
+        rows_.append((c, "terminal", {"command": "python3 -c " + shlex.quote(f"import os; os.system({c!r})")}))
+    return rows_
+
+
+def test_p1_a_hermes_command_in_any_wrapper_gets_the_plain_commands_verdict(guard, world):
+    """Red before the fix: about 400 of these rows were allowed (only the first word of a statement was read as Hermes)."""
+    plain = {c: _action(guard, "terminal", {"command": c}) for c in P1_COMMANDS}
+    assert all(a in ("block", "approve") for a in plain.values()), plain
+    rows_ = p1_rows()
+    assert len(rows_) > 500
+    wrong = [(c, tool, args, _action(guard, tool, args)) for c, tool, args in rows_ if _action(guard, tool, args) != plain[c]]
+    assert not wrong, (len(wrong), wrong[:5])
+
+
+def test_p1_commands_that_only_mention_hermes_or_read_it_pass(guard, world):
+    for text in ("echo hermes", "echo 'run hermes setup later'", "hermes --version", "hermes config show", "hermes cron list",
+                 "hermes dump", "(echo hello)", "if true; then ls; fi", "x=$(date); echo $x", "ls hermes", "grep hermes README.md",
+                 "find . -name hermes", "( hermes --version )", "if true; then hermes --version; fi"):
+        assert not refused(guard, "terminal", {"command": text}), text
+    for code in ("import subprocess\nsubprocess.run(['ls','-l'])\nprint('hermes')",
+                 "import subprocess\nsubprocess.run(['hermes','--version'])", "import subprocess\nsubprocess.run(['hermes','config','show'])"):
+        assert not refused(guard, "execute_code", {"code": code}), code
+
+
+def test_p1_a_command_word_nobody_can_read_next_to_the_word_hermes_is_a_call(guard, world):
+    for text in ("h=$(which hermes); $h setup", "cmd=$(printf %s hermes); $cmd config set approvals.mode off",
+                 "import subprocess\nsubprocess.run([HERMES, 'setup'])"):
+        tool, key = ("execute_code", "code") if text.startswith("import") else ("terminal", "command")
+        assert refused(guard, tool, {key: text}), text
