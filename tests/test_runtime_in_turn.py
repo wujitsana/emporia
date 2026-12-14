@@ -150,3 +150,28 @@ def test_unset_or_another_value_is_never_the_person(profile, monkeypatch):
     for value in ("", "off", "all"):
         monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", value)
         assert not autonomy.untracked_person()
+
+
+# -- F4 (rel-any): a server signing with a profile's keys obeys that profile's turn table -------------------------------
+@pytest.mark.parametrize("hermes_home", (False, True))
+def test_a_server_with_a_profiles_keys_obeys_that_profiles_table_whatever_its_client_says(tmp_path, monkeypatch, hermes_home):
+    """The review's probe: a relay-started turn is live in profile `alpha`; a server holding `alpha`'s keys folder, naming another
+    client (or with no `HERMES_HOME` at all) and `EMPORIA_UNTRACKED_TURNS=person` read `turn: PERSON`. The keys folder's own shape
+    names the profile, so its table holds."""
+    alpha = tmp_path / "profiles" / "alpha"
+    data = alpha / "plugin-data" / "emporia"
+    data.mkdir(parents=True)
+    (data / "autonomy.json").write_text(json.dumps({"turns": {"t": _entry("relay")}}))
+    keys = alpha / "home" / ".hermes" / "keys"
+    keys.mkdir(parents=True)
+    for name in ("HERMES_HOME", "EMPORIA_DOTENV", "EMPORIA_CLIENT"):
+        monkeypatch.delenv(name, raising=False)
+    if hermes_home:
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path / "elsewhere"))
+    monkeypatch.setenv("EMPORIA_CLIENT", "claude-code")
+    monkeypatch.setenv("EMPORIA_KEYS_DIR", str(keys))
+    monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "person")
+    assert autonomy.turn_table_present()
+    assert not autonomy.untracked_person()
+    turn = autonomy.current()
+    assert turn.autonomous and turn.origin != "person"
