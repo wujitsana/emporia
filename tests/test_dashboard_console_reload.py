@@ -178,11 +178,25 @@ pid2 = second._consoles[str(second._home())].proc.pid
 print(json.dumps({{"pid1": proc1.pid, "pid2": pid2, "first_running": proc1.poll() is None,
                   "up": asyncio.run(second._console_up(sock, secret))}}))
 ''')
-    out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
-                         env={**os.environ, "HERMES_HOME": str(home), "PYTHONPATH": "/opt/hermes"},
-                         capture_output=True, text=True, timeout=90)
-    assert out.returncode == 0, out.stderr[-2000:]
-    r = json.loads(out.stdout.strip().splitlines()[-1])
-    assert r["pid1"] != r["pid2"] and r["up"]
-    assert not r["first_running"], "the first load's console is stopped before the second starts its own"
-    assert json.loads((runtime / record.PID_NAME).read_text())["pid"] == r["pid2"]
+    started: set[int] = set()        # every console this test made, by the pid it recorded or printed: all stopped at the end
+    try:
+        out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
+                             env={**os.environ, "HERMES_HOME": str(home), "PYTHONPATH": "/opt/hermes"},
+                             capture_output=True, text=True, timeout=90)
+        assert out.returncode == 0, out.stderr[-2000:]
+        r = json.loads(out.stdout.strip().splitlines()[-1])
+        started.update((r["pid1"], r["pid2"]))
+        assert r["pid1"] != r["pid2"] and r["up"]
+        assert not r["first_running"], "the first load's console is stopped before the second starts its own"
+        assert json.loads((runtime / record.PID_NAME).read_text())["pid"] == r["pid2"]
+    finally:
+        try:
+            started.add(int(json.loads((runtime / record.PID_NAME).read_text())["pid"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        for pid in started:
+            try:        # a console the harness left (it starts them in a session of their own); never a reused pid
+                if b"fake_console.py" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                    os.kill(pid, signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                pass
