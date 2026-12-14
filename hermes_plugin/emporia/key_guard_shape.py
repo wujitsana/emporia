@@ -512,9 +512,13 @@ _SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
 #: Words after which a statement's command word still follows: the shell's control words and an assignment.
 _KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
-#: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `${HOME:-x}` and the same of
-#: HERMES_HOME. Any other variable, substitution or `${...}` is a part nobody can know.
-_HOME_FORM = re.compile(r"\$(?:(HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(HOME|HERMES_HOME)(?::?[-=][^}]*)?\})")
+#: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `$HERMES_HOME` and `${...}` with the name
+#: of either at its start, in every parameter-expansion form (`:-d`, `:=d`, `:?`, `:?msg`, `:+x`, `#x`, `%x`, `/a/b`,
+#: `@Q`, and `${!NAME}`): a form nobody can work out is read as the home itself (the careful direction), one level of
+#: `${...}` inside it allowed. Any other variable, substitution or `${...}` is a part nobody can know.
+HOME_FORM_SOURCE = (r"\$(?:(HOME|HERMES_HOME)(?![A-Za-z0-9_])"
+                    r"|\{!?(HOME|HERMES_HOME)(?![A-Za-z0-9_])(?:[^{}]|\$\{[^{}]*\})*\})")
+_HOME_FORM = re.compile(HOME_FORM_SOURCE)
 _PROC = re.compile(r"/proc/(?:self|thread-self|\d+|\*)/(?:cwd|root)(?:/(.*))?$", re.S)
 _UNKNOWN = re.compile(r"\$\{[^}]*\}?|\$[A-Za-z_]\w*|\$[0-9@*#?$!-]|\$")
 _BRACE = re.compile(r"\{([^{}]*)\}")
@@ -956,7 +960,7 @@ _NULL = "/dev/null"
 #: An environment name whose assignment changes which program a command word runs or what a shell reads first.
 _ENV_HAZARD = re.compile(r"(?<![A-Za-z0-9_])(?:PATH|CDPATH|BASH_ENV|ENV)=")
 _CONTROL = re.compile("[" + "".join(re.escape(chr(n)) for n in (*range(9), *range(11, 32), 127)) + "]")   # all but tab, newline
-_HOME_ONLY = re.compile(r"\$(?:(?:HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(?:HOME|HERMES_HOME)\})")
+_HOME_ONLY = _HOME_FORM
 _DEFINES = frozenset({"function", "alias"})
 
 
