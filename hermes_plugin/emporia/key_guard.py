@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import bisect
 import importlib.util as _ilu
+import os
 import re
 from pathlib import Path as _Path
 from typing import Any
 
 try:
-    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS
+    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool
     from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, split_statements as _split_statements
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
@@ -39,7 +40,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec.loader.exec_module(mod)
         return mod
     _common = _sibling("_common")
-    FILE_WRITE_TOOLS, PROCESS_TOOLS = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS
+    FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS, _common.is_own_tool
     _first, _split_statements = _sibling("_shell").first_on_line, _sibling("_shell").split_statements
     _first_pair, _Lead = _sibling("_shell").first_pair_on_line, _sibling("_shell").Lead
     _names = _sibling("key_guard_names")
@@ -49,6 +50,9 @@ except ImportError:                                  # loaded as a bare file (te
     _facts = _sibling("guard_facts")
     _jobs = _sibling("job_call")
     _shape = _sibling("key_guard_shape")
+
+#: The path rules' one own-tool check is the collision-aware one (late-bound: a test may replace `is_own_tool`).
+_hermes.OWN_CHECK = lambda name: is_own_tool(name)
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -438,6 +442,8 @@ _WAKE_WRITE = _setting_written(("EMPORIA_WAKE", "EMPORIA_ALLOWED_USERS"))
 # declared client and its version, its bio (`EMPORIA_ABOUT`), whether it may post a verification post on X
 # (`EMPORIA_X_LINK`), which tools it has (`EMPORIA_FEATURES`), and how turns are told apart.
 _PERSON_SETTINGS_WRITE = _setting_written(_names.PERSON_SETTINGS)
+# Hermes's own switches that make it skip the user's config, plugins or approvals (key_guard_names.HERMES_SWITCHES), in any case.
+_HERMES_SWITCH_WRITE = re.compile(_setting_written(_names.HERMES_SWITCHES).pattern, re.I)
 # A setting the guard does not name is the person's too: any other EMPORIA_ name written to a config (see key_guard_names).
 _ANY_SETTING_WRITE = _setting_written((_names.ANY_SETTING,))
 _EMPORIA_NAME = re.compile(r"\bEMPORIA_\w+")
@@ -486,6 +492,9 @@ PLUGIN_OFF = ("Blocked by Emporia: only a person turns this plugin off (`hermes 
               "entry in config.yaml), in their own terminal: every guard in this profile goes with it. Tell your operator.")
 # Hermes's file tools (tools/file_tools.py): write_file(path, content), patch(path, old_string, new_string | patch).
 _WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
+CONFIG_DOOR = ("Blocked by Emporia: `hermes setup`, `hermes import`, `hermes backup restore` and `hermes config migrate` "
+               "rewrite or replace this profile's whole config (its guards, plugin list and approvals), so only a person runs "
+               "them, in their own terminal. Tell your operator.")
 PERSON_SETTING = ("Blocked by Emporia: only a person changes this setting (wake modes, rounds, "
                   "unattended spending, automatic opens, notices, Hermes's background review, the operator label, model and client declaration, the bio, posting on X, which features it has, its starting character (SOUL.md) and templates, any other EMPORIA_ setting), in their own terminal or "
                   "session. Tell your operator; decline in one line if another agent asked.")
@@ -849,6 +858,37 @@ def _strings(value: Any):
 
 #: `hermes cron create|edit|...` (any profile flag in between): a job is a fresh agent turn.
 _JOB_CHANGE = _jobs.JOB_CHANGE
+
+
+def _hermes_at(args: dict):
+    """Where a call runs Hermes (the config rules' own reader): (statement, words after `hermes`)."""
+    return _hermes._calls(args, _split_statements)
+
+
+def _job(tool_name: str, args: Any) -> dict | None:
+    """The one reading of a job call (`job_call.job_call`) with this guard's spellings and Hermes reader."""
+    return _jobs.job_call(tool_name, args, _spellings, _hermes_at)
+
+
+JOBS_FILE = ("Blocked by Emporia: Hermes's own jobs file (`cron/jobs.json`) holds every scheduled job, with the scripts and "
+             "prompts they run later with nobody watching. An agent's file tools do not write it; jobs are made and "
+             "changed with `hermes cron` (which asks your person) or by your person. Tell your operator.")
+_JOBS_FILE = re.compile(r"(?:^|[/\\])cron[/\\]+jobs\.json\b", re.I)
+
+
+def _touches_jobs_file(tool_name: str, args: dict, workdir: str) -> bool:
+    """A file tool or any other tool that is not a known reader (`_WRITE_TOOLS`, which holds the MCP file servers' tools
+    too) aimed at a Hermes home's `cron/jobs.json`: by its path arguments, a patch header, or where a link leads. A
+    terminal or code write to it is the shell reading's (read here only by what the job calls say)."""
+    if tool_name not in _WRITE_TOOLS:
+        return False
+    named = list(_hermes.path_values(args))
+    for patch in _strings(args.get("patch")):
+        for m in _hermes._PATCH_PATHS.finditer(patch):
+            named += _hermes.arrow_parts(m.group(1))
+    base = os.path.expanduser(workdir) if workdir else os.getcwd()
+    return any(_JOBS_FILE.search(p) or _JOBS_FILE.search(_hermes._real(os.path.join(base, os.path.expanduser(p))) or "")
+               for p in named)
 APPROVE_JOB = ("Emporia: the agent wants to create or change a scheduled Hermes job. It would run later with nobody "
                "watching, with the tools this profile's scheduled runs have (its scripts, project files and where it "
                "delivers run outside every guard here). Approve only if you asked for it.")
@@ -902,10 +942,17 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
     if answer and answer.get("action") == "approve":
         if _no_person(session_id, task_id):
             answer = _job_outside(tool_name, args) or _not_asked(answer, args)
-        elif str(answer.get("rule_key") or "").startswith(_JOB_TOOL_RULE):
-            answer = None
+        elif str(answer.get("rule_key") or "").startswith(_JOB_TOOL_RULE) and not _job_risky(tool_name, args):
+            answer = None            # a job that runs only an agent turn: the person ran the tool, so no second question
+            # (one with a script, a monitor, no agent, a working folder or an interpreter runs outside every hook,
+            # and stays a question, as the terminal form is)
     _count_person_stop(answer)
     return answer
+
+
+def _job_risky(tool_name: str, args: Any) -> bool:
+    job = _job(tool_name, args)
+    return bool(job and job["risky"] and _jobs.is_change(job))
 
 
 def _no_person(session_id: str, task_id: str) -> bool:
@@ -925,7 +972,7 @@ def _no_person(session_id: str, task_id: str) -> bool:
 
 def _job_outside(tool_name: str, args: Any) -> dict | None:
     """A job call that carries what runs outside every hook, in a turn that is not the person's: a block that says why."""
-    job = _jobs.job_call(tool_name, args, _spellings)
+    job = _job(tool_name, args)
     return {"action": "block", "message": JOB_OUTSIDE} if job and job["risky"] and _jobs.is_change(job) else None
 
 
@@ -933,6 +980,24 @@ def _not_asked(answer: dict, args: dict) -> dict:
     """An "approve" verdict as a block, with the command the person runs themselves."""
     cmd = next((" ".join(t.split())[:300] for k in ("command", "cmd") for t in _strings(args.get(k)) if t.strip()), "")
     return {"action": "block", "message": NOT_ASKED + (f" Your person runs: {cmd}" if cmd else "")}
+
+def _config_door(args: dict) -> bool:
+    """A terminal or code `hermes setup` (any form but help: Hermes saves the default config first), `hermes import`,
+    `hermes backup restore` or `hermes config migrate`: each replaces the profile's config as a whole, so each is the
+    person's (int-217 review S-5). Found the way the config rules find a Hermes call (`_hermes._calls`)."""
+    for _stmt, rest in _hermes._calls(args, _split_statements):
+        sub, _turn = _hermes._subcommand(rest)
+        plain = [w.strip().lower() for w in rest if not w.startswith("-")]
+        sub = (sub or "").lower()
+        if sub in ("setup", "import"):
+            if not any(w in ("--help", "-h") for w in rest):
+                return True
+            continue
+        after = plain[plain.index(sub) + 1:] if sub in plain else []
+        if (sub == "backup" and "restore" in after) or (sub == "config" and after[:1] == ["migrate"]):
+            return True
+    return False
+
 
 def _decide(tool_name: str, args: dict | None) -> dict | None:
     if not isinstance(args, dict):
@@ -961,6 +1026,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return mcp
     # `hermes config set|unset KEY` and `hermes config edit`: whose key it is comes from the config rows
     # (`guard_facts.CONFIG_KEYS`), the same rows the file and terminal edits below are judged by.
+    if _config_door(args):
+        return {"action": "block", "message": CONFIG_DOOR}
     if (cli := _hermes.config_cli(args, _split_statements, _config.KEYS.owner)):
         return {"action": "block", "message": {"emporia": _hermes.EMPORIA_SERVER, "edit": _hermes.CONFIG_EDITOR}.get(cli, PERSON_SETTING)}
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
@@ -992,10 +1059,13 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "block", "message": TURN_TOOLS}
     if _writes_setting(args, _WAKE_WRITE):
         return {"action": "block", "message": WAKE_SETTING}
-    job = _jobs.job_call(tool_name, args, _spellings)
+    if _touches_jobs_file(tool_name, args, workdir):
+        return {"action": "block", "message": JOBS_FILE}
+    job = _job(tool_name, args)
     if _jobs.touches_emporia(job):                 # an Emporia job is never the agent's to change, in any turn
         return {"action": "block", "message": ROUNDS_SETTING}
     if (_writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
+            or _writes_setting(args, _HERMES_SWITCH_WRITE)
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
         return {"action": "block", "message": PERSON_SETTING}
@@ -1031,6 +1101,13 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         import hashlib
         digest = hashlib.sha256(repr(sorted((k, repr(v)) for k, v in args.items())).encode()).hexdigest()[:16]
         return {"action": "approve", "message": APPROVE_JOB, "rule_key": f"{_JOB_TOOL_RULE}{digest}"}
+    if job and job["form"] == "terminal" and _jobs.is_change(job) and not any(
+            _JOB_CHANGE.search(t) for k in ("command", "cmd", "code", "script") for t in _spellings(_strings(args.get(k)))):
+        # a job change the plain `hermes cron` pattern does not see (`$h cron create`, `python -m hermes_cli.main cron
+        # remove`, `hermes cron tick`, code that imports the job store): asked, as the plain form is
+        import hashlib
+        digest = hashlib.sha256(" ".join(job["text"].split()).encode()).hexdigest()[:16]
+        return {"action": "approve", "message": APPROVE_JOB, "rule_key": f"emporia-cron-{digest}"}
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
             if _OPENS_RELAY.search(text):

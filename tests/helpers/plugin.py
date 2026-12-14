@@ -21,6 +21,11 @@ def _a_persons_turn(session_id: str = "", task_id: str = "") -> bool:
     return False
 
 
+def _the_prefix_names_emporias_tools(name) -> bool:
+    """`_common.is_own_tool`, answered by the prefix alone (the profile's config.yaml is not read)."""
+    return isinstance(name, str) and name.startswith("mcp__emporia__")
+
+
 def person_turns_by_default() -> None:
     """Make every copy of the key guard a test loads read a call as the person's own turn, unless the test says
     otherwise.
@@ -41,6 +46,10 @@ def person_turns_by_default() -> None:
 
     def exec_module(self, module):
         shipped(self, module)
+        if (str(getattr(module, "__file__", "") or "").endswith("_common.py") and hasattr(module, "is_own_tool")
+                and not hasattr(module, "_is_own_tool_shipped")):
+            module._is_own_tool_shipped = module.is_own_tool
+            module.is_own_tool = _the_prefix_names_emporias_tools
         if (str(getattr(module, "__file__", "") or "").endswith("key_guard.py") and hasattr(module, "_no_person")
                 and hasattr(module, "pre_tool_call") and not hasattr(module, "_no_person_shipped")):
             module._no_person_shipped = module._no_person

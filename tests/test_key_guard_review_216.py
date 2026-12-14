@@ -746,6 +746,7 @@ def test_nothing_that_blocked_at_int_216_passes_now_and_every_row_of_the_int_217
 
 
 def test_the_folder_rules_own_tool_prefix_is_the_plugins_one():
-    """`key_guard_hermes` imports no sibling, so it keeps a copy of `_common.TOOL_PREFIX`: the two never drift."""
+    """`key_guard_hermes` imports no sibling, so it keeps a copy of `_common.TOOL_PREFIX`: the two never drift (which
+    tool counts as Emporia's is `_common.is_own_tool`, tests/test_review_217_prefix.py)."""
     from hermes_plugin.emporia import _common, key_guard_hermes
     assert key_guard_hermes._OWN_TOOLS == _common.TOOL_PREFIX

@@ -61,7 +61,6 @@ NOT_PLUGIN_FILES = {
     "state.db": "Hermes's own session database, read for the person's local analytics",
     "uv.lock": "the checkout's lock file, read by `emporia update`",
     "auth.json": "Hermes's own file: a name inside a key-guard pattern, never opened",
-    "jobs.json": "Hermes's own cron file, read to find a stale rounds job",
 }
 
 

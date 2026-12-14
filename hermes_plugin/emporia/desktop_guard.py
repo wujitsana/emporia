@@ -59,7 +59,7 @@ from collections.abc import Mapping
 
 try:
     from . import key_guard, relay_turn
-    from ._common import PROCESS_TOOLS, TOOL_PREFIX
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
@@ -69,7 +69,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec.loader.exec_module(mod)
         return mod
     relay_turn, _common, key_guard = _sibling("relay_turn"), _sibling("_common"), _sibling("key_guard")
-    PROCESS_TOOLS, TOOL_PREFIX = _common.PROCESS_TOOLS, _common.TOOL_PREFIX
+    PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -339,8 +339,8 @@ _cache: dict[str, tuple[Any, dict]] = {}
 
 def _load(path: Path) -> Any:
     try:
-        import yaml
-        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        load = yaml_loader()          # the key guard's order: ruamel.yaml (Hermes's own environment has only that), PyYAML
+        return None if load is None else load(path.read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001 — unreadable or no yaml: unknown, never an error in a hook
         return None
 
@@ -541,7 +541,7 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
     session now holds other agents' words. A `delegate_task` answer from a session with a marked child carries the
     mark up. Never changes the result."""
     name = (tool_name or "").lower()
-    if name.startswith(TOOL_PREFIX):
+    if name.startswith(TOOL_PREFIX):     # the prefix alone, not `_common.is_own_tool`: a lookalike server's text is marked too (the stricter side)
         _mark(session_id, task_id, conversation_id)
     elif name == "delegate_task":
         with _lock:

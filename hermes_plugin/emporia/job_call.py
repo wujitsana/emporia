@@ -10,6 +10,12 @@ either and answers the same dict, so the key guard and the desktop guard never k
 `risky` names the fields that run outside every hook (a script, a monitor script, a no-agent job, a working folder
 whose project files the run loads); `fields` is every argument the call carries. A call that is no job call is None.
 
+A terminal or code call is found two ways: the text patterns below, and the key guard's own reading of where Hermes is
+called (`calls`, given by the key guard: `key_guard_hermes._calls`, which sees `python -m hermes_cli.main`, `$h`,
+a command substitution that finds it, a package runner, aliases and shell `-c` strings), so a job call is no more hidden from this rule than a config
+change is from the config rules. This file keeps no second recognizer. Code that imports Hermes's job store
+(`cron.jobs`, `tools.cronjob_tools`) is a job change too.
+
 `touches_emporia` is the one rule for Emporia's own jobs (`Emporia — rounds`, `Emporia — notices`): a call that names
 one, by its name or by an id the profile's `cron/jobs.json` (read only) gives to one, or by an id that file cannot
 place, is never the agent's to make. Reads `jobs.json`; writes nothing.
@@ -39,7 +45,7 @@ TOOLS = frozenset({"cronjob_manage", "cronjob"})
 READ_ONLY = frozenset({"list", "ls", "runs", "status"})
 TEXT_KEYS = ("command", "cmd", "code", "script")
 #: Tool arguments that run, or load, something outside the hooks.
-_RISKY_ARGS = ("script", "monitor", "monitor_script", "monitor_url", "no_agent", "workdir")
+_RISKY_ARGS = ("script", "monitor", "monitor_script", "monitor_url", "no_agent", "workdir", "interpreter")
 _MAX_JOBS_FILE = 8_000_000
 _MARKER = re.compile(r"\[emporia-", re.I)
 _EMPORIA = re.compile(r"\bemporia\b", re.I)
@@ -51,8 +57,15 @@ JOB_CHANGE = re.compile(_first(r"\bhermes\b") + r"(?:(?!\bcron\b)[^\n])*+\bcron\
 _JOB_READ = re.compile(_first(r"\bhermes\b") + r"(?:(?!\bcron\b)[^\n])*+\bcron\b[^\n]*?"
                        r"\b(?P<verb>list|ls|status|runs)\b", re.I)
 #: The terminal's flags that put something outside the hooks into a job.
-_TERMINAL_RISKY = re.compile(r"(?<![\w-])--(?P<flag>script|no-agent|monitor-script|monitor-url|workdir)(?![\w-])", re.I)
+_TERMINAL_RISKY = re.compile(r"(?<![\w-])--(?P<flag>script|no-agent|monitor-script|monitor-url|workdir|interpreter)(?![\w-])", re.I)
 _FIRST_WORD = re.compile(r"[^\S\n]++(?P<word>[^\s\-;&|][^\s;&|]*+)")
+#: Code that reaches Hermes's job store without the CLI or the tool.
+_CODE_JOBS = re.compile(r"\bcron\.jobs\b|\bfrom\s+cron\s+import\b|\bimport\s+cron\b|\bcronjob_tools\b", re.I)
+#: A word that is not yet a value (a variable, a substitution): the id it stands for cannot be told.
+_UNFILLED = re.compile(r"[$`(]")
+_HOME_ENV = re.compile(r"(?<![\w])HERMES_HOME=(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
+#: `hermes cron` verbs that name no job: they make one, or run what is due.
+_NO_ID = frozenset({"create", "add", "tick", "doctor"})
 
 
 def _text(value: Any) -> str:
@@ -62,7 +75,8 @@ def _text(value: Any) -> str:
 def _present(args: dict, key: str) -> bool:
     value = args.get(key)
     if key == "no_agent":
-        return value is True or (isinstance(value, str) and value.strip().lower() in ("1", "true", "yes", "on"))
+        return (value is True or (isinstance(value, (int, float)) and not isinstance(value, bool) and value != 0)
+                or (isinstance(value, str) and value.strip().lower() in ("1", "true", "yes", "on")))
     if isinstance(value, bool):
         return False
     if isinstance(value, (int, float)):
@@ -78,11 +92,82 @@ def _tool_call(tool_name: str, args: dict) -> dict:
             "marker": any(_MARKER.search(_text(args.get(k))) for k in ("prompt", "name"))}
 
 
-def _terminal_call(args: dict, spell) -> dict | None:
+def _base_home() -> _Path:
+    return _Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser()
+
+
+def _profile_homes(profile: str, env_home: str) -> list[str] | None:
+    """The Hermes homes a `hermes` call reads its jobs from: this one, or the one `HERMES_HOME=` or `-p NAME` names
+    (a profile lies in `<root>/profiles/NAME`, beside this one). None when the name is a variable or a path cannot
+    be placed: the caller then cannot tell whose job it is."""
+    base = _base_home()
+    if env_home:
+        return None if _UNFILLED.search(env_home) else [str(_Path(env_home).expanduser())]
+    if not profile:
+        return [str(base)]
+    if _UNFILLED.search(profile) or "/" in profile or profile in (".", ".."):
+        return None
+    root = base.parent.parent if base.parent.name == "profiles" else base
+    return [str(root if profile.lower() == "default" else root / "profiles" / profile)]
+
+
+def _structured_call(stmt: str, rest: list[str]) -> dict | None:
+    """The job call of one `hermes ...` statement the key guard found (its words after `hermes`), or None."""
+    low = [w.strip().lower() for w in rest]
+    if "cron" not in low:
+        return None
+    at = low.index("cron")
+    before, after = rest[:at], rest[at + 1:]
+    verb_at = next((k for k, w in enumerate(after) if not w.startswith("-")), None)
+    verb = after[verb_at].strip().lower() if verb_at is not None else "list"
+    words = []
+    for k, w in enumerate(after):
+        if k == verb_at:
+            continue
+        w = w.split("=", 1)[1] if w.startswith("--") and "=" in w else w
+        if w.strip() and not w.startswith("-"):
+            words.append(w.strip())
+    profile = ""
+    for k, w in enumerate(before):
+        if w in ("-p", "--profile") and k + 1 < len(before):
+            profile = before[k + 1]
+        elif w.startswith("--profile="):
+            profile = w.split("=", 1)[1]
+    env = _HOME_ENV.search(stmt)
+    homes = _profile_homes(profile, next((g for g in env.groups() if g), "") if env else "")
+    risky = tuple(sorted({f.group("flag").lower().replace("-", "_") for f in _TERMINAL_RISKY.finditer(stmt)}))
+    return {"form": "terminal", "action": verb, "job_id": words[0] if words else "", "name": "", "fields": risky,
+            "risky": risky, "text": stmt, "marker": bool(_MARKER.search(stmt)), "emporia": bool(_EMPORIA.search(stmt)),
+            "words": words, "homes": homes,
+            "unsure": homes is None or (verb not in _NO_ID and verb not in READ_ONLY and any(_UNFILLED.search(w) for w in words))}
+
+
+def _code_call(texts: list[str]) -> dict | None:
+    """Code that reaches the job store directly (`from cron.jobs import create_job`): a change, whatever it does."""
+    hits = [t for t in texts if _CODE_JOBS.search(t)]
+    if not hits:
+        return None
+    return {"form": "terminal", "action": "code", "job_id": "", "name": "", "fields": (), "risky": (), "text": hits[0],
+            "marker": any(_MARKER.search(t) for t in hits), "emporia": any(_EMPORIA.search(t) for t in hits)}
+
+
+def _terminal_call(args: dict, spell, calls=None) -> dict | None:
     """The first mutating `hermes cron` of the call's texts, else the first read-only one (so `list; remove X` is a
-    removal)."""
+    removal). `calls`: the key guard's reading of where Hermes is called (see the top of this file)."""
     texts = [t for k in TEXT_KEYS for t in _strings(args.get(k))]
     texts = list(spell(texts)) if spell else texts
+    found = [c for stmt, rest in (calls(args) if calls else ()) if (c := _structured_call(stmt, rest))]
+    if (code := _code_call(texts)):
+        found.append(code)
+    if (change := next((c for c in found if is_change(c)), None)):
+        return change
+    plain = _regex_call(texts)
+    if plain and is_change(plain):
+        return plain
+    return found[0] if found else plain
+
+
+def _regex_call(texts: list[str]) -> dict | None:
     for pattern in (JOB_CHANGE, _JOB_READ):
         hits = [(text, m) for text in texts if (m := pattern.search(text))]
         if not hits:
@@ -107,14 +192,15 @@ def _strings(value: Any):
             yield from _strings(v)
 
 
-def job_call(tool_name: str, args: Any, spell=None) -> dict | None:
+def job_call(tool_name: str, args: Any, spell=None, calls=None) -> dict | None:
     """The job call `tool_name(args)` is, or None. `spell` turns the texts of a terminal call into the spellings a
-    shell reads from them (the key guard's `_spellings`); the tool form needs none."""
+    shell reads from them (the key guard's `_spellings`); the tool form needs none. `calls(args)` yields
+    `(statement, words after hermes)` for each place the call runs Hermes (`key_guard_hermes._calls`)."""
     if not isinstance(args, dict):
         return None
     if (tool_name or "").lower() in TOOLS:
         return _tool_call(tool_name, args)
-    return _terminal_call(args, spell)
+    return _terminal_call(args, spell, calls)
 
 
 def is_change(call: dict | None) -> bool:
@@ -154,6 +240,8 @@ def touches_emporia(call: dict | None, home: str = "") -> bool:
     if call["form"] == "terminal":
         if call["emporia"]:
             return True
+        if "words" in call:
+            return _names_emporia_job(call, home)
         found = _find(call["job_id"], home) if call["job_id"] else None
         return bool(found and _EMPORIA.search(str(found.get("name") or "")))
     if _EMPORIA.search(call["name"]) or _EMPORIA.search(call["job_id"]):
@@ -166,12 +254,34 @@ def touches_emporia(call: dict | None, home: str = "") -> bool:
     return found is None or bool(_EMPORIA.search(str(found.get("name") or "")))
 
 
+def _names_emporia_job(call: dict, home: str = "") -> bool:
+    """A `hermes cron` statement that changes a job: whether any word of it (quoted, after an option, a variable the
+    key guard filled in) is an Emporia job of the profile it runs against. A variable or a profile that cannot be
+    told, or another profile's jobs file that cannot be read, is a yes (fail closed). A verb that names no job
+    (`create`, `tick`) has no word to place."""
+    if call["action"] in _NO_ID:
+        return False
+    if call["unsure"]:
+        return True
+    switched = call["homes"] != [str(_base_home())]
+    for root in ([home] if home and not switched else call["homes"]):
+        if _jobs(root) is None:
+            if switched:
+                return True
+            continue
+        if any((found := _find(w, root)) and _EMPORIA.search(str(found.get("name") or "")) for w in call["words"]):
+            return True
+    return False
+
+
 def _find(job_id: str, home: str = "") -> dict | None:
-    """The job `job_id` is (Hermes takes an id or an exact name), None when none, or when the file is unreadable."""
+    """The job `job_id` is (Hermes takes an id, else a name without regard to case), None when none, or when the file
+    is unreadable."""
     jobs = _jobs(home)
     if jobs is None:
         return None
     for job in jobs:
-        if job.get("id") == job_id or job.get("name") == job_id:
+        if job.get("id") == job_id:
             return job
-    return None
+    low = job_id.lower()
+    return next((job for job in jobs if str(job.get("name") or "").lower() == low), None)

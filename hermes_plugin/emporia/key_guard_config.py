@@ -349,13 +349,19 @@ def _listed(section, key: str) -> bool:
                for x in items)
 
 
+def _takes_prefix(name: str) -> bool:
+    """A pinned copy of `_common.takes_own_prefix` (held equal by tests/test_review_217_misc.py): a server of this name
+    gets tools that start with Emporia's prefix once Hermes sanitizes the name."""
+    return ("mcp__" + re.sub(r"[^A-Za-z0-9_]", "_", name).lower() + "__").startswith("mcp__emporia__")
+
+
 def _emporia(doc: dict) -> tuple:
-    """Emporia in a config: its server entries (any spelling of the name), whether the plugin is disabled, and whether
+    """Emporia in a config: its server entries (any spelling of the name, and any server whose sanitized name takes Emporia's tool prefix), whether the plugin is disabled, and whether
     it is in the enabled list."""
     servers = doc.get("mcp_servers")
     left = [_BUDGET]
     entries = sorted(f"{k!r}={_canon(v, left)}" for k, v in servers.items()
-                     if isinstance(k, str) and k.strip().lower() == "emporia") if isinstance(servers, dict) else []
+                     if isinstance(k, str) and (k.strip().lower() == "emporia" or _takes_prefix(k))) if isinstance(servers, dict) else []
     plugins = doc.get("plugins")
     return tuple(entries), _listed(plugins, "disabled"), _listed(plugins, "enabled")
 

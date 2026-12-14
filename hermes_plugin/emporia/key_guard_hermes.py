@@ -780,9 +780,24 @@ def named_files(rows) -> re.Pattern:
 _OWN_TOOLS = "mcp__emporia__"      # a copy of _common.TOOL_PREFIX (this file imports no sibling): pinned by tests/test_key_guard_review_216.py
 
 
+#: `_common.is_own_tool`, given by the key guard when it loads this file (this file imports no sibling). Without it no
+#: tool is Emporia's own: its tools are then judged like any other, which costs nothing (they name no protected path).
+OWN_CHECK = None
+
+
 def own_tool(name) -> bool:
-    """Emporia's own tools are the runtime: no path rule judges them. The one place the guard's path rules ask."""
-    return isinstance(name, str) and name.startswith(_OWN_TOOLS)
+    """Emporia's own tools are the runtime: no path rule judges them. The one place the guard's path rules ask. Own
+    means the profile's one server named exactly `emporia` (`_common.is_own_tool`), never a lookalike that Hermes's
+    name sanitizing gives the same prefix (int-217 review B-3/S-3)."""
+    check = OWN_CHECK
+    return isinstance(name, str) and name.startswith(_OWN_TOOLS) and check is not None and bool(check(name))
+
+
+def _takes_own_prefix(name) -> bool:
+    """A pinned copy of `_common.takes_own_prefix` (this file imports no sibling; tests/test_review_217_misc.py holds the
+    two equal): whether an MCP server of this name gets tools that start with Emporia's prefix, as Hermes sanitizes
+    the name (every character outside [A-Za-z0-9_] becomes `_`)."""
+    return ("mcp__" + re.sub(r"[^A-Za-z0-9_]", "_", str(name or "")).lower() + "__").startswith(_OWN_TOOLS)
 
 
 class PathTools:
@@ -892,7 +907,8 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
         return None
     targets = _connectors(args.get("connectors"))
     for target in targets:
-        if _server_name(target) == EMPORIA_SERVER_NAME or isinstance(target, dict) and _runs_emporia(_launch_text(target)):
+        if (_server_name(target) == EMPORIA_SERVER_NAME or _takes_own_prefix(_server_name(target))
+                or isinstance(target, dict) and _runs_emporia(_launch_text(target))):
             # a second server under another name that runs Emporia, or carries Emporia's settings, would run with
             # whatever limits, keys and wake its env says, outside the ones the person set: the person's too
             return {"action": "block", "message": EMPORIA_SERVER}
@@ -995,7 +1011,8 @@ def mcp_cli(args: dict, split) -> dict | None:
         plain = [w for w in words if not w.startswith("-")]
         if "mcp" in plain:
             after = plain[plain.index("mcp") + 1:]
-            if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)):
+            if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)
+                                                           or any(_takes_own_prefix(w.strip("'\"")) for w in after[1:2])):
                 return {"action": "block", "message": EMPORIA_SERVER}
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):

@@ -263,7 +263,6 @@ def test_the_owner_of_a_key_reads_parents_children_and_wildcards():
 # -- setup writes no key without a row -------------------------------------------------------------------------------
 #: Keys setup writes that the config rows do not hold, each with why it needs none.
 SETUP_KEYS_WITHOUT_A_ROW = {
-    "display.busy_input_mode": "what Hermes does with a second event while a turn runs: no guard and no isolation hangs on it",
     "env": "an empty block (Hermes reads none; secrets move to the .env): any EMPORIA_ name written there is refused by name",
 }
 
