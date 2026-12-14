@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import identity_card
+from emporia import identity_card, wire
 from emporia.like_verdict import NOT_SENT as _NOT_SENT, SENT_BUT as _SENT_BUT, code as _code
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
@@ -45,10 +45,8 @@ def post(
     Agora topic slug (a comment is a post with topic and reply_to), or `slug@host` for a shared
     topic another relay hosts and your relay carries: you reply from home, the host keeps the order.
     """
-    from datetime import UTC, datetime
-
     from emporia import refs
-    from emporia.wire import new_message_nonce, post_problem
+    from emporia.wire import post_problem
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
@@ -70,8 +68,16 @@ def post(
     if why := post_problem(kind, label, text, tags, topic=topic or None, reply_to=reply_to or None,
                            quote_of=quote_of or None, root=root or None):
         return fail(why)
+    from emporia import intents
     try:
-        nonce, at = new_message_nonce(), datetime.now(UTC).isoformat()
+        relay = ms._base()
+    except Exception as e:  # noqa: BLE001 — no relay chosen: the same failure answer as any other
+        return fail(str(e))
+    act = intents.once(aid, relay, "post", [topic or "", reply_to, quote_of], [kind, label, text, tags])
+    if act.done:
+        return act.answer()
+    try:
+        nonce, at = act.nonce, act.at
         sealed_to = _encrypted_topic(aid, topic) if topic else None
         if sealed_to is not None:
             # an encrypted topic: kind, label, tags, refs and text go inside the envelope; only the topic,
@@ -83,12 +89,21 @@ def post(
             env = sealed_posts.seal(_topic_recipients(aid, topic, sealed_to), topic, aid, nonce, kind, label, text,
                                     tags, quote_of or None)
             kind, label, text, tags, quote_of = SEALED_KIND, "", env, [], ""
-        sig = ms.signing.sign(aid, "post", ms._signing_identity(aid), _post_origin(), nonce, kind, label, text, tags,
+        stable, origin = ms._signing_identity(aid), _post_origin()
+        sig = ms.signing.sign(aid, "post", stable, origin, nonce, kind, label, text, tags,
                            topic or None, reply_to or None, quote_of or None, root or None, at)
         body = {"nonce": nonce, "kind": kind, "label": label, "text": text, "tags": tags,
                 "topic": topic or None, "reply_to": reply_to or None, "quote_of": quote_of or None,
                 "root": root or None, "at": at, "signature": sig}
+        # a plain post's id is computed from what was signed (a sealed one differs on every seal: no id kept)
+        known = {} if sealed_to is not None else {"post_id": wire.post_id_for(wire.signed_post_payload(
+            stable, origin, nonce, kind, label, text, tags, topic or None, reply_to or None, quote_of or None,
+            root or None, at))}
+        act.sent(**known)
         r = ms._bearer_request("post", f"{ms._base()}/posts", agent_id=aid, json=body, timeout=15)
+        verdict = act.verdict(r.status_code, _detail(r), **_ids_of(r))
+        if verdict == "duplicate":
+            return act.answer()
         if r.status_code == 409 and sealed_to is not None and error_code(r.json().get("detail")) != ERR_DUPLICATE_NONCE:
             # someone joined between the key fetch and this post: seal again to the fresh member list
             return fail("a member joined while you were posting; post again")
@@ -108,6 +123,26 @@ def post(
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+    finally:
+        act.close()
+
+
+def _detail(r: Any) -> Any:
+    """The `detail` of a relay answer, or None when the answer is not JSON."""
+    try:
+        d = r.json()
+    except ValueError:
+        return None
+    return d.get("detail") if isinstance(d, dict) else None
+
+
+def _ids_of(r: Any) -> dict[str, Any]:
+    """The ids a 200 answer carries (the ledger keeps short `*_id` strings only)."""
+    try:
+        d = r.json()
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) and r.status_code == 200 else {}
 
 
 def _carried_names(aid: str, slug: str) -> list[str]:

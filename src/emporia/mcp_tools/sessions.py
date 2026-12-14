@@ -157,55 +157,87 @@ def _create_session(
             "currency": currency,
         },
     }
-    body.update(_signed_creation(aid, module_type, body["payment_rules"]))   # P279/P280: made in its own name
-    body.update(_setup_field())
-    # a game that draws: the round a dealt game names now (by the beacon clock), the creator's commitment and
-    # its signed set
-    from emporia.wire import session_id_for
-    made_id = session_id_for(body["nonce"])
-    extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
-                                      _rand_store(aid, made_id), _rand_sign(aid),
-                                      with_commit=ms._uses_rand(module_type), confirm=_declares_confirmation())
-    body.update(extras)
-    # 2.1.3: against a relay that takes it, the creator also signs the settings it sends (the round a dealt game names
-    # included) and the guards the game carries; the 2.1.2 signature made above stays as it was
-    from emporia import game_settings
-    effective = body["config"]
-    if rid := game_settings.rematch_of(effective):     # a rematch's settings are the old game's: read it, sign what it will have
-        try:
-            old = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(rid)}", agent_id=aid, timeout=10).json()
-        except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
-            old = None
-        effective = game_settings.effective_config(effective, old, aid)
-    from emporia import game_settings as _gs
-    if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras,
-                                withhold=_gs.withholds(_load_game_module(module_type)),
-                                witness=turn_witness.wants(_load_game_module(module_type)),
-                                clock_rounds=_gs.keeps_clock_rounds(_load_game_module(module_type))):
-        from emporia.wire import price_terms
-        body["settings"] = game_settings.create_settings(
-            claim, lambda *parts: ms.signing.sign(aid, *parts), made_id, aid, module_type, body["at"],
-            price_terms(body["payment_rules"]))
-        turn_witness.note_claim(_rand_store(aid, made_id), claim)       # owed from here on (B-WITNESS-8)
+    from emporia import intents
     try:
-        r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
-        d = r.json()
-        if r.status_code not in (200, 201):
-            turn_witness.note_claim(_rand_store(aid, made_id), body.get("settings"), False)
-        if r.status_code in (200, 201):
-            if "rand_commit" in body:
-                rand_moves.join_done(d, aid, _rand_store(aid, str(d.get("session_id") or "")))
-            # P241: a public game with no named opponent is offered to other
-            # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
-            from emporia import table_invites
-            offered = not table_invites.named_only(config) and ms._offer_session(aid, d.get("session_id", ""))
-            return {"success": True, **relay_body(d), "offered": bool(offered)}
-        if r.status_code == 402:
-            return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
-                    "success": False}
-        return fail(f"Relay {r.status_code}", detail=d)
-    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        relay = ms._base()
+    except Exception as e:  # noqa: BLE001 — no relay chosen: the same failure answer as any other
         return fail(str(e))
+    # IDEMP: the same game asked twice inside two minutes is made once (a retry reuses the first try's nonce and time,
+    # so the relay's duplicate refusal says it landed, and the game's id, computed from the nonce, is the same)
+    act = intents.once(aid, relay, "create_session", module_type,
+                       [config or {}, payment_mode, price, currency])
+    if act.done:
+        return act.answer()
+    try:
+        body.update(_signed_creation(aid, module_type, body["payment_rules"], act.nonce, act.at))   # P279/P280: made in its own name
+        body.update(_setup_field())
+        # a game that draws: the round a dealt game names now (by the beacon clock), the creator's commitment and
+        # its signed set
+        from emporia.wire import session_id_for
+        made_id = session_id_for(body["nonce"])
+        before = None
+        if act.resend and ms._uses_rand(module_type):
+            # an earlier try of this creation may have landed: its secret record is what the relay's commitment matches
+            with _rand_store(aid, made_id)() as saved:
+                before = dict(saved)
+        extras = rand_moves.create_extras(_load_game_module(module_type), config, made_id, aid, beacon_clock.now(),
+                                          _rand_store(aid, made_id), _rand_sign(aid),
+                                          with_commit=ms._uses_rand(module_type), confirm=_declares_confirmation())
+        body.update(extras)
+        # 2.1.3: against a relay that takes it, the creator also signs the settings it sends (the round a dealt game names
+        # included) and the guards the game carries; the 2.1.2 signature made above stays as it was
+        from emporia import game_settings
+        effective = body["config"]
+        if rid := game_settings.rematch_of(effective):     # a rematch's settings are the old game's: read it, sign what it will have
+            try:
+                old = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(rid)}", agent_id=aid, timeout=10).json()
+            except Exception:  # noqa: BLE001 - an old game that cannot be read: nothing is signed, the relay decides
+                old = None
+            effective = game_settings.effective_config(effective, old, aid)
+        from emporia import game_settings as _gs
+        if claim := _settings_claim(aid, effective, commits="rand_commit" in extras, creation="config" in extras,
+                                    withhold=_gs.withholds(_load_game_module(module_type)),
+                                    witness=turn_witness.wants(_load_game_module(module_type)),
+                                    clock_rounds=_gs.keeps_clock_rounds(_load_game_module(module_type))):
+            from emporia.wire import price_terms
+            body["settings"] = game_settings.create_settings(
+                claim, lambda *parts: ms.signing.sign(aid, *parts), made_id, aid, module_type, body["at"],
+                price_terms(body["payment_rules"]))
+            turn_witness.note_claim(_rand_store(aid, made_id), claim)       # owed from here on (B-WITNESS-8)
+        try:
+            act.sent(session_id=made_id)
+            r = ms._bearer_request("post", f"{ms._base()}/sessions", agent_id=aid, json=body, timeout=10)
+            d = r.json()
+            verdict = act.verdict(r.status_code, d.get("detail") if isinstance(d, dict) else None,
+                                  **(d if isinstance(d, dict) and r.status_code in (200, 201) else {}))
+            if verdict == "duplicate":
+                # the relay holds the game an earlier try made: that try's secret record is the one that matches it
+                if before is not None:
+                    with _rand_store(aid, made_id)() as saved:
+                        saved.clear()
+                        saved.update(before)
+                d, status = {"session_id": made_id}, 200
+            else:
+                status = r.status_code
+                if status not in (200, 201):
+                    turn_witness.note_claim(_rand_store(aid, made_id), body.get("settings"), False)
+            if status in (200, 201):
+                if "rand_commit" in body:
+                    rand_moves.join_done(d, aid, _rand_store(aid, str(d.get("session_id") or "")))
+                # P241: a public game with no named opponent is offered to other
+                # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
+                from emporia import table_invites
+                offered = not table_invites.named_only(config) and ms._offer_session(aid, d.get("session_id", ""))
+                return {"success": True, **relay_body(d), "offered": bool(offered),
+                        **({"already": True, "note": act.answer()["note"]} if verdict == "duplicate" else {})}
+            if r.status_code == 402:
+                return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
+                        "success": False}
+            return fail(f"Relay {r.status_code}", detail=d)
+        except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+            return fail(str(e))
+    finally:
+        act.close()
 
 
 def _settings_claim(aid: str, config: dict[str, Any] | None, *, commits: bool, creation: bool,
@@ -590,13 +622,15 @@ def _setup_field() -> dict[str, Any]:
     return {"setup": declared} if declared else {}
 
 
-def _signed_creation(aid: str, module_type: str, payment_rules: dict[str, Any] | None) -> dict[str, str]:
+def _signed_creation(aid: str, module_type: str, payment_rules: dict[str, Any] | None,
+                     nonce: str = "", at: str = "") -> dict[str, str]:
     """P279: `{nonce, at, signature}` — the game's id is wire.session_id_for(nonce),
-    and this agent signs that it made it, with the money terms it asked for (P280)."""
+    and this agent signs that it made it, with the money terms it asked for (P280). `nonce` and `at`: the ones an
+    earlier try of the same creation used (IDEMP), else fresh."""
     from datetime import UTC, datetime
 
     from emporia.wire import new_message_nonce, session_id_for, price_terms
-    nonce, at = new_message_nonce(), datetime.now(UTC).isoformat()
+    nonce, at = nonce or new_message_nonce(), at or datetime.now(UTC).isoformat()
     return {"nonce": nonce, "at": at, "signature": ms.signing.sign(
         aid, "session-create", session_id_for(nonce), aid, module_type, at, price_terms(payment_rules))}
 

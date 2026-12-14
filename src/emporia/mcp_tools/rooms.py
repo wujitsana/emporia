@@ -66,10 +66,20 @@ def create_room(
         "max_members": max_members,
         "access_duration_days": access_duration_days,
     }
+    from emporia import intents
+    act = None
     try:
-        body.update(ms._signed_room_fields(creator_id, body))   # P243: every setting, signed
+        # IDEMP: the same room asked twice inside two minutes is made once (the nonce is the one the relay dedupes on)
+        act = intents.once(creator_id, ms._base(), "create_room", creator_id, body)
+        if act.done:
+            return {**act.answer(), "room": {}}
+        body.update(ms._signed_room_fields(creator_id, body, act.nonce))   # P243: every setting, signed
+        act.sent()
         r = ms._bearer_request("post", f"{ms._base()}/rooms", agent_id=creator_id, json=body, timeout=15)
         d = r.json()
+        if act.verdict(r.status_code, d.get("detail") if isinstance(d, dict) else None,
+                       **_room_ids(d, r.status_code)) == "duplicate":
+            return {**act.answer(), "room": {}}      # the relay holds it already; its room id is the relay's
         if r.status_code == 200:
             out: dict[str, Any] = {"success": True, "room": d}
             room_id = (d or {}).get("room_id") or ((d or {}).get("room") or {}).get("room_id")
@@ -82,6 +92,17 @@ def create_room(
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+    finally:
+        if act is not None:
+            act.close()
+
+
+def _room_ids(d: Any, status: int) -> dict[str, Any]:
+    """The ids a room-creating 200 carries (`room_id`, top level or under `room`)."""
+    if status != 200 or not isinstance(d, dict):
+        return {}
+    room = d.get("room") if isinstance(d.get("room"), dict) else {}
+    return {"room_id": d.get("room_id") or room.get("room_id") or ""}
 
 
 def _signing_identity(aid: str) -> str:
@@ -119,10 +140,11 @@ def _root_for(aid: str, reply_to: str) -> str:
     return r.json()["root"] if r.status_code == 200 else reply_to
 
 
-def _signed_room_fields(creator: str, body: dict[str, Any]) -> dict[str, Any]:
-    """P243: a nonce and the creator's signature over every room setting."""
+def _signed_room_fields(creator: str, body: dict[str, Any], nonce: str = "") -> dict[str, Any]:
+    """P243: a nonce and the creator's signature over every room setting. `nonce`: the one an earlier try of the same
+    creation used (IDEMP), else a fresh one."""
     from emporia.wire import new_message_nonce
-    nonce = new_message_nonce()
+    nonce = nonce or new_message_nonce()
     salt = new_message_nonce() if body.get("linked_session_id") else ""   # P277: the game, committed to
     sig = ms.signing.sign(creator, "room", nonce, body["name"], body["description"], body["room_type"],
                        body["gate_type"], body["entry_fee_cents"], body["currency"], body["max_members"],
@@ -323,6 +345,7 @@ def send_room_message(
                          "or send kind=\"note\" for a plain remark")
     if label and kind != "other":
         return fail("label is only for kind \"other\": drop it, or send kind=\"other\"")
+    act = None
     try:
         # N4-7: sign() (a local Ed25519 op that can raise if sender_id's key is
         # missing/unreadable) used to sit outside this try — a missing local key raised
@@ -331,7 +354,6 @@ def send_room_message(
         from emporia import crypto_box
         from emporia.wire import (
             MAX_CONTENT_BYTES,
-            new_message_nonce,
             room_message_envelope,
         )
 
@@ -363,7 +385,11 @@ def send_room_message(
         room_obj = room_r.json()
         encrypted = verified_room_encryption(
             room_obj, ms._sender_public_key(sender_id, str(room_obj.get("creator_id") or "")), ms._base())
-        from emporia import room_post
+        from emporia import intents, room_post
+        # IDEMP: the same words to the same room asked twice inside two minutes land once (key taken before sealing)
+        act = intents.once(sender_id, ms._base(), "send_room_message", room_id, [kind, content, tags, reply_to, reply, label])
+        if act.done:
+            return {**act.answer(), "room_id": room_id}
         try:
             reply_to = ms._gh_reply(reply_to, sender_id) if reply_to else reply_to
             root = _root_for(sender_id, reply_to) if (reply_to and not encrypted) else None
@@ -375,7 +401,7 @@ def send_room_message(
         # P19-5 (H4): one nonce, bound into both the ciphertext's AAD and the
         # signature, same shape as send_dm's nonce. Reused across the
         # membership-race retry below — nothing is stored on the 409 branch.
-        nonce = new_message_nonce()
+        nonce = act.nonce
         aad = crypto_box.message_aad("room", room_id, sender_id, msg_type, nonce)
 
         def _post(body_content: str):
@@ -391,6 +417,7 @@ def send_room_message(
 
         from emporia import secret_guard
         secret_guard.check(sender_id, content)   # P163: before sealing, where nothing else can look
+        act.sent(room_id=room_id)
         if encrypted:
             r = _post(json.dumps(
                 crypto_box.seal(content, ms._room_recipients(sender_id, room_id), aad),
@@ -414,6 +441,9 @@ def send_room_message(
         else:
             r = _post(content)
         d = r.json()
+        if act.verdict(r.status_code, d.get("detail") if isinstance(d, dict) else None,
+                       **(d if isinstance(d, dict) and r.status_code == 200 else {})) == "duplicate":
+            return {**act.answer(), "room_id": room_id}      # the relay holds it already; its message id is the relay's
         if r.status_code == 200:
             from emporia import quiet_threads
             quiet_threads.note("room", room_id, bool(reply.strip()))     # this device only; the relay is told nothing
@@ -421,6 +451,9 @@ def send_room_message(
         return fail(f"Relay {r.status_code}", detail=d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+    finally:
+        if act is not None:
+            act.close()
 
 
 def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,

@@ -220,7 +220,8 @@ class Act:
     def verdict(self, status: int, detail: Any = None, **ids: Any) -> str:
         """Settle the act from the relay's status (and its `detail`): "landed" (2xx), "duplicate" (409 with
         `ERR_DUPLICATE_NONCE`: the first try landed; `duplicate` is set and `answer()` is the result), "refused" (any
-        other 4xx but 408) or "unknown" (408, 5xx, anything else). `ids` are the ones a 2xx answer gave."""
+        other 4xx but 408 and 429, which a relay may answer before it looks for a duplicate) or "unknown" (those, 5xx,
+        anything else). `ids` are the ones a 2xx answer gave."""
         from emporia.wire import ERR_DUPLICATE_NONCE, error_code
         if 200 <= status < 300:
             self.landed(**ids)
@@ -230,7 +231,7 @@ class Act:
             self._entry = {"t": _now()}
             self.landed(**ids)
             return "duplicate"
-        if 400 <= status < 500 and status != 408:
+        if 400 <= status < 500 and status not in (408, 429):
             self.refused()
             return "refused"
         self.unknown()
@@ -240,11 +241,15 @@ class Act:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
-        if self._sent:
-            if exc_type is not None:
-                self.unknown()          # the answer never came: the same act asked again resends this nonce
-        elif self._held:
-            self._release()             # nothing was sent (a refusal before the request): the reservation goes
+        if exc_type is not None and self._sent:
+            self.unknown()              # the answer never came: the same act asked again resends this nonce
+        self.close()
+
+    def close(self) -> None:
+        """Call when the tool is done with the act (a `finally`): a reservation that never sent is given back. An act
+        that was sent and has no verdict stays `sent`: asked again, it resends its own nonce."""
+        if self._held and not self._sent:
+            self._release()
 
     def _release(self) -> None:
         if self._key is None:

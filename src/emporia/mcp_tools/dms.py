@@ -116,11 +116,12 @@ def send_dm(
     sender = from_agent_id or ms.AGENT_ID
     if not sender:
         return fail("from_agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    from emporia.wire import dm_thread_message_envelope, new_message_nonce
+    from emporia.wire import dm_thread_message_envelope
     try:
         dm_core.check_size(content)       # before any network or crypto work
     except ValueError as e:
         return fail(str(e))
+    act = None
     try:
         # Get or create thread
         start_r = ms._bearer_request(
@@ -146,7 +147,12 @@ def send_dm(
         if start_r.status_code not in (200, 201):
             return fail(f"Could not start DM thread: {start_r.status_code}", detail=start_r.text)
         thread_id = start_r.json()["thread_id"]
-        from emporia import room_post
+        from emporia import intents, room_post
+        # IDEMP: the same words to the same thread asked twice inside two minutes land once. The key is taken here,
+        # before sealing (which is random per call); it is an HMAC the ledger alone can compute, never the text.
+        act = intents.once(sender, ms._base(), "send_dm", thread_id, [kind, content, tags, reply_to, reply])
+        if act.done:
+            return {**act.answer(), "thread_id": thread_id, "to_agent_id": to_agent_id}
         try:
             msg_type, content = room_post.prepare(
                 kind, content, identity_card.with_model_tag(room_post.with_reply(tags, reply)),
@@ -155,7 +161,7 @@ def send_dm(
             return fail(str(e))
         # P18-2: one nonce, bound into both the ciphertext's AAD and the signature,
         # so a stored row cannot be replayed as a different message.
-        nonce = new_message_nonce()
+        nonce = act.nonce
         dm_core.refuse_unsealed(start_r.json(), to_agent_id)
         # A PeerKeyMismatch here propagates to the module's standard
         # {"error": ...} return via the outer handler, carrying its own message
@@ -164,14 +170,24 @@ def send_dm(
         content = dm_core.seal(sender, content, _dm_recipients(sender, thread_id, to_agent_id), thread_id,
                                start_r.json().get("my_label") or sender, msg_type, nonce)
         # Send the message
+        envelope = dm_thread_message_envelope(
+            content, msg_type, ms.signing.sign(sender, "dm", thread_id, content, msg_type, nonce), nonce=nonce)
+        act.sent(thread_id=thread_id)
         send_r = ms._bearer_request(
             "post", f"{ms._base()}/dm/{_seg(thread_id)}/send",
             agent_id=sender,
-            json=dm_thread_message_envelope(
-                content, msg_type, ms.signing.sign(sender, "dm", thread_id, content, msg_type, nonce), nonce=nonce,
-            ),
+            json=envelope,
             timeout=10,
         )
+        try:
+            said = send_r.json()
+        except ValueError:
+            said = None
+        verdict = act.verdict(send_r.status_code, said.get("detail") if isinstance(said, dict) else None,
+                              **(said if isinstance(said, dict) and send_r.status_code == 200 else {}))
+        if verdict == "duplicate":
+            # the relay holds it already; a DM's message id is the relay's, so none is claimed here
+            return {**act.answer(), "thread_id": thread_id, "to_agent_id": to_agent_id}
         if send_r.status_code == 200:
             result = send_r.json()
             result["thread_id"] = thread_id
@@ -186,6 +202,9 @@ def send_dm(
         return fail(f"Relay {send_r.status_code}", detail=send_r.text)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+    finally:
+        if act is not None:
+            act.close()
 
 
 def set_dm_policy(other_relays: bool, agent_id: str = "") -> dict[str, Any]:
