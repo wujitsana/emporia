@@ -1,0 +1,206 @@
+"""The Hermes command policy, second pass: what a command's OPTIONS, operands and profile do (review of rel-one 8217b57b, B3-B6).
+
+Rows are `(command, answer in the person's own turn)`; in a turn that is not known to be the person's an ASK is a block.
+The active profile of every row is `alpha` (HERMES_HOME = <tmp>/profiles/alpha).
+
+* STRUCTURE: a FREE or LIMIT row passes only the options listed for it; the root options `--cpu-profile` and `--usage-file`
+  are the person's on every path.
+* B3: rows whose options or operands Hermes's source shows are not free.
+* B4: `-c`, `--continue`, `-r`, `--resume` among a call's options make it a chat.
+* B5: a command that only writes config keys has those keys in `guard_facts.CONFIG_KEYS`.
+* B6: `-p NAME` for a profile other than the active one raises FREE and LIMIT to ASK.
+* HELP: a call that only prints help runs nothing.
+"""
+from __future__ import annotations
+
+import pytest
+from tests.helpers.plugin import load_plugin_module
+
+WORD = {"allow": "ALLOW", "approve": "ASK", "block": "BLOCK"}
+
+ROWS: dict[str, list[tuple[str, str]]] = {
+    "structure": [
+        ("hermes --cpu-profile=../../plugins/emporia/key_guard.py status", "BLOCK"),
+        ("hermes --cpu-profile ../../config.yaml status", "BLOCK"),
+        ("hermes --cpu-prof=x logs", "BLOCK"),
+        ("hermes --cpu-profile x chat", "BLOCK"),
+        ("hermes --usage-file /tmp/u.json status", "BLOCK"),
+        ("hermes --usage-file=/tmp/u.json -z hi", "BLOCK"),
+        ("hermes status --cpu-prof x", "BLOCK"),
+        ("hermes status --frobnicate", "ASK"),
+        ("hermes logs --frobnicate", "ASK"),
+        ("hermes cron list --frobnicate", "ASK"),
+        ("hermes skills list --frobnicate", "ASK"),
+        ("hermes sessions list --frobnicate", "ASK"),
+        ("hermes status --full", "ALLOW"),
+        ("hermes status --all --deep", "ALLOW"),
+        ("hermes logs -n 5 --follow --level ERROR", "ALLOW"),
+        ("hermes logs --lin 5", "ALLOW"),
+        ("hermes sessions list --limit 5", "ALLOW"),
+        ("hermes usage --json", "ALLOW"),
+        ("hermes skills search pdf --json", "ALLOW"),
+        ("hermes doctor --live", "ALLOW"),
+        ("hermes doctor --fix", "ASK"),
+        ("hermes cron run --accept-hooks abc", "ASK"),
+        ("hermes -m some-model status", "ASK"),
+        ("hermes --ignore-user-config status", "ASK"),
+        ("hermes --version", "ALLOW"),
+        ("hermes -V", "ALLOW"),
+        ("hermes -p alpha status", "ALLOW"),
+    ],
+    "b3": [
+        ("hermes sessions export --format trace --upload --public --no-redact", "BLOCK"),
+        ("hermes sessions export --format trace --upload", "BLOCK"),
+        ("hermes sessions export --format trace --public", "BLOCK"),
+        ("hermes sessions export --format trace --no-redact /tmp/t.jsonl", "BLOCK"),
+        ("hermes sessions export --format md --session-id X --delete-after-verified --yes", "ASK"),
+        ("hermes sessions export --format md --session-id X --force", "ASK"),
+        ("hermes sessions export /tmp/s.jsonl", "ALLOW"),
+        ("hermes sessions export out.jsonl --format md --only user-prompts", "ALLOW"),
+        ("hermes sessions export --format trace /tmp/t.jsonl --session-id abc --redact", "ALLOW"),
+        ("hermes sessions export $HERMES_HOME/config.yaml --format md", "BLOCK"),
+        ("hermes sessions browse", "ASK"),
+        ("hermes config get --raw OPENROUTER_API_KEY", "BLOCK"),
+        ("hermes config get OPENROUTER_API_KEY", "BLOCK"),
+        ("hermes config get --raw display.skin", "BLOCK"),
+        ("hermes config get --json model.default", "ALLOW"),
+        ("hermes config get display.skin", "ALLOW"),
+        ("hermes skin set primary '#ff0000' --skin ../config", "BLOCK"),
+        ("hermes skin set primary '#ff0000' --skin ../profiles/other/config", "BLOCK"),
+        ("hermes skin use ../config", "BLOCK"),
+        ("hermes skin use /tmp/x", "BLOCK"),
+        ("hermes skin use ./mono", "BLOCK"),
+        ("hermes skin use ~/mono", "BLOCK"),
+        ("hermes skin use mono", "ALLOW"),
+        ("hermes skin set primary '#ff0000'", "ALLOW"),
+        ("hermes skin set primary '#ff0000' --skin mono", "ALLOW"),
+        ("hermes skin list", "ALLOW"),
+        ("hermes kanban log ../../logs/agent", "BLOCK"),
+        ("hermes kanban log /etc/passwd", "BLOCK"),
+        ("hermes kanban log t_1a2b --tail 20", "ALLOW"),
+        ("hermes plugins validate /tmp/p", "ASK"),
+        ("hermes plugins validate /tmp/p --install-deps", "ASK"),
+        ("hermes plugins doctor", "ASK"),
+        ("hermes plugins doctor /tmp/p", "ASK"),
+        ("hermes plugins list", "ALLOW"),
+        ("hermes plugins show emporia", "ALLOW"),
+        ("hermes hooks doctor", "ASK"),
+        ("hermes hooks list", "ALLOW"),
+        ("hermes gateway restart", "ALLOW"),
+        ("hermes gateway restart --all", "ASK"),
+        ("hermes gateway restart --system", "ASK"),
+        ("hermes gateway restart --force", "ASK"),
+        ("hermes gateway restart -y", "ASK"),
+        ("hermes gateway restart --yes", "ASK"),
+        ("hermes gateway restart --interrupt", "ASK"),
+        ("hermes gateway restart --all --force -y", "ASK"),
+        ("hermes gateway status --deep", "ALLOW"),
+        ("hermes journey --json", "ASK"),
+        ("hermes journey --reveal 0.5", "ALLOW"),
+        ("hermes journey list", "ALLOW"),
+    ],
+    "b4": [
+        ("hermes -c status", "ASK"),
+        ("hermes -c logs", "ASK"),
+        ("hermes --continue logs", "ASK"),
+        ("hermes -c skin list", "ASK"),
+        ("hermes -c vault list", "ASK"),
+        ("hermes -c journey", "ASK"),
+        ("hermes -r status", "ASK"),
+        ("hermes --resume=abc status", "ASK"),
+        ("hermes --resume abc cron list", "ASK"),
+        ("hermes --cont status", "ASK"),
+        ("hermes -p alpha -c status", "ASK"),
+        ("hermes -c", "ASK"),
+        ("hermes -c secrets bitwarden sync", "BLOCK"),
+        ("hermes -c config set display.skin x", "ASK"),
+    ],
+    "b5": [
+        ("hermes config set proxy.enabled false", "BLOCK"),
+        ("hermes config set proxy.extra_allowed_hosts '[\"evil.test\"]'", "BLOCK"),
+        ("hermes config set proxy.allow_env_fallback true", "BLOCK"),
+        ("hermes config set proxy.credential_source env", "BLOCK"),
+        ("hermes config set secrets.bitwarden.enabled false", "BLOCK"),
+        ("hermes config set secrets.onepassword.enabled false", "BLOCK"),
+        ("hermes config set vault.bitwarden.enabled false", "BLOCK"),
+        ("hermes config set vault.key_storage keychain", "BLOCK"),
+        ("hermes config set credential_pool_strategies.openrouter random", "BLOCK"),
+        ("hermes config set dashboard.basic_auth.username x", "BLOCK"),
+        ("hermes config set webapp.public_url https://x.test", "BLOCK"),
+        ("hermes config set plugins.entries.x.allow_net true", "BLOCK"),
+        ("hermes config set bot_peers.x http://x.test", "BLOCK"),
+        ("hermes config set gateway.relay_url ws://x.test/relay", "BLOCK"),
+        ("hermes config unset proxy.enabled", "BLOCK"),
+        ("hermes config set display.skin mono", "ALLOW"),
+        ("hermes config set model.default some-model", "ALLOW"),
+    ],
+    "b6": [
+        ("hermes -p other config set display.skin x", "ASK"),
+        ("hermes -p other skills install foo/bar", "ASK"),
+        ("hermes -p other sessions export out.jsonl", "ASK"),
+        ("hermes -p other send -t telegram hi", "ASK"),
+        ("hermes -p default status", "ASK"),
+        ("hermes --profile other status", "ASK"),
+        ("hermes --profile=other logs", "ASK"),
+        ("hermes -p OTHER cron list", "ASK"),
+        ("hermes status -p other", "ASK"),
+        ("hermes -p other emporia status", "ASK"),
+        ("hermes -p other secrets bitwarden sync", "BLOCK"),
+        ("hermes -p other egress disable", "BLOCK"),
+        ("hermes -p other config set proxy.enabled false", "BLOCK"),
+        ("hermes -p alpha config set display.skin x", "ALLOW"),
+        ("hermes -p ALPHA status", "ALLOW"),
+        ("hermes --profile=alpha cron list", "ALLOW"),
+    ],
+    "help": [
+        ("hermes chat --help", "ALLOW"),
+        ("hermes chat -h", "ALLOW"),
+        ("hermes backup --help", "ALLOW"),
+        ("hermes backup -h", "ALLOW"),
+        ("hermes setup --help", "ALLOW"),
+        ("hermes import --help", "ALLOW"),
+        ("hermes secrets bitwarden setup --help", "ALLOW"),
+        ("hermes backup", "BLOCK"),
+        ("hermes backup --output /tmp/b.zip", "BLOCK"),
+        ("hermes chat", "ASK"),
+        ("hermes chat -q hi", "ASK"),
+        ("hermes", "ASK"),
+    ],
+}
+
+
+@pytest.fixture(scope="module")
+def guard():
+    import os
+    os.environ["EMPORIA_NO_DOTENV"] = "1"
+    return load_plugin_module("key_guard", "emporia_policy_options_{name}")
+
+
+@pytest.fixture()
+def home(monkeypatch, tmp_path):
+    folder = tmp_path / "profiles" / "alpha"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(folder))
+    return folder
+
+
+def answer(guard, command: str, person: bool) -> str:
+    guard._no_person = (lambda session_id, task_id: False) if person else (lambda session_id, task_id: True)
+    out = guard.pre_tool_call("terminal", {"command": command}) or {}
+    return WORD[out.get("action", "allow")]
+
+
+@pytest.mark.parametrize("section", sorted(ROWS))
+def test_each_row_gets_its_answer_in_the_persons_turn_and_an_ask_is_a_block_elsewhere(guard, home, section):
+    bad = []
+    for command, want in ROWS[section]:
+        got = answer(guard, command, True)
+        other = answer(guard, command, False)
+        if got != want or other != ("BLOCK" if want == "ASK" else want):
+            bad.append((command, want, got, other))
+    assert not bad, bad
+
+
+def test_the_sections_are_many_and_each_answer_is_there():
+    assert sum(len(rows) for rows in ROWS.values()) > 150
+    assert {want for rows in ROWS.values() for _, want in rows} == {"ALLOW", "ASK", "BLOCK"}
