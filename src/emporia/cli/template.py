@@ -287,7 +287,7 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
     chosen = set(sc.CHOICES) if chosen_all else {k for k, v in flags.items() if v}
     if getattr(args, "rounds_recommended", False):
         chosen.discard("rounds")
-    heading(f"Settings installed for {name}", "Each line: the value, why, and how to change or undo it.")
+    heading(f"Settings installed for {name}", "Each line: what it is set to, and how to change it." if _TTY else "")
     keys = "env" if dotenv.get("EMPORIA_KEY_STORAGE") == "env" else "files"
     for line in sc.installed_lines(dotenv, role=role, keys=keys, wallets=wallets, rounds=rounds, chosen=chosen,
                                    name=name, accepts=accepts,
@@ -295,7 +295,7 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
                                    self_review="on" if _review_is_on(
                                        installer().load_yaml(profile / "config.yaml")
                                        if (profile / "config.yaml").exists() else {}) else "off",
-                                   notices=(_notices_state(profile).get("choice") or "")):
+                                   notices=(_notices_state(profile).get("choice") or ""), collapse_defaults=True):
         print(localize(line))
     from emporia import desktop_control as _dc
     print("  " + _dc.doctor_line(_dc.detection(profile))[1])        # which desktop-control tools are on, what is refused
@@ -305,7 +305,8 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
                                 f"{R.estimate(rounds).split(': ', 1)[1]} Turn them off: emporia rounds off"))
     print(localize(f"\n  Keep a recovery key, so a lost key is not the end of {name}: "
                    f"emporia agent recovery-key --agent {name} --out PATH"))
-    print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
+    if _TTY:
+        print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
 
 
 #: The people's guide to making an agent; setup's closing blocks point at it.

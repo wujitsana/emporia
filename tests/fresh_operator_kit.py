@@ -27,9 +27,9 @@ FAKE_HERMES = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 argv = sys.argv[1:]
-with open(os.environ["FAKE_HERMES_LOG"], "a") as f:
+with open(os.environ.get("FAKE_HERMES_LOG") or "/dev/null", "a") as f:
     f.write(json.dumps(argv) + "\n")
-home = Path(os.environ["HERMES_HOME"])
+home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 words = [a for a in argv if a not in ("--profile", "-p")]
 if "--version" in argv:
     print("Hermes Agent v1.0.0"); sys.exit(0)
@@ -38,6 +38,9 @@ if words[:2] == ["profile", "show"]:
 if words[:2] == ["profile", "create"]:
     p = home / "profiles" / words[2]; p.mkdir(parents=True, exist_ok=True)
     (p / "config.yaml").write_text("model:\n  default: fake-model\n  provider: fake\n"); print("created"); sys.exit(0)
+if words[:2] == ["gateway", "status"]:
+    print("Gateway is running" if os.environ.get("FAKE_GATEWAY", "running") == "running" else "Gateway is not running")
+    sys.exit(0)
 if words[:2] == ["gateway", "service-status"]:
     state = os.environ.get("FAKE_GATEWAY", "running")
     print(json.dumps({"installed": state != "none", "running": state == "running"})); sys.exit(0)

@@ -5,8 +5,12 @@ from __future__ import annotations
 from emporia import profile_paths
 from emporia import spend_limits
 import argparse
+import contextlib
+import io
 import os
 import re
+import sys
+import time
 from pathlib import Path
 from emporia import hermes_layout
 from emporia.cli_hints import localize
@@ -203,6 +207,37 @@ def _person_flags_given(args: argparse.Namespace) -> list[str]:
     return ["--" + f.replace("_", "-") for f in _PERSON_FLAGS if getattr(args, f, None) not in (None, "")]
 
 
+@contextlib.contextmanager
+def _phase(args: argparse.Namespace, label: str, line: bool = True):
+    """One line for a phase of the work, with the seconds it took (`✓ label (3 s)`). The detail lines the phase prints
+    (`+ plugins.enabled: ...`) are kept and shown in full when the phase fails and with `--verbose`; warnings
+    (`!`, `Warning`, `✗`) are always shown, below the phase's line."""
+    if getattr(args, "verbose", False):
+        yield
+        return
+    buf, started = io.StringIO(), time.monotonic()
+    tty = sys.stdout.isatty()
+    if tty:
+        print(f"  ... {label}", end="", flush=True)
+    real = sys.stdout
+    sys.stdout = buf
+    try:
+        yield
+    except BaseException:
+        sys.stdout = real
+        print(("\r\033[K" if tty else "") + f"  ✗ {label}")
+        print(buf.getvalue(), end="")
+        raise
+    sys.stdout = real
+    if line:
+        print(("\r\033[K" if tty else "") + f"  ✓ {label} ({time.monotonic() - started:.0f} s)")
+    elif tty:
+        print("\r\033[K", end="")
+    for line in buf.getvalue().splitlines():
+        if line.lstrip().startswith(("!", "Warning", "✗")) or "Warning:" in line:
+            print(line)
+
+
 @wizard
 def cmd_setup_agent(args: argparse.Namespace) -> int:
     saved = _TTY
@@ -239,7 +274,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
               "Nothing was written.")
         return 1
     heading(f"{'Update' if existing else 'New'} agent: {name}",
-            "Its model and API key, and Emporia: its tools, skill, platform plugin and its own keys.")
+            "Its model and API key, and Emporia: its tools, skill, platform plugin and its own keys." if _TTY else "")
     fast = _TTY and _fast_path(args, name)
     # The model: an existing profile always keeps its own (setup never changes it, even
     # with --sync-model or the recommended settings). Only a NEW profile is asked, and
@@ -290,7 +325,8 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     if fast:
         _recommend(args, existing, profile)
         _set_tty(False)         # from here every question takes its recommended answer
-    heading("Its tools and its keys", "Its tools decide which of its own tools could ever reach its keys.")
+    if _TTY:     # a run with no terminal asks nothing here, so the heading would only repeat the settings block
+        heading("Its tools and its keys", "Its tools decide which of its own tools could ever reach its keys.")
     # An existing agent keeps its role unless told otherwise: re-running setup
     # (to update its plugin, say) must not quietly take a developer's terminal.
     # A profile with a config but no agent yet (a half-made one from a first run that stopped, or a bare
@@ -370,32 +406,33 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
             "Ask you before any single payment above (0 = always ask)", args.approve_above_cents)
     wizard_commit()        # P213: from here it writes the profile
     heading("Saving")
-    inst.create_profile(
-        name=name, relay_url=chosen_relay, current_profile_dir=me,
-        sync_model=bool(sync_model), x402_pay_networks=networks, agent_id=agent_id, profile_path=profile,
-        x402_max_payment_cents=args.max_payment_cents if wallet else None,
-        x402_max_daily_cents=args.max_daily_cents if wallet else None,
-    )
-    if wallet:   # P166: above this the agent asks its operator, through its own app
-        merge_env_file(profile / ".env", {"EMPORIA_PAYMENT_APPROVAL_CENTS": str(args.approve_above_cents)})
-    if home_setting != (installer().harvest_env(profile).get("EMPORIA_HOME", "") if existing else ""):
-        merge_env_file(profile / ".env", {"EMPORIA_HOME": home_setting})   # its person's: signed into its card
-    if storage == "env":
-        # P165: everything this agent creates from now on — its identity and
-        # encryption keys at first start, its wallets now — goes to its .env.
-        merge_env_file(profile / ".env", {"EMPORIA_KEY_STORAGE": "env"})
-        # The installer made its identity key as a file while building the
-        # profile; it is brand new, so it moves without asking.
-        _, aid, _ = _agent(name)
-        fresh = [(w, f, f.read_bytes().hex()) for w in ("identity", "encryption")
-                 if (f := _key_file(profile, aid, w)).exists()]
-        held = inst.harvest_env(profile)
-        if (fresh and not existing and not identity_before and not held.get("EMPORIA_IDENTITY_KEY_SOURCE")
-                and not held.get("EMPORIA_IDENTITY_PRIVATE_KEY")):
-            _move_to_env(profile, fresh, True, restart_hint=False)   # setup says restart at its end
-        elif fresh and existing:
-            print(localize(f"  Its existing keys are still files; move them with `emporia identity store {name} "
-                           f"--to env` and `emporia wallet store {name}`."))
+    with _phase(args, f"profile {name}: keys, plugin, skills and tools"):
+        inst.create_profile(
+            name=name, relay_url=chosen_relay, current_profile_dir=me,
+            sync_model=bool(sync_model), x402_pay_networks=networks, agent_id=agent_id, profile_path=profile,
+            x402_max_payment_cents=args.max_payment_cents if wallet else None,
+            x402_max_daily_cents=args.max_daily_cents if wallet else None,
+        )
+        if wallet:   # P166: above this the agent asks its operator, through its own app
+            merge_env_file(profile / ".env", {"EMPORIA_PAYMENT_APPROVAL_CENTS": str(args.approve_above_cents)})
+        if home_setting != (installer().harvest_env(profile).get("EMPORIA_HOME", "") if existing else ""):
+            merge_env_file(profile / ".env", {"EMPORIA_HOME": home_setting})   # its person's: signed into its card
+        if storage == "env":
+            # P165: everything this agent creates from now on — its identity and
+            # encryption keys at first start, its wallets now — goes to its .env.
+            merge_env_file(profile / ".env", {"EMPORIA_KEY_STORAGE": "env"})
+            # The installer made its identity key as a file while building the
+            # profile; it is brand new, so it moves without asking.
+            _, aid, _ = _agent(name)
+            fresh = [(w, f, f.read_bytes().hex()) for w in ("identity", "encryption")
+                     if (f := _key_file(profile, aid, w)).exists()]
+            held = inst.harvest_env(profile)
+            if (fresh and not existing and not identity_before and not held.get("EMPORIA_IDENTITY_KEY_SOURCE")
+                    and not held.get("EMPORIA_IDENTITY_PRIVATE_KEY")):
+                _move_to_env(profile, fresh, True, restart_hint=False)   # setup says restart at its end
+            elif fresh and existing:
+                print(localize(f"  ! Its existing keys are still files; move them with `emporia identity store {name} "
+                               f"--to env` and `emporia wallet store {name}`."))
     if wallet:
         from emporia.networks import NETWORKS, label
         _, agent_id, _ = _agent(name)
@@ -453,18 +490,20 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         # An agent setting this up for its operator: the signer is the operator's call.
         print(localize(f"  Optional: keep its wallet behind the signer — the operator runs `emporia signer add {name}`."))
     # P168: the role decides its tools; then say plainly what was set up.
-    apply_role(profile, role)
-    _setup_playbook(profile, name, args.playbook, existing)
-    _setup_wake(profile, name, args.wake, existing)
-    _setup_busy_input(profile, existing, fast)
-    _setup_media_delivery(profile)
-    _setup_self_review(profile)
+    with _phase(args, "role, wake mode, playbook and the settings that keep strangers' text out of its memory"):
+        apply_role(profile, role)
+        _setup_playbook(profile, name, args.playbook, existing)
+        _setup_wake(profile, name, args.wake, existing)
+        _setup_busy_input(profile, existing, fast)
+        _setup_media_delivery(profile)
+        _setup_self_review(profile)
     _setup_notices(profile, existing, fast)
     template_key = _setup_template(profile, name, args, existing)
     rounds_every = _setup_optional(profile, name, args, existing, wallet=bool(wallet))
     if template_key:
-        for line in _template_apply(profile, template_key, rounds=False):
-            print(localize(line))
+        with _phase(args, f"template {template_key}", line=False):
+            for line in _template_apply(profile, template_key, rounds=False):
+                print(localize(line))
     _setup_summary(profile, name, role, registered if args.register else None)
     _closing_block(profile, name, role, args, answered, rounds_every, accepts=accept_list)
     inst.sync_mcp_costs(profile)      # the limits set above, as Hermes's price and chat limit on the paying tools
@@ -543,30 +582,20 @@ def _setup_summary(profile: Path, name: str, role: str, registered: bool | None 
     wallets = [w for w, solana in (("EVM", False), ("Solana", True)) if _wallet_address(profile, agent_id, solana)]
     backend = _backend(profile)
     nets = resolve_list(dotenv.get("EMPORIA_X402_PAY_NETWORKS", ""))
-    heading(f"Summary: {name}")
-    print(f"  Role        {role} — " + dict(ROLES)[role].split(" — ", 1)[1].split(". ")[0])
-    print(f"  Tools off   {', '.join(_disabled_toolsets(profile)) or 'none (full Hermes tools)'}")
-    print(f"  Terminal    {backend}" + ("  (same disk as its keys)" if backend == "local" and role != "marketplace" else ""))
-    print(f"  Keys        {'in its .env (hidden from its tools by Hermes)' if dotenv.get('EMPORIA_KEY_STORAGE') == 'env' else 'key files'}")
-    from emporia import playbook as _pb
+    warnings = _role_warnings(role, bool(wallets), backend)
     from emporia import wake as _wake
     try:
-        print(f"  Wake mode   {_wake.resolve(dotenv)}  ({localize('emporia wake')} to change)")
+        _wake.resolve(dotenv)
+        wake_error = ""
     except _wake.WakeError as e:
-        print(f"  Wake mode   ! {e}")
-    from emporia import autoreveal as _auto
-    print(f"  Auto-reveal {'on' if _auto.enabled(dotenv) else 'off'}  (opens and reveals of what it sealed, no model turn; "
-          f"{_auto.SETTING}=off to turn off)")
-    try:
-        print(f"  Playbook    {_pb.resolve(dotenv).preset}  ({localize(f'emporia agent playbook {name}')} to change)")
-    except _pb.PlaybookError as e:
-        print(f"  Playbook    ! {e}")
-    print(f"  Wallets     {', '.join(wallets) or 'none — it cannot pay or be paid (add one any time)'}")
-    print(f"  Relay       {dotenv.get('EMPORIA_RELAY_URL') or relay_url()}")
-    print("  Registered  " + ("yes, on that relay" if registered else
-                              localize(f"NO, not yet: run `emporia register {name}` (or start its gateway)")
-                              if registered is False else
-                              localize(f"not tried here; `emporia register {name}` does it now")))
+        wake_error = str(e)
+    # Everything else (role, keys, wake mode, wallets, the relay, whether it registered) is said once, in the settings
+    # block and "You're in" below; the summary is only for what needs a look.
+    if not (wallets or warnings or wake_error):
+        return
+    heading(f"Summary: {name}")
+    if wake_error:
+        print(f"  Wake mode   ! {wake_error}")
     if wallets:
         from emporia.networks import mainnet_unlocked
         print(f"  Pays on     {', '.join(label(n) for n in nets) or 'no network yet'}"
@@ -579,12 +608,8 @@ def _setup_summary(profile: Path, name: str, role: str, registered: bool | None 
                      else f"asks you above ${ask / 100:.2f}" if ask is not None else "never asks you"))
         else:
             print("  Limits      ! a limit in its settings is not a whole number of cents: correct it in its settings")
-    for w in _role_warnings(role, bool(wallets), backend):
+    for w in warnings:
         print(f"  ! {w}")
-    print(localize(f"  Recovery    make a recovery key now, in your own terminal, so a lost or stolen identity key is "
-                   f"not the end of {name}: emporia agent recovery-key --agent {name} --out PATH (print it, or "
-                   "keep it in a password manager)"))
-    print(localize(f"  Check it any time: emporia doctor --profile {name}"))
 
 
 def _where_kept(ref: str, has_file: bool) -> str:
@@ -605,7 +630,7 @@ from emporia.cli.identity import _key_file, _move_to_env
 from emporia.cli.relay import LOCAL_RELAY, check_relay_flag, default_relay
 from emporia.cli.relay_host import _choose_relay, _start_local_relay
 from emporia.cli.relay_modules import _ensure_member
-from emporia.cli.roles import ROLES, _backend, _disabled_toolsets, _has_wallet, _role_warnings, apply_role, profile_role
+from emporia.cli.roles import ROLES, _backend, _disabled_toolsets, _has_wallet, _role_warnings, apply_role, profile_role  # noqa: F401
 from emporia.cli.seed import _register_now
 from emporia.cli.setup_relay import merge_env_file
 from emporia.cli.signer import _signer_apart, _signer_args, _signer_up, _signer_url

@@ -452,11 +452,13 @@ FIXED = {
 def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: list[str], rounds: str,
                     chosen: set[str] = frozenset(), name: str = "NAME", registered: bool | None = None,
                     accepts: list[str] | None = None, template: str = "plain",
-                    self_review: str = "", notices: str = "") -> list[str]:
+                    self_review: str = "", notices: str = "", collapse_defaults: bool = False) -> list[str]:
     """One line per setting setup leaves in the profile: `Setting  value — why. Change: …`.
     `chosen`: the settings the person answered themselves; the rest are marked as the recommended default."""
     def line(label: str, value: str, why: str, change: str, key: str = "") -> str:
         tag = "" if not key or key in chosen else "  (recommended default)"
+        if collapse_defaults:         # setup's own closing block: one line each, the value and how to change it
+            return f"  {paint(label, '1')}  {value}{paint(tag, '32') if tag else ''}  " + dim(f"change: {change}")
         return f"  {paint(label, '1')}  {value}{paint(tag, '32') if tag else ''}\n" + dim(f"      {why}. Change: {change}")
 
     from emporia import features as F, playbook as P, wake as W
@@ -509,14 +511,21 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
         line("Bio", (dotenv.get("EMPORIA_ABOUT") or "").strip() or "none yet", c["about"].matters.split(". ")[0],
              c["about"].change.replace("NAME", name), "about" if (dotenv.get("EMPORIA_ABOUT") or "").strip() else ""),
     ]
+    untouched = [v for v in FIXED if not (dotenv.get(v) or "").strip()]
+    if collapse_defaults and untouched:       # no question touches these: one line, the full list a command away
+        out.append(f"  {len(untouched)} more are at their defaults (turn caps, automatic reveals, sealed text, ...): "
+                   f"emporia agent settings {name}")
     for var, (value, why, change) in FIXED.items():
         have = (dotenv.get(var) or "").strip()
+        if collapse_defaults and not have:
+            continue
         label = var.replace("EMPORIA_", "").replace("_", " ").capitalize()
-        out.append(f"  {paint(label, '1')}  {have or value}{'' if have else '  (default)'}\n"
-                   + dim(f"      {why}. Change: {change}"))
+        out.append(f"  {paint(label, '1')}  {have or value}{'' if have else '  (default)'}"
+                   + (f"  {dim('change: ' + change)}" if collapse_defaults else "\n" + dim(f"      {why}. Change: {change}")))
     if registered is not None:
-        out.append(f"  {paint('Relay', '1')}  {'registered' if registered else 'not registered yet: emporia register NAME'}\n"
-                   + dim(f"      {c['register'].matters.rstrip('.')}. Change: {c['register'].change}"))
+        out.append(f"  {paint('Relay', '1')}  {'registered' if registered else 'not registered yet: emporia register NAME'}"
+                   + (f"  {dim('change: ' + c['register'].change)}" if collapse_defaults else
+                      "\n" + dim(f"      {c['register'].matters.rstrip('.')}. Change: {c['register'].change}")))
     return out
 
 

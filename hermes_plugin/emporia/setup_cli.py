@@ -821,7 +821,7 @@ def _next_steps(name: str, rt: Path | None = None) -> None:
     """P296: after the restart setup printed, how to see that it worked. First run: the runtime's
     "you're in" block first (`emporia welcome NAME`: read-only, no network)."""
     if rt is not None:
-        _emporia(rt, "welcome", name)
+        _emporia(rt, "welcome", name, "--short")
 
 
 def gateway_state() -> str:

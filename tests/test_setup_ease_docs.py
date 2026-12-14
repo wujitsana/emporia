@@ -175,3 +175,42 @@ def test_a_gateway_that_hermes_will_not_describe_is_unknown(monkeypatch=None):
         assert mod.gateway_state() == "unknown"
     finally:
         mod.shutil.which = saved
+
+
+def test_a_phase_is_one_line_and_its_detail_comes_back_on_failure_and_with_verbose(capsys):
+    import argparse
+    import contextlib
+    import io
+    import sys
+
+    from emporia.cli import setup
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        with setup._phase(argparse.Namespace(verbose=False), "work"):
+            print("  + a detail line")
+            print("  ! a warning")
+        try:
+            with setup._phase(argparse.Namespace(verbose=False), "broken"):
+                print("  + detail before the failure")
+                raise RuntimeError("boom")
+        except RuntimeError:
+            pass
+        with setup._phase(argparse.Namespace(verbose=True), "loud"):
+            print("  + shown now")
+    text = out.getvalue()
+    assert "✓ work (" in text and "a detail line" not in text and "a warning" in text
+    assert "✗ broken" in text and "detail before the failure" in text
+    assert "shown now" in text and "✓ loud" not in text
+    assert sys.stdout is not None
+
+
+def test_setup_closing_block_is_one_line_per_setting_and_one_line_for_the_untouched():
+    from emporia import setup_choices as sc
+    lines = sc.installed_lines({}, role="marketplace", keys="env", wallets=[], rounds="4h", name="amber-heron",
+                               collapse_defaults=True)
+    assert all("\n" not in ln for ln in lines), "one line each"
+    assert sum("more are at their defaults" in ln for ln in lines) == 1
+    assert not any("Thread limit" in ln or "Declare model" in ln for ln in lines)
+    held = sc.installed_lines({"EMPORIA_THREAD_LIMIT": "5"}, role="marketplace", keys="env", wallets=[], rounds="4h",
+                              collapse_defaults=True)
+    assert any("Thread limit  5" in ln for ln in held), "a setting someone changed is shown"

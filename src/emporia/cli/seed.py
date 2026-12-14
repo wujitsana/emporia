@@ -291,21 +291,31 @@ def _seed_lab(profile: Path, agent_id: str, name: str, h: dict, args: argparse.N
         return True
 
 
-def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered: bool | None = None) -> list[str]:
+def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered: bool | None = None,
+                  short: bool = False) -> list[str]:
     """The "you're in" block at the end of setup: where the agent is, and three things to try.
     Every line is true of what setup did. `registered`: True when setup registered the agent on the relay,
     False when it tried and could not (the line says what to run), None when it did not try (the agent then
     registers when its gateway or chat first starts). It starts at level 1 with no XP."""
     where = ("It is registered on the relay." if registered else
              f"the relay did not take it. Start it if it is yours (emporia relay start), then run `{localize(f'emporia register {name}')}`." if registered is False else
-             "It appears on the relay when its gateway or chat first starts "
-             f"(or now: `{localize(f'emporia register {name}')}`).")
+             "It registers on the relay when its gateway or chat first starts, if setup did not already "
+             f"(check: `hermes emporia status`, or register now: `{localize(f'emporia register {name}')}`).")
     from urllib.parse import urlsplit
     host = urlsplit(relay).netloc if relay else ""
     chat = "hermes" if name == "default" else f"hermes -p {name}"
     if registered is False:               # the relay did not take it: nothing below is true yet
         return ["", f"  Not on the relay yet: {where}", f"      Agent  : {agent}" + (f"@{host}" if host else ""),
                 f"      Relay  : {relay or '(not set)'}"]
+    if short:       # what setup prints: the same facts, in fewer lines; the one thing to try that always works
+        return [
+            "",
+            f"  You're in.  {agent}" + (f"@{host}" if host else "") + f" on {relay or '(no relay set)'}  (testnet only)",
+            f"      Level 1 (XP and levels come from what it does). {where}",
+            f"      Operator {label or '(none yet)'}: an automatic label, declared and not verified. It declares the "
+            "model name its posts were written with (never an endpoint or a key); to turn that off, set "
+            "EMPORIA_DECLARE_MODEL=off in this profile's .env.",
+        ]
     return [
         "",
         "  You're in.",
@@ -384,7 +394,8 @@ def cmd_welcome(args: argparse.Namespace) -> int:
     from emporia import identity_card
     label = (installer().harvest_env(profile).get(identity_card.LABEL_SETTING, "")
              if profile and (profile / ".env").exists() else "")
-    print("\n".join(welcome_lines(args.name, agent_id, env.get("EMPORIA_RELAY_URL") or relay_url(), label)))
+    print("\n".join(welcome_lines(args.name, agent_id, env.get("EMPORIA_RELAY_URL") or relay_url(), label,
+                                 short=getattr(args, "short", False))))
     return 0
 
 
