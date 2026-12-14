@@ -388,6 +388,8 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     if not wide:
         doctor_relay_toolsets(rep, cfg)
     doctor_busy_input(rep, cfg, name)
+    from emporia.cli.doctor_autonomy import doctor_autonomy
+    doctor_autonomy(rep, profile, cfg, dotenv)
     doctor_self_review(rep, cfg, name, wake_mode)
     doctor_desktop_control(rep, profile, dotenv, cfg)
     doctor_hermes_version(rep)

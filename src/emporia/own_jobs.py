@@ -27,6 +27,7 @@ ledger before `person-jobs.json`, and `--mark-job` refuses an id held here.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -284,12 +285,29 @@ def _fires_a_day(every_s: int | None) -> float:
     return 1.0 if every_s is None else DAY / every_s
 
 
-def _budget() -> int:
-    raw = os.environ.get("EMPORIA_OWN_JOB_TURNS", "").strip()
+def budget(env: Any = None) -> int:
+    """The person's `own_job_turns`: turns a day for timed jobs (`env`: a profile's settings, default this process's)."""
+    raw = str((os.environ if env is None else env).get("EMPORIA_OWN_JOB_TURNS", "")).strip()
     try:
         return max(0, int(raw)) if raw else DEFAULT_TURNS
     except ValueError:
         return DEFAULT_TURNS
+
+
+_budget = budget
+
+
+def unreadable(folder: Path | None = None) -> bool:
+    """Whether `own-jobs.json` exists and cannot be read as a ledger. It then reads as empty, and the next add writes over it."""
+    folder = folder or _a().store_dir()
+    path = None if folder is None else folder / FILE
+    if path is None or not path.exists():
+        return False
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return True
+    return not (isinstance(data, dict) and isinstance(data.get("jobs", []), list))
 
 
 def _timed_problem(home: Path | None) -> str:
