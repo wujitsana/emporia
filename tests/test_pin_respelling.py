@@ -223,13 +223,24 @@ def test_s3_s6_a_name_no_honest_relay_gives_is_refused_to_pin_or_seal(name):
     assert identity.pinned_signing_key(name, HOME, pub, "", []) == ""
 
 
-def test_s3_hosts_have_one_spelling():
-    from emporia import addresses
+def test_s3_pin_hosts_have_one_spelling_and_signed_hosts_keep_212s_bytes():
+    """The pin identity folds a host (`canonical_pin_host`); the host in a signed or verified string (`canonical_host`) is 2.1.2's
+    function and keeps its exact bytes, so a 2.1.2 relay verifies what this one signs and the other way round (N-1)."""
+    from emporia import addresses, federation_dm
     for h in ["home.example:443", "home.example.", "home.example:0443", "home.example:", "[home.example]", "HOME.example"]:
-        assert addresses.canonical_host(h) == "home.example", h
-    assert addresses.canonical_host("home.example:8443") == "home.example:8443"
-    assert addresses.canonical_host("localhost:80") == addresses.canonical_host("127.0.0.1:80") == "loopback:"
-    assert addresses.canonical_host("home.example:80") == "home.example:80"      # https on port 80 is another relay
+        assert addresses.canonical_pin_host(h) == "home.example", h
+    assert addresses.canonical_pin_host("home.example:8443") == "home.example:8443"
+    assert addresses.canonical_pin_host("localhost:80") == addresses.canonical_pin_host("127.0.0.1:80") == "loopback:"
+    assert addresses.canonical_pin_host("home.example:80") == "home.example:80"      # https on port 80 is another relay
+    assert addresses.same_pin_host("home.example:443", "home.example") and not addresses.same_host("home.example:443", "home.example")
+    # 2.1.2's bytes: lowercase, loopback spellings joined, nothing else
+    for h, old in [("home.example:443", "home.example:443"), ("Home.Example.", "home.example."), ("home.example:", "home.example:"),
+                   ("localhost:8088", "loopback:8088"), ("[::1]:8088", "loopback:8088"), ("[home.example]", "[home.example]")]:
+        assert addresses.canonical_host(h) == old, h
+    for h in ["home.example:443", "home.example."]:      # a 2.1.2-shaped request signed to such a host
+        got = federation_dm._request_bytes("GET", h, "/x", "1", "n", b"")
+        assert got == "\n".join(("emporia:relay-request:v3", "GET", h.lower(), "/x", "1", "n",
+                                 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")).encode()
 
 
 def test_s4_no_canonical_entry_is_a_conflict_the_person_chooses_and_nothing_is_dropped(_keys):

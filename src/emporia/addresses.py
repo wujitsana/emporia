@@ -31,10 +31,22 @@ def _is_local(name: str) -> bool:
 
 
 def canonical_host(host: str) -> str:
-    """One spelling for one relay: `localhost:8088`, `127.0.0.1:8088` and `[::1]:8088` are the same relay; a trailing dot
-    (`home.example.`), an empty port (`home.example:`), leading zeros in a port (`:0443`), brackets around a name (`[home.example]`)
-    and the scheme's default port (`:443` for https, `:80` for a local or private host, which is reached over http: `base_url`)
-    are not part of the name."""
+    """One spelling for one machine's loopback: `localhost:8088`, `127.0.0.1:8088` and `[::1]:8088` are the same relay.
+    This is 2.1.2's exact function and nothing else: it is read into SIGNED and VERIFIED strings (the relay-to-relay request's
+    `to_host`, `federation_dm._request_bytes`) and into keys other releases wrote (room and payee pin files, sign-in origins), so
+    its bytes never change. A name for a pin's identity is `canonical_pin_host`."""
+    host = (host or "").lower()
+    name, _, port = host.rpartition(":") if host.count(":") == 1 or host.startswith("[") else (host, "", "")
+    if not name:
+        name, port = host, ""
+    return f"loopback:{port}" if name in _LOOPBACK else host
+
+
+def canonical_pin_host(host: str) -> str:
+    """`canonical_host`, and one spelling for one relay besides: a trailing dot (`home.example.`), an empty port (`home.example:`),
+    leading zeros in a port (`:0443`), brackets round a name (`[home.example]`) and the scheme's default port (`:443` for https,
+    `:80` for a local or private host, which is reached over http: `base_url`) are not part of the name. Only for a pin's identity
+    (`identity.canonical_agent_id`, the pin ids, `same_agent`): never in a signed or verified string (`canonical_host` is that)."""
     host = (host or "").lower()
     name, _, port = host.rpartition(":") if host.count(":") == 1 or host.startswith("[") else (host, "", "")
     if not name:
@@ -54,6 +66,11 @@ def canonical_host(host: str) -> str:
 
 def same_host(a: str, b: str) -> bool:
     return bool(a) and canonical_host(a) == canonical_host(b)
+
+
+def same_pin_host(a: str, b: str) -> bool:
+    """`same_host` by `canonical_pin_host`: for a pin's identity only."""
+    return bool(a) and canonical_pin_host(a) == canonical_pin_host(b)
 
 
 def own_host() -> str:

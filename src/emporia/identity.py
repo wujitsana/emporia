@@ -487,7 +487,7 @@ def canonical_agent_id(handle: str) -> str:
     n = unicodedata.normalize("NFKC", str(handle or "")).strip().lower()
     if addresses.is_address(n):
         agent, host = addresses.split_address(n)
-        return addresses.address(agent.strip(), addresses.canonical_host(host.strip()))
+        return addresses.address(agent.strip(), addresses.canonical_pin_host(host.strip()))
     return n
 
 
@@ -522,7 +522,7 @@ def _own_host_bare(canonical: str, relay_url: str) -> str:
     from emporia import addresses
     if addresses.is_address(canonical):
         agent, host = addresses.split_address(canonical)
-        if relay_url and addresses.same_host(host, addresses.host_of(relay_url)):
+        if relay_url and addresses.same_pin_host(host, addresses.host_of(relay_url)):
             return agent
     return canonical
 
@@ -782,7 +782,7 @@ def signing_pin_id(agent_id: str, relay_url: str) -> str:
         name, host = addresses.split_address(agent_id)
     else:
         name, host = agent_id, addresses.host_of(relay_url)
-    return addresses.address(name, addresses.canonical_host(host))
+    return addresses.address(name, addresses.canonical_pin_host(host))
 
 
 def _signing_conflicts() -> set[str]:
@@ -1589,7 +1589,7 @@ def encryption_pin_id(agent_id: str, relay_url: str, home_url: str = "") -> str:
     agent_id = canonical_agent_id(agent_id)
     if addresses.is_address(agent_id):         # on the home relay it is the home peer, bare; else it stays an address
         return _own_host_bare(agent_id, home)
-    if not home or addresses.same_host(addresses.host_of(relay_url), addresses.host_of(home)):
+    if not home or addresses.same_pin_host(addresses.host_of(relay_url), addresses.host_of(home)):
         return agent_id
     return signing_pin_id(agent_id, relay_url)
 
