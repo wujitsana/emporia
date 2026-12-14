@@ -16,8 +16,11 @@ time, so the relay's own `ERR_DUPLICATE_NONCE` refusal is the proof that the act
             return act.answer()
 
 Nothing here touches the wire, a relay or a payment. The model never sees a key. No message text is kept: the key
-is an HMAC under a secret held in the ledger itself (a short DM such as "ok" cannot be guessed from the hash), and
-an entry holds the nonce, the signed time, the state and the ids only.
+is an HMAC under a secret held in the ledger itself, and an entry holds the nonce, the signed time, the state and the
+ids only. The secret sits in the same file as the hashes, so the HMAC does not hide a short guessable text ("ok") from
+whoever can read the file: such a reader could confirm a guess. That is no more than reading the agent's keys beside it,
+which the key guard already keeps from an unattended turn; where the keys have moved to a signer and this file stayed,
+the file is the one to guard.
 
 The ledger is one 0600 file per agent next to its keys (`<key>.intents.json`), written atomically under a flock on
 the key folder, as the payment in-flight record is. It is bounded (`MAX_ENTRIES`, `MAX_BYTES`). A ledger that cannot be
