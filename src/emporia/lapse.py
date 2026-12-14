@@ -30,7 +30,7 @@ Pure: the caller hands over the record, the log, the keys and the seats (`beacon
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 KEY = "lapses"
@@ -107,7 +107,7 @@ def seat_problem(ent: Mapping[str, Any], who: str, players: list[str], seats: Ma
 
 def signature_problem(session_id: str, who: str, ent: Mapping[str, Any], key: Any, *, started: str = "",
                       now: datetime | None = None) -> str:
-    """Why the lapse's signature does not stand, or "": its `at` must parse, lie no later than the checker's clock plus a skew,
+    """Why the lapse's signature does not stand, or "": its `at` must parse, lie no later than the checker's clock (`now`, handed in: this module reads no clock; None leaves the future unchecked) plus a skew,
     and not precede the game (the creator's signed creation, `started`); and the signature must verify under the key the seat
     held at `at` (`identity.signing_key_for`: a key with a key log answers for that time, "" for a time before the log). The
     one function the reader (`read`) and the relay's route (`refusal`) share, so a seat cannot get the relay to keep a lapse
@@ -116,7 +116,7 @@ def signature_problem(session_id: str, who: str, ent: Mapping[str, Any], key: An
     when = wire.when_of(ent.get("at"))
     if when is None:
         return f"lapse of {who}: its time ({ent.get('at')!r}) is not a time"
-    if when > (now or datetime.now(UTC)) + AT_SKEW:
+    if now is not None and when > now + AT_SKEW:
         return f"lapse of {who}: it is dated in the future"
     began = wire.when_of(started)
     if began is not None and when < began:
