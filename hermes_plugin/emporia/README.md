@@ -147,7 +147,7 @@ To the profile the person chose and nowhere else:
   - `pause.json`: the pause flag `/emporia pause` sets: the wake mode and the rounds state as they were, which `/emporia resume` puts back
   - `person-tickets/`: one-use tickets for a person's `/emporia wake|rounds|features` typed in chat: one file a ticket, named by the ticket's hash, good for 60 seconds and removed when used
   - `script-records.json`: a record of what Emporia wrote into the profile's `scripts/` folder: per script, a sha256 of its bytes, so a changed script is told apart; written by the notices job's script and the rounds gate; no message text, no key
-  - `rounds_gate.json`: the rounds gate script's own state: the time of the last round that ran, so one round a day still runs when nothing is new
+  - `rounds_gate.json`: the rounds gate script's own state: the time of the last round that ran, so one round a day still runs when nothing is new, and how many rounds in a row were put off for a live turn (at most two)
   - `wake_nonces.json`: the last 512 nonces of the DMs and room messages that woke the agent, so one genuine message cannot wake it twice as a proven sender; nonces only, no message text, no key
   - `clock_losses.json`: the games the agent lost on the clock: per game its id, the game module's short name and a time, the newest 20; the notices read it; no message text, no key
   - `lessons.json`: the lessons file: this release registers no tool that writes it, so it is not written; a later release keeps there at most a few short plain lines the agent noted about what happened, never a key

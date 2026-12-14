@@ -96,3 +96,67 @@ def test_B2_turns_that_each_have_a_waker_still_bring_every_one(monkeypatch, tmp_
     from emporia import autonomy_reads
     assert autonomy_reads.wakers_of([FRIEND, {"wakers": ["carol"]}]) == ("bob", "carol")
     assert autonomy_reads.wakers_of([FRIEND]) == ("bob",)
+
+
+# -- B3: a round is put off a bounded number of firings in a row -------------------------------------------------
+
+@pytest.fixture
+def rounds_home(tmp_path, monkeypatch):
+    from tests import test_rounds_race as rr
+    for table in (rr.rt._origin, rr.rt._kind, rr.rt._halted, rr.rt._stamped, rr.rt._ended):
+        table.clear()
+    monkeypatch.setattr(rr.rt, "_home", lambda: tmp_path)
+    monkeypatch.setattr(rr.rt, "_setting", lambda name: "")
+    return rr, tmp_path
+
+
+def test_B3_a_relay_turn_live_at_every_firing_cannot_starve_the_rounds(rounds_home):
+    rr, home = rounds_home
+    ran = []
+    for k in range(9):
+        rr._game_turn(f"g{k}")                      # a stranger's turn is live at each firing
+        out = rr._round(f"cron_rounds1_{k}")
+        ran.append(out is None)
+    assert ran == [False, False, True] * 3, "put off twice, then the round runs beside the live turn"
+
+
+def test_B3_a_round_that_starts_with_nothing_live_ends_the_run_of_deferrals(rounds_home):
+    rr, home = rounds_home
+    rr._game_turn("g0")
+    assert rr._round("cron_rounds1_0")["action"] == "block"
+    assert rr.tf.deferrals(rr._dir(home)) == 1
+    for table in (rr.rt._kind, rr.rt._origin):
+        table.clear()
+    (rr._dir(home) / "autonomy.json").write_text('{"turns": {}}')
+    assert rr._round("cron_rounds1_1") is None
+    assert rr.tf.deferrals(rr._dir(home)) == 0, "a round that ran starts the count again"
+
+
+def test_B3_the_gate_script_puts_a_round_off_twice_and_lets_the_third_through(tmp_path, capsys):
+    from tests import test_rounds_race as rr
+    g, profile = rr._gate(tmp_path)
+    assert g["MAX_DEFERRALS"] == rr.tf.MAX_DEFERRALS == 2
+    g["wait_for_flight"] = lambda: False             # a relay turn is live through the wait, every firing
+    g["shutil"] = type("NoHermes", (), {"which": staticmethod(lambda name: None)})   # the round that goes on asks no real Hermes
+    g["note_run"](1234.0)
+    out = []
+    for _ in range(3):
+        g["main"]()
+        out.append(capsys.readouterr().out)
+    assert [o.strip() == '{"wakeAgent": false}' for o in out] == [True, True, False], out
+    assert g["deferrals"]() == 2 and g["last_run"]() is not None
+    state = rr._dir(profile) / "rounds_gate.json"
+    assert state.exists() and rr.tf.deferrals(rr._dir(profile)) == 2, "the hook and the gate keep one count"
+
+
+def test_B3_the_count_and_the_last_run_share_one_file_without_losing_each_other(tmp_path):
+    from tests import test_rounds_race as rr
+    g, profile = rr._gate(tmp_path)
+    folder = rr._dir(profile)
+    g["note_run"](100.0)
+    g["count_deferral"]()
+    rr.tf.count_deferral(folder)
+    g["note_run"](200.0)
+    assert g["last_run"]() == 200.0 and g["deferrals"]() == 2 and rr.tf.deferrals(folder) == 2
+    rr.tf.clear_deferrals(folder)
+    assert g["last_run"]() == 200.0 and g["deferrals"]() == 0
