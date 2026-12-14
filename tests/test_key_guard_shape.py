@@ -534,7 +534,7 @@ def test_a_command_with_no_folder_given_is_not_read_in_this_process_s_own(guard,
 
 def test_a_folder_that_holds_every_place_gets_the_folder_rules_message(guard, world):
     """`find ~ -delete`, `tar xf x -C H`, `rm -rf /`: the command is over all of them; one message says the rule."""
-    for command in (f"find {world.H} -name '*.pyc' -delete", f"tar xf /work/a.tar -C {world.H}", "find / -name x",
+    for command in (f"find {world.H} -name '*.pyc' -delete", f"tar xf /work/a.tar -C {world.H}", "find / -name x -delete",
                     f"chmod -R 777 {world.X}/profiles", f"mv /work/a.txt {world.H}/"):
         assert run(guard, "terminal", {"command": command}).get("message") == guard._hermes.DATA_FOLDER, command
     for command in (f"ls -la {world.H}", f"du -sh {world.X}", "ls /", f"grep -rn mode {world.H}/config.yaml", f"cd {world.H} && ls"):
@@ -605,7 +605,7 @@ READS = [
 ]
 NOT_READS = [
     # no command of the table, or not written plainly
-    "rm F", "cp F G", "tee F", "awk '{print}' F", "find D", "xargs cat", "less F", "more F", "xxd F", "git log", "tar tf F",
+    "rm F", "cp F G", "tee F", "awk '{print}' F", "xargs cat", "less F", "more F", "xxd F", "git log", "tar tf F",
     "python3 -c 'print(1)'", "sh -c 'cat F'", "bash F", "cd D", "cd D && cat F", "export X=1", "X=1 cat F", "X=1", "W/cat F",
     "./cat F", "/bin/cat F", "\\cat F", "'cat' F", '"cat" F', "c''at F", "command cat F", "builtin cat F", "exec cat F",
     "env cat F", "nohup cat F", "time cat F", "sudo cat F", "CAT F", "ag x D", "ack x D", "zgrep x F", "uniq F G",
@@ -642,7 +642,7 @@ def test_simple_reader_refuses_everything_else(text):
 def test_the_readers_are_one_table_and_hold_no_command_that_runs_another():
     readers = set(shape.READERS)
     assert {"cat", "grep", "ls", "tail", "head", "jq", "stat", "wc", "sed", "sort", "yq"} <= readers
-    left_out = {"less", "more", "xxd", "tee", "awk", "gawk", "find", "xargs", "parallel", "git", "tar", "rm", "mv", "cp", "dd",
+    left_out = {"less", "more", "xxd", "tee", "awk", "gawk", "xargs", "parallel", "git", "rm", "mv", "cp", "dd",
                 "python3", "perl", "sh", "bash", "env", "command", "builtin", "exec", "cd", "export", "ag", "ack", "zgrep",
                 "ln", "chmod", "curl", "wget", "nohup", "time", "eval", "source", "."}
     assert not readers & left_out
@@ -654,6 +654,56 @@ def test_the_readers_are_one_table_and_hold_no_command_that_runs_another():
     for flags in ("o", "T"):
         assert flags not in shape.READERS["sort"]["short"] and flags not in shape.READERS["sort"]["valued"]
     assert "i" not in shape.READERS["sed"]["short"] and "i" not in shape.READERS["yq"]["short"]
+
+
+FIND_READS = ["find ~ -name notes.md", "find / -type f -name '*.log' -maxdepth 3", "find D -iname 'x*' -o -path 'D/y/*'",
+              "find -L D -mtime -7 -size +1M -newer F -print0", "find D ! -type d -a -mindepth 1 -mmin 5 -empty -print",
+              "find D '(' -name a -o -name b ')' -not -type l"]
+FIND_NOT = ["find D -delete", "find ~ -name pause.json -delete", "find ~ -exec rm {} +", "find D -execdir cat {} ;",
+            "find D -ok rm {} ;", "find D -okdir rm {} ;", "find ~ -fprint P/x", "find D -fprint0 G", "find D -fprintf G x",
+            "find D -fls G", "find D -printf x", "find D -ls", "find D -name", "find D -prune", "find D -regex x",
+            "find -D tree D", "find D -files0-from F", "find D -name x -delete", "find D -name a b",
+            "find D -name a > G", "find D -name a | xargs rm"]
+TAR_NOT = ["tar xzf b.tgz -C ~", "tar tf F", "tar czf b.tgz -C D x", "tar -c --remove-files -f /work/b.tar ~",
+           "tar --to-command='rm x' -xf b.tar", "tar czf b.tgz -T F", "tar czf b.tgz --files-from=F", "tar -czf b.tgz -I 'tee F' x",
+           "tar czf b.tgz --use-compress-program=rm x", "tar czf b.tgz --directory=D x", "tar cf", "tar czf", "tar zc x",
+           "tar uf b.tar x", "tar rf b.tar x", "tar Af b.tar c.tar", "tar df b.tar", "tar czvfx b.tgz x", "tar czf a.tgz -f b.tgz x",
+           "tar --create x", "tar czf b.tgz @c.tar", "tar czf b.tgz --checkpoint-action=exec=x x"]
+
+
+@pytest.mark.parametrize("text", FIND_READS, ids=[r[:50] for r in FIND_READS])
+def test_find_with_only_search_tests_is_a_reader(text):
+    assert shape.simple_reader(text), text
+
+
+@pytest.mark.parametrize("text", FIND_NOT + TAR_NOT, ids=[r[:50] for r in FIND_NOT + TAR_NOT])
+def test_find_that_deletes_runs_or_writes_and_tar_outside_create_are_not_readers(world, text):
+    assert not shape.simple_reader(text, table(), world.W), text
+
+
+def test_tar_create_is_a_reader_only_when_its_file_names_no_place(world):
+    tbl, W = table(), world.W
+    for text in ("tar czf /work/b.tgz x", "tar -czf /work/b.tgz x y", "tar -c -z -f /work/b.tgz x", "tar --create --file=/work/b.tgz x",
+                 "tar cvjf /work/b.tar.bz2 x", "tar cJf - x | head", "tar -cf /work/b.tar x"):
+        assert shape.simple_reader(text, tbl, W), text
+    assert not shape.simple_reader("tar czf /work/b.tgz x"), "no table to judge the file by: not a reader"
+    for text in (f"tar czf {world.P}/x.tgz x", f"tar --create --file={world.C} x", f"tar czf {world.J} x"):
+        assert not shape.simple_reader(text, tbl, W), text
+    assert not shape.simple_reader("tar czf b.tgz x", tbl, world.P), "a relative file in a place's own folder"
+
+
+def test_find_and_tar_pass_the_guard_where_the_folder_above_a_place_is_all_they_name(guard, world):
+    for command in ("find ~ -name notes.md", "find / -type f -name '*.log' -maxdepth 3", f"find {world.H} -name notes.md",
+                    f"tar czf {world.W}/b.tgz {world.P}/logs"):
+        assert run(guard, "terminal", {"command": command}) == {}, command
+    # the shape rule alone refuses nothing for an archive of a folder that holds the places; the keys rule
+    # (`key_guard_hermes`: a whole home archived reaches the keys) is the separate wall for that
+    for command in ("tar czf /work/b.tgz ~", f"tar czf {world.W}/b.tgz {world.H}"):
+        assert not shape.judge("terminal", {"command": command}, world.W, table(), guard.FILE_WRITE_TOOLS), command
+    for command in ("find ~ -name pause.json -delete", "find ~ -exec rm {} +", f"find ~ -fprint {world.P}/x",
+                    f"tar xzf b.tgz -C {world.H}", f"tar czf {world.P}/x.tgz {world.W}",
+                    f"tar -c --remove-files -f {world.W}/b.tar ~", f"tar --to-command='rm x' -xf b.tar -C {world.H}"):
+        assert run(guard, "terminal", {"command": command}).get("action") == "block", command
 
 
 def test_a_tool_is_a_reader_by_its_exact_name_only(guard):

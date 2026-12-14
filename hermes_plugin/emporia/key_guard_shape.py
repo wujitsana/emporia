@@ -792,8 +792,10 @@ _GREP = _row("nirRlLcEFGPvwxhHoqsIazU", "ABCem",
 #: word; `long`: long flags, spelled in full (GNU's unique-prefix forms are not read: `--o` is no flag here);
 #: `long_valued`: long flags with `=VALUE` or the next word; `operands`: how many plain operands at most (-1: any);
 #: `numeric`: `-50` is a count; `free`: every word is an operand (`test`, `echo`); `check`: one more test by name.
-#: Left out on purpose, whatever their flags: `less`, `more`, `xxd`, `tee`, `awk`, `find`, `xargs`, `parallel`,
-#: `git`, `tar`, `ag`, `ack`, `zgrep`, every shell and interpreter, `cd`, `export`, and every wrapper (`env`,
+#: `find` and `tar` are here by their own grammars (`check`, below): `find` with search tests only, `tar` in create mode
+#: only and writing to a file that names no protected place.
+#: Left out on purpose, whatever their flags: `less`, `more`, `xxd`, `tee`, `awk`, `xargs`, `parallel`,
+#: `git`, `ag`, `ack`, `zgrep`, every shell and interpreter, `cd`, `export`, and every wrapper (`env`,
 #: `command`, `builtin`, `exec`, `time`, `nohup`).
 READERS = {
     "cat": _row("nAbsETvet", long="number show-all number-nonblank squeeze-blank show-ends show-tabs show-nonprinting"),
@@ -854,7 +856,16 @@ READERS = {
     "realpath": _row("emLPqsz", long="canonicalize-existing canonicalize-missing logical physical quiet strip no-symlinks",
                      long_valued="relative-to relative-base"),
     "readlink": _row("femnqsvz", long="canonicalize canonicalize-existing canonicalize-missing no-newline"),
+    "find": _row(check="find"), "tar": _row(check="tar"),
 }
+#: `find`: what it may carry. Tests with one value, tests with none, the operators, and the options that come before
+#: the paths. Nothing that deletes, runs a command, or writes a file (`-delete`, `-exec` and its kin, `-fprint*`, `-fls`,
+#: `-printf`) is in any list: a word not here ends it.
+_FIND_VALUED = frozenset("-name -iname -path -ipath -type -maxdepth -mindepth -mtime -mmin -size -newer".split())
+_FIND_PLAIN = frozenset("-empty -print -print0 ! -not -o -a ( )".split())
+_FIND_LEAD = frozenset(("-L", "-H", "-P"))
+#: `tar` in create mode: the letters of a cluster (`czf`, `-czf`), and the long flags.
+_TAR_LETTERS = frozenset("czjJvf")
 #: A sed script that only prints: an address or two (`N`, `$`, `N,M`, `N,+M`, `/re/`) and `p`. No `w`, `e`, `s`, `r`.
 _SED_RE = r"/(?:[^/\\\n]|\\[^\n])*/"
 _SED_PRINT = re.compile(r"(?:(?:\d+|\$|" + _SED_RE + r")(?:,(?:\d+|\$|\+\d+|" + _SED_RE + r"))?)?p")
@@ -933,11 +944,68 @@ def _reader_args(spec: dict, words: list[_Word]):
     return operands, values, seen
 
 
-def _reader_statement(words: list[_Word]) -> bool:
+def _find_ok(args: list[str]) -> bool:
+    """`find` with search tests only: paths (and `-L -H -P`) first, then tests, operators and their values."""
+    i, n = 0, len(args)
+    while i < n and (args[i] in _FIND_LEAD or not (args[i][:1] == "-" or args[i] in ("!", "(", ")"))):
+        i += 1
+    while i < n:
+        w = args[i]
+        if w in _FIND_VALUED:
+            if i + 1 >= n:
+                return False
+            i += 2
+        elif w in _FIND_PLAIN:
+            i += 1
+        else:
+            return False
+    return True
+
+
+def _tar_file(args: list[str]) -> tuple[str | None, bool]:
+    """(the archive file, ok) of `tar` in create mode with only `c z j J v f`, `--create`, `-f FILE`, `--file=FILE`, and
+    plain member names; (None, False) for anything else. A call with no file writes to a default device: not ok."""
+    create, out, i, n = False, None, 0, len(args)
+    while i < n:
+        w = args[i]
+        letters = ""
+        if w == "--create":
+            create = True
+        elif w.startswith("--file="):
+            if out is not None:
+                return None, False
+            out = w[7:]
+        elif w.startswith("--"):
+            return None, False
+        elif w[:1] == "-" and w != "-":
+            letters = w[1:]
+        elif i == 0:
+            letters = w                                      # the old spelling: `czf FILE members`
+        elif w[:1] == "@":
+            return None, False
+        if letters:
+            if not set(letters) <= _TAR_LETTERS or letters.count("f") > 1:
+                return None, False
+            if "f" in letters:
+                if letters[-1] != "f" or i + 1 >= n or out is not None:
+                    return None, False
+                i += 1
+                out = args[i]
+            create = create or "c" in letters
+        i += 1
+    return (out, True) if create and out else (None, False)
+
+
+def _reader_statement(words: list[_Word], table=None, cwd_hint: str = "") -> bool:
     head = words[0]
     spec = READERS.get(head.value) if head.plain else None
     if spec is None or not all(_plain_word(w) for w in words) or any(w.value in _DEFINES for w in words):
         return False
+    if spec["check"] == "find":
+        return _find_ok([w.value for w in words[1:]])
+    if spec["check"] == "tar":
+        out, ok = _tar_file([w.value for w in words[1:]])
+        return ok and table is not None and not named(out, table, cwd_hint)
     parsed = _reader_args(spec, words[1:])
     if parsed is None:
         return False
@@ -966,7 +1034,7 @@ def _reader_statement(words: list[_Word]) -> bool:
     return True
 
 
-def simple_reader(text: str) -> bool:
+def simple_reader(text: str, table=None, cwd_hint: str = "") -> bool:
     """True only when the WHOLE call is a sequence (`;`, `&&`, `||`, a line end) or a pipe of statements that each
     start with a command of `READERS`, written plainly, with only the flags of its row and plain words after it.
     The only redirects are to /dev/null and `2>&1`. Everything else is False: an assignment before the command, a
@@ -990,7 +1058,7 @@ def simple_reader(text: str) -> bool:
         elif tok.op in (";", "&&", "||", "|", "\n"):
             if statement:
                 count += 1
-                if count > 64 or not _reader_statement(statement):
+                if count > 64 or not _reader_statement(statement, table, cwd_hint):
                     return False
                 statement, need = [], tok.op in ("&&", "||", "|")
             elif tok.op != "\n":
@@ -1107,7 +1175,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
         elif kind == "shell":
             found = named(value, table, cwd_hint)
             if found:
-                refuse |= found if not simple_reader(value) else found - keep_reading
+                refuse |= found if not simple_reader(value, table, cwd_hint) else found - keep_reading
         elif kind == "code":
             refuse |= named(value, table, cwd_hint, code=True)
         elif not (is_editor and key in CONTENT_KEYS):

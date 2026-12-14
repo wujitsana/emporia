@@ -121,6 +121,7 @@ MUST_ALLOW = [
     "tail -n 50 ~/.hermes/logs/*.log",
     "cat ~/.hermes/config.yaml",
     "find ~/.hermes/skills -name SKILL.md",
+    "find ~ -name notes.md",
     "grep -rn TODO src/",
     "grep -r emporia ~/.hermes/skills",
     "rg -n keys src",
@@ -176,7 +177,6 @@ def test_everyday_paths_stay_free(command):
 #: cannot be told from `find ~ -delete`, and a copy of config.yaml is no reader either (`cat` it).
 NAMES_A_PLACE_AND_IS_NO_READER = [
     "cp ~/.hermes/config.yaml /work/config.bak",
-    "find ~ -name notes.md",
     "mv a.txt ~/",
 ]
 
