@@ -180,8 +180,8 @@ def test_the_wiring_names_the_agent_the_turn_and_exit_2_and_the_deny_rules(agent
     hook = entry["hooks"]["PreToolUse"][0]
     assert hook["matcher"] == "*" and hook["hooks"][0]["type"] == "command"
     command = hook["hooks"][0]["command"]
-    assert f"--dir {agent.keys}" in command and "--turn person" in command and command.endswith("|| exit 2")
-    assert command.startswith("/") or " -m emporia.cli" in command
+    assert f"--dir {agent.keys}" in command and "--turn person" in command and command.endswith("exit 2; }") and "|| {" in command
+    assert " -m emporia.guard check " in command and hook["hooks"][0]["timeout"] == wiring.HOOK_TIMEOUT > check.DEADLINE
     assert f"Read(/{agent.keys}/**)" in entry["permissions"]["deny"] and "Edit(~/.claude.json)" in entry["permissions"]["deny"]
     assert json.loads(wiring.build("claude-code", str(agent.keys))[0])["hooks"]["PreToolUse"][0]["hooks"][0]["command"].count(
         "--turn unattended") == 1, "the default is unattended"

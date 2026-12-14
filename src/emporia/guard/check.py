@@ -17,13 +17,19 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 from typing import Any
 
 from emporia.guard import core, hosts
 
-MAX_INPUT = 4 * 1024 * 1024        # bytes of one call; a larger one is judged by nothing and refused
+MAX_INPUT = 4 * 1024 * 1024        # bytes of one call read from stdin; a larger one is unread
+MAX_JUDGED = 128 * 1000            # characters of a call's own words (everything but the content a file tool writes); more is unread
+#: Seconds the guard may take before it stops itself. Claude Code lets a hook that times out go on to its normal permission flow
+#: (the call is NOT blocked), so the guard must end first: killed by its alarm it leaves a non-zero status, and the wired command's
+#: `|| exit 2` turns that into a block. The wired hook timeout (`wiring.HOOK_TIMEOUT`) is longer than this.
+DEADLINE = 20
 #: `person`: the host asks a question. `unattended`: a question is a refusal (the default). `relay`: unattended, and a turn another
 #: agent or the relay started, so Emporia's tools only (the plugin's own limit for such a turn).
 TURNS = ("person", "unattended", "relay")
@@ -31,7 +37,6 @@ NO_AGENT = ("Blocked by Emporia: this guard is wired to no agent, so it cannot t
             "Your person fixes it: `emporia agent guard-config HOST KEY_DIR` prints the wiring that names the agent's key folder.")
 UNREADABLE = ("Blocked by Emporia: the guard could not read this call, so nothing runs. If you did not expect this, tell your "
               "person; the guard's own wiring may be broken.")
-TOO_LARGE = "Blocked by Emporia: this call is too large for the guard to read, so it does not run. Split it."
 
 
 class Verdict:
@@ -146,6 +151,25 @@ def restamp(dirs: tuple[str, ...], session_id: Any, turn: str) -> None:
         pass
 
 
+def judged_size(rules: Any, value: Any, key: str = "", depth: int = 0) -> int:
+    """The characters of a call's own words: every string but the content a file tool writes (`CONTENT_KEYS`, which no reader walks)."""
+    if isinstance(value, str):
+        return 0 if key in rules.key_guard._shape.CONTENT_KEYS else len(value)
+    if depth > 16:
+        return MAX_JUDGED + 1
+    if isinstance(value, dict):
+        return sum(judged_size(rules, v, str(k), depth + 1) for k, v in value.items())
+    if isinstance(value, list):
+        return sum(judged_size(rules, v, key, depth + 1) for v in value)
+    return 0
+
+
+def unread(rules: Any, unattended: bool) -> Verdict:
+    """The one answer for a call with more in it than the guard reads in time (the plugin's own: `key_guard._unread_ask`)."""
+    message = rules.verdict.text("guard.unread")
+    return block(message, "guard.unread") if unattended else Verdict("ask", message, "guard.unread")
+
+
 def parse_args(argv: list[str]) -> dict[str, Any] | None:
     """The command line as a dict, or None when it is not one this command knows (the caller blocks)."""
     out: dict[str, Any] = {"host": "generic", "dirs": [], "turn": "unattended", "format": "", "ask_exit": None}
@@ -196,7 +220,7 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
             return render(block(UNREADABLE, "guard.unreadable"), (opts or {}).get("format") or "exit", None)
         fmt = opts["format"] or host.default_format
         if len(stdin_text) > MAX_INPUT:
-            return render(block(TOO_LARGE, "guard.too_large"), fmt, None)
+            return render(unread(core.load(), opts["turn"] != "person"), fmt, opts["ask_exit"])
         try:
             payload = json.loads(stdin_text)
             tool_key, input_key, cwd_key, mode_key = host.keys
@@ -211,6 +235,8 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
         tool, args = hosts.translate(host, name, given)
         rules = core.load()
         dirs = resolve_dirs(opts["dirs"])
+        if judged_size(rules, args) > MAX_JUDGED:
+            return render(unread(rules, unattended), fmt, opts["ask_exit"])
         restamp(dirs, payload.get("session_id"), opts["turn"])
         v = judge(rules, host, tool, args, dirs, unattended, cwd, relay=opts["turn"] == "relay")
         return render(v, fmt, opts["ask_exit"])
@@ -220,6 +246,8 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     """The console entry: stdin to stdout, the exit code the format says."""
+    if hasattr(signal, "SIGALRM"):
+        signal.alarm(DEADLINE)                    # the default action ends the process: see DEADLINE
     try:
         text = sys.stdin.read(MAX_INPUT + 1)
     except Exception:  # noqa: BLE001

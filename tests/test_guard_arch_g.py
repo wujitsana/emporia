@@ -51,3 +51,33 @@ def test_s3_a_relative_path_and_a_grep_with_no_path_are_judged_from_the_working_
     ]
     wrong = [(t, i, str(c), want, ask(agent, t, i, cwd=c)) for t, i, c, want in rows if ask(agent, t, i, cwd=c) != want]
     assert not wrong, wrong
+
+
+# -- S1: the hook fails closed -----------------------------------------------------------------------------------------------
+def test_s1_a_call_with_more_words_than_the_guard_judges_in_time_is_asked_or_refused(agent):
+    big = "echo '" + "".join(f"a{i} b " for i in range(30000)) + "'; ls"
+    assert len(big) > check.MAX_JUDGED
+    assert ask(agent, "Bash", {"command": big}, turn="unattended") == "deny"
+    assert ask(agent, "Bash", {"command": big}, turn="person") == "ask"
+    assert ask(agent, "Bash", {"command": big}, turn="person", mode="bypassPermissions") == "deny"
+
+
+def test_s1_the_content_a_file_tool_writes_is_not_counted(agent):
+    content = "x y z\n" * 150_000                                   # 900,000 characters
+    assert ask(agent, "Write", {"file_path": str(agent.proj / "big.txt"), "content": content}) == "allow"
+
+
+def test_s1_a_stdin_over_the_cap_is_unread_not_a_flat_block(agent):
+    big = json.dumps({"tool_name": "Bash", "tool_input": {"command": "x" * (check.MAX_INPUT + 10)}, "cwd": str(agent.proj)})
+    for turn, want in (("unattended", "deny"), ("person", "ask")):
+        out = check.run(["--host", "claude-code", "--dir", str(agent.keys), "--turn", turn], big)[1]
+        assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == want
+
+
+def test_s1_the_guard_stops_itself_before_the_host_does():
+    from emporia.guard import wiring
+    assert 0 < check.DEADLINE < wiring.HOOK_TIMEOUT
+    text, notes = wiring.build("claude-code", "/tmp/k")
+    hook = json.loads(text)["hooks"]["PreToolUse"][0]["hooks"][0]
+    assert hook["timeout"] == wiring.HOOK_TIMEOUT and hook["command"].endswith("exit 2; }")
+    assert any("runs out of time" in n for n in notes)
