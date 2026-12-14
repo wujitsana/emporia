@@ -67,9 +67,11 @@ def home(tmp_path, monkeypatch):
         d.clear()
     sf._facts.clear()
     rt.bind_cron(None)
+    rt.bind_source(None)
     yield
     sf._facts.clear()
     rt.bind_cron(None)
+    rt.bind_source(None)
 
 
 def turn(ctx, platform="cli", session="s1", text="hello", sender=OWNER, parent=""):
@@ -333,6 +335,27 @@ def test_bind_takes_the_identity_call_from_the_context_and_drops_it_when_absent(
     assert rt.cron_fact().job_id == "r0und5"
     sf.bind(object())
     assert rt.cron_fact() is kinds.NO_FACT
+
+
+# -- a kanban task: Hermes runs it on the platform `cli` (gateway/session_kanban.py:61) with the launch label `kanban` (:60) ---------
+
+def test_a_kanban_task_is_held_as_an_unmarked_scheduled_job_not_the_persons_turn():
+    sf.gateway_here()
+    ids = turn(Hermes(client=None, viewers=(TERMINAL,), source="kanban"), platform="cli", text="work kanban task t_ab12")
+    assert noted()["origin"] == "rounds" and noted()["kind"] == "cron" and noted()["sender"] == "kanban"
+    assert not rt.person_turn(**ids) and rt._kind[ids["session_id"]] == "cron"
+
+
+@pytest.mark.parametrize("source", ["cli", "tui", "gui", "oneshot", "tool", ""])
+def test_no_other_launch_label_changes_a_cli_turn(source):
+    ids = turn(Hermes(client=None, viewers=(TERMINAL,), source=source), platform="cli")
+    assert rt.person_turn(**ids) and noted()["origin"] == "person"
+
+
+def test_a_kanban_label_that_cannot_be_read_leaves_the_turn_as_it_was():
+    ctx = Hermes(client=None, viewers=(TERMINAL,), source="kanban")
+    ctx.session_source = lambda: (_ for _ in ()).throw(RuntimeError("no gateway"))
+    assert rt.person_turn(**turn(ctx, platform="cli"))
 
 
 # -- a turn with no platform at all (a program that embeds Hermes): the person's only with nobody else's name on it -----------

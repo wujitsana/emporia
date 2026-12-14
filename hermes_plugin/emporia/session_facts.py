@@ -83,6 +83,9 @@ def bind(ctx: Any) -> None:
             _facts[name] = fn
         else:
             _facts.pop(name, None)
+    source = getattr(relay_turn, "bind_source", None)
+    if callable(source):
+        source(getattr(ctx, "session_source", None))
     keep = getattr(relay_turn, "bind_cron", None)       # the turn classifier reads the scheduler's identity itself
     if callable(keep):
         keep(getattr(ctx, "current_cron_execution", None))

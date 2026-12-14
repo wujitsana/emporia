@@ -156,6 +156,29 @@ def bind_cron(fn: Any) -> None:
     _cron_call = fn if callable(fn) else None
 
 
+_source_call: Any = None    # `ctx.session_source`, where this Hermes has it (`session_facts.bind` sets it)
+#: The launch label of a kanban task's session (`gateway/session_kanban.py:60-61`: `source='kanban'`, `platform='cli'`):
+#: Hermes runs the task on the platform `cli`, which this plugin reads as the person's own surface, and the text is a card
+#: the dispatcher made ("work kanban task t_..."). The launch label is Hermes's own (never read from the environment).
+KANBAN_SOURCE = "kanban"
+
+
+def bind_source(fn: Any) -> None:
+    """Keep Hermes's "what launched this session" call, or forget it (an older Hermes has none)."""
+    global _source_call
+    _source_call = fn if callable(fn) else None
+
+
+def kanban_turn() -> bool:
+    """Whether Hermes says the running turn is a kanban task's. A call that is missing, fails or answers anything else: no."""
+    if _source_call is None:
+        return False
+    try:
+        return _source_call() == KANBAN_SOURCE
+    except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
+        return False
+
+
 def cron_fact() -> Any:
     """Hermes's answer for the running turn: the scheduled run (it names its job), None (no scheduled run), or
     `turn_kinds.NO_FACT` when there is no call, it fails, or it answers something this code does not read."""
@@ -460,6 +483,8 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             platform = turn_kinds.LIBRARY_PLATFORM       # a program that embeds Hermes, with nobody else's name on the turn (below)
         kind, narrow, sender = turn_kinds.classify(platform, session_id, user_message, sender_id,
                                                    data_dir(), _setting, fact)
+        if kind == "person" and not parent_session_id and kanban_turn():
+            kind, narrow, sender = "rounds", "cron", "kanban"     # no one typed it: held as an unmarked scheduled job
         # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
         # `cron`: Hermes's own tools stay as set, config files do not. `own`: held to Emporia's tools like a rounds turn (see
         # `autonomous_kind`), kept apart in the table so a child and the runtime's entry carry the narrow word.
