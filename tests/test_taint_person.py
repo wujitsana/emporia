@@ -256,6 +256,31 @@ def test_a_written_lore_move_asks_the_person(folder, monkeypatch):
     assert len(ask.asked) == 1
 
 
+def test_every_prose_field_a_game_module_seals_is_a_prose_payload_field():
+    import importlib
+    import pkgutil
+    from emporia import modules
+    seen = set()
+    for info in pkgutil.iter_modules(modules.__path__):
+        mod = importlib.import_module(f"emporia.modules.{info.name}")
+        for obj in vars(mod).values():
+            fields = getattr(obj, "PRIVATE_TEXT_FIELDS", ())
+            if isinstance(fields, tuple):
+                seen |= set(fields)
+    assert seen and seen <= W.PROSE_PAYLOAD, seen - W.PROSE_PAYLOAD
+
+
+def test_a_move_whose_payload_is_prose_is_refused_in_an_unattended_turn_and_asked_in_the_persons(folder, monkeypatch):
+    for payload in ({"comments": ["looks fine"]}, {"summary": "what I found"}, {"content": "x"}):
+        unattended_turn(folder, DM_F)
+        out = go("submit_action", session_id="t9", action_type="submit", payload=payload)
+        assert out and "the next turn writes it" in out["error"], payload
+        person(folder, DM_F)
+        ask = Asker(True)
+        monkeypatch.setattr(W, "ASK", ask)
+        assert go("submit_action", session_id="t9", action_type="submit", payload=payload) is None and len(ask.asked) == 1
+
+
 # ── members-only places that are not sealed ──────────────────────────────────────────────
 
 def test_a_private_room_read_in_the_persons_turn_is_noted_as_well(folder, monkeypatch):

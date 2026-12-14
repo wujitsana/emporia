@@ -162,7 +162,13 @@ OUTBOUND_TEXT_TOOLS = frozenset(n for n, s in SINKS.items() if s.kind not in (NO
 #: For these only the free text is checked for the agent's own secrets: their ids hold its name by nature.
 OUTBOUND_TEXT_ONLY = {n: s.fields for n, s in SINKS.items() if s.text_only}
 #: Game fields that are prose by nature: a move that carries one is the prose, so it is not kept back but refused.
-PROSE_PAYLOAD = frozenset({"deliverable", "finding", "comment", "reason", "text", "note"})
+#: Read from the modules' own lists of private text fields (a test keeps this a superset of them), plus the names a payload
+#: uses for a note.
+PROSE_PAYLOAD = frozenset({"deliverable", "reason", "comment", "comments", "content", "finding", "summary", "text", "note"})
+
+
+def _texty(v: Any) -> bool:
+    return isinstance(v, str) and bool(v.strip()) or isinstance(v, list) and any(isinstance(x, str) and x.strip() for x in v)
 
 
 #: Values of a text field that are fixed words, not text: a plain like or a pin carries nothing the thread said.
@@ -519,8 +525,7 @@ def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
     if sid and _is_place(held, place_of("session", sid)):
         return GameStep()
     from emporia import game_ids
-    prose = [k for k in ("payload",) if isinstance(args.get(k), dict) and any(
-        isinstance(args[k].get(f), str) and args[k].get(f).strip() for f in PROSE_PAYLOAD)]
+    prose = [k for k in ("payload",) if isinstance(args.get(k), dict) and any(_texty(args[k].get(f)) for f in PROSE_PAYLOAD)]
     if tool in ("submit_action", "commit_move") and (game_ids.is_lore(sid) or prose):
         return GameStep(refuse=_blocked(tool, held, "a written move where others can read it") +
                         " The move's window is long: the next turn writes it.")
