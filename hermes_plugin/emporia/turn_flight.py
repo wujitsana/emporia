@@ -70,6 +70,60 @@ def live_turns(data_dir: Path, now: float | None = None, origins: tuple[str, ...
     return out
 
 
+#: The rounds gate's own state file (its twin `rounds_gate.py.txt` writes the same one): `last_run`, and how many rounds in a
+#: row were put off because a relay turn was live.
+GATE_STATE_FILE = "rounds_gate.json"
+#: A round is put off at most this many firings in a row. The next one runs beside the live turn (the overlap rule of
+#: `autonomy.current` covers it), so a stranger or a relay that keeps a turn live around every firing cannot starve the
+#: agent's rounds for good. A test keeps the gate's twin equal.
+MAX_DEFERRALS = 2
+
+
+def _gate_state(data_dir: Path) -> dict:
+    try:
+        data = json.loads((Path(data_dir) / GATE_STATE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_gate_state(data_dir: Path, state: dict) -> None:
+    try:
+        path = Path(data_dir) / GATE_STATE_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.replace(path)
+    except (OSError, TypeError):
+        pass       # a count that cannot be kept only means the next firing counts from where it can
+
+
+def deferrals(data_dir: Path) -> int:
+    """How many rounds in a row were put off for a live relay turn (0 when unreadable)."""
+    n = _gate_state(data_dir).get("deferred")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+
+def count_deferral(data_dir: Path) -> int:
+    """One more round put off; every other key of the file (the gate's `last_run`) stays as it is."""
+    state = _gate_state(data_dir)
+    state["deferred"] = deferrals(data_dir) + 1
+    _save_gate_state(data_dir, state)
+    return state["deferred"]
+
+
+def clear_deferrals(data_dir: Path) -> None:
+    """A round started: the run of deferrals ends."""
+    state = _gate_state(data_dir)
+    if state.pop("deferred", None) is not None:
+        _save_gate_state(data_dir, state)
+
+
+def may_defer(data_dir: Path) -> bool:
+    """Whether a round may still be put off for a live relay turn (the count is under `MAX_DEFERRALS`)."""
+    return deferrals(data_dir) < MAX_DEFERRALS
+
+
 def relay_live(data_dir: Path, now: float | None = None, exclude: str = "") -> bool:
     """A turn another agent's message started is live (what a round must not start over)."""
     return bool(live_turns(data_dir, now, ("relay",), exclude))

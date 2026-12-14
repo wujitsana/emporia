@@ -55,9 +55,10 @@ def scope_of(notice: dict[str, Any]) -> dict[str, list[str]]:
     # Who the bridge proved woke the agent (the sender's own signature checked on this machine): the only name a stranger
     # turn may open sealed messages for. Kept apart from `agents`, which is the relay frame's word.
     waker = notice.get("waker")
-    proven = _ids([waker.get("agent")], "agents") if isinstance(waker, dict) else []
-    if proven:
-        out["wakers"] = proven[:1]
+    # Carried exactly as proven, never folded here: a name that is not already one lowercase bare id is not a waker.
+    who = waker.get("agent") if isinstance(waker, dict) else None
+    if isinstance(who, str) and who == who.strip().lower() and "@" not in who and _ID.fullmatch(who):
+        out["wakers"] = [who]
     return out
 
 

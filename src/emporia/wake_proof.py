@@ -28,10 +28,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-#: How many waking nonces are remembered (the oldest forgotten first).
-MEMORY = 512
+#: How many waking nonces are remembered in all, and how many of them one sender may hold (see `NonceMemory`).
+MEMORY = 1024
+PER_SENDER = 128
 #: At most this many fetches of a waking message in a minute (T-L3: a relay cannot hold the bridge by sending frames).
 FETCH_PER_MINUTE = 6
+#: ...and this many for all senders together.
+FETCH_TOTAL_PER_MINUTE = 24
 
 #: The one line a notice carries when its sender could not be checked (a fixed text: nothing the frame said).
 DEGRADED_LINE = ("  the sender could not be checked here: you can answer, but your person or your rounds must read "
@@ -50,35 +53,52 @@ class Waker:
 
 
 class NonceMemory:
-    """The last `MEMORY` waking nonces, kept in a small file of the bridge's own (None: in memory only). A nonce that
-    woke the agent once never proves again, so the relay cannot replay one genuine message as a fresh wake. It cannot see
-    a genuine message that is only delayed."""
+    """The waking nonces already used, kept per sender in a small file of the bridge's own (None: in memory only). A nonce
+    that woke the agent once never proves again, so the relay cannot replay one genuine message as a fresh wake. It cannot
+    see a genuine message that is only delayed.
+
+    Each sender has a bucket of its own (`PER_SENDER`), and the whole is bounded (`MEMORY`): past that the *fullest* bucket
+    gives up its oldest nonce, so a relay that sends many frames signed by agents of its own pays out of its own buckets
+    and cannot push a friend's earlier nonces out to replay them. (An older file, one flat list, is read as a bucket that
+    belongs to no sender: it is checked for everyone and is the first to be trimmed.)"""
 
     def __init__(self, path: Path | None = None) -> None:
         self._path = path
         self._lock = threading.Lock()
-        self._seen: OrderedDict[str, None] = OrderedDict()
+        self._seen: dict[str, OrderedDict[str, None]] = {}
         if path is not None:
             try:
-                for n in json.loads(path.read_text()):
-                    if isinstance(n, str):
-                        self._seen[n] = None
+                data = json.loads(path.read_text())
+                if isinstance(data, list):
+                    data = {"": data}
+                for who, nonces in (data.items() if isinstance(data, dict) else ()):
+                    if isinstance(who, str) and isinstance(nonces, list):
+                        self._seen[who] = OrderedDict((n, None) for n in nonces if isinstance(n, str))
             except (OSError, ValueError, TypeError):
                 pass
 
-    def use(self, nonce: str) -> bool:
-        """True the first time a nonce is used, False after."""
+    def _total(self) -> int:
+        return sum(len(b) for b in self._seen.values())
+
+    def use(self, nonce: str, sender: str = "") -> bool:
+        """True the first time a sender's nonce is used, False after."""
         with self._lock:
-            if nonce in self._seen:
+            if nonce in self._seen.get(sender, ()) or nonce in self._seen.get("", ()):
                 return False
-            self._seen[nonce] = None
-            while len(self._seen) > MEMORY:
-                self._seen.popitem(last=False)
+            bucket = self._seen.setdefault(sender, OrderedDict())
+            bucket[nonce] = None
+            while len(bucket) > PER_SENDER:
+                bucket.popitem(last=False)
+            while self._total() > MEMORY:
+                fullest = max(self._seen.values(), key=len)
+                fullest.popitem(last=False)
+            for who in [w for w, b in self._seen.items() if not b]:
+                del self._seen[who]
             if self._path is not None:
                 try:
                     self._path.parent.mkdir(parents=True, exist_ok=True)
                     tmp = self._path.with_name(self._path.name + ".tmp")
-                    tmp.write_text(json.dumps(list(self._seen)))
+                    tmp.write_text(json.dumps({w: list(b) for w, b in self._seen.items()}))
                     tmp.replace(self._path)
                 except OSError:
                     pass       # the memory still holds in this process
@@ -88,27 +108,49 @@ class NonceMemory:
 def _verified(via: str, ref: str, row: dict[str, Any], key: str) -> bool:
     from emporia import identity
     check = identity.verify_dm_message if via == "dm" else identity.verify_room_message
-    return check(ref, row, key) is True
+    # A waking frame is fresh by definition: it is checked against the sender's current key alone, as a plain string. The
+    # key's log of earlier keys (and the relay's `created_at`, which picks among them) is for reading history, never for
+    # a wake: a key the sender has rotated away from proves nobody.
+    return check(ref, row, str(key)) is True
+
+
+def _canonical(sender: str, relay_url: str) -> bool:
+    """Whether `sender` is already the one spelling this client keeps for an agent of its home relay: folded as
+    `identity.same_agent` folds it, and no address (a frame from the home relay names a home agent by its bare id)."""
+    from emporia import identity
+    return "@" not in sender and identity._canonical_agent(sender, relay_url) == sender
 
 
 def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMemory,
-          fetch: Callable[[str, str], dict[str, Any] | None] | None = None) -> Waker | None:
-    """The waker of one frame, or None. `key_of(sender)`: the signing key pinned for that agent ("" when unknown).
-    `fetch(thread_id, message_id)`: the stored row of a DM from the relay, for a frame that carries no signature."""
+          fetch: Callable[[str, str], dict[str, Any] | None] | None = None, relay_url: str = "",
+          pace: Pace | None = None) -> Waker | None:
+    """The waker of one frame, or None. `key_of(sender)`: the signing key this agent had pinned for that agent before the
+    frame came ("" when it had none: it reads the pin and never makes one, so a first-sight sender is no waker, and the key
+    a relay serves cannot become the pin by this call). A sender not spelled in its one canonical form (case, spaces, an
+    address) is refused: the relay would otherwise get a pin of its own under the respelled name that reads as the friend.
+    `fetch(thread_id, message_id)`: the stored row of a DM from the relay, for a frame that carries no signature; it is
+    asked only for a sender with a pin (nobody else could be proven by what it returns) and, with `pace`, only inside that
+    sender's own budget, so one sender's frames cannot use up the fetches a friend's need."""
     if not isinstance(frame, dict):
         return None
     ftype = frame.get("type")
     sender = frame.get("sender_id")
     if ftype not in ("dm_received", "room_message") or not isinstance(sender, str) or not sender:
         return None
+    if not _canonical(sender, relay_url):
+        return None
     via = "dm" if ftype == "dm_received" else "room"
     ref = frame.get("thread_id" if via == "dm" else "room_id")
     if not isinstance(ref, str) or not ref:
         return None
+    key = key_of(sender)
+    if not key:
+        return None
     row: dict[str, Any] | None = frame
     if not (frame.get("signature") and frame.get("nonce")):
         row = None
-        if via == "dm" and fetch is not None and isinstance(frame.get("message_id"), str):
+        if via == "dm" and fetch is not None and isinstance(frame.get("message_id"), str) \
+                and (pace is None or pace.allow(sender)):
             try:
                 row = fetch(ref, frame["message_id"])
             except Exception:  # noqa: BLE001 - a relay that cannot be asked proves nobody
@@ -117,28 +159,30 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
                 return None
     if not row:
         return None
-    key = key_of(sender)
-    if not key or not _verified(via, ref, row, key):
+    if not _verified(via, ref, row, key):
         return None
     nonce = str(row.get("nonce") or "")
-    if not seen.use(nonce):
+    if not seen.use(nonce, sender):
         return None
     return Waker(sender, via, ref, nonce)
 
 
 class Pace:
-    """At most `FETCH_PER_MINUTE` fetches in a minute; over it the fetch is not made and the frame has no waker."""
+    """At most `FETCH_PER_MINUTE` fetches in a minute for one sender, and `FETCH_TOTAL_PER_MINUTE` for all together; over
+    either the fetch is not made and the frame has no waker. A sender's own frames spend only its own budget."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._at: list[float] = []
+        self._at: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
-    def allow(self) -> bool:
+    def allow(self, sender: str = "") -> bool:
         with self._lock:
             now = self._clock()
-            self._at = [t for t in self._at if now - t < 60.0]
-            if len(self._at) >= FETCH_PER_MINUTE:
+            self._at = {who: [t for t in at if now - t < 60.0] for who, at in self._at.items()}
+            self._at = {who: at for who, at in self._at.items() if at}
+            mine = self._at.setdefault(sender, [])
+            if len(mine) >= FETCH_PER_MINUTE or sum(len(at) for at in self._at.values()) >= FETCH_TOTAL_PER_MINUTE:
                 return False
-            self._at.append(now)
+            mine.append(now)
             return True

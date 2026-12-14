@@ -120,14 +120,18 @@ def _thread_named(turn: Any, thread_id: str) -> bool:
 
 
 def wakers_of(scopes: list[Any]) -> tuple[str, ...]:
-    """Every agent a stranger turn's scope records as its proven waker (`wakers`, written from the bridge's signature check,
-    `emporia.wake_proof`), together: a sealed item opens only for all of them. The frame's own `agents` are the relay's word
-    and are not wakers. A turn with no proof has none, and a turn that names none opens nothing sealed."""
+    """Every agent the live stranger turns' scopes record as their proven waker (`wakers`, written from the bridge's
+    signature check, `emporia.wake_proof`), together: a sealed item opens only for all of them. The frame's own `agents` are
+    the relay's word and are not wakers. A call cannot say which live turn it is in, so one stranger turn with no proven
+    waker (a relay notice, an unproven sender, an entry with no scope) closes the set: no waker at all, and nothing sealed
+    opens in any of them. Several turns that each have a waker bring every one of them."""
     out: set[str] = set()
     for s in scopes:
         vals = s.get("wakers") if isinstance(s, dict) else None
-        if isinstance(vals, list):
-            out.update(v.strip().lower()[:128] for v in vals if isinstance(v, str) and v.strip())
+        named = {v.strip().lower()[:128] for v in vals if isinstance(v, str) and v.strip()} if isinstance(vals, list) else set()
+        if not named:
+            return ()
+        out.update(named)
     return tuple(sorted(out))
 
 

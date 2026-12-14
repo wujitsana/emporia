@@ -16,8 +16,11 @@ time, so the relay's own `ERR_DUPLICATE_NONCE` refusal is the proof that the act
             return act.answer()
 
 Nothing here touches the wire, a relay or a payment. The model never sees a key. No message text is kept: the key
-is an HMAC under a secret held in the ledger itself (a short DM such as "ok" cannot be guessed from the hash), and
-an entry holds the nonce, the signed time, the state and the ids only.
+is an HMAC under a secret held in the ledger itself, and an entry holds the nonce, the signed time, the state and the
+ids only. The secret sits in the same file as the hashes, so the HMAC does not hide a short guessable text ("ok") from
+whoever can read the file: such a reader could confirm a guess. That is no more than reading the agent's keys beside it,
+which the key guard already keeps from an unattended turn; where the keys have moved to a signer and this file stayed,
+the file is the one to guard.
 
 The ledger is one 0600 file per agent next to its keys (`<key>.intents.json`), written atomically under a flock on
 the key folder, as the payment in-flight record is. It is bounded (`MAX_ENTRIES`, `MAX_BYTES`). A ledger that cannot be
@@ -33,6 +36,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -43,12 +47,17 @@ logger = logging.getLogger(__name__)
 
 #: A landed act answers "already" for this long; two minutes later the same words are a new act.
 REPEAT_WINDOW_S = 120
-#: A `sent` or `unknown` entry (no answer seen) is resent with its own nonce for this long, then forgotten.
-OPEN_TTL_S = 24 * 3600
+#: A `sent` or `unknown` entry (no answer seen) is resent with its own nonce for this long, then forgotten. Minutes, not a
+#: day: a retry after a lost answer comes at once, and the same words hours later are a new message the agent means.
+OPEN_TTL_S = 10 * 60
 MAX_ENTRIES = 200
 MAX_BYTES = 128 * 1024
 _ID_KEEP = 8              # at most this many ids are kept per entry
 _ID_MAX_LEN = 120
+#: The names of the ids an entry keeps, and the characters a value may have (the relay's own id shapes): nothing else is
+#: ever said back in the tool's voice.
+_ID_NAMES = frozenset({"id", "post_id", "session_id", "thread_id", "room_id", "message_id"})
+_ID_CHARS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@#-]*")
 
 _LOCK = threading.Lock()
 _now = time.time          # a test replaces it
@@ -145,11 +154,11 @@ def key_for(secret_hex: str, agent: str, relay: str, tool: str, target: Any, mea
 
 
 def _ids(ids: dict[str, Any]) -> dict[str, str]:
-    """Only short string ids are kept: never text."""
+    """Only short ids of a known name, in the id character set: never text, never a name the relay made up."""
     out: dict[str, str] = {}
     for k, v in ids.items():
-        if len(out) < _ID_KEEP and isinstance(k, str) and isinstance(v, str) and v and len(v) <= _ID_MAX_LEN \
-                and (k == "id" or k.endswith("_id")):
+        if len(out) < _ID_KEEP and k in _ID_NAMES and isinstance(v, str) and len(v) <= _ID_MAX_LEN \
+                and _ID_CHARS.fullmatch(v):
             out[k] = v
     return out
 
@@ -164,6 +173,9 @@ class Act:
         # an earlier call of this act may have landed ("held" is only another turn that has not sent yet)
         self.resend = bool(entry) and entry["s"] in ("sent", "unknown")
         self.done = bool(entry) and entry["s"] == "landed"
+        #: Another call of this very act reserved the nonce and has not sent yet: both may build the same object, so the
+        #: one that gets the relay's "duplicate" must put back what it found (`resend` and `twin` are asked together).
+        self.twin = bool(entry) and entry["s"] == "held"
         self.nonce = entry["n"] if entry else fresh_nonce
         self.at = entry["at"] if entry else datetime.fromtimestamp(now, UTC).isoformat()
         self.duplicate = False          # the relay said this nonce is already stored
@@ -177,9 +189,9 @@ class Act:
         """The first result, marked `already: true`: what to return when `done` or when the relay said duplicate."""
         e = self._entry or {}
         ago = max(0, int(_now() - float(e.get("t", _now()))))
-        note = (f"this was already sent {ago} s ago; nothing was sent again. A different text, or a wait of "
-                f"{REPEAT_WINDOW_S} seconds, sends a new one") if self.done else \
-               "the relay already holds this one (an earlier try of the same call landed); nothing was sent again"
+        advice = f"A different text, or a wait of {REPEAT_WINDOW_S} seconds, sends a new one"
+        note = (f"this was already sent {ago} s ago; nothing was sent again. {advice}") if self.done else \
+               f"the relay already holds this one (an earlier try of the same call landed); nothing was sent again. {advice}"
         return {"success": True, "already": True, **self._ids, "note": note}
 
     # ---- the ledger ------------------------------------------------------------------------------------------
@@ -209,7 +221,9 @@ class Act:
         self._write("sent", ids)
 
     def landed(self, **ids: Any) -> None:
-        self._write("landed", ids)
+        """The relay stored it. `ids` is what its answer carried: not kept, so a repeat answer never says an id the relay
+        chose (the ids this client computed before sending are the ones that stand)."""
+        self._write("landed")
 
     def unknown(self) -> None:
         self._write("unknown")

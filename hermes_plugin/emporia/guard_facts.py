@@ -200,10 +200,11 @@ FILES = (
               "no message text, no key"},
     {"name": "rounds_gate.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the rounds gate script's own state: the time of the last round that ran, so one round a day still "
-              "runs when nothing is new"},
+              "runs when nothing is new, and how many rounds in a row were put off for a live turn (at most two)"},
     {"name": "wake_nonces.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
-     "holds": "the last 512 nonces of the DMs and room messages that woke the agent, so one genuine message cannot "
-              "wake it twice as a proven sender; nonces only, no message text, no key"},
+     "holds": "the last nonces (up to 128 per sender, 1024 in all) of the DMs and room messages that woke the agent, "
+              "so one genuine message cannot wake it twice as a proven sender; sender ids and nonces only, no message "
+              "text, no key"},
     {"name": "clock_losses.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the games the agent lost on the clock: per game its id, the game module's short name and a time, "
               "the newest 20; the notices read it; no message text, no key"},
@@ -371,7 +372,7 @@ FILES = (
               "guardians to sign"},
     {"name": ".<file>.lock", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "empty lock files beside the files they guard (`.payee_pins.json.lock`, `.dm_thread_peers.json.lock`, "
-              "`log_states.json.lock`, one beside each commitments file)"},
+              "`.peer_signing_keys.json.lock`, `log_states.json.lock`, one beside each commitments file)"},
     {"name": "_relay_id.txt", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "only where a relay runs with this keys folder: the relay's id, taken from its key the first time and "
               "unchanged by a key rotation"},

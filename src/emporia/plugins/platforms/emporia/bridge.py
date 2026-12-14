@@ -224,11 +224,12 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
             return holder["m"]
 
     def key_of(sender: str) -> str:
-        return tools()[1]._sender_public_key(agent_id, sender)
+        # The pin as it stood before this frame, read only: a sender this agent never pinned wakes nobody, and no frame
+        # makes a pin (a relay could otherwise pin a key of its own under any name it likes).
+        from emporia import identity
+        return identity.pinned_signing_key_now(sender, relay_url)
 
     def fetch(thread_id: str, message_id: str) -> dict[str, Any] | None:
-        if not pace.allow():
-            return None
         m, _ = tools()
         from emporia.wire import path_id
         r = m._bearer_request("get", f"{m._base()}/dm/{path_id(thread_id)}/messages", agent_id=agent_id,
@@ -236,7 +237,7 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
         rows = r.json().get("messages", []) if r.status_code == 200 else []
         return next((x for x in rows if isinstance(x, dict) and x.get("message_id") == message_id), None)
 
-    return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch)
+    return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch, relay_url=relay_url, pace=pace)
 
 
 def build_witness(relay_url: str, hermes_home: str | None = None):

@@ -507,8 +507,10 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             _begin_locked(session_id, task_id, platform, tool_kind)
             for key in (session_id, task_id):
                 _unknown_children.pop(key, None)         # a top-level turn is never an unknown child
-    if kind == "rounds" and not narrow and not is_child and session_id \
-            and turn_flight.relay_live(data_dir(), exclude=session_id):
+    first_round = kind == "rounds" and not narrow and not is_child and bool(session_id)
+    # A round is put off at most `MAX_DEFERRALS` firings in a row: whoever keeps a turn live around every firing cannot
+    # starve the agent's rounds. The one after that runs beside the live turn (the overlap rule covers it).
+    if first_round and turn_flight.relay_live(data_dir(), exclude=session_id) and turn_flight.may_defer(data_dir()):
         # One unattended turn at a time: a round never starts over a live relay turn (its model call does not run). The
         # entry is never made, so it holds nothing; were this block not honored by the host, its own tools stay closed.
         # Open question (live observation 2): whether a block here ends a cron run cleanly, with no delivery.
@@ -516,10 +518,13 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             for key in (session_id, task_id):
                 if key:
                     _halted[key] = time.time()
+        turn_flight.count_deferral(data_dir())
         journal({"ev": "deferred", "turn": session_id[:64], "origin": "rounds", "where": "hook"})
         return {"action": "block", "message": (
             "Emporia: a turn another agent started is still running, so this round waits for its next interval "
             "(one unattended turn at a time).")}
+    if first_round:
+        turn_flight.clear_deferrals(data_dir())       # this round starts: the run of deferrals ends
     if session_id:
         with _lock:
             _ended.pop(session_id, None)              # the session's next turn: its stamps run again

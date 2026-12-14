@@ -3,7 +3,9 @@
 `emporia rounds off`.
 
 Waits (up to a minute, in steps) while a turn another agent's message started is live, so a round does not run over it; if
-that turn is still live it prints {"wakeAgent": false} and leaves the one-round-a-day clock alone.
+that turn is still live it prints {"wakeAgent": false} and leaves the one-round-a-day clock alone. It does that for at most
+two firings in a row (the count is kept in rounds_gate.json): the third runs beside the live turn, so no one who can wake the
+agent can keep its rounds from running.
 Prints {"wakeAgent": false} when `whats_next` is quiet (Hermes then skips the round: no model call), except that one
 quiet round a day still runs, so that a `try` line can start a conversation. Otherwise prints counts and ids only,
 never relay text, because Hermes puts this output into the round's prompt unwrapped.
@@ -34,19 +36,51 @@ GATE_WAIT_S = 60
 GATE_STEP_S = 5
 
 
+#: A round is put off at most this many firings in a row for a live relay turn; the next one runs beside it (the plugin's
+#: `turn_flight.MAX_DEFERRALS`, which the hook counts in the same file; a test keeps the two equal).
+MAX_DEFERRALS = 2
+
+
+def _state():
+    try:
+        d = json.loads(STATE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save(d):
+    try:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATE.with_name(STATE.name + ".tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        tmp.replace(STATE)
+    except Exception:
+        pass
+
+
 def last_run():
     try:
-        return float(json.loads(STATE.read_text(encoding="utf-8")).get("last_run"))
+        return float(_state().get("last_run"))
     except Exception:
         return None
 
 
 def note_run(now):
-    try:
-        STATE.parent.mkdir(parents=True, exist_ok=True)
-        STATE.write_text(json.dumps({"last_run": now}), encoding="utf-8")
-    except Exception:
-        pass
+    d = _state()
+    d["last_run"] = now         # the count of deferrals stays: the plugin's hook clears it when a round starts
+    _save(d)
+
+
+def deferrals():
+    n = _state().get("deferred")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+
+def count_deferral():
+    d = _state()
+    d["deferred"] = deferrals() + 1
+    _save(d)
 
 
 def relay_turn_live(now):
@@ -87,7 +121,8 @@ def note_deferred(now):
 
 
 def main() -> None:
-    if not wait_for_flight():
+    if not wait_for_flight() and deferrals() < MAX_DEFERRALS:
+        count_deferral()
         note_deferred(time.time())
         print(json.dumps({"wakeAgent": False}))
         return
