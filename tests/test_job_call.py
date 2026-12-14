@@ -189,7 +189,7 @@ def test_read_only_passes_everywhere(world, tool, turn):
     pkg = world[0]
     assert verdict(pkg, tool, {"action": "list"}, turn) == "pass"
     assert verdict(pkg, tool, {"action": "list", "include_disabled": True}, turn) == "pass"
-    for command in ("hermes cron list", "hermes cron status", "hermes -p alpha cron runs " + ROUNDS_ID,
+    for command in ("hermes cron list", "hermes cron status", "hermes -p default cron runs " + ROUNDS_ID,
                     "hermes cron list --all"):
         assert verdict(pkg, "terminal", {"command": command}, turn) == "pass", command
 

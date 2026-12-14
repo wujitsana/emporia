@@ -332,7 +332,7 @@ STILL_REFUSED = (
 
 
 @pytest.mark.parametrize("cmd", ONE_ARGUMENT_URLS_AND_PATHS)
-def test_a_guarded_word_inside_one_url_or_path_argument_is_not_a_command(cmd):
+def test_a_guarded_word_inside_one_url_or_path_argument_is_not_a_command(cmd, alpha_home):
     assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
 
 
@@ -399,7 +399,7 @@ def test_a_person_only_command_spelled_with_a_slash_in_printed_text_is_refused()
 
 
 @pytest.mark.parametrize("cmd", COMMAND_WORD_FORMS_PASS)
-def test_the_cli_as_the_command_word_reads_a_slash_word_as_one_argument(cmd):
+def test_the_cli_as_the_command_word_reads_a_slash_word_as_one_argument(cmd, alpha_home):
     assert guard.pre_tool_call("terminal", {"command": cmd}) is None, cmd
 
 

@@ -913,6 +913,16 @@ _RELAY_CLIENT_PORTS = itertools.count(52000)
 
 
 @pytest.fixture
+def alpha_home(monkeypatch, tmp_path):
+    """The active profile is `alpha` (HERMES_HOME = <tmp>/profiles/alpha), for a test of a command that names `-p alpha`: a
+    `-p NAME` for another profile than the active one is asked about (`hermes_policy`), the same name is not."""
+    home = tmp_path / "profiles" / "alpha"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    return home
+
+
+@pytest.fixture
 def relay_client():
     """A factory: `relay_client()` is a TestClient of the relay app from loopback, on a fresh client port each call.
 

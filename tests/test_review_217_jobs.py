@@ -78,10 +78,15 @@ def test_a_plain_job_is_asked(world, command):
     assert term(command) == "approve", command
 
 
-@pytest.mark.parametrize("command", ["hermes cron list", "hermes cron status", "hermes -p other cron runs oooo5555",
+@pytest.mark.parametrize("command", ["hermes cron list", "hermes cron status", "hermes -p alpha cron runs",
                                      "python -m hermes_cli.main cron list", "hermes status"])
 def test_reading_jobs_is_free(world, command):
     assert term(command) == "allow", command
+
+
+def test_reading_another_profiles_jobs_asks(world):
+    """`-p NAME` for a profile other than the active one is a question (`hermes_policy`): a read there is another agent's."""
+    assert term("hermes -p other cron runs oooo5555") == "approve"
 
 
 @pytest.mark.parametrize("command", [
