@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from emporia import clock_rounds, rand, rand_game, round_gate
+from emporia import clock_rounds, rand_game, round_gate
 
 CHAINED, PHASE, BANK = "chained", "phase", "bank"
 KINDS = (CHAINED, PHASE, BANK)
@@ -116,7 +116,7 @@ def restart_hold(module: Any, data: Mapping[str, Any], metadata: Mapping[str, An
     due = module.due_round(ruled)
     if base is None or due is None or isinstance(started_at, bool) or started_at != started_at:
         return None
-    if rand.round_time(int(due)) > started_at + max(float(grace_s), 0.0):
+    if not round_gate.published(int(due), started_at + max(float(grace_s), 0.0)):    # due falls after the grace
         return None
     had = rand_game.wait_mark(ruled, base)
     if round_gate.held_from(base, started_at, rand_game.BEACON_GIVE_UP_S) <= round_gate.held_from(
