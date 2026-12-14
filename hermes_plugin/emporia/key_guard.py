@@ -181,6 +181,8 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 ("dms", {"on", "unblock", "topics", "any"}),
                 # 2.1.3: a new identity outside Hermes, and the relay operator's undo of a grouping or a label
                 ("agent", {"init", "connect"}), ("operator", {"ungroup", "release-label"}),
+                # rel-any: the turn record a host's hook wiring writes (whose turn the server thinks it is) is the person's wiring's
+                ("guard", {"turn"}),
                 # 2.1.3: what the agent chose for its own settings is put back, or locked, only by the person;
                 # so is dropping a job or reminder it scheduled for itself
                 ("agent", {"mark-job", "unmark-job", "clear-lessons", "revert", "self-change", "drop-job",

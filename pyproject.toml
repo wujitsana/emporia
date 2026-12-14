@@ -67,8 +67,35 @@ emporia-mcp = "emporia.mcp_server:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/emporia"]
 
+# The guard's rule files, one copy in git (hermes_plugin/emporia/): `emporia.guard.core.GUARD_FILES` is this list.
 [tool.hatch.build.targets.wheel.force-include]
 "skills/portable/emporia" = "emporia/skill_files/portable"
+"hermes_plugin/emporia/_common.py" = "emporia/guard_files/_common.py"
+"hermes_plugin/emporia/_shell.py" = "emporia/guard_files/_shell.py"
+"hermes_plugin/emporia/desktop_guard.py" = "emporia/guard_files/desktop_guard.py"
+"hermes_plugin/emporia/guard_facts.py" = "emporia/guard_files/guard_facts.py"
+"hermes_plugin/emporia/hermes_policy.py" = "emporia/guard_files/hermes_policy.py"
+"hermes_plugin/emporia/hermes_tree.py" = "emporia/guard_files/hermes_tree.py"
+"hermes_plugin/emporia/hermes_tree.json" = "emporia/guard_files/hermes_tree.json"
+"hermes_plugin/emporia/job_call.py" = "emporia/guard_files/job_call.py"
+"hermes_plugin/emporia/key_guard.py" = "emporia/guard_files/key_guard.py"
+"hermes_plugin/emporia/key_guard_config.py" = "emporia/guard_files/key_guard_config.py"
+"hermes_plugin/emporia/key_guard_doc_ask.py" = "emporia/guard_files/key_guard_doc_ask.py"
+"hermes_plugin/emporia/key_guard_hermes.py" = "emporia/guard_files/key_guard_hermes.py"
+"hermes_plugin/emporia/key_guard_inline.py" = "emporia/guard_files/key_guard_inline.py"
+"hermes_plugin/emporia/key_guard_named.py" = "emporia/guard_files/key_guard_named.py"
+"hermes_plugin/emporia/key_guard_names.py" = "emporia/guard_files/key_guard_names.py"
+"hermes_plugin/emporia/key_guard_shape.py" = "emporia/guard_files/key_guard_shape.py"
+"hermes_plugin/emporia/notices.py" = "emporia/guard_files/notices.py"
+"hermes_plugin/emporia/profile_paths.py" = "emporia/guard_files/profile_paths.py"
+"hermes_plugin/emporia/relay_turn.py" = "emporia/guard_files/relay_turn.py"
+"hermes_plugin/emporia/rounds_marker.py" = "emporia/guard_files/rounds_marker.py"
+"hermes_plugin/emporia/shell_read.py" = "emporia/guard_files/shell_read.py"
+"hermes_plugin/emporia/turn_flight.py" = "emporia/guard_files/turn_flight.py"
+"hermes_plugin/emporia/turn_kinds.py" = "emporia/guard_files/turn_kinds.py"
+"hermes_plugin/emporia/verdict.py" = "emporia/guard_files/verdict.py"
+"hermes_plugin/emporia/wake_scope.py" = "emporia/guard_files/wake_scope.py"
+"hermes_plugin/emporia/x_proof.py" = "emporia/guard_files/x_proof.py"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

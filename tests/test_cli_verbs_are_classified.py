@@ -29,7 +29,7 @@ READ = {
     ("doctor",), ("welcome",), ("register",), ("archive",), ("stats",), ("sheet",), ("lab",), ("log", "verify"),
     ("relay", "status"), ("relay", "logs"), ("relay", "links"), ("relay", "db"), ("relay", "games"),
     ("relay", "overview"), ("relay", "watch"),
-    ("agent", "secure"), ("agent", "mcp-config"), ("agent", "access"),
+    ("agent", "secure"), ("agent", "mcp-config"), ("agent", "guard-config"), ("guard", "check"), ("agent", "access"),
     ("house", "status"), ("operator", "status"), ("operator", "whoami"),
     ("signer",), ("signer", "logs"), ("signer", "status"), ("signer", "audit"), ("signer", "log"),
     ("guardians", "show"),

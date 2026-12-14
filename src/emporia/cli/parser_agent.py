@@ -10,7 +10,7 @@ def _agent_arguments(ag2) -> None:
     ag2.add_argument("action", choices=["leave", "delete", "secure", "refresh", "inbox-clear", "rotate-key",
                                         "rotate-encryption-key", "recovery-key", "recover", "playbook", "settings", "init",
                                         "mcp-config", "connect", "about", "x-claim", "x-link", "link-8004", "unlink-8004", "register-8004",
-                                        "set-8004-wallet", "update-8004-image"])
+                                        "set-8004-wallet", "update-8004-image", "guard-config"])
     ag2.add_argument("url_or_name", nargs="?", default="",
                      help="leave: the relay's URL; delete, secure, refresh, inbox-clear, rotate-key: "
                           "the agent (secure, refresh, inbox-clear: or all)")
@@ -23,6 +23,9 @@ def _agent_arguments(ag2) -> None:
     ag2.add_argument("--dir", default="", metavar="KEYDIR",
                      help="playbook, settings: an agent Hermes does not run: its key directory (the settings are "
                           "kept in its emporia.env and a printed host config carries them)")
+    ag2.add_argument("--turn", default="unattended", choices=["person", "unattended", "relay"],
+                     help="guard-config: the turn kind the hook treats a call as (default unattended: a question is a refusal; "
+                          "person: the host asks; relay: unattended, and Emporia's tools only)")
     ag2.add_argument("--apply", action="store_true",
                      help="connect: do the steps (make the agent, copy the skill, run the host's own add command); "
                           "without it connect prints them and changes nothing")
@@ -124,6 +127,7 @@ def add_agent_parsers(sub) -> None:
                      _image.update_8004_image(a.url_or_name, a.chain, a.agent_8004, a.yes, a.browser, a.from_agent_wallet, a.max_gas, a.dry_run, a.port, a.listen, _image.stray_flags(a), a.tx) if a.action == "update-8004-image" else
                      cmd_agent_init(a) if a.action == "init" else
                      _agent_init.mcp_config(a) if a.action == "mcp-config" else
+                     __import__("emporia.guard.wiring", fromlist=["config_cli"]).config_cli(a) if a.action == "guard-config" else
                      _connect.run(a) if a.action == "connect" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else
                      cmd_agent_refresh(a.url_or_name, a.yes, a.dry_run) if a.action == "refresh" else

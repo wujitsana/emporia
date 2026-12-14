@@ -1,0 +1,216 @@
+"""`emporia guard check`: one tool call in, one verdict out, with the plugin's own rules (the same files the Hermes hook runs).
+
+    emporia guard check --host HOST [--dir KEY_DIR ...] [--turn person|unattended] [--format json|exit|claude-code]
+
+stdin is the host's JSON for one call; stdout is the verdict in the host's words. It imports no Hermes module and starts no
+process. Everything that can go wrong is a block, in every format: an unreadable input, a rule file that is missing, an
+exception inside, a hook wired to no agent.
+
+**Which agent it guards** (`resolve_dirs`): `--dir` (the person's wiring, repeatable), else `EMPORIA_KEYS_DIR` in the hook's
+environment, else a Hermes profile (`HERMES_HOME`, driven from another host: the plugin's own places apply), else none, and
+then every call is blocked with the line that names the fix. A guard wired to nothing must not look like a guard.
+
+**Which turn kind** is never read from the call (the call is the model's, and so is anything in it): `--turn` on the command
+line, written by the person into the wiring, default unattended. A host's permission mode may only narrow it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+from emporia.guard import core, hosts
+
+MAX_INPUT = 4 * 1024 * 1024        # bytes of one call; a larger one is judged by nothing and refused
+#: `person`: the host asks a question. `unattended`: a question is a refusal (the default). `relay`: unattended, and a turn another
+#: agent or the relay started, so Emporia's tools only (the plugin's own limit for such a turn).
+TURNS = ("person", "unattended", "relay")
+NO_AGENT = ("Blocked by Emporia: this guard is wired to no agent, so it cannot tell what to protect and refuses every call. "
+            "Your person fixes it: `emporia agent guard-config HOST KEY_DIR` prints the wiring that names the agent's key folder.")
+UNREADABLE = ("Blocked by Emporia: the guard could not read this call, so nothing runs. If you did not expect this, tell your "
+              "person; the guard's own wiring may be broken.")
+TOO_LARGE = "Blocked by Emporia: this call is too large for the guard to read, so it does not run. Split it."
+
+
+class Verdict:
+    """What the guard says: `outcome` is allow, ask or block; `rule` names the rule when one is known."""
+    __slots__ = ("outcome", "message", "rule")
+
+    def __init__(self, outcome: str, message: str = "", rule: str = "") -> None:
+        self.outcome, self.message, self.rule = outcome, message, rule
+
+
+def block(message: str, rule: str = "") -> Verdict:
+    return Verdict("block", message, rule)
+
+
+def resolve_dirs(given: list[str], env: dict[str, str] | None = None) -> tuple[str, ...]:
+    """The agent directories this guard protects: `--dir` values, else `EMPORIA_KEYS_DIR`; empty when neither is set."""
+    e = os.environ if env is None else env
+    wanted = [d for d in given if d.strip()] or ([e["EMPORIA_KEYS_DIR"]] if e.get("EMPORIA_KEYS_DIR", "").strip() else [])
+    return tuple(dict.fromkeys(os.path.normpath(os.path.expanduser(d)) for d in wanted))
+
+
+def _rule_of(rules: Any, message: str, rule_key: str) -> str:
+    for rid, text in getattr(rules.verdict, "MESSAGES", {}).items():
+        if text == message:
+            return rid
+    return rule_key.split("-")[0] if rule_key else ""
+
+
+def _agent_setting(dirs: tuple[str, ...], name: str) -> str:
+    """A setting from the hook's environment, else from the first agent folder's `emporia.env` (the person's own file)."""
+    value = os.environ.get(name, "").strip()
+    for d in dirs:
+        if value:
+            break
+        try:
+            for line in (Path(d) / "emporia.env").read_text().splitlines():
+                key, _, raw = line.strip().partition("=")
+                if key.strip() == name:
+                    value = raw.strip().strip("'\"")
+        except OSError:
+            pass
+    return value
+
+
+def relay_limit(rules: Any, tool: str, args: dict[str, Any]) -> Verdict | None:
+    """A turn another agent or the relay started runs Emporia's tools only (the plugin's `relay_turn` rule, same list and words)."""
+    rt = rules.relay_turn
+    name = tool.lower()
+    if not rt.restricted() or name in rt.ALLOWED or name.startswith(rules.common.TOOL_PREFIX):
+        return None
+    return block(rt.REFUSED.format(tool=tool), "relay.tools")
+
+
+def sealed_sink(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ...], unattended: bool) -> Verdict | None:
+    """After the agent opened sealed text (the server's label, read from the files beside the keys), a call that sends text where
+    nobody can check who reads it: refused in an unattended turn, asked in a person's. The plugin's own test and words
+    (`desktop_guard._sealed_sink`); `EMPORIA_SEALED_OUTFLOW=open` lifts it. A label that cannot be read holds."""
+    from emporia import autonomy_writes, turn_record
+    dg = rules.desktop_guard
+    if _agent_setting(dirs, dg.SEALED_SETTING).lower() == "open" or not dg._sealed_sink(tool.lower(), tool, args):
+        return None
+    held = None
+    for d in dirs:
+        held = autonomy_writes.tighten(held, autonomy_writes.label_in(turn_record.folder_of(d)))
+    if not autonomy_writes.holds(held):
+        return None
+    if unattended:
+        return block(dg.REFUSED_SEALED.format(tool=tool), "sealed.sink")
+    return Verdict("ask", dg._sealed_approval(tool.lower(), args)["message"], "sealed.sink")
+
+
+def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: tuple[str, ...], unattended: bool,
+          cwd: str = "", relay: bool = False) -> Verdict:
+    """The verdict for one call (in the guard's own tool names), as the plugin's hook would give it."""
+    if dirs:
+        home = dirs[0]
+        rows: list[dict] | None = hosts.place_rows(host, dirs, os.path.expanduser("~"))
+    else:
+        home, rows = "", None
+        try:
+            if rules.common.profile_paths.active() is None:
+                return block(NO_AGENT, "guard.unwired")
+        except Exception:  # noqa: BLE001 - a profile that cannot be named is no agent
+            return block(NO_AGENT, "guard.unwired")
+    core.configure(rules, home=home, rows=rows, unattended=unattended)
+    if cwd and tool in ("terminal", "execute_code") and not any(args.get(k) for k in ("workdir", "cwd")):
+        args = {**args, "workdir": cwd}
+    answer = rules.key_guard.pre_tool_call(tool, args)
+    if answer:
+        message = str(answer.get("message") or "")
+        rule = _rule_of(rules, message, str(answer.get("rule_key") or ""))
+        return Verdict("ask" if answer.get("action") == rules.verdict.ASK else "block", message, rule)
+    if relay and (limit := relay_limit(rules, tool, args)):
+        return limit
+    if dirs and (sealed := sealed_sink(rules, tool, args, dirs, unattended)):
+        return sealed
+    return Verdict("allow")
+
+
+def parse_args(argv: list[str]) -> dict[str, Any] | None:
+    """The command line as a dict, or None when it is not one this command knows (the caller blocks)."""
+    out: dict[str, Any] = {"host": "generic", "dirs": [], "turn": "unattended", "format": "", "ask_exit": None}
+    it = iter(argv)
+    try:
+        for a in it:
+            if a == "--host":
+                out["host"] = next(it)
+            elif a == "--dir":
+                out["dirs"].append(next(it))
+            elif a == "--turn":
+                out["turn"] = next(it)
+            elif a == "--format":
+                out["format"] = next(it)
+            elif a == "--ask-exit":
+                out["ask_exit"] = int(next(it))
+            else:
+                return None
+    except (StopIteration, ValueError):
+        return None
+    return out
+
+
+def render(v: Verdict, fmt: str, ask_exit: int | None) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) for a verdict in a format."""
+    if fmt == "json":
+        return 0, json.dumps({"verdict": v.outcome, "rule": v.rule, "message": v.message}), ""
+    if fmt == "claude-code":
+        if v.outcome == "allow":
+            return 0, "", ""         # nothing printed: the host's own permission flow still runs
+        return 0, json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny" if v.outcome == "block" else "ask",
+            "permissionDecisionReason": v.message}}), ""
+    if v.outcome == "allow":
+        return 0, "", ""
+    if v.outcome == "ask" and ask_exit is not None:
+        return ask_exit, "", v.message
+    return 2, "", v.message
+
+
+def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
+    """The whole command: (exit code, stdout, stderr). Never raises."""
+    opts = parse_args(argv)
+    fmt = ""
+    try:
+        host = hosts.get(opts["host"]) if opts else None
+        if opts is None or host is None or opts["turn"] not in TURNS or (opts["format"] and opts["format"] not in hosts.FORMATS):
+            return render(block(UNREADABLE, "guard.unreadable"), (opts or {}).get("format") or "exit", None)
+        fmt = opts["format"] or host.default_format
+        if len(stdin_text) > MAX_INPUT:
+            return render(block(TOO_LARGE, "guard.too_large"), fmt, None)
+        try:
+            payload = json.loads(stdin_text)
+            tool_key, input_key, cwd_key, mode_key = host.keys
+            name, given = payload[tool_key], payload.get(input_key, {})
+            if not isinstance(name, str) or not name:
+                raise ValueError("tool")
+            cwd = payload.get(cwd_key) if isinstance(payload.get(cwd_key), str) else ""
+            mode = payload.get(mode_key) if isinstance(payload.get(mode_key), str) else ""
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return render(block(UNREADABLE, "guard.unreadable"), fmt, None)
+        unattended = opts["turn"] != "person" or mode in host.self_answering      # a mode may only narrow
+        tool, args = hosts.translate(host, name, given)
+        rules = core.load()
+        v = judge(rules, host, tool, args, resolve_dirs(opts["dirs"]), unattended, cwd, relay=opts["turn"] == "relay")
+        return render(v, fmt, opts["ask_exit"])
+    except BaseException:  # noqa: BLE001 - whatever goes wrong is a block
+        return render(block(UNREADABLE, "guard.unreadable"), fmt or "exit", None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The console entry: stdin to stdout, the exit code the format says."""
+    try:
+        text = sys.stdin.read(MAX_INPUT + 1)
+    except Exception:  # noqa: BLE001
+        text = ""
+    code, out, err = run(list(sys.argv[1:] if argv is None else argv), text)
+    if out:
+        sys.stdout.write(out + "\n")
+    if err:
+        sys.stderr.write(err + "\n")
+    return code
+

@@ -342,12 +342,13 @@ def _held_path() -> Any:
     return None if folder is None else folder / HELD_FILE
 
 
-def _read_kept(now: float | None = None) -> tuple[Held | None, float]:
+def _read_kept(now: float | None = None, path: Any = None) -> tuple[Held | None, float]:
     """(the kept label, when it was last opened to). Missing or lapsed: (None, 0). A file that cannot be read holds as the unknown
-    label until its own age passes the same lapse."""
+    label until its own age passes the same lapse. `path`: another folder's file (the guard hook reads the agent's), default this
+    process's."""
     now = time.time() if now is None else now
     try:
-        path = _held_path()
+        path = path or _held_path()
         if path is None or not path.exists():
             return None, 0.0
         try:
@@ -369,6 +370,24 @@ def _read_kept(now: float | None = None) -> tuple[Held | None, float]:
 def kept_held(now: float | None = None) -> Held | None:
     """What this host has opened of sealed text in the last `HELD_TTL`: this process's and the file's, tightened."""
     return tighten(_process_held, _read_kept(now)[0])
+
+
+def label_in(folder: Any, now: float | None = None) -> Held | None:
+    """What the agent whose records lie in `folder` (`<keys>/autonomy`) holds of sealed text: its kept label and the label of
+    every live turn entry of a turn record beside it, tightened. For the guard hook, which runs in the host's process and has
+    no server state; a label that cannot be read is the unknown one."""
+    from pathlib import Path
+    now = time.time() if now is None else now
+    held = _read_kept(now, Path(folder) / HELD_FILE)[0]
+    try:
+        from emporia import autonomy
+        data = autonomy._read_json(Path(folder) / autonomy.STATE_FILE, {})
+        for _key, entry in autonomy._live(data.get("turns") or {}, now):
+            if "held" in entry:
+                held = tighten(held, parse(entry.get("held")))
+    except Exception:  # noqa: BLE001 - what cannot be read holds
+        held = tighten(held, UNKNOWN)
+    return held
 
 
 def ends_line(now: float | None = None) -> str:

@@ -46,13 +46,36 @@ def build_parser() -> argparse.ArgumentParser:
     add_agent_settings_parsers(sub)
     add_agent_routine_parsers(sub)
     add_log_parsers(sub)
+    add_guard_parsers(sub)
     add_setup_parsers(sub)
     add_role_identity_parsers(sub)
     add_wallet_parsers(sub)
     return p
 
 
+def add_guard_parsers(sub) -> None:
+    """The `guard` command: the host-neutral guard (`emporia.guard`), called by a host's pre-tool hook."""
+    g = sub.add_parser("guard", help="the key guard for a host that is not Hermes: `guard check` reads one tool call (JSON on stdin) "
+                                     "and prints a verdict; `emporia agent guard-config HOST KEY_DIR` prints the hook wiring")
+    gs = g.add_subparsers(dest="what", required=True)
+    gc = gs.add_parser("check", help="judge one tool call: --host HOST --dir KEY_DIR --turn person|unattended "
+                                     "[--format json|exit|claude-code] (a pure read; main hands it over before this parser runs)")
+    gc.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
+    gc.set_defaults(func=lambda a: __import__("emporia.guard.check", fromlist=["main"]).main(list(a.rest)))
+    gt = gs.add_parser("turn", help="the person's hook wiring tells the server whose turn it is: `guard turn begin --dir KEY_DIR --kind "
+                                    "person|own|relay|guest` / `guard turn end --dir KEY_DIR` (a host runs it, never the agent)")
+    gt.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
+    gt.set_defaults(func=lambda a: __import__("emporia.guard.turn", fromlist=["main"]).main(list(a.rest)))
+
+
 def main(argv: list[str] | None = None) -> int:
+    given = list(sys.argv[1:] if argv is None else argv)
+    if given[:2] == ["guard", "check"]:      # a hook runs this at every tool call: nothing else is loaded or read first
+        from emporia.guard import check
+        return check.main(given[2:])
+    if given[:2] == ["guard", "turn"]:
+        from emporia.guard import turn
+        return turn.main(given[2:])
     # The operator's settings (relay URL, …) before anything reads them.
     from emporia.config import load_profile_dotenv
     if (sys.argv[1:2] if argv is None else argv[:1]) != ["quickstart"]:    # the quickstart reads nothing of yours

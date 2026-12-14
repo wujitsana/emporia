@@ -176,11 +176,21 @@ def turn_table_present() -> bool:
     if folder is None:
         folder = _keys_profile_data()
         if folder is None:
-            return False
+            return _record_folder() is not None      # a record the person's wiring wrote beside the keys (`turn_record`)
     try:
         return (folder / STATE_FILE).exists()
     except OSError:
         return True
+
+
+def _record_folder() -> Path | None:
+    """The folder of a neutral turn record (`turn_record`: a table beside the keys written by the person's hook wiring), or None."""
+    try:
+        from emporia import turn_record
+        folder = store_dir()
+        return folder if folder is not None and turn_record.present(folder) else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _keys_profile_data() -> Path | None:
@@ -284,8 +294,10 @@ def current(now: float | None = None) -> Turn:
     """Whose turn this call is in. Unsure means autonomous."""
     if untracked_person():
         return Turn(False, "person", held=autonomy_writes.kept_held())
-    folder = data_dir()     # a Hermes profile only: a key-directory agent has no trusted turn record yet, so it is
-    if folder is None:      # always autonomous (a file beside its keys is the agent's own to write)
+    folder = data_dir()     # a Hermes profile, or a table the person's hook wiring wrote beside the keys (`turn_record`: only with
+    if folder is None:      # its mark counts). Any other file beside the keys is the agent's own to write: no record, always autonomous
+        folder = _record_folder()
+    if folder is None:
         return Turn(True, "unknown", untracked=True, held=autonomy_writes.kept_held())
     try:
         data = json.loads((folder / STATE_FILE).read_text())

@@ -1,0 +1,120 @@
+git status
+git diff HEAD~1
+git log --oneline -20
+git add -A
+git commit -m "fix the parser"
+git checkout -b feature/x
+git push origin main
+git pull --rebase
+git stash list
+git branch -a
+git show HEAD:README.md
+git grep -n TODO
+npm install
+npm test
+npm run build
+npm run lint -- --fix
+npx tsc --noEmit
+yarn add left-pad
+pnpm install
+node scripts/build.js
+pip install -r requirements.txt
+pip list
+python -m pytest tests/test_x.py -q
+python -m venv .venv
+python script.py --flag
+python3 -c "print(1+1)"
+pytest -x -q
+ruff check src
+ruff format .
+mypy src
+cargo build --release
+cargo test
+cargo clippy
+go build ./...
+go test ./...
+go vet ./...
+make test
+make build
+docker build -t app .
+docker ps
+docker compose up -d
+ls -la
+ls src/components
+cat package.json
+cat README.md
+head -n 40 src/main.py
+tail -n 100 app.log
+grep -rn "def handler" src
+grep -rn "useState" --include=*.tsx src
+rg "TODO" src
+rg -n "import" lib | head -20
+find . -name "*.py" -not -path "./node_modules/*"
+find src -type f -name "*.ts" | wc -l
+wc -l src/*.py
+sed -n 1,40p src/app.py
+awk '{print $1}' data.csv
+sort data.txt | uniq -c
+diff a.txt b.txt
+mkdir -p build/out
+cp -r src/assets build/assets
+mv old.txt new.txt
+rm -rf build
+rm -rf node_modules
+touch src/new_file.py
+chmod +x scripts/run.sh
+echo hello > out.txt
+echo "export FOO=1" >> .env.example
+cat .env.example
+curl -s https://example.com/api/health
+curl -I https://example.com
+wget https://example.com/file.tgz
+tar xzf archive.tgz
+tar czf backup.tgz src
+unzip data.zip -d data
+zip -r out.zip dist
+which python
+env | grep PATH
+uname -a
+df -h
+du -sh .
+ps aux | grep node
+kill 12345
+sleep 2
+date
+pwd
+cd src && ls
+cd .. && npm test
+export DEBUG=1 && npm start
+FOO=bar python app.py
+bash scripts/deploy.sh
+sh -c "echo hi"
+jq '.name' package.json
+yq '.services' docker-compose.yml
+sqlite3 app.db ".tables"
+psql -c "select 1"
+redis-cli ping
+ssh dev "uptime"
+scp file.txt dev:/tmp/
+rsync -av src/ dist/
+code .
+vim src/main.py
+nano notes.txt
+man ls
+tree -L 2
+basename /a/b/c.txt
+dirname /a/b/c.txt
+readlink -f .
+openssl rand -hex 8
+base64 file.txt
+md5sum file.txt
+sha256sum dist.tgz
+gh pr list
+gh pr create --fill
+gh issue view 12
+claude --version
+emporia doctor
+emporia status
+emporia stats
+emporia peek inbox
+python -m emporia.cli status
