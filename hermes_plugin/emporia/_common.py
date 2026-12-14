@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,7 @@ def takes_own_prefix(name) -> bool:
 
 
 _CONFIG_CACHE: dict[str, tuple[tuple, Any]] = {}
+_RACY_NS = 2_000_000_000
 
 
 def profile_config(config: Path | None = None) -> dict | None:
@@ -69,19 +71,21 @@ def profile_config(config: Path | None = None) -> dict | None:
     config = config or home() / "config.yaml"
     try:
         st = config.stat()
-        stamp = (st.st_mtime_ns, st.st_size)
+        stamp = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
         key = str(config)
         hit = _CONFIG_CACHE.get(key)
-        if hit and hit[0] == stamp:
+        # A coarse clock stamps two quick rewrites alike: a file changed in the last 2 s is read again (int-218 S-4).
+        if hit and hit[0] == stamp and time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > _RACY_NS:
             return hit[1]
         doc = None
         load = yaml_loader()
         if load is not None and st.st_size <= 1_000_000:
             parsed = load(config.read_text(encoding="utf-8"))
             doc = parsed if isinstance(parsed, dict) else None
-        if len(_CONFIG_CACHE) > 64:
-            _CONFIG_CACHE.clear()
-        _CONFIG_CACHE[key] = (stamp, doc)
+        if doc is not None:                          # a failed parse is not kept: the next call reads again
+            if len(_CONFIG_CACHE) > 64:
+                _CONFIG_CACHE.clear()
+            _CONFIG_CACHE[key] = (stamp, doc)
         return doc
     except Exception:  # noqa: BLE001 — anything unreadable: unknown (the callers fail closed)
         return None
@@ -99,8 +103,22 @@ def is_own_tool(name) -> bool:
     """Whether a tool name is Emporia's own MCP server's tool. The prefix alone is not enough: Hermes sanitizes a
     server's name, so another server (`emporia-`, `emporia__fs`) gets the same prefix. It counts only when this
     profile's config.yaml configures exactly one server with that prefix and it is the one named `emporia`; any
-    collision, no config, or no YAML parser means no tool is Emporia's (fail closed)."""
-    return isinstance(name, str) and name.startswith(TOOL_PREFIX) and _own_server_alone(home() / "config.yaml")
+    collision, no config, or no YAML parser means no tool is Emporia's (fail closed). MCP servers that plugins ship
+    (not in config.yaml; `hermes_cli.plugins.get_portable_mcp_server_names_nowait`, read, never written) count in
+    the collision check too. A Hermes without that call (or a failed read of it) leaves the config check alone."""
+    return (isinstance(name, str) and name.startswith(TOOL_PREFIX) and _own_server_alone(home() / "config.yaml")
+            and not _plugin_server_collides())
+
+
+def _plugin_server_collides() -> bool:
+    """Whether a plugin ships an MCP server that takes Emporia's prefix. Emporia's own server lives in config.yaml
+    (`hermes emporia setup`), so a plugin-shipped one with that prefix is somebody else's."""
+    try:
+        from hermes_cli.plugins import get_portable_mcp_server_names_nowait
+        names = get_portable_mcp_server_names_nowait()
+        return any(takes_own_prefix(n) for n in names)
+    except Exception:  # noqa: BLE001 — no such call, or it failed: the config check stands alone
+        return False
 
 
 def home() -> Path:

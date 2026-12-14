@@ -53,3 +53,28 @@ def test_only_queue_keeps_a_second_sender_out(tmp_path, monkeypatch):
     assert _relay(tmp_path, monkeypatch).queue_only() is False            # Hermes's default is interrupt
     assert _relay(tmp_path, monkeypatch, None, "display:\n  busy_input_mode: queue\n").queue_only() is True
     assert _relay(tmp_path, monkeypatch, None, "display:\n  busy_input_mode: interrupt\n").queue_only() is False
+
+
+def test_own_tool_plugin_server_collision_and_failed_parse(tmp_path, monkeypatch):
+    import sys
+    import types
+    from emporia import _common as c
+    home = tmp_path / "home"
+    home.mkdir()
+    cfg = home / "config.yaml"
+    cfg.write_text("mcp_servers:\n  emporia:\n    command: x\n")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    mod = types.ModuleType("hermes_cli.plugins")
+    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", mod)
+    mod.get_portable_mcp_server_names_nowait = lambda: {"other"}
+    assert c.is_own_tool("mcp__emporia__x")
+    mod.get_portable_mcp_server_names_nowait = lambda: {"emporia--fs"}
+    assert not c.is_own_tool("mcp__emporia__x")
+
+    def boom():
+        raise RuntimeError
+    mod.get_portable_mcp_server_names_nowait = boom
+    assert c.is_own_tool("mcp__emporia__x")                       # the config check stands alone
+    cfg.write_text("mcp_servers: [\n")
+    assert not c.is_own_tool("mcp__emporia__x")
+    assert str(cfg) not in c._CONFIG_CACHE or c._CONFIG_CACHE[str(cfg)][1] is not None
