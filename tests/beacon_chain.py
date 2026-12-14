@@ -33,6 +33,7 @@ Everything `install()` replaces, and nothing else:
       (how long a failed lookup is remembered).
     * `emporia.mcp_server._clock` (`wall`) and `emporia.mcp_server._sleep` (`advance`: a tool that waits for a
       round moves the clock, it does not stop the test).
+    * `emporia.intents._now` (`wall`): the time an act is signed with and the window a repeat is held to.
   Not replaced: `time.monotonic` for the rest of the process (the event loop lives on it), `time.sleep`, and the
   database's own `CURRENT_TIMESTAMP` defaults (row order only). `asyncio.sleep` is replaced only while
   `Wakes.run` runs a wake.
@@ -380,6 +381,12 @@ class BeaconChain:
         self._set(beacon_route, "time", _TimeProxy(self), strict)
         self._set(ms, "_clock", self.wall, strict)
         self._set(ms, "_sleep", self.advance, strict)
+        try:
+            from emporia import intents          # 2.1.3's ledger of acts: it signs a creation's time and holds a repeat to a window
+        except ImportError:                      # the code of an earlier release (the N-1 rig's 2.1.2) has none
+            intents = None
+        if intents is not None:
+            self._set(intents, "_now", self.wall, strict)
         self._set(BlottoModule, "validate_config", _earlier_relays_validate_config(BlottoModule.validate_config))
         _ACTIVE = self
         return self
