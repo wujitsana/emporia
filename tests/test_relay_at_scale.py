@@ -163,7 +163,7 @@ def test_everything_is_read_again_once_an_hour_whatever_the_keys_say(client, mon
 #: ends or within `_SETTLE_S` of its end (or that `_craft_entry` never reads what it writes).
 STATE_ONLY_WRITERS = {"attempt_store.py": 1, "relay_server.py": 1, "routes/sessions/create.py": 1,
                       "routes/sessions/finish.py": 2, "routes/sessions/invites.py": 1, "routes/sessions/lifecycle.py": 1,
-                      "routes/sessions/rand_commits.py": 2, "routes/sessions/sweeps.py": 1,
+                      "routes/sessions/rand_commits.py": 2, "routes/sessions/sweeps.py": 2,
                       "routes/sessions/lapses.py": 1, "routes/sessions/round_proofs.py": 1}
 
 

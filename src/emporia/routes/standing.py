@@ -255,7 +255,9 @@ _GAMES: dict[str, Any] = {"state": (None, {})}
 #:   attempt_store.py:95 (a move's receipt, in the attempt records `_craft_entry` never reads);
 #:   relay_server.py:2583 (`agreed_json`, at creation); create.py:634, invites.py:101, lifecycle.py:112 (a seat
 #:   leaving: the idle clock stays) (waiting games);
-#:   sweeps.py:31 (active games only).
+#:   sweeps.py:53 (`_hold_for_beacon`, a hold on an unread round) and :205 (`hold_for_restart`, the wait mark for the relay's own
+#:   downtime): both `status = 'active'` only, and what they write (the wait mark, the hold record) is in `metadata`, which no
+#:   standing reads.
 #: A writer that lands later than `_SETTLE_S` is still read within `_REFRESH_S`.
 _SETTLE_S = 900.0
 #: Everything is read again at least this often (the basis moves), whatever the keys say.
