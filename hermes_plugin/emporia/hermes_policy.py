@@ -383,12 +383,37 @@ def classify(call) -> Verdict:
     verdict = _classify(call)
     if call.helps:
         return verdict
+    if _RANK[verdict.cls] < _RANK[ASK] and _foreign_profile(call):
+        verdict = Verdict(ASK, "`-p`/`--profile` names another profile than this agent's: a command run against it writes there, "
+                               "and the guards of that profile are not the ones reading this call", verdict.path, verdict.listed)
     if call.rooted & SESSION_FLAGS and _RANK[verdict.cls] < _RANK[ASK]:
         verdict = Verdict(ASK, "`-c`/`--continue`/`-r`/`--resume` start a chat, and Hermes joins the words after one into a session name "
                                "(`hermes -c status` is a chat, not `status`)", ("chat",), True)
     cls, why = _raise(verdict.cls, verdict.why, [(PERSON, f"{opt}: {GLOBAL_PERSON[opt]}") for opt in sorted(GLOBAL_PERSON)
                                                   if _has(call.options, opt)])
     return verdict if cls == verdict.cls else Verdict(cls, why, verdict.path, verdict.listed)
+
+
+def _active_profile() -> str:
+    """The name of the profile this call is for: the folder under `profiles/` that is the active Hermes home (`_common.home`), else
+    `default` (the root). "" when no home can be told: every `-p` is then another profile."""
+    try:
+        home = _tree._common.home()
+    except Exception:  # noqa: BLE001 — no profile to name
+        return ""
+    return home.name.casefold() if home.parent.name == "profiles" else "default"
+
+
+#: A name the shell fills in (`-p "$PROFILE"`, a loop variable) is not read here: the guard cannot tell it, and a script that names its
+#: profile in a variable is the everyday form (the same line with the variable assigned in the call is read after it is filled).
+_UNREAD = re.compile(r"[$`]")
+
+
+def _foreign_profile(call) -> bool:
+    """Whether the call has a `-p NAME` / `--profile NAME` (anywhere, any spelling the reader resolves) for a profile other than the
+    active one. Hermes strips and lower-cases the name (`profiles.normalize_profile_name`), so the names are compared that way."""
+    names = [value.strip().casefold() for option, value in call.values if option in _NEUTRAL and not _UNREAD.search(value)]
+    return bool(names) and any(name != _active_profile() for name in names)
 
 
 def _classify(call) -> Verdict:

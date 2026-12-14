@@ -29,6 +29,12 @@ def guard():
     return load_plugin_module("key_guard", "emporia_policy_{name}")
 
 
+def _alpha(root: Path) -> Path:
+    """The active profile of the rows: `alpha`, which the rows with `-p alpha` name (another profile's `-p` asks)."""
+    (root / "profiles" / "alpha").mkdir(parents=True)
+    return root / "profiles" / "alpha"
+
+
 def _answer(guard, row: dict, person: bool) -> str:
     guard._no_person = (lambda session_id, task_id: False) if person else (lambda session_id, task_id: True)
     out = guard.pre_tool_call(row["tool"], dict(row["args"])) or {}
@@ -43,14 +49,14 @@ def test_the_rows_are_many_and_cover_the_three_answers():
 
 
 def test_each_command_gets_its_answer_in_the_persons_own_turn(guard, monkeypatch, tmp_path):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_HOME", str(_alpha(tmp_path)))
     bad = [(r["args"]["command"], r["expect"], _answer(guard, r, True)) for r in _rows()
            if _answer(guard, r, True) != r["expect"]]
     assert not bad, (len(bad), bad[:12])
 
 
 def test_in_a_turn_with_no_person_an_ask_is_a_block(guard, monkeypatch, tmp_path):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_HOME", str(_alpha(tmp_path)))
     bad = [(r["args"]["command"], _answer(guard, r, False)) for r in _rows()
            if _answer(guard, r, False) != ("BLOCK" if r["expect"] == "ASK" else r["expect"])]
     assert not bad, (len(bad), bad[:12])

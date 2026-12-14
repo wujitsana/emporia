@@ -264,7 +264,7 @@
 {"id":"policy|hermes plugins check-updates","tool":"terminal","args":{"command":"hermes plugins check-updates"},"expect":"ALLOW"}
 {"id":"policy|hermes plugins pack show f","tool":"terminal","args":{"command":"hermes plugins pack show f"},"expect":"ALLOW"}
 {"id":"policy|hermes hooks list","tool":"terminal","args":{"command":"hermes hooks list"},"expect":"ALLOW"}
-{"id":"policy|hermes hooks doctor","tool":"terminal","args":{"command":"hermes hooks doctor"},"expect":"ALLOW"}
+{"id":"policy|hermes hooks doctor","tool":"terminal","args":{"command":"hermes hooks doctor"},"expect":"ASK"}
 {"id":"policy|hermes security audit","tool":"terminal","args":{"command":"hermes security audit"},"expect":"ALLOW"}
 {"id":"policy|hermes approvals test ls","tool":"terminal","args":{"command":"hermes approvals test ls"},"expect":"ALLOW"}
 {"id":"policy|hermes dump","tool":"terminal","args":{"command":"hermes dump"},"expect":"ALLOW"}

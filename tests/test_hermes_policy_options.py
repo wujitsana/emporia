@@ -153,6 +153,10 @@ ROWS: dict[str, list[tuple[str, str]]] = {
         ("hermes -p alpha config set display.skin x", "ALLOW"),
         ("hermes -p ALPHA status", "ALLOW"),
         ("hermes --profile=alpha cron list", "ALLOW"),
+        ('hermes -p "$PROFILE" status', "ALLOW"),
+        ('for p in alpha beta; do hermes -p "$p" cron list; done', "ALLOW"),
+        ('P=other; hermes -p "$P" skills install foo/bar', "ASK"),
+        ("hermes -p other --help", "ALLOW"),
     ],
     "help": [
         ("hermes chat --help", "ALLOW"),
