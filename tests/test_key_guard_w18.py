@@ -147,3 +147,42 @@ def test_a_launcher_that_is_not_listed_is_read_from_the_word_hermes(guard, world
 def test_a_program_that_never_runs_its_arguments_leaves_the_word_hermes_alone(guard, world):
     for c in NEVER_RUN:
         assert verdict(guard, c) is None, c
+
+
+# -- P-2 group 4: the name spelled in parts ---------------------------------------------------------------------------------
+SPELLED_IN_PARTS = (
+    "her''mes backup", 'her""mes backup', "her\\mes backup", "h\\ermes backup", "$'\\x68ermes' backup", "her'm'es backup",
+    '"her"mes backup', 'eval "her""mes backup"', "alias h=herm''es\nh backup", "alias h=/opt/hermes/.venv/bin/hermes; h backup",
+    "alias -- h=hermes; h backup", "alias a=b h=hermes; h backup", "x=mes; her$x config set approvals.mode off",
+    "x=mes y=1; her$x backup",
+)
+BUILT_AT_RUN_TIME = ("her$()mes backup", "her${nothing}mes backup", "$(echo her)mes backup", "$(printf '%s' her mes) backup",
+                     "printf -v c 'her%s backup' mes; $c", "c=(her mes); ${c[0]}${c[1]} backup",
+                     "/opt/hermes/.venv/bin/herm?s backup", "herm?s backup")
+NOT_HERMES_AT_ALL = ("echo hello there my dear Sir", "$EDITOR notes.txt", "$PYTHON /opt/proj/check.py", "$(which python3) ~/.hermes/scripts/x.py",
+                     '$EDITOR ~/.hermes/SOUL.md', '"$HERMES_HOME"/scripts/daily.py', "cd /opt/hermes && $PYTHON -m pytest -q",
+                     "PY=python3; $PY /opt/hermes/tools/x.py", 'for s in ~/.hermes/scripts/*.sh; do "$s" --check; done',
+                     "$HOME/.hermes/scripts/run.sh", "git clone https://example.com/hermes-agent && cd hermes-agent && $EDITOR README.md",
+                     '"$BROWSER" https://hermes.example', "$PYTHON /opt/proj/other_themes.py")
+
+
+def test_a_name_spelled_in_parts_is_the_hermes_call(guard, world, monkeypatch):
+    """Red by probe at d78d6bc4: allow in a person's turn and in a turn with no person (the text held no `hermes`)."""
+    for c in SPELLED_IN_PARTS:
+        assert verdict(guard, c) == "block", c
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    for c in SPELLED_IN_PARTS:
+        assert verdict(guard, c) == "block", c
+
+
+def test_a_name_the_shell_builds_at_run_time_is_an_unknown_command(guard, world, monkeypatch):
+    for c in BUILT_AT_RUN_TIME:
+        assert verdict(guard, c) == "approve", c
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    for c in BUILT_AT_RUN_TIME:
+        assert verdict(guard, c) == "block", c
+
+
+def test_a_variable_command_word_in_a_text_that_does_not_spell_hermes_stays_free(guard, world):
+    for c in NOT_HERMES_AT_ALL:
+        assert verdict(guard, c) is None, c

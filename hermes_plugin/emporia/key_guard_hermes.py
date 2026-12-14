@@ -192,6 +192,21 @@ def _unreadable(stmt: str, rest: list[str]) -> bool:
     return any(tail) or (bool(plain) and plain[0].startswith("~"))
 
 
+_PLACEHOLDER = re.compile(r"\$\{[^}]*\}?|\$\(\)|\$\w+|\$[@*#?$!-]|[\x60$]")
+_BRACE_GROUP = re.compile(r"\{[^{}]*\}")
+
+
+def _may_spell_hermes(word: str) -> bool:
+    """Whether a command word that is no plain literal can be `hermes` once the shell has built it: its name, with each variable,
+    substitution and brace group as any text, matches `hermes` (`her$x`, `herm?s`, `*mes`), and holds at least one letter of its own
+    (`$EDITOR` alone says nothing)."""
+    base = word.rsplit("/", 1)[-1]
+    if not any(c in base for c in "$*?[{" + _TICK):
+        return False
+    pattern = _PLACEHOLDER.sub("*", _BRACE_GROUP.sub("*", base))
+    return any(c.isalpha() for c in pattern) and fnmatch.fnmatchcase("hermes", pattern)
+
+
 def _unreadable_head(stmt: str, words: list[str], i: int) -> bool:
     """Whether the command word `words[i]` is one nobody can read: a variable, a substitution (an odd number of backquotes),
     or any word that is no plain literal (`_scan_words`: a brace list, a glob, an extglob group). Asked only in a text that
@@ -339,7 +354,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif dynamic and _unreadable_head(stmt, words, i):
+        elif (dynamic and _unreadable_head(stmt, words, i)) or _may_spell_hermes(words[i]):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
         if launched and head != "hermes" and head not in aliases:
             yield from _launched(stmt, words, i, split, depth, aliases, dynamic)
@@ -500,21 +515,50 @@ def _digest(text: str) -> str:
 
 
 _OPENS_SUBST, _TICK = "$" + "(", chr(96)
-_ALIAS = re.compile(r"""\balias\s+(\w+)=['"]?hermes\b""")
+_ALIAS = re.compile(r"""\balias\s+(?:--\s+|[\w.-]+=\S*\s+)*(\w+)=['"]?(?:\S*/)?hermes\b""")
+_ESCAPE_CODE = re.compile(r"\\x([0-9a-fA-F]{2})|\\([0-7]{3})|\\u([0-9a-fA-F]{4})")
+_QUOTE_MARKS = re.compile(r"""[\\'"]""")
+#: `hermes` as a folder or a host (`.hermes/`, `/opt/hermes`, `hermes-agent`, `hermes.example`) is no command.
+_HERMES_FOLDER = re.compile(r"(?<=[./])hermes|hermes(?=[/.-])")
+
+
+def _despelled(text: str) -> str:
+    """`text` with the quotes and backslashes of a word taken out and `\\x68`-style escapes decoded: the letters the shell puts
+    together (`her''mes`, `her\\mes`, `$'\\x68ermes'`). Only for asking whether a name may be spelled in parts; no statement is cut from it."""
+    if not any(c in text for c in "'\"\\"):
+        return text
+    text = _ESCAPE_CODE.sub(lambda m: chr(int(m.group(1) or m.group(2) or m.group(3), 8 if m.group(2) else 16)), text)
+    return _QUOTE_MARKS.sub("", text)
+
+
+_HER = re.compile(r"(?<![A-Za-z])her(?![A-Za-z])")
+_MES = re.compile(r"(?<![A-Za-z])mes(?![A-Za-z])")
+_GLOB_WORD = re.compile(r"\S*[*?\[]\S*")
+
+
+def _names_hermes(plain: str) -> bool:
+    """Whether a text, quotes and backslashes taken out (`_despelled`), may spell `hermes` somewhere: the word, or its two halves `her` and
+    `mes` as words of their own in either order (`x=mes; her$x`, `c=(her mes)`), or a word with a glob sign that matches it (`herm?s`),
+    outside the folder and host forms (`_HERMES_FOLDER`). A command word the shell builds is then a call of an unknown name."""
+    plain = _HERMES_FOLDER.sub("", plain)
+    return ("hermes" in plain or bool(_HER.search(plain) and _MES.search(plain))
+            or any(_may_spell_hermes(m.group()) for m in itertools.islice(_GLOB_WORD.finditer(plain), 64)))
 
 
 def _calls(args: dict, split):
     for key in _CODE_ARGS:
         for text in _texts(args.get(key)):
             text = join_lines(text) if join_lines else text
-            if "hermes" in text.lower():
+            plain = _despelled(text)
+            if "hermes" in plain.lower() or _names_hermes(plain):
+                dynamic = _names_hermes(plain)
                 for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
-                                                frozenset(_ALIAS.findall(text)), True):
+                                                frozenset(_ALIAS.findall(plain)), dynamic):
                     if not rest:
                         yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
                 for filled in dict.fromkeys((_filled(text, False), _filled(text))):   # `h=hermes; $h config set ...`
                     yield from _hermes_calls(_statements(filled, split, key != "code"), split, 0,
-                                             frozenset(_ALIAS.findall(filled)), True)
+                                             frozenset(_ALIAS.findall(_despelled(filled))), dynamic)
                     yield from _code_calls(filled, split, 0)
 
 
