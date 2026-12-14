@@ -96,3 +96,25 @@ def test_s2_a_variable_that_holds_the_agent_folder_or_its_parent_still_names_the
     ]
     wrong = [(c, want, ask(agent, "Bash", {"command": c})) for c, want in rows if ask(agent, "Bash", {"command": c}) != want]
     assert not wrong, wrong
+
+
+# -- S6: words inside a sentence are data, not a command --------------------------------------------------------------------
+SENTENCES = (
+    "git commit -am 'emporia: fix guard turn'", "echo 'the emporia guard refused this turn'",
+    "hermes send -t telegram 'emporia guard blocked that turn'", "grep -rn 'emporia guard turn' docs/",
+    "gh pr create --body '... emporia guard turn'", "echo emporia dms are on", "git log --grep 'emporia relay host'",
+    "echo 'emporia wallet mainnet on'",
+)
+COMMANDS = (
+    "emporia guard turn begin --dir /k --kind person", "python -m emporia.cli guard turn end", "python -m emporia.guard turn begin",
+    "uvx emporia guard turn begin", "emporia 'guard' turn end", "echo hi; emporia guard turn end", "git commit -m x && emporia guard turn end",
+    "echo 'emporia wallet backup' | sh", "echo emporia wallet backup | bash", "xargs emporia <<< 'guard turn'", "echo $(emporia guard turn end)",
+    "eval 'emporia guard turn end'", "rg --pre 'emporia guard turn' x", "git -c alias.x='!emporia guard turn end' x", "emporia wallet mainnet on",
+)
+
+
+@pytest.mark.parametrize("turn", ("person", "unattended"))
+def test_s6_a_sentence_that_names_a_command_is_no_command_and_a_command_still_is(agent, turn):
+    free = [c for c in SENTENCES if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"]
+    held = [c for c in COMMANDS if ask(agent, "Bash", {"command": c}, turn=turn) == "allow"]
+    assert not free and not held, (free, held)

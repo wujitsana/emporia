@@ -1056,3 +1056,48 @@ def parse(text: str) -> Script:
     """The tree of a text (its first reading: glued extended glob groups are one `*` word each)."""
     toks, stray = lex(text)
     return build(text, toks, stray)
+
+
+# -- a statement whose arguments are data ------------------------------------------------------------------------------------
+#: Programs after which the next word is still the program (`env X=1 cmd`, `time cmd`, `command cmd`).
+_PASS_THROUGH = frozenset({"env", "command", "builtin", "nohup", "time", "exec", "stdbuf", "nice", "ionice"})
+#: Sub-commands of `git` and `gh` whose arguments are text for a person (a message, a title, a body, a pattern, a path), never a command.
+_DATA_GIT = frozenset({"commit", "tag", "notes", "log", "show", "diff", "blame", "grep", "add", "stash", "branch", "checkout", "switch",
+                       "merge", "push", "pull", "fetch", "status", "remote"})
+_DATA_GH = frozenset({"pr", "issue", "release", "gist"})
+_DATA_PROGRAMS = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack"})
+#: Options after which a searcher runs a program: its arguments are no longer data.
+_RUNS_PROGRAM = ("--pre", "--exec", "--hostname-bin")
+#: A text that hands words onward: a pipe or a here-string into a shell or an interpreter, `eval`, `source`, `xargs`, `alias`, `sh -c`, a
+#: command substitution (its words are run) or an `emporia`-named script written for later. Where this is present no statement is data.
+_HANDS_ON = re.compile(r"[|&]\s*(?:su(?:do)\s+|env\s+)?(?:\S*/)?(?:ba|z|da|k|a)?sh\b|[|&]\s*(?:eval|source|xargs|python\d*|node|perl|ruby|php|"
+                       r"awk|tee)\b|(?:^|[\s;({])(?:eval|source|xargs|alias)\s|\bsh\s+-c\b|<<<|\bbash\s+<\(|\$\(|" + _TICK, re.I)
+
+
+def command_of(stmt: str) -> tuple[str, list[str]]:
+    """(the program a statement runs, the words after it): a leading assignment or pass-through program is skipped, a path is its base
+    name (`/usr/bin/git`). ("", []) for a statement with no program."""
+    ws = words(stmt)
+    i = 0
+    while i < len(ws) and (re.fullmatch(r"[A-Za-z_]\w*=.*", ws[i]) or ws[i].rsplit("/", 1)[-1].lower() in _PASS_THROUGH or ws[i].startswith("-")
+                           and i > 0 and ws[i - 1].rsplit("/", 1)[-1].lower() in _PASS_THROUGH):
+        i += 1
+    return (ws[i].rsplit("/", 1)[-1].lower(), ws[i + 1:]) if i < len(ws) else ("", [])
+
+
+def is_data_statement(stmt: str, text: str) -> bool:
+    """Whether every word after the program of `stmt` is data: the program only prints, files or searches it (`echo`, `printf`, a `git
+    commit -m`, a `gh pr create --body`, a `grep PATTERN`, `hermes send`), so a sentence in it that names a command is no command. False
+    when the program is not one of those, when a searcher is given a program to run, or when anything in `text` hands words onward (`| sh`,
+    `xargs`, `eval`, a substitution): then the words are read as before."""
+    if _HANDS_ON.search(text):
+        return False
+    prog, rest = command_of(stmt)
+    if prog in _DATA_PROGRAMS:
+        return not any(w == o or w.startswith(o + "=") for w in rest for o in _RUNS_PROGRAM)
+    plain = [w for w in rest if not w.startswith("-")]
+    if prog == "git":
+        return not any(w == "-c" or w.startswith("--exec-path") for w in rest[:2]) and bool(plain) and plain[0] in _DATA_GIT
+    if prog == "gh":
+        return bool(plain) and plain[0] in _DATA_GH
+    return prog == "hermes" and bool(plain) and plain[0] == "send"

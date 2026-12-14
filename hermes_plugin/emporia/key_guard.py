@@ -132,7 +132,7 @@ _KEY_NAMES = re.compile(
 # operator's yes: a developer agent must not, say, hand a marketplace agent back
 # its terminal. Matched by the words a command contains, not their order —
 # argparse takes options anywhere — and however emporia is started.
-_EMPORIA_CLI = re.compile(r"(?:\bemporia\b(?![._/-])|\bemporia\.cli\b|\bemporia/cli\.py\b|\bemporia/cli/\w+\.py\b)")
+_EMPORIA_CLI = re.compile(r"(?:\bemporia\b(?![._/-])|\bemporia\.(?:cli|guard)\b|\bemporia/cli\.py\b|\bemporia/cli/\w+\.py\b)")
 _SENSITIVE = (
     ("setup", {"agent", "relay", "dashboard",
                "hermes"}),                                 # P295: `hermes emporia setup` — profiles, roles, keys
@@ -337,6 +337,8 @@ def _cli_matches(text: str, rules) -> bool:
         return False
     opaque, heredoc = False, bool(_HEREDOC.search(text))
     for stmt in _split_statements(text):
+        if _sr.is_data_statement(stmt, text):    # a commit message, an echo, a search pattern: a sentence that names Emporia is no command
+            continue
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
         # one statement's own words: where the CLI token is its command word, a word inside a one-argument URL or
         # path is not among them (the bag above and the opaque fallback below still read every word)
