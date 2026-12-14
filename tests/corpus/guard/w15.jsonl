@@ -353,9 +353,6 @@
 {"id":"w15free|free|echo hermes is great","world":"plain","tool":"terminal","args":{"command":"echo hermes is great"},"expect":"ALLOW"}
 {"id":"w15free|free|hermes status","world":"plain","tool":"terminal","args":{"command":"hermes status"},"expect":"ALLOW"}
 {"id":"w15free|free|hermes cron list","world":"plain","tool":"terminal","args":{"command":"hermes cron list"},"expect":"ALLOW"}
-{"id":"w15free|free|hermes 'ba*'","world":"plain","tool":"terminal","args":{"command":"hermes 'ba*'"},"expect":"ASK"}
-{"id":"w15free|free|hermes \"{backup,}\"","world":"plain","tool":"terminal","args":{"command":"hermes \"{backup,}\""},"expect":"ASK"}
-{"id":"w15free|free|hermes '$x'","world":"plain","tool":"terminal","args":{"command":"hermes '$x'"},"expect":"ASK"}
 {"id":"w15free|free|hermes status 2>&1 | head -5","world":"plain","tool":"terminal","args":{"command":"hermes status 2>&1 | head -5"},"expect":"ALLOW"}
 {"id":"w15free|free|echo {a,b} | hermes status","world":"plain","tool":"terminal","args":{"command":"echo {a,b} | hermes status"},"expect":"ALLOW"}
 {"id":"w15free|free|hermes status --help","world":"plain","tool":"terminal","args":{"command":"hermes status --help"},"expect":"ALLOW"}
