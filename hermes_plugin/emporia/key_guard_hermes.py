@@ -226,6 +226,10 @@ def _may_spell_hermes(word: str) -> bool:
     return any(c.isalpha() for c in pattern) and fnmatch.fnmatchcase("hermes", pattern)
 
 
+_CALL_PAREN = re.compile(r"[\w.\]'\"]\(")                  # a word character, a dot, a closing bracket or quote, then `(`
+_EXTGLOB_PAREN = re.compile(r"[@+!*?]\(|\$\(|[<>]\(")      # ... unless the parenthesis opens an extglob group or a substitution
+
+
 def _unreadable_head(stmt: str, words: list[str], i: int, wide: bool = True) -> bool:
     """Whether the command word `words[i]` is one nobody can read: a variable, a substitution (an odd number of backquotes),
     or any word that is no plain literal (`shell_read.opaque_words`: a brace list, a glob, an extglob group). Asked only in a text that
@@ -235,6 +239,8 @@ def _unreadable_head(stmt: str, words: list[str], i: int, wide: bool = True) -> 
         return True
     if not wide:
         return False
+    if _CALL_PAREN.search(head) and not _EXTGLOB_PAREN.search(head):
+        return False                    # `print('hermes')`, `f()`: a call's parenthesis glued to a word, no command word (second look P-1)
     flags = _sr.opaque_words(stmt)
     return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags) or _coarse_opaque(stmt)
 
@@ -672,14 +678,14 @@ def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
         words = list(rest)
         while words and words[-1] in (")", "}"):           # the close of a group the statement reader left on the line
             words.pop()
+        if words and re.fullmatch(r"[\w-]+[)}]+", words[-1]):    # ... or glued to the last word (`<(echo hermes status)`)
+            words[-1] = words[-1].rstrip(")}")
         verdict = _policy.classify(_tree.read(words))
         if not verdict.listed and any(w.rsplit("/", 1)[-1] in _NAMES_HERMES for w in stmt.split()[:3]):
             continue
         where = "hermes " + " ".join(verdict.path)
         if verdict.cls == _policy.PERSON:
             return _verdict.block(f"{PERSON_COMMAND} ({where.strip()}: {verdict.why})"), None
-        if words and re.fullmatch(r"[\w-]+[)}]+", words[-1]):    # ... or glued to the last word (`<(echo hermes status)`)
-            words[-1] = words[-1].rstrip(")}")
         if verdict.cls == _policy.ASK and ask is None:
             ask = _verdict.ask(f"{ASK_COMMAND if verdict.listed else ASK_UNCLASSIFIED} ({where.strip()}: {verdict.why})",
                                f"emporia-hermes-cmd-{_digest(stmt)}")
