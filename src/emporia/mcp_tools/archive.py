@@ -201,7 +201,7 @@ def read_archive(kind: str, item: str, agent_id: str = "") -> dict[str, Any]:
     room_id). Only this agent's own archive. When the relay answers, each message says `on_relay`:
     'present', 'removed' (the relay removed it or does not serve it; your copy is what is left) or
     'unknown' (the relay could not be asked). The archive itself is never pruned."""
-    from emporia import message_read
+    from emporia import autonomy_reads, message_read
     from emporia.identity import KEY_DIR, encryption_private_keys
     aid = acting_agent(agent_id)
     if kind not in ("dm", "room") or not item.replace("_", "").isalnum():
@@ -213,7 +213,8 @@ def read_archive(kind: str, item: str, agent_id: str = "") -> dict[str, Any]:
     priv = encryption_private_keys(aid)
     me = next((x.get("sender_id") for x in msgs if str(x.get("sender_id", "")).startswith(aid + "@")), aid)
     message_read.annotate_messages(msgs, kind=kind, scope_id=item, viewer_agent_id=me, private_key=priv,
-                                   pubkeys={}, verify=lambda msg, pk: None)
+                                   pubkeys={}, verify=lambda msg, pk: None,
+                                   readers=autonomy_reads.readers_now(ms._base()))
     marks = _on_relay_marks(kind, item, aid, hits[0].parents[1].name, msgs)
     return {"success": True, "relay": hits[0].parents[1].name, "messages": [
         {**{k: x.get(k) for k in ("message_id", "sender_id", "content", "created_at", "decrypted", "deleted_at")},

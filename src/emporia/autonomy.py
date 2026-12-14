@@ -210,6 +210,7 @@ class Turn:
     scope: Any = None      # a stranger-started turn's conversation: what its notice named (autonomy_reads); None when unrecorded
     untracked: bool = False  # no Hermes profile: the host runs no turn hooks, so it cannot say which turn a call is in
     read_foreign: bool = False  # this turn has read text another agent or the relay wrote (`note_read_foreign`)
+    wakers: tuple[str, ...] = ()  # who the relay's frame named as starting each live stranger turn (autonomy_reads.Readers; unproven until the waker proof)
     scheduled: bool = False  # a scheduled run (Hermes's cron), whoever's standing it has: a person's marked job is one
 
 
@@ -275,7 +276,9 @@ def current(now: float | None = None) -> Turn:
         scope = autonomy_reads.common_scope(strangers) if strangers else None
         # Several turns live at once: a call cannot say which it is in, so the flag holds if any of them read foreign text.
         foreign = any(e.get("read_foreign") is True for _, e in auto)
-        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign)
+        wakers = autonomy_reads.wakers_of(strangers) if strangers else ()
+        return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign,
+                    wakers=wakers)
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):

@@ -443,7 +443,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
     aid = acting_agent(agent_id)
     if not aid:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    from emporia import message_read, room_post
+    from emporia import autonomy_reads, message_read, room_post
     from emporia.identity import encryption_private_keys, verify_room_message
     try:
         r = ms._bearer_request(
@@ -467,6 +467,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
             messages, kind="room", scope_id=room_id, viewer_agent_id=aid,
             private_key=priv, pubkeys=pubkeys,
             verify=lambda msg, pk: verify_room_message(room_id, msg, pk),
+            readers=autonomy_reads.readers_now(ms._base()),
         )
         # P19-8 (L3): every neighboring room tool (create_room, list_rooms,
         # send_room_message, kick) returns a `success` key; this one

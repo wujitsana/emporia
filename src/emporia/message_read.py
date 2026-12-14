@@ -44,6 +44,7 @@ def annotate_messages(
     private_key: Any,
     pubkeys: dict[str, str],
     verify: Callable[[dict[str, Any], str], bool | None],
+    readers: Any = None,
 ) -> None:
     """Mutate `messages` in place with the shared per-message annotation all
     four original read loops performed identically:
@@ -109,6 +110,11 @@ def annotate_messages(
         if not msg["encrypted"]:
             _as_post(msg, kind)
             continue
+        if readers is not None:
+            why = readers.withheld(msg)
+            if why:
+                msg["withheld"] = why
+                continue
         try:
             msg["content"] = crypto_box.open_sealed(
                 json.loads(msg["content"]), viewer_agent_id, private_key,
