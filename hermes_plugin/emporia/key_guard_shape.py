@@ -606,9 +606,17 @@ def _opaque(tok: _Word) -> bool:
     return ("$" in tok.live or _TICK in tok.live or any(c in tok.bare for c in "*?[") or bool(_BRACE_LIST.search(tok.bare)))
 
 
+def _raw_word(tok: _Word, value: str) -> _Raw:
+    """An opaque word as the statement carries it: its expanding parts bare, except a word that is one double-quoted piece
+    (`"$x"`), which keeps its quotes so a reader can tell that it is one word."""
+    if tok.bare == _HID and tok.live != _HID and '"' not in value and "\\" not in value:
+        return _Raw('"' + value + '"')
+    return _Raw(_UNSAFE_RAW.sub(r"\\\1", value))
+
+
 def _commands(toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
-    state = {"start": True, "skip": False, "array": False}
+    state = {"start": True, "skip": False, "array": False, "coproc": False}
     last = ""                                                # the last word read (what a glued parenthesis follows)
     outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
 
@@ -629,6 +637,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
                 last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
             elif tok.op in _SEPARATORS:
                 state["array"] = False
+                state["skip"] = False                        # `<(` and `>(` start a command: the redirect's "target" is the command
                 flush()
             else:
                 state["skip"] = True                         # a redirect's target is no argument
@@ -642,6 +651,11 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         value = tok.value
         last = value
         if state["start"] and value in _KEEPS_START:
+            state["coproc"] = value == "coproc"
+            continue
+        if value == "{" and (cur[0] == "function" if len(cur) == 2 else len(cur) == 1 and state["coproc"]):
+            cur.clear()                                      # `function NAME {` and `coproc NAME {`: the body's commands start here
+            state["start"], state["coproc"] = True, False
             continue
         opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
         closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
@@ -654,7 +668,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
             value = value[:-1]
         if value:
             # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
-            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value)) if not (opens or closes) and _opaque(tok) else value)
+            cur.append(_raw_word(tok, value) if not (opens or closes) and _opaque(tok) else value)
             state["start"] = False
         if closes and outer:
             flush()
@@ -666,6 +680,10 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         flush()
 
 
+#: Set by `key_guard` from `_shell.line_readings` (this file imports no sibling).
+join_lines = None
+
+
 def command_statements(text: str, depth: int = 0) -> list[str]:
     """Every command of a shell text, one text each, wherever the shell starts one: after a separator or a line end, a
     parenthesis or brace, a negation, a control word (then, else, do, if, while, time), a case arm, and inside a command
@@ -674,15 +692,16 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
     out: list[str] = []
     if not isinstance(text, str):
         return out
-    for toks, _ in _readings(text[:MAX_TEXT]):
-        _commands(toks, out, depth)
+    for reading in (join_lines(text) if join_lines else (text,)):
+        for toks, _ in _readings(reading[:MAX_TEXT]):
+            _commands(toks, out, depth)
     return out
 
 
 # -- names_protected ----------------------------------------------------------------------------------------------------
 _SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
 #: Words after which a statement's command word still follows: the shell's control words and an assignment.
-_KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+_KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time", "coproc"})
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 #: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `$HERMES_HOME` and `${...}` with the name
 #: of either at its start, in every parameter-expansion form (`:-d`, `:=d`, `:?`, `:?msg`, `:+x`, `#x`, `%x`, `/a/b`,
@@ -711,11 +730,25 @@ _COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]+")      # split first, then k
 _COARSE_SIGN = re.compile(r"[*?\[{$~]")
 
 
+#: A home variable with a parameter-expansion operator (`${HERMES_HOME%s}`, `${HOME#/}`, `${EMPORIA_KEYS_DIR:-x}`) or an indirection
+#: (`${!X}`, `${!X*}`: any name), with the word characters glued after it. What the shell makes of one is not known (`%s` takes a letter off
+#: the home, and the word's own `s` puts it back), so the whole piece up to the next slash is read as the home itself: the word then names
+#: the places under it as a bare `$HERMES_HOME` does.
+_OPERATOR_FORM = re.compile(r"\$\{(?:!|(?:HOME|HERMES_HOME|EMPORIA_KEYS_DIR)(?![A-Za-z0-9_]))(?:[^{}]|\$\{[^{}]*\})*\}[^/\s'\"]*")
+_SIMPLE_HOME = re.compile(r"\$\{(?:HOME|HERMES_HOME)\}")
+
+
 def _fill(piece: str) -> str:
     """A word with the home forms filled in, and every other variable as `_ANY` (before the word is cut into pieces:
     a `${A:-x}` holds a `:` of its own)."""
     if "$" not in piece:
         return piece
+
+    def operator(m: re.Match) -> str:
+        if _SIMPLE_HOME.match(m.group()):
+            return m.group()
+        return os.path.expanduser("~") if m.group().startswith("${HOME") else os.environ.get("HERMES_HOME", "") or os.path.expanduser("~")
+    piece = _OPERATOR_FORM.sub(operator, piece)
 
     def home(m: re.Match) -> str:
         name = m.group(1) or m.group(2)
@@ -1137,16 +1170,17 @@ _NULL = "/dev/null"
 #: An environment name whose assignment changes which program a command word runs or what a shell reads first.
 _ENV_HAZARD = re.compile(r"(?<![A-Za-z0-9_])(?:PATH|CDPATH|BASH_ENV|ENV)=")
 _CONTROL = re.compile("[" + "".join(re.escape(chr(n)) for n in (*range(9), *range(11, 32), 127)) + "]")   # all but tab, newline
-_HOME_ONLY = _HOME_FORM
+#: The home variable written plainly (no operator, no indirection): the only `$` a simple reader's word may hold.
+_HOME_SIMPLE = re.compile(r"\$(?:HOME|HERMES_HOME)(?![A-Za-z0-9_])|\$\{(?:HOME|HERMES_HOME)\}")
 _DEFINES = frozenset({"function", "alias"})
 
 
 def _plain_word(word: _Word) -> bool:
     """A word the shell leaves as written: no backslash, no ANSI-C quote, no backquote, no `$` but the home forms,
     no brace, no comment sign, and no glob that starts the word (one that expands to a name with a leading `-`)."""
-    if word.esc or _TICK in word.live or "$" in _HOME_ONLY.sub("", word.live):
+    if word.esc or _TICK in word.live or "$" in _HOME_SIMPLE.sub("", word.live):
         return False
-    bare = _HOME_ONLY.sub("", word.bare)
+    bare = _HOME_SIMPLE.sub("", word.bare)
     if ("{" in bare or "}" in bare) and not _brace_ok(bare):
         return False
     return not (bare[:1] in ("*", "?", "[", "#") and word.value != "[")
