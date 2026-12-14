@@ -45,7 +45,7 @@ class Op:
         self.op, self.fd = op, fd
 
 
-_RUN = re.compile(r"""[^ \t\r\n'"\\;&|()<>]+""")
+_RUN = re.compile(r"""[^ \t\r\n'"\\;&|()<>\x60]+""")
 
 
 _DQ_RUN = re.compile(r'[^"\\]+')
@@ -102,6 +102,19 @@ def _group_end(text: str, i: int) -> int:
     return min(j, n)
 
 
+def _tick_end(text: str, i: int) -> int:
+    """Where the backquote pair whose opener stands before `text[i]` closes (-1: it does not), a backslash hiding the next character."""
+    n = len(text)
+    while i < n:
+        if text[i] == "\\":
+            i += 2
+        elif text[i] == _TICK:
+            return i
+        else:
+            i += 1
+    return -1
+
+
 def lex(text: str, groups: bool = True) -> tuple[list, bool]:
     """(the words and operators of a shell text, whether a backslash stood outside a word). Lenient: a quote left open
     ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction). With
@@ -111,7 +124,7 @@ def lex(text: str, groups: bool = True) -> tuple[list, bool]:
     val: list[str] = []
     live: list[str] = []
     bare: list[str] = []
-    state = {"in": False, "plain": True, "esc": False, "start": 0, "stray": False}
+    state = {"in": False, "plain": True, "esc": False, "start": 0, "stray": False, "tick": False}
 
     def end() -> None:
         if state["in"]:
@@ -202,6 +215,26 @@ def lex(text: str, groups: bool = True) -> tuple[list, bool]:
                 i += len(two)
             else:
                 toks.append(Op(c))
+                i += 1
+        elif c == _TICK:
+            if state["tick"]:                                # the pair's closing backquote: as the `)` of a `$(`
+                end()
+                toks.append(Op(")"))
+                state["tick"] = False
+                i += 1
+            elif _tick_end(text, i + 1) < 0:                 # no closing one: the backquote is a letter of the word (the careful reading)
+                begin(i)
+                for part in (val, live, bare):
+                    part.append(_TICK)
+                state["plain"] = False
+                i += 1
+            else:                                            # a pair: one reading with `$(`: a `$` word, a glued `(`, the body's words, a `)`
+                begin(i)
+                for part in (val, live, bare):
+                    part.append("$")
+                end()
+                toks.append(Op("(", "t"))
+                state["tick"] = True
                 i += 1
         elif groups and c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
             j = _group_end(text, i + 1)                      # `+(a|b)`: the group is one glob sign, as the bracket class is
@@ -1023,9 +1056,9 @@ def build(text: str, toks: list, stray: bool) -> Script:
                                                             or "'" in text[tok.start:tok.end] or '"' in text[tok.start:tok.end]):
                 opaque = any(p.kind == BACKTICK or p.open for p in word_parts(text[tok.start:tok.end], loose))
         elif tok.op in SEPARATORS:
-            if tok.op == "(" and tok.fd:                         # a parenthesis glued to a word: `$(`, `<(`, `print(`
+            if tok.op == "(" and tok.fd:                         # a parenthesis glued to a word: `$(`, a backquote pair's opener (fd `t`), `<(`, `print(`
                 before = cur.sequence[-1] if cur.sequence else None
-                opaque = opaque or not isinstance(before, Word) or text[:before.end].endswith("$")
+                opaque = opaque or tok.fd == "t" or not isinstance(before, Word) or text[:before.end].endswith("$")
             cur.end = tok.op
             script.statements.append(cur)
             cur = Statement()
