@@ -53,6 +53,7 @@ from typing import Any
 
 try:
     from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, safe_hook, setting as _setting
+    from . import turn_flight
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -61,6 +62,9 @@ except ImportError:                                  # loaded as a bare file (te
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
     is_own_tool, profile_config, safe_hook = _common.is_own_tool, _common.profile_config, _common.safe_hook
+    _spec = _ilu.spec_from_file_location("emporia_turn_flight", _Path(__file__).with_name("turn_flight.py"))
+    turn_flight = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(turn_flight)
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -502,6 +506,19 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             _begin_locked(session_id, task_id, platform, tool_kind)
             for key in (session_id, task_id):
                 _unknown_children.pop(key, None)         # a top-level turn is never an unknown child
+    if kind == "rounds" and not narrow and not is_child and session_id \
+            and turn_flight.relay_live(data_dir(), exclude=session_id):
+        # One unattended turn at a time: a round never starts over a live relay turn (its model call does not run). The
+        # entry is never made, so it holds nothing; were this block not honored by the host, its own tools stay closed.
+        # Open question (live observation 2): whether a block here ends a cron run cleanly, with no delivery.
+        with _lock:
+            for key in (session_id, task_id):
+                if key:
+                    _halted[key] = time.time()
+        journal({"ev": "deferred", "turn": session_id[:64], "origin": "rounds", "where": "hook"})
+        return {"action": "block", "message": (
+            "Emporia: a turn another agent started is still running, so this round waits for its next interval "
+            "(one unattended turn at a time).")}
     if session_id:
         with _lock:
             _ended.pop(session_id, None)              # the session's next turn: its stamps run again
@@ -549,6 +566,7 @@ def post_llm_call(session_id: str = "", task_id: str = "", **_ignored: Any) -> N
     with _lock:
         _end_labels_locked(session_id, task_id)
     _end_turn(session_id)
+    turn_flight.ended(session_id)
     return None
 
 
