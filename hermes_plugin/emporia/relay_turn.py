@@ -482,8 +482,6 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
             platform = turn_kinds.LIBRARY_PLATFORM       # a program that embeds Hermes, with nobody else's name on the turn (below)
         kind, narrow, sender = turn_kinds.classify(platform, session_id, user_message, sender_id,
                                                    data_dir(), _setting, fact)
-        if kind == "person" and platform not in LOCAL_PLATFORMS and not parent_session_id:
-            bind_chat(session_id, platform, sender_id)       # the chat the dispatch hook just saw this sender write in
         if kind == "person" and not parent_session_id and kanban_turn():
             kind, narrow, sender = "rounds", "cron", "kanban"     # no one typed it: held as an unmarked scheduled job
         # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
@@ -694,8 +692,7 @@ def person_turn(session_id: str = "", task_id: str = "") -> bool:
     A label ends with its turn (`post_llm_call`), so a call after it is unknown. A task id of a turn that began
     earlier in the session keeps its own label (`_begin_locked`), so a newer person turn in the same session does not
     make the older one the person's. And where a message can be steered into a running turn by any sender (see
-    `steer_possible`), a turn on a shared platform is known as the person's only while the dispatch hook covers its chat
-    (`covered`): without it no hook sees who sent the text."""
+    `steer_possible`), a turn on a shared platform is never known as the person's: no hook sees who sent the text."""
     with _lock:
         kinds = {k: _kind.get(k) for k in (session_id, task_id) if k}
         if not kinds or any(kind not in (None, "person") for kind in kinds.values()):
@@ -703,8 +700,7 @@ def person_turn(session_id: str = "", task_id: str = "") -> bool:
         known = kinds.get(session_id) == "person" if session_id else kinds.get(task_id) == "person"
         platform = _origin.get(session_id or task_id, "")
     # a scheduled run takes no second sender's text (nothing is steered into it); only a job the person marked gets here
-    return known and not (platform not in LOCAL_PLATFORMS and platform != turn_kinds.CRON_PLATFORM
-                          and steer_possible(session_id or _owner.get(task_id, "")))
+    return known and not (platform not in LOCAL_PLATFORMS and platform != turn_kinds.CRON_PLATFORM and steer_possible())
 
 
 #: Platforms with one sender: the person's own surfaces. One set, `turn_kinds`'s (int-218 S-10). Any other (a
@@ -738,117 +734,11 @@ def queue_only() -> bool:
     return bool(modes) and all(m == "queue" for m in modes)
 
 
-def steer_possible(session_id: str = "") -> bool:
-    """Whether a second sender's text may reach this running turn: any busy mode but an explicit `queue`, unless the
-    dispatch hook has this session's chat covered (`covered`: every message written into the chat is seen at ingress,
-    and one from another sender demotes the turn the moment it arrives, `pre_gateway_dispatch`). Without that proof
-    (the hook never ran for this chat, an older Hermes, a session this process cannot place) such a turn on a shared
-    platform has its approvals refused."""
-    return not queue_only() and not covered(session_id)
-
-
-# ── who wrote into the chat: `pre_gateway_dispatch` (Hermes 1.0.0 and later) ──────────────────────────────────────────
-# The hook fires once per inbound message at ingress, before authorization and before the busy lane decides to
-# interrupt, steer or queue (`gateway/run_inbound_hooks.py`; the same in 1.0.0 and 1.0.4), so it names the sender of
-# a text before that text can reach a running turn. It is read only: it never answers a skip or a rewrite.
-# * A sender who is not the person writing into a chat where the person's turn runs moves that turn down to a guest's
-#   at once (the same demotion `session_facts` makes), so what the turn does from then on is held as a guest turn's:
-#   no payment, no approval question, sealed text stays sealed. Only when the busy mode lets a text in (not `queue`).
-# * With the person's own messages seen too, a turn on a shared platform is known as the person's even under
-#   `interrupt` or `steer` (`covered`). Every doubt reads as "not covered": a session whose chat was not placed
-#   (the first message of a new session is written before Hermes makes the session), a rotated session id, a chat
-#   with no person message seen lately, a hook that never ran.
-COVER_TTL = 6 * 3600          # a chat's person message counts this long
-BIND_WINDOW = 120             # a session is bound to the chat of the person's message seen this recently
-_chat_of: OrderedDict[str, str] = OrderedDict()                  # session id -> chat key
-_person_seen: OrderedDict[str, float] = OrderedDict()            # chat key -> when the person last wrote there
-_recent: OrderedDict[tuple[str, str], dict[str, float]] = OrderedDict()   # (platform, sender) -> {chat key: when}
-
-
-def _chat_key(gateway: Any, source: Any, platform: str) -> str:
-    """The gateway's own session key for the source (the one name of a chat for Hermes), else platform, chat, thread."""
-    try:
-        key = gateway._session_key_for_source(source)
-        if isinstance(key, str) and key:
-            return key
-    except Exception:  # noqa: BLE001 — a gateway without the helper, or a source it cannot key
-        pass
-    return ":".join((platform, str(getattr(source, "chat_id", "") or ""), str(getattr(source, "thread_id", "") or "")))
-
-
-def _session_of(store: Any, key: str) -> str:
-    """The session id Hermes holds for the chat key now ("" when none yet, or the store answers with an awaitable)."""
-    try:
-        inner = getattr(store, "_store", None) or store      # the async wrapper offloads every call: use the store under it
-        sid = inner.peek_session_id(key)
-    except Exception:  # noqa: BLE001
-        return ""
-    return sid if isinstance(sid, str) else ""
-
-
-def _remember_bounded(table: OrderedDict, key: Any, value: Any) -> None:
-    table[key] = value
-    table.move_to_end(key)
-    while len(table) > _MAX:
-        table.popitem(last=False)
-
-
-@safe_hook()
-def pre_gateway_dispatch(event: Any = None, gateway: Any = None, session_store: Any = None, **_ignored: Any) -> None:
-    """Note who wrote into which chat; demote a running person turn of that chat when it was somebody else. Always None
-    (an allow): this hook only watches."""
-    source = getattr(event, "source", None)
-    if source is None or getattr(event, "internal", False):
-        return None
-    platform = str(getattr(getattr(source, "platform", ""), "value", getattr(source, "platform", "")) or "").lower()
-    if not platform or platform in LOCAL_PLATFORMS or platform in (PLATFORM, turn_kinds.CRON_PLATFORM):
-        return None                  # one sender, or turns the table already labels by platform
-    sender = str(getattr(source, "user_id", "") or "")
-    key = _chat_key(gateway, source, platform)
-    sid = _session_of(session_store, key)
-    now = time.time()
-    person = bool(sender) and not getattr(source, "is_bot", False) and turn_kinds.is_person(platform, sender, _setting)
-    with _lock:
-        if sid:
-            _remember_bounded(_chat_of, sid, key)
-        if person:
-            _remember_bounded(_person_seen, key, now)
-            seen = _recent.setdefault((platform, sender.lower()), {})
-            seen[key] = now
-            for k in [k for k, t in seen.items() if now - t > BIND_WINDOW]:
-                seen.pop(k)
-            _recent.move_to_end((platform, sender.lower()))
-            while len(_recent) > _MAX:
-                _recent.popitem(last=False)
-    if person or not sid or queue_only():
-        return None                  # `queue`: a second sender's text waits for the next turn; it is not folded into this one
-    if demote(sid, sid, "", platform):
-        _note_turn(sid, "guest", f"{platform}:{sender}"[:80])
-        journal({"ev": "demoted", "turn": sid[:64], "why": "another sender wrote into the chat", "platform": platform})
-    return None
-
-
-def bind_chat(session_id: str, platform: str, sender_id: str) -> None:
-    """A person's turn on a shared platform begins: its session is placed in the chat where the person's message was
-    just seen, when that was exactly one chat (two at once is a doubt, and stays unplaced)."""
-    if not session_id or not platform or not sender_id:
-        return
-    now = time.time()
-    with _lock:
-        if session_id in _chat_of:
-            return
-        chats = [k for k, t in _recent.get((platform, str(sender_id).lower()), {}).items() if now - t <= BIND_WINDOW]
-        if len(chats) == 1:
-            _remember_bounded(_chat_of, session_id, chats[0])
-
-
-def covered(session_id: str = "") -> bool:
-    """Whether the dispatch hook has this session's chat covered: its chat is placed and the person wrote there lately."""
-    if not session_id:
-        return False
-    with _lock:
-        key = _chat_of.get(session_id)
-        return bool(key) and time.time() - _person_seen.get(key, 0.0) < COVER_TTL
+def steer_possible() -> bool:
+    """Whether a second sender's text may reach a running turn: any busy mode but an explicit `queue`. Hermes gives the
+    plugin no registered hook that sees the sender (`pre_gateway_dispatch` is not in this plugin's provides_hooks), so
+    on a shared platform such a turn's approvals are refused."""
+    return not queue_only()
 
 
 # ── the verification post: the one X action ───────────────────────────────────────────

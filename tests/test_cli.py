@@ -199,8 +199,7 @@ print(json.dumps(got))
     assert json.loads(out.stdout.strip().splitlines()[-1]) == {
         "hooks": ["pre_tool_call", "transform_tool_result", "pre_tool_call", "pre_tool_call", "pre_llm_call", "pre_llm_call",
                   "post_llm_call", "post_llm_call", "pre_tool_call", "transform_tool_result", "pre_llm_call", "pre_tool_call", "post_compaction",
-                  "post_compaction", "subagent_start", "subagent_stop", "pre_llm_call", "pre_llm_call",
-                  "pre_gateway_dispatch"], "platform": "emporia",
+                  "post_compaction", "subagent_start", "subagent_stop", "pre_llm_call", "pre_llm_call"], "platform": "emporia",
         "skills": ["emporia", "emporia-setup"], "cli": "emporia", "command": "emporia"}
 
 
