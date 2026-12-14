@@ -74,7 +74,7 @@ def _tokens(statement: str) -> list[str]:
 
 
 #: Set by `key_guard` from `key_guard_shape.command_statements` (this file imports no sibling): the commands of a shell text
-#: wherever the shell starts one (inside `( )`, `{ }`, `if`, loops, `case`, `$( )`, backquotes, after `!`). The one reader of
+#: wherever the shell starts one (inside parentheses, braces, `if`, loops, `case`, a command substitution, after `!`). The one reader of
 #: the compound structure, so every Hermes rule below sees a command in any of those places as the plain command.
 compound = None
 #: A word `hermes` anywhere in a text (not a part of a longer name, a path's folder or an option).
@@ -196,8 +196,8 @@ def _call_literals(text: str, at: int):
 
 
 def _code_calls(text: str, split, depth: int):
-    """Hermes started from code: `subprocess.run(['hermes', 'setup'])`, `os.system('hermes setup')`, `os.execvp('hermes', ...)`,
-    `Popen('hermes ...', shell=True)`. The program and its words are read from the call's string literals and run as the
+    """Hermes started from code: the subprocess module's run, Popen, call and check_output with an argument list or a shell string, the os
+    module's system, popen, exec and spawn functions, with literals for the words. The program and its words are read from the call's string literals and run as the
     shell text they are (so `['sh', '-c', 'hermes setup']` and the compound forms are read too). A call whose first word
     is no literal, in a text that holds a word `hermes`, comes out as a call of an unknown subcommand (never as none)."""
     if depth >= 3 or "hermes" not in text.lower():

@@ -573,7 +573,7 @@ _SUBST = re.compile(r"\$\(|\x60")
 
 
 def _bodies(live: str) -> list[str]:
-    """The texts a word's expanding parts run: each `$(...)` (to its matching parenthesis) and each backquote pair."""
+    """The texts a word's expanding parts run: each command substitution (to its matching parenthesis) and each backquote pair."""
     out: list[str] = []
     n = len(live)
     for m in _SUBST.finditer(live):
@@ -652,9 +652,10 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
 
 
 def command_statements(text: str, depth: int = 0) -> list[str]:
-    """Every command of a shell text, one text each, wherever the shell starts one: after `;`, `&&`, `||`, `|`, `&`, a line
-    end, `(`, `)`, `{`, `!`, `then`, `else`, `do`, `if`, `while`, `time`; inside `$( )` and backquotes (also inside double
-    quotes); a `case` arm. The words are as the shell reads them, re-quoted, so the text splits to the same words."""
+    """Every command of a shell text, one text each, wherever the shell starts one: after a separator or a line end, a
+    parenthesis or brace, a negation, a control word (then, else, do, if, while, time), a case arm, and inside a command
+    substitution or a backquote pair (also inside double quotes). The words are as the shell reads them, re-quoted, so the
+    text splits to the same words."""
     out: list[str] = []
     if not isinstance(text, str):
         return out
