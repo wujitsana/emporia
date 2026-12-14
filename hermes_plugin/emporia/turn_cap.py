@@ -114,7 +114,7 @@ def own_budget() -> int:
 def data_dir(home: Path | None = None) -> Path:
     """The plugin's own data in this profile (what ``plugins.plugin_storage.plugin_data_dir``
     returns, worked out from the home so the hook needs no Hermes import)."""
-    return data_of(home)
+    return data_of(home if home is not None else _home())
 
 
 def _read(path: Path) -> dict:

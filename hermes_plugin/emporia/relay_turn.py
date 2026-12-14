@@ -218,7 +218,7 @@ def x_link_on() -> bool:
 
 
 def data_dir(home: Path | None = None) -> Path:
-    return data_of(home)
+    return data_of(home if home is not None else _home())
 
 
 # The turn table. One lock (`_lock`), one set of rules, every writer through the functions below:

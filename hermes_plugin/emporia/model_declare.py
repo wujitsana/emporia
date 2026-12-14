@@ -53,7 +53,7 @@ def enabled() -> bool:
 
 
 def data_dir(home: Path | None = None) -> Path:
-    return data_of(home)
+    return data_of(home if home is not None else _home())
 
 
 @safe_hook()
