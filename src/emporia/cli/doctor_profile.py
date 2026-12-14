@@ -369,6 +369,10 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     else:
         rep.ok("turns started by other agents run Emporia's tools only (no terminal, file writes, code or browser)")
     doctor_sealed_outflow(rep, dotenv)
+    from emporia import loosening
+    for row in loosening.active(dotenv):
+        if row["setting"] not in ("EMPORIA_SEALED_OUTFLOW", "EMPORIA_RELAY_TURN_TOOLS"):     # said above
+            rep.warn(f"{row['setting']}={row['value']}: {row['effect']}", "remove it from its .env if you did not choose it")
     from emporia import rounds as _rounds, wake as _wake
     wake_mode = ""
     try:

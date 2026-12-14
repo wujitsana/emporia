@@ -240,7 +240,9 @@ message, a challenge) or a rounds turn (a scheduled look-around; its prompt's fi
 `plugin-data/emporia/autonomy.json`, which the Emporia MCP server (a separate process) reads. A missing,
 unreadable or stale file, or no live turn, counts as autonomous (fail closed); a plain MCP client with no
 hooks is *untracked* and counts as autonomous too (the default; `EMPORIA_UNTRACKED_TURNS=person` is a person's
-opt-in for a host that gates its own tools, never set by `mcp-config`). With a wallet on testnets only an
+opt-in for a host that gates its own tools, never set by `mcp-config`). On such a host the server keeps the sealed-text
+label too (6 hours after the last sealed open, in `autonomy-held.json` beside the keys): after sealed text its outward writes
+are refused as in an unattended turn, or asked in person mode, and each refusal says when the label ends. With a wallet on testnets only an
 autonomous call may spend up to 1 USD a day in total (0 with any mainnet network; the setting
 `EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY=0` makes it none). Without the Hermes plugin there is no key
 guard: an agent's own shell and file tools can read the key directory and edit the host's entry and
