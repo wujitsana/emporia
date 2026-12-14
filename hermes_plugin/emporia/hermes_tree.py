@@ -218,37 +218,44 @@ class Call(NamedTuple):
     exact: frozenset     # the options a written word names with no doubt
     operands: tuple      # the plain words that are no command and no option's value
     helps: bool          # `-h` or `--help` among the options of a command: Hermes prints help and runs nothing
+    rooted: frozenset = frozenset()   # the options that are the root parser's (written before the command, or a root option written after it)
+    values: tuple = ()   # (option, value) of each option written with its value: `("--skin", "../config")`, `("-p", "other")`
 
 
 def _unquote(word: str) -> str:
     return word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word
 
 
-def _resolve(flag: str, node: dict):
-    """(options a written flag stands for, arity) in a node."""
+def _resolve(flag: str, node: dict, top: dict | None = None):
+    """(options a written flag stands for, arity, whether the root's table gave them) in a node. A flag the node lacks is read
+    as the root's option of that name or unique prefix (`hermes status --cpu-prof x`): Hermes's parser refuses it there, and
+    the guard reads what it would mean at the root, so no place a parser may one day accept it is a door."""
     known = node.get("o") or {}
     if flag in known:
-        return [flag], known[flag]
+        return [flag], known[flag], False
     if flag in _GLOBAL:
-        return [flag], _GLOBAL[flag]
+        return [flag], _GLOBAL[flag], False
     if flag.startswith("--") and len(flag) > 2:
         found = [o for o in known if o.startswith(flag)] or [o for o in _GLOBAL if o.startswith(flag)]
         if found:
-            return found, max(known.get(o, _GLOBAL.get(o, 0)) for o in found)
-        return [], 0
-    if len(flag) > 2 and flag[0] == "-" and flag[1] != "-":          # `-pNAME`, `-zTEXT` or a cluster of flags `-ab`
+            return found, max(known.get(o, _GLOBAL.get(o, 0)) for o in found), False
+    elif len(flag) > 2 and flag[0] == "-" and flag[1] != "-":        # `-pNAME`, `-zTEXT` or a cluster of flags `-ab`
         head = flag[:2]
         if head in known or head in _GLOBAL:
-            return [head], 0
-    return [], 0
+            return [head], 0, False
+    rooted = top.get("o") or {} if top is not None and top is not node else {}
+    found = [flag] if flag in rooted else [o for o in rooted if o.startswith(flag)] if flag.startswith("--") and len(flag) > 2 else []
+    return found, max((rooted[o] for o in found), default=0), bool(found)
 
 
 def read(words, root: dict | None = None) -> Call:
     """The command a list of words (what follows `hermes`) writes, read against `root` (default: the installed tree)."""
-    node = root if root is not None else installed()[0]
+    node = top = root if root is not None else installed()[0]
     path: list = []
     options: set = set()
     exact: set = set()
+    rooted: set = set()
+    values: list = []
     operands: list = []
     unknown = ""
     helps = False
@@ -261,15 +268,22 @@ def read(words, root: dict | None = None) -> Call:
             break
         if len(word) > 1 and word[0] == "-":
             flag, eq, _value = word.partition("=")
-            found, arity = _resolve(flag, node)
+            found, arity, from_top = _resolve(flag, node, top)
+            if from_top or (node is top and not set(found) <= set(_GLOBAL)):
+                rooted.update(found)
             if flag in _HELP or (flag.startswith("--") and len(flag) > 2 and "--help".startswith(flag)):
                 helps = True
             options.update(found or [flag])
             if len(found) == 1:
                 exact.add(found[0])
-            if not eq and arity and i < count:
+            if eq:
+                values.append((found[0] if len(found) == 1 else flag, _value))
+            elif len(found) == 1 and len(flag) > 2 and flag[0] == "-" and flag[1] != "-" and found[0] == flag[:2]:
+                values.append((found[0], flag[2:]))                 # `-pNAME`
+            elif arity and i < count:
                 follows = words[i]
                 if arity == 1 or not (follows.startswith("-") or follows in (node.get("s") or {})):
+                    values.append((found[0] if len(found) == 1 else flag, follows))
                     i += 1
             continue
         children = node.get("s")
@@ -285,4 +299,5 @@ def read(words, root: dict | None = None) -> Call:
             word, child = child["a"], children.get(child["a"]) or {"o": {}}
         path.append(word)
         node = child
-    return Call(tuple(path), not unknown, unknown, frozenset(options), frozenset(exact), tuple(operands), helps)
+    return Call(tuple(path), not unknown, unknown, frozenset(options), frozenset(exact), tuple(operands), helps,
+                frozenset(rooted), tuple(values))

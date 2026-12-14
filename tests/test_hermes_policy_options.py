@@ -13,6 +13,8 @@ The active profile of every row is `alpha` (HERMES_HOME = <tmp>/profiles/alpha).
 """
 from __future__ import annotations
 
+import sys
+
 import pytest
 from tests.helpers.plugin import load_plugin_module
 
@@ -204,3 +206,51 @@ def test_each_row_gets_its_answer_in_the_persons_turn_and_an_ask_is_a_block_else
 def test_the_sections_are_many_and_each_answer_is_there():
     assert sum(len(rows) for rows in ROWS.values()) > 150
     assert {want for rows in ROWS.values() for _, want in rows} == {"ALLOW", "ASK", "BLOCK"}
+
+
+# -- STRUCTURE: the table of options is read from the real parser's options ----------------------------------------------
+@pytest.fixture()
+def policy(monkeypatch):
+    tree = load_plugin_module("hermes_tree", "emporia_tree_opt_{name}")
+    monkeypatch.setitem(sys.modules, "emporia_hermes_tree", tree)
+    return load_plugin_module("hermes_policy", "emporia_policy_opt_{name}")
+
+
+def _node(tree, path):
+    node = tree.recorded()
+    for word in path:
+        node = node["s"][word]
+    return node
+
+
+def test_every_allowed_option_is_an_option_of_its_command_in_the_recorded_tree(policy):
+    tree = policy._tree
+    bad = [(path, sorted(opts - set(_node(tree, path)["o"]))) for path, (opts, _) in policy.ALLOWED.items()
+           if opts - set(_node(tree, path)["o"])]
+    assert not bad, bad
+
+
+def test_only_free_and_limit_rows_have_allowed_options_and_each_has_a_reason(policy):
+    for path, (_opts, why) in policy.ALLOWED.items():
+        assert policy.ROWS[path][0] in (policy.FREE, policy.LIMIT), path
+        assert why.strip()
+
+
+def test_every_option_of_a_free_row_is_allowed_or_raised_by_the_table(policy):
+    """The options a FREE or LIMIT row's command has in the recorded tree and does not pass are the ones that write, upload, start
+    something or print a secret; each is listed below with its answer, so a row added without a decision fails here."""
+    tree = policy._tree
+    held_back = {}
+    for path in tree.paths(tree.recorded()):
+        row = policy.ROWS.get(path)
+        if row is None or row[0] not in (policy.FREE, policy.LIMIT) or path in policy.COVERS:
+            continue
+        left = sorted(o for o in _node(tree, path)["o"] if o not in policy.ALLOWED.get(path, (frozenset(),))[0])
+        if left:
+            held_back[path] = left
+    # each one of these asks (or is the person's): a reason in the table, or the parser's own `-h`
+    assert held_back, "expected the options the table holds back"
+    for path, options in held_back.items():
+        for option in options:
+            call = tree.read(list(path) + [option], tree.recorded())
+            assert policy.classify(call).cls in (policy.ASK, policy.PERSON), (path, option)

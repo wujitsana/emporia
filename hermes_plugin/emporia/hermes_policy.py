@@ -22,6 +22,12 @@ Hermes adds under it asks. An ASK or PERSON row covers everything under it that 
 class is the safe default), and is how a group that is mostly the person's is written: the group's class, and a FREE row
 for each read of it.
 
+Options. A FREE or LIMIT row passes only the options listed for it (`ALLOWED`, read from the real parser's options): any other
+option asks, as an unknown sub-command does, so an option a newer Hermes adds is a question until it is listed here. The
+options of a command that are not listed are the ones that write, upload, delete, start something or print a secret; each
+group below says why. Two root options are the person's on every path (`GLOBAL_PERSON`), `-c`/`-r` and their long forms
+make any call a chat (`SESSION_FLAGS`), and `-p NAME` for another profile than the active one lifts FREE and LIMIT to ASK.
+
 Self-contained apart from `hermes_tree` (loaded as a package module or a bare file).
 """
 
@@ -90,8 +96,10 @@ _rows(FREE, "lists", "cloud list")
 
 # -- who may reach or change the agent ------------------------------------------------------------------------------------
 _rows(PERSON, "plugins decide whether any guard runs, and are new code inside Hermes", "plugins")
-_rows(FREE, "read-only", "plugins list", "plugins search", "plugins browse", "plugins validate", "plugins check-updates",
-      "plugins capabilities", "plugins doctor", "plugins show", "plugins idle-tasks", "plugins pack show", "plugins pack export")
+_rows(FREE, "read-only", "plugins list", "plugins search", "plugins browse", "plugins check-updates",
+      "plugins capabilities", "plugins show", "plugins idle-tasks", "plugins pack show", "plugins pack export")
+_rows(ASK, "imports a directory's plugin and calls its `register` with the full environment (`--install-deps` installs into Hermes's own venv)",
+      "plugins validate", "plugins doctor")
 _rows(PERSON, "profiles hold other agents and their keys", "profile")
 _rows(FREE, "reads", "profile list", "profile show", "profile info")
 _rows(ASK, "reads or sets a profile's description", "profile describe")
@@ -102,7 +110,8 @@ _rows(FREE, "lists", "webhook list")
 _rows(ASK, "posts to a route, which may start a turn", "webhook test")
 _rows(ASK, "shell hooks run code", "hooks")
 _rows(PERSON, "revoking a hook turns a guard off", "hooks revoke")
-_rows(FREE, "reads", "hooks list", "hooks doctor")
+_rows(FREE, "reads", "hooks list")
+_rows(ASK, "runs every allowlisted shell hook once, even one whose script changed since it was approved", "hooks doctor")
 _rows(PERSON, "the approval allowlist", "approvals")
 _rows(PERSON, "a gateway client's ticket or a platform's credentials", "gateway enroll", "gateway setup", "gateway tickets",
       "gateway attach")
@@ -150,7 +159,8 @@ _rows(ASK, "deletes or edits a learned skill or memory", "journey delete", "jour
 
 # -- sessions, checkpoints, worktrees, projects, kanban, cron ----------------------------------------------------------------
 _rows(ASK, "destroys, rewrites or imports the person's history", "sessions")
-_rows(FREE, "reads and labels", "sessions list", "sessions stats", "sessions pinned", "sessions export", "sessions browse",
+_rows(ASK, "an interactive picker that, on a choice, relaunches `hermes --resume ID`: a chat", "sessions browse")
+_rows(FREE, "reads and labels", "sessions list", "sessions stats", "sessions pinned", "sessions export",
       "sessions rename", "sessions pin", "sessions unpin", "sessions retitle-skills")
 _rows(ASK, "deletes or rewrites saved work", "checkpoints", "worktree")
 _rows(FREE, "reads", "checkpoints status", "checkpoints list", "worktree list")
@@ -222,6 +232,76 @@ OPERANDS: dict[tuple, tuple[tuple[str, ...], str, str]] = {
 _NEUTRAL = frozenset({"-p", "--profile"})
 _ROOT_LOOKS = frozenset({"--version", "-V"})
 
+#: Root options that are the person's on every path: they write a file at a path the call names (`--cpu-profile PATH`: a
+#: relative one lands under `<home>/logs/profiles` and `..` leaves it, parents are made, the file is overwritten on every
+#: command; `--usage-file PATH`: a JSON report). The reader resolves a unique prefix (`--cpu-prof`), and a root option written
+#: after the command (which Hermes's parser refuses) is read as the root's.
+GLOBAL_PERSON: dict[str, str] = {
+    "--cpu-profile": "writes a profile to any path, overwriting what is there",
+    "--usage-file": "writes a report to any path, overwriting what is there",
+}
+
+#: path -> (the options a FREE or LIMIT row passes, why). Any other option of such a row asks.
+ALLOWED: dict[tuple, tuple[frozenset, str]] = {}
+
+
+def _allow(why: str, *specs: str) -> None:
+    """`"path words: --opt --opt"`, one row each."""
+    for spec in specs:
+        words, _, opts = spec.partition(":")
+        ALLOWED[tuple(words.split())] = (frozenset(opts.split()), why)
+
+
+_allow("filters and the amount of what it prints", "status: --full --all --deep", "logs: -n --lines -f --follow --level --session --since --component",
+       "usage: --provider --json", "insights: --days --source", "prompt-size: --platform --json", "cron list: --all", "cron runs: --limit",
+       "cron incidents: --state", "checkpoints status: --limit", "checkpoints list: --limit", "project list: --all", "connectors accounts: --all",
+       "worktree list: --repo --json --older-than", "gateway status: --deep -l --full --system --platform", "gateway service-status: --json",
+       "lsp status: --json", "lsp list: --installed-only", "peer status: --json", "mcp list: --json", "mcp get: --json --probe",
+       "curator usage: --sort --provenance --json", "curator ledger: --skill --limit --compact", "pets list: --installed --limit",
+       "pets show: --state --cycle --once --mode --scale", "tools list: --platform", "sessions list: --source --all --limit --workspace",
+       "sessions pinned: --json", "skills list: --source --enabled-only", "skills search: --source --limit --json",
+       "skills browse: --page --size --source", "skills audit: --deep", "skills list-modified: --json",
+       "plugins list: --enabled --user --no-bundled --plain --json", "plugins search: --json", "plugins check-updates: --json",
+       "plugins pack export: --enabled-only --name", "security audit: --json --fail-on --skip-venv --skip-plugins --skip-mcp",
+       "approvals test: --env-type --json", "computer-use doctor: --include --skip --json", "computer-use permissions status: --json",
+       "computer-use screen status: --json", "config get: --json")
+_allow("checks that reach out with the keys the person already gave Hermes", "doctor: --live", "fallback check: --live --json")
+_allow("a display of the learning graph (`--json` prints the memory cards, USER.md among them, whole: it asks)",
+       "journey: --reveal --play --fps --width --height --no-color --force-color", "journey list: --no-color --force-color")
+_allow("the kanban reads (the board is shared by every profile)",
+       "kanban list: --mine --assignee --status --tenant --session --archived --json --sort --workflow-template-id --step-key",
+       "kanban show: --json --state-type --state-name", "kanban diagnostics: --severity --task --json", "kanban attachments: --json",
+       "kanban tail: --interval", "kanban watch: --assignee --tenant --kinds --interval", "kanban stats: --json",
+       "kanban notify-list: --json", "kanban log: --tail", "kanban runs: --json --state-type --state-name",
+       "kanban assignees: --json", "kanban boards list: --json --all")
+_allow("what to export and in which format (the file goes through the write rules; `--upload`, `--public`, `--no-redact` are the person's, "
+       "`--delete-after-verified`, `--force` and `--yes` ask)",
+       "sessions export: --format --only --session-id --older-than --newer-than --before --after --source --title --end-reason --cwd "
+       "--min-messages --max-messages --model --provider --user --chat-id --chat-type --branch --min-tokens --max-tokens --min-cost "
+       "--max-cost --min-tool-calls --max-tool-calls --dry-run --redact --lineage",
+       "sessions retitle-skills: --apply --limit")
+_allow("the agent's own skills and their confirmations (`--force` goes past Hermes's skill scan: a known limit, SECURITY.md)",
+       "skills install: --category --name --force --yes -y", "skills update: --force", "skills uninstall: --yes -y",
+       "skills reset: --restore --yes -y", "skills opt-out: --remove --yes -y", "skills opt-in: --sync",
+       "skills repair-official: --restore --yes -y", "skills snapshot import: --force")
+_allow("judged by the scheduled-job rule elsewhere (Emporia's jobs never; a script or monitor job needs the person)",
+       "cron create: --name --deliver --failure-deliver --repeat --catch-up --wrap-response --no-wrap-response --skill --script "
+       "--no-agent --monitor-script --monitor-url --workdir --model --pin --provider --reasoning-effort --interpreter --timezone "
+       "--grace-minutes --continuity --paused --paused-reason",
+       "cron edit: --schedule --prompt --name --deliver --failure-deliver --repeat --catch-up --wrap-response --no-wrap-response "
+       "--inherit-wrap-response --skill --add-skill --remove-skill --clear-skills --script --no-agent --agent --continuity "
+       "--no-continuity --monitor-script --monitor-url --workdir --model --pin --unpin --provider --reasoning-effort --interpreter "
+       "--timezone --grace-minutes",
+       "cron resume: --at --run-now", "cron cancel: --reason")
+_allow("judged by the send rule elsewhere (an attachment path against the protected places)",
+       "send: --to -t --file -f --subject -s --mention --list -l --quiet -q --json")
+_allow("judged by the connection rule elsewhere (never Emporia's own server) and the config key rule",
+       "mcp add: --url --command --args --auth --preset --env", "mcp login: --all --flow", "mcp logout: --all",
+       "tools enable: --platform", "tools disable: --platform")
+_allow("a skin by name (an operand or `--skin` with a path is judged apart)", "skin set: --skin")
+_allow("a restart that applies a setting (`--platform` is Hermes's compat label; `--all`, `--system`, `--force`, `-y`, `--yes`, "
+       "`--interrupt` stop other profiles' gateways or live turns, `--detach` starts one: they ask)", "gateway restart: --platform")
+
 
 class Verdict(NamedTuple):
     cls: str          # FREE, LIMIT, ASK or PERSON
@@ -249,6 +329,15 @@ def _raise(cls: str, why: str, cands) -> tuple[str, str]:
 
 def classify(call) -> Verdict:
     """The class of a command line read by `hermes_tree.read`. Never raises for a well-formed call."""
+    verdict = _classify(call)
+    if call.helps:
+        return verdict
+    cls, why = _raise(verdict.cls, verdict.why, [(PERSON, f"{opt}: {GLOBAL_PERSON[opt]}") for opt in sorted(GLOBAL_PERSON)
+                                                  if _has(call.options, opt)])
+    return verdict if cls == verdict.cls else Verdict(cls, why, verdict.path, verdict.listed)
+
+
+def _classify(call) -> Verdict:
     path = call.path
     if call.unknown:
         # a word that is no command of the tree: a row of this table may still know it (`emporia`, when the tree was built
@@ -266,6 +355,11 @@ def classify(call) -> Verdict:
     if row is None:
         return Verdict(ASK, "a command this table does not classify (a newer Hermes's, or another plugin's)", path, False)
     cls, why = row
+    if cls in (FREE, LIMIT) and where == path and where not in COVERS:
+        stray = sorted(o for o in call.options if o not in ALLOWED.get(path, (frozenset(),))[0] and o not in _NEUTRAL)
+        if stray:
+            cls, why = ASK, f"{stray[0]}: an option this table does not list for the command (a newer Hermes's, or one that writes, " \
+                            f"uploads, deletes, starts something or prints a secret)"
     cls, why = _raise(cls, why, [(o_cls, f"{opt}: {o_why}") for p in {path, where}
                                  for opt, o_cls, o_why in OPTIONS.get(p, ()) if _has(call.options, opt)])
     for p in {path, where}:
