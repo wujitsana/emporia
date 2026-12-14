@@ -468,7 +468,10 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     _setup_summary(profile, name, role, registered if args.register else None)
     _closing_block(profile, name, role, args, answered, rounds_every, accepts=accept_list)
     inst.sync_mcp_costs(profile)      # the limits set above, as Hermes's price and chat limit on the paying tools
-    inst.print_restart_instructions(list(inst._TOUCHED_PROFILES))
+    if getattr(args, "plugin_closes", False):
+        inst.print_restart_instructions(list(inst._TOUCHED_PROFILES), gateway=False)
+    else:
+        inst.print_restart_instructions(list(inst._TOUCHED_PROFILES))
     return 0
 
 

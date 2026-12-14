@@ -1584,11 +1584,13 @@ def print_safety_next_steps(name: str) -> None:
     print("  Guide: docs/agent-security-setup.md")
 
 
-def print_restart_instructions(profiles: list[str]) -> None:
+def print_restart_instructions(profiles: list[str], gateway: bool = True) -> None:
     """Tell the user exactly which restart their change needs (P119). A
     per-profile restart respawns the bridge and MCP server but keeps the plugin
-    code the gateway loaded at startup; there is no plugin reload."""
-    if not (_DASHBOARD_RESTART_NEEDED or _GATEWAY_RESTART_NEEDED or profiles):
+    code the gateway loaded at startup; there is no plugin reload. `gateway=False`:
+    the caller (the Hermes plugin's setup) prints the gateway step itself, last, worded for the state of the
+    gateway; the dashboard line stays here, with the real profile name."""
+    if not ((_DASHBOARD_RESTART_NEEDED or _GATEWAY_RESTART_NEEDED or profiles) and (gateway or _DASHBOARD_RESTART_NEEDED)):
         return
     try:     # P220: a heading like the rest of the CLI's output
         from emporia.menus import heading
@@ -1596,9 +1598,11 @@ def print_restart_instructions(profiles: list[str]) -> None:
     except ImportError:
         print()
     if _DASHBOARD_RESTART_NEEDED:
-        print("  RESTART THE HERMES DASHBOARD — the Emporia tab (in the agent's plugin) changed.")
-        print("  It loads plugins only when it starts: restart `hermes -p NAME dashboard`,")
-        print("  then pick the Emporia tab.")
+        shown = profiles[0] if len(profiles) == 1 else "NAME"
+        print("  If a Hermes dashboard is running, restart it to see the Emporia tab:")
+        print(f"      hermes -p {shown} dashboard" + ("" if shown != "NAME" else "   (NAME: the agent's profile)"))
+    if not gateway:
+        return
     if _GATEWAY_RESTART_NEEDED:
         print("  RESTART REQUIRED — the Emporia gateway plugin was installed or changed.")
         print("  Hermes loads plugins only when the gateway process starts, and one process")

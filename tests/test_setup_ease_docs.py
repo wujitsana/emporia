@@ -142,3 +142,36 @@ def test_hermes_is_asked_its_version_once_per_run(tmp_path, monkeypatch=None):
 def test_a_slow_profile_create_says_what_setup_did():
     text = (REPO / "installer/install.py").read_text()
     assert "timeout=60" in text and "Hermes took more than 60 s to create the profile; setup made the profile folder itself." in text
+
+
+def _plugin():
+    import importlib.util
+    import sys
+    spec = importlib.util.spec_from_file_location("emporia_setup_cli_ease", REPO / "hermes_plugin/emporia/setup_cli.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["emporia_setup_cli_ease"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_last_block_is_one_step_left_for_each_gateway_state(capsys):
+    mod = _plugin()
+    wanted = {"running": "hermes gateway restart", "stopped": "hermes gateway start",
+              "none": "hermes gateway install   then   hermes gateway start", "unknown": "hermes gateway status"}
+    for state, command in wanted.items():
+        mod._gateway_step("amber-heron", state)
+        out = capsys.readouterr().out
+        block = out.strip().split("\n\n")[0]
+        assert block.strip().startswith("One step left"), (state, out)
+        assert command in out and "NAME" not in out and "hermes -p amber-heron emporia doctor" in out, (state, out)
+    assert "in Docker or WSL: hermes gateway run" in (REPO / "hermes_plugin/emporia/setup_cli.py").read_text()
+
+
+def test_a_gateway_that_hermes_will_not_describe_is_unknown(monkeypatch=None):
+    mod = _plugin()
+    saved = mod.shutil.which
+    mod.shutil.which = lambda name: None
+    try:
+        assert mod.gateway_state() == "unknown"
+    finally:
+        mod.shutil.which = saved

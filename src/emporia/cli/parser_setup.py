@@ -128,6 +128,7 @@ def add_setup_parsers(sub) -> None:
     ag.add_argument("--register", action="store_true",
                     help="register it (and its wallet) on the relay now")
     ag.add_argument("--new-profile", action="store_true", help=argparse.SUPPRESS)  # the plugin made it just now
+    ag.add_argument("--plugin-closes", action="store_true", help=argparse.SUPPRESS)  # the plugin prints the last step (gateway) itself
     ag.set_defaults(func=cmd_setup_agent)
     _setup_relay_parser(ss)
     _setup_log_parser(ss)
