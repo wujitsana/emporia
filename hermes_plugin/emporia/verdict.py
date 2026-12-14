@@ -79,6 +79,16 @@ MESSAGES = {
         "Emporia: that runs a Hermes command with a word the shell builds (a variable, a substitution, a glob or a brace list), "
         "which Emporia cannot read, so it cannot tell which Hermes command runs. Approve only if you asked for it; "
         "writing the value out in the command skips this question."),
+    "hermes.person_command": (
+        "Blocked by Emporia: that `hermes` command changes credentials, egress, approvals, plugins, profiles or keys, "
+        'offers this machine to the network, or reads a secret, so only a person runs it, in their own terminal. Tell '
+        'your operator.'),
+    "hermes.ask_command": (
+        "Emporia: the agent wants to run a `hermes` command that starts another agent, a server or code, or changes "
+        "the person's history, tools or skills. Approve only if you asked for it."),
+    "hermes.unclassified_command": (
+        "Emporia: the agent wants to run a `hermes` command Emporia has no rule for (another plugin's, or one a newer "
+        'Hermes added). Approve only if you asked for it.'),
     "hermes.config_editor": (
         'Blocked by Emporia: `hermes config edit` opens the whole config.yaml in an editor, where no '
         'guard sees what changes. Set one key with `hermes config set KEY VALUE`; your person edits '

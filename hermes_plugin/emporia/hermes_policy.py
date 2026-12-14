@@ -1,0 +1,299 @@
+"""What an agent may do with each `hermes` command: the one table of policy, and the lookup that applies it.
+
+Hermes's own command tree (`hermes_tree`) says which commands exist and how a command line reads; this file says only
+what Emporia decides about them. Four classes:
+
+* FREE    read-only or harmless: nothing is added to what the other rules of the guard say.
+* LIMIT   free here, and judged by a rule of its own elsewhere in the guard (a config key, a scheduled job, an MCP
+          server, a message to send, Emporia's own commands).
+* ASK     starts another agent, a server or code, or changes the person's history, tools or skills: the person is
+          asked in their own turn; in a turn with no person (a guest, another agent, a schedule) it is a block.
+* PERSON  changes credentials, egress, approvals, plugins, profiles, keys or what the machine offers the network, or
+          reads a secret: blocked in every turn; the person runs it in their own terminal.
+
+A command the installed Hermes has and this table does not classify is ASK (`classify`, `unclassified`): another
+plugin's command, a newer Hermes's command. `emporia doctor` lists them, and `tests/test_hermes_policy.py` holds the
+recorded tree (`hermes_tree.json`) against this table, so each release of Emporia sees what a new Hermes adds.
+
+How a row is found. Paths use the canonical command name (the first one Hermes registers: `bitwarden`, not `bw`;
+`hermes_tree.read` reads an alias as the command it stands for). The longest row that is a prefix of the command's path
+wins. A FREE or LIMIT row is for its own path only: each sub-command of it needs a row of its own, so a verb a newer
+Hermes adds under it asks. An ASK or PERSON row covers everything under it that has no row of its own (the stricter
+class is the safe default), and is how a group that is mostly the person's is written: the group's class, and a FREE row
+for each read of it.
+
+Self-contained apart from `hermes_tree` (loaded as a package module or a bare file).
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+try:
+    from . import hermes_tree as _tree
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _ilu
+    import sys as _sys
+    from pathlib import Path as _Path
+    _tree = _sys.modules.get("emporia_hermes_tree")
+    if _tree is None:
+        _spec = _ilu.spec_from_file_location("emporia_hermes_tree", _Path(__file__).with_name("hermes_tree.py"))
+        _tree = _ilu.module_from_spec(_spec)
+        _sys.modules["emporia_hermes_tree"] = _tree
+        _spec.loader.exec_module(_tree)
+
+FREE, LIMIT, ASK, PERSON = "free", "limit", "ask", "person"
+_RANK = {FREE: 0, LIMIT: 0, ASK: 1, PERSON: 2}
+
+#: path -> (class, why).
+ROWS: dict[tuple, tuple[str, str]] = {}
+
+
+def _rows(cls: str, why: str, *paths: str) -> None:
+    for text in paths:
+        ROWS[tuple(text.split())] = (cls, why)
+
+
+# -- Hermes as a whole ------------------------------------------------------------------------------------------------
+_rows(ASK, "bare `hermes` and `chat` start another agent turn, outside this turn's guards", "", "chat")
+_rows(FREE, "prints", "status", "logs", "usage", "insights", "completion", "prompt-size", "doctor", "dump", "monitoring status",
+      "security audit", "approvals test")
+_rows(ASK, "monitoring and the security audit group: any other verb of it", "monitoring", "security")
+_rows(LIMIT, "the send rule (an attachment path is judged against the protected places)", "send")
+_rows(LIMIT, "Emporia's own commands judge themselves (the `emporia` class table)", "emporia")
+_rows(ASK, "replaces Hermes (a config migration with --yes)", "update")
+_rows(ASK, "runs a project's own commands", "verify")
+_rows(ASK, "stops cron and new turns for everyone", "pause")
+_rows(PERSON, "lifts the person's emergency stop", "resume")
+_rows(PERSON, "replace, restore or remove the install or its config as a whole; the archive holds the keys",
+      "setup", "import", "backup", "uninstall")
+_rows(ASK, "changes the model or provider through a wizard (`config set model.default` is the agent's own door)", "model")
+_rows(ASK, "uploads logs and system info to a public paste (or deletes one); the `--local` form only prints", "debug")
+
+# -- credentials, secrets, egress, logins --------------------------------------------------------------------------------
+_rows(PERSON, "provider and account logins", "login", "logout", "auth", "portal", "whatsapp", "whatsapp-cloud")
+_rows(FREE, "names the pooled credentials, never a value", "auth list", "auth status")
+_rows(FREE, "a summary and the tool routing, no secret", "portal info", "portal status", "portal tools", "portal open")
+_rows(PERSON, "a secret source: reads, writes or syncs credentials into the environment", "secrets")
+_rows(FREE, "the source's state, no value", "secrets bitwarden status", "secrets onepassword status")
+_rows(PERSON, "the credential-injection firewall: any change is the person's", "egress")
+_rows(FREE, "the state and the config path (tokens print only with --show-tokens)", "egress status", "egress config")
+_rows(PERSON, "the encrypted vault of logins, cards and addresses", "vault")
+_rows(FREE, "metadata only, never values", "vault list", "vault sources", "vault key")
+_rows(PERSON, "another agent's setup, credentials or retired models are imported or rewritten", "migrate")
+_rows(PERSON, "the person's signed-in browser sessions", "browser")
+_rows(ASK, "closes the browser that locks the person's profile", "browser close-profile")
+_rows(PERSON, "reads the person's clipboard, which may hold a password", "clipboard")
+_rows(PERSON, "moves this install into a cloud agent, or back", "cloud")
+_rows(FREE, "lists", "cloud list")
+
+# -- who may reach or change the agent ------------------------------------------------------------------------------------
+_rows(PERSON, "plugins decide whether any guard runs, and are new code inside Hermes", "plugins")
+_rows(FREE, "read-only", "plugins list", "plugins search", "plugins browse", "plugins validate", "plugins check-updates",
+      "plugins capabilities", "plugins doctor", "plugins show", "plugins idle-tasks", "plugins pack show", "plugins pack export")
+_rows(PERSON, "profiles hold other agents and their keys", "profile")
+_rows(FREE, "reads", "profile list", "profile show", "profile info")
+_rows(ASK, "reads or sets a profile's description", "profile describe")
+_rows(PERSON, "who may talk to, and wake, the agent", "pairing")
+_rows(FREE, "lists", "pairing list")
+_rows(PERSON, "a source of turns that are never the person's", "webhook")
+_rows(FREE, "lists", "webhook list")
+_rows(ASK, "posts to a route, which may start a turn", "webhook test")
+_rows(ASK, "shell hooks run code", "hooks")
+_rows(PERSON, "revoking a hook turns a guard off", "hooks revoke")
+_rows(FREE, "reads", "hooks list", "hooks doctor")
+_rows(PERSON, "the approval allowlist", "approvals")
+_rows(PERSON, "a gateway client's ticket or a platform's credentials", "gateway enroll", "gateway setup", "gateway tickets",
+      "gateway attach")
+_rows(ASK, "runs, starts, stops, installs or moves the service", "gateway")
+_rows(FREE, "state; and restart, which applies a setting and nothing a guard refused", "gateway status", "gateway service-status",
+      "gateway list", "gateway restart")
+_rows(ASK, "a proxy that lends the person's provider login", "proxy")
+_rows(PERSON, "serves the person's OAuth login to whoever reaches the proxy", "proxy start")
+_rows(FREE, "state", "proxy status", "proxy providers")
+_rows(ASK, "another machine's gateway", "peer")
+_rows(PERSON, "registers or removes another machine's gateway and its key", "peer add", "peer remove")
+_rows(FREE, "reads", "peer list", "peer status")
+
+# -- servers and interfaces ----------------------------------------------------------------------------------------------
+_rows(ASK, "starts a server or an interface", "dashboard", "serve", "webapp", "desktop", "acp", "console", "slack")
+_rows(PERSON, "who may sign in to the dashboard or the web app", "dashboard register", "dashboard password", "webapp register",
+      "webapp password")
+
+# -- tools, skills, memory, models -------------------------------------------------------------------------------------------
+_rows(ASK, "a provider's install step, or the interactive tools editor", "tools")
+_rows(FREE, "lists", "tools list")
+_rows(LIMIT, "the config key rule: platform_toolsets and agent.disabled_toolsets are guarded keys", "tools enable", "tools disable")
+_rows(FREE, "a bare group prints its usage", "skills", "skills snapshot", "skills tap")
+_rows(FREE, "an agent's skills are its own to grow (Emporia's own two are the person's: see OPERANDS)", "skills list", "skills search",
+      "skills browse", "skills inspect", "skills check", "skills audit", "skills list-modified", "skills diff", "skills install",
+      "skills update", "skills uninstall", "skills reset", "skills opt-in", "skills opt-out", "skills repair-official",
+      "skills config", "skills snapshot export", "skills snapshot import", "skills tap list", "skills tap add", "skills tap remove")
+_rows(ASK, "what Hermes's own skill scan lets through; or an upload to a registry", "skills trust", "skills untrust", "skills publish")
+_rows(ASK, "writes or removes skill bundles", "bundles")
+_rows(FREE, "lists", "bundles list", "bundles show")
+_rows(ASK, "writes the model slots", "moa")
+_rows(FREE, "lists", "moa list")
+_rows(ASK, "writes the fallback chain", "fallback")
+_rows(FREE, "lists and checks", "fallback list", "fallback check")
+_rows(ASK, "changes or erases the memory provider and its files", "memory")
+_rows(FREE, "state", "memory status")
+_rows(FREE, "looks only", "skin", "skin list", "skin use", "skin set")
+_rows(ASK, "runs a background agent over skills, or changes, archives, restores or deletes them", "curator")
+_rows(FREE, "state, usage and the ledger", "curator status", "curator usage", "curator list-unmanaged", "curator list-archived",
+      "curator ledger")
+_rows(ASK, "downloads or deletes a pet", "pets")
+_rows(FREE, "browse, display and the pet's settings", "pets list", "pets show", "pets doctor", "pets select", "pets off", "pets scale")
+_rows(FREE, "the timeline of what was learned", "journey", "journey list")
+_rows(ASK, "deletes or edits a learned skill or memory", "journey delete", "journey edit")
+
+# -- sessions, checkpoints, worktrees, projects, kanban, cron ----------------------------------------------------------------
+_rows(ASK, "destroys, rewrites or imports the person's history", "sessions")
+_rows(FREE, "reads and labels", "sessions list", "sessions stats", "sessions pinned", "sessions export", "sessions browse",
+      "sessions rename", "sessions pin", "sessions unpin", "sessions retitle-skills")
+_rows(ASK, "deletes or rewrites saved work", "checkpoints", "worktree")
+_rows(FREE, "reads", "checkpoints status", "checkpoints list", "worktree list")
+_rows(ASK, "writes projects", "project")
+_rows(FREE, "reads", "project list", "project show")
+_rows(ASK, "a kanban task runs as the person's own surface (platform cli): one made from a guest's turn would run with the person's standing",
+      "kanban")
+_rows(FREE, "reads", "kanban list", "kanban show", "kanban stats", "kanban log", "kanban runs", "kanban tail", "kanban watch",
+      "kanban context", "kanban assignees", "kanban diagnostics", "kanban notify-list", "kanban attachments", "kanban boards list",
+      "kanban boards show")
+_rows(FREE, "a bare group lists", "cron")
+_rows(LIMIT, "the scheduled-job rule (Emporia's jobs never; a script or monitor job needs the person)", "cron create", "cron edit",
+      "cron pause", "cron resume", "cron run", "cron cancel", "cron remove", "cron notepad", "cron tick")
+_rows(FREE, "reads", "cron list", "cron status", "cron runs", "cron incidents", "cron doctor")
+
+# -- connections --------------------------------------------------------------------------------------------------------------
+_rows(FREE, "a bare group prints its usage", "mcp")
+_rows(LIMIT, "the connection rule (never Emporia's own server)", "mcp add", "mcp remove", "mcp configure", "mcp login",
+      "mcp logout", "mcp enable", "mcp disable", "mcp test")
+_rows(FREE, "reads", "mcp list", "mcp get")
+_rows(ASK, "the person's connected accounts", "connectors")
+_rows(FREE, "lists", "connectors list", "connectors accounts")
+_rows(FREE, "a bare group prints its usage", "config")
+_rows(FREE, "prints", "config show", "config get", "config path", "config env-path", "config check")
+_rows(LIMIT, "the config key rule (guarded keys refused, the rest the agent's)", "config set", "config unset")
+_rows(PERSON, "the whole config, unseen", "config edit", "config migrate")
+
+# -- the machine ---------------------------------------------------------------------------------------------------------------
+_rows(PERSON, "desktop control: the driver, the screen grant, the headless screen", "computer-use")
+_rows(FREE, "state", "computer-use status", "computer-use doctor", "computer-use permissions status", "computer-use screen status")
+_rows(ASK, "language servers: downloads and runs an installer", "lsp")
+_rows(FREE, "state", "lsp status", "lsp list", "lsp which", "lsp restart")
+_rows(ASK, "rewrites codex's config", "codex-runtime")
+
+#: Rows that cover the paths under them although they are not ASK or PERSON.
+COVERS = frozenset({("emporia",)})
+
+#: path -> options that raise the class (never lower it): (option, class, why). Read as Hermes's parser reads them (a unique
+#: prefix of a long option too, and a prefix that stands for several options counts for each).
+OPTIONS: dict[tuple, tuple[tuple[str, str, str], ...]] = {
+    ("dump",): (("--show-keys", PERSON, "prints parts of each API key"),),
+    ("egress", "status"): (("--show-tokens", PERSON, "prints the injected tokens"),),
+    ("doctor",): (("--fix", ASK, "repairs config and installs"), ("--ack", ASK, "acknowledges a security advisory")),
+    ("vault", "sources"): (("--enable", PERSON, "turns a password manager on"), ("--disable", PERSON, "turns one off")),
+    ("dashboard",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
+    ("serve",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
+    ("webapp",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
+    ("plugins", "idle-tasks"): (("--pause", PERSON, "pauses a plugin's task"), ("--resume", PERSON, "resumes it")),
+    ("debug", "share"): (("--no-redact", PERSON, "uploads the logs unredacted"),),
+}
+
+#: path -> (the options that make it a look only, the other options such a call may carry): `update --check`.
+FREE_WITH: dict[tuple, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    ("update",): (("--check",), ()),
+    ("debug", "share"): (("--local",), ("--lines", "--expire")),
+    ("verify",): (("--detect-only",), ("--json",)),
+    ("tools",): (("--summary",), ("--platform",)),
+}
+
+#: path -> (words an operand may contain, class, why): the skills Emporia ships are the person's to change.
+OPERANDS: dict[tuple, tuple[tuple[str, ...], str, str]] = {
+    path: (("emporia",), PERSON, "Emporia's own skills are the person's to install, update or remove")
+    for path in (("skills", "install"), ("skills", "update"), ("skills", "uninstall"), ("skills", "reset"),
+                 ("skills", "opt-out"), ("skills", "snapshot", "import"))
+}
+#: The options of a call that never change what it does (the profile it runs in).
+_NEUTRAL = frozenset({"-p", "--profile"})
+_ROOT_LOOKS = frozenset({"--version", "-V"})
+
+
+class Verdict(NamedTuple):
+    cls: str          # FREE, LIMIT, ASK or PERSON
+    why: str
+    path: tuple       # the command, canonical
+    listed: bool      # a row of this table classifies it (False: the table does not know the command: ASK)
+
+
+def _row(path: tuple):
+    for k in range(len(path), -1, -1):
+        row = ROWS.get(path[:k])
+        if row is None:
+            continue
+        if k == len(path) or (k > 0 and (row[0] in (ASK, PERSON) or path[:k] in COVERS)):
+            return path[:k], row
+    return None, None
+
+
+def _raise(cls: str, why: str, cands) -> tuple[str, str]:
+    for c_cls, c_why in cands:
+        if _RANK[c_cls] > _RANK[cls]:
+            cls, why = c_cls, c_why
+    return cls, why
+
+
+def classify(call) -> Verdict:
+    """The class of a command line read by `hermes_tree.read`. Never raises for a well-formed call."""
+    path = call.path
+    if call.unknown:
+        # a word that is no command of the tree: a row of this table may still know it (`emporia`, when the tree was built
+        # where that plugin was not loaded), or the group's own class covers it; else it is a command nobody classified
+        where, row = _row(path + (call.unknown,))
+        if row is not None and (where == path + (call.unknown,) or row[0] in (ASK, PERSON) or where in COVERS):
+            return Verdict(row[0], row[1], path + (call.unknown,), True)
+        return Verdict(ASK, "a command this table does not classify (a newer Hermes's, or another plugin's)",
+                       path + (call.unknown,), False)
+    if call.helps:
+        return Verdict(FREE, "prints help and runs nothing", path, True)
+    if not path and call.options & _ROOT_LOOKS and call.options <= _ROOT_LOOKS | _NEUTRAL and not call.operands:
+        return Verdict(FREE, "prints the version", path, True)
+    where, row = _row(path)
+    if row is None:
+        return Verdict(ASK, "a command this table does not classify (a newer Hermes's, or another plugin's)", path, False)
+    cls, why = row
+    cls, why = _raise(cls, why, [(o_cls, f"{opt}: {o_why}") for p in {path, where}
+                                 for opt, o_cls, o_why in OPTIONS.get(p, ()) if _has(call.options, opt)])
+    for p in {path, where}:
+        words, o_cls, o_why = OPERANDS.get(p, ((), FREE, ""))
+        if any(w in op.lower() for op in call.operands for w in words):
+            cls, why = _raise(cls, why, [(o_cls, o_why)])
+        trigger = FREE_WITH.get(p)
+        if trigger and cls == ASK and all(t in call.exact for t in trigger[0]) and call.options <= set(trigger[0]) | set(trigger[1]) | _NEUTRAL:
+            cls, why = FREE, "a look only"
+    return Verdict(cls, why, path, True)
+
+
+def _has(options, name: str) -> bool:
+    """Whether the options written include `name` (written in full or as any prefix `hermes_tree.read` resolved to it)."""
+    return name in options
+
+
+def unclassified(root: dict | None = None) -> list[tuple]:
+    """The command paths of a tree (default: the installed Hermes's) that no row of this table covers: they ask."""
+    root = root if root is not None else _tree.installed()[0]
+    out = []
+    for path in _tree.paths(root):
+        if not path:
+            continue
+        if not _row(path)[1]:
+            out.append(path)
+    return out
+
+
+def stale(root: dict | None = None) -> list[tuple]:
+    """The rows whose command is not in the tree (a command a Hermes took away, or a typo): reported by the tests."""
+    root = root if root is not None else _tree.installed()[0]
+    have = set(_tree.paths(root))
+    return sorted(p for p in ROWS if p and p not in have and p not in COVERS)

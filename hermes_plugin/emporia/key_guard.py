@@ -973,6 +973,11 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     # (`guard_facts.CONFIG_KEYS`), the same rows the file and terminal edits below are judged by.
     if _config_door(args):
         return _verdict.block(CONFIG_DOOR)
+    # every `hermes` command by the policy table over the installed Hermes's own command tree: what only a person runs is a
+    # block here, and what needs their yes is asked at the end (after every rule that could only block)
+    command_block, command_ask = _hermes.command_policy(args, _split_statements)
+    if command_block:
+        return command_block
     if (cli := _hermes.config_cli(args, _split_statements, _config.KEYS.owner)):
         return _verdict.block({"emporia": _hermes.EMPORIA_SERVER, "edit": _hermes.CONFIG_EDITOR}.get(cli, PERSON_SETTING))
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
@@ -1069,7 +1074,7 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
                 # a harmless change must not approve every later one.
                 digest = _verdict.digest_text(text)
                 return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
-    return _hermes.child_turn(args, _split_statements)
+    return command_ask or _hermes.child_turn(args, _split_statements)
 
 
 @safe_hook()

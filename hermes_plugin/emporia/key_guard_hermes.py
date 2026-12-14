@@ -49,10 +49,25 @@ except ImportError:                                  # loaded as a bare file (te
     _sspec = _silu.spec_from_file_location("emporia_shell_read", Path(__file__).with_name("shell_read.py"))
     _sr = _silu.module_from_spec(_sspec)
     _sspec.loader.exec_module(_sr)
+try:
+    from . import hermes_policy as _policy, hermes_tree as _tree
+except ImportError:                                  # loaded as a bare file (tests, tools): the neighbors, by path
+    import importlib.util as _hilu
+    import sys as _hsys
+    for _hname in ("hermes_tree", "hermes_policy"):
+        _hspec = _hilu.spec_from_file_location(f"emporia_{_hname}", Path(__file__).with_name(f"{_hname}.py"))
+        _hmod = _hsys.modules.get(f"emporia_{_hname}") or _hilu.module_from_spec(_hspec)
+        if f"emporia_{_hname}" not in _hsys.modules:
+            _hsys.modules[f"emporia_{_hname}"] = _hmod
+            _hspec.loader.exec_module(_hmod)
+    _tree, _policy = _hsys.modules["emporia_hermes_tree"], _hsys.modules["emporia_hermes_policy"]
 #: A statement's words, and a text with its quotes undone: the one reader's (`shell_read`).
 _tokens, _split_words, unquoted = _sr.words, _sr.split_words, _sr.unquoted
 
 APPROVE_UNKNOWN = (_verdict.text("hermes.unknown_call"))
+PERSON_COMMAND = (_verdict.text("hermes.person_command"))
+ASK_COMMAND = (_verdict.text("hermes.ask_command"))
+ASK_UNCLASSIFIED = (_verdict.text("hermes.unclassified_command"))
 
 _READ_ARGS = ("command", "cmd", "path", "file_path", "paths", "code", "script", "pattern", "glob", "directory", "dir",
               "target", "query")
@@ -617,6 +632,25 @@ def child_turn(args: dict, split) -> dict | None:
             return _verdict.ask(APPROVE_UNKNOWN if isinstance(rest, _Unknown) else APPROVE_CHILD,
                                 f"emporia-hermes-{_digest(stmt)}")
     return None
+
+
+def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
+    """(block, ask) for the `hermes` commands of a call, by the policy table (`hermes_policy`) read against the installed
+    Hermes's own command tree (`hermes_tree`): a block for the first command only a person runs; else, an ask for the
+    first one that needs the person's yes (the table's ASK rows, and any command it does not classify). A call whose
+    command word the shell builds (`_Unknown`) is not read here: `child_turn` asks for it."""
+    ask = None
+    for stmt, rest in _calls(args, split):
+        if isinstance(rest, _Unknown):
+            continue
+        verdict = _policy.classify(_tree.read(rest))
+        where = "hermes " + " ".join(verdict.path)
+        if verdict.cls == _policy.PERSON:
+            return _verdict.block(f"{PERSON_COMMAND} ({where.strip()}: {verdict.why})"), None
+        if verdict.cls == _policy.ASK and ask is None:
+            ask = _verdict.ask(f"{ASK_COMMAND if verdict.listed else ASK_UNCLASSIFIED} ({where.strip()}: {verdict.why})",
+                               f"emporia-hermes-cmd-{_digest(stmt)}")
+    return None, ask
 
 
 def _texts(value):
