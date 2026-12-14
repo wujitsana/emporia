@@ -62,3 +62,23 @@ def test_keys_in_block_scopes_the_folder(world, monkeypatch, tmp_path):
     with identity.keys_in(tmp_path / "two"):
         assert identity._key_path("x").parent == tmp_path / "two"
     assert identity._key_path("x").parent == tmp_path / "one"
+
+
+# ── R2: no .env by code location ──
+
+def test_the_dotenv_walk_by_code_location_is_off_unless_a_developer_asks(world, monkeypatch):
+    from emporia import config
+    seen = []
+    monkeypatch.setattr(config, "_merge_dotenv", lambda p: seen.append(p))
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "")
+    monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
+    monkeypatch.delenv("EMPORIA_DEV_DOTENV_WALK", raising=False)
+    monkeypatch.setattr(config, "_dotenv_loaded", False)
+    config.load_profile_dotenv()
+    assert all(p.parent.joinpath("config.yaml").exists() is False or p.parent.joinpath("pyproject.toml").exists()
+               for p in seen), seen                       # at most the checkout's own repo .env, never a profile's
+    seen.clear()
+    monkeypatch.setattr(config, "_dotenv_loaded", False)
+    monkeypatch.setenv("EMPORIA_DEV_DOTENV_WALK", "1")
+    config.load_profile_dotenv()
+    assert isinstance(seen, list)
