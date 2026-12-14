@@ -404,16 +404,40 @@ def _active_profile() -> str:
     return home.name.casefold() if home.parent.name == "profiles" else "default"
 
 
-#: A name the shell fills in (`-p "$PROFILE"`, a loop variable) is not read here: the guard cannot tell it, and a script that names its
-#: profile in a variable is the everyday form (the same line with the variable assigned in the call is read after it is filled).
-_UNREAD = re.compile(r"[$`]")
+#: A name the shell fills in (a variable, a command substitution, a glob) is not a name the guard can read: the shell can fill in anything, and
+#: acting on another agent's profile is the person's call, so it counts as another profile.
+_UNREAD = re.compile(r"[$`*?\[\]{}()~\\]|^$")
+
+
+def _sticky_profile() -> str | None:
+    """The profile Hermes would take for a call with no `-p`, when it is not the active one: None if it is the same or none is
+    stored. `main._apply_profile_override` trusts a HERMES_HOME that is a `profiles/NAME` folder; otherwise (the root, or any
+    other folder) it reads `<root>/active_profile` and runs in the profile named there (not `default`). The root of a home that
+    is no profile folder is the home itself. A file that is there and cannot be read is "?" (another profile)."""
+    try:
+        home = _tree._common.home()
+    except Exception:  # noqa: BLE001
+        return None
+    if home.parent.name == "profiles":
+        return None
+    try:
+        text = (home / "active_profile").read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError):
+        return "?"
+    return text.casefold() if text and text.casefold() != "default" else None
 
 
 def _foreign_profile(call) -> bool:
-    """Whether the call has a `-p NAME` / `--profile NAME` (anywhere, any spelling the reader resolves) for a profile other than the
-    active one. Hermes strips and lower-cases the name (`profiles.normalize_profile_name`), so the names are compared that way."""
-    names = [value.strip().casefold() for option, value in call.values if option in _NEUTRAL and not _UNREAD.search(value)]
-    return bool(names) and any(name != _active_profile() for name in names)
+    """Whether the call acts on another profile than the active one: a `-p NAME` / `--profile NAME` (anywhere, any spelling the
+    reader resolves; Hermes strips and lower-cases the name) that is not the active profile or is not a literal word, or, with no
+    `-p` at all, a sticky `active_profile` that names another profile (`_sticky_profile`)."""
+    names = [value for option, value in call.values if option in _NEUTRAL]
+    if not names:
+        return _sticky_profile() is not None
+    active = _active_profile()
+    return any(_UNREAD.search(name) or name.strip().casefold() != active for name in names)
 
 
 def _classify(call) -> Verdict:

@@ -153,8 +153,13 @@ ROWS: dict[str, list[tuple[str, str]]] = {
         ("hermes -p alpha config set display.skin x", "ALLOW"),
         ("hermes -p ALPHA status", "ALLOW"),
         ("hermes --profile=alpha cron list", "ALLOW"),
-        ('hermes -p "$PROFILE" status', "ALLOW"),
-        ('for p in alpha beta; do hermes -p "$p" cron list; done', "ALLOW"),
+        # These two were ALLOW (a name the shell fills in was "not read"). They changed meaning: the shell can fill in anything, and
+        # acting on another agent's profile is the person's call, so a `-p` value that is not a literal word is another profile.
+        ('hermes -p "$PROFILE" status', "ASK"),
+        ('for p in alpha beta; do hermes -p "$p" cron list; done', "ASK"),
+        ("hermes -p $(echo other) status", "ASK"),
+        ("hermes -p ot* status", "ASK"),
+        ("hermes --profile=$P logs", "ASK"),
         ('P=other; hermes -p "$P" skills install foo/bar', "ASK"),
         ("hermes -p other --help", "ALLOW"),
     ],
@@ -278,3 +283,27 @@ def test_a_config_write_of_each_of_those_keys_is_blocked_in_every_turn(guard, ho
             for verb in (f"set {key} x", f"unset {key}"):
                 assert answer(guard, f"hermes config {verb}", True) == "BLOCK", (path, key, verb)
                 assert answer(guard, f"hermes config {verb}", False) == "BLOCK", (path, key, verb)
+
+
+def test_a_sticky_active_profile_that_differs_is_another_profile(guard, monkeypatch, tmp_path):
+    """With a HERMES_HOME that is no `profiles/NAME` folder and no `-p`, Hermes runs in the profile named in `<home>/active_profile`
+    (hermes_cli/main.py `_apply_profile_override`): another profile than the guard's, so a free command asks."""
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    assert answer(guard, "hermes status", True) == "ALLOW"
+    (root / "active_profile").write_text("default\n")
+    assert answer(guard, "hermes status", True) == "ALLOW"
+    (root / "active_profile").write_text("shop\n")
+    assert answer(guard, "hermes status", True) == "ASK"
+    assert answer(guard, "hermes status", False) == "BLOCK"
+    assert answer(guard, "hermes -p default status", True) == "ALLOW"      # an explicit -p is what Hermes uses
+    (root / "active_profile").unlink()
+    (root / "active_profile").mkdir()                                       # present and unreadable: fail closed
+    assert answer(guard, "hermes status", True) == "ASK"
+
+
+def test_a_profile_folder_home_ignores_the_sticky_file(guard, home):
+    (home.parent.parent / "active_profile").write_text("shop\n")
+    (home / "active_profile").write_text("shop\n")
+    assert answer(guard, "hermes status", True) == "ALLOW"

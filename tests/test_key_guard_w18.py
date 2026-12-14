@@ -207,11 +207,14 @@ FOLDER_NOT_COMMAND = ("$HOME/.hermes/scripts/run.sh", '"$HERMES_HOME"/scripts/da
 
 def test_a_value_after_a_plain_subcommand_is_no_door(guard, world, monkeypatch):
     """Red by probe at d78d6bc4: each was approve (block in a turn with no person) where 7e7d1bf9 allowed it."""
+    # A `-p` value the shell fills in is another profile as far as the guard can tell (hermes_policy `_UNREAD`): those ask.
+    def expected(c, asked):
+        return asked if "-p" in c.split() else None
     for c in VALUES_AFTER_A_PLAIN_SUBCOMMAND:
-        assert verdict(guard, c) is None, c
+        assert verdict(guard, c) == expected(c, "approve"), c
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
     for c in VALUES_AFTER_A_PLAIN_SUBCOMMAND:
-        assert verdict(guard, c) is None, c
+        assert verdict(guard, c) == expected(c, "block"), c
 
 
 def test_a_word_the_shell_builds_where_it_can_be_the_door_is_still_unknown(guard, world):
