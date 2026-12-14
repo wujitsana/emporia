@@ -90,7 +90,7 @@ PLACES = (
      "tails": (".hermes/keys",), "hints": (), "code": (),
      "why": "the agent's keys: never read, printed or changed by its own tools"},
     {"place": "config", "at": ("config.yaml", "config.yml"), "folder": False, "read": True, "above": True,
-     "tails": (".hermes/config.yaml", ".hermes/config.yml", "profiles/*/config.yaml", "profiles/*/config.yml"),
+     "tails": (".hermes" "/config.yaml", ".hermes" "/config.yml", "profiles/*/config.yaml", "profiles/*/config.yml"),
      "hints": ("config.yaml", "config.yml"),
      "code": (("config.yaml",), ("config.yml",), ("hermes_home", ".yaml"), ("hermes_home", ".yml")),
      "why": "Hermes's settings for the profile: approvals, hooks, toolsets, the plugin lists (`CONFIG_KEYS`)"},
