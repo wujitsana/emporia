@@ -36,6 +36,7 @@ try:
     from . import job_call as _jobs
     from . import key_guard_shape as _shape
     from . import key_guard_inline as _inline
+    from . import key_guard_named as _named
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -56,6 +57,7 @@ except ImportError:                                  # loaded as a bare file (te
     _jobs = _sibling("job_call")
     _shape = _sibling("key_guard_shape")
     _inline = _sibling("key_guard_inline")
+    _named = _sibling("key_guard_named")
 
 safe_hook = _verdict.safe_hook
 #: What the rules read a shell text with: the one reader (`shell_read`).
@@ -1040,7 +1042,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     blocked = _hermes.check(tool_name, args, workdir, _WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
-    if _inline.sets_setting(args):          # a person's setting handed to a command, as the .env write above
+    if _inline.sets_setting(args) or _named.uses_named_setting(args):   # a person's setting handed to a command, or named beyond a read
         return _verdict.block(PERSON_SETTING)
     # every `hermes` command by the policy table over the installed Hermes's own command tree, after every rule above that
     # names its own reason: what only a person runs is a block here (before any rule that could only ask, so one

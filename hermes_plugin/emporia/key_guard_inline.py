@@ -21,9 +21,11 @@ from __future__ import annotations
 import bisect
 import os
 import re
+from pathlib import Path as _P
 
 try:
     from . import key_guard_names as _names
+    from . import profile_paths as _paths
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     import importlib.util as _ilu
@@ -35,6 +37,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec.loader.exec_module(mod)
         return mod
     _names = _sibling("key_guard_names")
+    _paths = _sibling("profile_paths")
     _sr = _sibling("shell_read")
 
 #: Where the keys, the profile's `.env` and the Hermes home point: set inline only to the value they already have.
@@ -93,16 +96,93 @@ def _texts(value):
             yield from _texts(v)
 
 
+def _hermes_home() -> str:
+    """The Hermes home this call is for: the profile Hermes scopes to the request (`profile_paths.active`, as `_common.home`),
+    else the process's `HERMES_HOME`. (A gateway that serves several profiles has one process environment.)"""
+    try:
+        found = _paths.active()
+    except Exception:  # noqa: BLE001 — no readable profile: the process's own setting
+        found = None
+    return str(found.path) if found is not None else os.environ.get("HERMES_HOME", "")
+
+
+def _current(name: str) -> str:
+    return _hermes_home() if name == "HERMES_HOME" else os.environ.get(name, "")
+
+
 def _same(name: str, value: str) -> bool:
     """Whether `NAME=value` leaves a place where it already points (the variable itself, or the path it has)."""
     if value in (f"${name}", f"${{{name}}}"):
         return True
-    cur = os.environ.get(name, "")
+    cur = _current(name)
     if not cur or not value or "$" in value or "\x60" in value:
         return False
     try:
         return os.path.realpath(os.path.expanduser(value)) == os.path.realpath(cur)
     except (OSError, ValueError):
+        return False
+
+
+# -- a test home ------------------------------------------------------------------------------------------------------------
+_SECRETS = ("auth.json", ".env")
+_LAYOUT = (("home", ".hermes", "keys"), ("keys",), ("plugin-data", "emporia", "made-by-setup"), ("plugin-data", "emporia", "emporia.json"))
+
+
+def _active_home() -> _P | None:
+    home = _hermes_home()
+    return _P(home) if home else None
+
+
+def _inside(path: _P, other: _P) -> bool:
+    return path == other or other in path.parents
+
+
+#: One call's answers (cleared at the start of each call's read: a folder is looked at once per call, never kept between calls).
+_HOME_MEMO: dict[str, bool] = {}
+
+
+def test_home(value: str) -> bool:
+    """The answer of `_test_home`, once per value in a call (a text that repeats one assignment looks at its folder once)."""
+    if value not in _HOME_MEMO:
+        if len(_HOME_MEMO) > 256:
+            _HOME_MEMO.clear()
+        _HOME_MEMO[value] = _test_home(value)
+    return _HOME_MEMO[value]
+
+
+def _test_home(value: str) -> bool:
+    """Whether `HERMES_HOME=value` for one command is a throwaway folder and no one's profile: an absolute path (or `~`),
+    resolved through its links, that is not the active home, the Hermes root, anything inside or around them (so no other
+    agent's `profiles/NAME`), and has no profile's secrets or keys (`auth.json`, `.env`, a keys folder, Emporia's setup mark,
+    a `profiles` folder with a config). A folder that is only a Hermes config and a state (what a probe run leaves behind) is
+    still a test home. A path the guard cannot resolve (`$VAR`, a glob, a relative path) is not one."""
+    if not value or any(c in value for c in "$*?[{" + _sr.TICK) or "\n" in value:
+        return False
+    value = os.path.expanduser(value)
+    if not os.path.isabs(value):
+        return False
+    try:
+        path = _P(os.path.realpath(value))
+        home = _active_home()
+        if home is not None:
+            root = _P(os.path.realpath(_paths.of(home).root))
+            real = _P(os.path.realpath(home))
+            for known in (real, root):
+                if _inside(path, known) or _inside(known, path):
+                    return False
+        if path == _P(path.anchor):
+            return False
+        for name in _SECRETS:
+            if (path / name).exists():
+                return False
+        for parts in _LAYOUT:
+            if path.joinpath(*parts).exists():
+                return False
+        profiles = path / "profiles"
+        if profiles.is_dir() and any(p.joinpath("config.yaml").exists() for p in profiles.iterdir()):
+            return False
+        return not _paths.of(path).is_agent()
+    except (OSError, ValueError, RuntimeError):
         return False
 
 
@@ -112,7 +192,7 @@ def _person(name: str, value: str, cli: bool = False) -> bool:
     if len(name) > _MAX_NAME:
         return False
     if _NAMED.fullmatch(name):
-        return not (name in PLACES and _same(name, value))
+        return not (name in PLACES and (_same(name, value) or (name == "HERMES_HOME" and test_home(value))))
     return cli and bool(_GENERIC.fullmatch(name))
 
 
@@ -184,7 +264,7 @@ _HOME_VARS = re.compile(r"\$(?:HERMES_HOME\b|\{HERMES_HOME\})")
 
 def _profile_file(path: str) -> bool:
     """Whether a path (as typed) is a profile's: under a Hermes home or a `profiles/NAME` folder, or the active `.env`."""
-    home = os.environ.get("HERMES_HOME", "")
+    home = _hermes_home()
     path = _HOME_VARS.sub(home, path) if home else path
     if "$" in path or _sr.TICK in path:
         return False
@@ -221,6 +301,20 @@ def _container_env(vals: list[str], at) -> bool:
         if m and _person(m.group(1), m.group(2), True):
             return True
     return False
+
+
+_ENV_FILE_OPTION = re.compile(r"--env-file(?:=.*)?\Z|--dotenv(?:=.*)?\Z")
+_DOTENV_RUNNERS = frozenset({"dotenv", "dotenvx", "env-cmd", "envdir"})
+
+
+def _env_file_option(vals: list[str], at) -> bool:
+    """`uv` with `--env-file x.env` and then the CLI, `dotenv -f x.env emporia ...`: a settings file handed to a command that runs the
+    CLI (the file is read by the launcher, so its lines are never in the text)."""
+    if at is None or not _runs_cli(vals[at:]):
+        return False
+    if os.path.basename(vals[at]).lower() in _DOTENV_RUNNERS:
+        return True
+    return any(_ENV_FILE_OPTION.match(a) for a in vals[at + 1:])
 
 
 def _piped_assignment(vals: list[str], at, nxt: list[str]) -> bool:
@@ -294,7 +388,7 @@ def _scan(script, depth: int, spans_out: list | None = None) -> bool:
         cli = _is_cli(vals, at)
         if any(_person(name, value, cli) for name, value in hits):
             return True
-        if _container_env(vals, at) or (stmt.end in ("|", "|&") and idx + 1 < len(stmts)
+        if _env_file_option(vals, at) or _container_env(vals, at) or (stmt.end in ("|", "|&") and idx + 1 < len(stmts)
                                         and _piped_assignment(vals, at, _stmt_vals(stmts[idx + 1], keeps))):
             return True
         for payload in payloads:
@@ -418,6 +512,7 @@ def _code(text: str) -> bool:
 
 def sets_setting(args: dict) -> bool:
     """Whether a call's command or code sets a person's setting for what it runs (see the module text)."""
+    _HOME_MEMO.clear()
     for key in ("command", "cmd", "script", "code"):
         for raw in _texts(args.get(key)):
             if not _QUICK.search(raw):
