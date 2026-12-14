@@ -203,6 +203,8 @@ def test_a_restart_that_did_not_cross_the_due_round_leaves_the_end_the_seats_own
     assert _lapse_refusal(relay, record, mover, rec) == ""
     assert verify_game(**record)["verdict"] == "unverified"
     _fresh_lapse_state(monkeypatch)
+    assert t.tool(mover, "_sign_lapse", mover, t.sid) == "nothing", "no first sight of the end is kept: nothing is signed"
+    assert t.tool(mover, "_note_end", mover, t.sid) == "noted"      # the bridge's first `session_completed` frame
     assert t.tool(mover, "_sign_lapse", mover, t.sid) == "sent", "the seat's own bridge did not sign its lapse"
     assert list(relay.raw(t.sid, mover)["state"]["metadata"][lapse.KEY]) == [mover]
     assert verify_game(**n1._record(relay.client, t.sid, t.agents))["verdict"] == "ok"

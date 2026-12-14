@@ -201,6 +201,28 @@ def test_a_client_signs_a_lapse_only_after_a_real_part_of_the_limit_whatever_the
     assert problem(now - wait) == "" and problem(now - k) == ""
 
 
+def test_the_wait_is_measured_to_the_round_the_end_was_first_seen_and_a_frame_sent_again_moves_nothing():
+    """P-1 (review of int-219): a relay that hands the turn and ends the game on its clock at once, then sends `session_completed`
+    again 14 rounds (42 s) later at a 60 s limit, must not get the seat to sign: the wait is counted to the round the end was
+    FIRST seen (`turn_witness.note_end`, once per game), never to the frame now. With no such round the seat signs nothing. An end
+    first seen a whole limit after the turn still signs."""
+    from emporia import clock_rounds, rand, turn_witness as tw
+    sess = {"status": "completed", "participants": ["A", "B"],
+            "outcome": {"winner": "B", "outcome_type": "won", "termination": "timeout"},
+            "state": {"data": {"move_time_limit_s": 60}, "metadata": {}}}
+    wait = rand.client_lapse_wait(clock_rounds.k_rounds(60))
+    handed = 10_000
+    rec: dict[str, Any] = {"attempts": []}
+    assert tw.note_end(rec, lambda: handed) == handed                     # the end, first seen in the round of the turn
+    assert tw.note_end(rec, lambda: handed + wait) == handed, "a frame sent again never advances it"
+    assert "too late" in tools.lapse_problem(sess, "A", handed, rec[tw.END_SEEN], rec, 2, [])
+    assert "no record" in tools.lapse_problem(sess, "A", handed, None, rec, 2, [])
+    honest: dict[str, Any] = {"attempts": []}
+    tw.note_end(honest, lambda: handed + wait)
+    assert tools.lapse_problem(sess, "A", handed, honest[tw.END_SEEN], honest, 2, []) == ""
+    assert tw.note_end(None) is None
+
+
 def test_a_seat_that_tried_to_act_or_holds_a_receipt_or_keeps_no_record_signs_no_lapse():
     """B-DUE-4: the rule that keeps a relay's censorship from reading as "the miss was its own". The client writes every act it
     ATTEMPTED (`turn_witness.note_attempt`, before the request goes out, whatever the answer). It signs a lapse only when its

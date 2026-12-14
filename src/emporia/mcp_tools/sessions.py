@@ -395,11 +395,14 @@ _LAPSES_SENT: set[tuple[str, str]] = set()
 _TAKES_LAPSES: dict[str, bool] = {}
 
 
-def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec: Any = None, step: int = 0,
+def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, end_seen: Any, rec: Any = None, step: int = 0,
                   receipts: list[dict] | None = None) -> str:
     """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
     on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
-    the model was handed its turn at (or itself read) the head the table waited on at least `rand.client_lapse_wait(k)` rounds before now
+    the model was handed its turn at (or itself read) the head the table waited on at least `rand.client_lapse_wait(k)` rounds before
+    `end_seen`, the round this machine FIRST learned the game was over (`turn_witness.note_end`, written once: a frame the relay sends
+    again later never moves it, so a relay that ends a game at once and says so again later gets no signature; None: no such round,
+    nothing is signed)
     (`k` from the move limit, `clock_rounds.k_rounds`; the limit less a lead of at most 20 rounds and a third of it, never under 1), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
     has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round its model was first handed its turn at that head, or read the table at it (`turn_witness.TURN_DELIVERED`;
     None: no record, e.g. only the bridge's own read on `move_landed`). And it never TRIED to act: `rec` is its record of the game, which lists every act it attempted to
@@ -423,7 +426,9 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
         k = clock_rounds.k_rounds(data.get("move_time_limit_s") or 0)
     except ValueError:
         return "the game states no move limit"
-    if now_round - seen < rand.client_lapse_wait(k):
+    if not isinstance(end_seen, int) or isinstance(end_seen, bool) or end_seen < 1:
+        return "this machine holds no record of when it first learned this game was over"
+    if end_seen - seen < rand.client_lapse_wait(k):
         return "this seat first read its turn too late for the miss to be shown as its own"
     if receipts is None:
         return "this machine's receipts for this game cannot be read"
@@ -510,6 +515,21 @@ def _sign_void_lapse(aid: str, base: str, session_id: str, sess: dict[str, Any],
     return "nothing" if done.status_code == 404 else "failed"
 
 
+def _note_end(aid: str, session_id: str) -> str:
+    """B-DUE-4: the game is over (the relay's first `session_completed` frame for it): keep, once, the round this machine first
+    learned it (`turn_witness.note_end`), no matter how often the relay sends the frame again. "noted" (kept now or kept before),
+    "nothing" (no record of this seat here) or "failed". Reads nothing from the relay; sends nothing."""
+    try:
+        with _commitments(_rand_file(aid, session_id)) as saved:
+            if not saved:
+                return "nothing"
+            turn_witness.note_end(saved)
+        return "noted"
+    except Exception as e:  # noqa: BLE001 - a step done for the agent: with no note a lapse is simply not signed
+        logger.warning("note_end: %s", e)
+        return "failed"
+
+
 def _sign_lapse(aid: str, session_id: str) -> str:
     """B-DUE-3, with no model turn: the game ended on the clock against this seat, and the miss was its own
     (`lapse_problem`): sign a lapse and hand it to the relay, which keeps it with the table (`POST /sessions/{id}/lapse`, sent
@@ -544,7 +564,7 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         # (a finished table serves no `log_head`: the head is the one of the signed log just fetched, as the relay reads it)
         # (blocks that are no move, appended after the turn was handed over, move the head: `kept_delivery` looks past them)
         seen = turn_witness.kept_delivery(log, sess, kept)
-        if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id)):
+        if lapse_problem(sess, aid, seen, (rec or {}).get(turn_witness.END_SEEN), rec, step, _kept_receipts(aid, session_id)):
             return "nothing"
         at = datetime.now(UTC).isoformat()
         due = due_rounds.record_end_due(sess)       # B-DUE-3: a marked table's lapse names its due round (0: the relay's clock)

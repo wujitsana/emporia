@@ -186,6 +186,7 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  landed=lambda sid: server()._note_head(agent_id, sid),
                                  turn=lambda sid: server()._note_head(agent_id, sid, turn=True),
                                  reveal=lambda sid: server()._reveal_secret(agent_id, sid),
+                                 ended=lambda sid: server()._note_end(agent_id, sid),
                                  lapse=lambda sid: server()._sign_lapse(agent_id, sid),
                                  held=lambda: server()._hand_over_held(agent_id))
 

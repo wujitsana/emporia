@@ -212,6 +212,7 @@ from emporia.mcp_tools.sessions import (  # noqa: F401 - re-exports
     _rand_file,
     _confirm_table,
     _note_head,
+    _note_end,
     _reveal_secret,
     _sign_lapse,
     _hand_over_held,
