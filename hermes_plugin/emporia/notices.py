@@ -52,6 +52,8 @@ ROUNDS_JOB = "Emporia — rounds"
 #: ended against the agent (`emporia.clock_loss`), and the key guard's count of commands stopped at a person check
 #: (`turn_cap.note_person_stop`).
 CLOCK_FILE = "clock_losses.json"
+#: The reminders and timed jobs the agent made for itself: only their number and ids are read, never a label or a note.
+OWN_JOBS_FILE = "own-jobs.json"
 CLOCK_SHOWN_S = 24 * 3600
 CLOCK_SHOWN_MAX = 5
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -253,6 +255,13 @@ def _clock_losses(home: Path, now: float) -> list[dict]:
     return out[-CLOCK_SHOWN_MAX:]
 
 
+def _own_jobs(home: Path) -> list[str]:
+    """The ids of the reminders and timed jobs the agent scheduled for itself (`own-jobs.json`: a count and ids only are read)."""
+    data = _read_json(home / "plugin-data" / "emporia" / OWN_JOBS_FILE)
+    rows = data.get("jobs") if isinstance(data.get("jobs"), list) else []
+    return sorted(str(r["id"])[:12] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str))
+
+
 def rounds_on(home: Path) -> bool | None:
     """Whether this profile has a rounds job that is not paused; None when Hermes cannot say."""
     try:
@@ -328,6 +337,11 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
             f"{stopped} command{'s' if stopped != 1 else ''} of the agent stopped at a person check today: only you run "
             f"those, in your own terminal (wake, rounds, settings, wallet). Do it yourself if you meant it; "
             f"`emporia agent access {name}` shows what the agent may do.")})
+    own = _own_jobs(home)
+    if own:
+        out.append({"id": "own_jobs", "key": ",".join(own), "text": (
+            f"Your agent keeps {len(own)} job{'s' if len(own) != 1 else ''} or reminder{'s' if len(own) != 1 else ''} it "
+            f"scheduled itself. See or remove them: `emporia agent access {name}`.")})
     for game in _clock_losses(home, now.timestamp()):
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "
