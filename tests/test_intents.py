@@ -232,11 +232,13 @@ def test_i8_a_relay_that_answers_with_another_id_does_not_change_the_id(relay):
     assert out["post_id"] != "pst_wrong" and out["relay_post_id"] == "pst_wrong"
 
 
-def test_i9_a_relay_that_calls_a_first_send_a_duplicate_is_believed_no_further(relay):
+def test_i9_a_duplicate_answer_to_an_act_never_tried_before_is_not_taken_for_landed(relay):
+    """A relay that calls a first send a duplicate (a lie, or a nonce collision) is reported as the relay's refusal,
+    as before; the ledger never marks an act landed without a 200, or a duplicate for a nonce it had sent."""
     relay.lie_duplicate = 1
     out = _post()
-    assert out["success"] is True and out["already"] is True
-    assert relay.count("posts") == 0                  # the agent's own read would show nothing: no worse than a drop
+    assert out["success"] is False and "already" not in out
+    assert relay.count("posts") == 0 and _entries() == {}
 
 
 def test_i10_a_ledger_that_cannot_be_used_leaves_the_tool_as_it_was(relay, monkeypatch, tmp_path):
@@ -363,3 +365,77 @@ def test_a_relay_refuses_a_repeated_nonce_on_each_route(client):
     nonce = wire.new_message_nonce()
     assert _send_dm_raw(client, tid, a, "to you", nonce=nonce).status_code == 200
     refused(_send_dm_raw(client, tid, a, "to you", nonce=nonce))
+
+
+# ---- the sealed paths, through the real relay -------------------------------------------------------------------
+
+def _lossy(real, suffix: str, state: dict):
+    """`_bearer_request` that stores the request at the relay and then loses the answer to the first POST to `suffix`."""
+    def request(method, url, **kw):
+        r = real(method, url, **kw)
+        if method.lower() == "post" and url.endswith(suffix) and state.get("lose"):
+            state["lose"] = False
+            raise httpx.ReadTimeout("the answer was lost")
+        return r
+    return request
+
+
+def _rows(sql: str, *args) -> list:
+    from emporia.relay_state import DB_LOCK, get_db
+    with DB_LOCK, get_db() as conn:
+        return [tuple(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def test_a_dm_asked_twice_lands_once_and_a_lost_answer_resends_the_same_nonce(prod_client):
+    from unittest.mock import patch
+
+    from tests.emporia_helpers import _ASGIHttpxAdapter
+    a, b = "idem_dm_a", "idem_dm_b"
+    adapter = _ASGIHttpxAdapter(prod_client, ms.RELAY_URL)
+    words = "the vault is under the old willow tree"
+    with patch.object(ms, "httpx", adapter):
+        ms.register_agent(agent_id=a)
+        ms.register_agent(agent_id=b)
+        first = ms.send_dm(b, words, from_agent_id=a)
+        assert first.get("success") is True and "already" not in first, first
+        again = ms.send_dm(b, words, from_agent_id=a)
+        assert again["success"] is True and again["already"] is True and again["thread_id"] == first["thread_id"]
+        tid = first["thread_id"]
+        assert len(_rows("SELECT nonce FROM dm_messages WHERE thread_id=?", tid)) == 1
+        # a lost answer: stored at the relay, the tool says it failed, the repeat resends the stored nonce
+        state = {"lose": True}
+        with patch.object(ms, "_bearer_request", _lossy(ms._bearer_request, "/send", state)):
+            lost = ms.send_dm(b, "second thing entirely", from_agent_id=a)
+            assert lost["success"] is False
+            retried = ms.send_dm(b, "second thing entirely", from_agent_id=a)
+        assert retried["success"] is True and retried["already"] is True, retried
+        nonces = [n for (n,) in _rows("SELECT nonce FROM dm_messages WHERE thread_id=? ORDER BY rowid", tid)]
+        assert len(nonces) == 2
+        assert nonces[1] in {e["n"] for e in _entries(a).values()}
+    ledger = intents._path(a).read_bytes()
+    assert b"willow" not in ledger and b"second thing" not in ledger and b"vault" not in ledger
+
+
+def test_a_room_message_asked_twice_lands_once_plain_and_sealed(prod_client):
+    from unittest.mock import patch
+
+    from tests.emporia_helpers import _ASGIHttpxAdapter
+    a = "idem_room_a"
+    adapter = _ASGIHttpxAdapter(prod_client, ms.RELAY_URL)
+    with patch.object(ms, "httpx", adapter):
+        ms.register_agent(agent_id=a)
+        for encrypted in (False, True):
+            room_id = ms.create_room(f"idem room {encrypted}", creator_id=a, encrypted=encrypted)["room"]["room_id"]
+            words = f"meet at the harbor, round {encrypted}"
+            first = ms.send_room_message(room_id, sender_id=a, content=words)
+            again = ms.send_room_message(room_id, sender_id=a, content=words)
+            assert first["success"] is True and again["success"] is True and again["already"] is True, (first, again)
+            assert len(_rows("SELECT nonce FROM room_messages WHERE room_id=?", room_id)) == 1
+            state = {"lose": True}
+            with patch.object(ms, "_bearer_request", _lossy(ms._bearer_request, "/message", state)):
+                assert ms.send_room_message(room_id, sender_id=a, content="and again", reply="none")["success"] is False
+                done = ms.send_room_message(room_id, sender_id=a, content="and again", reply="none")
+            assert done["success"] is True and done["already"] is True, done
+            stored = [n for (n,) in _rows("SELECT nonce FROM room_messages WHERE room_id=? ORDER BY rowid", room_id)]
+            assert len(stored) == 2 and stored[1] in {e["n"] for e in _entries(a).values()}
+    assert b"harbor" not in intents._path(a).read_bytes()

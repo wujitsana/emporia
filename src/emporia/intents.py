@@ -167,6 +167,7 @@ class Act:
         self.nonce = entry["n"] if entry else fresh_nonce
         self.at = entry["at"] if entry else datetime.fromtimestamp(now, UTC).isoformat()
         self.duplicate = False          # the relay said this nonce is already stored
+        self._fresh = entry is None     # no earlier try of this act is on record
         self._ids: dict[str, str] = dict(entry.get("ids") or {}) if entry else {}
         self._sent = False
         self._held = False              # this call reserved the entry (see `once`) and has not yet sent
@@ -219,7 +220,7 @@ class Act:
 
     def verdict(self, status: int, detail: Any = None, **ids: Any) -> str:
         """Settle the act from the relay's status (and its `detail`): "landed" (2xx), "duplicate" (409 with
-        `ERR_DUPLICATE_NONCE`: the first try landed; `duplicate` is set and `answer()` is the result), "refused" (any
+        `ERR_DUPLICATE_NONCE` on an act with an earlier try on record: that try landed; `duplicate` is set and `answer()` is the result), "refused" (any
         other 4xx but 408 and 429, which a relay may answer before it looks for a duplicate) or "unknown" (those, 5xx,
         anything else). `ids` are the ones a 2xx answer gave."""
         from emporia.wire import ERR_DUPLICATE_NONCE, error_code
@@ -227,6 +228,11 @@ class Act:
             self.landed(**ids)
             return "landed"
         if status == 409 and error_code(detail) == ERR_DUPLICATE_NONCE:
+            if self._fresh:
+                # No earlier try of this act is on record, so this nonce was not ours to have landed (a collision, or
+                # a relay that lies): the tool reports the relay's refusal as it always did, and nothing is kept.
+                self.refused()
+                return "refused"
             self.duplicate = True
             self._entry = {"t": _now()}
             self.landed(**ids)
