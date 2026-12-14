@@ -95,6 +95,31 @@ def test_S1_one_sender_cannot_use_anothers_nonce_as_its_own_first():
     assert mem.use("n", "a") and mem.use("n", "b") and not mem.use("n", "a")
 
 
+# -- should-fix 2: a waking frame proves with the sender's current key only ---------------------------------------
+
+def test_S2_a_key_the_sender_rotated_away_from_proves_nobody_whatever_time_the_relay_stamps():
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    from emporia import identity, wire
+
+    def key():
+        p = ed25519.Ed25519PrivateKey.generate()
+        return p, p.public_key().public_bytes_raw().hex()
+    old_p, old_k = key()
+    new_p, new_k = key()
+    windows = [{"key": old_k, "from": "2026-01-01T00:00:00+00:00", "until": "2026-12-14T09:00:00+00:00"},
+               {"key": new_k, "from": "2026-12-14T09:00:00+00:00", "until": ""}]
+    current = identity.SigningKey(new_k, windows)
+
+    def frame(priv):
+        n = uuid.uuid4().hex
+        return {"type": "dm_received", "thread_id": "dm_f", "message_id": "m1", "sender_id": "f", "content": "{}",
+                "msg_type": "sealed", "created_at": "2026-12-14T08:00:00+00:00", "nonce": n,       # the relay's time: the old window
+                "signature": identity.sign_payload(priv, wire.signed_dm_thread_payload("dm_f", "{}", "sealed", n))}
+    assert wake_proof.prove(frame(old_p), key_of=lambda who: current, seen=wake_proof.NonceMemory()) is None
+    assert wake_proof.prove(frame(new_p), key_of=lambda who: current, seen=wake_proof.NonceMemory()), "the current key still proves"
+
+
 # -- B2: a stranger turn with no waker closes the set ------------------------------------------------------------
 
 def _turns(monkeypatch, tmp_path, entries):

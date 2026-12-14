@@ -106,7 +106,10 @@ class NonceMemory:
 def _verified(via: str, ref: str, row: dict[str, Any], key: str) -> bool:
     from emporia import identity
     check = identity.verify_dm_message if via == "dm" else identity.verify_room_message
-    return check(ref, row, key) is True
+    # A waking frame is fresh by definition: it is checked against the sender's current key alone, as a plain string. The
+    # key's log of earlier keys (and the relay's `created_at`, which picks among them) is for reading history, never for
+    # a wake: a key the sender has rotated away from proves nobody.
+    return check(ref, row, str(key)) is True
 
 
 def _canonical(sender: str, relay_url: str) -> bool:
