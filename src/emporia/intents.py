@@ -232,7 +232,7 @@ class Act:
         """The relay refused it: a corrected retry is a new act."""
         self._write(None)
 
-    def verdict(self, status: int, detail: Any = None, **ids: Any) -> str:
+    def verdict(self, status: int, detail: Any = None, /, **ids: Any) -> str:
         """Settle the act from the relay's status (and its `detail`): "landed" (2xx), "duplicate" (409 with
         `ERR_DUPLICATE_NONCE` on an act with an earlier try on record: that try landed; `duplicate` is set and `answer()` is the result), "refused" (any
         other 4xx but 408 and 429, which a relay may answer before it looks for a duplicate) or "unknown" (those, 5xx,
