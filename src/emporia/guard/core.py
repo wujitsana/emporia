@@ -26,7 +26,7 @@ GUARD_FILES = (
     "_common.py", "_shell.py", "desktop_guard.py", "guard_facts.py", "hermes_policy.py", "hermes_tree.py", "hermes_tree.json",
     "job_call.py", "key_guard.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_hermes.py", "key_guard_inline.py",
     "key_guard_named.py", "key_guard_names.py", "key_guard_shape.py", "notices.py", "profile_paths.py", "relay_turn.py",
-    "rounds_marker.py", "shell_read.py", "turn_flight.py", "turn_kinds.py", "verdict.py", "wake_scope.py", "x_proof.py",
+    "rounds_marker.py", "shell_read.py", "turn_flight.py", "turn_kinds.py", "turn_table.py", "verdict.py", "wake_scope.py", "x_proof.py",
 )
 
 

@@ -22,6 +22,8 @@ Kinds (`--kind`): `person` (the person's own turn), `own` (the agent's own sched
 """
 from __future__ import annotations
 
+import importlib.util
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,22 @@ KINDS: dict[str, tuple[str, str, bool]] = {
     "guest": ("guest", "", False),
 }
 DEFAULT_KEY = "host"
+_TABLE = "emporia_turn_table"
+
+
+def table() -> Any:
+    """The one writer of a turn table (`turn_table.py`, a plugin file the guard's wheel carries): how a turn's entry starts, is
+    stamped again, lapses and ends is its rules, here and in the Hermes plugin alike."""
+    if _TABLE not in sys.modules:
+        from emporia.guard import core
+        folder = core.rules_dir()
+        if folder is None:
+            raise core.NoRules("the guard's rule files are not in this install")
+        spec = importlib.util.spec_from_file_location(_TABLE, folder / "turn_table.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[_TABLE] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[_TABLE]
 
 
 def folder_of(key_dir: str | Path) -> Path:
@@ -52,42 +70,74 @@ def present(folder: Path | None) -> bool:
     return isinstance(data, dict) and data.get("writer") == MARK
 
 
+def _carry(folder: Path, gone: list[dict]) -> None:
+    """The sealed-text label of entries that are going (ended, replaced, lapsed) goes into the kept-label file beside the keys
+    (`autonomy_writes.store_kept`, the state lock held), so the next turn starts holding it and a wired host is never looser than
+    an unwired one: the server reads it (`autonomy.current`) and the guard hook reads it (`autonomy_writes.label_in`)."""
+    from emporia import autonomy_writes
+    held = None
+    for entry in gone:
+        if "held" in entry:
+            held = autonomy_writes.tighten(held, autonomy_writes.parse(entry.get("held")))
+    if held is not None and autonomy_writes.holds(held):
+        autonomy_writes.store_kept(folder, held)
+
+
 def begin(key_dir: str | Path, kind: str, key: str = DEFAULT_KEY, sender: str = "", scope: dict | None = None) -> None:
-    """Start a turn of `kind` (replacing a live one of the same key). Raises ValueError for a kind it does not know."""
-    from emporia import autonomy, autonomy_reads
+    """Start a turn of `kind` (replacing a live one of the same key; its label is carried on). Raises ValueError for a kind it
+    does not know. The entry is `restamped`: the hook stamps it again at each call (`restamp`), so it is live while the turn
+    runs and lapses TURN_TTL after the last call, a person's too (a Stop the host never sent leaves no entry for hours)."""
+    from emporia import autonomy_reads
     if kind not in KINDS:
         raise ValueError(f"turn kind {kind!r}: one of {', '.join(KINDS)}")
     origin, narrow, scheduled = KINDS[kind]
     now = time.time()
     key = (key or DEFAULT_KEY)[:64]
+    entry: dict[str, Any] = {"origin": origin, "sender": (sender or kind)[:80], "at": now, "writes": 0, "new_dms": [],
+                             "restamped": True}
+    if narrow:
+        entry["kind"] = narrow
+    if scheduled:
+        entry["scheduled"] = True
+    clean = autonomy_reads.clean_scope(scope) if scope else {}
+    if clean:
+        entry["scope"] = clean
+    tt = table()
+    folder = folder_of(key_dir)
+    tt.update(folder, lambda data: _carry(folder, tt.put(data, key, entry, now)), writer=MARK)
 
-    def apply(folder: Path) -> None:
-        data = autonomy._read_json(folder / autonomy.STATE_FILE, {})
-        turns = data.get("turns") if data.get("writer") == MARK and isinstance(data.get("turns"), dict) else {}
-        turns = {k: v for k, v in turns.items() if isinstance(v, dict) and k != key
-                 and now - float(v.get("at", 0) or 0) < (autonomy.PERSON_TTL if v.get("origin") == "person" else autonomy.TURN_TTL)}
-        entry: dict[str, Any] = {"origin": origin, "sender": (sender or kind)[:80], "at": now, "writes": 0, "new_dms": []}
-        if narrow:
-            entry["kind"] = narrow
-        if scheduled:
-            entry["scheduled"] = True
-        clean = autonomy_reads.clean_scope(scope) if scope else {}
-        if clean:
-            entry["scope"] = clean
-        turns[key] = entry
-        autonomy._write_json(folder / autonomy.STATE_FILE, {"writer": MARK, "turns": turns})
-    autonomy._locked(apply, folder_of(key_dir))
+
+def restamp(key_dir: str | Path, key: str = DEFAULT_KEY, kind: str = "") -> None:
+    """A tool call in a live turn: its entry is stamped again (at most every RESTAMP_S). An unattended turn whose entry was
+    pruned in a long silence is made again with its budget spent; a person's never (`kind`: the wiring's, as `begin`'s)."""
+    key = (key or DEFAULT_KEY)[:64]
+    tt = table()
+    folder = folder_of(key_dir)
+    now = time.time()
+    entry = tt.read(folder, MARK)["turns"].get(key)
+    if isinstance(entry, dict) and now - float(entry.get("at", 0) or 0) < tt.RESTAMP_S:
+        return
+    remake = None
+    if kind in KINDS and KINDS[kind][0] in tt.UNATTENDED:
+        remake = (KINDS[kind][0], KINDS[kind][1])
+    if not isinstance(entry, dict) and remake is None:
+        return
+
+    def apply(data: dict) -> None:
+        if tt.stamp(data, key, now, remake) and isinstance(data["turns"].get(key), dict):
+            data["turns"][key]["restamped"] = True
+    tt.update(folder, apply, writer=MARK, create=False)       # never makes a table: only a begin does
 
 
 def end(key_dir: str | Path, key: str = DEFAULT_KEY) -> None:
-    """End a turn: its entry goes. A call outside any live turn is then unknown, as on Hermes."""
-    from emporia import autonomy
+    """End a turn: its entry goes and its sealed-text label stays (carried into the kept-label file). A call outside any live
+    turn is then unknown, as on Hermes."""
     key = (key or DEFAULT_KEY)[:64]
+    tt = table()
+    folder = folder_of(key_dir)
 
-    def apply(folder: Path) -> None:
-        data = autonomy._read_json(folder / autonomy.STATE_FILE, {})
-        if data.get("writer") != MARK or not isinstance(data.get("turns"), dict):
-            return
-        data["turns"].pop(key, None)
-        autonomy._write_json(folder / autonomy.STATE_FILE, data)
-    autonomy._locked(apply, folder_of(key_dir))
+    def apply(data: dict) -> None:
+        gone = tt.end(data, key)
+        if gone is not None:
+            _carry(folder, [gone])
+    tt.update(folder, apply, writer=MARK, create=False)

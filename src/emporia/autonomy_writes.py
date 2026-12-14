@@ -400,6 +400,19 @@ def ends_line(now: float | None = None) -> str:
             "starts the hours again. Plan around it rather than retry.")
 
 
+def store_kept(folder: Any, got: Held | None) -> Held | None:
+    """Tighten `got` into the kept label file of `folder` (the state lock is held by the caller): the one write of that file, for
+    `_keep` (a call that opened sealed text) and for the end of a turn on a host with a turn record (`turn_record`: the turn's
+    label outlives its entry, as the plugin's carry does on Hermes). Returns the file's label after."""
+    from pathlib import Path
+    from emporia import autonomy
+    path = Path(folder) / HELD_FILE
+    after = tighten(_read_kept(None, path)[0], got)
+    if after is not None:
+        autonomy._write_json(path, {"held": after.to_dict(), "at": time.time()})
+    return after
+
+
 def _keep(got: Held) -> Held | None:
     """Add what this call opened to the kept label (process and file, under the state lock); returns the new label."""
     global _process_held
@@ -408,8 +421,7 @@ def _keep(got: Held) -> Held | None:
 
     def apply(folder: Any) -> None:
         nonlocal after
-        after = tighten(tighten(_read_kept()[0], got), _process_held)
-        autonomy._write_json(folder / HELD_FILE, {"held": after.to_dict(), "at": time.time()})
+        after = tighten(store_kept(folder, tighten(got, _process_held)), _process_held)
     try:
         autonomy._locked(apply)
     except OSError:
