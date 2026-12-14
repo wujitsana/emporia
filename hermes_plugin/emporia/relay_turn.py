@@ -130,6 +130,9 @@ _origin: OrderedDict[str, str] = OrderedDict()   # session or task id -> platfor
 _kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person" | "guest" | "cron" | "own"
 _owner: dict[str, str] = {}                      # task id -> the session it was noted under
 _children: OrderedDict[str, str] = OrderedDict()  # session id registered as a delegated child -> its parent session
+#: Child session ids (and their task ids) whose parent the table did not know when the child began: `_verdict` holds them to
+#: Emporia's tools like a relay turn (an unknown turn would have all of Hermes's own). Bounded, never a top-level session's.
+_unknown_children: OrderedDict[str, None] = OrderedDict()
 _halted: OrderedDict[str, float] = OrderedDict()  # session or task id of a rounds turn behind a changed gate
 _stamped: dict[str, float] = {}                  # session id -> when its unattended entry was last refreshed
 _ended: OrderedDict[str, float] = OrderedDict()  # session ids whose turn ended: a late tool call re-makes nothing
@@ -275,12 +278,19 @@ def _child_label_locked(session_id: str, parent_session_id: str, platform: str) 
 
 
 def _adopt_locked(session_id: str, task_id: str, parent: str, kinds: list[str]) -> str:
-    """Write a child's ids as its parent's label (R2), or remove them when the parent is unknown; the label noted."""
+    """Write a child's ids as its parent's label (R2), or remove them when the parent is unknown (and keep them apart, as
+    `_unknown_children`: the verdict holds them to Emporia's tools); the label noted."""
     if not kinds:
         for key in (session_id, task_id):
             if key:
                 _drop_locked(key)
+                _unknown_children[key] = None
+                _unknown_children.move_to_end(key)
+        while len(_unknown_children) > _MAX:
+            _unknown_children.popitem(last=False)
         return ""
+    for key in (session_id, task_id):
+        _unknown_children.pop(key, None)
     label = next((k for k in kinds if k != "person"), "person")
     platform = _origin.get(parent, "")
     if session_id:
@@ -457,6 +467,8 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         scheduled = turn_kinds.is_scheduled(platform, cron_fact())      # a person's marked job is one too
         with _lock:
             _begin_locked(session_id, task_id, platform, tool_kind)
+            for key in (session_id, task_id):
+                _unknown_children.pop(key, None)         # a top-level turn is never an unknown child
     if session_id:
         with _lock:
             _ended.pop(session_id, None)              # the session's next turn: its stamps run again
@@ -519,6 +531,13 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     return "guest" if guest and "guest" in kinds else ""
 
 
+def unknown_child(session_id: str = "", task_id: str = "") -> bool:
+    """Whether this call is a delegated child's whose parent the table did not know when the child began (a plugin
+    reload, an evicted parent). Only an id registered as such: never a top-level session, never one with a label."""
+    with _lock:
+        return any(k in _unknown_children and k not in _kind for k in (session_id, task_id) if k)
+
+
 def is_own(session_id: str = "", task_id: str = "") -> bool:
     """Whether this turn was labeled as a job the agent made for itself (the budget in `turn_cap` asks)."""
     with _lock:
@@ -547,6 +566,7 @@ def forget(session_id: str = "") -> None:
         return
     with _lock:
         _drop_locked(session_id)
+        _unknown_children.pop(session_id, None)
 
 
 def demote(sid: str, session_id: str = "", task_id: str = "", platform: str = "") -> bool:
@@ -1012,6 +1032,8 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
         return {"action": "block", "message": GATE_CHANGED}
     _restamp(session_id, own)
     kind = autonomous_kind(session_id, task_id)
+    if not kind and not own and unknown_child(session_id, task_id):
+        kind = "relay"          # a child whose parent was not known: Emporia's tools only, as a relay-started turn
     if name == "session_search" and kind and restricted() and _other_profile(args):
         log_action(kind, "rounds" if kind == "rounds" else "relay", name, "", "refused", "another profile's sessions")
         return {"action": "block", "message": (

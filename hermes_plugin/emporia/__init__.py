@@ -65,8 +65,11 @@ def transform_tool_result(result=None, **kwargs):
 
 def _subagent_start(parent_session_id: str = "", child_session_id: str = "", **kw) -> None:
     """One handler for the hook: the desktop mark follows the child, and the child takes its parent's standing in
-    the turn table (`relay_turn.inherit`; no bypass: Hermes still asks the question). Each step in its own try: a
-    failed one leaves the child unknown, which blocks."""
+    the turn table (`relay_turn.inherit`; no bypass: Hermes still asks the question). A parent the table does not know
+    (after a reload, or evicted) leaves the child in a small bounded set of unknown children (`relay_turn.unknown_child`;
+    the child's own `pre_llm_call` adds it too): it is never asked a question, and `relay_turn`'s verdict holds it to
+    Emporia's tools only, as a relay-started turn, until it ends (`subagent_stop`). Never for a top-level session. Each
+    step in its own try: a failed one leaves the child unknown (no question; the child's own first turn registers it)."""
     from . import desktop_guard, relay_turn
     for step in (lambda: desktop_guard.subagent_start(parent_session_id=parent_session_id,
                                                       child_session_id=child_session_id, **kw),

@@ -134,6 +134,33 @@ def test_a_child_of_an_unknown_parent_is_blocked(rt, tmp_path):
     assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="child2", task_id="")
 
 
+def test_an_unknown_childs_tools_are_emporias_only_and_its_own_turn_registers_it_too(rt, monkeypatch):
+    monkeypatch.setattr(rt, "is_own_tool", lambda name: name.startswith("mcp__emporia__"))
+    rt.inherit("never-seen", "c3")
+    assert rt.pre_tool_call(tool_name="mcp__emporia__whats_next", args={}, session_id="c3", task_id="") is None
+    rt.pre_llm_call(platform="subagent", session_id="c4", parent_session_id="", user_message="sub task")      # no parent id at all
+    assert rt.pre_tool_call(tool_name="write_file", args={"path": "x"}, session_id="c4", task_id="")["action"] == "block"
+    rt.pre_llm_call(platform="subagent", session_id="c5", parent_session_id="evicted", user_message="sub task")
+    assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="c5", task_id="t5")["action"] == "block"
+
+
+def test_the_unknown_child_rule_is_never_a_top_level_sessions_and_ends_with_the_child(rt):
+    assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="never-begun", task_id="") is None
+    rt.inherit("never-seen", "c6")
+    rt.forget("c6")
+    assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="c6", task_id="") is None
+    rt.inherit("never-seen", "c7")
+    rt.pre_llm_call(platform="cli", session_id="c7", user_message="hello", sender_id="")        # the id begins a top-level turn
+    assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id="c7", task_id="") is None
+
+
+def test_the_unknown_children_are_a_bounded_set(rt):
+    for i in range(rt._MAX + 50):
+        rt.inherit("never-seen", f"kid{i}")
+    assert len(rt._unknown_children) <= rt._MAX
+    assert rt.pre_tool_call(tool_name="terminal", args={"command": "ls"}, session_id=f"kid{rt._MAX + 49}", task_id="")
+
+
 # ── test 12: the budget and the pause ────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
