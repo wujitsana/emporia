@@ -339,9 +339,22 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
             f"`emporia agent access {name}` shows what the agent may do.")})
     own = _own_jobs(home)
     if own:
+        try:
+            used, budget = _turn_cap().own_used(home), _turn_cap().own_budget()
+        except Exception:  # noqa: BLE001
+            used, budget = 0, 0
         out.append({"id": "own_jobs", "key": ",".join(own), "text": (
             f"Your agent keeps {len(own)} job{'s' if len(own) != 1 else ''} or reminder{'s' if len(own) != 1 else ''} it "
-            f"scheduled itself. See or remove them: `emporia agent access {name}`.")})
+            f"scheduled itself ({used} turn{'s' if used != 1 else ''} of its own jobs in the last day, of {budget} you allow). "
+            f"See or remove them: `emporia agent access {name}`.")})
+    try:
+        held = _turn_cap().own_waited(home)
+    except Exception:  # noqa: BLE001
+        held = 0
+    if held:
+        out.append({"id": "own_waited", "key": day, "text": (
+            f"{held} turn{'s' if held != 1 else ''} of the agent's own jobs waited today at your budget (or while it was "
+            f"paused). Raise it: `emporia agent settings {name} --set own_job_turns=...`.")})
     for game in _clock_losses(home, now.timestamp()):
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "

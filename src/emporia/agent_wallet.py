@@ -658,6 +658,10 @@ def require_approval(agent_id: str, amount_atomic: int, what: str, terms: dict |
     Runs after the caps, so nothing above a cap is ever put to them."""
     scope = _SCOPE.get()
     real_money = mainnet_on()
+    if real_money and scope is None:
+        from emporia import autonomy_spend
+        if why := autonomy_spend.mainnet_refusal():     # a turn nobody can approve in (the agent's own jobs): not even asked
+            raise AgentWalletError(why)
     limit = 0 if real_money else approval_threshold_cents()
     if limit is None or amount_atomic <= limit * _USDC_ATOMIC_PER_CENT:
         return

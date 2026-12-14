@@ -6,6 +6,12 @@
   agent's message or a relay notice started. Text a stranger wrote must not spend what the agent's own round may; a
   person who wants paid-room demos from a DM turn raises it.
 
+* A **mainnet** payment is a third thing, kept apart from both allowances (the maintainers' rule: every payment on a mainnet
+  needs the operator's approval). The classes in `MAINNET_NEEDS_OPERATOR` have nobody to ask, so while mainnet is unlocked
+  their payments are refused outright and an allowance a person set changes nothing: the agent's own scheduled jobs
+  (`own`). To let them ask instead, take the class out of that one set; the approval threshold (`agent_wallet.require_approval`,
+  0 on mainnet) and the daily caps are separate settings and stay as they are.
+
 Each has its own daily total; a payment counts where it is signed (`agent_wallet._charge_daily` calls `gate_spend`).
 Split from `autonomy.py`, which re-exports these names.
 """
@@ -24,6 +30,10 @@ ATOMIC_PER_CENT = 10_000
 DAY = 24 * 3600
 #: The turn classes the stranger-turn allowance covers (the rest spend from the rounds allowance).
 STRANGER_CLASSES = ("relay", "notice")
+#: The turn classes that never pay on a mainnet: nobody is there to approve it, and the approval is the operator's alone.
+MAINNET_NEEDS_OPERATOR = frozenset({"own"})
+MAINNET_REFUSAL = ("Blocked by Emporia: a job you scheduled for yourself never pays on a mainnet: every real-money payment needs "
+                   "your person's approval, and nobody is there to give it. Leave the payment for your person's own session.")
 
 
 #: The ledger each payment `gate_spend` counted went to, by amount (newest last): `refund_spend` gives it back to that
@@ -50,11 +60,23 @@ def relay_spend_cents() -> int:
         return 0
 
 
+def mainnet_refusal(turn=None) -> str:
+    """The refusal ("" when none) of a payment in a turn whose class never pays on a mainnet while mainnet is unlocked."""
+    turn = turn or _a().current()
+    if turn_class(turn) not in MAINNET_NEEDS_OPERATOR:
+        return ""
+    try:
+        from emporia import agent_wallet
+        return MAINNET_REFUSAL if agent_wallet.mainnet_on() else ""
+    except Exception:  # noqa: BLE001 — unsure whether real money is on: the closed way
+        return MAINNET_REFUSAL
+
+
 def spend_allowed_cents(turn=None) -> int:
     """The per-day autonomous spending for this turn's class (0: none)."""
     turn = turn or _a().current()
-    if turn_class(turn) == "guest":
-        return 0                    # a messaging sender who is not the person spends nothing
+    if turn_class(turn) == "guest" or mainnet_refusal(turn):
+        return 0                    # a messaging sender who is not the person, or a job that cannot be approved, spends nothing
     if turn_class(turn) in STRANGER_CLASSES:
         return relay_spend_cents()
     from emporia import playbook
@@ -63,6 +85,8 @@ def spend_allowed_cents(turn=None) -> int:
 
 def allow_hint(turn=None) -> str:
     from emporia.cli_hints import localize
+    if turn is not None and mainnet_refusal(turn):
+        return "your person's own session is the only place a mainnet payment is approved"
     name = RELAY_SPEND_SETTING if turn is not None and turn_class(turn) in STRANGER_CLASSES \
         else "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY"
     return localize(f"your person can allow it with {name} (a daily total in cents) in this profile's .env, "
@@ -97,6 +121,8 @@ def gate_spend(amount_atomic: int) -> str:
     if not turn.autonomous:
         _charged.setdefault(int(amount_atomic), []).append(("", now))     # counted nowhere: a refund credits no ledger
         return ""
+    if why := mainnet_refusal(turn):
+        return why
     cap_cents, hint, key = spend_allowed_cents(turn), allow_hint(turn), ledger_of(turn)
     if cap_cents <= 0:
         return ("Blocked by Emporia: this payment is in an unattended turn, and this agent's playbook allows no "

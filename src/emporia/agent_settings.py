@@ -35,7 +35,7 @@ class SettingError(ValueError):
 #: `settings_rows`, selling, buying and pledges are money (it carries the strictest word), runs is wake.
 GUARD: dict[str, str] = {
     "games_per_operator": "wake", "open_games": "wake", "new_rooms_per_day": "wiring", "daily_turns": "wake",
-    "daily_move_turns": "wake", "thread_limit": "wake",
+    "daily_move_turns": "wake", "own_job_turns": "wake", "thread_limit": "wake",
     "unattended_spend_cents": "money", "stranger_spend_cents": "money", "max_payment_cents": "money",
     "max_daily_cents": "money", "payment_approval_cents": "money", "networks": "money", "mainnet": "money",
     "wake": "wake", "rounds": "wake", "features": "reach", "playbook": "money", "playbook_detail": "money",
@@ -71,6 +71,12 @@ SETTINGS: tuple[Setting, ...] = (
             "Talk never uses them. They cost model spend, so the number is yours.",
             env="EMPORIA_DAILY_MOVE_TURNS", zero="none", unit="a day",
             rule="a whole number, 0 or more (0 = none)", recommended="0 (the default)"),
+    _row("own_job_turns", "Activity", "Turns a day for its own scheduled jobs",
+            "Model turns a day the timed jobs the agent made for itself (its my_jobs tool) may run: each is a turn of yours to pay "
+            "for, counted with the rounds allowance. 0 = it keeps reminders only. A job made from inside its rounds also needs "
+            "Hermes's own switch: `hermes -p NAME config set cron.allow_agent_scheduling true`.",
+            env="EMPORIA_OWN_JOB_TURNS", zero="reminders only", unit="a day",
+            rule="a whole number, 0 or more (0 = reminders only)", recommended="4 (the default)"),
     _row("thread_limit", "Activity", "Messages per conversation an hour",
             "Most messages one conversation may deliver an hour before they stop waking it.",
             env=wake.THREAD_LIMIT_SETTING, zero="no limit", unit="an hour",
@@ -148,7 +154,7 @@ def _defaults(dotenv: dict[str, str]) -> dict[str, int | None]:
     except Exception:  # noqa: BLE001
         base = P.PRESETS["custom"]
     return {"games_per_operator": base.games_per_operator_per_day, "open_games": 3, "daily_turns": turn_setting.DEFAULT,
-            "daily_move_turns": 0, "stranger_spend_cents": 0,
+            "daily_move_turns": 0, "own_job_turns": 4, "stranger_spend_cents": 0,
             "thread_limit": W.DEFAULT_THREAD_LIMIT,
             "unattended_spend_cents": P.default_autonomous_spend_cents(dotenv),
             "max_payment_cents": DEFAULT_MAX_PAYMENT_CENTS,
