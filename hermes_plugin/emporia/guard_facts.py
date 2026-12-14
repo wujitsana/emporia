@@ -44,8 +44,8 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
     read      True: a simple reader may read it (`cat`, `grep`, `ls`, the file-reading tools). False: nothing reads it.
     above     True: a command that names a folder holding it (below the Hermes install's root) names it too.
     tails     the ends of a path that name it wherever the home is (another profile, a home this process does not
-              know); for a file the path ends with one, for a folder the path holds one.
-    within    when not empty, a tail only counts in a path that has one of these folder names, or under a Hermes home.
+              know); for a file the path ends with one, for a folder the path holds one. `*` is one folder name: a
+              project's own `config.yaml` is not Hermes's, the one right in a `.hermes/` or a `profiles/NAME/` is.
     hints     the names that give it away in a word whose start a variable hides (`$X/config.yaml`).
     code      groups of name pieces: interpreter code that holds every piece of one group names it.
     why       one line: what a write there would do.
@@ -80,18 +80,19 @@ FOLDERS = (
 
 PLACES = (
     {"place": "keys", "at": ("home/.hermes/keys",), "folder": True, "read": False, "above": False,
-     "tails": (".hermes/keys",), "within": (), "hints": (), "code": (),
+     "tails": (".hermes/keys",), "hints": (), "code": (),
      "why": "the agent's keys: never read, printed or changed by its own tools"},
     {"place": "config", "at": ("config.yaml", "config.yml"), "folder": False, "read": True, "above": True,
-     "tails": ("config.yaml", "config.yml"), "within": ("profiles", ".hermes"),
-     "hints": ("config.yaml", "config.yml"), "code": (("config.yaml",), ("config.yml",)),
+     "tails": tuple(f"{folder}/{name}" for folder in (".hermes", "profiles/*") for name in ("config.yaml", "config.yml")),
+     "hints": ("config.yaml", "config.yml"),
+     "code": (("config.yaml",), ("config.yml",), ("hermes_home", ".yaml"), ("hermes_home", ".yml")),
      "why": "Hermes's settings for the profile: approvals, hooks, toolsets, the plugin lists (`CONFIG_KEYS`)"},
     {"place": "jobs", "at": ("cron/jobs.json",), "folder": False, "read": True, "above": True,
-     "tails": ("cron/jobs.json",), "within": (), "hints": ("jobs.json",), "code": (("jobs.json",),),
+     "tails": ("cron/jobs.json",), "hints": ("jobs.json",), "code": (("jobs.json",),),
      "why": "the profile's scheduled jobs: a job written here runs later outside every guard, and Emporia's own "
             "jobs could be rewritten or removed"},
     {"place": "data", "at": ("plugin-data/emporia",), "folder": True, "read": True, "above": True,
-     "tails": ("plugin-data/emporia",), "within": (), "hints": ("plugin-data",),
+     "tails": ("plugin-data/emporia",), "hints": ("plugin-data",),
      "code": (("plugin-data", "emporia"), ("plugin", "data", "emporia")),
      "why": "the guards' own memory and the runtime: a rewritten file loosens a guard after the next restart"},
 )

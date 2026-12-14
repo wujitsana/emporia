@@ -981,9 +981,10 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return server if edit == "server" else person
     if "keys" in refused:
         return {"action": "block", "message": _hermes.KEYS}
-    if "config" in refused and not (tool_name in FILE_WRITE_TOOLS and _config.names_config(paths, args, workdir)):
+    over = refused >= {"config", "jobs", "data"}           # a folder that holds them all: the folder rule's message, below
+    if "config" in refused and not over and not (tool_name in FILE_WRITE_TOOLS and _config.names_config(paths, args, workdir)):
         return person                                      # an editor's edit of the file itself was judged just above
-    if "jobs" in refused:
+    if "jobs" in refused and not over:
         return {"action": "block", "message": ROUNDS_SETTING}
     if _writes_setting(args, _MAINNET_WRITE):
         return {"action": "block", "message": PERSON_ONLY}

@@ -44,7 +44,7 @@ MAX_RESOLVE = 128       # paths followed through links for one call
 MAX_PATTERN = 512       # characters of a glob word matched part by part
 MAX_READER = 8192       # characters of a call that may be a simple reader
 MAX_VALUES = 2048       # argument values of one tool call read one by one
-_ANY = "\x00"           # in a path: a part nobody can know (a variable, a substitution, a long brace list)
+_ANY = "\x01"           # in a path: a part nobody can know (a variable, a substitution, a long brace list)
 _TICK = "\x60"          # a backquote (spelled so: Hermes's install scan reads one in a source file as a subshell)
 
 #: Hermes's own file-reading tools (tools/file_tools.py: `read_file`, `search_files`) and the reading tools of the
@@ -75,15 +75,15 @@ def _homes() -> tuple[list[str], list[str]]:
 
 
 class _Place:
-    __slots__ = ("name", "folder", "read", "above", "paths", "tails", "tail", "within", "hints", "code", "writable")
+    __slots__ = ("name", "folder", "read", "above", "ats", "paths", "tails", "tail", "hints", "code", "writable")
 
     def __init__(self, row: dict, writable: tuple[str, ...]) -> None:
         self.name, self.folder, self.read = str(row["place"]), bool(row["folder"]), bool(row["read"])
-        self.above, self.within = bool(row.get("above")), tuple(row.get("within") or ())
+        self.above, self.ats = bool(row.get("above")), tuple(str(a).lower() for a in row["at"])
         self.hints, self.code = tuple(row.get("hints") or ()), tuple(tuple(g) for g in row.get("code") or ())
         self.paths: list[str] = []
         self.tails = tuple(str(t).lower() for t in row.get("tails") or ())
-        tails = "|".join(re.escape(t) for t in self.tails)
+        tails = "|".join(re.escape(t).replace(r"\*", "[^/]+") for t in self.tails)       # `*`: one folder name
         self.tail = re.compile(r"(?:^|/)(?:" + tails + r")" + (r"(?:/|$)" if self.folder else r"$")) if tails else None
         self.writable = writable if self.name == "data" else ()
 
@@ -125,12 +125,11 @@ class Places:
         while len(folder) > len(base):                       # the folders between the home and the place
             self.exact.setdefault(folder.lower(), []).append((place, "inner"))
             folder = posixpath.dirname(folder)
-        outer = [base]                                       # the home, and what holds it up to the install's root
-        for root in self.roots:
-            if base.startswith(root + "/"):
-                outer += [posixpath.join(root, "profiles"), root]
-        for each in outer:
-            self.exact.setdefault(each.lower(), []).append((place, "outer"))
+        self.exact.setdefault(base.lower(), []).append((place, "outer"))      # the home itself
+        folder = posixpath.dirname(base)
+        while folder and folder != base:                     # and every folder that holds it, up to `/`
+            self.exact.setdefault(folder.lower(), []).append((place, "far"))
+            base, folder = folder, posixpath.dirname(folder)
 
     # -- one path ---------------------------------------------------------------------------------------------------
     def plain(self, path: str, cd: bool = False) -> set[str]:
@@ -138,7 +137,7 @@ class Places:
         goes, and a `cd` into the home or above it names nothing by itself."""
         hits: set[str] = set()
         for place, kind in self.exact.get(path, ()):
-            if kind != "outer" or not cd:
+            if kind in ("at", "inner") or not cd:
                 hits.add(place.name)
         for place in self.rows:
             if place.name in hits:
@@ -149,19 +148,16 @@ class Places:
                         hits.add(place.name)
                         break
             m = place.tail.search(path) if place.tail and place.name not in hits else None
-            if m and (not place.within or self._within(place, path)) and not (
+            if m and not (
                     place.folder and place.frees(path[m.end():])):
                 hits.add(place.name)
         return hits
-
-    def _within(self, place: _Place, path: str) -> bool:
-        return any(seg in place.within for seg in path.split("/")) or any(path.startswith(h) for h in self.under)
 
     def pattern(self, pat: str) -> set[str]:
         """The places a word with a glob or an unknown part can name: one it can match, a path under one, or (a
         place with `above`) a folder that holds one. An unknown start is judged by the names left in the word."""
         hits: set[str] = set()
-        literal = re.sub(r"[\x00*?\[\]]", "", pat)
+        literal = re.sub(r"[\x01*?\[\]]", "", pat)
         unknown = _ANY in pat
         cut = min((i for i in (pat.find(c) for c in (_ANY, "*", "?", "[")) if i >= 0), default=len(pat))
         lit = pat[:cut]
@@ -171,17 +167,20 @@ class Places:
             if unknown and any(h in literal for h in place.hints):
                 hits.add(place.name)
                 continue
-            if pat.startswith(_ANY) or (unknown and not place.read):
-                continue                                 # what nothing reads is not refused on a guess (the keys' own rules read variables)
+            if not place.read:
+                continue                                 # the keys: a glob or a variable is read by their own rules (they look once on the disk)
+            if pat.startswith(_ANY):                     # a relative word in a folder nobody knows (`cd $D; rm -rf plug*`)
+                if pat.startswith(_ANY + "/") and _ANY not in pat[2:] and len(pat) <= MAX_PATTERN and _lead_glob(pat[2:], place):
+                    hits.add(place.name)
+                continue
             for at in place.paths:
                 if not (at.startswith(lit) or lit.startswith(at + "/")):
                     continue
                 if toks is None or _glob_reaches(toks, at, place.folder, place.above):
                     hits.add(place.name)                 # too long to match part by part: its literal start decides
                     break
-            if place.name not in hits and segs and place.tail and (not place.within or self._within(place, lit)):
-                if _tail_glob(segs, place):
-                    hits.add(place.name)
+            if place.name not in hits and segs and place.tail and _tail_glob(segs, place):
+                hits.add(place.name)
         return hits
 
 
@@ -272,8 +271,24 @@ def _tail_glob(segs: list[str], place: _Place) -> bool:
             window = segs[i:i + len(want)]
             if all(not s.strip("*?[]") for s in window):
                 continue
-            if all(_name_matches(s, w) for s, w in zip(window, want, strict=True)):
+            if all(w == "*" or _name_matches(s, w) for s, w in zip(window, want, strict=True)):
                 return True
+    return False
+
+
+def _lead_glob(rel: str, place: _Place) -> bool:
+    """A relative word, read as if its folder were a Hermes home: its parts can spell the place's own path there, a
+    path under it, or (a place with `above`) a folder on the way to it. A first part of only wildcards does not count:
+    it matches nearly everything, and the folder is only a guess."""
+    segs = rel.split("/")
+    if not segs[0].strip("*?[]"):
+        return False
+    for at in place.ats:
+        want = at.split("/")
+        if len(segs) > len(want) and not place.folder or len(segs) < len(want) and not place.above:
+            continue
+        if all(_name_matches(s, w) for s, w in zip(segs, want, strict=False)):
+            return True
     return False
 
 
@@ -445,12 +460,13 @@ _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 _HOME_FORM = re.compile(r"\$(?:(HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(HOME|HERMES_HOME)(?::?[-=][^}]*)?\})")
 _UNKNOWN = re.compile(r"\$\{[^}]*\}?|\$[A-Za-z_]\w*|\$[0-9@*#?$!-]|\$")
 _BRACE = re.compile(r"\{([^{}]*)\}")
-_GLOB_CHARS = re.compile(r"[\x00*?\[]")
+_GLOB_CHARS = re.compile(r"[\x01*?\[]")
 _ESCAPES = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([0-7]{3}))")
 #: Interpreters: when one is a word of the call, the call's quoted text is code, and code that holds the name pieces
 #: of a place names it (`os.path.join(h, 'plugin-data', 'emporia')`). Kept as data: a word list, not a pattern.
 _INTERPRETERS = frozenset(("python ipython pypy node nodejs deno bun ruby irb perl php lua rscript julia osascript tclsh "
                            "groovy jshell awk gawk mawk nawk sh bash zsh dash ksh fish eval").split())
+_SHELLS = frozenset("sh bash zsh dash ksh fish eval".split())
 _VERSIONED = re.compile(r"[\d.]+$")
 _SQUASH = re.compile(r"[\s'\"+\\,]")
 _NET_QUOTES = re.compile(r"['\"\\]")
@@ -461,9 +477,8 @@ _COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]*[*?\[{$~][^\s'\"<>|;&()=,:\x6
 
 
 def _fill(piece: str) -> str:
-    """`piece` with `~` and the home forms filled in, and every other variable as `_ANY`."""
-    if piece.startswith("~"):
-        piece = os.path.expanduser(piece)
+    """A word with the home forms filled in, and every other variable as `_ANY` (before the word is cut into pieces:
+    a `${A:-x}` holds a `:` of its own)."""
     if "$" not in piece:
         return piece
 
@@ -545,23 +560,34 @@ class _Scan:
 
     def __init__(self, table: Places, cwd_hint: str) -> None:
         self.table, self.hits = table, set()
-        hint = os.path.normpath(os.path.expanduser(cwd_hint.replace("\0", ""))) if cwd_hint else os.getcwd()
+        # No folder given: the command's folder is not known. It is NOT this process's own (the gateway runs in the
+        # Hermes home, the terminal does not: review F1), so a relative word is judged by what it spells and by the
+        # `cd` before it, and never resolved on the disk.
+        hint = os.path.normpath(os.path.expanduser(cwd_hint.replace("\0", ""))) if cwd_hint else ""
         self.hint = hint
         self.bases = [hint]
         self.unknown_cwd = False
         self.words, self.resolves, self.bare_resolves, self.interp = 0, MAX_RESOLVE, MAX_RESOLVE // 4, False
+        self.inner, self.lang = False, ""                    # reading a word's inside; the interpreter named last
         self.codeish: list[str] = []
-        for each in dict.fromkeys((hint, os.path.realpath(hint))):          # a call that runs inside a place names it
+        for each in dict.fromkeys((hint, os.path.realpath(hint))) if hint else ():   # a call that runs inside a place names it
             low = each.lower()
             self.hits |= {p.name for p, kind in table.exact.get(low, ()) if kind == "at"}
             self.hits |= {p.name for p in table.rows if p.folder and any(low.startswith(a + "/") for a in p.paths)}
 
     # -- one word -----------------------------------------------------------------------------------------------------
     def word(self, word: str, cd: bool = False) -> None:
-        for piece in _pieces(word):
+        whole = _fill(word)
+        for piece in _pieces(whole):
             if not piece or len(piece) > 4096 or (piece.startswith("-") and "/" not in piece):
                 continue
-            for each in _braces(_fill(piece)):
+            if piece in ("/", "~") and self.inner and self.lang not in _SHELLS:
+                continue                                     # inside code that is no shell's: a division, a match
+            if piece != whole and not piece.strip("/"):
+                continue                                     # `IFS=/`, `host:/`, `file://`: no path of this disk's top
+            if piece.startswith("~"):
+                piece = os.path.expanduser(piece)
+            for each in _braces(piece):
                 self.piece(each, cd)
 
     def piece(self, p: str, cd: bool) -> None:
@@ -580,8 +606,8 @@ class _Scan:
             path = posixpath.normpath(cand)
             path = "/" + path.lstrip("/") if path.startswith("//") else path
             found = table.plain(path.lower(), cd)
-            if not found and len(path) <= 1024 and "\n" not in path and self._may_resolve("/" in p):
-                real = os.path.realpath(path.replace("\0", ""))             # where a link leads (never a walk)
+            if not found and path.startswith("/") and len(path) <= 1024 and "\n" not in path and self._may_resolve("/" in p):
+                real = os.path.realpath(path)                               # where a link leads (never a walk)
                 if real != path:
                     found = table.plain(real.lower(), cd)
             self.hits |= found
@@ -629,13 +655,15 @@ class _Scan:
             if not (start and (value in _KEEPS_START or _ASSIGNMENT.match(value))):
                 start = False
             self.word(value)
-            base = value.rsplit("/", 1)[-1].lower()
-            if base in _INTERPRETERS or _VERSIONED.sub("", base) in _INTERPRETERS:
-                self.interp = True
+            base = _VERSIONED.sub("", value.rsplit("/", 1)[-1].lower())
+            if base in _INTERPRETERS:
+                self.interp, self.lang = True, base
             if depth == 0 and (not tok.plain or _CODEISH.search(value)):
                 self.codeish.append(value)
             if depth < MAX_DEPTH and _RESCAN.search(value):
+                was, self.inner = self.inner, True
                 self.shell(value, depth + 1)
+                self.inner = was
         if cd:
             self.go_home()
 
@@ -643,7 +671,7 @@ class _Scan:
         self.bases = [self.hint, *self.bases[1:][-2:], os.path.expanduser("~")]      # a `cd` with no folder goes home
 
     def move(self, target: str) -> None:
-        filled = _fill(target)
+        filled = os.path.expanduser(_fill(target))
         if target == "-" or _GLOB_CHARS.search(filled) or "{" in filled:
             self.unknown_cwd = True
             return
@@ -665,7 +693,7 @@ class _Scan:
         for place in self.table.rows:
             if place.name in self.hits or place.writable:
                 continue
-            if any(at in flat for at in place.paths) or (not place.within and any(t in flat for t in place.tails)):
+            if any(at in flat for at in place.paths) or any(t in flat for t in place.tails if "*" not in t):
                 self.hits.add(place.name)
 
 
@@ -690,7 +718,7 @@ def _coarse(text: str, table: Places, hint: str) -> set[str]:
     for place in table.rows:
         names = [*place.paths, *place.hints, *place.tails]
         if place.above:
-            names += [path for path, held in table.exact.items() if any(p is place for p, _ in held)]
+            names += [path for path, held in table.exact.items() if any(p is place and kind != "far" for p, kind in held)]
         if any(name in flat for name in names):
             hits.add(place.name)
     seen = 0
@@ -698,7 +726,7 @@ def _coarse(text: str, table: Places, hint: str) -> set[str]:
         seen += 1
         if seen > MAX_WORDS:
             return hits | {table.names[-1]}                  # more such words than the cap: refused as the last place
-        word = _fill(m.group())
+        word = os.path.expanduser(_fill(m.group()))
         cut = _GLOB_CHARS.search(word.replace("{", _ANY))
         lit = word[:cut.start()] if cut else word
         if not lit.startswith("/"):
@@ -724,11 +752,13 @@ def named(text: str, table: Places, cwd_hint: str = "", code: bool = False) -> f
     """The places a terminal text (or, `code`, a text of code) names."""
     if not isinstance(text, str) or not text.strip():
         return frozenset()
+    text = text.replace("\0", " ")                           # no path or shell word holds a NUL
     scan = _Scan(table, cwd_hint)
     if len(text) > MAX_TEXT:
         return frozenset(scan.hits | _coarse(text, table, scan.hint))
     for each in _variants(text):
         scan.bases, scan.unknown_cwd, scan.words = [scan.hint], False, 0
+        scan.inner, scan.lang = code, "code" if code else ""
         scan.shell(each)
         scan.nets(each)
         if code:
@@ -835,7 +865,7 @@ _SLEEP = re.compile(r"\d+(?:\.\d+)?[smhd]?")
 _NULL = "/dev/null"
 #: An environment name whose assignment changes which program a command word runs or what a shell reads first.
 _ENV_HAZARD = re.compile(r"(?<![A-Za-z0-9_])(?:PATH|CDPATH|BASH_ENV|ENV)=")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_CONTROL = re.compile("[" + "".join(re.escape(chr(n)) for n in (*range(9), *range(11, 32), 127)) + "]")   # all but tab, newline
 _HOME_ONLY = re.compile(r"\$(?:(?:HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(?:HOME|HERMES_HOME)\})")
 _DEFINES = frozenset({"function", "alias"})
 
@@ -845,8 +875,8 @@ def _plain_word(word: _Word) -> bool:
     no brace, no comment sign, and no glob that starts the word (one that expands to a name with a leading `-`)."""
     if word.esc or _TICK in word.live or "$" in _HOME_ONLY.sub("", word.live):
         return False
-    bare = word.bare
-    return not ("{" in bare or "}" in bare or bare[:1] in ("*", "?", "[", "#"))
+    bare = _HOME_ONLY.sub("", word.bare)
+    return not ("{" in bare or "}" in bare or (bare[:1] in ("*", "?", "[", "#") and word.value != "["))
 
 
 def _reader_args(spec: dict, words: list[_Word]):
@@ -1042,6 +1072,7 @@ def _walk(args: Any, depth: int = 0, key: str = ""):
 def _value_names(scan: _Scan, value: str, whole_only: bool) -> None:
     """A tool argument's value as ONE path (a space in it is part of the path), and, for an argument that is no
     content, the nets over its text."""
+    value = value.replace("\0", " ")
     text = value.strip()
     if text and len(text) <= 4096 and "\n" not in text:
         for each in _variants(text):
