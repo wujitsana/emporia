@@ -57,6 +57,7 @@ NOT_PLUGIN_FILES = {
     "facts.json": "a package data resource, read",
     "lore_decks.json": "a package data resource, read",
     "emporia_source.json": "a file the plugin ships (where its runtime comes from), read",
+    "hermes_tree.json": "a file the plugin ships (Hermes's command tree as recorded, for the key guard), read",
     "runtime-requirements.txt": "a file the plugin ships (the runtime's pinned requirements), read",
     "state.db": "Hermes's own session database, read for the person's local analytics",
     "uv.lock": "the checkout's lock file, read by `emporia update`",

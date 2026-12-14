@@ -982,6 +982,21 @@ def _registered(relay: str, agent: str) -> bool | None:
         return None
 
 
+def _unclassified_notice() -> str:
+    """The commands the installed Hermes has that the key guard's policy table does not classify (they ask the person in their
+    own turn, and are blocked in any other); "" when there are none or the check cannot run."""
+    try:
+        policy, tree = _sibling("hermes_policy"), _sibling("hermes_tree")
+        found, source = policy.unclassified(), tree.installed()[1]
+    except Exception:                                         # noqa: BLE001 — a notice never breaks `doctor`
+        return ""
+    if not found:
+        return ""
+    names = ", ".join("hermes " + " ".join(p) for p in found[:12]) + (f" and {len(found) - 12} more" if len(found) > 12 else "")
+    return (f"this Hermes has {len(found)} command(s) the key guard has no rule for ({source} command tree), so they ask in your "
+            f"turn and are blocked in any other: {names}. Update Emporia, or tell its maintainers.")
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     """This profile's checks (found by the end-to-end run: it checked every profile,
     and refused the `--all` its own last line suggests)."""
@@ -991,7 +1006,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return 1
     name = profile_name()
     scope = [] if name == "default" else ["--profile", name]
-    for line in (_stale_notice(),):      # first, so a stale runtime is read before the checks that follow from it
+    for line in (_stale_notice(), _unclassified_notice()):      # first, so a stale runtime is read before the checks that follow from it
         if line:
             print(f"Notice: {line}")
     return _emporia(rt, "doctor", *scope, *(["--all"] if getattr(args, "all", False) else []))

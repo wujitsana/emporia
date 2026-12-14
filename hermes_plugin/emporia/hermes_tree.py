@@ -9,7 +9,10 @@ and which holds every built-in command and option), so the guard follows the Her
   in this plugin, `hermes_tree.json`, written by `scripts/record_hermes_tree.py`). Building takes about a second and
   writes folders into HERMES_HOME, so it is never done at import and never per call: once per process, on the first
   Hermes command the guard reads, and only in a process where Hermes's own `hermes_cli.main` is already loaded (the
-  gateway, the CLI, a scheduled run). It is cached by the Hermes version and the plugin folders. A build that raises,
+  gateway, the CLI, a scheduled run). It is the ACTIVE profile's tree: the home is the plugin's one resolver
+  (`_common.home`, Hermes's own per-profile answer), the cache key is (that home, the Hermes version, that profile's
+  enabled and disabled plugins and plugin folders), so a plugin turned on or off or a profile switch builds again, and
+  another profile's tree is never built (`hermes -p OTHER ...` is read against the active tree). A build that raises,
   hangs (a time limit), or returns a tree that is not plausible is dropped for the recorded one; nothing here raises.
 * `read(words)` walks the words after `hermes` as argparse would (an option takes its value, a long option may be any
   unique prefix, `--opt=value`, an alias is its command) and returns what was typed: the command path, the options,
@@ -23,12 +26,20 @@ Self-contained: imports nothing from Emporia (loaded as a package module or a ba
 
 from __future__ import annotations
 
+import contextvars
 import json
-import os
 import sys
 import threading
 from pathlib import Path
 from typing import NamedTuple
+
+try:
+    from . import _common
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("emporia_common_for_tree", Path(__file__).with_name("_common.py"))
+    _common = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_common)
 
 RECORDED_FILE = "hermes_tree.json"
 #: Seconds a live build may take before the recorded tree is used for the rest of the process.
@@ -41,7 +52,8 @@ _GLOBAL = {"-p": 1, "--profile": 1}
 _HELP = ("-h", "--help")
 
 _LOCK = threading.Lock()
-_STATE: dict = {"key": None, "tree": None, "failed": None}
+_STATE: dict = {"trees": {}, "failed": {}}
+_KEEP = 8                                  # profiles whose tree (or failure) is remembered
 _RECORDED: dict = {}
 
 
@@ -89,55 +101,101 @@ def recorded() -> dict:
     return _RECORDED["tree"]
 
 
+_PLUGIN_LISTS: dict = {}
+
+
+def _plugin_lists(home: Path) -> tuple:
+    """(enabled, disabled) plugin names of this profile's config.yaml, read again only when the file changed."""
+    config = home / "config.yaml"
+    try:
+        stat = config.stat()
+    except OSError:
+        return ((), ())
+    stamp = (str(config), stat.st_mtime_ns, stat.st_size)
+    if stamp not in _PLUGIN_LISTS:
+        lists: tuple = ((), ())
+        try:
+            load = _common.yaml_loader()
+            section = (load(config.read_text(encoding="utf-8")) or {}).get("plugins") if load else None
+            if isinstance(section, dict):
+                lists = tuple(tuple(sorted(str(n) for n in (section.get(k) or []))) for k in ("enabled", "disabled"))
+        except Exception:  # noqa: BLE001 — a file that does not parse: the lists are unknown, which is its own key
+            lists = (("?",), ("?",))
+        _PLUGIN_LISTS.clear()
+        _PLUGIN_LISTS[stamp] = lists
+    return _PLUGIN_LISTS[stamp]
+
+
 def _key():
-    """What a live tree depends on (the Hermes version and the plugin folders), or None where none can be built here: a
-    process in which Hermes's own `hermes_cli.main` is not loaded (importing it runs its start-up code)."""
+    """What a live tree depends on: the active profile's home (the one helper of the plugin, `_common.home`: Hermes's
+    own per-profile, per-request answer, never another profile's and never a guess), the Hermes version, and that
+    profile's enabled and disabled plugins plus the folders of its user plugins. None where none can be built here: a
+    process in which Hermes's own `hermes_cli.main` is not loaded (importing it runs its start-up code), or a home that
+    cannot be resolved to a folder."""
     if "hermes_cli.main" not in sys.modules:
+        return None
+    home = _common.home()
+    if not home.is_dir():
         return None
     try:
         version = str(getattr(sys.modules.get("hermes_cli"), "__version__", ""))
     except Exception:  # noqa: BLE001
         version = ""
     try:
-        folder = Path(os.environ.get("HERMES_HOME") or "") / "plugins"
-        plugins = tuple(sorted(os.listdir(folder))) if os.environ.get("HERMES_HOME") and folder.is_dir() else ()
+        folders = tuple(sorted(p.name for p in (home / "plugins").iterdir()))
     except OSError:
-        plugins = ()
-    return (version, plugins)
+        folders = ()
+    return (str(home), version, _plugin_lists(home), folders)
 
 
-def _build(result: dict) -> None:
-    try:
+def _build(result: dict, home: str) -> None:
+    """Build in a copy of the caller's context (Hermes binds the active profile's home to it), and keep the tree only if the
+    home in effect while building is the one the key names. Nothing is written by this: Hermes made its folders when it
+    started, and the parser builders only declare options."""
+    def run():
         main = sys.modules["hermes_cli.main"]
+        if str(_common.home()) != home:
+            result["error"] = "home"
+            return
         parser, _subparsers = main._build_cli_parser()
         result["tree"] = from_parser(parser)
+    try:
+        contextvars.copy_context().run(run)
     except BaseException as e:  # noqa: BLE001 — SystemExit from a start-up check too: the thread ends, the guard goes on
         result["error"] = type(e).__name__
 
 
 def installed() -> tuple[dict, str]:
-    """(tree, "live" | "recorded") of the Hermes this process belongs to. Never raises."""
+    """(tree, "live" | "recorded") of the Hermes this process belongs to, for the active profile. Never raises. A profile
+    other than the active one is never built (`hermes -p OTHER ...` is read against this tree: a command it lacks asks)."""
     try:
         key = _key()
         if key is None:
             return recorded(), "recorded"
         with _LOCK:
-            if _STATE["key"] == key and _STATE["tree"] is not None:
-                return _STATE["tree"], "live"
-            if _STATE["failed"] == key:
+            if key in _STATE["trees"]:
+                return _STATE["trees"][key], "live"
+            if key in _STATE["failed"]:
                 return recorded(), "recorded"
             result: dict = {}
-            worker = threading.Thread(target=_build, args=(result,), daemon=True, name="emporia-hermes-tree")
+            worker = threading.Thread(target=_build, args=(result, key[0]), daemon=True, name="emporia-hermes-tree")
             worker.start()
             worker.join(BUILD_SECONDS)
             tree = result.get("tree")
             if worker.is_alive() or not plausible(tree):
-                _STATE.update(failed=key)
+                _remember("failed", key, True)
                 return recorded(), "recorded"
-            _STATE.update(key=key, tree=tree, failed=None)
+            _remember("trees", key, tree)
             return tree, "live"
     except Exception:  # noqa: BLE001
         return recorded(), "recorded"
+
+
+def _remember(table: str, key, value) -> None:
+    """Keep a few profiles' answers (a gateway may serve several), the oldest dropped first."""
+    _STATE[table][key] = value
+    while len(_STATE[table]) > _KEEP:
+        _STATE[table].pop(next(iter(_STATE[table])))
 
 
 def paths(root: dict, prefix: tuple = ()):

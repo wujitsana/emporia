@@ -56,6 +56,7 @@ def _rows(cls: str, why: str, *paths: str) -> None:
 
 # -- Hermes as a whole ------------------------------------------------------------------------------------------------
 _rows(ASK, "bare `hermes` and `chat` start another agent turn, outside this turn's guards", "", "chat")
+_rows(FREE, "prints (`help` and `version` are no command of the tree: Hermes answers them with its usage)", "help", "version")
 _rows(FREE, "prints", "status", "logs", "usage", "insights", "completion", "prompt-size", "doctor", "dump", "monitoring status",
       "security audit", "approvals test")
 _rows(ASK, "monitoring and the security audit group: any other verb of it", "monitoring", "security")
@@ -186,6 +187,8 @@ _rows(ASK, "rewrites codex's config", "codex-runtime")
 
 #: Rows that cover the paths under them although they are not ASK or PERSON.
 COVERS = frozenset({("emporia",)})
+#: Rows of names the tree built here may lack: a plugin's command (loaded only where that plugin is), Hermes's usage words.
+NOT_IN_TREE = frozenset({("emporia",), ("help",), ("version",)})
 
 #: path -> options that raise the class (never lower it): (option, class, why). Read as Hermes's parser reads them (a unique
 #: prefix of a long option too, and a prefix that stands for several options counts for each).
@@ -296,4 +299,4 @@ def stale(root: dict | None = None) -> list[tuple]:
     """The rows whose command is not in the tree (a command a Hermes took away, or a typo): reported by the tests."""
     root = root if root is not None else _tree.installed()[0]
     have = set(_tree.paths(root))
-    return sorted(p for p in ROWS if p and p not in have and p not in COVERS)
+    return sorted(p for p in ROWS if p and p not in have and p not in NOT_IN_TREE)
