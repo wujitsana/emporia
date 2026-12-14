@@ -64,7 +64,7 @@ OUT = [("web_search", {"query": "what the thread said"}), ("web_extract", {"urls
 def test_an_outward_web_or_network_call_in_the_persons_chat_that_holds_sealed_text_is_asked(tool, args):
     _entry("s1", LABEL)
     out = _pre(tool, args)
-    assert out and out["action"] == "ask"
+    assert out and dg._verdict.is_ask(out)
     assert "sealed" in out["message"] and "EMPORIA_SEALED_OUTFLOW" in out["message"]
 
 
@@ -85,7 +85,7 @@ def test_the_label_carried_from_an_earlier_turn_asks_in_the_next_turn_of_the_cha
     _entry("s1")
     dg.pre_llm_call(session_id="s1", task_id="s1", conversation_id="c1")
     out = _pre("web_search", {"query": "x"})
-    assert out and out["action"] == "ask"
+    assert out and dg._verdict.is_ask(out)
 
 
 def test_the_switch_lifts_the_question_and_the_unattended_block():

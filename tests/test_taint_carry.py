@@ -181,4 +181,4 @@ def test_the_carried_label_closes_the_sinks_in_a_later_cron_turn_too():
 def test_the_persons_own_turn_is_asked_not_refused():
     _entry("s1", LABEL, origin="person")
     out = dg.pre_tool_call(tool_name="web_search", session_id="s1", task_id="s1", args={"query": "x"})
-    assert out and out["action"] == "ask" and "sealed" in out["message"] and "x" in out["message"]
+    assert out and dg._verdict.is_ask(out) and "sealed" in out["message"] and "x" in out["message"]
