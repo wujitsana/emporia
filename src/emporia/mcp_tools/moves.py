@@ -226,7 +226,8 @@ def submit_action(
                 say=say, model_commit=commit, say_tags=say_tags, attempt_key=move_attempt.new_key(),
             )
             # B-DUE-4: the attempt is written before the request goes out, whatever the answer
-            turn_witness.note_attempt(keeps, "reveal" if action_type == "reveal" else "move", step_number)
+            turn_witness.note_attempt(keeps, "reveal" if action_type == "reveal" else "move", step_number, sess=sess,
+                                      payload=action_payload, act=action_type)
             # P110: a final move or a service's terminal action settles too.
             r = _post_move(aid, f"{ms._base()}/sessions/{_seg(session_id)}/action", body)
             d = r.json()

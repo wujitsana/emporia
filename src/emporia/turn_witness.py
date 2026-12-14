@@ -309,20 +309,81 @@ _ATTEMPTS_KEPT = 64
 UNKNOWN_STEP = 2 ** 31
 
 
-def note_attempt(store: Callable[[], Any], kind: str, step: Any, now: float | None = None) -> None:
+def play_of(sess: Any) -> tuple[int, str, list[str]] | None:
+    """`(epoch, act, pending)`: the round of play (and the phase: `seal` or `open`) the table is in, by the clock, and whom it waits
+    on, as the game says (`play_of` on its module: Tesseract v2 only). None for any other game or a record it cannot read. The
+    one place the client tags what it did and what it was shown with a round of play (B-DUE-5)."""
+    if not isinstance(sess, Mapping) or not isinstance((sess.get("state") or {}).get("data"), Mapping):
+        return None
+    try:
+        from emporia import due_rounds
+        module = due_rounds._module_of(sess)
+        hook = getattr(module, "play_of", None)
+        got = hook(dict(sess["state"]["data"])) if hook is not None else None
+    except Exception:  # noqa: BLE001 - a table this cannot read has no tag, which signs nothing
+        return None
+    if (isinstance(got, tuple) and len(got) == 3 and isinstance(got[0], int) and not isinstance(got[0], bool)
+            and isinstance(got[1], str) and isinstance(got[2], list)):
+        return got[0], got[1], [str(p) for p in got[2]]
+    return None
+
+
+def _play_tag(sess: Any, kind: str, payload: Any, act: str = "") -> list[list[Any]] | None:
+    """The rounds of play an attempt may have been for: the one the table showed (`play_of`) and the one the act names (a seal or
+    open names its `epoch`). None when the table shows none: an attempt with no tag blocks every phase lapse (B-DUE-5)."""
+    shown = play_of(sess)
+    if shown is None:
+        return None
+    tag = [[shown[0], shown[1]]]
+    ep = payload.get("epoch") if isinstance(payload, Mapping) else None
+    if kind in ("move", "reveal") and isinstance(ep, int) and not isinstance(ep, bool):
+        for phase in ((act,) if act in ("seal", "open") else ("seal", "open")):
+            if [ep, phase] not in tag:
+                tag.append([ep, phase])    # the phase the act names (both when the caller did not say which)
+    return tag
+
+
+def note_attempt(store: Callable[[], Any], kind: str, step: Any, now: float | None = None, sess: Any = None,
+                 payload: Any = None, act: str = "") -> None:
     """THE one place an attempt is recorded: call it before sending a move, a reveal, a leave, a confirmation or a round proof
     for the table. `store`: the opener of this game's record (`lambda: Commitments(...)`, as `fill` takes). Best effort: a record
-    that cannot be written leaves no attempt, and a record with no `attempts` list signs no lapse (`attempt_problem`)."""
+    that cannot be written leaves no attempt, and a record with no `attempts` list signs no lapse (`attempt_problem`).
+    `sess`, `payload` and `act` (the table as the client read it, the act it is sending and its action type): tag the attempt with the round of play it was
+    for (`play`, additive: an attempt without it, from an older client or a call that gave neither, can sign no phase lapse)."""
     from emporia import beacon_clock
     s = step if isinstance(step, int) and not isinstance(step, bool) and step >= 0 else UNKNOWN_STEP
     try:
         with store() as saved:
             kept = saved.get(ATTEMPTS)
             kept = kept if isinstance(kept, list) else []
-            kept.append({"step": s, "kind": str(kind)[:24], "at": beacon_clock.now() if now is None else now})
+            one = {"step": s, "kind": str(kind)[:24], "at": beacon_clock.now() if now is None else now}
+            if sess is not None:
+                one["play"] = _play_tag(sess, str(kind), payload, act)
+            kept.append(one)
             saved[ATTEMPTS] = kept[-_ATTEMPTS_KEPT:]
     except Exception:  # noqa: BLE001 - a note that cannot be kept must not stop the act; the missing note blocks the lapse
         return
+
+
+#: The key, in this machine's record of a game, of `{"<epoch>:<act>": {"round", "pending"}}`: the drand round this seat's MODEL was
+#: first handed its turn at (or read the table at) for each round of play and phase, and whom the table then waited on (B-DUE-5).
+PLAYS_HANDED = "plays_handed"
+_PLAYS_KEPT = 32
+
+
+def note_play(rec: dict[str, Any] | None, sess: Any, now_round: Callable[[], int] | None = None) -> None:
+    """Keep, first sight wins, the round the model was handed its turn at for the round of play the table shows (`play_of`)."""
+    shown = play_of(sess)
+    if rec is None or shown is None:
+        return
+    kept = rec.get(PLAYS_HANDED)
+    if not isinstance(kept, dict):
+        kept = rec[PLAYS_HANDED] = {}
+    key = f"{shown[0]}:{shown[1]}"
+    if key not in kept:
+        kept[key] = {"round": int((now_round or newest)()), "pending": shown[2]}
+        while len(kept) > _PLAYS_KEPT:
+            kept.pop(next(iter(kept)))
 
 
 def attempt_problem(rec: Any, step: int, receipts: list[Any] | None) -> str:
@@ -343,11 +404,48 @@ def attempt_problem(rec: Any, step: int, receipts: list[Any] | None) -> str:
     return ""
 
 
+def phase_problem(rec: Any, aid: str, mark: Any, own_steps: set[int], receipts: list[Any] | None, now_lead: int) -> str:
+    """Why this seat may not sign a lapse for the phase `mark` names (a `lapse.PHASE` mark: its `epoch` and `act`, "" when it may).
+    Every guard of the end's lapse (`attempt_problem`) and one more: the client's own record must say, round of play by round of
+    play, that the model was handed its turn for exactly this phase (the table showed it waiting on this seat) at least `now_lead`
+    rounds before the act was due, and that nothing it tried to send was, or could have been, for it. A record with an attempt
+    that carries no tag (an older client's, a leave) refuses: when unsure, no lapse."""
+    if not isinstance(rec, dict) or not isinstance(rec.get(ATTEMPTS), list):
+        return "this machine keeps no record of what this seat tried to send for this game"
+    here = [mark.epoch, mark.act]
+    for a in rec[ATTEMPTS]:
+        if not (isinstance(a, dict) and isinstance(a.get("step"), int) and isinstance(a.get("kind"), str)):
+            return "this machine's record of what this seat tried to send cannot be read"
+        if a["kind"] not in ACT_KINDS:
+            continue
+        tag = a.get("play")
+        if not (isinstance(tag, list) and tag and all(isinstance(t, list) and len(t) == 2 for t in tag)):
+            return "an act this seat tried to send carries no round of play, so it may have been for this phase"
+        if here in tag:
+            return "this seat sent an act for this phase (the relay may have dropped or refused it)"
+    if receipts is None:
+        return "this machine's receipts for this game cannot be read"
+    for r in receipts:
+        n = r.get("step_number") if isinstance(r, dict) else None
+        if not isinstance(n, int) or isinstance(n, bool) or n not in own_steps:
+            return "this seat holds the relay's receipt of an act the signed log does not hold"
+    given = (rec.get(PLAYS_HANDED) or {}).get(f"{mark.epoch}:{mark.act}") if isinstance(rec.get(PLAYS_HANDED), dict) else None
+    if not (isinstance(given, dict) and is_round(given.get("round")) and isinstance(given.get("pending"), list)):
+        return "this machine holds no record that this seat's model was given its turn for this phase"
+    if aid not in given["pending"]:
+        return "the table did not wait on this seat when its model was given the phase"
+    if mark.round - given["round"] < now_lead:
+        return "this seat first read its turn too late for the miss to be shown as its own"
+    return ""
+
+
 def note(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,
          delivered: bool = False) -> None:
     """Called on every read of the game: note the head the table shows (`delivered`: a read the model made, or its turn
     notice: see `note_head`)."""
     note_head(rec, head_of_session(sess), now_round, delivered)
+    if delivered:
+        note_play(rec, sess, now_round)
 
 
 def witness_for(rec: dict[str, Any] | None, sess: dict[str, Any], now_round: Callable[[], int] | None = None,
