@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -146,6 +147,58 @@ def home() -> Path:
     if found is None:
         raise profile_paths.WrongProfile("No Hermes profile is active for this call (HERMES_HOME is unset).")
     return found.path
+
+
+def _home_or_empty() -> str:
+    try:
+        return str(home())
+    except Exception:  # noqa: BLE001 — no profile to name: the caller falls back to the process folder
+        return ""
+
+
+def call_folder(workdir: str = "", task_id: str = "") -> str:
+    """The folder Hermes will run a call in, as the guards must read its relative paths and globs ("" = the guard
+    process's own folder, which is also what Hermes uses when it is not loaded). The order is Hermes's own
+    (`tools/terminal_tool.py` `_resolve_command_cwd` and `_plan_exec`, `file_tools.py`): an explicit `workdir`, then the
+    session's recorded folder (`tool_session_cwd(task_id)`, the last `cd` of an earlier call), then the task's `cwd`
+    override, then the configured terminal folder (`TERMINAL_CWD` / `terminal.cwd`). Hermes's module is only looked up
+    in `sys.modules`, never imported. A read that raises, or a container or remote backend (its folders are not this
+    host's), is not known: the profile home is returned, so a relative path or glob counts as possibly inside it."""
+    if workdir:
+        return workdir
+    tt = sys.modules.get("tools.terminal_tool")
+    if tt is None:
+        return ""
+    try:
+        reader = getattr(tt, "tool_session_cwd", None)
+        if reader is None:                           # a Hermes before the session folder: the process folder, as before
+            return ""
+        task = task_id or None
+        config = tt._get_env_config()
+        overrides = tt.resolve_task_overrides(task) or {}
+        env_type = tt.task_env_type(config, overrides)
+        if env_type != "local":
+            return _home_or_empty()
+        folder = reader(task) or overrides.get("cwd") or tt.get_session_cwd(task) or config.get("cwd") or ""
+    except Exception:  # noqa: BLE001 — the folder cannot be read: unknown, so the profile home
+        return _home_or_empty()
+    if not isinstance(folder, str):
+        return _home_or_empty()
+    folder = os.path.abspath(os.path.expanduser(folder)) if folder.strip() else ""
+    return "" if folder == os.getcwd() else folder
+
+
+#: A `cd` whose target the guard cannot know: `cd -`, `popd`, a bare `pushd`, `cd $OLDPWD`, a bare `cd` (the shell's
+#: $HOME). Such a text reads its relative words in the profile home too.
+UNKNOWN_CD = re.compile(r"(?:^|[;&|(\n])[^\S\n]*(?:popd\b|(?:cd|pushd)(?=[^\S\n]*(?:[;&|)\n]|$))"
+                        r"|(?:cd|pushd)[^\S\n]+[\"']?(?:-|\+\d+|\$\{?OLDPWD\}?)[\"']?(?=[^\S\n]*(?:[;&|)\n]|$)))")
+
+
+def unknown_cd_folders(text: str) -> list[str]:
+    """The folders a text's relative words may be in after a `cd` of unknown target: the profile home and the user's."""
+    if not UNKNOWN_CD.search(text):
+        return []
+    return [f for f in (_home_or_empty(), os.path.expanduser("~")) if f]
 
 
 def data_of(base: Path | str | None = None) -> Path:
