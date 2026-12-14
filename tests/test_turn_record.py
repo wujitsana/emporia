@@ -228,3 +228,79 @@ def test_a_relay_turn_runs_emporias_tools_and_the_plugins_allowed_list_only(keys
 def test_the_relay_limit_is_the_plugins_own_switch(keys, monkeypatch):
     monkeypatch.setenv("EMPORIA_RELAY_TURN_TOOLS", "all")
     assert hook(keys, "Bash", {"command": "ls"}, "relay") == "allow"
+
+
+# -- rel-arch-r: the label outlives its turn; a long turn stays live; a mode narrows; a missed Stop lapses ------------------------------
+def _table(keys):
+    return json.loads((keys / "autonomy" / "autonomy.json").read_text())["turns"]
+
+
+def test_the_sealed_label_goes_on_into_the_next_turn_so_a_wired_host_is_never_looser_than_an_unwired_one(keys, monkeypatch):
+    """B3: prompt 1 reads a sealed DM; prompt 2 of the same conversation still has the text in context."""
+    begin(keys, "own")
+    W.opened("dm:t1", "alice", {"alice": 1, "probe": 1}, "probe", "http://r")
+    W.flush()
+    finish(keys)
+    assert not _table(keys)
+    assert W.holds(W.label_in(turn_record.folder_of(keys)))                  # the hook reads it
+    begin(keys, "own")                                                       # prompt 2, same session id
+    assert refused(go("post", text="x")) and not refused(go("send_dm", to_agent_id="alice", content="ok"))
+    finish(keys)
+    begin(keys, "person")                                                    # the person's next turn: asked, not refused
+    asked = []
+    monkeypatch.setattr(W, "ASK", lambda m, t="": asked.append(m) or True)
+    assert go("post", text="x") is None and len(asked) == 1
+
+
+def test_a_replaced_entry_hands_its_label_on_too(keys):
+    begin(keys, "own", "a")
+    W.opened("dm:t1", "alice", {"alice": 1, "probe": 1}, "probe", "http://r")
+    W.flush()
+    begin(keys, "own", "a")                                                  # the same key again, no Stop between
+    assert (keys / "autonomy" / "autonomy-held.json").is_file()
+    assert refused(go("post", text="x"))
+
+
+def test_a_turn_that_opened_nothing_leaves_no_label(keys):
+    begin(keys, "own")
+    finish(keys)
+    assert not (keys / "autonomy" / "autonomy-held.json").exists()
+
+
+def test_a_permission_mode_in_which_the_host_answers_by_itself_narrows_a_person_turn(keys):
+    argv = ["begin", "--dir", str(keys), "--kind", "person"]
+    assert turn.run(argv, json.dumps({"session_id": "h", "permission_mode": "bypassPermissions"})) == 0
+    assert _table(keys)["h"]["origin"] == "rounds" and autonomy.current().autonomous
+    assert turn.run(argv, json.dumps({"session_id": "p", "permission_mode": "default"})) == 0
+    assert _table(keys)["p"]["origin"] == "person"
+    assert turn.run(argv + ["--host", "nowhere"], json.dumps({"session_id": "q"})) == 2
+
+
+def test_a_long_turn_is_stamped_again_and_a_missed_stop_lapses_with_the_last_call(keys):
+    """S5: the record is fresh while the turn calls tools, a person's too, and lapses TURN_TTL after the last call."""
+    path = keys / "autonomy" / "autonomy.json"
+    begin(keys, "own", "u")
+    begin(keys, "person", "p")
+    data = json.loads(path.read_text())
+    for k in ("u", "p"):
+        data["turns"][k]["at"] -= autonomy.TURN_TTL - 30                     # 30 s from lapsing
+    path.write_text(json.dumps(data))
+    turn_record.restamp(keys, "u", "own")
+    turn_record.restamp(keys, "p", "person")
+    assert {k for k, _ in autonomy._live(_table(keys), time.time() + 120)} == {"u", "p"}
+    data = json.loads(path.read_text())
+    data["turns"]["p"]["at"] = time.time() - autonomy.TURN_TTL - 5           # its Stop never came
+    path.write_text(json.dumps(data))
+    assert "p" not in dict(autonomy._live(_table(keys), time.time()))
+    # pruned in a long silence: an unattended turn is made again with its budget spent; a person's never
+    data = json.loads(path.read_text())
+    data["turns"].pop("u")
+    path.write_text(json.dumps(data))
+    turn_record.restamp(keys, "u", "own")
+    turn_record.restamp(keys, "nobody", "person")
+    assert _table(keys)["u"]["writes"] >= 1_000_000 and "nobody" not in _table(keys)
+
+
+def test_a_stamp_makes_no_table(keys):
+    turn_record.restamp(keys, "x", "own")
+    assert not (keys / "autonomy" / "autonomy.json").exists()

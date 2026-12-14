@@ -11,12 +11,17 @@ registered; its modules' relative imports work as they do in Hermes.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import sys
+import threading
 import types
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
 
+_CALL = threading.RLock()
 PACKAGE = "emporia_guard_rules"
 PACKAGED = "guard_files"
 CHECKOUT = Path(__file__).resolve().parents[3] / "hermes_plugin" / "emporia"
@@ -26,7 +31,7 @@ GUARD_FILES = (
     "_common.py", "_shell.py", "desktop_guard.py", "guard_facts.py", "hermes_policy.py", "hermes_tree.py", "hermes_tree.json",
     "job_call.py", "key_guard.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_hermes.py", "key_guard_inline.py",
     "key_guard_named.py", "key_guard_names.py", "key_guard_shape.py", "notices.py", "profile_paths.py", "relay_turn.py",
-    "rounds_marker.py", "shell_read.py", "turn_flight.py", "turn_kinds.py", "verdict.py", "wake_scope.py", "x_proof.py",
+    "rounds_marker.py", "sealed_rule.py", "shell_read.py", "turn_flight.py", "turn_kinds.py", "turn_table.py", "verdict.py", "wake_scope.py", "x_proof.py",
 )
 
 
@@ -54,6 +59,36 @@ def load() -> SimpleNamespace:
         ("key_guard", "key_guard"), ("desktop_guard", "desktop_guard"), ("relay_turn", "relay_turn"), ("common", "_common"),
         ("verdict", "verdict"), ("facts", "guard_facts"))}
     return SimpleNamespace(**mods)
+
+
+def shared(name: str) -> types.ModuleType:
+    """A standalone rule file (standard library only: `turn_table`, `sealed_rule`), loaded by path under its own name. For the
+    runtime, which shares these files with the Hermes plugin and must not import the rest of the guard to read one."""
+    key = f"emporia_shared_{name}"
+    if key not in sys.modules:
+        folder = rules_dir()
+        if folder is None:
+            raise NoRules("the guard's rule files are not in this install")
+        spec = importlib.util.spec_from_file_location(key, folder / f"{name}.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[key]
+
+
+@contextmanager
+def scoped(rules: SimpleNamespace, *, home: str, rows: list[dict] | None, unattended: bool) -> Iterator[None]:
+    """One call's configuration: `configure`, for the length of the `with`, and the rules' own state put back after. A guard that
+    serves many turns in one process (an always-on harness) judges each call under its own configuration, never another's: calls
+    take turns here (the rules keep their place table and turn kind in module state, which no two calls may share), and the
+    process-per-call entry (`emporia guard check`) pays nothing for it."""
+    with _CALL:
+        before = (rules.common.HOME, rules.key_guard.PLACE_ROWS, rules.key_guard._no_person, rules.key_guard._count_person_stop)
+        configure(rules, home=home, rows=rows, unattended=unattended)
+        try:
+            yield
+        finally:
+            rules.common.HOME, rules.key_guard.PLACE_ROWS, rules.key_guard._no_person, rules.key_guard._count_person_stop = before
 
 
 def configure(rules: SimpleNamespace, *, home: str, rows: list[dict] | None, unattended: bool) -> None:

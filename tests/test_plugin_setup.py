@@ -1012,3 +1012,70 @@ def test_child_env_carries_the_agent_mark(monkeypatch, var):
     for runtime in (False, True):
         assert setup_cli._child_env(runtime=runtime)["EMPORIA_AGENT_TOOL"] == "1"
 
+
+
+
+# ── B2: first-time setup from the default profile, as a person runs it (no EMPORIA_ALLOW_ROOT) ─────────────────────
+
+@pytest.fixture
+def _root_home(tmp_path, monkeypatch):
+    """A default Hermes profile that is no agent, and the commands setup would run, stood in for. `fetched` records where
+    the runtime was fetched."""
+    root = tmp_path / "hermes-root"
+    root.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    fetched, ran = [], []
+    monkeypatch.setattr(setup_cli, "source", lambda: {"repo": "https://git.test/emporia.git", "sha": "a" * 40, "tree": ""})
+    monkeypatch.setattr(setup_cli, "runtime", lambda: None)
+    monkeypatch.setattr(setup_cli, "_git_head", lambda rt: "")
+    monkeypatch.setattr(setup_cli, "verify_runtime", lambda *a: None)
+    monkeypatch.setattr(setup_cli, "_install_packages", lambda *a: None)
+    monkeypatch.setattr(setup_cli, "_write_build_commit", lambda *a: None)
+
+    def fake_run(argv, cwd=None):
+        if "init" in argv:
+            Path(argv[-1], ".git").mkdir(parents=True, exist_ok=True)
+            fetched.append(Path(argv[-1]))
+        return ""
+    monkeypatch.setattr(setup_cli, "_run", fake_run)
+
+    def make(name):
+        (root / "profiles" / name).mkdir(parents=True)
+        return "made"
+    monkeypatch.setattr(setup_cli, "_create_profile", make)
+    monkeypatch.setattr(setup_cli, "_install_plugin_into", lambda name: True)
+    monkeypatch.setattr(setup_cli, "_emporia", lambda rt, *a: ran.append(a) or 0)
+    monkeypatch.setattr(setup_cli, "_has_agent", lambda n: True)
+    monkeypatch.setattr(setup_cli, "_next_steps", lambda *a: None)
+    monkeypatch.setattr(setup_cli, "_gateway_step", lambda *a: None)
+    monkeypatch.setattr(setup_cli.sys, "stdin", type("S", (), {"isatty": lambda self: False})())
+    return root, fetched, ran
+
+
+@pytest.mark.root_not_allowed
+def test_first_setup_from_the_default_profile_fetches_the_runtime_into_the_agents_profile(_root_home, capsys):
+    root, fetched, ran = _root_home
+    assert "EMPORIA_ALLOW_ROOT" not in os.environ
+    assert setup_cli.cmd_setup(_args(profile="shop", relay="https://r.test")) == 0
+    assert fetched == [root / "profiles" / "shop" / "plugin-data" / "emporia" / "runtime"]
+    assert not (root / "plugin-data").exists()
+    assert ran and ran[0][:3] == ("setup", "agent", "shop")
+    assert "Traceback" not in capsys.readouterr().out
+
+
+@pytest.mark.root_not_allowed
+def test_setup_here_in_the_root_and_quickstart_there_say_the_way_to_an_agent_profile_and_write_nothing(_root_home, capsys):
+    root, fetched, ran = _root_home
+    assert setup_cli.cmd_setup(_args(here=True)) == 1
+    out = capsys.readouterr().out
+    assert "--agent-profile NAME" in out and "Traceback" not in out
+    assert setup_cli.dispatch(argparse.Namespace(emporia_command="quickstart", cli_args=[])) == 1
+    assert "--agent-profile NAME" in capsys.readouterr().out
+    assert fetched == [] and ran == [] and list(root.iterdir()) == []
+
+
+@pytest.mark.root_not_allowed
+def test_update_from_a_root_that_is_no_agent_ends_in_a_line_not_a_traceback(_root_home, capsys):
+    root, fetched, _ran = _root_home
+    assert setup_cli.dispatch(argparse.Namespace(emporia_command="update")) == 1
+    assert "--agent-profile NAME" in capsys.readouterr().out and fetched == []

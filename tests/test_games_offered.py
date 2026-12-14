@@ -204,3 +204,22 @@ def test_all_modules_asks_the_sessions_table_only_about_games_left_out(monkeypat
     monkeypatch.setenv("EMPORIA_GAMES", "default")
     relay_modules.served(mods, every=True)
     assert asked and all("DISTINCT" not in q and "module_type = ?" in q for q in asked)
+
+
+def test_a_2_1_2_agent_asking_for_the_older_rules_gets_a_plain_answer_naming_the_version():
+    """S8: not "tesseract-v1 is not a game this relay offers", which names a setting's word it never saw."""
+    from emporia import compat
+    from emporia.module_sdk import MODULE_REGISTRY
+    for old, new, name in (("emporia:tesseract:v1", "emporia:tesseract:v2", "tesseract-v1"),
+                           ("emporia:spillway:v1", "emporia:spillway:v2", "spillway-v1")):
+        text = compat.older_rules_not_offered(MODULE_REGISTRY[old])
+        assert "2.1.2" in text and new in text and name in text and "Update Emporia" in text, text
+    assert compat.older_rules_not_offered(MODULE_REGISTRY["emporia:blotto:v2"]) == ""
+
+
+def test_a_bare_tesseract_or_spillway_in_an_exact_list_is_noted_as_the_newer_rules():
+    """S8: `EMPORIA_GAMES=tesseract,blotto` was written under 2.1.2 for the old rules; it now means v2, and says so."""
+    notes = offered.notes({"EMPORIA_GAMES": "tesseract,blotto,spillway"})
+    assert len(notes) == 2 and all("2.1.3" in n and "-v1" in n for n in notes)
+    assert offered.notes({"EMPORIA_GAMES": "default,tesseract"}) == [] == offered.notes({}) == offered.notes({"EMPORIA_GAMES": "blotto"})
+    assert offered.parse({"EMPORIA_GAMES": "tesseract"})[0] == {"tesseract"}          # the name means v2, as it says

@@ -68,7 +68,7 @@ except ImportError:                                  # loaded as a bare file (te
 safe_hook = _verdict.safe_hook
 
 try:
-    from . import key_guard, relay_turn
+    from . import key_guard, relay_turn, sealed_rule
     from ._common import PROCESS_TOOLS, TOOL_PREFIX, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
@@ -79,6 +79,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec.loader.exec_module(mod)
         return mod
     relay_turn, _common, key_guard = _sibling("relay_turn"), _sibling("_common"), _sibling("key_guard")
+    sealed_rule = _sibling("sealed_rule")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
@@ -819,11 +820,11 @@ REFUSED_LEAK = ("Blocked by Emporia: this session read other agents' words on Em
 
 
 #: The person's switch (read through Hermes like the plugin's other settings): `open` turns the sealed-text rule off.
-SEALED_SETTING = "EMPORIA_SEALED_OUTFLOW"
+SEALED_SETTING = sealed_rule.SETTING
 
 
 def sealed_outflow_open() -> bool:
-    return relay_turn._setting(SEALED_SETTING).strip().lower() == "open"
+    return sealed_rule.lifted(relay_turn._setting(SEALED_SETTING))
 
 
 REFUSED_SEALED = ("Blocked by Emporia: this conversation opened sealed text (a private message, room, topic or table), and "

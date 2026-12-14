@@ -33,6 +33,18 @@ async def _round_out(module, state: SessionState, *, relay_only: bool = False) -
     return int(rnd)
 
 
+def stored_now(conn: Any, session_id: str, step: int) -> dict[str, Any] | None:
+    """The stored state of an active table still at `step`, as the row holds it now (the caller holds the database lock);
+    None when the table moved on or is over: a write that rests on the snapshot it read then writes nothing."""
+    row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ? AND step_number = ? AND status = 'active'",
+                       (session_id, step)).fetchone()
+    try:
+        state = json.loads(row[0]) if row else None
+    except ValueError:
+        return None
+    return state if isinstance(state, dict) and isinstance(state.get("data"), dict) else None
+
+
 def _hold_for_beacon(module, s: dict, state: SessionState, rnd: int, now_ts: float, *, clocks: bool = True) -> SessionState:
     """A round the game cannot go on without (`rnd`) is published but the relay cannot read it (drand or the network
     is down): note the wait in the stored game and start the players' move clock no earlier, so nobody is timed out
@@ -47,12 +59,16 @@ def _hold_for_beacon(module, s: dict, state: SessionState, rnd: int, now_ts: flo
         if clocks:
             data, meta = rand_game.note_wait(data, meta, rnd, now_ts, key)
         return data, {**meta, HOLD_KEY: _hold_record(meta.get(HOLD_KEY), rnd, state.step_number, now_ts)}
-    data, meta = noted(s["state"]["data"], s["state"].get("metadata") or {})
-    stored = {**s["state"], "data": data, "metadata": meta}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
-                     (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"],
-                      s["step_number"]))
+        # Read and written in one go from the row as it is now: the awaits before this (a beacon fetch) let a round proof, a
+        # closed-table confirmation or a leave land in the metadata without a new step, and a write from the snapshot
+        # taken before them would put them away (review S9).
+        fresh = stored_now(conn, s["session_id"], s["step_number"])
+        if fresh is not None:
+            data, meta = noted(fresh["data"], fresh.get("metadata") or {})
+            conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
+                         (json.dumps(attempt_store.carried(conn, s["session_id"], {**fresh, "data": data, "metadata": meta})),
+                          s["session_id"], s["step_number"]))
     data, meta = noted(state.data, state.metadata)
     return SessionState(data=data, current_agent=state.current_agent, step_number=state.step_number, metadata=meta)
 
@@ -168,7 +184,7 @@ async def _end_on_time(module, s: dict) -> str:
     if not rs.claim_session_status(s["session_id"], "active", "completed"):
         return GOES_ON
     if module.USES_RAND or lost:     # one end: the round the clock's result came from, the result, no pending seat
-        s = {**s, "state": _store_clock_end(s["session_id"], state, outcome)}
+        s = {**s, "state": _store_clock_end(s["session_id"], state, outcome, loaded=(s["state"].get("metadata") or {}))}
     await _finish_session(s["session_id"], s, module, outcome)
     return ENDED
 
@@ -199,11 +215,14 @@ def hold_for_restart(module, s: dict) -> bool:
     if found is None:
         return False
     rnd, mark = found
-    data, meta = rand_game.note_wait(s["state"]["data"], s["state"].get("metadata") or {}, rnd, mark, None)    # no clock key: only the mark
-    stored = {**s["state"], "data": data, "metadata": meta}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        fresh = stored_now(conn, s["session_id"], s["step_number"])        # the row as it is now (S9), as `_hold_for_beacon`
+        if fresh is None:
+            return False
+        data, meta = rand_game.note_wait(fresh["data"], fresh.get("metadata") or {}, rnd, mark, None)    # no clock key: only the mark
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ? AND step_number = ? AND status = 'active'",
-                     (json.dumps(attempt_store.carried(conn, s["session_id"], stored)), s["session_id"], s["step_number"]))
+                     (json.dumps(attempt_store.carried(conn, s["session_id"], {**fresh, "data": data, "metadata": meta})),
+                      s["session_id"], s["step_number"]))
     relay_state.logger.info("restart_hold", extra={"session_id": s["session_id"], "round": rnd})
     return True
 

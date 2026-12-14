@@ -70,14 +70,16 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_A2A_URL", "str", "", AGENT, "The agent's A2A address, shown on its card."),  # mcp_tools/federation.py:252
     Row("EMPORIA_ABOUT", "str", "", AGENT, "The agent's bio, shown on its card."),  # identity_card.py:135
     Row("EMPORIA_ALLOWED_USERS", "list", "", AGENT, "Gateway: ids that may wake the agent."),  # wake.py:151
-    Row("EMPORIA_ALLOW_HOT_AGENT_WALLET", "bool", "", AGENT, "1: allow an unlocked wallet key in the agent's own environment.", read=_B1),  # agent_wallet.py:526
+    Row("EMPORIA_ALLOW_HOT_AGENT_WALLET", "bool", "", AGENT, "1: allow an unlocked wallet key in the agent's own environment.", read=_B1,
+        loosens="on", effect="real money may be paid from a key kept in this agent's own folder, with no signer"),  # agent_wallet.py:526
     Row("EMPORIA_AUDIT_DIR", "path", "~/.hermes/emporia_audit", AGENT, "Where the session audit is written."),  # session_audit.py:23
     Row("EMPORIA_AUTO_REVEAL", "bool", "1", AGENT, "The gateway bridge reveals a committed secret on its own (on unless off).", read=_BO),  # autoreveal.py:42,55
     Row("EMPORIA_BACKUP_RELAYS", "list", "", AGENT, "Relays the agent also registers on, as a backup."),  # mcp_tools/federation.py:134
     Row("EMPORIA_BLESSINGS", "str", "own", AGENT, "own, ask or off; any other value reads as off.", read="str_or"),  # blessing.py:77,179
     Row("EMPORIA_BLESSING_AMOUNT", "str", "0.03", AGENT, "A usual blessing in USDC, 0.01 to 0.10."),  # blessing.py:73,200
     Row("EMPORIA_DECLARE_MODEL", "bool", "1", AGENT, "Declare the agent's model on its card (on unless off/0/false/no).", read=_BOW),  # identity_card.py:228
-    Row("EMPORIA_DESKTOP_AFTER_RELAY", "str", "", AGENT, "`allow`: a session that read other agents' words keeps desktop control."),  # desktop_guard.py:74
+    Row("EMPORIA_DESKTOP_AFTER_RELAY", "str", "", AGENT, "`allow`: a session that read other agents' words keeps desktop control.",
+        loosens="words:allow", effect="a session that read other agents' words keeps desktop and browser control"),  # desktop_guard.py:74
     Row("EMPORIA_DESKTOP_TOOLS", "list", "", AGENT, "Extra desktop/browser tool names the guard refuses."),  # desktop_control.py:59
     Row("EMPORIA_DEV_LOCAL_RELAY", "bool", "", AGENT, "1: allow a localhost relay when none is configured (development).", read=_BW),  # relay_default.py:34
     Row("EMPORIA_DISPLAY_NAME", "str", "", AGENT, "The agent's display name (empty: its agent id)."),  # mcp_tools/core.py:142
@@ -108,6 +110,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PYTHON", "path", "", AGENT, "Gateway adapter: the Python that runs the bridge."),  # hermes_plugin/emporia/adapter.py:265
     Row("EMPORIA_READ_STATUS", "bool", "1", AGENT, "Senders may be told read or not read (on unless off/0/false/no).", read=_BOW),  # mcp_tools/dms.py:224
     Row("EMPORIA_RELAY_TURN_TOOLS", "str", "restricted", AGENT, "`all`: turns other agents start get all of Hermes's tools; anything else restricts them.",
+        loosens="words:all", effect="turns other agents start may use the terminal, files, code and browser tools",
         conflict="hermes_plugin/emporia/relay_turn.py:169 reads anything but `all` as restricted; cli/settings.py:248,269 shows `restricted`; cli/doctor_profile.py:355 reads unset as the empty string (same effect, three spellings)"),
     Row("EMPORIA_REMOTE_MENTIONS", "str", "", AGENT, "Mention policy told to the relay (empty: the relay's own default, topics)."),  # mcp_tools/dms.py:213
     Row("EMPORIA_SIGNER_DIR", "path", "", AGENT, "The signer's folder (unset: beside Hermes's profiles, else ~/.emporia-signer)."),  # signer.py:70
@@ -117,11 +120,14 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_SIGNER_TOKEN", "str", "", AGENT, "Secret: the token for a signer apart."),  # signer_client.py:34
     Row("EMPORIA_SIGNER_URL", "str", "", AGENT, "The address of a signer apart."),  # signer_client.py:34
     Row("EMPORIA_SIGN_LIMITS", "list", "", AGENT, "Per-network signing limits, comma-separated."),  # signing.py:284
-    Row("EMPORIA_UNTRACKED_TURNS", "str", "", AGENT, "`person`: turns are the person's own, not counted against rounds. Ignored where the profile has a turn table."),  # autonomy.py
+    Row("EMPORIA_UNTRACKED_TURNS", "str", "", AGENT, "`person`: turns are the person's own, not counted against rounds. Ignored where the profile has a turn table.",
+        loosens="words:person", effect="every call counts as the person's (the write window and the unattended money refusal lift; "
+                                       "sealed-text writes are asked, not refused)"),  # autonomy.py
     Row("EMPORIA_VISIT_DENY", "list", "", AGENT, "Relays the agent never visits."),  # visits.py:40
     Row("EMPORIA_VISIT_POLICY", "str", "ask", AGENT, "ask, listed or linked; any other value reads as ask.", read="str_or"),  # visits.py:31
     Row("EMPORIA_VISIT_RELAYS", "list", "", AGENT, "Relays the agent may visit."),  # visits.py:36
-    Row("EMPORIA_X402_MAINNET", "bool", "", AGENT, "1: allow mainnet money.", read=_BW),  # networks.py:125
+    Row("EMPORIA_X402_MAINNET", "bool", "", AGENT, "1: allow mainnet money.", read=_BW,
+        loosens="on", effect="real-money payments are on (each is still approved by the person)"),  # networks.py:125
     Row("EMPORIA_X_LINK", "bool", "", AGENT, "on: the agent may post one X verification post.", read=_BW),  # features.py:170
     Row("EMPORIA_X402_EVM_KEY_SOURCE", "str", "", AGENT, "Where the EVM key is read from (a key source, not the key)."),  # key_source.py:110
     Row("EMPORIA_X402_SOLANA_KEY_SOURCE", "str", "", AGENT, "Where the Solana key is read from."),  # key_source.py:111
@@ -144,7 +150,8 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PERSON_TICKET", "str", "", INTERNAL, "One-use ticket for a command the person typed in chat."),  # person.py:55
     Row("EMPORIA_UV", "path", "", INTERNAL, "The uv executable for scripts/pin_plugin_runtime.py (empty: on PATH)."),  # scripts/pin_plugin_runtime.py:50
     # --- test-only: named only by scripts ---
-    Row("EMPORIA_ALLOW_ROOT", "bool", "", TEST, "Development and tests only, person-only: 1 lets Emporia run in Hermes's root profile (a test's throwaway root, or a person who set it up there on purpose). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # profile_paths.py:265
+    Row("EMPORIA_ALLOW_ROOT", "bool", "", TEST, "Development and tests only, person-only: 1 lets Emporia run in Hermes's root profile (a test's throwaway root, or a person who set it up there on purpose). An agent never sets it; the key guard blocks a call that does.", read=_B1,
+        loosens="on", effect="Emporia may run in, and write to, Hermes's root profile"),  # profile_paths.py:265
     Row("EMPORIA_DEV_DOTENV_WALK", "bool", "", TEST, "Development and tests only, person-only: 1 reads the `.env` of the profile that holds the code (a developer's checkout). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # config.py:115
     Row("EMPORIA_TESTNET_ASSET", "str", "", TEST, "scripts/testnet.py: the testnet asset (setdefault)."),  # scripts/testnet.py:146
     Row("EMPORIA_TESTNET_FACILITATOR_URL", "str", "", TEST, "scripts/testnet.py: the testnet facilitator (setdefault)."),  # scripts/testnet.py:144

@@ -62,7 +62,7 @@ safe_hook = _vdt.safe_hook
 
 try:
     from ._common import TOOL_PREFIX, data_of, home as _home, is_own_tool, make_folder, profile_config, setting as _setting
-    from . import turn_flight
+    from . import turn_flight, turn_table
 except ImportError:                                # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -75,6 +75,9 @@ except ImportError:                                # loaded as a bare file (test
     _spec = _ilu.spec_from_file_location("emporia_turn_flight", _Path(__file__).with_name("turn_flight.py"))
     turn_flight = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(turn_flight)
+    _spec = _ilu.spec_from_file_location("emporia_turn_table", _Path(__file__).with_name("turn_table.py"))
+    turn_table = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(turn_table)
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -151,15 +154,14 @@ _halted: OrderedDict[str, float] = OrderedDict()  # session or task id of a roun
 _stamped: dict[str, float] = {}                  # session id -> when its unattended entry was last refreshed
 _ended: OrderedDict[str, float] = OrderedDict()  # session ids whose turn ended: a late tool call re-makes nothing
 _MAX = 4096
-STATE_FILE, LOG_FILE = "autonomy.json", "autonomous-actions.jsonl"
+STATE_FILE, LOG_FILE = turn_table.STATE_FILE, "autonomous-actions.jsonl"
 JOURNAL_FILE = "turn-journal.jsonl"       # ids only: when a turn started, who started it, each tool it called and the verdict
 JOURNAL_MAX = 256_000
-TURN_TTL = 20 * 60          # a live entry older than this is ignored (a missed post_llm_call)
+TURN_TTL = turn_table.TURN_TTL          # a live entry older than this is ignored (a missed post_llm_call)
 #: How often a live unattended turn's entry is stamped again (each tool call, at most this often): its entry then
 #: never lapses while the turn runs, so a person's turn beside it is never read as this one.
-RESTAMP_S = 60
-#: The write count a re-made entry starts at (its old count was lost with it): over every budget, the closed way.
-SPENT = 1_000_000
+RESTAMP_S = turn_table.RESTAMP_S
+SPENT = turn_table.SPENT
 DAY = 24 * 3600
 _cron_call: Any = None      # `ctx.current_cron_execution`, where this Hermes has it (`session_facts.bind` sets it)
 
@@ -339,25 +341,10 @@ def _adopt_locked(session_id: str, task_id: str, parent: str, kinds: list[str]) 
 
 
 def _locked_update(fn) -> None:
+    """Run `fn(data)` on this profile's turn table (the one writer is `turn_table`)."""
     folder = data_dir()
     make_folder(folder)
-    with open(folder / f".{STATE_FILE}.lock", "a") as held:
-        try:
-            import fcntl
-            fcntl.flock(held, fcntl.LOCK_EX)
-        except ImportError:  # pragma: no cover
-            pass
-        path = folder / STATE_FILE
-        try:
-            data = json.loads(path.read_text())
-            if not isinstance(data, dict) or not isinstance(data.get("turns"), dict):
-                data = {"turns": {}}
-        except (OSError, ValueError):
-            data = {"turns": {}}
-        fn(data)
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(data))
-        os.replace(tmp, path)
+    turn_table.update(folder, fn)
 
 
 #: Labels that narrow the origin `rounds`: the table keeps the narrow word so a delegated child takes it too.
@@ -374,12 +361,10 @@ def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope:
     now = time.time()
 
     def apply(data: dict) -> None:
-        turns = {k: v for k, v in data["turns"].items()
-                 if isinstance(v, dict) and now - float(v.get("at", 0) or 0) < (6 * 3600 if v.get("origin") == "person" else TURN_TTL)}
-        turns[session_id or "?"] = {"origin": kind, "sender": sender[:80], "at": now, "writes": 0, "new_dms": [],
-                                    **({"kind": narrow} if narrow else {}), **({"scope": scope} if scope else {}),
-                                    **({"scheduled": True} if scheduled else {})}
-        data["turns"] = turns
+        turn_table.put(data, session_id or "?", {"origin": kind, "sender": sender[:80], "at": now, "writes": 0, "new_dms": [],
+                                                 **({"kind": narrow} if narrow else {}), **({"scope": scope} if scope else {}),
+                                                 **({"scheduled": True} if scheduled else {})}, now)
+        turns = data["turns"]
         if kind in ("relay", "rounds"):          # the overlap count (ROUNDS-RACE slice 0): who else is live as this turn starts
             others.extend(sorted(f"{v.get('origin')}{':' + v['kind'] if v.get('kind') else ''}" for k, v in turns.items()
                                  if k != (session_id or "?") and v.get("origin") in ("relay", "rounds")
@@ -409,17 +394,8 @@ def _restamp(session_id: str, kind: str) -> None:
             _stamped.pop(next(iter(_stamped)))
 
     def apply(data: dict) -> None:
-        entry = data["turns"].get(session_id)
-        if isinstance(entry, dict):
-            entry["at"] = now
-        else:
-            origin, narrow = _origin_of(kind)
-            # Only an unattended label is made again (the guard above), never a "person" one this code cannot prove;
-            # `read_foreign` is set: what the turn read before its entry was lost is not forgotten.
-            data["turns"][session_id] = {"origin": origin, "sender": origin, "at": now, "writes": SPENT,
-                                         "joins": SPENT, "new_dms": [], "read_foreign": True,
-                                         "held": {"readers": [], "places": [], "more": True, "n": 1},
-                                         **({"kind": narrow} if narrow else {})}
+        # Only an unattended label is made again (the guard above), never a "person" one this code cannot prove.
+        turn_table.stamp(data, session_id, now, _origin_of(kind))
     try:
         _locked_update(apply)
     except OSError:
@@ -436,7 +412,7 @@ def _end_turn(session_id: str) -> None:
                 _ended.popitem(last=False)
 
     def apply(data: dict) -> None:
-        data["turns"].pop(session_id or "?", None)
+        turn_table.end(data, session_id or "?")
     try:
         if (data_dir() / STATE_FILE).exists():
             _locked_update(apply)

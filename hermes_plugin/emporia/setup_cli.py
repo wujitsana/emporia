@@ -81,6 +81,13 @@ def runtime_dir() -> Path:
     return _common.data_of() / "runtime"
 
 
+def _root_refusal() -> str:
+    agents = [h.name for h in _common.profile_paths.all_agents(_hermes_root()) if not h.is_root]
+    own = ("; agent profiles here: " + ", ".join(agents) + f" (try `hermes -p {agents[0]} emporia ...`)") if agents else ""
+    return ("this is the root Hermes profile and Emporia is not set up in it, so nothing is written there. Give the agent a "
+            f"profile of its own: `hermes emporia setup --agent-profile NAME --relay URL`{own}")
+
+
 def source() -> dict:
     """The Emporia commit this release of the plugin runs."""
     try:
@@ -129,6 +136,10 @@ class SetupFailed(Exception):
 
 class NoRelease(SetupFailed):
     """This plugin build pins no commit of the runtime (a build before its first release)."""
+
+
+class NoAgentProfile(NoRelease):
+    """The runtime was to be fetched into the root Hermes profile, where Emporia is not set up: nothing is written there."""
 
 
 _TOOL_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TERM",
@@ -431,6 +442,9 @@ def install_runtime(say=print, target: Path | None = None) -> Path:
     if not (repo.startswith("https://") and _is_sha(sha) and (not tree or _is_sha(tree))):
         raise SetupFailed(f"{SOURCE_FILE.name} names no pinned commit (repo {repo!r}, sha {sha!r})")
     rt = target if target is not None and from_catalog(target) else runtime_dir()
+    if not _common.profile_paths.writable_root_ok(rt.parent.parent.parent):
+        # The root profile is no place for it (nothing of Emporia is written there): it goes into an agent's profile.
+        raise NoAgentProfile(_root_refusal())
     if _git_head(rt) not in ("", sha) and (updates := _plugins_disagree(rt, sha)):
         # Each agent profile holds its own copy of the plugin: moving the runtime they share would undo another's release.
         raise NoRelease("profiles that run this runtime hold different releases of the plugin (each has its own "
@@ -764,26 +778,40 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print("  ✗ No terminal to ask which relay to join: pass --relay URL (or `-- --relay-url URL`; the relay's https address). "
               "Nothing was set up.")
         return 2
+    made, installed_now = "", False
     try:
         rt = runtime()
         src = source()
         if rt is None or (from_catalog(rt) and (_git_head(rt) != src.get("sha") or not python_of(rt).exists())):
+            target = rt
+            if not _common.profile_paths.writable_root_ok(hermes_home()):
+                # Run from the root profile with no agent in it: the runtime is fetched into the agent's own profile,
+                # which is made first (nothing is written into the root).
+                if name == here:
+                    raise NoAgentProfile(_root_refusal().replace("Give the agent a profile of its own:", "`--here` would set up the root; give the agent a profile of its own:"))
+                if new and not _profile_exists(name):
+                    made = _create_profile(name)
+                    if not made:
+                        return 1
+                target = _common.profile_paths.for_profile(name, _hermes_root()).data / "runtime"
             # moves it to the pin (or, a runtime folder already at the pin with no packages yet,
             # just checks it out), verifies it (rule 3) and installs its packages
-            rt = install_runtime(target=rt)
+            rt = install_runtime(target=target)
         elif from_catalog(rt):
             verify_runtime(rt, src.get("sha", ""), src.get("tree", ""))      # rule 3: what runs is pinned
         if not python_of(rt).exists():
             raise SetupFailed(f"{rt} has no virtualenv: run `uv sync` there")
     except NoRelease as exc:
-        print(f"  ✗ {exc}. No profile was changed.")
+        _ = made == "made" and _remove_profile(name)
+        print(f"  ✗ {exc}. " + ("Nothing was written." if isinstance(exc, NoAgentProfile) else "No profile was changed."))
         return 1
     except SetupFailed as exc:
+        _ = made == "made" and _remove_profile(name)
         print(f"  ✗ {exc}")
         print("  Needs git, and uv or python3 with venv. No profile was changed.")
         return 1
     # Found by the end-to-end run: "(new)" was said of any profile but this one, made or not.
-    new = new and not _profile_exists(name)
+    new = new and (made == "made" or not _profile_exists(name))
     print(f"  Runtime: {rt}" + ("" if from_catalog(rt) else "  (a checkout)"))
     print(f"  Agent profile: {name}" + ("  (new)" if new else "  (existing)" if name != here else ""))
     extra = [*(args.rest or [])][1:] if (args.rest or [])[:1] == ["--"] else [*(args.rest or [])]
@@ -794,9 +822,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         extra = ["--relay-url", shown, *extra]
     # P296: a new profile gets the plugin before the agent is set up, so the restart
     # setup asks for last is the only one needed, and comes after everything it covers.
-    made, installed_now = "", False
     if new and from_catalog(rt):
-        made = _create_profile(name)
+        made = made or _create_profile(name)
         if not made or not _install_plugin_into(name):
             _ = made == "made" and _remove_profile(name)
             return 1
@@ -1159,6 +1186,9 @@ def cmd_passthrough(args: argparse.Namespace) -> int:
     if rt is None and args.emporia_command == "quickstart":
         # The two-minute trial can be step one: it fetches the runtime itself (the same pinned, verified install that
         # setup does; no profile is touched), and says so first.
+        if not _common.profile_paths.writable_root_ok(hermes_home()):
+            print(f"  ✗ {_root_refusal()}. Nothing was installed.")
+            return 1
         print("Fetching Emporia's runtime first (about 20 MB, github.com and PyPI), then the two-minute trial.")
         try:
             rt = install_runtime(target=None)
@@ -1214,4 +1244,8 @@ def dispatch(args: argparse.Namespace) -> int:
     if command is None:
         print(f"hermes emporia: no command {name!r}")
         return 2
-    return command(args)
+    try:
+        return command(args)
+    except _common.profile_paths.WrongProfile as exc:
+        print(f"  ✗ {exc}")
+        return 2

@@ -260,17 +260,26 @@ class Turn:
     scheduled: bool = False  # a scheduled run (Hermes's cron), whoever's standing it has: a person's marked job is one
 
 
+def _ttl(entry: dict) -> int:
+    """How long an entry is fresh: the turn table's rule (`turn_table.ttl_of`, shared with the plugin that writes it). A rule
+    that cannot be loaded gives the short one: a turn lapsing early is read as unknown, the closed way."""
+    try:
+        from emporia import turn_record
+        return turn_record.table().ttl_of(entry)
+    except Exception:  # noqa: BLE001
+        return TURN_TTL
+
+
 def _live(entries: dict, now: float) -> list[tuple[str, dict]]:
     out = []
     for key, v in entries.items():
         if not isinstance(v, dict):
             continue
-        ttl = PERSON_TTL if v.get("origin") == "person" else TURN_TTL
         try:
             at = float(v.get("at", 0))
         except (TypeError, ValueError):
             continue
-        if now - at < ttl:
+        if now - at < _ttl(v):
             out.append((key, v))
     return out
 
@@ -295,8 +304,12 @@ def current(now: float | None = None) -> Turn:
     if untracked_person():
         return Turn(False, "person", held=autonomy_writes.kept_held())
     folder = data_dir()     # a Hermes profile, or a table the person's hook wiring wrote beside the keys (`turn_record`: only with
-    if folder is None:      # its mark counts). Any other file beside the keys is the agent's own to write: no record, always autonomous
+    carried = None          # its mark counts). Any other file beside the keys is the agent's own to write: no record, always autonomous
+    if folder is None:
         folder = _record_folder()
+        # A turn record's entries end with their turns, and a label ends with its entry unless it is kept: what an earlier turn
+        # of this host opened is held by the next (`turn_record.end` carried it), as a host with no record holds it.
+        carried = autonomy_writes.kept_held() if folder is not None else None
     if folder is None:
         return Turn(True, "unknown", untracked=True, held=autonomy_writes.kept_held())
     try:
@@ -329,6 +342,7 @@ def current(now: float | None = None) -> Turn:
         held = None
         for _, e in auto:
             held = autonomy_writes.tighten(held, autonomy_writes.parse(e.get("held")) if "held" in e else None)
+        held = autonomy_writes.tighten(held, carried)
         return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign,
                     wakers=wakers, held=held)
     if not live:
@@ -340,6 +354,7 @@ def current(now: float | None = None) -> Turn:
         held = autonomy_writes.process_held()
         for _, e in live:
             held = autonomy_writes.tighten(held, autonomy_writes.parse(e.get("held")) if "held" in e else None)
+        held = autonomy_writes.tighten(held, carried)
         return Turn(False, "person", held=held, scheduled=any(v.get("scheduled") is True for _, v in live))
     return Turn(True, "unknown", held=autonomy_writes.kept_held())      # an origin this code does not know
 

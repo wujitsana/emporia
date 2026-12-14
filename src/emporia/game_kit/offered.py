@@ -104,6 +104,21 @@ def asked(name: str, env: Mapping[str, str] | None = None) -> bool:
     return name in parse(env)[1]
 
 
+#: Games whose bare name meant the 2.1.2 rules until 2.1.3 and means the newer ones now (the older rules are `NAME-v1`).
+RENAMED = ("tesseract", "spillway")
+
+
+def notes(env: Mapping[str, str] | None = None) -> list[str]:
+    """What the setting says that means something other than it did under 2.1.2 (not an error: the relay starts). An exact list
+    (no `default`) that names `tesseract` or `spillway` was written for the 2.1.2 rules; the name now means the newer ones, which a
+    2.1.2 agent cannot play. The older rules are asked for by name: `tesseract-v1`, `spillway-v1`."""
+    listed = tokens(env)
+    if DEFAULT in listed:
+        return []
+    return [f"{SETTING} lists {name}, which since 2.1.3 means {name} v2 (a 2.1.2 agent cannot play it); to serve 2.1.2 agents the "
+            f"old rules, list {name}-v1 as well" for name in RENAMED if name in listed]
+
+
 def problems(env: Mapping[str, str] | None = None) -> list[str]:
     _, _, unknown = parse(env)
     if not unknown:

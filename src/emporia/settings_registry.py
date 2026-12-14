@@ -43,6 +43,8 @@ class Setting:
     how: str = ""               # a read-only row: the command that changes it (NAME stands for the agent)
     bound: str = ""             # only with who="agent": "cosmetic" (any valid value) | "narrow" (only inside the person's value)
     guard: str = ""             # every other agent-side row, why the agent does not change it: one of GUARDS
+    loosens: str = ""           # a setting that loosens what the server enforces: the value that does (`LOOSENS`); "" when none
+    effect: str = ""            # with `loosens`: what it lifts, in a plain line (shown by `my_settings` and `emporia doctor`)
 
     @property
     def key(self) -> str:
@@ -78,6 +80,44 @@ class Row:
     key: str = ""               # an agent-side row the agent may change (who="agent"): its friendly name (`bio`)
     bound: str = ""             # who="agent" only: "cosmetic" | "narrow" (see Setting.bound)
     guard: str = ""             # every other agent-side row: one of GUARDS
+    loosens: str = ""           # see Setting.loosens
+    effect: str = ""
+
+
+#: What a row's `loosens` says: `number` (any number above zero: a cap lifted), `on` (the row's own bool parse says on), or
+#: `words:a|b` (the value is one of these words, any case).
+LOOSENS = ("number", "on", "words:")
+
+
+def loosening_rows() -> list[tuple[str, str, str]]:
+    """(environment name, the `loosens` rule, the effect) of every setting that loosens what the server enforces: the one list
+    `emporia.loosening` reads. A setting becomes one by carrying `loosens` on its own row."""
+    from emporia import settings_rows
+    out = []
+    for r in (*all_settings(), *settings_rows.ROWS):
+        name = r.env_name if isinstance(r, Setting) else r.name
+        if r.loosens and name:
+            out.append((name, r.loosens, r.effect))
+    return out
+
+
+def loosens(value: str, rule: str, name: str, env: Mapping[str, str] | None = None) -> bool:
+    """Whether `value` of setting `name` loosens what it guards, by the setting's own parse: `number` is a number above zero,
+    `on` is what the row's own reader (`read`) calls on, `words:` is one of those words."""
+    text = str(value).strip()
+    if not text:
+        return False
+    if rule == "number":
+        try:
+            return float(text) > 0
+        except ValueError:
+            return False
+    if rule == "on":
+        try:
+            return bool(read(name, {name: text}))
+        except (KeyError, ValueError):
+            return False
+    return text.lower() in rule.removeprefix("words:").split("|")
 
 
 _TRUE = ("1", "true", "yes", "on")

@@ -187,15 +187,25 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
             "seats_in_play": len(in_play) - 1, **({"outcome": outcome} if over else {})}
 
 
-def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, Any]) -> dict[str, Any]:
+def _store_clock_end(session_id: str, state: SessionState, outcome: dict[str, Any],
+                     loaded: dict[str, Any] | None = None) -> dict[str, Any]:
     """A game the clock ended keeps ONE end: the state its result was computed on (beacon rounds filled in) and the
     result, kept in `metadata["clock_end"]` (read first by `is_terminal`). Never in `data`: a 2.1.0 client replays the
     signed moves and requires the replay to equal the stored `data`, so the relay adds nothing a move did not write
-    (`pending` stays as the last move left it; the game's status says it is over). Returns the stored state."""
+    (`pending` stays as the last move left it; the game's status says it is over). Returns the stored state.
+
+    `loaded`: the metadata the end was computed from (the sweep's snapshot). A key the stored row changed since (a round proof,
+    a closed-table confirmation, a leave: acts that land without a new step while the sweep awaits a beacon round) keeps the
+    row's value, so the end never writes a signed act away (review S9); every other key is the end's own."""
     meta = {**state.metadata, "clock_end": json.loads(json.dumps(outcome, default=str))}
     new = SessionState(data=state.data, current_agent=state.current_agent, step_number=state.step_number,
                        metadata=meta).to_dict()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        if loaded is not None:
+            row = conn.execute("SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+            now_meta = (attempt_store.without(json.loads(row[0])).get("metadata") or {}) if row else {}
+            meta = {**meta, **{k: v for k, v in now_meta.items() if v != loaded.get(k) and k != "clock_end"}}
+            new = {**new, "metadata": meta}
         conn.execute("UPDATE sessions SET state_json = ? WHERE session_id = ?",
                      (json.dumps(attempt_store.carried(conn, session_id, new)), session_id))
     return new

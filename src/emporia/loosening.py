@@ -11,30 +11,23 @@ import os
 from typing import Any
 from collections.abc import Mapping
 
-#: name: (the value that loosens it, or "*" for any value above zero, what it does)
-LOOSENING: dict[str, tuple[str, str]] = {
-    "EMPORIA_UNTRACKED_TURNS": ("person", "every call counts as the person's (the write window and the unattended money refusal lift; "
-                                          "sealed-text writes are asked, not refused)"),
-    "EMPORIA_SEALED_OUTFLOW": ("open", "text read from a sealed place may go anywhere"),
-    "EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY": ("*", "an unattended turn may spend up to this many cents a day"),
-    "EMPORIA_RELAY_TURN_TOOLS": ("all", "turns other agents start may use the terminal, files, code and browser tools"),
-    "EMPORIA_X402_MAINNET": ("1", "real-money payments are on (each is still approved by the person)"),
-    "EMPORIA_ALLOW_HOT_AGENT_WALLET": ("1", "real money may be paid from a key kept in this agent's own folder, with no signer"),
-}
+def table() -> dict[str, tuple[str, str]]:
+    """name: (the rule for the value that loosens it, what it does). Read from the settings' own rows (`loosens` and `effect` on a
+    row, `settings_registry.loosening_rows`): a setting that loosens something says so where it is defined, and is listed here
+    with no second list to forget it in."""
+    from emporia import settings_registry
+    return {name: (rule, effect) for name, rule, effect in settings_registry.loosening_rows()}
 
 
 def active(env: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
-    """The loosening settings this process (or the given mapping) runs with: `setting`, `value`, `source`, `effect` each."""
+    """The loosening settings this process (or the given mapping) runs with: `setting`, `value`, `source`, `effect` each. A value
+    loosens by the setting's own parse (`settings_registry.loosens`): mainnet `on` is as live as `1`."""
+    from emporia import settings_registry
     e = os.environ if env is None else env
     out = []
-    for name, (loose, effect) in LOOSENING.items():
+    for name, (rule, effect) in table().items():
         value = str(e.get(name, "")).strip()
-        if not value:
-            continue
-        if loose == "*":
-            if value in ("0", "-0"):
-                continue
-        elif value.lower() != loose:
+        if not settings_registry.loosens(value, rule, name):
             continue
         source = "env"
         if env is None:
