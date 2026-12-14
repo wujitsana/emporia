@@ -222,7 +222,14 @@ def _fast_path(args: argparse.Namespace, name: str = "NAME") -> bool:
     """The first question of setup: take every recommended setting without asking each one."""
     from emporia import setup_choices as sc
     print(sc.paint("The recommended settings", "1"))
-    for line in sc.recommended_preview(no_channel=bool(getattr(args, "new_profile", False)), name=name):
+    now = ""
+    if not getattr(args, "new_profile", False) and name != "NAME":
+        from emporia.cli.common import profile_dir
+        from emporia.cli.wake import _notices_state
+        if (profile := profile_dir(name)) and (profile / "config.yaml").exists():
+            now = _notices_state(profile).get("choice") or ""
+    for line in sc.recommended_preview(no_channel=bool(getattr(args, "new_profile", False)), name=name,
+                                       notices_now=now):
         print(localize(line))
     if getattr(args, "relay_pick", "") == "local":
         print(sc.dim("  A relay on this machine: only your agents, testnet payments, no fee."))

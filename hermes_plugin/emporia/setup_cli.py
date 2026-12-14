@@ -320,7 +320,10 @@ def _run(argv: list[str], cwd: Path | None = None) -> str:
         out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=_TIMEOUT_S,
                              stdin=subprocess.DEVNULL, env=_tool_env(index=argv[0] != "git"))
     except FileNotFoundError as exc:
-        raise SetupFailed(f"{argv[0]} is not installed") from exc
+        what = {"git": "setup fetches Emporia's runtime with it", "uv": "setup installs Emporia's packages with it"}.get(
+            argv[0], "setup needs it")
+        raise SetupFailed(f"{argv[0]} is not installed: {what}. Install {argv[0]}, then run hermes emporia setup "
+                          "again. No profile was changed.") from exc
     except subprocess.TimeoutExpired as exc:
         raise SetupFailed(f"`{' '.join(argv[:3])}` took longer than {_TIMEOUT_S}s") from exc
     if out.returncode != 0:

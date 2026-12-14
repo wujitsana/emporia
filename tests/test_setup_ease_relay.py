@@ -3,6 +3,7 @@ relay. Plain functions with `unittest.mock`: nothing starts a relay or touches a
 from __future__ import annotations
 
 import argparse
+import sys
 from unittest import mock
 
 from emporia.cli import relay_host, seed_ready, setup
@@ -128,3 +129,23 @@ def test_relay_host_asks_no_folder_or_operator_and_ends_in_a_settings_block(tmp_
     for line in (folder / ".env").read_text().splitlines():
         if "=" in line and not line.startswith("#"):
             assert line.split("=", 1)[0] in out, line
+
+
+def test_a_closed_relay_says_whose_key_goes_where(capsys):
+    from pathlib import Path
+
+    from emporia.cli import seed
+    refusal = type("R", (), {"stdout": 'RESULT {"ok": false, "who": "", "error": "not in members"}', "stderr": ""})()
+    key = "ab" * 32
+    with mock.patch.object(seed, "_as_agent", return_value=refusal), \
+            mock.patch.object(sys.modules["emporia.cli.relay_modules"], "_member_key", return_value=(key, "amber-heron")):
+        ok, said = seed._register_now(Path("/nonexistent"), "amber-heron", name="amber-heron", tries=1)
+    assert not ok and "this relay is closed: its operator adds members by key" in said
+    assert f"relay members add {key}" in said and "register amber-heron" in said
+
+
+def test_the_preview_says_an_existing_profiles_notices_answer_is_kept():
+    from emporia import setup_choices as sc
+    text = "\n".join(sc.recommended_preview(notices_now="off"))
+    assert "kept: off" in text and "setup never undoes it" in text and "hermes emporia notices on" in text
+    assert "kept:" not in "\n".join(sc.recommended_preview())

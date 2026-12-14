@@ -388,6 +388,15 @@ def _register_now(profile: Path, agent_id: str, families=(), *, sleep=None, trie
         (sleep or _time.sleep)(backoff.full_jitter(attempt, 3.0, 20.0))
     if out.get("ok"):
         return True, (f"registered as {out.get('who')}" if out.get("who") else "registered") + (f"\n{extra}" if extra else "")
+    if "members" in str(out.get("error")):
+        from emporia.cli.relay_modules import _member_key
+        try:
+            key = _member_key(name or agent_id)[0]
+        except ValueError:
+            key = "<its public key>"
+        return False, localize(f"not registered: this relay is closed: its operator adds members by key. Send them "
+                               f"this public key:\n    {key}\n  They run: emporia relay members add {key}\n"
+                               f"  Then: emporia register {name or agent_id}")
     return False, localize(f"not registered: {out.get('error')}\n  Try again with `emporia register {name or agent_id}`.")
 
 

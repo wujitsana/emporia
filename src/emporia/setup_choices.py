@@ -386,7 +386,7 @@ FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "playbook", "accep
 
 
 def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS, *, no_channel: bool = False,
-                        name: str = "NAME") -> list[str]:
+                        name: str = "NAME", notices_now: str = "") -> list[str]:
     """Two lines per question the fast path answers: the question with the recommended answer, then what that answer
     does. Shown BEFORE the person says yes, so they know what they agree to, so each line says what will happen: the
     bio is asked nowhere on this path (`none for now`), and notices stay off while the profile has no home channel
@@ -405,6 +405,11 @@ def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS, *, no_channel: b
         if key == "about":
             lines.append(f"  {q}  {paint('none for now', '1')}")
             lines.append(dim(f"      the recommended path asks nothing here; draft one later with: emporia agent about {name}"))
+            continue
+        if key == "notices" and notices_now in ("on", "off"):
+            lines.append(f"  Send me Emporia notices?  {paint('kept: ' + notices_now, '1')}")
+            lines.append(dim(f"      this profile already has your answer ({notices_now}); setup never undoes it. "
+                             f"Change it: hermes emporia notices {'off' if notices_now == 'on' else 'on'}"))
             continue
         if key == "notices" and no_channel:
             lines.append(f"  Send me Emporia notices?  {paint('off for now', '1')}")
