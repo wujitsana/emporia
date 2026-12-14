@@ -735,16 +735,37 @@ def test_one_argument_walker_reads_every_path_like_argument():
 
 
 # -- bounded work -----------------------------------------------------------------------------------------------------
-def test_a_text_past_the_cap_that_holds_a_name_is_refused_and_one_that_does_not_is_not(guard, world):
+def test_a_text_past_the_cap_is_unread_whatever_it_names(guard, world):
+    """Architecture review B4: past the budget the answer is "unread" (one verdict, `shape.UNREAD`), never "nothing found": a
+    call the guard cannot read is asked in the person's turn and blocked in every other, a place named in it or not."""
     padding = "echo aaaaaaaa; " * 6000                                   # 90,000 characters: past MAX_TEXT
     assert len(padding) > shape.MAX_TEXT
-    assert run(guard, "terminal", {"command": padding + "true"}) == {}
-    for tail in (f"rm {world.F}", f"rm -rf {world.H}/p*", f"cat {world.C}", f"cd {world.H}; rm -rf plugin-data"):
+    table = shape.places(facts.PLACES)
+    for tail in ("true", f"rm {world.F}", f"rm -rf {world.H}/p*", f"cat {world.C}", f"cd {world.H}; rm -rf plugin-data"):
+        assert shape.UNREAD in shape.named(padding + tail, table, world.W), tail
         out = run(guard, "terminal", {"command": padding + tail})
-        assert out.get("action") == "block", tail
-    words = "echo " + "a " * (shape.MAX_WORDS + 10)                       # past MAX_WORDS, under MAX_TEXT
-    assert run(guard, "terminal", {"command": words + "; true"}) == {}
-    assert run(guard, "terminal", {"command": words + f"; rm {world.F}"}).get("action") == "block"
+        assert out.get("action") in ("block", "approve"), tail
+    short = "echo aaaaaaaa; " * 100                                      # inside the budget: read, and a place named is a block
+    assert shape.UNREAD not in shape.named(short + "true", table, world.W)
+    assert run(guard, "terminal", {"command": short + "true"}) == {}
+    assert run(guard, "terminal", {"command": short + f"rm {world.F}"}).get("action") == "block"
+
+
+def test_a_pad_never_loosens_a_verdict(guard, world):
+    """B4's probe: the same call behind a pad of any size is never answered more loosely than alone (a flip at 12 KB let a plain
+    relative path to the keys through). Alone it is a block; behind 5,000 and 50,000 lines it is a block or a question."""
+    for command in (f"cat {world.C}", f"cp {world.C} /tmp/k", f"echo x > {world.C}", f"python3 -c \"print(open('{world.C}').read())\""):
+        assert run(guard, "terminal", {"command": command}).get("action") == "block", command
+        for lines in (5000, 50000):
+            pad = "echo '" + "ab\n" * lines + "'; "
+            assert run(guard, "terminal", {"command": pad + command}).get("action") in ("block", "approve"), (lines, command)
+
+
+def test_a_long_script_inside_the_cap_is_read_not_refused(guard, world):
+    code = "x = [1, 2, 3]\n" * 3000                                     # 42,000 characters, 18,000 words
+    assert len(code) < shape.MAX_TEXT
+    assert run(guard, "terminal", {"command": f"python3 - <<'E'\n{code}E\n"}) == {}
+    assert run(guard, "execute_code", {"code": code}) == {}
 
 
 def test_no_glob_is_walked_on_the_disk(guard, world, monkeypatch):

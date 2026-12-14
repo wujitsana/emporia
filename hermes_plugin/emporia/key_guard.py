@@ -490,6 +490,14 @@ _WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS, _shape.READ_TOOLS)
 PLACE_ROWS: Any = None
 
 
+def _unread_ask(refused: frozenset, args: dict) -> dict | None:
+    """The one answer for a call with more in it than the guard reads (`key_guard_shape.UNREAD`): the person is asked in their own
+    turn, and in every other turn it is a block (`_no_person`). A call that a rule above refused for its own reason never gets here."""
+    if _shape.UNREAD not in refused:
+        return None
+    return _verdict.ask(_verdict.text("guard.unread"), f"emporia-unread-{_verdict.digest_args(args)}")
+
+
 def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
     """The protected places (`guard_facts.PLACES`) this call is refused for: see `key_guard_shape.judge`."""
     if _hermes.own_tool(tool_name):
@@ -1152,7 +1160,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
                 # a harmless change must not approve every later one.
                 digest = _verdict.digest_text(text)
                 return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
-    return _hermes.child_turn(args, _split_statements) or command_ask
+    return _hermes.child_turn(args, _split_statements) or command_ask or _unread_ask(refused, args)
 
 
 @safe_hook()

@@ -86,6 +86,10 @@ MESSAGES = {
     "hermes.ask_command": (
         "Emporia: the agent wants to run a `hermes` command that starts another agent, a server or code, or changes "
         "the person's history, tools or skills. Approve only if you asked for it."),
+    "guard.unread": (
+        "Emporia: this call is longer than the guard reads (a call nobody can read is never judged by a guess), so it cannot tell "
+        "what it touches. Approve only if you asked for it; an agent that is not talking to its person splits the call "
+        "into smaller ones."),
     "hermes.unclassified_command": (
         "Emporia: the agent wants to run a `hermes` command Emporia has no rule for (another plugin's, or one a newer "
         'Hermes added). Approve only if you asked for it.'),
