@@ -6,10 +6,19 @@ no label; and `-c "from emporia import autonomy; autonomy.untracked_person = lam
 rule is on the import, not on the forms: code or a command that imports or runs the runtime (`import emporia`, `from emporia`,
 `-m emporia...`, `emporia-mcp`, a dynamic import that names it or spells it from pieces, a script or path of the package) asks in
 the person's turn and is refused in any other. The `emporia` command keeps its own rules. Red at 8217b57b: every row of `LOADS`.
+
+Item 3, the runtime's half: `EMPORIA_UNTRACKED_TURNS=person` says every call is the person's, for a host with no turn record. A
+process that sets it (the agent's own code, one command's environment) must not turn a turn the table calls someone else's into the
+person's, so where a Hermes profile has a turn table (its plugin's hooks have run) the setting is ignored; a 2.1.2 host that
+set it with no table keeps working.
 """
 from __future__ import annotations
 
+import json
+import time
+
 import pytest
+from emporia import autonomy
 from tests.helpers import guard_corpus as gc
 
 PLUGIN = gc.ROOT / "hermes_plugin" / "emporia"
@@ -87,3 +96,57 @@ def test_the_question_is_per_command_so_one_yes_does_not_cover_another(guard):
     guard._no_person = lambda session_id, task_id: False
     first = guard.pre_tool_call("terminal", {"command": LOADS[0]})["rule_key"]
     assert first == guard.pre_tool_call("terminal", {"command": LOADS[0]})["rule_key"]
+
+
+# -- item 3: the setting and the turn table ---------------------------------------------------------------------------
+def _entry(origin: str) -> dict:
+    return {"origin": origin, "sender": origin, "at": time.time(), "writes": 0, "new_dms": []}
+
+
+@pytest.fixture()
+def profile(monkeypatch, tmp_path):
+    monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
+    monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "person")
+    return tmp_path
+
+
+@pytest.mark.parametrize("origin", ("rounds", "relay", "guest"))
+def test_a_turn_the_table_calls_unattended_stays_so_whatever_the_setting_says(profile, origin):
+    (profile / "autonomy.json").write_text(json.dumps({"turns": {"t": _entry(origin)}}))
+    assert not autonomy.untracked_person()
+    turn = autonomy.current()
+    assert turn.autonomous and turn.origin == origin
+
+
+def test_a_table_with_no_live_turn_is_unknown_not_the_person(profile):
+    (profile / "autonomy.json").write_text(json.dumps({"turns": {}}))
+    assert not autonomy.untracked_person()
+    turn = autonomy.current()
+    assert turn.autonomous and turn.origin == "unknown"
+
+
+def test_the_persons_own_turn_in_the_table_is_still_the_persons(profile):
+    (profile / "autonomy.json").write_text(json.dumps({"turns": {"t": _entry("person")}}))
+    assert autonomy.current().origin == "person" and not autonomy.current().autonomous
+
+
+def test_a_table_that_cannot_be_read_counts_as_a_table(profile):
+    (profile / "autonomy.json").mkdir()                                   # present, and no file: the closed way
+    assert not autonomy.untracked_person()
+    assert autonomy.current().autonomous
+
+
+def test_a_host_with_no_turn_table_keeps_the_setting_as_2_1_2_had_it(profile, monkeypatch):
+    """N-1: a plain MCP client in a profile whose hooks never ran, or a host with no profile at all."""
+    assert autonomy.untracked_person()
+    turn = autonomy.current()
+    assert not turn.autonomous and turn.origin == "person"
+    monkeypatch.setattr(autonomy, "data_dir", lambda: None)
+    assert autonomy.untracked_person() and not autonomy.current().autonomous
+
+
+def test_unset_or_another_value_is_never_the_person(profile, monkeypatch):
+    for value in ("", "off", "all"):
+        monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", value)
+        assert not autonomy.untracked_person()

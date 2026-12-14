@@ -117,7 +117,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_SIGNER_TOKEN", "str", "", AGENT, "Secret: the token for a signer apart."),  # signer_client.py:34
     Row("EMPORIA_SIGNER_URL", "str", "", AGENT, "The address of a signer apart."),  # signer_client.py:34
     Row("EMPORIA_SIGN_LIMITS", "list", "", AGENT, "Per-network signing limits, comma-separated."),  # signing.py:284
-    Row("EMPORIA_UNTRACKED_TURNS", "str", "", AGENT, "`person`: turns are the person's own, not counted against rounds."),  # autonomy.py:168
+    Row("EMPORIA_UNTRACKED_TURNS", "str", "", AGENT, "`person`: turns are the person's own, not counted against rounds. Ignored where the profile has a turn table."),  # autonomy.py
     Row("EMPORIA_VISIT_DENY", "list", "", AGENT, "Relays the agent never visits."),  # visits.py:40
     Row("EMPORIA_VISIT_POLICY", "str", "ask", AGENT, "ask, listed or linked; any other value reads as ask.", read="str_or"),  # visits.py:31
     Row("EMPORIA_VISIT_RELAYS", "list", "", AGENT, "Relays the agent may visit."),  # visits.py:36

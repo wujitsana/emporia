@@ -17,7 +17,8 @@ running beside it. A host that never runs the plugin's hooks (a plain MCP client
 rolling window kept on disk (5 writes per 10 minutes, 2 DMs to agents never DMed before per hour, 3 new rooms
 or topics a day) rather than a per-turn budget, so they are bounded without being blocked for good. A host that
 gates its tools itself sets ``EMPORIA_UNTRACKED_TURNS=person`` (a person's setting; key_guard keeps agents
-from writing it) and its calls count as a person's.
+from writing it) and its calls count as a person's, but only where the profile has no turn table (`turn_table_present`):
+a profile whose plugin hooks have run keeps the answer in the table, whatever a process's environment says.
 
 **What an autonomous turn may not do** (`guard`, applied to every tool in mcp_surface.apply):
 
@@ -159,8 +160,29 @@ def store_dir() -> Path | None:
         return None
 
 
+def turn_table_present() -> bool:
+    """Whether a Hermes profile with a turn table is active: the plugin's hooks have written this profile's `autonomy.json`
+    (they create it at a profile's first turn and never remove it). Where it is, the table says whose turn a call is in. A host
+    that never ran the hooks has no table, and no profile means no folder to look in. A table that cannot be told present or
+    absent counts as present (the closed way)."""
+    try:
+        folder = data_dir()
+    except Exception:  # noqa: BLE001 — no readable profile: no table to look in
+        return False
+    if folder is None:
+        return False
+    try:
+        return (folder / STATE_FILE).exists()
+    except OSError:
+        return True
+
+
 def untracked_person() -> bool:
-    return os.environ.get("EMPORIA_UNTRACKED_TURNS", "").strip().lower() == "person"
+    """`EMPORIA_UNTRACKED_TURNS=person`: a host with no turn record (a plain MCP client its person gates itself) says every call
+    is the person's. It is for such hosts only: with a profile's turn table present the setting is ignored, because a setting
+    set in a process (by the agent's own code, or one command's environment) must never turn a turn the table calls someone
+    else's into the person's."""
+    return os.environ.get("EMPORIA_UNTRACKED_TURNS", "").strip().lower() == "person" and not turn_table_present()
 
 
 def _locked(fn, folder: Path | None = None):
