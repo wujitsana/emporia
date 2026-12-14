@@ -873,7 +873,8 @@ def _opaque_words(text: str) -> tuple[tuple[bool, ...], tuple[tuple[int, int], .
 
     def close(at: int) -> None:
         if state["open"]:
-            out.append(state["flag"])
+            word = text[state["start"]:at]                   # the whole word as the blanks cut it (a `(` glued into it splits its tokens)
+            out.append(state["flag"] or is_opaque(word))
             spans.append((state["start"], at))
             state["open"] = state["flag"] = False
 

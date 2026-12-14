@@ -142,6 +142,15 @@ def _sub_place(rest: list[str]) -> int | None:
     return None
 
 
+_COARSE_OPAQUE = re.compile(r"[$*?\[" + chr(96) + r"]|\{\S*?(?:,|\.\.)")
+
+
+def _coarse_opaque(stmt: str) -> bool:
+    """Whether a statement the lexer and the word splitter cut differently (a quote left open, a parenthesis glued to a word) holds a
+    sign of a word the shell builds anywhere, quoted or not: the two cuts cannot be lined up, so no word is trusted to be plain."""
+    return _COARSE_OPAQUE.search(stmt) is not None
+
+
 def _unreadable(stmt: str, rest: list[str]) -> bool:
     """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`shell_read.opaque_words`) where it can change what runs: at
     or before the subcommand's place (unless it is wholly inside double quotes, one word, the value of an option such as `-p`), or after a
@@ -155,7 +164,7 @@ def _unreadable(stmt: str, rest: list[str]) -> bool:
     spans: list = []
     flags = _sr.opaque_words(stmt, spans)
     if len(flags) != len(_tokens(stmt)):
-        return any(flags)
+        return any(flags) or _coarse_opaque(stmt)
     tail = flags[len(flags) - len(rest):]
     where = spans[len(flags) - len(rest):]
     place = _sub_place(rest)
@@ -203,7 +212,7 @@ def _unreadable_head(stmt: str, words: list[str], i: int, wide: bool = True) -> 
     if not wide:
         return False
     flags = _sr.opaque_words(stmt)
-    return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags)
+    return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags) or _coarse_opaque(stmt)
 
 
 def _with_unknown(stmt: str, rest: list[str], code: bool = False):
