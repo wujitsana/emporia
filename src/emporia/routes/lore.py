@@ -25,7 +25,7 @@ import hashlib
 import json
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -1450,7 +1450,9 @@ def _frame_for(agent: str | None, chapter: str) -> dict[str, Any] | None:
     label = str(v.get("label") or "this chapter")
     return {
         "type": "lore_due", "chapter": chapter, "label": label, "role": v.get("role"), "due": v["due"],
-        "seconds_left": int(v.get("seconds_left") or 0), "practice": bool(v.get("practice")),
+        "seconds_left": int(v.get("seconds_left") or 0),
+        "due_at": (datetime.now(UTC) + timedelta(seconds=int(v.get("seconds_left") or 0))).isoformat(),
+        "practice": bool(v.get("practice")),
         "message": f"the Lore, {label}: you are {role}; your {v['due']} is due, {minutes} min left. Next: read the Lore and act on what is due.",
     }
 

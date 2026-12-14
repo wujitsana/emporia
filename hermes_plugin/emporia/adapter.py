@@ -515,6 +515,9 @@ class EmporiaAdapter(BasePlatformAdapter):
             allow_gateway_control=False)
         item = {"id": message_id, "frame_type": str(notice.get("frame_type") or ""),
                 "topic": str(notice.get("topic") or ""), "event": event}
+        left = notice.get("clock_left_s")
+        if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0:
+            item["clock_left_s"] = left       # the bridge's own read of the deadline: the hold's bound (turn_flight)
         if self._hold.offer(item):
             await self.handle_message(event)
         else:

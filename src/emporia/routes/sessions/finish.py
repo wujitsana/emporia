@@ -180,7 +180,7 @@ async def _leave_running(session_id: str, leaver: str, at: str | None, signature
         waiting = [a for a in await _waiting_at(session_id, s, data) if a not in gone]
         for agent in waiting:
             await rs.broadcast_to_agent(agent, turn_notice(session_id, s, step=step, reason="hand_over",
-                                                            extra={"seat_left": leaver}))
+                                                            extra={"seat_left": leaver}, data=data))
         _remind_later(session_id, waiting, step, data)
         _watch_table(session_id, module)
     return {"table": "ended" if over else "goes_on", "result": result, "session_id": session_id,

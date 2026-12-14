@@ -35,8 +35,8 @@ START_GRACE_S = 20
 GATE_WAIT_S = 60
 GATE_STEP_S = 5
 #: Frames that carry a move clock or a window: they go first, and a held one never costs its game the clock: it waits at
-#: most a third of the time left on it. The frames carry no deadline today (`your_turn` names the table and the step), so
-#: unless a notice says `clock_left_s` (seconds left when it arrived) the shortest clock a table may set is assumed:
+#: most a third of the time left on it. The bridge reads that from the frame's `due_at` (2.1.4 relays) and says it as
+#: `clock_left_s` (seconds left when it arrived); a relay that sends none (2.1.2) gets the shortest clock a table may set:
 #: `MOVE_BOUNDS[0]` = 30 s, a third of it 10 s.
 CLOCK_FRAMES = ("your_turn", "lore_due")
 SHORTEST_CLOCK_S = 30
@@ -152,7 +152,7 @@ class Hold:
         if notice.get("frame_type") not in CLOCK_FRAMES:
             return self._max
         left = notice.get("clock_left_s")
-        third = left / 3 if isinstance(left, (int, float)) and not isinstance(left, bool) and left > 0 else CLOCK_HOLD_S
+        third = left / 3 if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0 else CLOCK_HOLD_S
         return min(self._max, third)
 
     def _order(self) -> list[tuple[float, dict]]:

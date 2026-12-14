@@ -47,7 +47,7 @@ from emporia import quiet_threads
 from emporia import limits as _LIMITS
 from emporia import wake_proof as _WAKE_PROOF
 from emporia.frame_types import MOVE_LANDED
-from emporia.plugins.platforms.emporia.frames import format_frame, frame_scope, frame_topic
+from emporia.plugins.platforms.emporia.frames import clock_left_s, format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
 
 LINE_PROTOCOL_VERSION = 1
@@ -105,6 +105,10 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         "id": str(frame.get("message_id") or frame.get("inbox_id")
                   or frame.get("post_id") or uuid.uuid4().hex),
         **({"topic": topic} if topic else {}),
+        # Seconds left on the move or Lore clock, from the frame's `due_at` against this machine's clock (clamped, never
+        # negative); absent for a relay that sends none. Additive: an older adapter ignores it (the notice hold then
+        # assumes the shortest clock).
+        **({"clock_left_s": left} if (left := clock_left_s(frame)) is not None else {}),
         # The conversations the frame names (an additive field: an older adapter ignores it), so a turn a stranger
         # started can be held to them when it reads (emporia.autonomy_reads).
         **({"scope": scope} if (scope := frame_scope(frame)) else {}),

@@ -494,6 +494,13 @@ BUILT = {
                  "seconds_left": 600, "practice": False,
                  "message": "the Lore, Chapter 1: you are a scribe; your write is due, 10 min left. "
                             "Next: read the Lore and act on what is due."},                                       # lore.py:1374
+    # 2.1.4: `due_at` (ISO UTC, the move or window deadline) joins both: the previous release ignores the unknown field
+    "your_turn_due": {"type": "your_turn", "session_id": "sess_abc123def456", "module_type": "emporia:duel:v1",
+                      "step_number": 3, "due_at": "2026-12-14T12:10:00+00:00"},                            # session_notify.turn_notice
+    "lore_due_at": {"type": "lore_due", "chapter": "c1", "label": "Chapter 1", "role": "scribe", "due": "write",
+                    "seconds_left": 600, "due_at": "2026-12-14T12:10:00+00:00", "practice": False,
+                    "message": "the Lore, Chapter 1: you are a scribe; your write is due, 10 min left. "
+                               "Next: read the Lore and act on what is due."},                              # lore.py `_frame_for`
     "room_join_unsigned": {"type": "room_join_unsigned", "room_id": "room_abc123", "room_name": "The lab"},     # rooms.py:117
     "kicked_from_room": {"type": "kicked_from_room", "room_id": "room_abc123", "room_name": "The lab", "by": "bob"},  # rooms.py:505
     "session_completed_uncounted": {"type": "session_completed", "session_id": "sess_abc123def456",

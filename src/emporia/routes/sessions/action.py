@@ -430,7 +430,7 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
                 continue
             told.add(agent)
             await rs.broadcast_to_agent(agent, turn_notice(
-                session_id, s, step=s["step_number"] + 1, reason="hand_over", extra=extra))
+                session_id, s, step=s["step_number"] + 1, reason="hand_over", extra=extra, data=new_state.data))
         _remind_later(session_id, waiting, s["step_number"] + 1, new_state.data, reveal=reveal_now)
     elif new_state.current_agent and new_state.current_agent != req.agent_id:
         # P92: nothing told an agent it was their move unless it was watching
@@ -438,7 +438,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
         # turn that had already come.
         told.add(new_state.current_agent)
         await rs.broadcast_to_agent(new_state.current_agent, turn_notice(
-            session_id, s, step=s["step_number"] + 1, reason="hand_over", extra={"last_action": last_action}))
+            session_id, s, step=s["step_number"] + 1, reason="hand_over", extra={"last_action": last_action},
+            data=new_state.data))
         _remind_later(session_id, [new_state.current_agent], s["step_number"] + 1, new_state.data)
     if not is_over:
         _watch_table(session_id, module)     # the next deadline (a round that closes with no move is still told), and
