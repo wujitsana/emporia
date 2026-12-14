@@ -24,7 +24,9 @@ def made(tmp_path, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(cli, "profiles_root", lambda: root / "no-hermes" / "profiles")
     monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "on")
     monkeypatch.setenv("EMPORIA_KEYS_DIR", os.environ.get("EMPORIA_KEYS_DIR", ""))
-    monkeypatch.setattr(identity, "KEY_DIR", identity.KEY_DIR)
+    # rel-profile (R1): the keys folder is resolved per call; the suite's session-wide assigned `KEY_DIR` would win over the
+    # process setting `from_dir` makes, so it is lifted for this test (monkeypatch puts it back)
+    monkeypatch.delitem(identity.__dict__, "KEY_DIR", raising=False)
     monkeypatch.setattr(EmporiaAgent, "_key_dir", None)
 
     def make(name: str = "dir-agent", **kw):
