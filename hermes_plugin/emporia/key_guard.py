@@ -483,7 +483,8 @@ def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
     if _hermes.own_tool(tool_name):
         return frozenset()                                 # Emporia's own tools are the runtime
     table = _shape.places(_facts.PLACES, _DATA_WRITABLE)
-    return _shape.judge(tool_name, args, workdir, table, FILE_WRITE_TOOLS, extra_paths=_hermes.patch_paths(args))
+    return _shape.refused(_shape.judge(tool_name, args, workdir, table, FILE_WRITE_TOOLS,
+                                       extra_paths=_hermes.patch_paths(args)))
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
@@ -846,15 +847,17 @@ def _variants(text: str, workdir: str = ""):
         yield _normal(_TOKEN.sub(lambda m: f"{base}/{m.group(1)}", rest))  # noqa: B023 — the closure runs inside the same iteration that defines it
 
 
-def _strings(value: Any):
+def _strings(value: Any, depth: int = 0):
     if isinstance(value, str):
         yield value
+    elif depth > _shape.MAX_ARG_DEPTH:
+        yield _shape._dump(value)                          # past the cap: the rest as one text, never a deeper walk
     elif isinstance(value, dict):
         for v in value.values():
-            yield from _strings(v)
+            yield from _strings(v, depth + 1)
     elif isinstance(value, (list, tuple)):
         for v in value:
-            yield from _strings(v)
+            yield from _strings(v, depth + 1)
 
 
 #: `hermes cron create|edit|...` (any profile flag in between): a job is a fresh agent turn.
@@ -883,7 +886,7 @@ def _touches_jobs_file(tool_name: str, args: dict, workdir: str) -> bool:
     terminal or code write to it is the shell reading's (read here only by what the job calls say)."""
     if tool_name not in _WRITE_TOOLS:
         return False
-    named = [value for _, value in _shape.path_values(args)]
+    named = _shape.paths_of(args)                          # path arguments only: a command or code is no path (review B-1)
     for patch in _strings(args.get("patch")):
         for m in _hermes._PATCH_PATHS.finditer(patch):
             named += _hermes.arrow_parts(m.group(1))
@@ -939,7 +942,10 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
     put `emporia` commands that change keys, wallets, limits or roles to the
     operator (Hermes's approval prompt — the agent cannot answer it). A call stopped because only a person does it
     is also counted, for the person's notices."""
-    answer = _decide(tool_name, args)
+    try:
+        answer = _decide(tool_name, args)
+    except RecursionError:                                 # a call nested past Python's own limit: refused, never let through
+        answer = {"action": "block", "message": BLOCKED}
     if answer and answer.get("action") == "approve":
         if _no_person(session_id, task_id):
             answer = _job_outside(tool_name, args) or _not_asked(answer, args)

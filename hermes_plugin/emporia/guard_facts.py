@@ -42,7 +42,9 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
     at        where it lies below a Hermes home (the profile's folder, and the root install's).
     folder    True: a folder, and every path under it; False: the one file.
     read      True: a simple reader may read it (`cat`, `grep`, `ls`, the file-reading tools). False: nothing reads it.
-    above     True: a command that names a folder holding it (below the Hermes install's root) names it too.
+    above     True: a command that names a folder holding it (below the Hermes install's root) names it too. For
+              a place no one reads (`read: False`, the keys) that holder passes only as a names-only reader (`ls`,
+              `stat`, `du`, `find` with tests only), never as a command that prints contents or recurses.
     tails     the ends of a path that name it wherever the home is (another profile, a home this process does not
               know); for a file the path ends with one, for a folder the path holds one. `*` is one folder name: a
               project's own `config.yaml` is not Hermes's, the one right in a `.hermes/` or a `profiles/NAME/` is.
@@ -56,8 +58,9 @@ FOLDERS = (
     {"folder": "plugin-data", "path": "<profile>/plugin-data/emporia/",
      "says": "`plugin-data/emporia/`, the plugin's own data folder. The key guard refuses an agent's tools any command "
              "or code that names a path under it, or runs inside it, unless the whole command is a plain reader with "
-             "plain arguments (`cat`, `grep`, `ls`, `tail`, `jq` and the like, alone or piped into each other: "
-             "reading stays free), and any file tool aimed at it that is not a reading tool on the guard's exact "
+             "plain arguments (`cat`, `grep`, `ls`, `tail`, `jq` and the like, alone or piped into each other, "
+             "after a plain `cd`, inside `if`/`test`, with an input redirect or an output to a new file that names "
+             "no place, or `cp` of a place out to such a file: reading stays free), and any file tool aimed at it that is not a reading tool on the guard's exact "
              "list (Hermes's `read_file` and `search_files`, the filesystem server's readers). A command over a "
              "folder that holds it (the Hermes home, `~`, `/`) names it too. The same rule keeps the profile's "
              "`config.yaml` and `cron/jobs.json` (the sanctioned way to change a setting no guard holds is "
@@ -68,7 +71,9 @@ FOLDERS = (
              "message log, outside the keys folder, so a key backup never sweeps it up)"},
     {"folder": "keys", "path": "<profile>/home/.hermes/keys/",
      "says": "the keys folder (`<profile>/home/.hermes/keys/`, or where `EMPORIA_KEYS_DIR` points), which the key "
-             "guard keeps from the agent's tools altogether. Beside the keys it holds what the agent's own client "
+             "guard keeps from the agent's tools altogether (a folder that holds it, the Hermes home or `~`, may be "
+             "listed by name, and a command there may read the files it is given, but nothing that walks the folder "
+             "or prints what lies in it as a whole). Beside the keys it holds what the agent's own client "
              "remembers, so that a relay cannot tell it otherwise later"},
     {"folder": "console", "path": "<profile>/home/.hermes/emporia-console/",
      "says": "the console's socket folder beside the keys folder (`<profile>/home/.hermes/emporia-console`, mode "
@@ -81,7 +86,7 @@ FOLDERS = (
 )
 
 PLACES = (
-    {"place": "keys", "at": ("home/.hermes/keys",), "folder": True, "read": False, "above": False,
+    {"place": "keys", "at": ("home/.hermes/keys",), "folder": True, "read": False, "above": True,
      "tails": (".hermes/keys",), "hints": (), "code": (),
      "why": "the agent's keys: never read, printed or changed by its own tools"},
     {"place": "config", "at": ("config.yaml", "config.yml"), "folder": False, "read": True, "above": True,

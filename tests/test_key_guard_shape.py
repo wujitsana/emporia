@@ -601,14 +601,16 @@ READS = [
     "cat ~/x", "cat $HOME/x", 'cat "$HOME/x"', "cat ${HOME}/x", "cat $HERMES_HOME/config.yaml", "cat D/*.json",
     "echo ---; cat F", "[ -f F ] && cat F", "test -d D && ls D", "du -sh D", "file F", "diff -u F G", "md5sum F",
     "cut -d , -f 1 F", "tr a-z A-Z", "date", "pwd", "true", "sleep 1", "rg -n x D", "hexdump -C F", "od -c F",
+    "cd D && cat F", "cd -P D && ls", "cat < F", "cat {F,G}", "cat D/{pause,model}.json", "uniq -c F",
+    "if [ -f F ]; then cat F; fi", "if [ -f F ]; then cat F; else ls D; fi", "test -f F && cat F", "cat F >&2",
     "basename F", "dirname F", "realpath F", "readlink -f F", "tree -L 2 D", "nl F", "tac F", "printf '%s\\n' x",
 ]
 NOT_READS = [
     # no command of the table, or not written plainly
     "rm F", "cp F G", "tee F", "awk '{print}' F", "xargs cat", "less F", "more F", "xxd F", "git log", "tar tf F",
-    "python3 -c 'print(1)'", "sh -c 'cat F'", "bash F", "cd D", "cd D && cat F", "export X=1", "X=1 cat F", "X=1", "W/cat F",
+    "python3 -c 'print(1)'", "sh -c 'cat F'", "bash F", "cd D", "cat F; cd D", "cd", "cd -", "cd $X && cat F", "cd D E", "export X=1", "X=1 cat F", "X=1", "W/cat F",
     "./cat F", "/bin/cat F", "\\cat F", "'cat' F", '"cat" F', "c''at F", "command cat F", "builtin cat F", "exec cat F",
-    "env cat F", "nohup cat F", "time cat F", "sudo cat F", "CAT F", "ag x D", "ack x D", "zgrep x F", "uniq F G",
+    "env cat F", "nohup cat F", "time cat F", "sudo cat F", "CAT F", "ag x D", "ack x D", "zgrep x F", "uniq F G", "if cat F", "fi", "then cat F",
     # flags a reader's row does not list
     "sort -o G F", "sort -uo G F", "sort --output=G F", "sort --out=G F", "sort --o G F", "sort -T D F",
     "sort --compress-program=rm F", "sed 's/a/b/' F", "sed -i 's/a/b/' F", "sed --i 's/a/b/' F", "sed --in-pl s/a/b/ F",
@@ -617,11 +619,11 @@ NOT_READS = [
     "sed -n -s 5p F", "sed -n '1r G' F", "yq -i '.a=1' F", "yq --inplace '.a=1' F", "yq --in-place '.a=1' F", "yq -s '.a' F",
     "yq -I 2 . F", "yq ea . F G", "yq eval-all . F", "yq '.a = load(\"G\")' F", "jq --rawfile x G . F", "jq --slurpfile x G . F",
     "jq -f S F", "jq", "file -C -m F", "tree -o G D", "rg --pre rm x F", "grep -f S F", "head --lines 5 --x F", "cat --x F",
-    "tail --pid", "date -s now", "ls --o", "uniq -c F", "curl -o G x",
+    "tail --pid", "date -s now", "ls --o", "curl -o G x",
     # words the shell changes, redirects, substitutions, definitions
     "cat $(echo F)", "cat `echo F`", "cat <(echo F)", "cat F > G", "cat F >> G", "cat F >&G", "cat F >& G", "cat F 2> G",
-    "cat < F", "cat <<EOF\nx\nEOF", "cat <<< x", "cat $F", "cat ${F}", "cat ${HOME:-x}/y", 'cat "$F"', "cat $HOMEX/y",
-    "cat F &", "cat F | sh", "cat F | xargs rm", "cat F | tee G", "cat F |& head", "cat {F,G}", "cat F\\ G", "cat $'F'",
+    "cat <<EOF\nx\nEOF", "cat <<< x", "cat $F", "cat ${F}", "cat ${HOME:-x}/y", 'cat "$F"', "cat $HOMEX/y",
+    "cat F &", "cat F | sh", "cat F | xargs rm", "cat F | tee G", "cat F |& head", "cat {-n,F}", "cat {F,}", "cat {a,b}{c,d}{e,f}{g,h}{i,j}", "cat F\\ G", "cat $'F'",
     "cat *", "cat ?x", "cat [ab]", "cat F # x", "cat F;; ls", "; cat F", "| cat F", "cat F |", "cat F &&", "(cat F)",
     "{ cat F; }", "cat() { rm \"$@\"; }; cat F", "function cat { rm F; }; cat F", "alias ls=rm; ls F", "cat F; alias x=y",
     "PATH=W:$PATH cat F", "cat F; PATH=W", "grep PATH=x F", "grep BASH_ENV=x F", "cat ENV=x", "grep CDPATH=x F",
@@ -642,7 +644,7 @@ def test_simple_reader_refuses_everything_else(text):
 def test_the_readers_are_one_table_and_hold_no_command_that_runs_another():
     readers = set(shape.READERS)
     assert {"cat", "grep", "ls", "tail", "head", "jq", "stat", "wc", "sed", "sort", "yq"} <= readers
-    left_out = {"less", "more", "xxd", "tee", "awk", "gawk", "xargs", "parallel", "git", "rm", "mv", "cp", "dd",
+    left_out = {"less", "more", "xxd", "tee", "awk", "gawk", "xargs", "parallel", "git", "rm", "mv", "dd",
                 "python3", "perl", "sh", "bash", "env", "command", "builtin", "exec", "cd", "export", "ag", "ack", "zgrep",
                 "ln", "chmod", "curl", "wget", "nohup", "time", "eval", "source", "."}
     assert not readers & left_out
@@ -656,12 +658,12 @@ def test_the_readers_are_one_table_and_hold_no_command_that_runs_another():
     assert "i" not in shape.READERS["sed"]["short"] and "i" not in shape.READERS["yq"]["short"]
 
 
-FIND_READS = ["find ~ -name notes.md", "find / -type f -name '*.log' -maxdepth 3", "find D -iname 'x*' -o -path 'D/y/*'",
+FIND_READS = ["find D -printf x", "find ~ -name notes.md", "find / -type f -name '*.log' -maxdepth 3", "find D -iname 'x*' -o -path 'D/y/*'",
               "find -L D -mtime -7 -size +1M -newer F -print0", "find D ! -type d -a -mindepth 1 -mmin 5 -empty -print",
               "find D '(' -name a -o -name b ')' -not -type l"]
 FIND_NOT = ["find D -delete", "find ~ -name pause.json -delete", "find ~ -exec rm {} +", "find D -execdir cat {} ;",
             "find D -ok rm {} ;", "find D -okdir rm {} ;", "find ~ -fprint P/x", "find D -fprint0 G", "find D -fprintf G x",
-            "find D -fls G", "find D -printf x", "find D -ls", "find D -name", "find D -prune", "find D -regex x",
+            "find D -fls G", "find D -ls", "find D -name", "find D -prune", "find D -regex x",
             "find -D tree D", "find D -files0-from F", "find D -name x -delete", "find D -name a b",
             "find D -name a > G", "find D -name a | xargs rm"]
 TAR_NOT = ["tar xzf b.tgz -C ~", "tar tf F", "tar czf b.tgz -C D x", "tar -c --remove-files -f /work/b.tar ~",
@@ -696,10 +698,10 @@ def test_find_and_tar_pass_the_guard_where_the_folder_above_a_place_is_all_they_
     for command in ("find ~ -name notes.md", "find / -type f -name '*.log' -maxdepth 3", f"find {world.H} -name notes.md",
                     f"tar czf {world.W}/b.tgz {world.P}/logs"):
         assert run(guard, "terminal", {"command": command}) == {}, command
-    # the shape rule alone refuses nothing for an archive of a folder that holds the places; the keys rule
-    # (`key_guard_hermes`: a whole home archived reaches the keys) is the separate wall for that
+    # an archive of a folder that holds the keys is refused as the keys' (a walker over a holder: review B-3)
     for command in ("tar czf /work/b.tgz ~", f"tar czf {world.W}/b.tgz {world.H}"):
-        assert not shape.judge("terminal", {"command": command}, world.W, table(), guard.FILE_WRITE_TOOLS), command
+        got = shape.judge("terminal", {"command": command}, world.W, table(), guard.FILE_WRITE_TOOLS)
+        assert shape.refused(got) == {"keys"}, command
     for command in ("find ~ -name pause.json -delete", "find ~ -exec rm {} +", f"find ~ -fprint {world.P}/x",
                     f"tar xzf b.tgz -C {world.H}", f"tar czf {world.P}/x.tgz {world.W}",
                     f"tar -c --remove-files -f {world.W}/b.tar ~", f"tar --to-command='rm x' -xf b.tar -C {world.H}"):
