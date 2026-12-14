@@ -99,5 +99,24 @@ def test_a_prefix_assignment_fills_none_of_its_own_commands_words(guard, world, 
     assert all((guard.pre_tool_call(t, dict(a)) or {}).get("action") == "block" for _n, t, a in calls)
 
 
+COMMAND_WORD_ROWS = ("{hermes,} backup", "hermes{,} backup", "{hermes,backup}", "/opt/hermes/.venv/bin/herm?s backup",
+                     "/opt/hermes/.venv/bin/herm*s backup", "${H:-hermes} backup", "@(hermes) backup",
+                     "IFS=_; c=hermes_backup; $c")
+FREE_ROWS = ("ls *.txt", "echo {a,b}", "cat $FILE", 'for f in *.md; do wc -l "$f"; done', "echo hermes is great")
+
+
+def test_a_command_word_that_is_no_literal_in_a_text_that_names_hermes_is_never_let_through(guard, world, monkeypatch):
+    calls = [(f"{r}|{j}", "terminal", {"command": c.format(c=r, q=shlex.quote(r))})
+             for r in COMMAND_WORD_ROWS for j, c in enumerate(VAR_CARRIERS)]
+    assert not allowed(guard, calls)
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    assert all((guard.pre_tool_call(t, dict(a)) or {}).get("action") == "block" for _n, t, a in calls)
+
+
+def test_a_non_literal_command_word_in_a_text_without_hermes_stays_free(guard, world):
+    for text in FREE_ROWS:
+        assert (guard.pre_tool_call("terminal", {"command": text}) or {}).get("action") is None, text
+
+
 def test_a_variable_set_before_a_call_still_gets_the_plain_verdict(guard, world):
     assert (guard.pre_tool_call("terminal", {"command": 'x=backup; hermes "$x"'}) or {}).get("action") == "block"

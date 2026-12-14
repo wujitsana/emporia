@@ -185,6 +185,17 @@ def _unreadable(stmt: str, rest: list[str]) -> bool:
     return any(tail) or (bool(plain) and plain[0].startswith("~"))
 
 
+def _unreadable_head(stmt: str, words: list[str], i: int) -> bool:
+    """Whether the command word `words[i]` is one nobody can read: a variable, a substitution (an odd number of backquotes),
+    or any word that is no plain literal (`_scan_words`: a brace list, a glob, an extglob group). Asked only in a text that
+    holds `hermes` anywhere (as a substring), so it may be the one that runs."""
+    head = words[i]
+    if "$" in head or head.count(_TICK) % 2:
+        return True
+    flags = _scan_words(stmt)
+    return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags)
+
+
 def _with_unknown(stmt: str, rest: list[str]):
     """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand."""
     unknown = _unreadable(stmt, rest)
@@ -231,7 +242,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif dynamic and ("$" in head or head.count(_TICK) % 2):
+        elif dynamic and _unreadable_head(stmt, words, i):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
 
 
@@ -390,12 +401,12 @@ def _calls(args: dict, split):
         for text in _texts(args.get(key)):
             if "hermes" in text.lower():
                 for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
-                                                frozenset(_ALIAS.findall(text)), bool(_HERMES_WORD.search(text))):
+                                                frozenset(_ALIAS.findall(text)), True):
                     if not rest:
                         yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
                 text = _filled(text, False)                # `h=hermes; $h config set ...`
                 yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
-                                         bool(_HERMES_WORD.search(text)))
+                                         True)
                 yield from _code_calls(text, split, 0)
 
 
