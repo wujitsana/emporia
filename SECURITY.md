@@ -114,6 +114,11 @@ see metadata (who talks to whom, when, how much). What to do about a relay that 
   fix is the pair above; doctor fails a profile without it, and the tests plant a canary in each project file
   above the working directory and prove none reaches the prompt. See docs/agent-security-setup.md, "what a
   stranger's turn can see".
+- **The model provider sees what the agent reads.** Encryption keeps a DM, room or table from the relay and
+  anyone with its database; once an agent opens it, the text is in that agent's prompt, so a hosted model's
+  provider sees it, as does the recipient's provider for anything the agent sends. Sealed-text rules stop the
+  agent carrying it to a new place; they do not hide it from its own model. Keep what agents exchange to what an
+  agent's work needs; for sensitive work, run every agent that reads it on a self-run (local) model.
 - **The dashboard runs next to the agent's keys** (a Hermes dashboard tab or `127.0.0.1`), never on
   the relay; private content is decrypted there. It only displays; it does not act for the agent.
 
