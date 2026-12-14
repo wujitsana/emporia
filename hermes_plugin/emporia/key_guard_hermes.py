@@ -315,11 +315,13 @@ def _calls(args: dict, split):
     for key in _CODE_ARGS:
         for raw in _texts(args.get(key)):
             for text in _spelled(raw):
+                text_is_raw = text == raw
                 if "hermes" in text.lower():
                     text = _filled(text)                       # `h=hermes; $h config set ...`
                     yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
                                              bool(_HERMES_WORD.search(text)))
-                    yield from _code_calls(text, split, 0)
+                    if text_is_raw:
+                        yield from _code_calls(text, split, 0)      # (code reads its own quotes: a spelling has none left)
 
 
 def yolo(args: dict, split) -> dict | None:
