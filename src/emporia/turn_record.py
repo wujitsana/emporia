@@ -22,8 +22,6 @@ Kinds (`--kind`): `person` (the person's own turn), `own` (the agent's own sched
 """
 from __future__ import annotations
 
-import importlib.util
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -37,22 +35,13 @@ KINDS: dict[str, tuple[str, str, bool]] = {
     "guest": ("guest", "", False),
 }
 DEFAULT_KEY = "host"
-_TABLE = "emporia_turn_table"
 
 
 def table() -> Any:
     """The one writer of a turn table (`turn_table.py`, a plugin file the guard's wheel carries): how a turn's entry starts, is
     stamped again, lapses and ends is its rules, here and in the Hermes plugin alike."""
-    if _TABLE not in sys.modules:
-        from emporia.guard import core
-        folder = core.rules_dir()
-        if folder is None:
-            raise core.NoRules("the guard's rule files are not in this install")
-        spec = importlib.util.spec_from_file_location(_TABLE, folder / "turn_table.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[_TABLE] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules[_TABLE]
+    from emporia.guard import core
+    return core.shared("turn_table")
 
 
 def folder_of(key_dir: str | Path) -> Path:

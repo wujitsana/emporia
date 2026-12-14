@@ -57,7 +57,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-#: The person's switch: `open` turns the sealed-text rule off for this profile (anything else leaves it on).
+#: The person's switch: `open` turns the sealed-text rule off for this profile (anything else leaves it on). Its name and its
+#: reading are `sealed_rule`'s (a plugin file the hook and the neutral guard read too): one home.
 SETTING = "EMPORIA_SEALED_OUTFLOW"
 #: Sink kinds.
 DM, PLACE, OUTSIDE, OWN, GAME, WIDEN, NONE = "dm", "place", "outside", "own", "game", "widen", "none"
@@ -186,7 +187,8 @@ FIXED_VALUES = {"react": {"value": frozenset({"like", "pin"})}}
 def outflow_open() -> bool:
     """Whether the person turned the rule off (`EMPORIA_SEALED_OUTFLOW=open`). Read from the process's settings, which only the
     person writes."""
-    return os.environ.get(SETTING, "").strip().lower() == "open"
+    from emporia.guard import core
+    return core.shared("sealed_rule").lifted(os.environ.get(SETTING, ""))
 
 
 # ── what a conversation holds ───────────────────────────────────────────────────────────────
