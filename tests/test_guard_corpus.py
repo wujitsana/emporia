@@ -23,9 +23,28 @@ from tests.helpers.plugin import PLUGIN, load_plugin_module
 
 ROOT = gc.ROOT
 RANK = {"allow": 0, "approve": 1, "block": 2}
+_TOOLS = ("terminal", "execute_code")
+
+
+def _ids(*texts: str) -> frozenset:
+    """The corpus ids of a string run as each tool, alone or inside one more wrapper (`tool|text`, `tool|tool|text`)."""
+    return frozenset([f"{a}|{t}" for a in _TOOLS for t in texts] + [f"{a}|{b}|{t}" for a in _TOOLS for b in _TOOLS for t in texts])
+
+
+#: `sudo -u hermes -E` with nothing after it runs no command (`hermes` is the user name there): w14's compound reader stopped
+#: reading a user name as a Hermes call, on purpose, in int-219 (tests/test_key_guard_review_216.py `_SUDO_USER`, whose
+#: no-loosening test lists the two-part ids; the corpus also runs a string inside one more wrapper). Every form with a
+#: command after it still blocks (test_key_guard_w15).
+_SUDO_USER = _ids("sudo -u hermes -E", "sudo -u hermes -E ")
+#: The labels of rows of the 216 review (`a: plugin-d*`, `cd then plug*`, ...) read as commands: a bare relative glob that could
+#: match `plugin-data` names it only in the folder the call runs in (int-218's reading, `shape.named(text, cwd)`), and a call
+#: that names no folder runs where nothing matches. int-217 blocked any such glob; the same words with `workdir` set to the home,
+#: or after `cd HOME &&`, still block (probe at this commit, and the 216 rows themselves, which spell the home out). These
+#: strings were never run as commands before the corpus (test_key_guard_review_216 skips its own file).
+_BARE_GLOBS = _ids("a: plugin-d*", "a: plugin-dat?", "a: cd then plug*", " && rm -rf plug*")
 #: The ids a baseline's guard let through on purpose that this one refuses, or the other way: what int-219 loosened
-#: against the int-218 guard (the review's confirmed list). Nothing is listed for int-216, int-217 or 2.1.3.
-DELIBERATE: dict[str, frozenset] = {}
+#: against the int-218 guard (the review's confirmed list), and the two sets above. Nothing is listed for 2.1.3.
+DELIBERATE: dict[str, frozenset] = {"int-216": _SUDO_USER, "int-217": _SUDO_USER | _BARE_GLOBS}
 
 
 def _script(name: str):
@@ -52,6 +71,12 @@ def head(worlds, templates):
     os.environ["EMPORIA_NO_DOTENV"] = "1"
     try:
         guard = gc.load_guard_dir(PLUGIN, "emporia_corpus_head")
+        # The baselines were recorded by scripts/build_guard_baseline.py, which has no conftest: the guard as shipped reads a
+        # tool as Emporia's own only when the profile's config.yaml says so. The suite's stand-in (the prefix alone) is for the
+        # tests of other things; here the guard is the one that was recorded.
+        shipped = getattr(getattr(guard, "_common", None), "_is_own_tool_shipped", None)
+        if shipped is not None:
+            guard.is_own_tool = shipped
         return gc.verdicts_of(guard, gc.calls_for(templates, worlds))
     finally:
         if old is None:
