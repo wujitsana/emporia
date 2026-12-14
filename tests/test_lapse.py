@@ -433,6 +433,7 @@ def test_a_seat_that_changed_its_key_cannot_get_the_relay_to_keep_a_lapse_the_re
     keys = _keys()
     old = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
     changed = "2026-12-10T00:00:00+00:00"
+    NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)         # the checker's clock is handed in (lapse.py reads none)
     key_a = identity.SigningKey(keys["A"][1], [{"key": old, "from": "", "until": changed},
                                                 {"key": keys["A"][1], "from": changed, "until": ""}])
     session = {**_session(), "creation": {"creator": "A", "joins": {"A": {"at": "2026-12-05T00:00:00+00:00"}}}}
@@ -440,9 +441,9 @@ def test_a_seat_that_changed_its_key_cannot_get_the_relay_to_keep_a_lapse_the_re
     def both(when: str, stable_id: str) -> tuple[str, bool]:
         payload = wire.signed_lapse_payload("s1", stable_id, lapse.TIMEOUT, 2, 0, when)
         ent = lapse.entry("A", stable_id, lapse.TIMEOUT, 2, 0, when, identity.sign_payload(keys["A"][0], payload))
-        refused = lapse.refusal(session, _log(), ent, SEATS, key=key_a)
+        refused = lapse.refusal(session, _log(), ent, SEATS, key=key_a, now=NOW)
         read_in = {**session, "state": {"metadata": {lapse.KEY: {"A": ent}}}}
-        _, credited = lapse.read(read_in, _log(), {"A": key_a, "B": keys["B"][1]}, SEATS)
+        _, credited = lapse.read(read_in, _log(), {"A": key_a, "B": keys["B"][1]}, SEATS, now=NOW)
         return refused, bool(credited)
 
     assert both("2026-12-14T09:00:00+00:00", "sa") == ("", True)
