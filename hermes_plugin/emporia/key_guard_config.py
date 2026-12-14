@@ -63,9 +63,15 @@ _MOVE_TO = re.compile(r"\*\*\*[^\S\n]*+Move[^\S\n]*+to[^\S\n]*+:?+[^\S\n]*+([^\n
 _MOVE_FILE = re.compile(r"\*\*\*[^\S\n]*+Move[^\S\n]*+File[^\S\n]*+:?+[^\S\n]*+([^\n]++)", re.I)
 
 
-def _first(word: str) -> str:
-    """`word`, tried once a line (the text of `_shell.first_on_line`: this file imports nothing)."""
-    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+try:
+    from ._shell import first_on_line as _first
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _fsilu
+    from pathlib import Path as _FSPath
+    _fsspec = _fsilu.spec_from_file_location("emporia_shell_for_first", _FSPath(__file__).with_name("_shell.py"))
+    _fsmod = _fsilu.module_from_spec(_fsspec)
+    _fsspec.loader.exec_module(_fsmod)
+    _first = _fsmod.first_on_line
 
 
 # -- a terminal command ---------------------------------------------------------------------------------------------

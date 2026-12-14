@@ -257,10 +257,10 @@ def test_the_code_a_command_hands_to_python_is_found_in_linear_time():
     assert action("grep -rn 'evm_signer(' src/ | head") is None
 
 
-def test_the_first_on_a_line_text_is_the_same_in_the_files_that_cannot_import_it():
-    """key_guard_names.py and key_guard_hermes.py import nothing, so each holds `_shell.first_on_line`'s text."""
+def test_the_first_on_a_line_text_has_one_home_that_every_file_imports():
+    """key_guard_names.py, key_guard_hermes.py and key_guard_config.py import `_shell.first_on_line`: no file holds a copy of its text."""
     for word in (r"\bsed\b", r"\bgit\b", r"/proc/"):
-        assert guard._names._first(word) == guard._hermes._first(word) == shell.first_on_line(word)
+        assert guard._names._first(word) == guard._hermes._first(word) == guard._config._first(word) == shell.first_on_line(word)
     assert shell.first_on_line(r"\bps\b", r"|;&\n") == r"(?:^|(?<=[|;&\n]))(?:(?!\bps\b)[^|;&\n])*+\bps\b"
     pair = re.compile(shell.first_pair_on_line(r"\bagent", r"access\b") + r"[^\n]*\s--[muc]", re.I)
     assert pair.pattern == guard._names.ACCESS_ACTS.pattern

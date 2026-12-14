@@ -12,8 +12,7 @@ def first_on_line(word: str, stop: str = r"\n") -> str:
     end a line, for a rule that reads one command of a line). For a rule of the shape "`word`, then something later
     on the same line". When the first `word` of a line has nothing after it, no later one has; a search that tries
     each `word` in turn reads the rest of the line once for each, which is quadratic in the `word`s on one line.
-    `word` itself must not match across a line end. key_guard_names.py and key_guard_hermes.py, which import
-    nothing, hold the same text as `_first` (tests/test_key_guard_linear_time.py compares them)."""
+    `word` itself must not match across a line end. The key guard's files import it as `_first`: there is no second copy."""
     return rf"(?:^|(?<=[{stop}]))(?:(?!{word})[^{stop}])*+{word}"
 
 
