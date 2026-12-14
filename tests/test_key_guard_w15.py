@@ -68,16 +68,20 @@ def test_the_same_calls_are_a_block_in_a_turn_with_no_person(guard, world, monke
 
 def test_an_argument_list_is_not_expanded_so_it_keeps_its_literal_reading(guard, world):
     call = "import subprocess\nsubprocess." + "run(%r)"
-    for words, verdict in ((["hermes", "backup"], "block"), (["hermes", "{backup,}"], None), (["hermes", "ba*"], None),
+    # rel-allow (changes-allow.jsonl): the literal words {backup,} and ba* are no subcommand of Hermes's tree, so the policy asks
+    for words, verdict in ((["hermes", "backup"], "block"), (["hermes", "{backup,}"], "approve"), (["hermes", "ba*"], "approve"),
                            (["hermes", "status"], None)):
         got = (guard.pre_tool_call("execute_code", {"code": call % (words,)}) or {}).get("action")
         assert got == verdict, (words, got)
 
 
 def test_quoted_and_plain_hermes_commands_stay_free(guard, world):
-    for text in ("hermes status", "hermes cron list", "hermes 'ba*'", 'hermes "{backup,}"', "hermes '$x'",
+    for text in ("hermes status", "hermes cron list",
                  "hermes status 2>&1 | head -5", "echo {a,b} | hermes status", "hermes status --help"):
         assert (guard.pre_tool_call("terminal", {"command": text}) or {}).get("action") is None, text
+    # rel-allow (changes-allow.jsonl): a quoted word is literal, and a literal that is no subcommand of Hermes's tree asks
+    for text in ("hermes 'ba*'", 'hermes "{backup,}"', "hermes '$x'"):
+        assert (guard.pre_tool_call("terminal", {"command": text}) or {}).get("action") == "approve", text
 
 
 PREFIX_ROWS = ('x=backup; x=status hermes "$x"', "x=backup; x=status hermes $x", 'export x=backup; x=status hermes "$x"',
@@ -111,7 +115,7 @@ def command_word_calls():
 
 
 def free_calls():
-    plain = ("hermes status", "hermes cron list", "hermes 'ba*'", 'hermes "{backup,}"', "hermes '$x'",
+    plain = ("hermes status", "hermes cron list",
              "hermes status 2>&1 | head -5", "echo {a,b} | hermes status", "hermes status --help")
     return [(f"free|{r}", "terminal", {"command": r}) for r in FREE_ROWS + plain]
 
