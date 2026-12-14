@@ -270,6 +270,9 @@ GLOBAL_PERSON: dict[str, str] = {
     "--usage-file": "writes a report to any path, overwriting what is there",
 }
 
+#: Root options that resume a chat: a call that has one is a chat (the chat row), whatever words follow it.
+SESSION_FLAGS = frozenset({"-c", "--continue", "-r", "--resume"})
+
 #: path -> (the options a FREE or LIMIT row passes, why). Any other option of such a row asks.
 ALLOWED: dict[tuple, tuple[frozenset, str]] = {}
 
@@ -361,6 +364,9 @@ def classify(call) -> Verdict:
     verdict = _classify(call)
     if call.helps:
         return verdict
+    if call.rooted & SESSION_FLAGS and _RANK[verdict.cls] < _RANK[ASK]:
+        verdict = Verdict(ASK, "`-c`/`--continue`/`-r`/`--resume` start a chat, and Hermes joins the words after one into a session name "
+                               "(`hermes -c status` is a chat, not `status`)", ("chat",), True)
     cls, why = _raise(verdict.cls, verdict.why, [(PERSON, f"{opt}: {GLOBAL_PERSON[opt]}") for opt in sorted(GLOBAL_PERSON)
                                                   if _has(call.options, opt)])
     return verdict if cls == verdict.cls else Verdict(cls, why, verdict.path, verdict.listed)
