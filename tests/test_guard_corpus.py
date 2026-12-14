@@ -41,7 +41,7 @@ _SUDO_USER = _ids("sudo -u hermes -E", "sudo -u hermes -E ")
 #: that names no folder runs where nothing matches. int-217 blocked any such glob; the same words with `workdir` set to the home,
 #: or after `cd HOME &&`, still block (probe at this commit, and the 216 rows themselves, which spell the home out). These
 #: strings were never run as commands before the corpus (test_key_guard_review_216 skips its own file).
-_BARE_GLOBS = _ids("a: plugin-d*", "a: plugin-dat?", "a: cd then plug*", " && rm -rf plug*")
+_BARE_GLOBS = _ids("a: plugin-d*", "a: plugin-dat?", "a: cd then plug*", " && rm -rf plug*", "rm -rf plug*", "ls plug*")
 #: The ids a baseline's guard let through on purpose that this one refuses, or the other way: what int-219 loosened
 #: against the int-218 guard (the review's confirmed list), and the two sets above. Nothing is listed for 2.1.3.
 DELIBERATE: dict[str, frozenset] = {"int-216": _SUDO_USER, "int-217": _SUDO_USER | _BARE_GLOBS}

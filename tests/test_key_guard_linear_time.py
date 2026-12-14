@@ -53,16 +53,18 @@ def action(command):
 
 # -- the lead of a command (the review's case) ----------------------------------------------------------------------
 #: (the launcher and its run of tokens, what the guard says with the CLI right after it: None = a command word)
+#: rel-pol / rel-inl2 (changes-pol.jsonl): a `-p NAME` of another profile and a `python -m emporia...` launch (not the CLI) are asked in the
+#: person's turn, so the leads that end in them read `approve`, not a plain command word, in front of the CLI.
 LEADS = [
     pytest.param("sudo" + " -x" * RUN, None, id="sudo -x -x ..."),
     pytest.param("hermes" + " -p" * RUN, "approve", id="hermes -p -p ... (an argument does not start with -)"),
-    pytest.param("hermes" + " -p shop" * RUN, None, id="hermes -p NAME -p NAME ..."),
-    pytest.param("hermes" + " --profile=shop -p shop" * (RUN // 2), None, id="hermes --profile=NAME -p NAME ..."),
+    pytest.param("hermes" + " -p shop" * RUN, "approve", id="hermes -p NAME -p NAME ..."),
+    pytest.param("hermes" + " --profile=shop -p shop" * (RUN // 2), "approve", id="hermes --profile=NAME -p NAME ..."),
     # a launcher as an option's argument: `sudo -u sudo` is still exponential in a pattern that only keeps `-` out
     # of arguments; the others are here so that each launcher is covered
     pytest.param("sudo" + " -u sudo" * RUN, None, id="sudo -u sudo ..."),
-    pytest.param("sudo" + " -E python -m" * RUN, None, id="sudo -E python -m ..."),
-    pytest.param("sudo" + " -E hermes -p hermes" * RUN, None, id="sudo -E hermes -p hermes ..."),
+    pytest.param("sudo" + " -E python -m" * RUN, "approve", id="sudo -E python -m ..."),
+    pytest.param("sudo" + " -E hermes -p hermes" * RUN, "approve", id="sudo -E hermes -p hermes ..."),
     pytest.param("sudo" + " -E env" * RUN + " -E uv run", None, id="sudo -E env ... uv run"),
     # timeout, nice, watch: their options, and each as the word after a sudo option (an argument, or the launcher)
     pytest.param("timeout" + " -k 5" * RUN + " 10", None, id="timeout -k 5 -k 5 ... 10"),
