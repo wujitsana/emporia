@@ -311,6 +311,10 @@ from emporia_platform.adapter import EmporiaAdapter
 async def main():
     a = EmporiaAdapter(PlatformConfig(enabled=True, extra={{
         "relay_url": "http://relay.test", "agent_id": "alice", "python": {str(fake_bridge)!r}, "wake": "open"}}))
+    from emporia_platform import turn_flight
+    # The hold lets one notice go at a time and keeps the rest until its turn ends; this harness has no turn, so each
+    # hand-over counts as ended at once (this row is about the lines, the hold has its own tests).
+    a._hold = turn_flight.Hold(lambda: False, start_grace_s=0)
     got = []
     async def capture(ev):
         got.append([ev.text, ev.source.user_id, ev.source.chat_id])
