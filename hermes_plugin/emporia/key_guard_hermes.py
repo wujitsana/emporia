@@ -42,6 +42,10 @@ YOLO = ("Blocked by Emporia: that would start Hermes with its approvals off (`--
 APPROVE_CHILD = ("Emporia: the agent wants to start another Hermes agent, which runs outside this turn's guards; with "
                  "-z it approves its own actions. Approve only if you asked for it.")
 
+APPROVE_UNKNOWN = ("Emporia: that runs a Hermes command with a word the shell builds (a variable, a substitution, a glob or a brace list), "
+                   "which Emporia cannot read, so it cannot tell which Hermes command runs. Approve only if you asked for it; "
+                   "writing the value out in the command skips this question.")
+
 _READ_ARGS = ("command", "cmd", "path", "file_path", "paths", "code", "script", "pattern", "glob", "directory", "dir",
               "target", "query")
 _CODE_ARGS = ("command", "cmd", "code", "script")
@@ -62,6 +66,11 @@ _LONG_WORD = 4096
 @lru_cache(maxsize=64)
 def _split_cached(text: str) -> tuple[str, ...]:
     return tuple(shlex.split(text, comments=False, posix=True))
+
+
+class _Unknown(list):
+    """The words after `hermes` of a call that Emporia cannot read (a word the shell builds): always empty, and a type of its own, so the ask
+    can say what it is."""
 
 
 def _split_words(text: str) -> list[str]:
@@ -271,7 +280,7 @@ def _with_unknown(stmt: str, rest: list[str], code: bool = False):
     dollar sign there is no shell word)."""
     unknown = not code and _unreadable(stmt, rest)
     if unknown:
-        yield stmt, []
+        yield stmt, _Unknown()
     yield stmt, rest
 
 
@@ -344,7 +353,7 @@ def _launched(stmt: str, words: list[str], i: int, split, depth: int, aliases, d
         return
     places = [k for k in range(i + 1, len(words) - 1) if words[k].rsplit("/", 1)[-1] == "hermes" and words[k - 1] not in _NAME_FLAGS]
     if len(places) * len(words) > _LAUNCH_BUDGET:
-        yield stmt, []
+        yield stmt, _Unknown()
         return
     for k in places:
         yield from _with_unknown(stmt, words[k + 1:])
@@ -376,7 +385,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
                 yield from _with_unknown(stmt, words[j + 1:], code)
             elif dynamic and not code and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
-                yield stmt, []                              # (a substitution that runs hermes itself is read as its own command)
+                yield stmt, _Unknown()                      # (a substitution that runs hermes itself is read as its own command)
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
@@ -406,7 +415,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
         elif not code and ((dynamic and _unreadable_head(stmt, words, i)) or _may_spell_hermes(words[i])):
-            yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
+            yield stmt, _Unknown()                          # a command word nobody can read, and `hermes` is in the text
         if launched and head != "hermes" and head not in aliases:
             yield from _launched(stmt, words, i, split, depth, aliases, dynamic)
 
@@ -629,7 +638,8 @@ def child_turn(args: dict, split) -> dict | None:
     for stmt, rest in _calls(args, split):
         sub, turn = _subcommand(rest)
         if sub in (None, "chat") or turn:
-            return {"action": "approve", "message": APPROVE_CHILD, "rule_key": f"emporia-hermes-{_digest(stmt)}"}
+            message = APPROVE_UNKNOWN if isinstance(rest, _Unknown) else APPROVE_CHILD
+            return {"action": "approve", "message": message, "rule_key": f"emporia-hermes-{_digest(stmt)}"}
     return None
 
 

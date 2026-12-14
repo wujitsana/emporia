@@ -239,3 +239,13 @@ def test_a_shell_string_inside_code_is_still_read_as_shell_text(guard, world):
                        ("import subprocess\nsubprocess.run('hermes $x backup', shell=True)", "approve"),
                        ("import subprocess\nsubprocess.run(['hermes', sub])", "approve")):
         assert verdict(guard, code, "execute_code") == want, code
+
+
+# -- the unknown-word ask says what it is ----------------------------------------------------------------------------------
+def test_the_ask_for_a_word_the_shell_builds_says_so_and_a_real_child_turn_keeps_its_text(guard, world):
+    unknown = guard.pre_tool_call("terminal", {"command": "hermes $x"})
+    child = guard.pre_tool_call("terminal", {"command": "hermes -z hi"})
+    assert unknown["action"] == child["action"] == "approve"
+    assert "a word the shell builds" in unknown["message"] and "cannot read" in unknown["message"]
+    assert "another Hermes agent" in child["message"] and unknown["message"] != child["message"]
+    assert unknown["rule_key"].startswith("emporia-hermes-") and child["rule_key"].startswith("emporia-hermes-")
