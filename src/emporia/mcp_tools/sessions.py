@@ -478,7 +478,7 @@ def phase_lapse_marks(sess: dict[str, Any], aid: str, rec: Any, receipts: list[d
                       log: list[dict[str, Any]] | None) -> list[Any]:
     """The phase misses (`lapse.PHASE` marks) this seat may sign a lapse for in a finished game of three or more seats (B-DUE-5):
     each one the rules name as this seat's own (`lapse.marks_of`, from the signed log), the seat has no act of that phase in
-    the log, and its own record shows its model was handed that very phase with time to act and that it tried to send nothing
+    the log, and its own record shows its model was handed that very phase with time to act (`rand.client_lapse_wait`, as the end's guard) and that it tried to send nothing
     that could have been for it (`turn_witness.phase_problem`). A table held by the relay, a game that is not finished, a log that
     cannot be read, or a round named by more than one of this seat's marks signs nothing: when unsure, the miss stays the relay's
     word ("unverified"). Never a mark of another seat."""
@@ -504,7 +504,7 @@ def phase_lapse_marks(sess: dict[str, Any], aid: str, rec: Any, receipts: list[d
                     and isinstance(e.get("payload"), dict) and e["payload"].get("epoch") == m.epoch for e in log)
         if m.step < 0 or not m.act or m.epoch < 1 or acted:
             continue
-        if not turn_witness.phase_problem(rec, aid, m, own, receipts, max(k - rand.CLIENT_TURN_LEAD_ROUNDS, 1)):
+        if not turn_witness.phase_problem(rec, aid, m, own, receipts, rand.client_lapse_wait(k)):
             out.append(m)
     return out
 

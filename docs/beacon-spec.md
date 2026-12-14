@@ -786,7 +786,7 @@ round covers nothing) reads "unverified" too.
   `PHASE` mark of its own seat from `marks_of(session, log)` (the mark carries its round of play `epoch` and phase `act`), when the
   signed log holds no act of that seat for that phase and its own record says (a) its model was handed that very phase (a turn
   notice, or its own read, at which the game's `play_of` showed the table waiting on this seat: `turn_witness.PLAYS_HANDED`,
-  `{"<epoch>:<act>": {round, pending}}`, first sight wins) at least `k - CLIENT_TURN_LEAD_ROUNDS` rounds before the act was due, and
+  `{"<epoch>:<act>": {round, pending}}`, first sight wins) at least `rand.client_lapse_wait(k)` rounds before the act was due (the wait of B-DUE-4: never under 1 round, at least two thirds of the limit), and
   (b) every act it attempted (`attempts`, each now tagged `play: [[epoch, act], ...]` with the phase the table showed and the phase
   the act named) is tagged and none carries this phase. An attempt with no tag (an older client, a leave, a table `play_of` could
   not read), a receipt of an act the log does not hold, a held table, a log that cannot be read, no limit stated, or two marks
@@ -798,7 +798,7 @@ round covers nothing) reads "unverified" too.
   (`lapse_marks`, `play_of`), `routes/sessions/lapses.py`, `mcp_tools/sessions.py` (`lapse_problem`, `phase_lapse_marks`),
   `turn_witness.py` (`play_of`, `note_play`, `note_attempt` tags, `phase_problem`), `autoreveal.py` (`sign_lapse`).
 - **Status:** holds for Liar's dice (end) and Tesseract v2 (phase: read and, from 2.1.4, signed by the bridge). The auction and Two
-  Thirds read none and stay "unverified" by design: their clocks are the relay's wall clock (no drand round fixes a due round, so a
+  Thirds read none (the auction declares `LAPSE_3 = False`; Two Thirds, a pick game with no draw, declares nothing and has no hook) and stay "unverified" by design: their clocks are the relay's wall clock (no drand round fixes a due round, so a
   lapse could not be tied to a deadline signed data fixes), the set the table waited on is per phase and includes seats that left
   (metadata a mark hook is not given), and a commit-phase timeout of Two Thirds is a draw nobody loses by. A 2.1.2 or 2.1.3 relay
   answers 404 or keeps it as a two-seat lapse: the client never sends one there (`lapse3`).
