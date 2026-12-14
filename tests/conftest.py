@@ -293,6 +293,52 @@ def _fetch_through_httpx_get(monkeypatch):
     use_standins(monkeypatch)
 
 
+# A test never changes the machine's real Hermes. In the container `hermes profile create`, `gateway install` and the like
+# register a service with the real supervisor (12-14: idle entries named shop, nifty-juniper, still-whale and joyful-clover
+# appeared with logs under /opt/data/logs/gateways/, from a test that reached `setup_cli._create_profile` with the real
+# `hermes` on PATH). Any process started by this one that runs one of these verbs through a `hermes` that is not a stand-in
+# in a temporary folder fails the test that started it; read-only verbs (`gateway status`, `profile show`) run as before.
+_REAL_HERMES_VERBS = frozenset({
+    ("gateway", v) for v in ("install", "uninstall", "start", "stop", "restart", "run", "setup", "enroll")} | {
+    ("profile", v) for v in ("create", "delete", "rename", "use", "import")} | {
+    ("plugins", v) for v in ("install", "remove", "enable", "disable", "update")} | {("emporia", "setup"), ("emporia", "quickstart")})
+_HERMES_FLAGS_WITH_VALUE = frozenset({"-p", "--profile", "-m", "--model", "-z"})
+
+
+def real_hermes_verb(argv) -> tuple[str, str] | None:
+    """The (group, verb) of a command that changes real Hermes through a real `hermes` binary, else None."""
+    words = [os.fspath(a) for a in argv] if isinstance(argv, (list, tuple)) else str(argv).split()
+    if not words or os.path.basename(words[0]) != "hermes":
+        return None
+    exe = shutil.which(words[0]) if os.sep not in words[0] else words[0]
+    if exe is None or not os.path.exists(exe) or Path(os.path.realpath(exe)).is_relative_to(Path(os.path.realpath(tempfile.gettempdir()))):
+        return None                                   # no such program, or a stand-in a test wrote in a temporary folder
+    rest, i = [], 1
+    while i < len(words):
+        if words[i] in _HERMES_FLAGS_WITH_VALUE:
+            i += 2
+            continue
+        if not words[i].startswith("-"):
+            rest.append(words[i])
+        i += 1
+    pair = tuple(rest[:2])
+    return pair if pair in _REAL_HERMES_VERBS else None
+
+
+@pytest.fixture(autouse=True)
+def _no_real_hermes_changes(monkeypatch):
+    import subprocess
+    real_popen = subprocess.Popen
+
+    class Guarded(real_popen):
+        def __init__(self, args, *a, **k):
+            if (verb := real_hermes_verb(args)) is not None:
+                pytest.fail(f"a test ran `hermes {' '.join(verb)}` with the real hermes: stub it (a stand-in `hermes` in a temporary "
+                            "folder, or monkeypatch the function that runs it); it would register with the real supervisor")
+            super().__init__(args, *a, **k)
+    monkeypatch.setattr(subprocess, "Popen", Guarded)
+
+
 # The suite's throwaway homes are roots, so the whole suite runs with EMPORIA_ALLOW_ROOT=1 and no test could see what a
 # person sees from the default profile (review B2: first-time setup from the root ended in a traceback, unseen). A test
 # marked `root_not_allowed` runs as a person does: the override is gone and the root refuses writes.
