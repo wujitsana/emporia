@@ -228,7 +228,7 @@ def lex(text: str, groups: bool = True) -> tuple[list, bool]:
                     part.append(_TICK)
                 state["plain"] = False
                 i += 1
-            else:                                            # a pair: one reading with `$(`: a `$` word, a glued `(`, the body's words, a `)`
+            else:                                            # a pair: one reading with the dollar-paren form: a dollar word, a glued open paren, the body, a close paren
                 begin(i)
                 for part in (val, live, bare):
                     part.append("$")
@@ -1056,7 +1056,7 @@ def build(text: str, toks: list, stray: bool) -> Script:
                                                             or "'" in text[tok.start:tok.end] or '"' in text[tok.start:tok.end]):
                 opaque = any(p.kind == BACKTICK or p.open for p in word_parts(text[tok.start:tok.end], loose))
         elif tok.op in SEPARATORS:
-            if tok.op == "(" and tok.fd:                         # a parenthesis glued to a word: `$(`, a backquote pair's opener (fd `t`), `<(`, `print(`
+            if tok.op == "(" and tok.fd:                         # a parenthesis glued to a word: a dollar-paren, a backquote pair's opener (fd t), `<(`, `print(`
                 before = cur.sequence[-1] if cur.sequence else None
                 opaque = opaque or tok.fd == "t" or not isinstance(before, Word) or text[:before.end].endswith("$")
             cur.end = tok.op
