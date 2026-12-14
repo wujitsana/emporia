@@ -2,8 +2,10 @@
 
 Emporia never writes `cron/jobs.json`. A job is made by Hermes itself, in a child process run with Hermes's own
 interpreter (the route `hermes_settings` uses for config), so the job is registered with the scheduler the way
-`hermes cron add` registers it. What is read here: the job ids in `cron/jobs.json` (read-only, ids only, to drop
-ledger rows whose job is gone), and the installed plugin's two files, to see it knows the `own` turn.
+`hermes cron add` registers it. What is read here: the job ids and names in `cron/jobs.json` (read-only, to drop ledger rows whose job is gone and
+to find an own-named job the ledger does not hold), and the installed plugin's two files, to see it knows the `own` turn.
+A job is removed with Hermes's public command, `hermes -p NAME cron remove ID`: `cron.plugin_api` has no removal call and
+`cron.jobs` is not on the list of modules a plugin may import.
 
 What a job is: named `Emporia — own: <label>`, delivered nowhere (`local`), with only the `emporia` toolset, no script,
 no workdir, no skill, no model of its own. Its prompt is a fixed wrapper that names the ledger row; the note itself is
@@ -31,11 +33,6 @@ else:
     job = ensure_named_job(name, prompt=prompt, schedule=schedule, repeat=int(repeat), deliver="local",
                            enabled_toolsets=["emporia"])
     print(json.dumps({"id": str(job.get("id", "")), "enabled": job.get("enabled", True)}))
-"""
-_REMOVE = """
-import json, sys
-from cron.jobs import remove_job
-print(json.dumps({"removed": bool(remove_job(sys.argv[1]))}))
 """
 
 
@@ -86,14 +83,30 @@ def create(home: Path, label: str, schedule: str, repeat: int, from_scheduled_ru
     return str(data["id"])
 
 
+def _cli(home: Path, *argv: str) -> None:
+    """Hermes's public command for this profile (`hermes -p NAME cron ...`, as `rounds` runs it). Raises CronUnavailable."""
+    from emporia import hermes_layout, rounds
+    name = hermes_layout.name_of(Path(home))
+    try:
+        rounds.run_hermes([*rounds._scope(name), "cron", *argv])
+    except rounds.RoundsError as e:
+        raise CronUnavailable(str(e)) from e
+
+
 def remove(home: Path, job_id: str) -> bool:
-    """Remove one Hermes job by id. True when it is gone (also when it was already). Raises CronUnavailable."""
+    """Remove one Hermes job by id, with `hermes -p NAME cron remove ID` (the plugin interface has no removal call, and
+    `cron.jobs` is not on Hermes's published list). True when it is gone (also when it was already). False when Hermes
+    refused and the job is still there. Raises CronUnavailable when it cannot be told either way."""
     if not job_id:
         return True
     try:
-        return bool(_last_json(hs._run(_REMOVE, home, job_id)).get("removed", False)) or job_id not in live_ids(home)
-    except hs.SettingsUnavailable as e:
-        raise CronUnavailable(f"Hermes would not remove the job ({e})") from e
+        _cli(home, "remove", job_id)
+        return True
+    except CronUnavailable as e:
+        live = live_ids(home)
+        if live is None:
+            raise CronUnavailable(f"Hermes would not remove the job and its job list cannot be read ({e})") from e
+        return job_id not in live
 
 
 def live_ids(home: Path) -> set[str] | None:
