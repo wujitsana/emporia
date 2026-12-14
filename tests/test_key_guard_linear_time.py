@@ -470,3 +470,22 @@ def test_a_hermes_call_with_words_that_are_no_literal_is_read_in_bounded_time(un
         if size == 100_000:
             assert took < 30.0, f"{tool}: {took:.2f} s on 100 KB of {unit!r}"
             assert took < 8 * cost[tool, lead, 25_000] + 1.0, f"{tool}: {took:.2f} s is not linear on {unit!r}"
+
+
+#: Units of the inline-settings reader (`key_guard_inline`): each holds a trigger word, so the reader does not stop at its first look.
+INLINE_UNITS = ["HERMES_X=1 ", "FOO=1 env -i ", "env -S 'HERMES_X=1 ' ", "export HERMES_X=1; ", "set -a; HERMES_X=1; ", "sh -c 'sh -c \"HERMES_X=1 \" ' ",
+                "$(HERMES_X=1 ", "'HERMES_X=1 ", "eval HERMES_X=1\n", "timeout 5 nohup HERMES_X=1 ", "set -a; . ./a.env; ", "set -a; . ./a.env; emporia x; ", "cat <<EOF > f\nHERMES_X=1 hermes\nEOF\n", "bash <<EOF\nHERMES_X=1\nEOF\n", "load_dotenv(); ", "X=1; export X HERMES_X; "]
+INLINE_CODE_UNITS = ["os.environ[k] = v; run(\"emporia\"); ", "load_dotenv(\"a\"); run(\"hermes\"); ", 'os.environ["HERMES_X"] = 1; ', 'env={"HERMES_X": 1}, run(', 'os.putenv("HERMES_X", "1"); ', "environ.update(HERMES_X=1, ", "ALLOWED_USERS= "]
+
+
+@pytest.mark.parametrize("key, units", [("command", INLINE_UNITS), ("code", INLINE_CODE_UNITS)])
+def test_the_inline_settings_reader_costs_what_the_text_holds(key, units):
+    """Ten times the text, well under thirty times the time, and a fixed bound at 20 000+ characters (a text too long for the
+    shell reader is read as its worst case, never left unread)."""
+    inline = guard._inline
+    for unit in units:
+        small, large = unit * 200, unit * 2000
+        small_took = best(lambda: inline.sets_setting({key: small}), times=3)  # noqa: B023 — called in this iteration
+        large_took = best(lambda: inline.sets_setting({key: large}), times=3)  # noqa: B023
+        assert large_took < 6.0, f"{large_took:.2f} s on {len(large)} characters of {unit!r}"
+        assert large_took < max(small_took, 0.002) * 30, f"{small_took * 1000:.1f} ms -> {large_took * 1000:.1f} ms on {unit!r}"
