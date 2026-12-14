@@ -388,6 +388,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     if not wide:
         doctor_relay_toolsets(rep, cfg)
     doctor_busy_input(rep, cfg, name)
+    doctor_media_delivery(rep, cfg, dotenv, name)
     doctor_self_review(rep, cfg, name, wake_mode)
     doctor_desktop_control(rep, profile, dotenv, cfg)
     doctor_hermes_version(rep)
@@ -491,7 +492,7 @@ def doctor_relay_toolsets(rep: Report, cfg: dict) -> None:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.doctor import _signed_get, doctor_identity_key
-from emporia.cli.doctor_hardening import doctor_a2a, doctor_autonomous_actions, doctor_busy_input, doctor_delegation, doctor_desktop_control, doctor_github_token, doctor_hermes_version, doctor_labs, doctor_profile_secrets, doctor_self_review, doctor_shadow_skills, doctor_signer, doctor_vault_sources
+from emporia.cli.doctor_hardening import doctor_a2a, doctor_autonomous_actions, doctor_busy_input, doctor_delegation, doctor_desktop_control, doctor_github_token, doctor_media_delivery, doctor_hermes_version, doctor_labs, doctor_profile_secrets, doctor_self_review, doctor_shadow_skills, doctor_signer, doctor_vault_sources
 from emporia.cli.roles import MARKETPLACE_OFF, _backend, profile_role
 from emporia.cli.update import _as_agent, doctor_mcp_references
 from emporia.cli.wake import PEEK, this_profile_name

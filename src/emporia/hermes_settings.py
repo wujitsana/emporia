@@ -55,6 +55,7 @@ PLAIN_SETTINGS = frozenset({
     "EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_NETWORKS", "EMPORIA_X402_ENABLED",
     "EMPORIA_X402_MAINNET", "EMPORIA_VISIT_POLICY", "EMPORIA_REMOTE_MENTIONS", "EMPORIA_READ_STATUS",
     "EMPORIA_PUBLISH_VISITS",
+    "HERMES_MEDIA_DELIVERY_STRICT",      # Hermes's own switch (1): which files a reply may attach; setup writes it, doctor reads it
 })
 # The settings whose value may point at another name (`env:NAME`): the only values followed on a read.
 SOURCE_NAMES = ("EMPORIA_IDENTITY_KEY_SOURCE", "EMPORIA_ENCRYPTION_KEY_SOURCE", "EMPORIA_X402_EVM_KEY_SOURCE",
@@ -150,7 +151,7 @@ def _run(code: str, home: Path, *args: str, stdin: str = "") -> str:
 
 
 #: Not Emporia's, and not secrets: the api_server switches the doctor's hardening check reads.
-READABLE_EXTRA = ("API_SERVER_HOST", "API_SERVER_ENABLED")
+READABLE_EXTRA = ("API_SERVER_HOST", "API_SERVER_ENABLED", "HERMES_MEDIA_DELIVERY_STRICT")
 
 
 def present(home: Path, names: dict[str, int] | list[str]) -> dict[str, bool]:

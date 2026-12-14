@@ -231,6 +231,35 @@ def _setup_busy_input(profile: Path, existing: bool, fast: bool) -> None:
                    + (" (a second event waits for the running turn instead of aborting it)" if mode == "queue" else "")))
 
 
+MEDIA_STRICT = "HERMES_MEDIA_DELIVERY_STRICT"
+
+
+def media_strict_on(dotenv: dict, cfg: dict | None = None) -> bool:
+    """Whether Hermes limits the files a reply may attach to its own cache folders and files made in the last ten
+    minutes (`HERMES_MEDIA_DELIVERY_STRICT`, or `gateway.strict` in config.yaml, which Hermes bridges to it; the variable wins)."""
+    value = str(dotenv.get(MEDIA_STRICT, "")).strip().strip("\"'").lower()
+    if value:
+        return value in ("1", "true", "yes", "on")
+    gateway = (cfg or {}).get("gateway") if isinstance((cfg or {}).get("gateway"), dict) else {}
+    return str(gateway.get("strict", "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _setup_media_delivery(profile: Path) -> None:
+    """Hermes attaches a file named in the agent's reply text (`MEDIA:<path>`, or a bare path) with no tool call for any
+    guard to see, and its own list of refused folders does not hold the keys folder unless strict delivery is on. Setup
+    turns it on for this agent profile only (`HERMES_MEDIA_DELIVERY_STRICT=1` in its `.env`, written through Hermes like every
+    other setting here), never asked. A profile that names a value, or sets `gateway.strict`, keeps it; `emporia doctor` says
+    when it is off."""
+    inst = installer()
+    path = profile / "config.yaml"
+    cfg = inst.load_yaml(path) if path.exists() else {}
+    held = inst.harvest_env(profile)
+    if str(held.get(MEDIA_STRICT, "")).strip() or media_strict_on({}, cfg):
+        return
+    merge_env_file(profile / ".env", {MEDIA_STRICT: "1"})
+    print(localize(f"  + {MEDIA_STRICT}=1 (a reply attaches only files from Hermes's cache folders or made in the last ten minutes)"))
+
+
 def _review_setting(config: dict) -> object:
     """`auxiliary.background_review.enabled` as the profile's config names it (None when it does not)."""
     aux = config.get("auxiliary") if isinstance(config.get("auxiliary"), dict) else {}
