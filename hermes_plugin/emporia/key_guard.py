@@ -833,6 +833,55 @@ RELAY_CONTROL = (_verdict.text("emporia.relay_control"))
 
 
 NOT_ASKED = (_verdict.text("not_asked"))
+RUNTIME_IN_TURN = (_verdict.text("runtime.in_turn"))
+#: Emporia's runtime loaded into the code a call runs: an import (`import emporia.x`, `from emporia import y`, behind other names
+#: of one import line), `-m emporia...` (bar the CLI's own `emporia.cli`), the `emporia-mcp` entry point, a dynamic import
+#: that names it or spells a name from pieces, a path into the installed package or the plugin's copy of it. The `emporia`
+#: command is not this: it keeps its own rules (it is how a person runs things).
+_RT_IMPORT = re.compile(r"(?<![\w.])(?:import|from)\s+(?:[A-Za-z_][\w.]*(?:\s+as\s+\w+)?\s*,\s*)*emporia\b(?!-)")
+_RT_MODULE = re.compile(r"""(?<![\w-])-m['"]?[\s,]*['"]?emporia\b(?!\.cli\b)""")
+_RT_ENTRY = re.compile(r"(?<![\w.-])emporia-mcp\b")
+_RT_DYNAMIC = re.compile(r"\b(?:import_module|__import__|run_module|run_path|spec_from_file_location|SourceFileLoader|find_spec|load_module|exec_module)\b")
+_RT_SPELLED = re.compile(r"emporia|['\"]\s*\+?\s*['\"]|\b(?:chr|b64decode|fromhex|join|format|decode)\s*\(", re.I)
+_RT_PATH = re.compile(r"plugin-data/emporia/runtime|site-packages/emporia\b")
+_RT_SCRIPT = re.compile(r"(?:^|/)emporia/[\w/]*\.py\Z")
+_RT_MENTION = _named._MENTIONS
+
+
+def _loads_runtime_code(code: str) -> bool:
+    return bool(_RT_IMPORT.search(code) or _RT_MODULE.search(code) or _RT_ENTRY.search(code) or _RT_PATH.search(code)
+                or (_RT_DYNAMIC.search(code) and _RT_SPELLED.search(code)))
+
+
+def _runtime_text(args: dict) -> str:
+    return " ".join(t for k in ("command", "cmd", "code", "script") for t in _strings(args.get(k)))
+
+
+def _runs_runtime(args: dict) -> bool:
+    """Code or a command that loads or starts Emporia's runtime in this process or a new one (see the pattern notes above):
+    code (`execute_code`, `python -c`, a here-document or text piped into python) is read for each; a command's own words for
+    the entry point and a script of the package. Reading or searching its source (`grep`, `cat`, a commit message) is not."""
+    for key in ("command", "cmd", "code", "script"):
+        for raw in _strings(args.get(key)):
+            if not any(m in raw for m in ("emporia", "Emporia")) and not _RT_DYNAMIC.search(raw):
+                continue
+            for text in _path_spellings([raw]):
+                if key in ("code", "script"):
+                    if _loads_runtime_code(text):
+                        return True
+                    continue
+                if any(_loads_runtime_code(c) for c in _python_parts(text)):
+                    return True
+                for stmt in _split_statements(text):
+                    words = _hermes._tokens(stmt)
+                    _, at, _, _ = _inline._lead(words)
+                    if at is None or os.path.basename(words[at]).lower() in _RT_MENTION:
+                        continue
+                    if any(_RT_ENTRY.fullmatch(os.path.basename(w)) for w in words[at:]):
+                        return True
+                    if _PYTHON.search(words[at]) and any(_RT_SCRIPT.search(w) for w in words[at + 1:]):
+                        return True
+    return False
 
 
 def _person_stops() -> tuple[str, ...]:
@@ -1044,6 +1093,8 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
         return blocked
     if _inline.sets_setting(args) or _named.uses_named_setting(args):   # a person's setting handed to a command, or named beyond a read
         return _verdict.block(PERSON_SETTING)
+    if _runs_runtime(args):                  # Emporia's own code loaded into what a call runs: the person's yes, nobody else's
+        return _verdict.ask(RUNTIME_IN_TURN, f"emporia-runtime-{_verdict.digest_text(_runtime_text(args))}")
     # every `hermes` command by the policy table over the installed Hermes's own command tree, after every rule above that
     # names its own reason: what only a person runs is a block here (before any rule that could only ask, so one
     # yes to a job question never carries it along), and what needs their yes is asked at the end
