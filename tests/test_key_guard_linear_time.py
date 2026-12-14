@@ -489,3 +489,23 @@ def test_the_inline_settings_reader_costs_what_the_text_holds(key, units):
         large_took = best(lambda: inline.sets_setting({key: large}), times=3)  # noqa: B023
         assert large_took < 6.0, f"{large_took:.2f} s on {len(large)} characters of {unit!r}"
         assert large_took < max(small_took, 0.002) * 30, f"{small_took * 1000:.1f} ms -> {large_took * 1000:.1f} ms on {unit!r}"
+
+
+#: Units of the named-setting reader (`key_guard_named`): a name in a read, a write, a piece of a spelled name, a comment, a here-document
+#: and a place assigned in front of a command (each holds a marker word, so the reader does not stop at its first look).
+NAMED_UNITS = ["echo $EMPORIA_WAKE; ", "grep EMPORIA_WAKE f | ", "export EMPORIA_WAKE=1; ", "'EMPORIA_' 'WAKE' ", "EMPORIA_EMPORIA_", "$(echo EMPORIA_WAKE ",
+               "(echo EMPORIA_WAKE ", "cat <<EOF > f\nEMPORIA_WAKE=1 x\nEOF\n", "bash <<EOF\nEMPORIA_WAKE\nEOF\n",
+               "python3 - <<EOF\nos.environ['EMPORIA_WAKE']\nEOF\n", "echo EMPORIA_WAKE | ", "TELEGRAM_ALLOWED_ ", "# EMPORIA_WAKE\n",
+               "HERMES_HOME=/tmp/zz/.hermes true; ", "A" * 50 + "EMPORIA_WAKE "]
+NAMED_CODE_UNITS = ["os.environ.get('EMPORIA_WAKE'); ", "os.environ['EMPORIA_WAKE']='1'; ", "'EMPORIA_' + 'WAKE'; ", "# EMPORIA_WAKE\n"]
+
+
+@pytest.mark.parametrize("key, units", [("command", NAMED_UNITS), ("code", NAMED_CODE_UNITS)])
+def test_the_named_setting_reader_costs_what_the_text_holds(key, units):
+    named = guard._named
+    for unit in units:
+        small, large = unit * 200, unit * 2000
+        small_took = best(lambda: named.uses_named_setting({key: small}), times=3)  # noqa: B023 — called in this iteration
+        large_took = best(lambda: named.uses_named_setting({key: large}), times=3)  # noqa: B023
+        assert large_took < 6.0, f"{large_took:.2f} s on {len(large)} characters of {unit!r}"
+        assert large_took < max(small_took, 0.002) * 30, f"{small_took * 1000:.1f} ms -> {large_took * 1000:.1f} ms on {unit!r}"

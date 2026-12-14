@@ -152,6 +152,10 @@ MESSAGES = {
         "Emporia: this code calls one of Hermes's tools by name through its tool registry, which runs "
         'the tool with none of the guards that watch a tool call here. Approve only if you asked for '
         'it.'),
+    "runtime.in_turn": (
+        "Emporia: that loads Emporia's own code inside a command (`import emporia`, `python -m emporia.mcp_server`, "
+        "`emporia-mcp`, a path into its package), which acts as this agent with none of the turn checks or labels its "
+        "tools carry. Emporia's tools and the `emporia` command are how an agent uses it. Approve only if you asked for it."),
     "not_asked": (
         "Blocked by Emporia: this change needs a person's yes, and this turn is not known to be this "
         "agent's person's own (a guest in a chat, another agent, a schedule, or a turn Emporia did "

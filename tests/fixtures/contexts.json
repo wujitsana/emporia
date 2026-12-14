@@ -435,6 +435,7 @@
     "hermes_plugin/emporia/key_guard_hermes.py",
     "hermes_plugin/emporia/key_guard_inline.py",
     "hermes_plugin/emporia/job_call.py",
+    "hermes_plugin/emporia/key_guard_named.py",
     "hermes_plugin/emporia/key_guard_names.py",
     "hermes_plugin/emporia/key_guard_shape.py",
     "hermes_plugin/emporia/model_declare.py",

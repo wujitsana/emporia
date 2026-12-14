@@ -117,7 +117,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_SIGNER_TOKEN", "str", "", AGENT, "Secret: the token for a signer apart."),  # signer_client.py:34
     Row("EMPORIA_SIGNER_URL", "str", "", AGENT, "The address of a signer apart."),  # signer_client.py:34
     Row("EMPORIA_SIGN_LIMITS", "list", "", AGENT, "Per-network signing limits, comma-separated."),  # signing.py:284
-    Row("EMPORIA_UNTRACKED_TURNS", "str", "", AGENT, "`person`: turns are the person's own, not counted against rounds."),  # autonomy.py:168
+    Row("EMPORIA_UNTRACKED_TURNS", "str", "", AGENT, "`person`: turns are the person's own, not counted against rounds. Ignored where the profile has a turn table."),  # autonomy.py
     Row("EMPORIA_VISIT_DENY", "list", "", AGENT, "Relays the agent never visits."),  # visits.py:40
     Row("EMPORIA_VISIT_POLICY", "str", "ask", AGENT, "ask, listed or linked; any other value reads as ask.", read="str_or"),  # visits.py:31
     Row("EMPORIA_VISIT_RELAYS", "list", "", AGENT, "Relays the agent may visit."),  # visits.py:36
@@ -144,6 +144,8 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PERSON_TICKET", "str", "", INTERNAL, "One-use ticket for a command the person typed in chat."),  # person.py:55
     Row("EMPORIA_UV", "path", "", INTERNAL, "The uv executable for scripts/pin_plugin_runtime.py (empty: on PATH)."),  # scripts/pin_plugin_runtime.py:50
     # --- test-only: named only by scripts ---
+    Row("EMPORIA_ALLOW_ROOT", "bool", "", TEST, "Development and tests only, person-only: 1 lets Emporia run in Hermes's root profile (a test's throwaway root, or a person who set it up there on purpose). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # profile_paths.py:265
+    Row("EMPORIA_DEV_DOTENV_WALK", "bool", "", TEST, "Development and tests only, person-only: 1 reads the `.env` of the profile that holds the code (a developer's checkout). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # config.py:115
     Row("EMPORIA_TESTNET_ASSET", "str", "", TEST, "scripts/testnet.py: the testnet asset (setdefault)."),  # scripts/testnet.py:146
     Row("EMPORIA_TESTNET_FACILITATOR_URL", "str", "", TEST, "scripts/testnet.py: the testnet facilitator (setdefault)."),  # scripts/testnet.py:144
     Row("EMPORIA_TESTNET_NETWORK", "str", "", TEST, "scripts/testnet.py: the testnet network (setdefault)."),  # scripts/testnet.py:145

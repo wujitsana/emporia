@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -156,16 +157,46 @@ def _home_or_empty() -> str:
         return ""
 
 
-def call_folder(workdir: str = "", task_id: str = "") -> str:
+def _usable(path: str) -> bool:
+    """Hermes's own test (`terminal_backends/local.py` `_cwd_usable`): a directory this process can enter."""
+    return os.path.isdir(path) and os.access(path, os.X_OK)
+
+
+def existing_folder(path: str) -> str:
+    """The folder a command recorded for `path` really runs in: Hermes's local backend (`_resolve_safe_cwd`) runs in `path` when it
+    can be entered, else in its nearest enterable parent (a folder an earlier call removed is the common case), else in the
+    temporary folder, and keeps the old record. The guard reads relative words where the command runs, so it takes the same
+    steps, then the real path (a folder that is a link into a profile is that profile's). Any read that raises is not known:
+    the profile home."""
+    try:
+        found = path
+        if not _usable(found):
+            parent = os.path.dirname(found) if found else ""
+            while parent and not _usable(parent):
+                above = os.path.dirname(parent)
+                if above == parent:
+                    parent = tempfile.gettempdir()
+                    break
+                parent = above
+            found = parent or tempfile.gettempdir()
+        return os.path.realpath(found)
+    except (OSError, ValueError):  # a read racing a change, or an odd path: unknown, so the profile home
+        return _home_or_empty()
+
+
+def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     """The folder Hermes will run a call in, as the guards must read its relative paths and globs ("" = the guard
     process's own folder, which is also what Hermes uses when it is not loaded). The order is Hermes's own
     (`tools/terminal_tool.py` `_resolve_command_cwd` and `_plan_exec`, `file_tools.py`): an explicit `workdir`, then the
     session's recorded folder (`tool_session_cwd(task_id)`, the last `cd` of an earlier call), then the task's `cwd`
     override, then the configured terminal folder (`TERMINAL_CWD` / `terminal.cwd`). Hermes's module is only looked up
-    in `sys.modules`, never imported. A read that raises, or a container or remote backend (its folders are not this
-    host's), is not known: the profile home is returned, so a relative path or glob counts as possibly inside it."""
+    in `sys.modules`, never imported. A folder that is gone runs in its nearest enterable parent (`existing_folder`); code
+    execution runs in the next rung that exists instead (`code_execution_env._child_cwd_ladder`: the process's own folder
+    last), which this cannot name, so a gone folder there is the profile home. A read that raises, or a container or remote
+    backend (its folders are not this host's), is not known: the profile home is returned, so a relative path or glob counts
+    as possibly inside it."""
     if workdir:
-        return workdir
+        return existing_folder(workdir) if os.path.isabs(workdir) else workdir
     tt = sys.modules.get("tools.terminal_tool")
     if tt is None:
         return ""
@@ -184,7 +215,12 @@ def call_folder(workdir: str = "", task_id: str = "") -> str:
         return _home_or_empty()
     if not isinstance(folder, str):
         return _home_or_empty()
-    folder = os.path.abspath(os.path.expanduser(folder)) if folder.strip() else ""
+    if not folder.strip():
+        return ""
+    folder = os.path.abspath(os.path.expanduser(folder))
+    if tool == "execute_code" and not _usable(folder):
+        return _home_or_empty()
+    folder = existing_folder(folder)
     return "" if folder == os.getcwd() else folder
 
 

@@ -17,7 +17,7 @@ from tests.helpers.plugin import PLUGIN, load_plugin_module
 
 sr = load_plugin_module("shell_read", "emporia_shell_read_test")
 #: The plugin files that judge or carry a tool call (the setup, notice and slash-command code runs Emporia's own CLI).
-GUARD_FILES = ("key_guard.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_hermes.py", "key_guard_inline.py", "key_guard_names.py",
+GUARD_FILES = ("key_guard.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_hermes.py", "key_guard_inline.py", "key_guard_named.py", "key_guard_names.py",
                "key_guard_shape.py", "guard_facts.py", "job_call.py", "relay_turn.py", "desktop_guard.py", "money_guard.py",
                "turn_cap.py", "session_facts.py", "_shell.py", "verdict.py", "_common.py")
 #: What only `shell_read` defines.

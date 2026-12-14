@@ -287,3 +287,20 @@ def test_a_build_in_another_home_than_the_keys_is_dropped(tree, monkeypatch, tmp
         return real() if len(calls) == 1 else tmp_path / "elsewhere"
     monkeypatch.setattr(tree._common, "home", moving)
     assert tree.installed() == (tree.recorded(), "recorded")
+
+
+def test_the_tree_is_built_in_the_callers_own_context_not_the_threads_empty_one(tree, monkeypatch, tmp_path):
+    """rel-inl2 should-fix: Hermes binds the active profile's home to a context variable of the caller; the build thread
+    starts with an empty context, so it must run in a copy of the caller's, taken in `installed`."""
+    import contextvars
+    bound = contextvars.ContextVar("emporia_test_bound", default="empty")
+    seen = []
+
+    def build():
+        seen.append(bound.get())
+        return _parser_with(NAMES)
+    _fake_hermes(monkeypatch, build)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    bound.set("callers")
+    assert tree.installed()[1] == "live"
+    assert seen == ["callers"]
