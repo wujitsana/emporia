@@ -860,6 +860,20 @@ note in full and its Hermes id), `--revert KEY|all`, `--self-change all|none|KEY
 `own_job_turns` setting. The daily notice carries counts only. Hermes's own `cron.allow_agent_scheduling` stays
 yours to set.
 
+### What `emporia doctor` says when a guard refuses without a word
+
+Each line appears only when its state holds, and the fix is under it:
+
+| Doctor says | Why it matters | What to do |
+|---|---|---|
+| a chat platform is on and `display.busy_input_mode` is not queue | Emporia's approval questions are refused there, so a command that needs your yes is blocked in those chats | `hermes -p NAME config set display.busy_input_mode queue` |
+| the settings record (`self.json`) cannot be read | its lock reads as none: the agent changes none of its settings, and none it chose applies | repair the file, or remove it (its choices go back to yours) |
+| the jobs record (`own-jobs.json`) cannot be read | it reads as empty and the next job writes over it; a Hermes job still runs with no record | `hermes -p NAME cron list` shows the jobs named `Emporia — own:`; repair or remove the file |
+| records Hermes has not confirmed, jobs Hermes no longer holds, jobs Hermes holds that no record names, withheld notes | the two lists disagree | `emporia agent access NAME --drop-job all`, or `hermes cron remove ID` |
+| `own_job_turns` is 0 and timed jobs exist | every fire is skipped (and still counts toward its 30) | `emporia agent settings NAME --set own_job_turns=4`, or drop the jobs |
+| the plugin is older than the runtime | an own job's turns would run uncounted, so timed jobs are refused (reminders work) | `hermes -p NAME plugins update emporia`, then restart the gateway |
+| timed jobs were made from the rounds and Hermes's `cron.allow_agent_scheduling` is off | the agent cannot make or renew one from a round; they end at their 30 fires | your choice: `hermes -p NAME config set cron.allow_agent_scheduling true` |
+
 ### The key guard in 2.1.3, in short
 
 The guard keeps an agent's tools away from four places: its keys folder, the profile's `config.yaml`,
