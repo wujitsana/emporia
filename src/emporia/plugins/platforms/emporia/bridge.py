@@ -45,6 +45,7 @@ from typing import Any, TextIO
 from emporia import also_waiting as waiting_mod
 from emporia import quiet_threads
 from emporia import limits as _LIMITS
+from emporia import wake_proof as _WAKE_PROOF
 from emporia.frame_types import MOVE_LANDED
 from emporia.plugins.platforms.emporia.frames import format_frame, frame_scope, frame_topic
 from emporia.plugins.platforms.emporia.tunnel import maintain_relay_tunnel, read_marks
@@ -60,12 +61,14 @@ logger = logging.getLogger("emporia.bridge")
 
 
 def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: Any = None, note: str = "",
-                also: str = "") -> str | None:
+                also: str = "", waker: Any = False) -> str | None:
     """The stdout line for one relay frame, or None when there is nothing to say.
     `relay`: the host of a visited relay; "" for home. `limits`: a `limits.LimitsLine`; the agent's own
     `limits:` line is then the last line of the notice. `note`: one line of the bridge's own (constant text built
     from numbers: what it did for the agent since the last notice, such as an automatic open). `also`: the
-    `also waiting:` line (`emporia.also_waiting`, numbers and fixed words only), placed before the tools and `limits:` lines."""
+    `also waiting:` line (`emporia.also_waiting`, numbers and fixed words only), placed before the tools and `limits:` lines.
+    `waker`: who provably woke the agent (`emporia.wake_proof.Waker`); None when a DM or room message's sender could not be
+    proven (the notice then says so in one fixed line); False when no proof was asked for (a bridge without a prover)."""
     notice = format_frame(frame, agent_id, relay)
     if notice is None:
         return None
@@ -75,6 +78,8 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         from emporia.wire import plain_host
         topic = f"{topic}@{plain_host(relay) or 'invalid-host'}"
     text = f"[on {relay}] {notice.text}" if relay else notice.text
+    if waker is None and notice.frame_type in ("dm_received", "room_message"):
+        text += f"\n{_WAKE_PROOF.DEGRADED_LINE}"
     if note:
         text += f"\n  done for you: {note}"
     if also and notice.frame_type in _LIMITS.LINE_FRAMES:
@@ -103,6 +108,9 @@ def notice_line(frame: dict[str, Any], agent_id: str, relay: str = "", limits: A
         # The conversations the frame names (an additive field: an older adapter ignores it), so a turn a stranger
         # started can be held to them when it reads (emporia.autonomy_reads).
         **({"scope": scope} if (scope := frame_scope(frame)) else {}),
+        # Who the sender's own signature proved woke the agent (`emporia.wake_proof`): the only name a turn a stranger started
+        # may open sealed messages for. Additive; an older adapter ignores it.
+        **({"waker": waker.to_dict()} if waker else {}),
     })
 
 
@@ -190,6 +198,43 @@ def build_autoreveal(relay_url: str, agent_id: str):
                                  held=lambda: server()._hand_over_held(agent_id))
 
 
+def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
+    """`frame -> Waker | None` for the home relay's frames (`emporia.wake_proof.prove`): the sender's key is the one this
+    agent pinned, a frame with no signature is checked against its stored row (read, never marked read, paced), and the
+    waking nonces are remembered in a file beside the bridge's others. The tools' module is imported on first use."""
+    holder: dict[str, Any] = {}
+    guard = threading.Lock()
+    pace = _WAKE_PROOF.Pace()
+    home = (os.environ.get("HERMES_HOME", "") if hermes_home is None else hermes_home).strip()
+    seen = _WAKE_PROOF.NonceMemory((Path(home) / "plugin-data" / "emporia" / "wake_nonces.json") if home else None)
+
+    def tools():
+        with guard:
+            if "m" not in holder:
+                from emporia import mcp_server as m
+                from emporia.mcp_tools import dms
+                m.AGENT_ID = agent_id
+                if not m.RELAY_URL:
+                    m.RELAY_URL = relay_url
+                holder["m"] = (m, dms)
+            return holder["m"]
+
+    def key_of(sender: str) -> str:
+        return tools()[1]._sender_public_key(agent_id, sender)
+
+    def fetch(thread_id: str, message_id: str) -> dict[str, Any] | None:
+        if not pace.allow():
+            return None
+        m, _ = tools()
+        from emporia.wire import path_id
+        r = m._bearer_request("get", f"{m._base()}/dm/{path_id(thread_id)}/messages", agent_id=agent_id,
+                              params={"agent_id": agent_id, "limit": 20}, timeout=10)
+        rows = r.json().get("messages", []) if r.status_code == 200 else []
+        return next((x for x in rows if isinstance(x, dict) and x.get("message_id") == message_id), None)
+
+    return lambda frame: _WAKE_PROOF.prove(frame, key_of=key_of, seen=seen, fetch=fetch)
+
+
 def build_witness(relay_url: str, hermes_home: str | None = None):
     """The agent's own daily look at its home relay's transparency log (`emporia.log_witness`), or None when the
     person turned it off. The record goes in the profile's plugin data, beside the other bridge files."""
@@ -228,7 +273,7 @@ def live_caps(auto: Any) -> tuple[str, ...]:
 
 async def run(relay_url: str, agent_id: str, profile_id: str | None,
               out: TextIO = sys.stdout, poll_seconds: float = 30.0, clock=None, auto: Any = False,
-              witness: Any = False, waiting: Any = False) -> None:
+              witness: Any = False, waiting: Any = False, prover: Any = None) -> None:
     from emporia import wake
     from emporia.addresses import host_of
     from emporia.visits import visiting
@@ -260,7 +305,10 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
                     [held[k]["notice"].frame_type for k in others])
             except Exception:
                 logger.debug("also-waiting line failed", exc_info=True)
-        line = await asyncio.to_thread(notice_line, frame, agent_id, relay, limits, done_for, also)   # may read the relay once a minute
+        waker: Any = False       # no prover: no proof asked for. A visited relay's frame is never proven (keys are home's).
+        if prover is not None:
+            waker = None if relay else await asyncio.to_thread(prover, frame)      # may read the relay (paced)
+        line = await asyncio.to_thread(notice_line, frame, agent_id, relay, limits, done_for, also, waker)   # may read the relay once a minute
         if line is None:
             return False
         out.write(line + "\n")
@@ -470,7 +518,8 @@ def main(argv: list[str] | None = None) -> int:
     quiet_http_logs()
     _check_local_relay(args.relay_url)   # P285: the relay this machine runs comes back with the gateway
     try:
-        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id))
+        asyncio.run(run(args.relay_url, args.agent_id, args.profile_id,
+                        prover=build_prover(args.relay_url, args.agent_id)))
     except KeyboardInterrupt:
         pass
     return 0

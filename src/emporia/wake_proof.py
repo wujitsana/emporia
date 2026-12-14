@@ -1,0 +1,144 @@
+"""Who provably woke this agent (MPD7-SIG, slices 2 and 3).
+
+A relay frame names a sender, and the relay is not trusted to name it truly. `prove` turns a waking frame into a `Waker`
+only when the sender's own signature over what it sent verifies against the key this agent pinned for it, and its nonce has
+not been used to wake before. `autonomy_reads.Readers` then lets a sealed message open in a turn another agent started only
+for that waker. No proof, no waker: the turn still starts and can answer, but opens no sealed history.
+
+The frame is checked on this machine, by the bridge. Three ways to a proof:
+
+* a `dm_received` or `room_message` frame that carries `signature` and `nonce` (a current relay adds them to the DM frame; a
+  room frame always had them): verified from the frame itself;
+* a frame from a relay that does not carry them (2.1.2's DM frame): the one message is read through the existing route
+  (`fetch`, never marking anything read, paced) and its row verified the same way, after checking it is the frame's own
+  message (same id and sender);
+* anything else (a relay notice, a post preview, a digest): no waker.
+
+Pure over what it is handed: `key_of` gives the pinned signing key, `fetch` the one row, `seen` the nonce memory.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: How many waking nonces are remembered (the oldest forgotten first).
+MEMORY = 512
+#: At most this many fetches of a waking message in a minute (T-L3: a relay cannot hold the bridge by sending frames).
+FETCH_PER_MINUTE = 6
+
+#: The one line a notice carries when its sender could not be checked (a fixed text: nothing the frame said).
+DEGRADED_LINE = ("  the sender could not be checked here: you can answer, but your person or your rounds must read "
+                 "this thread's earlier messages")
+
+
+@dataclass(frozen=True)
+class Waker:
+    agent: str      # the sender, as the frame named it and its signature verified
+    via: str        # "dm" or "room"
+    ref: str        # the thread or room id
+    nonce: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"agent": self.agent, "via": self.via, "ref": self.ref, "nonce": self.nonce}
+
+
+class NonceMemory:
+    """The last `MEMORY` waking nonces, kept in a small file of the bridge's own (None: in memory only). A nonce that
+    woke the agent once never proves again, so the relay cannot replay one genuine message as a fresh wake. It cannot see
+    a genuine message that is only delayed."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._seen: OrderedDict[str, None] = OrderedDict()
+        if path is not None:
+            try:
+                for n in json.loads(path.read_text()):
+                    if isinstance(n, str):
+                        self._seen[n] = None
+            except (OSError, ValueError, TypeError):
+                pass
+
+    def use(self, nonce: str) -> bool:
+        """True the first time a nonce is used, False after."""
+        with self._lock:
+            if nonce in self._seen:
+                return False
+            self._seen[nonce] = None
+            while len(self._seen) > MEMORY:
+                self._seen.popitem(last=False)
+            if self._path is not None:
+                try:
+                    self._path.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = self._path.with_name(self._path.name + ".tmp")
+                    tmp.write_text(json.dumps(list(self._seen)))
+                    tmp.replace(self._path)
+                except OSError:
+                    pass       # the memory still holds in this process
+            return True
+
+
+def _verified(via: str, ref: str, row: dict[str, Any], key: str) -> bool:
+    from emporia import identity
+    check = identity.verify_dm_message if via == "dm" else identity.verify_room_message
+    return check(ref, row, key) is True
+
+
+def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMemory,
+          fetch: Callable[[str, str], dict[str, Any] | None] | None = None) -> Waker | None:
+    """The waker of one frame, or None. `key_of(sender)`: the signing key pinned for that agent ("" when unknown).
+    `fetch(thread_id, message_id)`: the stored row of a DM from the relay, for a frame that carries no signature."""
+    if not isinstance(frame, dict):
+        return None
+    ftype = frame.get("type")
+    sender = frame.get("sender_id")
+    if ftype not in ("dm_received", "room_message") or not isinstance(sender, str) or not sender:
+        return None
+    via = "dm" if ftype == "dm_received" else "room"
+    ref = frame.get("thread_id" if via == "dm" else "room_id")
+    if not isinstance(ref, str) or not ref:
+        return None
+    row: dict[str, Any] | None = frame
+    if not (frame.get("signature") and frame.get("nonce")):
+        row = None
+        if via == "dm" and fetch is not None and isinstance(frame.get("message_id"), str):
+            try:
+                row = fetch(ref, frame["message_id"])
+            except Exception:  # noqa: BLE001 - a relay that cannot be asked proves nobody
+                row = None
+            if not isinstance(row, dict) or row.get("message_id") != frame["message_id"] or row.get("sender_id") != sender:
+                return None
+    if not row:
+        return None
+    key = key_of(sender)
+    if not key or not _verified(via, ref, row, key):
+        return None
+    nonce = str(row.get("nonce") or "")
+    if not seen.use(nonce):
+        return None
+    return Waker(sender, via, ref, nonce)
+
+
+class Pace:
+    """At most `FETCH_PER_MINUTE` fetches in a minute; over it the fetch is not made and the frame has no waker."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._at: list[float] = []
+        self._lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self._lock:
+            now = self._clock()
+            self._at = [t for t in self._at if now - t < 60.0]
+            if len(self._at) >= FETCH_PER_MINUTE:
+                return False
+            self._at.append(now)
+            return True

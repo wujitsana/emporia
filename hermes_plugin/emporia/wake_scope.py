@@ -4,7 +4,7 @@
 files the ids the relay's frame named here, and the hook finds them again by the text it is handed. The ids are the
 frame's own fields, never anything a message said. They end up in the turn's entry in ``autonomy.json`` as ``scope``, which
 `emporia.autonomy_reads` holds a stranger-started turn's reads to. No match, or two different matches, is an empty
-scope: only the sender's own DM thread is then readable, never anything else. Imports nothing from Emporia.
+scope with no proven waker: nothing private is then readable. Imports nothing from Emporia.
 """
 
 from __future__ import annotations
@@ -51,7 +51,14 @@ def scope_of(notice: dict[str, Any]) -> dict[str, list[str]]:
     sender = str(notice.get("sender") or "")
     if sender and sender != RELAY_SENDER:
         found["agents"].update(_ids([sender], "agents"))
-    return {k: sorted(v)[:_PER_KEY] for k, v in found.items() if v}
+    out = {k: sorted(v)[:_PER_KEY] for k, v in found.items() if v}
+    # Who the bridge proved woke the agent (the sender's own signature checked on this machine): the only name a stranger
+    # turn may open sealed messages for. Kept apart from `agents`, which is the relay frame's word.
+    waker = notice.get("waker")
+    proven = _ids([waker.get("agent")], "agents") if isinstance(waker, dict) else []
+    if proven:
+        out["wakers"] = proven[:1]
+    return out
 
 
 def remember(text: str, scope: dict[str, list[str]], now: float | None = None) -> None:

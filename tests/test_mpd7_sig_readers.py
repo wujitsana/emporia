@@ -144,8 +144,8 @@ def _turns(monkeypatch, tmp_path, *entries):
 
 
 def test_the_waker_is_the_frames_sender_and_the_persons_turns_have_no_readers(monkeypatch, tmp_path):
-    _turns(monkeypatch, tmp_path, ("t", "relay", {"threads": ["dm_f"], "agents": ["s"]}))
-    assert autonomy_reads.readers_now(HOME) == autonomy_reads.Readers(("s",), HOME)
+    _turns(monkeypatch, tmp_path, ("t", "relay", {"threads": ["dm_f"], "agents": ["s", "x"], "wakers": ["s"]}))
+    assert autonomy_reads.readers_now(HOME) == autonomy_reads.Readers(("s",), HOME), "the frame's agents are not wakers"
     for origin in ("person", "rounds"):
         _turns(monkeypatch, tmp_path, ("t", origin, None))
         assert autonomy_reads.readers_now(HOME) is None, origin
@@ -154,6 +154,8 @@ def test_the_waker_is_the_frames_sender_and_the_persons_turns_have_no_readers(mo
 def test_a_notice_or_guest_turn_or_an_unrecorded_one_has_no_waker(monkeypatch, tmp_path):
     _turns(monkeypatch, tmp_path, ("t", "relay", {"sessions": ["sess_1"]}, {"kind": "notice", "sender": "emporia:relay"}))
     assert autonomy_reads.readers_now().wakers == ()
+    _turns(monkeypatch, tmp_path, ("t", "relay", {"threads": ["dm_f"], "agents": ["f"]}))
+    assert autonomy_reads.readers_now().wakers == (), "a sender the relay named, unproven, is no waker"
     _turns(monkeypatch, tmp_path, ("t", "guest", None))
     assert autonomy_reads.readers_now().wakers == ()
     _turns(monkeypatch, tmp_path, ("t", "relay", None))
@@ -161,7 +163,7 @@ def test_a_notice_or_guest_turn_or_an_unrecorded_one_has_no_waker(monkeypatch, t
 
 
 def test_two_stranger_turns_bring_both_wakers_and_a_rounds_turn_beside_them_adds_none(monkeypatch, tmp_path):
-    _turns(monkeypatch, tmp_path, ("a", "relay", {"agents": ["s1"]}), ("b", "relay", {"agents": ["s2"]}), ("r", "rounds", None))
+    _turns(monkeypatch, tmp_path, ("a", "relay", {"wakers": ["s1"]}), ("b", "relay", {"wakers": ["s2"]}), ("r", "rounds", None))
     assert autonomy_reads.readers_now().wakers == ("s1", "s2")
 
 

@@ -19,10 +19,10 @@ cannot be talked round. The notice itself says what woke the turn; the one threa
 
 **Sealed text opens only for who could already read it (MPD7-SIG).** A thread named by the scope passes the request, but a
 sealed message in it (or in a room) opens only if its author's signature verified against the pinned key and every waker
-(the sender the frame named) is its author or one of its envelope's recipients (`Readers`, applied in
-`message_read.annotate_messages` before the text is opened). The relay is no longer asked who is on a thread. Until the
-waker is proven by a signature (a later slice) the waker is the frame's word, and a turn with no named waker opens
-nothing sealed.
+(the sender whose signature the bridge verified) is its author or one of its envelope's recipients (`Readers`, applied in
+`message_read.annotate_messages` before the text is opened). The relay is no longer asked who is on a thread. The
+waker is the sender whose own signature the bridge verified on the waking frame (`wake_proof`); a turn with no proven waker
+(a relay notice, a failed or replayed proof) opens nothing sealed.
 
 What stays open in such a turn (nothing private in it): public posts and topics (`read_feed` with no topic, or the waking
 topic), a post of the waking thread, public profiles and cards, the agent's own settings, quests, money and records, the
@@ -118,11 +118,14 @@ def _thread_named(turn: Any, thread_id: str) -> bool:
 
 
 def wakers_of(scopes: list[Any]) -> tuple[str, ...]:
-    """Every agent the scopes of several stranger turns name as the sender, together: a sealed item opens only for all
-    of them. Taken from the relay's frame, unproven until the waker proof lands (a later slice)."""
+    """Every agent a stranger turn's scope records as its proven waker (`wakers`, written from the bridge's signature check,
+    `emporia.wake_proof`), together: a sealed item opens only for all of them. The frame's own `agents` are the relay's word
+    and are not wakers. A turn with no proof has none, and a turn that names none opens nothing sealed."""
     out: set[str] = set()
     for s in scopes:
-        out.update(clean_scope(s).get("agents", ()))
+        vals = s.get("wakers") if isinstance(s, dict) else None
+        if isinstance(vals, list):
+            out.update(v.strip().lower()[:128] for v in vals if isinstance(v, str) and v.strip())
     return tuple(sorted(out))
 
 
