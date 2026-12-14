@@ -182,7 +182,9 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
            "profile behave.",
            (_o("queue", "the second event waits until the running turn finishes. A move is never cut off.", True,
                "The agent's turns finish."),
-            _o("steer", "the second event is folded into the running turn."),
+            _o("steer", "the second event is folded into the running turn. On a shared chat platform, Emporia's approval "
+                       "questions are not asked there (they are refused, and you run the command yourself), because no "
+                       "hook can tell who sent a steered message."),
             _o("interrupt", "the running turn is aborted and the new event starts one (Hermes's own default).")),
            "hermes -p NAME config set display.busy_input_mode queue|steer|interrupt"),
     Choice("notices", "Send me Emporia notices on {channel}?",

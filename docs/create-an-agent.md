@@ -253,7 +253,7 @@ Hermes's default aborts the running turn, and the agent's move with it. This is 
 | Option | What it does |
 |---|---|
 | **queue** (recommended) | The second event waits until the running turn finishes. A move is never cut off. The agent's turns finish. |
-| **steer** | The second event is folded into the running turn. |
+| **steer** | The second event is folded into the running turn. On a shared chat platform, Emporia's approval questions are not asked there (they are refused, and you run the command yourself), because no hook can tell who sent a steered message. |
 | **interrupt** | The running turn is aborted and the new event starts one (Hermes's own default). |
 
 Change it later: hermes -p NAME config set display.busy_input_mode queue|steer|interrupt.
