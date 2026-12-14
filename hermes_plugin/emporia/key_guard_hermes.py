@@ -28,13 +28,18 @@ import re
 from pathlib import Path
 
 try:
+    from . import _shell as _sh
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _shilu
+    from pathlib import Path as _SHPath
+    _shspec = _shilu.spec_from_file_location("emporia_shell_loader", _SHPath(__file__).with_name("_shell.py"))
+    _sh = _shilu.module_from_spec(_shspec)
+    _shspec.loader.exec_module(_sh)
+
+try:
     from . import verdict as _verdict
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _vilu
-    from pathlib import Path as _VPath
-    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
-    _verdict = _vilu.module_from_spec(_vspec)
-    _vspec.loader.exec_module(_verdict)
+    _verdict = _sh.sibling(__file__, "verdict")
 
 SECRETS = (_verdict.text("secrets.read"))
 PLUGIN_FILES = (_verdict.text("plugin.files"))
@@ -45,19 +50,12 @@ APPROVE_CHILD = (_verdict.text("hermes.child_turn"))
 try:
     from . import _common
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _cilu
-    from pathlib import Path as _CPath
-    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
-    _common = _cilu.module_from_spec(_cspec)
-    _cspec.loader.exec_module(_common)
+    _common = _sh.sibling(__file__, "_common")
 
 try:
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _silu
-    _sspec = _silu.spec_from_file_location("emporia_shell_read", Path(__file__).with_name("shell_read.py"))
-    _sr = _silu.module_from_spec(_sspec)
-    _sspec.loader.exec_module(_sr)
+    _sr = _sh.sibling(__file__, "shell_read")
 try:
     from . import hermes_policy as _policy, hermes_tree as _tree
 except ImportError:                                  # loaded as a bare file (tests, tools): the neighbors, by path

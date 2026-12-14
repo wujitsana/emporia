@@ -41,22 +41,23 @@ from typing import Any
 from urllib.parse import unquote
 
 try:
+    from . import _shell as _sh
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _shilu
+    from pathlib import Path as _SHPath
+    _shspec = _shilu.spec_from_file_location("emporia_shell_loader", _SHPath(__file__).with_name("_shell.py"))
+    _sh = _shilu.module_from_spec(_shspec)
+    _shspec.loader.exec_module(_sh)
+
+try:
     from . import _common
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _cilu
-    from pathlib import Path as _CPath
-    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
-    _common = _cilu.module_from_spec(_cspec)
-    _cspec.loader.exec_module(_common)
+    _common = _sh.sibling(__file__, "_common")
 
 try:
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _ilu
-    from pathlib import Path as _Path
-    _spec = _ilu.spec_from_file_location("emporia_shell_read", _Path(__file__).with_name("shell_read.py"))
-    _sr = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(_sr)
+    _sr = _sh.sibling(__file__, "shell_read")
 #: The shell reader's names, as this file has always used them (the one reader is `shell_read`).
 MAX_TEXT, MAX_DEPTH, _TICK = _sr.MAX_TEXT, _sr.MAX_DEPTH, _sr.TICK
 _Word, command_statements, _KEEPS_START = _sr.Word, _sr.command_statements, _sr.KEEPS_START
