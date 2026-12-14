@@ -13,7 +13,7 @@ def test_the_preview_names_every_answer_the_fast_path_takes():
         c = sc.CHOICES[key]
         rec = next(o for o in c.options if o.recommended)
         assert c.question.replace("{channel}", "your chat") in text, key
-        assert (rec.title or rec.value) in text, key
+        assert (rec.title or rec.value) in text or key == "about", key     # the bio is asked nowhere here: "none for now"
     assert "How often should it act on its own?" not in text    # rounds are asked either way (_ask_rounds)
     assert "{channel}" not in text
     assert "emporia wallet create NAME" in text and "…" not in text   # what waits, and no line cut short

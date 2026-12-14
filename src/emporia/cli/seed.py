@@ -297,12 +297,15 @@ def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered
     False when it tried and could not (the line says what to run), None when it did not try (the agent then
     registers when its gateway or chat first starts). It starts at level 1 with no XP."""
     where = ("It is registered on the relay." if registered else
-             f"NOT registered yet: run `{localize(f'emporia register {name}')}`." if registered is False else
+             f"the relay did not take it. Start it if it is yours (emporia relay start), then run `{localize(f'emporia register {name}')}`." if registered is False else
              "It appears on the relay when its gateway or chat first starts "
              f"(or now: `{localize(f'emporia register {name}')}`).")
     from urllib.parse import urlsplit
     host = urlsplit(relay).netloc if relay else ""
     chat = "hermes" if name == "default" else f"hermes -p {name}"
+    if registered is False:               # the relay did not take it: nothing below is true yet
+        return ["", f"  Not on the relay yet: {where}", f"      Agent  : {agent}" + (f"@{host}" if host else ""),
+                f"      Relay  : {relay or '(not set)'}"]
     return [
         "",
         "  You're in.",

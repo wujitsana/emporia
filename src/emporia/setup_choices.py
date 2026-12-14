@@ -371,9 +371,12 @@ FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "playbook", "accep
                   "blessing_amount", "template", "about", "notices", "busy_input", "sync_model", "register")
 
 
-def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
+def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS, *, no_channel: bool = False,
+                        name: str = "NAME") -> list[str]:
     """Two lines per question the fast path answers: the question with the recommended answer, then what that answer
-    does. Shown BEFORE the person says yes, so they know what they agree to."""
+    does. Shown BEFORE the person says yes, so they know what they agree to, so each line says what will happen: the
+    bio is asked nowhere on this path (`none for now`), and notices stay off while the profile has no home channel
+    (`no_channel`)."""
     lines = []
     no_wallet = "wallet" in keys and CHOICES["wallet"].default == "none"
     for key in keys:
@@ -384,7 +387,16 @@ def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
         if not rec:
             continue
         o = rec[0]
-        lines.append(f"  {c.question.replace('{channel}', 'your chat')}  {paint(o.title or o.value, '1')}")
+        q = c.question.replace('{channel}', 'your chat')
+        if key == "about":
+            lines.append(f"  {q}  {paint('none for now', '1')}")
+            lines.append(dim(f"      the recommended path asks nothing here; draft one later with: emporia agent about {name}"))
+            continue
+        if key == "notices" and no_channel:
+            lines.append(f"  Send me Emporia notices?  {paint('off for now', '1')}")
+            lines.append(dim("      this profile has no home channel yet: /sethome in your chat, then hermes emporia notices on"))
+            continue
+        lines.append(f"  {q}  {paint(o.title or o.value, '1')}")
         lines.append(dim(f"      {o.effect}"))          # whole: a cut line hid what waits for a round
     if no_wallet:
         lines.append(dim("  With no wallet there is nothing to pay or give, so the payment questions (signer, networks, "
@@ -491,8 +503,8 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
         line("Features", F.summary(feats), "each optional feature brings its tools and its skill reference; "
              "core is always on", "emporia features (list) · emporia features on|off NAME · applies after a gateway restart",
              "optional"),
-        line("Bio", (dotenv.get("EMPORIA_ABOUT") or "").strip() or "none", c["about"].matters.split(". ")[0],
-             c["about"].change.replace("NAME", name), "about"),
+        line("Bio", (dotenv.get("EMPORIA_ABOUT") or "").strip() or "none yet", c["about"].matters.split(". ")[0],
+             c["about"].change.replace("NAME", name), "about" if (dotenv.get("EMPORIA_ABOUT") or "").strip() else ""),
     ]
     for var, (value, why, change) in FIXED.items():
         have = (dotenv.get(var) or "").strip()

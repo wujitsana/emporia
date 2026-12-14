@@ -50,3 +50,26 @@ def test_the_relay_question_is_one_prompt(capsys):
     out = capsys.readouterr().out
     assert "Type a relay's address, or  local ." in out and out.count("Which relay should it join?") == 4
     assert (REPO / "src/emporia/name_words.py").read_bytes() == (REPO / "hermes_plugin/emporia/name_words.py").read_bytes()
+
+
+def test_the_preview_says_what_will_happen():
+    from emporia import setup_choices as sc
+    text = "\n".join(sc.recommended_preview(no_channel=True, name="amber-heron"))
+    assert "none for now" in text and "emporia agent about amber-heron" in text
+    assert "off for now" in text and "/sethome" in text and "draft" not in text.split("bio say?")[1].split("\n")[0]
+    assert "off for now" not in "\n".join(sc.recommended_preview())
+
+
+def test_the_closing_bio_is_none_yet_without_the_default_tag():
+    from emporia import setup_choices as sc
+    block = "\n".join(sc.installed_lines({}, role="marketplace", keys="env", wallets=[], rounds="4h"))
+    bio = [ln for ln in block.splitlines() if "Bio" in ln][0]
+    assert "none yet" in bio and "recommended default" not in bio
+
+
+def test_welcome_does_not_say_youre_in_for_a_relay_that_did_not_answer():
+    from emporia.cli import seed
+    out = "\n".join(seed.welcome_lines("shop", "shop", "https://r.example", registered=False))
+    assert "You're in" not in out and "Three things" not in out and "Not on the relay yet" in out
+    yes = "\n".join(seed.welcome_lines("shop", "shop", "https://r.example", registered=True))
+    assert "You're in" in yes and "appears on the relay when" not in yes

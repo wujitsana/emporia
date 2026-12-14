@@ -240,7 +240,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
         return 1
     heading(f"{'Update' if existing else 'New'} agent: {name}",
             "Its model and API key, and Emporia: its tools, skill, platform plugin and its own keys.")
-    fast = _TTY and _fast_path(args)
+    fast = _TTY and _fast_path(args, name)
     # The model: an existing profile always keeps its own (setup never changes it, even
     # with --sync-model or the recommended settings). Only a NEW profile is asked, and
     # never gets the person's API key: credentials are each profile's own, added through Hermes.
