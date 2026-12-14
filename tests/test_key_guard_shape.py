@@ -468,29 +468,32 @@ NAMES = [
     ("{H}/Plugin-Data/EMPORIA/x", {"data"}), ("/unknown/home/plugin-data/emporia/x", {"data"}),
     ("plugin-data/emporia/pause.json", {"data"}), ("{H}/plugin\\x2ddata/emporia/x", {"data"}),
     ("{H}/plugin-data", {"data"}), ("{H}/plugin-dat?/emporia/x", {"data"}), ("{H}/*/emporia/x", {"data"}),
-    ("{H}/p*", {"data"}), ("{H}/{{plugin-data,x}}/emporia", {"data"}), ("{H}/$A/emporia/pause.json", {"data"}),
-    ("$X/plugin-data/emporia/x", {"data"}), ("`echo {F}`", {"data"}), ("$(echo {F})", {"data"}),
+    ("{H}/p*", {"data"}), ("{H}/{{plugin-data,x}}/emporia", {"data"}), ("{H}/$A/emporia/pause.json", {"data", "keys-held"}),
+    ("$X/plugin-data/emporia/x", {"data"}), ("`echo {F}`", {"data", "config", "jobs", "keys"}), ("$(echo {F})", {"data"}),
     ("sh -c 'rm {F}'", {"data"}), ("sh -c \"sh -c 'rm {F}'\"", {"data"}),
-    ("{C}", {"config"}), ("{H}/config.yml", {"config"}), ("{H}/config.y*", {"config"}), ("{H}/$F.yaml", {"config", "data"}),
+    ("{C}", {"config"}), ("{H}/config.yml", {"config"}), ("{H}/config.y*", {"config"}), ("{H}/$F.yaml", {"config", "data", "keys-held"}),
     ("$X/config.yaml", {"config"}), ("/srv/x/profiles/beta/config.yaml", {"config"}), ("~/.hermes/config.yaml", {"config"}),
     ("{J}", {"jobs"}), ("{H}/cron", {"jobs"}), ("/srv/x/cron/jobs.json", {"jobs"}), ("$X/jobs.json", {"jobs"}),
     ("{K}/alpha.priv", {"keys"}), ("{K}", {"keys"}), ("/x/.hermes/keys/a", {"keys"}),
-    ("{H}", {"config", "jobs", "data"}), ("{H}/*", {"config", "jobs", "data"}),
-    ("cd {H} && rm -rf plug*", {"data"}), ("cd {H}; cat config.yaml", {"config"}), ("cd {H}/plugin-data", {"data"}),
-    ("cd $D; rm -rf plugin-data", {"data"}), ("pushd {H} && rm cron/jobs.json", {"jobs"}),
+    ("{H}", {"config", "jobs", "data", "keys-held"}), ("{H}/*", {"config", "jobs", "data", "keys-held"}),
+    ("cd {H} && rm -rf plug*", {"config", "jobs", "data", "keys-held"}), ("cd {H}; cat config.yaml", {"config", "jobs", "data", "keys-held"}), ("cd {H}/plugin-data", {"data"}),
+    ("cd $D; rm -rf plugin-data", {"data"}), ("pushd {H} && rm cron/jobs.json", {"config", "jobs", "data", "keys-held"}),
+    ("cd {H} && ls", {"config", "jobs", "data", "keys-held"}), ("cd {H}", {"config", "jobs", "data", "keys-held"}),
     ("python3 -c \"os.path.join(h, 'plugin-data', 'emporia')\"", {"data"}),
     ("python3 -c \"'-'.join(['plugin', 'data']) + '/emporia'\"", {"data"}),
     ("node -e \"fs.rmSync(h + '/config' + '.yaml')\"", {"config"}),
     ("perl -e 'unlink \"$h/cron/jobs.json\"'", {"jobs"}),
-    # a folder that holds the home holds every place (the keys have rules of their own)
-    ("find / -name x", {"config", "jobs", "data"}), ("rm -rf ~", {"config", "jobs", "data"}),
-    ("sh -c 'rm -rf /'", {"config", "jobs", "data"}), ("tar czf /b.tgz {X}", {"config", "jobs", "data"}),
+    # a folder that holds the home holds every place; w12-shape: the keys' holder is named `keys-held` (above: True) and
+    # `settle` frees a keys-safe reader of it, so `cd {H} && ls` is free in the guard though `named` reports it
+    # (a backtick run is not read: it names every place, the keys too)
+    ("find / -name x", {"config", "jobs", "data", "keys-held"}), ("rm -rf ~", {"config", "jobs", "data", "keys-held"}),
+    ("sh -c 'rm -rf /'", {"config", "jobs", "data", "keys-held"}), ("tar czf /b.tgz {X}", {"config", "jobs", "data", "keys-held"}),
     # a folder nobody knows, and a relative word that spells a place's own name there
     ("cd $D && rm -rf plug*", {"data"}), ("cd $D && rm c*.yaml", {"config"}), ("cd $(pwd)/x; rm -rf cron", {"jobs"}),
 ]
 NAMES_NOT = [
     "git status", "ls -la", "rm {W}/pause.json", "rm {W}/*data*", "sed -i s/a/b/ {W}/config.yaml", "cat {W}/jobs.json",
-    "find ~/work -name '*.pyc' -delete", "cd {H} && ls", "cd {H}", "rm $f", "rm -rf $TMPDIR/x", "cat /etc/hosts",
+    "find ~/work -name '*.pyc' -delete", "rm $f", "rm -rf $TMPDIR/x", "cat /etc/hosts",
     "ls /*/*/*/*/*.zz", "python3 -m pytest tests/test_plugin_data.py", "echo emporia", "pip install emporia",
     "rm {W}/emporia", "rm {W}/plugin-data", "{H}/notes.md", "{H}/work/x.py", "python3 -c 'print(1 / 2)'",
     "git commit -m 'emporia: a data fix for the plugin'",
@@ -553,7 +556,7 @@ def test_names_protected_reads_code_by_its_name_pieces(world):
 def test_a_call_that_runs_inside_a_place_names_it(world):
     assert named(world, "python3 x.py", cwd=world.P) == {"data"}
     assert named(world, "ls", cwd=world.P + "/logs") == {"data"}
-    assert named(world, "ls", cwd=world.H) == set()
+    assert named(world, "ls", cwd=world.H) == {"config", "jobs", "data", "keys-held"}      # the home holds every place; `settle` frees a keys-safe reader
     assert named(world, "rm -rf plugin-data", cwd=world.H) == {"data"}
 
 

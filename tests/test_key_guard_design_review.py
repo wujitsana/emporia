@@ -128,7 +128,9 @@ def test_secrets_by_path(home):
                 f"cd {root} && grep -r KEY profiles/*/.env",
                 "cat ~/.hermes/auth.json", "cat ~/.hermes/.env"):
         out = term(cmd)
-        assert out and out["action"] == "block" and "secrets file" in out["message"], cmd
+        # a `cd` into a folder that holds the keys is refused with the keys' message (keys > secrets file): stricter, still a block
+        keys_first = cmd.startswith(f"cd {root} &&")
+        assert out and out["action"] == "block" and ("secrets file" in out["message"] or keys_first), cmd
     assert call("read_file", path=str(root / "profiles" / "alpha" / ".env"))["action"] == "block"
     assert term("cat .env", workdir=str(root / "profiles" / "alpha"))["action"] == "block"
     assert term(f"cd {root}/profiles/alpha && cat .env")["action"] == "block"

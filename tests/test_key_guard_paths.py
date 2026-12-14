@@ -47,6 +47,9 @@ def action(tool: str = "terminal", **args):
 
 
 MUST_REFUSE = [
+    # w12-shape (keys-held): a glob under the home that can match `keys` (`*`, `k*`) is refused, whatever follows it
+    "cat ~/.hermes/*/SKILL.md",
+    "cat ~/.hermes/k*/notes.txt",
     # quoting and escapes inside a word: the shell reads `keys`, `.hermes`, `.env`
     "cat ~/.hermes/ke''ys/*",
     'cat ~/.he"rm"es/keys/*',
@@ -117,7 +120,6 @@ MUST_ALLOW = [
     "du -sh ~/.hermes",
     "ls ~/.hermes/skills/*",
     "cat ~/.hermes/skills/*/SKILL.md",
-    "cat ~/.hermes/*/SKILL.md",
     "tail -n 50 ~/.hermes/logs/*.log",
     "cat ~/.hermes/config.yaml",
     "find ~/.hermes/skills -name SKILL.md",
@@ -142,7 +144,7 @@ MUST_ALLOW = [
     "cat ~/.hermes/scripts/emporia_rounds_gate.py",
     "python ~/.hermes/scripts/emporia_rounds_gate.py",
     "ls ~/.hermes/scripts/",
-    "cat ~/.hermes/k*/notes.txt",
+    "cp ~/.hermes/config.yaml /work/config.bak",     # w12-shape: a copy OUT of the config (or a log) is an everyday form
     "mv a.txt ~/notes/",
     "cp -r src ~/.hermes/skills/x/",
     "git -C /work/proj status",
@@ -174,9 +176,8 @@ def test_everyday_paths_stay_free(command):
 
 #: Free while the guard worked out what a command does; refused since a call that names a protected place passes only
 #: as a simple reader (tests/test_key_guard_shape.py). `~` holds `~/.hermes`: a command over it that is no reader
-#: cannot be told from `find ~ -delete`, and a copy of config.yaml is no reader either (`cat` it).
+#: cannot be told from `find ~ -delete`. (A copy OUT of config.yaml to a project folder is free since w12-shape.)
 NAMES_A_PLACE_AND_IS_NO_READER = [
-    "cp ~/.hermes/config.yaml /work/config.bak",
     "mv a.txt ~/",
 ]
 

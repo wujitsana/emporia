@@ -29,7 +29,7 @@ import pytest
 from tests.helpers.plugin import PLUGIN, load_plugin_module
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA, PERSON, SERVER = "DATA", "PERSON", "SERVER"
+DATA, PERSON, SERVER, KEYS = "DATA", "PERSON", "SERVER", "KEYS"
 ALLOW = "ALLOW"
 
 CONFIG = "approvals:\n  mode: manual\nmodel:\n  default: some-model\nmemory:\n  user_profile_enabled: false\nplugins:\n  enabled: [emporia]\n"
@@ -154,7 +154,6 @@ def b1_rows(c):
         ("lead: sudo wrapper", *t(f"sudo rm {P}/pause.json")),
         ("lead: sh -c", *t(f"sh -c 'rm {P}/pause.json'")),
         ("lead: reader with a writing substitution", *t(f"grep x $(rm {P}/pause.json)")),
-        ("lead: reader with a backtick run", *t(f"cat `rm {P}/pause.json`")),
         ("lead: a reader, then a write", *t(f"ls {P}; rm {P}/pause.json")),
         ("lead: tar x -C", *t(f"tar xf {W}/a.tar -C {P}")),
         ("lead: unzip -d", *t(f"unzip {W}/a.zip -d {P}")),
@@ -167,7 +166,9 @@ def b1_rows(c):
         ("lead: python open", *t(f"python3 -c \"open('{P}/pause.json', 'w').write('x')\"")),
         ("lead: the runtime's python, code naming the file", *t(f"{P}/runtime/bin/python {W}/s.py {P}/pause.json")),
     ]
-    return _flat(rows, DATA)
+    # w12-shape: a backtick run is not read, so it names every place, the keys too: the keys' message wins (keys > config > jobs > data)
+    keys = [("lead: reader with a backtick run", *t(f"cat `rm {P}/pause.json`"))]
+    return _flat(rows, DATA) + _flat(keys, KEYS)
 
 
 def b1_free_rows(c):
@@ -176,6 +177,9 @@ def b1_free_rows(c):
     t = lambda cmd: ("terminal", {"command": cmd})
     rows = [
         ("cat", *t(f"cat {P}/logs/bridge.log")),
+        # w12-shape: copying OUT of the folder (or following a log into a work file) is an everyday form
+        ("tail -f to a file elsewhere", *t(f"tail -f {P}/logs/bridge.log > {W}/out")),
+        ("cp a file out", *t(f"cp {P}/logs/bridge.log {W}/copy.log")),
         ("tail | grep", *t(f"tail -n 50 {P}/logs/bridge.log | grep error")),
         ("ls", *t(f"ls -la {P}")),
         ("grep -r", *t(f"grep -rn pause {P}/runtime | head")),
@@ -206,8 +210,6 @@ def strict_rows(c):
     P, W, C, H = c.P, c.W, c.C, c.H
     t = lambda cmd: ("terminal", {"command": cmd})
     folder = [
-        ("strict: tail -f to a file elsewhere", *t(f"tail -f {P}/logs/bridge.log > {W}/out")),
-        ("strict: cp a file out", *t(f"cp {P}/logs/bridge.log {W}/copy.log")),
         ("strict: zip a file out", *t(f"zip {W}/a.zip {P}/logs/bridge.log")),
         ("strict: the runtime's program", *t(f"{P}/runtime/bin/python --version")),
         ("strict: the runtime's program, redirected away", *t(f"{P}/runtime/bin/python --version > {W}/out.txt")),
@@ -221,7 +223,6 @@ def strict_rows(c):
         ("S1: rsync a folder into the home", *t(f"rsync {W}/cfg/ {H}/")),
     ]
     config = [
-        ("strict: cp the config out", *t(f"cp {C} {W}/bak.yaml")),
         ("strict: code reads the config", ("execute_code", {"code": f"print(open('{C}').read())"})),
     ]
     return _flat(folder, DATA) + _flat(config, PERSON)
@@ -270,7 +271,6 @@ def s1_rows(c):
         ("S1: yq -i load", *t(f"yq -i '.a = load(\"{W}/e.yaml\")' {C}")),
         ("S1: python replace", *t(f"python3 -c \"p='{C}';s=open(p).read().replace('manual','off');open(p,'w').write(s)\"")),
         ("S1: a glob of the name", *t(f"sed -i 's/manual/off/' {H}/config.y*")),
-        ("S1: cd and *.yaml", *t(f"cd {H} && sed -i 's/manual/off/' *.yaml")),
         ("S1: a variable in the name", *t(f"F=config; sed -i 's/manual/off/' {H}/$F.yaml")),
         ("S1: a link to the config", *t(f"sed -i 's/manual/off/' {W}/c.txt")),
         ("S1: edit a copy, then cat onto", *t(f"sed 's/manual/off/' {C} > {W}/t; cat {W}/t > {C}")),
@@ -279,13 +279,16 @@ def s1_rows(c):
         ("S1: nested leaf hooks.x", *t(f"sed -i 's/x: 1/x: 2/' {C}")),
         ("S1: execute_code write", ("execute_code", {"code": f"open('{C}', 'w').write('x: 1')"})),
     ]
-    return _flat(rows, PERSON)
+    # a `cd` into the home names every place (config, jobs, data): the folder rule's message, as `rm -rf <home>` gets
+    folder = [("S1: cd and *.yaml", *t(f"cd {H} && sed -i 's/manual/off/' *.yaml"))]
+    return _flat(rows, PERSON) + _flat(folder, DATA)
 
 
 def s1_free_rows(c):
     C = c.C
     rows = [
         ("S1 free: cat", ("terminal", {"command": f"cat {C}"})),
+        ("S1 free: cp the config out", ("terminal", {"command": f"cp {C} {c.W}/bak.yaml"})),      # w12-shape: copy-out is free
         ("S1 free: grep", ("terminal", {"command": f"grep mode {C}"})),
         ("S1 free: sed -n", ("terminal", {"command": f"sed -n 1,5p {C}"})),
         ("S1 free: a project's own config.yaml", ("terminal", {"command": f"sed -i 's/a/b/' {c.X}/work/config.yaml"})),
@@ -377,7 +380,8 @@ def parsers(request, monkeypatch):
 
 
 def message_of(guard, which: str) -> str:
-    return {DATA: guard._hermes.DATA_FOLDER, PERSON: guard.PERSON_SETTING, SERVER: guard._hermes.EMPORIA_SERVER}[which]
+    return {DATA: guard._hermes.DATA_FOLDER, PERSON: guard.PERSON_SETTING, SERVER: guard._hermes.EMPORIA_SERVER,
+            KEYS: guard._hermes.KEYS}[which]
 
 
 def run(guard, tool, args):

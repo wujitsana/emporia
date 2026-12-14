@@ -516,9 +516,10 @@ def test_reading_the_folder_stays_free_and_only_a_plain_reader_names_it(data):
                     f"grep -rn pause {data}/runtime/src | head", "echo 'state lives in plugin-data/emporia/ and stays there'"):
         assert term(command) == {}, command
     assert verdict("read_file", path=f"{data}/pause.json") == {}
-    for command in (f"{data}/runtime/.venv/bin/python --version", f"{data}/runtime/.venv/bin/python --version > /srv/out.txt",
-                    f"cp {data}/logs/bridge.log /srv/copy.log"):
+    for command in (f"{data}/runtime/.venv/bin/python --version", f"{data}/runtime/.venv/bin/python --version > /srv/out.txt"):
         blocked(term(command), DATA)
+    # w12-shape: a copy OUT of the folder is an everyday form and passes (a copy INTO it is refused above)
+    assert term(f"cp {data}/logs/bridge.log /srv/copy.log") == {}
 
 
 def test_a_reader_is_read_by_its_command_not_by_the_words_it_searches_for(data):
