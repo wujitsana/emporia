@@ -293,6 +293,15 @@ def _fetch_through_httpx_get(monkeypatch):
     use_standins(monkeypatch)
 
 
+# The suite's throwaway homes are roots, so the whole suite runs with EMPORIA_ALLOW_ROOT=1 and no test could see what a
+# person sees from the default profile (review B2: first-time setup from the root ended in a traceback, unseen). A test
+# marked `root_not_allowed` runs as a person does: the override is gone and the root refuses writes.
+@pytest.fixture(autouse=True)
+def _root_not_allowed(request, monkeypatch):
+    if request.node.get_closest_marker("root_not_allowed"):
+        monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+
+
 # Run from inside Claude Code, CLAUDECODE=1 is set and the person check (`_persons_terminal`) says "not a person".
 # Tests of the interactive paths stand in for a person's terminal, so that host marker is cleared for each test.
 @pytest.fixture(autouse=True)
