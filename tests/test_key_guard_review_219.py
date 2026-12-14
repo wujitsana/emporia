@@ -235,7 +235,7 @@ def common(request, world, monkeypatch):
     import importlib
     from tests.helpers.plugin import load_plugin_module
     (Path(world.H) / "config.yaml").write_text("mcp_servers:\n  emporia:\n    command: emporia\n")
-    mod = importlib.import_module("hermes_plugin.emporia.verdict") if request.param == "package" else load_plugin_module("_common")
+    mod = importlib.import_module("hermes_plugin.emporia._common") if request.param == "package" else load_plugin_module("_common")
     monkeypatch.setattr(mod, "is_own_tool", mod._is_own_tool_shipped)      # the test loader's prefix-only stand-in is not what is tested
     return mod
 
