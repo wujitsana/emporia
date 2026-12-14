@@ -55,6 +55,12 @@ def parse(status: int, content_type: str, raw: str) -> Answer:
     return Answer(status, data, raw)
 
 
+def ok_dict(status: int, data: Any) -> dict[str, Any]:
+    """The JSON object of a 200 answer, else `{}` (a refusal's body, a list or non-JSON is none of it): the ids and
+    fields a tool takes from an answer only when the relay accepted the call."""
+    return data if status == 200 and isinstance(data, dict) else {}
+
+
 Detail = Literal["text", "body", "detail"]
 
 

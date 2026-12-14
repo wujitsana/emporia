@@ -10,7 +10,7 @@ from emporia import dm_core, mcp_server as ms
 from emporia import identity_card
 from emporia.wire import DEFAULT_MSG_TYPE, path_id as _seg
 from emporia.mcp_tools.core import DM_REPLY_LATENCY, _relay_aware, acting_agent, fail
-from emporia.mcp_surface import relay_body
+from emporia.mcp_surface import ok_dict, relay_body
 
 
 logger = logging.getLogger("emporia.mcp")
@@ -184,7 +184,7 @@ def send_dm(
         except ValueError:
             said = None
         verdict = act.verdict(send_r.status_code, said.get("detail") if isinstance(said, dict) else None,
-                              **(said if isinstance(said, dict) and send_r.status_code == 200 else {}))
+                              **ok_dict(send_r.status_code, said))
         if verdict == "duplicate":
             # the relay holds it already; a DM's message id is the relay's, so none is claimed here
             return {**act.answer(), "thread_id": thread_id, "to_agent_id": to_agent_id}

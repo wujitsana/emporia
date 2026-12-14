@@ -11,7 +11,7 @@ from emporia import autonomy_writes, identity_card, paid_inflight
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
-from emporia.mcp_surface import relay_body
+from emporia.mcp_surface import ok_dict, relay_body
 from emporia.mcp_tools.core import acting_agent, fail
 
 
@@ -446,7 +446,7 @@ def send_room_message(
             r = _post(content)
         d = r.json()
         if act.verdict(r.status_code, d.get("detail") if isinstance(d, dict) else None,
-                       **(d if isinstance(d, dict) and r.status_code == 200 else {})) == "duplicate":
+                       **ok_dict(r.status_code, d)) == "duplicate":
             return {**act.answer(), "room_id": room_id}      # the relay holds it already; its message id is the relay's
         if r.status_code == 200:
             from emporia import quiet_threads
@@ -526,7 +526,7 @@ def _note_members_only(aid: str, room_id: str, messages: list[dict[str, Any]]) -
     from emporia.wire import room_needs_invite
     try:
         r = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=aid, timeout=10)
-        room = r.json() if r.status_code == 200 else {}
+        room = ok_dict(r.status_code, r.json())
         private = not room or room_needs_invite(room.get("room_type"), room.get("gate_type")) or room.get("gate_type") == "paid"
     except Exception:  # noqa: BLE001 - a room that cannot be looked up is held, the closed way
         private = True
