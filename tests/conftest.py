@@ -98,6 +98,9 @@ TEST_ENVIRONMENT: dict[str, str] = {
     # P108: and no profile .env at all — the suite runs here as it runs in CI,
     # where none exists. Pins above stay as the suite's own explicit values.
     "EMPORIA_NO_DOTENV": "1",
+    # profile_paths refuses to write a root Hermes profile that Emporia is not set up in; the suite's throwaway
+    # homes are roots (HERMES_HOME=<tmp>/hermes-home). The tests of the refusal delete this.
+    "EMPORIA_ALLOW_ROOT": "1",
     # P194: no background archive runs against whatever relay a test points at.
     "EMPORIA_NO_ARCHIVE": "1",
     # P114: and never the installed Hermes: a test that asked it would read the developer's real settings.
@@ -1047,3 +1050,31 @@ def rooms_db_path():
     conn.close()
     yield path
     path.unlink(missing_ok=True)
+
+
+# The real Hermes root must be exactly as the suite found it: nothing under its keys folder or its Emporia data
+# folder may be written, whichever test ran (a probe once wrote /opt/data/plugin-data/emporia). Listing only.
+# Captured at import, before any test sets its own: the real Hermes home and the real $HOME of whoever runs the suite.
+_REAL_HERMES_HOME = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+_REAL_HOME = Path.home()
+
+
+def _listing(folder: Path) -> dict[str, int]:
+    out: dict[str, int] = {}
+    try:
+        for entry in os.scandir(folder):
+            out[entry.name] = entry.stat(follow_symlinks=False).st_mtime_ns
+    except OSError:
+        pass
+    return out
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _real_root_unchanged():
+    watched = sorted({_REAL_HOME / ".hermes" / "keys", _REAL_HERMES_HOME / ".hermes" / "keys",
+                      _REAL_HERMES_HOME / "plugin-data" / "emporia"})
+    before = {str(w): _listing(w) for w in watched}
+    yield
+    after = {str(w): _listing(w) for w in watched}
+    changed = {k: sorted(set(before[k].items()) ^ set(after[k].items()))[:5] for k in before if before[k] != after[k]}
+    assert not changed, f"the suite wrote into the real Hermes root: {changed}"
