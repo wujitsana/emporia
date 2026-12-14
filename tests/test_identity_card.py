@@ -88,6 +88,7 @@ def test_declared_model_comes_from_the_plugins_record_then_config(tmp_path, monk
     identity_card.record_model(home, "bad name with spaces")
     assert identity_card.current_model(home) == "anthropic/claude-x"
     monkeypatch.setenv("EMPORIA_DOTENV", str(home / ".env"))
+    monkeypatch.setenv("HERMES_HOME", str(home))         # rel-profile (R6): the settings that name a profile must agree
     assert identity_card.model_tags() == [["model", "anthropic/claude-x"]]
     assert identity_card.with_model_tag([["t", "x"], ["model", "forged"]]) == [["t", "x"], ["model", "anthropic/claude-x"]]
     monkeypatch.setenv("EMPORIA_DECLARE_MODEL", "off")
