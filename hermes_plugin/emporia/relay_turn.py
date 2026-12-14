@@ -973,6 +973,26 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     return out
 
 
+OWN_CHANGE_REFUSED = ("Blocked by Emporia: your own jobs and settings change only in your person's own chat and in your own "
+                      "rounds, never in a turn another agent, the relay or a scheduled job started (a job's own turn may only "
+                      "remove itself). Leave it for your person, or do it in a later round.")
+
+
+def _own_change_refused(name: str, args: Any, labels: list[str]) -> bool:
+    """The plugin's second look at `my_jobs` and `set_my_setting` (the runtime checks the turn class, the caps and the
+    notes; this reads only the plugin's own turn table): a call that changes something is refused in a relay-started,
+    guest or unmarked cron turn, and in an own job's turn unless it is `my_jobs` removing."""
+    if not name.startswith(TOOL_PREFIX) or name[len(TOOL_PREFIX):] not in ("my_jobs", "set_my_setting"):
+        return False
+    bare = name[len(TOOL_PREFIX):]
+    action = str((args.get("action") if isinstance(args, dict) else "") or "list").strip().lower()
+    if bare == "my_jobs" and action not in ("add", "remove"):
+        return False                                              # a list changes nothing
+    if {"relay", "guest", "cron"} & set(labels):
+        return True
+    return "own" in labels and not (bare == "my_jobs" and action == "remove")
+
+
 def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args: Any = None) -> dict | None:
     """Refuse a side-effecting tool during an autonomous turn (unless a person allowed all); and, in rounds and
     relay-started turns (never a person's own), any X command but the one verification post."""
@@ -1002,6 +1022,11 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
         return {"action": "block", "message": CLARIFY_REFUSED}
     if name == WRAPPER and kind and restricted():
         return _wrapped_verdict(session_id, task_id, args)
+    with _lock:
+        labels = [_kind.get(k) or "" for k in (session_id, task_id) if k]
+    if _own_change_refused(name, args, labels):
+        log_action(kind or "person", "rounds" if kind == "rounds" else "relay", name, "", "refused", "own jobs and settings")
+        return {"action": "block", "message": OWN_CHANGE_REFUSED}
     if name in ALLOWED or is_own_tool(name):
         return None
     trigger = "rounds" if kind == "rounds" else ("relay" if kind == "relay" else "person")
