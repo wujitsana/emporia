@@ -55,3 +55,21 @@ def test_my_settings_shows_them(monkeypatch):
     monkeypatch.delenv("EMPORIA_SEALED_OUTFLOW")
     monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "off")
     assert "loosening_settings" not in m.my_settings()
+
+
+def test_every_loosening_setting_is_the_persons_in_every_list_that_says_so():
+    """The person-only settings were three hand lists (the key guard's names, the settings rows, the loosening report): a setting
+    that loosens is one row now, and the other two lists must agree with it."""
+    import importlib.util
+    import re
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("kgn_for_loosening", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "key_guard_names.py")
+    names = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(names)
+    for name, _rule, _effect in settings_registry.loosening_rows():
+        assert name not in names.AGENT_WRITABLE, name
+        assert re.match(names.ANY_SETTING, name) or name in names.MAINNET_SETTING, f"{name}: the key guard lets an agent write it"
+    from emporia import settings_rows
+    for r in settings_rows.ROWS:
+        if r.loosens:
+            assert r.who != settings_rows.SELF, f"{r.name} loosens and the agent may set it itself"
