@@ -608,7 +608,7 @@ def _opaque(tok: _Word) -> bool:
 
 def _commands(toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
-    state = {"start": True, "skip": False, "array": False}
+    state = {"start": True, "skip": False, "array": False, "coproc": False}
     last = ""                                                # the last word read (what a glued parenthesis follows)
     outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
 
@@ -629,6 +629,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
                 last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
             elif tok.op in _SEPARATORS:
                 state["array"] = False
+                state["skip"] = False                        # `<(` and `>(` start a command: the redirect's "target" is the command
                 flush()
             else:
                 state["skip"] = True                         # a redirect's target is no argument
@@ -642,6 +643,11 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         value = tok.value
         last = value
         if state["start"] and value in _KEEPS_START:
+            state["coproc"] = value == "coproc"
+            continue
+        if value == "{" and (cur[0] == "function" if len(cur) == 2 else len(cur) == 1 and state["coproc"]):
+            cur.clear()                                      # `function NAME {` and `coproc NAME {`: the body's commands start here
+            state["start"], state["coproc"] = True, False
             continue
         opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
         closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
@@ -686,7 +692,7 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
 # -- names_protected ----------------------------------------------------------------------------------------------------
 _SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
 #: Words after which a statement's command word still follows: the shell's control words and an assignment.
-_KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+_KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time", "coproc"})
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 #: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `$HERMES_HOME` and `${...}` with the name
 #: of either at its start, in every parameter-expansion form (`:-d`, `:=d`, `:?`, `:?msg`, `:+x`, `#x`, `%x`, `/a/b`,

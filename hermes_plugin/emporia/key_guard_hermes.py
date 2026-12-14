@@ -209,11 +209,47 @@ def _with_unknown(stmt: str, rest: list[str]):
     yield stmt, rest
 
 
+def _reads_stdin(words: list[str], i: int) -> bool:
+    """Whether the command at `words[i]` is a shell (or `source`/`.` of `/dev/stdin`) that runs the text it is given: a shell
+    with no `-c` and no script file (`sh`, `bash -s`, `bash -`), `source /dev/stdin`, `bash /dev/stdin`."""
+    head = words[i].rsplit("/", 1)[-1]
+    rest = words[i + 1:]
+    if head in ("source", "."):
+        return any(w in ("/dev/stdin", "/proc/self/fd/0", "/dev/fd/0", "-") for w in rest)
+    if head not in _SHELLS:
+        return False
+    if any(w.startswith("-") and not w.startswith("--") and "c" in w[1:] for w in rest):
+        return False
+    return all(w.startswith("-") or w in ("/dev/stdin", "/proc/self/fd/0", "/dev/fd/0") or w.startswith("<") for w in rest)
+
+
+def _text_words(word: str) -> str:
+    """The text a word hands a shell when it is echoed or printed: `\\n` read as a line end, as `printf` and `echo -e` do."""
+    return word.replace("\\n", "\n") if "\\n" in word else word
+
+
+def _piped_text(statements, split, depth: int, aliases, dynamic: bool):
+    """The calls in text that is piped to a shell (`echo hermes backup | sh`, `printf 'hermes backup\\n' | bash -s`): when one
+    statement of the text is a shell that reads its input, the words of each of the others, when they hold `hermes`, are shell text."""
+    parsed = [_tokens(stmt) for stmt in statements]
+    if not any(_past_wrappers(w) < len(w) and _reads_stdin(w, _past_wrappers(w)) for w in parsed):
+        return
+    for words in parsed:
+        i = _past_wrappers(words)
+        if i < len(words) and _reads_stdin(words, i):
+            continue
+        text = " ".join(_text_words(w) for w in words[i + 1:] if not w.startswith("-"))
+        if "hermes" in text.lower():
+            yield from _hermes_calls(_statements(text, split), split, depth + 1, aliases, dynamic)
+
+
 def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
     text). `dynamic`: the text holds a word `hermes`, so a command word that is a variable or a substitution may be it
     (read as a call of an unknown subcommand: the guards then ask or block)."""
+    if depth < 3:
+        yield from _piped_text(statements, split, depth, aliases, dynamic)
     for stmt in statements:
         words = _tokens(stmt)
         i = _past_wrappers(words)
@@ -233,6 +269,13 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
                     yield from _hermes_calls(_statements(words[j + 1], split), split, depth + 1, aliases, dynamic)
+            yield from _here_string(words, i, split, depth, aliases, dynamic)
+        elif head in ("source", ".") and depth < 3:
+            yield from _here_string(words, i, split, depth, aliases, dynamic)
+        elif head == "trap" and depth < 3:
+            body = next((w for w in words[i + 1:] if not w.startswith("-") or w == "-"), "")      # `trap [--] 'TEXT' SIGNAL`
+            if body not in ("", "-"):
+                yield from _hermes_calls(_statements(body, split), split, depth + 1, aliases, dynamic)
         elif head == "eval" and depth < 3:
             yield from _hermes_calls(_statements(" ".join(words[i + 1:]), split), split, depth + 1, aliases, dynamic)
         elif head == "find" and depth < 3:
@@ -248,6 +291,14 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
         elif dynamic and _unreadable_head(stmt, words, i):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
+
+
+def _here_string(words: list[str], i: int, split, depth: int, aliases, dynamic: bool):
+    """The calls in a here-string handed to a shell or `source` (`bash <<< 'hermes backup'`): its text is run as the shell's input."""
+    for j, w in enumerate(words[i + 1:], i + 1):
+        if w.startswith("<<<"):
+            text = w[3:] or (words[j + 1] if j + 1 < len(words) else "")
+            yield from _hermes_calls(_statements(text, split), split, depth + 1, aliases, dynamic)
 
 
 #: A call that starts a program from code: `subprocess.run|Popen|call|check_output|check_call`, `os.system|popen|exec*|spawn*`,

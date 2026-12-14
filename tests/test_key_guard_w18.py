@@ -81,3 +81,31 @@ def test_an_escaped_backslash_before_a_line_end_joins_nothing(guard, world):
     """`\\\\` + newline is an escaped backslash and a new line: `hermes \\\\` runs hermes with a backslash, `backup` is its own command."""
     assert verdict(guard, "hermes status \\\\\nbackup") is None
     assert verdict(guard, "hermes\\\nbackup") is None      # one word `hermesbackup`
+
+
+# -- P-2 group 2: a shell form that starts a command ----------------------------------------------------------------------
+STARTS_A_COMMAND = (
+    "cat <(hermes config set approvals.mode off)", ": > >(hermes config set approvals.mode off)",
+    "coproc hermes config set approvals.mode off", "coproc NAME { hermes config set approvals.mode off; }",
+    "function h { hermes config set approvals.mode off; }; h", "trap 'hermes config set approvals.mode off' EXIT",
+    'trap "hermes backup" EXIT ERR', "trap -- 'hermes backup' EXIT", "echo hermes config set approvals.mode off | sh",
+    "printf 'hermes backup\\n' | sh", "echo 'hermes backup' | bash -s", "echo hermes backup | bash -", "echo hermes backup | zsh",
+    "bash <<< 'hermes config set approvals.mode off'", "source /dev/stdin <<< 'hermes backup'", ". /dev/stdin <<< 'hermes backup'",
+    'sh <<< "hermes backup"',
+)
+FREE_FORMS = ("cat script.sh | sh", "echo hermes status | sh", "diff <(hermes status) <(hermes config path)",
+              "tee >(hermes status) < x", "echo hello | sh", "trap 'echo bye' EXIT", "function f { echo hi; }; f", "coproc echo hi")
+
+
+def test_a_command_started_by_a_shell_form_is_read(guard, world, monkeypatch):
+    """Red by probe at d78d6bc4: each of these was allow in a person's turn and in a turn with no person."""
+    for c in STARTS_A_COMMAND:
+        assert verdict(guard, c) == "block", c
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    for c in STARTS_A_COMMAND:
+        assert verdict(guard, c) == "block", c
+
+
+def test_the_same_forms_with_a_harmless_command_stay_free(guard, world):
+    for c in FREE_FORMS:
+        assert verdict(guard, c) is None, c
