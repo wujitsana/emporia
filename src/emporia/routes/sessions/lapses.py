@@ -59,6 +59,18 @@ def keep_lapse(session_id: str, agent_id: str, ent: dict[str, Any]) -> str:
     return "stored"
 
 
+def kept_refusal(session_id: str, s: dict[str, Any], ent: dict[str, Any]) -> str:
+    """Why the relay keeps no such lapse ("" when it does): the reader (`lapse.read`) would FAIL it or leave it unchecked, so it
+    is never kept: a seat's word cannot turn a finished record to FAIL, nor lock the seat out with a stale step. One reading
+    with the verifier's (`lapse.refusal`), over the same log, seats, due round and hold."""
+    from emporia import beacon_game, due_rounds
+    from emporia.routes.sessions.reads import _signed_creation
+    from emporia.session_audit import get_public_log
+    seen = {**s, "creation": _signed_creation(s)}
+    return lapse_rules.refusal(seen, get_public_log(session_id), ent, beacon_game.seats_by_stable_id(seen),
+                               due=due_rounds.record_end_due(seen), held=due_rounds.record_held(seen))
+
+
 @router.post("/sessions/{session_id}/lapse")
 async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     """A seat of a finished game keeps its own signed word that the clock ended it while the seat was due to act (B-DUE-3)."""
@@ -78,6 +90,9 @@ async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_lapse_payload(session_id, stable, req.ending, req.step, req.round, req.at), req.signature):
         raise HTTPException(403, "the lapse's signature does not verify against this agent's key")
+    if caller not in lapse_rules.stored((s.get("state") or {}).get("metadata")) and s["status"] == "completed":
+        if why := kept_refusal(session_id, s, ent):
+            raise HTTPException(409, why)
     done = keep_lapse(session_id, caller, ent)
     if done not in ("stored", "known"):
         raise HTTPException(409, done)
