@@ -467,7 +467,13 @@
     "src/emporia/secret_guard.py",
     "src/emporia/self_settings.py",
     "src/emporia/turn_setting.py",
-    "src/emporia/wake.py"
+    "src/emporia/wake.py",
+    "hermes_plugin/emporia/shell_read.py",
+    "hermes_plugin/emporia/turn_flight.py",
+    "hermes_plugin/emporia/verdict.py",
+    "src/emporia/autonomy_writes.py",
+    "src/emporia/sealed_door.py",
+    "src/emporia/wake_proof.py"
    ]
   },
   "console": {
@@ -537,7 +543,9 @@
     "src/emporia/setup_choices.py",
     "src/emporia/setup_snapshot.py",
     "src/emporia/templates.py",
-    "src/emporia/update_note.py"
+    "src/emporia/update_note.py",
+    "hermes_plugin/emporia/profile_paths.py",
+    "src/emporia/profile_paths.py"
    ]
   },
   "shared_kernel": {
@@ -572,7 +580,8 @@
     "src/emporia/relay_answer.py",
     "src/emporia/mcp_tools/__init__.py",
     "src/emporia/mcp_tools/core.py",
-    "src/emporia/mcp_tools/server.py"
+    "src/emporia/mcp_tools/server.py",
+    "src/emporia/intents.py"
    ]
   }
  },
