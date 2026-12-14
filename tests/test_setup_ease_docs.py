@@ -117,3 +117,28 @@ def test_quickstart_fetches_the_runtime_first_and_says_so():
     first = text.index("Fetching Emporia's runtime first (about 20 MB")
     assert first < text.index("install_runtime(target=None)", first) < text.index("return _emporia(rt, args.emporia_command", first)
     assert "hermes emporia quickstart" in (REPO / "hermes_plugin/emporia/after-install.md").read_text()
+
+
+def test_hermes_is_asked_its_version_once_per_run(tmp_path, monkeypatch=None):
+    import os
+
+    from emporia import hermes_version
+    fake = tmp_path / "hermes"
+    log = tmp_path / "calls"
+    fake.write_text(f"#!/bin/sh\necho call >> {log}\necho 'Hermes Agent v1.0.0 (2026.12.1)'\n")
+    fake.chmod(0o755)
+    old = os.environ.get("EMPORIA_HERMES_BIN")
+    os.environ["EMPORIA_HERMES_BIN"] = str(fake)
+    try:
+        assert hermes_version.read()[0] == (1, 0, 0) and hermes_version.read()[0] == (1, 0, 0)
+        assert log.read_text().count("call") == 1
+    finally:
+        if old is None:
+            os.environ.pop("EMPORIA_HERMES_BIN")
+        else:
+            os.environ["EMPORIA_HERMES_BIN"] = old
+
+
+def test_a_slow_profile_create_says_what_setup_did():
+    text = (REPO / "installer/install.py").read_text()
+    assert "timeout=60" in text and "Hermes took more than 60 s to create the profile; setup made the profile folder itself." in text

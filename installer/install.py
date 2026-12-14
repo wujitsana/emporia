@@ -117,9 +117,12 @@ def _hermes_profile_create(name: str) -> None:
     try:
         subprocess.run(
             ["hermes", "profile", "create", name, "--no-skills"],
-            check=True, capture_output=True, timeout=15,
+            check=True, capture_output=True, timeout=60,
         )
         print(f"  Created Hermes profile '{name}' (--no-skills)")
+    except subprocess.TimeoutExpired:       # the caller makes the profile folder itself right after (`mkdir`)
+        print(f"  Hermes took more than 60 s to create the profile; setup made the profile folder itself. "
+              f"Check it with: hermes profile show {name}")
     except Exception as e:  # noqa: BLE001 — the installer warns and continues; a failed profile create is not fatal
         print(f"  Warning: hermes profile create failed: {e} — continuing")
 

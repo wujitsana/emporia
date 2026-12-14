@@ -37,11 +37,30 @@ def read(run=subprocess.run) -> tuple[tuple[int, int, int] | None, str]:
     exe = os.getenv("EMPORIA_HERMES_BIN", "").strip() or shutil.which("hermes")
     if not exe:
         return None, ""
+    stamp = _stamp(exe) if run is subprocess.run else None
+    if stamp is not None and stamp in _ASKED:          # once per run of a program: a slow Hermes is asked one time
+        return _ASKED[stamp]
     try:
         out = run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, check=False)
     except (OSError, subprocess.SubprocessError):
         return None, ""
-    return parse(out.stdout or "")
+    answer = parse(out.stdout or "")
+    if stamp is not None:
+        _ASKED[stamp] = answer
+    return answer
+
+
+#: What `hermes --version` answered in this process, by program (path, size, change time): the answer is the same
+#: for the length of one setup, and each ask costs seconds on a slow machine.
+_ASKED: dict[tuple, tuple[tuple[int, int, int] | None, str]] = {}
+
+
+def _stamp(exe: str) -> tuple | None:
+    try:
+        st = os.stat(exe)
+    except OSError:
+        return None
+    return (exe, st.st_size, st.st_mtime_ns)
 
 
 def supports_lazy_mcp(version: tuple[int, int, int] | None) -> bool:
