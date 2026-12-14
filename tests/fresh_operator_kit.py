@@ -1,0 +1,155 @@
+"""Helpers for tests/test_fresh_operator.py: a fake `hermes`, a pseudo-terminal driver and a throwaway local relay.
+
+Nothing here touches the real HOME, HERMES_HOME or any real profile: every child runs in an environment built from
+nothing (as `emporia.quickstart.clean_env` does), with its own HOME and HERMES_HOME under one temporary folder.
+"""
+from __future__ import annotations
+
+import json
+import os
+import pty
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+PLUGIN_SETUP = REPO / "hermes_plugin" / "emporia" / "setup_cli.py"
+
+#: the fake `hermes`: records every call (one JSON line) in $FAKE_HERMES_LOG and answers what setup asks of it.
+#: `gateway service-status` answers $FAKE_GATEWAY (running | stopped | none); `profile create NAME` makes
+#: $HERMES_HOME/profiles/NAME/config.yaml; `config get` answers nothing; `cron` and `plugins` succeed.
+FAKE_HERMES = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+argv = sys.argv[1:]
+with open(os.environ["FAKE_HERMES_LOG"], "a") as f:
+    f.write(json.dumps(argv) + "\n")
+home = Path(os.environ["HERMES_HOME"])
+words = [a for a in argv if a not in ("--profile", "-p")]
+if "--version" in argv:
+    print("Hermes Agent v1.0.0"); sys.exit(0)
+if words[:2] == ["profile", "show"]:
+    sys.exit(0 if (home / "profiles" / words[2]).is_dir() else 1)
+if words[:2] == ["profile", "create"]:
+    p = home / "profiles" / words[2]; p.mkdir(parents=True, exist_ok=True)
+    (p / "config.yaml").write_text("model:\n  default: fake-model\n  provider: fake\n"); print("created"); sys.exit(0)
+if words[:2] == ["gateway", "service-status"]:
+    state = os.environ.get("FAKE_GATEWAY", "running")
+    print(json.dumps({"installed": state != "none", "running": state == "running"})); sys.exit(0)
+if "emporia" in words and "notices" in words and "channel" in words:
+    print(json.dumps({"channels": [], "choice": ""})); sys.exit(0)
+if words[:1] == ["cron"] and "list" in words:
+    print("[]"); sys.exit(0)
+sys.exit(0)
+'''
+
+
+def child_env(root: Path, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """An environment built from nothing: no HERMES_SESSION_*, no host mark, no EMPORIA_* of the caller."""
+    home = root / "home"
+    (home / ".hermes" / "profiles").mkdir(parents=True, exist_ok=True)
+    bin_dir = root / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "hermes"
+    if not fake.exists():
+        fake.write_text(FAKE_HERMES)
+        fake.chmod(0o755)
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(home),
+           "HERMES_HOME": str(home / ".hermes"), "EMPORIA_NO_DOTENV": "1", "EMPORIA_ALLOW_ROOT": "1",
+           "EMPORIA_PLAIN_MENUS": "1", "TMPDIR": str(root), "TERM": "dumb",
+           "PYTHONPATH": os.pathsep.join([str(REPO / "src"), str(REPO)]),
+           "FAKE_HERMES_LOG": str(root / "hermes_calls.jsonl"), "FAKE_GATEWAY": "running"}
+    env.update(extra or {})
+    return env
+
+
+def hermes_calls(root: Path) -> list[list[str]]:
+    log = root / "hermes_calls.jsonl"
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+@dataclass
+class Session:
+    """What a run on a pseudo-terminal showed: its output, the prompts seen, the answers sent, its exit code."""
+    output: str = ""
+    prompts: list[str] = field(default_factory=list)
+    answers: list[str] = field(default_factory=list)
+    code: int = -1
+
+    @property
+    def lines(self) -> list[str]:
+        return [ln for ln in self.output.splitlines() if ln.strip()]
+
+
+def run_on_terminal(argv: list[str], env: dict[str, str], script: list[tuple[str, str]], *, cwd: Path,
+                    timeout: float = 240.0, then_enter_on: str = "") -> Session:
+    """Run `argv` on a pseudo-terminal. `script` is a list of (prompt pattern, answer): an answer is sent only
+    when its pattern has appeared in the output since the last one (never on a timer), so a slow machine never
+    gets a stray answer. A pattern that never appears fails the run with what was shown. `then_enter_on`: once the
+    script is used up, Enter is sent whenever the output since the last answer matches this pattern (the "ask each
+    one" path, whose questions are all answered with their recommended option)."""
+    pid, fd = pty.fork()
+    if pid == 0:                                    # the child
+        os.chdir(cwd)
+        os.execvpe(argv[0], argv, env)
+    s, pending, deadline = Session(), list(script), time.monotonic() + timeout
+    buf = ""
+    try:
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([fd], [], [], 0.5)
+            if ready:
+                try:
+                    chunk = os.read(fd, 4096).decode("utf-8", "replace")
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                s.output += chunk.replace("\r\n", "\n")
+                buf += chunk.replace("\r\n", "\n")
+            if pending and re.search(pending[0][0], buf):
+                s.prompts.append(pending[0][0])
+                s.answers.append(pending[0][1])
+                os.write(fd, (pending[0][1] + "\n").encode())
+                buf = ""
+                pending.pop(0)
+            elif not pending and then_enter_on and re.search(then_enter_on, buf):
+                s.prompts.append(then_enter_on)
+                s.answers.append("")
+                os.write(fd, b"\n")
+                buf = ""
+        else:
+            os.kill(pid, signal.SIGKILL)
+            raise AssertionError(f"timed out; output so far:\n{s.output[-3000:]}")
+    finally:
+        try:
+            _, status = os.waitpid(pid, 0)
+            s.code = os.waitstatus_to_exitcode(status)
+        except ChildProcessError:
+            pass
+    assert not pending, f"prompt never appeared: {pending[0][0]!r}; output:\n{s.output[-3000:]}"
+    return s
+
+
+def run_plain(argv: list[str], env: dict[str, str], *, cwd: Path, timeout: float = 240.0) -> subprocess.CompletedProcess:
+    """Run with no terminal at all (stdin closed)."""
+    return subprocess.run(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def setup_argv(*flags: str) -> list[str]:
+    """The plugin's setup_cli.py loaded by path, run as a program: `main.py setup FLAGS` (its argparse is registered
+    the way Hermes does, by `register_cli`)."""
+    driver = REPO / "tests" / "fresh_operator_driver.py"
+    return [sys.executable, str(driver), "setup", *flags]
+
+
+def tree_listing(path: Path) -> list[str]:
+    """Every file and folder under `path` (relative), for before/after comparisons."""
+    if not path.exists():
+        return []
+    return sorted(str(p.relative_to(path)) for p in path.rglob("*"))
