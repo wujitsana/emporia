@@ -1112,6 +1112,13 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     command_block, command_ask = _hermes.command_policy(args, _split_statements)
     if command_block:
         return command_block
+    # a file a `hermes` command writes from an operand (`sessions export PATH`) is judged as a `write_file` of that path
+    written, unread = _hermes.written_files(args, _split_statements, workdir)
+    for path in written:
+        if (as_file := _decide("write_file", {"path": path, "content": ""}, task_id)):
+            return as_file
+    if unread:
+        return _verdict.ask(_hermes.ASK_COMMAND, f"emporia-hermes-write-{_verdict.digest_args(args)}")
     if _writes_setting(args, _LIMITS_WRITE):
         digest = _verdict.digest_args(args)
         return _verdict.ask(APPROVE, f"emporia-setting-{digest}")

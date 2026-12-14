@@ -666,12 +666,8 @@ def child_turn(args: dict, split) -> dict | None:
 _NAMES_HERMES = frozenset({"docker", "podman", "nerdctl", "kubectl", "systemctl", "journalctl", "service", "pgrep", "pkill", "killall", "ps"})
 
 
-def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
-    """(block, ask) for the `hermes` commands of a call, by the policy table (`hermes_policy`) read against the installed
-    Hermes's own command tree (`hermes_tree`): a block for the first command only a person runs; else, an ask for the
-    first one that needs the person's yes (the table's ASK rows, and any command it does not classify). A call whose
-    command word the shell builds (`_Unknown`) is not read here: `child_turn` asks for it."""
-    ask = None
+def _read_calls(args: dict, split):
+    """(statement, `hermes_tree.read` of its words) for each `hermes` command of a call whose command word is readable."""
     for stmt, rest in _calls(args, split):
         if isinstance(rest, _Unknown):
             continue
@@ -680,7 +676,41 @@ def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
             words.pop()
         if words and re.fullmatch(r"[\w-]+[)}]+", words[-1]):    # ... or glued to the last word (`<(echo hermes status)`)
             words[-1] = words[-1].rstrip(")}")
-        verdict = _policy.classify(_tree.read(words))
+        yield stmt, _tree.read(words)
+
+
+_UNREAD_PATH = re.compile(r"[$`*?\[\]{}()\\]|^~[^/]")
+
+
+def written_files(args: dict, split, workdir: str) -> tuple[list[str], bool]:
+    """(the files the `hermes` commands of a call write, whether one is a path the shell builds). A file is each operand
+    `hermes_policy.WRITE_OPERANDS` names, as an absolute path where a folder is known (the tool's `workdir` and each `cd` of the
+    command), else as written: the caller judges each as a `write_file` path. A word the shell fills in (a variable, a
+    substitution, a glob) cannot be read, and is unread."""
+    folders = [workdir] if workdir else []
+    for key in _CODE_ARGS:
+        for text in _texts(args.get(key)):
+            for _stmt, _words, here in _statement_bases(text, workdir, split):
+                folders += [f for f in here if f not in folders]
+    files, unread = [], False
+    for _stmt, call in _read_calls(args, split):
+        for word in _policy.written(call):
+            if _UNREAD_PATH.search(word):
+                unread = True
+            files.append(word)
+            if not word.startswith(("/", "~")):
+                files += [os.path.join(b, word) for b in folders]
+    return list(dict.fromkeys(files)), unread
+
+
+def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
+    """(block, ask) for the `hermes` commands of a call, by the policy table (`hermes_policy`) read against the installed
+    Hermes's own command tree (`hermes_tree`): a block for the first command only a person runs; else, an ask for the
+    first one that needs the person's yes (the table's ASK rows, and any command it does not classify). A call whose
+    command word the shell builds (`_Unknown`) is not read here: `child_turn` asks for it."""
+    ask = None
+    for stmt, call in _read_calls(args, split):
+        verdict = _policy.classify(call)
         if not verdict.listed and any(w.rsplit("/", 1)[-1] in _NAMES_HERMES for w in stmt.split()[:3]):
             continue
         where = "hermes " + " ".join(verdict.path)
