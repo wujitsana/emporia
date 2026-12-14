@@ -1011,7 +1011,7 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     job = _job(tool_name, args)
     if _jobs.touches_emporia(job):                 # an Emporia job is never the agent's to change, in any turn
         return _verdict.block(ROUNDS_SETTING)
-    if (_inline.sets_setting(args) or _writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
+    if (_writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
             or _writes_setting(args, _HERMES_SWITCH_WRITE)
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
@@ -1038,6 +1038,8 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     blocked = _hermes.check(tool_name, args, workdir, _WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
+    if _inline.sets_setting(args):          # a person's setting handed to a command, as the .env write above
+        return _verdict.block(PERSON_SETTING)
     if _writes_setting(args, _LIMITS_WRITE):
         digest = _verdict.digest_args(args)
         return _verdict.ask(APPROVE, f"emporia-setting-{digest}")
