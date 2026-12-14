@@ -491,6 +491,31 @@ def canonical_agent_id(handle: str) -> str:
     return n
 
 
+class PeerNameRefused(PeerKeyMismatch, ValueError):
+    """A name no honest relay gives an agent (S-3): refused, never pinned and never sealed to. An agent id is
+    `[a-z0-9_-]{1,64}` (`wire._AGENT_ID`); from another relay it is `id@host` with a plain host (`wire.plain_host`)."""
+
+
+def valid_pin_name(name: str) -> bool:
+    """Whether `name` (already `canonical_agent_id`) is a name an agent can have: an id, or an address `id@host`. A name with a
+    zero-width or soft-hyphen character, a NUL, a lookalike letter, a second `@` or no id at all is not, so it can never be a
+    pin of its own beside the real one."""
+    from emporia import addresses, wire
+    if addresses.is_address(name):
+        agent, host = addresses.split_address(name)
+        return bool(wire._AGENT_ID.fullmatch(agent)) and bool(wire.plain_host(host.rstrip(":")))
+    return bool(wire._AGENT_ID.fullmatch(name))
+
+
+def _refuse_name(name: str) -> str:
+    """`name` as `canonical_agent_id` folds it, or `PeerNameRefused`."""
+    canonical = canonical_agent_id(name)
+    if not valid_pin_name(canonical):
+        raise PeerNameRefused(f"{name!r} is not a name an agent can have (an id of a-z, 0-9, _ and -, at most 64, "
+                              f"with an optional @host): nothing is pinned or sealed to it")
+    return canonical
+
+
 def _own_host_bare(canonical: str, relay_url: str) -> str:
     """An address (already `canonical_agent_id`) on `relay_url`'s own host is its bare id; anything else stays.
     The one rule `same_agent` and the encryption pin ids share."""
@@ -646,8 +671,9 @@ def _valid_x25519_pubkey_hex(value: str) -> bool:
     return True
 
 
-def load_peer_encryption_keys() -> dict[str, str]:
-    """Return the persisted {agent_id: x25519_pubkey_hex} pin map, or {} if none.
+def load_peer_encryption_keys(home_url: str = "") -> dict[str, str]:
+    """Return the persisted {agent_id: x25519_pubkey_hex} pin map, or {} if none. An id held under several spellings with
+    different keys, none canonical, is left out and is `peer_encryption_conflicts` (S-4). `home_url`: see `_home_relay`.
 
     Missing file = ordinary first run, returns {} silently. Corrupt file follows
     `load_federation_peer_pubkeys()`'s policy exactly: log loudly, rename the
@@ -658,7 +684,7 @@ def load_peer_encryption_keys() -> dict[str, str]:
     path = KEY_DIR / _PEER_ENC_KEYS_FILE_NAME
     try:
         data = json.loads(path.read_text())
-        return _fold_pins(data, "encryption") if isinstance(data, dict) else {}
+        return _fold_pins(data, "encryption", home_url)[0] if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
     except (json.JSONDecodeError, OSError) as e:
@@ -675,7 +701,13 @@ def load_peer_encryption_keys() -> dict[str, str]:
         return {}
 
 
-def save_peer_encryption_keys(pins: dict[str, str]) -> None:
+def peer_encryption_conflicts(home_url: str = "") -> set[str]:
+    """The ids whose encryption pin the file holds under several spellings with different keys, none canonical (S-4): nothing
+    is sealed to them until the person chooses a key (`trust_new_encryption_key`)."""
+    return _conflicted_pins(_PEER_ENC_KEYS_FILE_NAME, "encryption", home_url)
+
+
+def save_peer_encryption_keys(pins: dict[str, str], home_url: str = "") -> None:
     """Persist the full pin map.
 
     Unlike `save_federation_peer_pubkeys()`, a write failure **raises**. That
@@ -686,14 +718,10 @@ def save_peer_encryption_keys(pins: dict[str, str]) -> None:
     private key already requires this same directory to be writable, so a
     deployment that cannot write here cannot do encrypted DMs at all.
     """
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _write_secret_atomically(
-        KEY_DIR / _PEER_ENC_KEYS_FILE_NAME,
-        json.dumps(pins, sort_keys=True, indent=2).encode(),
-    )
+    _write_pins(_PEER_ENC_KEYS_FILE_NAME, pins, "encryption", home_url)
 
 
-def pin_peer_encryption_key(agent_id: str, public_key_hex: str) -> str:
+def pin_peer_encryption_key(agent_id: str, public_key_hex: str, home_url: str = "") -> str:
     """Trust-on-first-use: pin `public_key_hex` for `agent_id` and return it, or
     raise `PeerKeyMismatch` if a *different* key was already pinned.
 
@@ -709,8 +737,13 @@ def pin_peer_encryption_key(agent_id: str, public_key_hex: str) -> str:
             f"(got {public_key_hex!r}) — they must publish one before you can "
             f"send them encrypted messages"
         )
-    agent_id = canonical_agent_id(agent_id)
-    pins = load_peer_encryption_keys()
+    agent_id = _refuse_name(agent_id)
+    if agent_id in peer_encryption_conflicts(home_url):
+        raise PeerKeyMismatch(
+            f"'{agent_id}' is pinned under several spellings with different keys and none is the canonical one: "
+            f"refusing to encrypt until you choose the key (trust_new_encryption_key('{agent_id}', ...) after "
+            f"comparing fingerprints out of band).")
+    pins = load_peer_encryption_keys(home_url)
     existing = pins.get(agent_id)
     if existing and existing != key:
         raise PeerKeyMismatch(
@@ -722,7 +755,7 @@ def pin_peer_encryption_key(agent_id: str, public_key_hex: str) -> str:
         )
     if not existing:
         pins[agent_id] = key
-        save_peer_encryption_keys(pins)
+        save_peer_encryption_keys(pins, home_url)
     return key
 
 
@@ -752,51 +785,93 @@ def signing_pin_id(agent_id: str, relay_url: str) -> str:
     return addresses.address(name, addresses.canonical_host(host))
 
 
-def _fold_pins(raw: dict[str, Any], kind: str) -> dict[str, Any]:
-    """A pin file's map with its keys in `canonical_agent_id` form. Files 2.1.2 wrote keep raw
-    spellings, and those still work: they are folded as they are read, and the file is rewritten in the
-    canonical form only when it is next written. Two spellings that fold to one id with the same pin are
-    one pin. With different pins that is a conflict: first sight wins and the other is read as no pin
-    (never the newer one). The canonical spelling is what a client normally wrote, so it is the first
-    sight; else the pin whose binding time was recorded earliest (encryption pins); else the first in
-    the file."""
+def _signing_conflicts() -> set[str]:
+    return _conflicted_pins(_PEER_SIGNING_KEYS_FILE_NAME, "signing")
+
+
+def _home_relay(home_url: str = "") -> str:
+    """The client's home relay as the pins read it: the caller's `home_url`, else EMPORIA_RELAY_URL, else none. The one place the
+    pin lookup (`encryption_pin_id`) and the fold of a pin file (`_fold_pins`) both read it, so a 2.1.2 pin under `bob@<home
+    host>` is found by the lookup that asks for `bob`."""
+    return home_url or os.environ.get("EMPORIA_RELAY_URL", "")
+
+
+def _fold_pins(raw: dict[str, Any], kind: str, home_url: str = "") -> tuple[dict[str, Any], set[str]]:
+    """`(pins, conflicted)`: a pin file's map with its keys in `canonical_agent_id` form, and the ids it holds under several
+    spellings with different pins. Files 2.1.2 wrote keep raw spellings, and those still work: they are folded as they are
+    read (an address on the home relay, `_home_relay`, is its bare id; with no home known nothing is folded to bare), and the file
+    is rewritten in the canonical form only when it is next written. Two spellings that fold to one id with the same pin are one
+    pin. With different pins: the canonical spelling is what an honest 2.1.2 client wrote (a relay only ever names the canonical
+    one), so when one entry has it, that entry is the pin and the others are not (they are kept aside at the next write,
+    `_write_pins`). When no entry is canonical, every entry came from a relay that respelled, and none is safe to pick: the id
+    is conflicted, it is left out of `pins`, and nothing is sealed to it until the person chooses a key
+    (`trust_new_encryption_key`, `trust_new_signing_key`). A binding time is never read: the other side wrote it. (The times
+    file is not a pin: its entry for a conflict is the later, which only makes a replacement harder.)"""
     import logging
 
     from emporia import wire
+    home = _home_relay(home_url)
     groups: dict[str, list[tuple[str, Any]]] = {}
     for k, v in raw.items():
         cid = canonical_agent_id(k)
         if kind != "signing":       # a signing pin is always `name@host`; an encryption pin on the home relay is bare
-            cid = _own_host_bare(cid, os.environ.get("EMPORIA_RELAY_URL", ""))
+            cid = _own_host_bare(cid, home)
         groups.setdefault(cid, []).append((k, v))
     out: dict[str, Any] = {}
+    conflicted: set[str] = set()
     for cid, items in groups.items():
         if len(items) > 1 and len({json.dumps(v, sort_keys=True) for _, v in items}) > 1:
-            held = items[0]
-            exact = [i for i in items if i[0] == cid]    # the spelling a 2.1.2 client wrote for the home peer
+            exact = [i for i in items if i[0] == cid]    # the spelling a 2.1.2 client wrote for the peer
             if exact:
-                held = exact[0]
-            elif kind == "encryption":
-                times = _raw_enc_times()
-                stamped = [(wire.when_of(times.get(k)), i) for i, (k, _) in enumerate(items)]
-                known = [(t, i) for t, i in stamped if t is not None]
-                if known:
-                    held = items[min(known, key=lambda x: (x[0], x[1]))[1]]
-            logging.getLogger("emporia.identity").warning(
-                "peer pins for '%s' were kept under %d spellings with different keys; keeping one (first sight "
-                "wins), the others are not pinned", cid, len(items))
-            out[cid] = held[1]
+                out[cid] = exact[0][1]
+                logging.getLogger("emporia.identity").warning(
+                    "peer pins for '%s' were kept under %d spellings with different keys; the canonical spelling's is the "
+                    "pin, the others are not pinned", cid, len(items))
+            elif kind == "times":
+                out[cid] = max(items, key=lambda i: (lambda w: w.timestamp() if w else -1.0)(wire.when_of(i[1])))[1]
+            else:
+                conflicted.add(cid)
+                logging.getLogger("emporia.identity").warning(
+                    "peer pins for '%s' were kept under %d spellings with different keys and none is the canonical "
+                    "spelling: nothing is sealed or verified to it until you choose a key (trust_new_encryption_key / "
+                    "trust_new_signing_key)", cid, len(items))
         else:
             out[cid] = items[0][1]
-    return out
+    return out, conflicted
 
 
-def _raw_enc_times() -> dict[str, str]:
+def _read_raw(filename: str) -> dict[str, Any]:
     try:
-        data = json.loads((KEY_DIR / _PEER_ENC_TIMES_FILE_NAME).read_text())
+        data = json.loads((KEY_DIR / filename).read_text())
         return data if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
+
+
+def _conflicted_pins(filename: str, kind: str, home_url: str = "") -> set[str]:
+    """The ids a pin file holds under several spellings with different keys, none the canonical one (`_fold_pins`)."""
+    return _fold_pins(_read_raw(filename), kind, home_url)[1]
+
+
+def _write_pins(filename: str, pins: dict[str, Any], kind: str, home_url: str = "") -> None:
+    """Write a pin map. What the file held that this write does not carry on is kept aside, never dropped: the entries of an id
+    still conflicted stay in the file as they are (the person has not chosen), and entries that lost to another spelling, or to
+    the person's choice, go to `<file>.superseded-<time>`."""
+    path = KEY_DIR / filename
+    raw = _read_raw(filename)
+    conflicted = _fold_pins(raw, kind, home_url)[1] if raw else set()
+    home = _home_relay(home_url)
+
+    def cid_of(k: str) -> str:
+        c = canonical_agent_id(k)
+        return c if kind == "signing" else _own_host_bare(c, home)
+    keep = {k: v for k, v in raw.items() if cid_of(k) in conflicted and cid_of(k) not in pins}
+    aside = {k: v for k, v in raw.items() if k not in keep and pins.get(cid_of(k)) != v}
+    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if aside:
+        _write_secret_atomically(path.with_name(f"{path.name}.superseded-{int(time.time())}"),
+                                 json.dumps(aside, sort_keys=True, indent=2).encode())
+    _write_secret_atomically(path, json.dumps({**keep, **pins}, sort_keys=True, indent=2).encode())
 
 
 def load_peer_signing_keys() -> dict[str, dict[str, Any]]:
@@ -806,7 +881,7 @@ def load_peer_signing_keys() -> dict[str, dict[str, Any]]:
     path = KEY_DIR / _PEER_SIGNING_KEYS_FILE_NAME
     try:
         data = json.loads(path.read_text())
-        return _fold_pins(data, "signing") if isinstance(data, dict) else {}
+        return _fold_pins(data, "signing")[0] if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
     except (json.JSONDecodeError, OSError) as e:
@@ -826,11 +901,7 @@ def load_peer_signing_keys() -> dict[str, dict[str, Any]]:
 def save_peer_signing_keys(pins: dict[str, dict[str, Any]]) -> None:
     """Persist the pin map. A write failure raises: a pin that was not kept would
     let the next read accept a swapped key."""
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _write_secret_atomically(
-        KEY_DIR / _PEER_SIGNING_KEYS_FILE_NAME,
-        json.dumps(pins, sort_keys=True, indent=2).encode(),
-    )
+    _write_pins(_PEER_SIGNING_KEYS_FILE_NAME, pins, "signing")
 
 
 class SigningKey(str):
@@ -968,6 +1039,8 @@ def _check_signing_pin(
     key = (public_key_hex or "").strip().lower()
     log = key_log if isinstance(key_log, list) else []
     pin_id = canonical_agent_id(pin_id)
+    if not valid_pin_name(pin_id) or pin_id in _signing_conflicts():
+        return SigningKey(""), True        # no honest agent has this name / the pin is conflicted: nothing verifies, nothing is pinned
     pins = load_peer_signing_keys()
     pin = pins.get(pin_id)
     pin_log = (pin or {}).get("key_log") or []
@@ -1032,7 +1105,7 @@ def trust_new_signing_key(pin_id: str, public_key_hex: str, stable_id: str = "")
     if not _valid_x25519_pubkey_hex(key):
         raise ValueError(f"not a valid Ed25519 public key: {public_key_hex!r}")
     pins = load_peer_signing_keys()
-    pins[canonical_agent_id(pin_id)] = {"public_key_hex": key, "stable_id": stable_id or ""}
+    pins[_refuse_name(pin_id)] = {"public_key_hex": key, "stable_id": stable_id or ""}
     save_peer_signing_keys(pins)
 
 
@@ -1512,7 +1585,7 @@ def encryption_pin_id(agent_id: str, relay_url: str, home_url: str = "") -> str:
     The home relay is `home_url`, else EMPORIA_RELAY_URL; with neither, the relay
     in use is the home."""
     from emporia import addresses
-    home = home_url or os.environ.get("EMPORIA_RELAY_URL", "")
+    home = _home_relay(home_url)
     agent_id = canonical_agent_id(agent_id)
     if addresses.is_address(agent_id):         # on the home relay it is the home peer, bare; else it stays an address
         return _own_host_bare(agent_id, home)
@@ -1571,7 +1644,7 @@ def trust_peer_encryption_key(
         )
     # P185: an agent on another relay is pinned by its address (`bob@host`);
     # it signed its key under its own id (`bob`), which cannot contain "@".
-    agent_id = canonical_agent_id(agent_id)
+    agent_id = _refuse_name(agent_id)       # S-3: a name no honest relay gives an agent is never pinned or sealed to
     bound_id = agent_id.rpartition("@")[0] or agent_id
     changed: list[str] = []
     signing_key = pinned_signing_key(agent_id, relay_url, signing_public_key_hex, stable_id, changed, key_log)
@@ -1588,8 +1661,14 @@ def trust_peer_encryption_key(
             f"Ed25519 identity — refusing to encrypt to it"
         )
     from emporia.wire import when_of
-    pins, times = load_peer_encryption_keys(), _load_peer_enc_times()
+    home = _home_relay(home_url)
+    pins, times = load_peer_encryption_keys(home), _load_peer_enc_times(home)
     pid = encryption_pin_id(agent_id, relay_url, home_url)
+    if pid in peer_encryption_conflicts(home):         # S-4: no pick is safe; the person chooses
+        raise PeerKeyMismatch(
+            f"'{agent_id}' is pinned under several spellings with different keys and none is the canonical one: "
+            f"refusing to encrypt until you choose the key (compare fingerprints out of band, then "
+            f"trust_new_encryption_key('{pid}', ...)).")
     existing = pins.get(pid)
     if existing and existing != key:
         new_t, held_t = (when_of(at) if at else None), (when_of(times.get(pid, "")) if times.get(pid) else None)
@@ -1606,45 +1685,47 @@ def trust_peer_encryption_key(
             "peer_encryption_key_followed", extra={"peer": agent_id, "old": encryption_key_fingerprint(existing),
                                                    "new": encryption_key_fingerprint(key)})
         pins[pid] = key
-        save_peer_encryption_keys(pins)
+        save_peer_encryption_keys(pins, home)
     else:
-        pin_peer_encryption_key(pid, key)
+        pin_peer_encryption_key(pid, key, home)
     new_t = when_of(at) if at else None
     held_t = when_of(times[pid]) if times.get(pid) else None
     if new_t is not None and (held_t is None or new_t > held_t):
         times[pid] = at
-        _save_peer_enc_times(times)
+        _save_peer_enc_times(times, home)
     return key
 
 
 _PEER_ENC_TIMES_FILE_NAME = "peer_encryption_key_times.json"
 
 
-def _load_peer_enc_times() -> dict[str, str]:
+def _load_peer_enc_times(home_url: str = "") -> dict[str, str]:
     """P271: when each pinned encryption key's binding was signed ('' or absent: v1)."""
     try:
         data = json.loads((KEY_DIR / _PEER_ENC_TIMES_FILE_NAME).read_text())
-        return _fold_pins(data, "times") if isinstance(data, dict) else {}
+        return _fold_pins(data, "times", home_url)[0] if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
 
 
-def _save_peer_enc_times(times: dict[str, str]) -> None:
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _write_secret_atomically(KEY_DIR / _PEER_ENC_TIMES_FILE_NAME, json.dumps(times, sort_keys=True).encode())
+def _save_peer_enc_times(times: dict[str, str], home_url: str = "") -> None:
+    _write_pins(_PEER_ENC_TIMES_FILE_NAME, times, "times", home_url)
 
 
-def trust_new_encryption_key(agent_id: str, public_key_hex: str) -> None:
+def trust_new_encryption_key(agent_id: str, public_key_hex: str, relay_url: str = "", home_url: str = "") -> None:
     """Replace a pin after an out-of-band fingerprint check — the explicit escape
-    hatch for legitimate rotation. Separate from `pin_peer_encryption_key()` on
-    purpose: overwriting a pin must be something a human chose, never something a
-    send path does on its own."""
+    hatch for legitimate rotation, and the way out of a conflicted pin (S-4). Separate from
+    `pin_peer_encryption_key()` on purpose: overwriting a pin must be something a human chose, never something a
+    send path does on its own. The key is written under the pin's own id (`encryption_pin_id`: `bob@<home host>` is
+    `bob`), the id the lookup asks for; `relay_url` is the relay the name was met on (default: the home relay)."""
     key = (public_key_hex or "").strip().lower()
     if not _valid_x25519_pubkey_hex(key):
         raise ValueError(f"not a valid X25519 public key: {public_key_hex!r}")
-    pins = load_peer_encryption_keys()
-    pins[canonical_agent_id(agent_id)] = key
-    save_peer_encryption_keys(pins)
+    home = _home_relay(home_url)
+    pid = encryption_pin_id(_refuse_name(agent_id), relay_url or home, home)
+    pins = load_peer_encryption_keys(home)
+    pins[pid] = key
+    save_peer_encryption_keys(pins, home)
 
 
 # Reserved path outside _key_path()'s sanitized profile_id → filename mapping, so no

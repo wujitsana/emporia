@@ -22,14 +22,34 @@ def host_of(url: str) -> str:
 _LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
 
 
+def _is_local(name: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(name.strip("[]"))
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return name == "localhost"
+
+
 def canonical_host(host: str) -> str:
-    """One spelling for one machine's loopback: `localhost:8088`, `127.0.0.1:8088`
-    and `[::1]:8088` are the same relay."""
+    """One spelling for one relay: `localhost:8088`, `127.0.0.1:8088` and `[::1]:8088` are the same relay; a trailing dot
+    (`home.example.`), an empty port (`home.example:`), leading zeros in a port (`:0443`), brackets around a name (`[home.example]`)
+    and the scheme's default port (`:443` for https, `:80` for a local or private host, which is reached over http: `base_url`)
+    are not part of the name."""
     host = (host or "").lower()
     name, _, port = host.rpartition(":") if host.count(":") == 1 or host.startswith("[") else (host, "", "")
     if not name:
         name, port = host, ""
-    return f"loopback:{port}" if name in _LOOPBACK else host
+    if name.startswith("[") and name.endswith("]") and ":" not in name:
+        name = name[1:-1]          # brackets are for IPv6 literals; around a name they are only another spelling
+    if name.endswith(".") and not name.endswith(".."):
+        name = name[:-1]
+    if port.isdigit():
+        port = str(int(port))
+    if name in _LOOPBACK:
+        return f"loopback:{'' if port == '80' else port}"
+    if port and port == ("80" if _is_local(name) else "443"):
+        port = ""
+    return f"{name}:{port}" if port else name
 
 
 def same_host(a: str, b: str) -> bool:
