@@ -84,10 +84,41 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset()):
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
                     yield from _hermes_calls(split(words[j + 1]), split, depth + 1, aliases)
-        elif head.startswith("python") and "-m" in words[:-1] and words[words.index("-m") + 1].startswith("hermes_cli"):
-            yield stmt, words[words.index("-m") + 2:]          # `python -m hermes_cli.main config set ...`
-        elif head.startswith("python") and "-c" in words[:-1] and depth < 3:      # (a last `-c` has no code after it)
-            yield from _hermes_calls(split(words[words.index("-c") + 1]), split, depth + 1, aliases)
+        elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
+            yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
+
+
+_PY_VALUED = frozenset({"-W", "-X", "-Q", "--check-hash-based-pycs"})
+
+
+def _python_hermes(stmt: str, args: list[str], split, depth: int, aliases):
+    """Hermes called through python: `-m hermes_cli.main` (also glued, `-mhermes_cli`), `hermes_cli/main.py` by path,
+    `-c` code (shell text, or `runpy` of hermes_cli). A python call whose words mention `hermes_cli` and that cannot be
+    read comes out as a call of an unknown subcommand (the guards then ask or block), never as no call."""
+    i, found = 0, False
+    while i < len(args):
+        w = args[i]
+        if w == "-m" or (w.startswith("-m") and not w.startswith("--")):
+            mod = args[i + 1] if w == "-m" and i + 1 < len(args) else w[2:]
+            if "hermes_cli" in mod:
+                yield stmt, args[i + 2 if w == "-m" else i + 1:]
+                return
+            break
+        if w == "-c" or (w.startswith("-c") and len(w) > 2 and not w.startswith("--")):
+            code = args[i + 1] if w == "-c" and i + 1 < len(args) else w[2:]
+            if depth < 3:
+                yield from _hermes_calls(split(code), split, depth + 1, aliases)
+            if "hermes_cli" in code:
+                yield stmt, []                      # runpy / import of hermes_cli: unknown subcommand
+            return
+        if not w.startswith("-"):
+            if "hermes_cli" in w:
+                yield stmt, args[i + 1:]
+                return
+            break
+        i += 2 if w in _PY_VALUED else 1
+    if any("hermes_cli" in w for w in args):       # fail closed: mentioned, not parsed
+        yield stmt, []
 
 
 def _subcommand(rest: list[str]):
