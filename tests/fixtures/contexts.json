@@ -513,6 +513,7 @@
     "src/emporia/env_config.py",
     "src/emporia/extras_hint.py",
     "src/emporia/hermes_auth.py",
+    "src/emporia/hermes_cron.py",
     "src/emporia/hermes_host.py",
     "src/emporia/hermes_layout.py",
     "src/emporia/hermes_settings.py",

@@ -27,13 +27,18 @@ ledger before `person-jobs.json`, and `--mark-job` refuses an id held here.
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from emporia import hermes_cron
+
 FILE = "own-jobs.json"
+DEFAULT_TURNS = 4          # the person's own_job_turns default (a day)
 MAX_OWN_JOBS = 5
 ADDS_PER_DAY = 3
 LEASE = 30
@@ -198,16 +203,29 @@ def add(label: str, note: str, every: str = "", at: str = "", after: str = "", e
     every_s, due, why = when(every, at, after, now)
     if why:
         return _fail(why)
-    if exact:
-        return _fail("timed jobs are not available in this release: a reminder is, with exact=false")
+    home = _home_of(folder)
+    if exact and (why := _timed_problem(every_s, home)):
+        return _fail(why)
 
     def apply(where: Path) -> dict[str, Any]:
         data = _read(where)
         adds = [t for t in data["adds"] if now - t < DAY]
         if why := _count_problem(data["jobs"], adds, label):
             return _fail(why)
-        row = _row(label, note, ROUND, every_s, due, now, turn)
-        _write(where, {"jobs": [*data["jobs"], row], "adds": [*adds, now]})
+        hermes_id = ""
+        if exact:                       # Hermes makes the job first; a row is kept only for a job that exists
+            try:
+                hermes_id = hermes_cron.create(home, label, _schedule(every_s, due), _repeat(every_s),
+                                               bool(getattr(turn, "autonomous", False)), JOB_PREFIX)
+            except hermes_cron.CronUnavailable as e:
+                return _fail(f"not scheduled: {e}")
+        row = _row(label, note, TIMED if exact else ROUND, every_s, due, now, turn, hermes_id)
+        try:
+            _write(where, {"jobs": [*data["jobs"], row], "adds": [*adds, now]})
+        except OSError:
+            if hermes_id:
+                _undo(home, hermes_id)
+            raise
         _log(turn, "added", f"{label}: {note}")
         return {"success": True, "added": row_view(row), "open": len(data["jobs"]) + 1, "limit": MAX_OWN_JOBS,
                 "shown_to_person": True}
@@ -215,6 +233,61 @@ def add(label: str, note: str, every: str = "", at: str = "", after: str = "", e
         return _change(apply, folder) or _fail("not kept: nowhere to keep it")
     except OSError:
         return _fail("not kept: the record could not be written")
+
+
+def _home_of(folder: Path | None) -> Path | None:
+    """The Hermes home whose ledger this is (the person's CLI passes the plugin-data folder)."""
+    return _a().home() if folder is None else folder.parent.parent
+
+
+def _fires_a_day(every_s: int | None) -> float:
+    return 1.0 if every_s is None else DAY / every_s
+
+
+def _budget() -> int:
+    raw = os.environ.get("EMPORIA_OWN_JOB_TURNS", "").strip()
+    try:
+        return max(0, int(raw)) if raw else DEFAULT_TURNS
+    except ValueError:
+        return DEFAULT_TURNS
+
+
+def _timed_problem(every_s: int | None, home: Path | None) -> str:
+    """Why a timed job cannot be made now ("" when it can): each fire is a model turn the person pays for."""
+    budget = _budget()
+    if budget == 0:
+        return "your person allows no turns for your own jobs (own_job_turns is 0): a reminder (exact=false) works"
+    if _fires_a_day(every_s) > budget:
+        return (f"that would fire {_fires_a_day(every_s):.0f} times a day and your person allows {budget} turns a day for your "
+                f"own jobs: ask for a longer interval, or a reminder (exact=false)")
+    if home is None or not hermes_cron.available():
+        return "timed jobs need Hermes on this machine: a reminder (exact=false) works anywhere"
+    if not hermes_cron.plugin_knows_own(home):
+        return ("this profile's Emporia plugin is older than the runtime and would run a timed job without its limits: "
+                "its person updates the plugin first. A reminder (exact=false) works")
+    return ""
+
+
+def _schedule(every_s: int | None, due: float) -> str:
+    """The schedule text Hermes parses: `every 6h`, or the one moment as an ISO time."""
+    if every_s is None:
+        return datetime.fromtimestamp(due, UTC).isoformat(timespec="seconds")
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if every_s % size == 0:
+            return f"every {every_s // size}{unit}"
+    return f"every {max(1, every_s // 60)}m"
+
+
+def _repeat(every_s: int | None) -> int:
+    return 1 if every_s is None else LEASE
+
+
+def _undo(home: Path | None, hermes_id: str) -> None:
+    try:
+        if home is not None:
+            hermes_cron.remove(home, hermes_id)
+    except hermes_cron.CronUnavailable:
+        pass
 
 
 def _count_problem(rows: list[dict[str, Any]], adds: list[float], label: str) -> str:
@@ -269,6 +342,11 @@ def remove(job_id: str, turn: Any = None, gate: bool = True, folder: Path | None
         row = next((r for r in data["jobs"] if job_id in (r["id"], r.get("hermes_id"))), None)
         if row is None:
             return _fail(f"no job or reminder {job_id}: my_jobs(action=\"list\") shows what you hold")
+        if row.get("hermes_id"):
+            try:
+                hermes_cron.remove(_home_of(folder), row["hermes_id"])
+            except hermes_cron.CronUnavailable as e:
+                return _fail(f"not removed: {e}")
         _write(where, {**data, "jobs": [r for r in data["jobs"] if r is not row]})
         _log(turn, "removed", row["label"])
         return {"success": True, "removed": row["label"]}
@@ -279,6 +357,7 @@ def remove(job_id: str, turn: Any = None, gate: bool = True, folder: Path | None
 
 
 def view(folder: Path | None = None) -> dict[str, Any]:
+    prune(folder)
     rows = jobs(folder)
     return {"success": True, "note": NOTE_IS_DATA, "open": len(rows), "limit": MAX_OWN_JOBS,
             "jobs": [row_view(r) for r in rows]}
@@ -360,11 +439,37 @@ def _time(at: Any) -> str:
         return "?"
 
 
+def _gone_from_hermes(home: Path | None, hermes_id: str) -> bool:
+    """Remove the row's Hermes job; True when it is gone. False (the row stays) when Hermes would not."""
+    try:
+        return home is not None and hermes_cron.remove(home, hermes_id)
+    except hermes_cron.CronUnavailable:
+        return False
+
+
+def prune(folder: Path | None = None) -> int:
+    """Drop the rows of timed jobs Hermes no longer holds (a one-shot that ran, a job the person removed in Hermes)."""
+    home = _home_of(folder)
+    live = hermes_cron.live_ids(home) if home is not None else None
+    if live is None:
+        return 0
+
+    def apply(where: Path) -> int:
+        data = _read(where)
+        gone = [r for r in data["jobs"] if r.get("hermes_id") and r["hermes_id"] not in live]
+        if gone:
+            _write(where, {**data, "jobs": [r for r in data["jobs"] if r not in gone]})
+        return len(gone)
+    return _change(apply, folder) or 0
+
+
 def drop(which: str, folder: Path) -> list[dict[str, Any]]:
     """The person's act: drop one job by id (a ledger or a Hermes id), or `all`. Returns the rows dropped."""
     def apply(where: Path) -> list[dict[str, Any]]:
         data = _read(where)
         gone = data["jobs"] if which == "all" else [r for r in data["jobs"] if which in (r["id"], r.get("hermes_id"))]
+        kept = [r for r in gone if r.get("hermes_id") and not _gone_from_hermes(_home_of(folder), r["hermes_id"])]
+        gone = [r for r in gone if r not in kept]
         if gone:
             _write(where, {**data, "jobs": [r for r in data["jobs"] if r not in gone]})
         return gone

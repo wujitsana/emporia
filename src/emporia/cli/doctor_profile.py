@@ -371,6 +371,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
            f"automatic opens and reveals off ({_auto.SETTING}): each open or reveal is a model turn")
     rounds_state = _rounds.status_line(this_profile_name(profile), profile)
     rep.ok("rounds " + rounds_state)
+    doctor_own_jobs(rep, profile)
     if not rounds_state.startswith(("off", "unknown")):       # a job exists: what its last runs did (read-only)
         doctor_rounds_prompt(rep, profile)
         level, text, fix = _rounds.runs_report(this_profile_name(profile))
@@ -415,6 +416,21 @@ def _model_key_held(profile: Path, model: dict, key_name: str | None) -> bool:
     from emporia import profile_env
     return bool(key_name and (profile_env.present(profile / ".env", [key_name]).get(key_name)
                               or hermes_auth.signed_in(profile, str(model.get("provider") or ""))))
+
+
+def doctor_own_jobs(rep: Report, profile: Path) -> None:
+    """Warn about a timed job of the agent's own whose Hermes job is gone: ids only, read-only."""
+    from emporia import hermes_cron, own_jobs
+    timed = [r for r in own_jobs.jobs(profile / "plugin-data" / "emporia") if r.get("hermes_id")]
+    live = hermes_cron.live_ids(profile)
+    if not timed or live is None:
+        return
+    orphans = [r["label"] for r in timed if r["hermes_id"] not in live]
+    if orphans:
+        rep.warn(f"{len(orphans)} timed job(s) the agent scheduled for itself no longer exist in Hermes ({', '.join(orphans)})",
+                 f"emporia agent access {profile.name} --drop-job all   (clears the record; the agent can schedule again)")
+    else:
+        rep.ok(f"{len(timed)} timed job(s) the agent scheduled for itself, all in Hermes")
 
 
 def doctor_rounds_prompt(rep: Report, profile: Path) -> None:
