@@ -58,7 +58,10 @@ def test_home_falls_back_to_hermes_home(name, monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     assert MODULES[name]._home() == tmp_path
     monkeypatch.delenv("HERMES_HOME")
-    assert MODULES[name]._home() == Path.home() / ".hermes"
+    # rel-profile (R5): with no Hermes home there is no profile to name; the home is never guessed as ~/.hermes
+    with pytest.raises(Exception) as stopped:
+        MODULES[name]._home()
+    assert type(stopped.value).__name__ == "WrongProfile"
 
 
 def test_setup_cli_home_falls_back_the_same_way(monkeypatch, tmp_path):
