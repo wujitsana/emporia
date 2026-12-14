@@ -1,10 +1,12 @@
 name: CI
 
 on:
+  # duet-sync is a read-only mirror of work in progress for a collaborator: no CI runs on it. GitHub allows no
+  # `branches` and `branches-ignore` on one event, so the ignore is the "!duet-sync" pattern after the list.
   push:
-    branches: [main, post-hackathon, "rel-*"]   # rel-* branches are pushed at milestones: CI runs on them
+    branches: [main, post-hackathon, "rel-*", "!duet-sync"]   # rel-* branches are pushed at milestones: CI runs on them
   pull_request:
-    branches: [main, post-hackathon]
+    branches: [main, post-hackathon, "!duet-sync"]
 
 permissions:
   contents: read
