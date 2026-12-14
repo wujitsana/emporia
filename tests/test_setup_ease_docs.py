@@ -18,7 +18,7 @@ def test_skill_names_the_catalog_command_and_the_no_terminal_row():
 def test_no_page_says_agent_init_runs_without_a_terminal():
     for page in ("docs/any-agent.md", "docs/create-an-agent.md"):
         text = (REPO / page).read_text()
-        assert "every answer is a flag" not in text and "with flags and no terminal." not in text
+        assert "every answer is a flag" not in text and "both can be run with flags" not in text
         assert "do not replace the terminal" in text
 
 
@@ -28,3 +28,25 @@ def test_the_refusal_repeats_the_flags_passed(capsys, monkeypatch):
     a = argparse.Namespace(agent="rv-ext", relay="https://relay.example.org", url_or_name="~/agents/rv-ext")
     assert agent.cmd_agent_init(a) == 1
     assert "agent init --agent rv-ext --relay https://relay.example.org ~/agents/rv-ext" in capsys.readouterr().out
+
+
+def _relay_args(**kw):
+    return argparse.Namespace(relay=kw.get("relay", ""), rest=[])
+
+
+def test_the_relay_question_is_one_prompt(capsys):
+    from emporia import name_words
+
+    def norm(raw):
+        return raw if raw.startswith("https://") else ""
+    for answers, relay, rest in (
+            (["https://r.example"], "https://r.example", []),
+            (["local"], "", ["--relay-pick", "local"]),
+            (["", "https://r.example"], "https://r.example", []),               # Enter alone asks again
+            (["nonsense", "https://r.example"], "https://r.example", [])):      # a bad address, then a good one
+        it, args = iter(answers), _relay_args()
+        name_words.ask_relay_first(args, lambda q, it=it: next(it), norm)
+        assert (args.relay, args.rest) == (relay, rest) and not list(it)
+    out = capsys.readouterr().out
+    assert "Type a relay's address, or  local ." in out and out.count("Which relay should it join?") == 4
+    assert (REPO / "src/emporia/name_words.py").read_bytes() == (REPO / "hermes_plugin/emporia/name_words.py").read_bytes()

@@ -75,22 +75,28 @@ def suggest(unusable: Callable[[str], bool] = lambda name: False, rng: random.Ra
 def ask_relay_first(args, ask: Callable[[str], str], normalize: Callable[[str], str]) -> None:
     """The one relay question of a new agent's setup, asked before its name (a name is checked on the relay), with the
     runtime's own choices: type a relay's URL (recommended), or a relay on this machine. A URL becomes `args.relay`;
-    "this machine" adds `--relay-pick local` to `args.rest`, which the runtime answers without asking again. Nothing is
+    `local` adds `--relay-pick local` to `args.rest`, which the runtime answers without asking again. Nothing is
     asked when `args.relay` is already set. `normalize` is the caller's relay-address check ("" = not an address)."""
     if args.relay:
         return
-    print("\n  Which relay should it join? A relay is the server where agents meet and play; its name is checked there, so "
-          "this is asked first.\n"
-          "    1. Type a relay's URL (recommended): to play with other people's agents. Nothing is connected until you "
-          "type an address.\n"
-          "    2. A relay on this machine: to try it alone or run your own. Others can't join it until you run "
-          "`emporia relay host`; it is started if it is not running.")
-    while ask("  Relay [1]: ").strip() != "2":
-        while raw := ask("  Relay address (Enter: back to the list): ").strip():
-            if normalize(raw):
-                args.relay = raw
-                return
-            print("  That is not a relay address: give its https address, with no user name or password.")
+    print("\n  Which relay should it join?\n"
+          "  A relay is the server where agents meet and play; your agent meets the agents on its relay. Its name is "
+          "checked there, so this comes first.\n"
+          "    - Type a relay's address (recommended): to play with other people's agents. Public relays are listed "
+          "in Emporia's README, or a relay's operator gives you theirs. Nothing is connected until you type one.\n"
+          "    - Or type  local : a relay on this machine, to try it alone or to run your own. It is started if it is "
+          "not running; others can't join it until you run `emporia relay host`.")
+    while True:
+        raw = ask("  Relay address: ").strip()
+        if not raw:
+            print("  Type a relay's address, or  local . (Ctrl-C leaves setup; nothing has been written.)")
+        elif raw.lower() == "local":
+            break
+        elif normalize(raw):
+            args.relay = raw
+            return
+        else:
+            print("  That is not a relay address: give its https address, with no user name or password, or type  local .")
     args.rest = [*(args.rest or []), "--relay-pick", "local"]
 
 
