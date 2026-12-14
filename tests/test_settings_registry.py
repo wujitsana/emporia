@@ -299,7 +299,7 @@ DESIGN_EIGHT = {"bio", "read_status", "accepted_games", "answers", "display_name
 
 def test_every_agent_side_row_is_the_agents_with_a_bound_or_carries_a_guard():
     rows = reg.agent_side()
-    assert len(rows) == 87, "18 agent settings and 69 `agent operator` rows"
+    assert len(rows) == 88, "18 agent settings and 70 `agent operator` rows (own_job_turns, guard wake, made it 70)"
     for r in rows:
         if r.who == "agent":
             assert r.bound in reg.BOUNDS and not r.guard and r.key, r.name
