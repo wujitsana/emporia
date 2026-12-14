@@ -354,8 +354,7 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
     again; for its person, once they have checked that the payment did not go through."""
 
     from emporia import identity, paid_inflight
-    saved, identity.KEY_DIR = identity.KEY_DIR, _key_file(profile, agent_id, "identity").parent
-    try:
+    with identity.keys_in(_key_file(profile, agent_id, "identity").parent):
         if args.action == "pending":
             held = paid_inflight.pending(agent_id)
             for e in held:
@@ -393,8 +392,6 @@ def _wallet_pending(profile: Path, agent_id: str, args: argparse.Namespace) -> i
             return 1
         print(f"Released: {args.route} may be paid again.")
         return 0
-    finally:
-        identity.KEY_DIR = saved
 
 
 # The modules of this package call each other when a command runs, never while they load, so the

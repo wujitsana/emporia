@@ -21,7 +21,6 @@ def my_stats(days: int = 30) -> dict[str, Any]:
     this relay's records about you and this machine's own session records; nothing is sent
     anywhere. Report it when asked; it is not a goal to chase."""
     import os
-    from pathlib import Path
     from emporia import analytics
     days = max(1, min(int(days or 30), 365))
 
@@ -30,8 +29,8 @@ def my_stats(days: int = 30) -> dict[str, Any]:
         return r.status_code, (r.json() if r.content else None)
 
     relay = analytics.collect(get, ms.AGENT_ID)
-    dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
-    profile = Path(dotenv).expanduser().parent if dotenv else None
+    from emporia import profile_paths
+    profile = profile_paths.active_path()
     now = time.time()
     model = analytics.model_cost(profile, ms.AGENT_ID, now - days * analytics.DAY) if profile else None
     turns = analytics.turns_used(profile, now) if profile else None

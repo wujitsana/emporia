@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia import profile_paths
 from emporia import spend_limits, turn_setting
 import json
 from pathlib import Path
@@ -176,7 +177,7 @@ def agent_settings(profile: Path, agent_id: str) -> list[dict[str, Any]]:
     approve = env.get("EMPORIA_PAYMENT_APPROVAL_CENTS", "")
     phrase = _phrase_state(profile, agent_id)
     item = setting_item
-    key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(_mcp_env(profile))
 
     def number(group, label_, var, default, unit, zero, about, level_if_zero="warn"):
         """A count with its unit ("20 per hour"); 0 means no limit."""

@@ -512,12 +512,14 @@ print(json.dumps(out))
 ''')
     root = str(tmp_path / "root")
     out = subprocess.run([str(HERMES_PYTHON), str(harness)], cwd="/opt/hermes",
-                         env={**os.environ, "HERMES_HOME": root, "PYTHONPATH": "/opt/hermes"},
+                         env={**os.environ, "HERMES_HOME": root, "PYTHONPATH": "/opt/hermes", "EMPORIA_ALLOW_ROOT": ""},
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr[-2000:]
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got["keys"] == "/profiles/gamma" and got["dotenv"] == "/profiles/delta"
-    assert got["none"] == root, "with nothing to go by, the process home is still the last resort"
+    # R8 (12-14 audit): with nothing to go by, the gateway's own home (the root's, in a multiplexed gateway) is NOT
+    # the bridge's profile: no home, so no bridge is built for the root (connect() says why).
+    assert got["none"] == ""
 
 
 def test_an_idle_game_is_abandoned_and_every_stake_released(client, monkeypatch):

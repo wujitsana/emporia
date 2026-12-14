@@ -11,13 +11,16 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
-from emporia.cli.common import _person_sets, installer, profile_dir, profiles_root, this_profile
+from emporia.cli.common import command_name, _person_sets, installer, profile_dir, profiles_root
 
 
 def _house_files(profile: Path) -> tuple[Path, Path, Path]:
     """Operator section: where `emporia house start` records the runner it started, its log,
     and the state the runner keeps (whom it greeted, its last pass) — all in its profile."""
-    return profile / "emporia_house.pid", profile / "logs" / "emporia_house.log", profile / "emporia_house.json"
+    from emporia import profile_paths
+    state = profile_paths.of(profile).file("house.json")          # 2.1.2 kept it at the top level: read there until the runner moves it
+    old = profile / "emporia_house.json"
+    return profile / "emporia_house.pid", profile / "logs" / "emporia_house.log", state if state.exists() or not old.exists() else old
 
 
 def _house_pid(profile: Path) -> int | None:
@@ -215,14 +218,11 @@ def _stable_id_in(env: dict[str, str], name: str) -> str:
     keys = env.get("EMPORIA_KEYS_DIR")
     if not keys:
         return ""
-    held = identity.KEY_DIR
     try:
-        identity.KEY_DIR = Path(keys).expanduser()
-        pub = identity.read_public_key_hex(name)
+        with identity.keys_in(Path(keys).expanduser()):
+            pub = identity.read_public_key_hex(name)
     except Exception:  # noqa: BLE001 - no key to read: the operator sets it by hand
         pub = None
-    finally:
-        identity.KEY_DIR = held
     return wire.stable_id_for(pub) if pub else ""
 
 
@@ -233,7 +233,7 @@ def _operator_label_cmd(args: argparse.Namespace) -> int:
     machines count as one operator). The label is automatic and unproven: it merges your interactions with whoever
     holds it, and proves nothing."""
     from emporia import identity_card
-    name = args.profile or _calling_profile() or (this_profile().name if this_profile() else "")
+    name = command_name(args.profile)
     profile = profile_dir(name) if name else None
     if profile is None or not (profile / "config.yaml").exists():
         print(f"operator label: no Hermes profile {name!r} under {profiles_root()} "
@@ -367,5 +367,5 @@ def cmd_operator(args: argparse.Namespace) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli.update import _as_agent, _calling_profile, _mcp_env
+from emporia.cli.update import _as_agent, _mcp_env
 from emporia.cli.wallet import _agent

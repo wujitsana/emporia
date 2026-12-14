@@ -9,7 +9,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from emporia import spend_limits
+from emporia import profile_paths, spend_limits
 from emporia.cli.common import REPO, Report, health, hermes_root, installer, profiles_root, relay_url
 
 
@@ -96,13 +96,12 @@ def _calling_profile() -> str:
     `hermes -p shop emporia login` signed in the profile holding the runtime, which a profile setup
     made shares with the one that made it, and `hermes emporia login --profile shop` cannot say
     otherwise (Hermes takes `--profile` as its own switch)."""
-    raw = os.environ.get("HERMES_HOME", "").strip()
-    if not raw:
+    try:
+        active = profile_paths.active()
+    except profile_paths.WrongProfile:
         return ""
-    home = Path(raw).expanduser().resolve()
-    if (home.parent.name == "profiles" and (home / "config.yaml").is_file()
-            and home.parent.parent == hermes_root().resolve()):
-        return home.name
+    if active is not None and not active.is_root and active.config.is_file() and active.root.resolve() == hermes_root().resolve():
+        return active.name
     return ""
 
 

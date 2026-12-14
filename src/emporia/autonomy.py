@@ -62,7 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from emporia import autonomy_reads, autonomy_writes
+from emporia import autonomy_reads, autonomy_writes, profile_paths
 from emporia.autonomy_origins import (MAX_WRITES_PER_TURN, entry_kind, entry_rank, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
                                       UNATTENDED_MIN_PLEDGE_SECONDS, refusal as _origin_refusal, turn_class, write_limit)
 
@@ -142,7 +142,8 @@ def home() -> Path | None:
 
 def data_dir() -> Path | None:
     h = home()
-    return None if h is None else h / "plugin-data" / "emporia"
+    from emporia import profile_paths
+    return None if h is None else profile_paths.of(h).data
 
 
 def store_dir() -> Path | None:
@@ -381,7 +382,7 @@ def log_action(turn: Turn, tool: str, target: str, outcome: str, why: str = "") 
 
 def recent_actions(n: int = 20, home_dir: Path | None = None) -> list[dict]:
     """The last `n` autonomous actions, oldest first (what `emporia doctor` shows; the dashboard may read it)."""
-    base = (home_dir / "plugin-data" / "emporia") if home_dir is not None else store_dir()
+    base = (profile_paths.of(home_dir).data) if home_dir is not None else store_dir()
     if base is None:
         return []
     try:

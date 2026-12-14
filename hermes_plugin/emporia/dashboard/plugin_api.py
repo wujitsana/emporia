@@ -153,9 +153,8 @@ def _stop_console() -> None:
 
 def _config() -> dict:
     try:
-        from plugins.plugin_storage import plugin_data_dir
-        return json.loads((plugin_data_dir("emporia") / CONFIG_NAME).read_text())
-    except (ImportError, OSError, ValueError):
+        return json.loads((_plugin_data() / CONFIG_NAME).read_text())
+    except (ImportError, OSError, ValueError, RuntimeError):      # RuntimeError: no profile is active
         return {}
 
 
@@ -377,7 +376,8 @@ async def hermes_profile(request: Request):
     name = request.query_params.get("profile", "").strip()
     if not name:
         home = Path(os.getenv("HERMES_HOME", "")).expanduser()
-        name = home.name if home.parent.name == "profiles" else ""
+        found = _c.profile_paths.of(home)
+        name = "" if found.is_root else found.name
     return JSONResponse({"profile": name, "sockets": _sockets_carried()}, headers={"Cache-Control": "no-store"})
 
 
@@ -498,11 +498,10 @@ def _turns_used(now: float) -> int | None:
     """Relay-started turns in the last 24 hours: the turn cap's own counter, in this plugin's
     data (`turn_cap.py`). None when it cannot be read here."""
     try:
-        from plugins.plugin_storage import plugin_data_dir
-        data = json.loads((plugin_data_dir("emporia") / "turns.json").read_text())
+        data = json.loads((_plugin_data() / "turns.json").read_text())
     except FileNotFoundError:
         return 0
-    except (ImportError, OSError, ValueError):
+    except (ImportError, OSError, ValueError, RuntimeError):
         return None
     turns = data.get("turns") if isinstance(data, dict) else None
     return sum(1 for t in (turns or []) if isinstance(t, (int, float)) and now - t < _DAY)
@@ -511,8 +510,7 @@ def _turns_used(now: float) -> int | None:
 def _moves_waited(now: float) -> int:
     """Game moves the turn cap held back today (UTC): the cap's alert entry in this plugin's data."""
     try:
-        from plugins.plugin_storage import plugin_data_dir
-        entry = json.loads((plugin_data_dir("emporia") / "alerts.json").read_text()).get("turn_cap") or {}
+        entry = json.loads((_plugin_data() / "alerts.json").read_text()).get("turn_cap") or {}
         return int(entry.get("moves_waited", 0)) if entry.get("day") == time.strftime("%Y-%m-%d", time.gmtime(now)) else 0
     except Exception:  # noqa: BLE001 — a hint only
         return 0
@@ -526,7 +524,7 @@ _JOB_NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
 _RUN_LINE = re.compile(r"^(?P<id>[0-9a-f]{6,64})\s+(?P<status>\w+)\s+(?:delivery=(?P<delivery>.*?)\s+)?job=(?P<job>[0-9a-f]+)\s+(?:source=\S+\s+)?(?P<at>\d{4}-\d\d-\d\dT\S+)\s*$")
 _BAD_RUN_STATES = ("failed", "unknown")
 _ROUNDS_TTL = 60.0
-_rounds_cache: dict = {"at": 0.0, "value": None}
+_rounds_cache: dict = {"at": 0.0, "value": None, "home": None}      # keyed by the profile it answered for
 
 
 def _undelivered(delivery: str | None) -> bool:
@@ -556,7 +554,8 @@ def _rounds_status() -> dict:
     "error"?}. A failure's note is the first line of Hermes's error text, control characters removed and clipped."""
     import time
     now = time.time()
-    if _rounds_cache["value"] is not None and now - _rounds_cache["at"] < _ROUNDS_TTL:
+    here = str(_home())
+    if _rounds_cache["value"] is not None and _rounds_cache["home"] == here and now - _rounds_cache["at"] < _ROUNDS_TTL:
         return _rounds_cache["value"]
     out: dict = {"on": False, "state": "", "last": None, "last_failure": None}
     try:
@@ -585,7 +584,7 @@ def _rounds_status() -> dict:
                         "last_failure": pick(next((r for r in rows if r["status"] in _BAD_RUN_STATES), None))})
     except Exception:  # noqa: BLE001 — a view must never break the page
         out["error"] = "the rounds job could not be read here"
-    _rounds_cache.update({"at": now, "value": out})
+    _rounds_cache.update({"at": now, "value": out, "home": here})
     return out
 
 
@@ -636,7 +635,7 @@ def _notices_module():
 
 
 _NOTICES_TTL = 120.0
-_notices_cache: dict = {"at": 0.0, "value": None}
+_notices_cache: dict = {"at": 0.0, "value": None, "home": None}     # keyed by the profile it answered for
 
 
 def _notices_now() -> list[dict]:
@@ -644,7 +643,8 @@ def _notices_now() -> list[dict]:
     message sends: [{"id", "text"}], fixed texts. Read-only (it fetches nothing, installs nothing, writes no state).
     The two look-ups that start a process (a reply waiting, the relay's update note) are cached for two minutes."""
     now = time.time()
-    if _notices_cache["value"] is not None and now - _notices_cache["at"] < _NOTICES_TTL:
+    here = str(_home())
+    if _notices_cache["value"] is not None and _notices_cache["home"] == here and now - _notices_cache["at"] < _NOTICES_TTL:
         return _notices_cache["value"]
     mod = _notices_module()
     home = mod._home()
@@ -658,7 +658,7 @@ def _notices_now() -> list[dict]:
                         relay_note=bool(inbox and (inbox.get("by_type") or {}).get(mod.RELAY_NOTE_FRAME)),
                         rounds_problem=mod.rounds_trouble(home))
     value = [{"id": n["id"], "text": n["text"]} for n in found]
-    _notices_cache.update({"at": now, "value": value})
+    _notices_cache.update({"at": now, "value": value, "home": here})
     return value
 
 
@@ -680,7 +680,7 @@ _PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 def _other_agent_profiles(home: Path) -> list[str]:
     """The machine's other Hermes profiles set up as Emporia agents (their tab settings exist):
     names only — no key, .env or console of theirs is read."""
-    root = home.parent.parent if home.parent.name == "profiles" else home
+    root = _c.profile_paths.of(home).root
     found = sorted(s.parents[2].name for s in (root / "profiles").glob(f"*/plugin-data/emporia/{CONFIG_NAME}"))
     return [n for n in found if _PROFILE_NAME.fullmatch(n) and root / "profiles" / n != home]
 

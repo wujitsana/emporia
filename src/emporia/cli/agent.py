@@ -8,8 +8,9 @@ import shlex
 import sys
 from pathlib import Path
 from typing import Any
+from emporia import profile_paths
 from emporia.cli.wake import this_profile_name
-from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
+from emporia.cli.common import command_name, _TTY, _person_sets, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url
 
 
 def cmd_agent_secure(name: str) -> int:
@@ -294,7 +295,7 @@ def cmd_agent_playbook(name: str, args: argparse.Namespace) -> int:
         key_dir, dotenv = loaded
         name = f"--dir {key_dir}"          # what follows `emporia agent playbook` in the hints below
     else:
-        name = name or (this_profile().name if this_profile() else "")
+        name = command_name(name)
         profile, _aid, env = _agent(name)
         if not env:
             print(f"agent playbook: {name or '(none)'} is not an Emporia agent profile")
@@ -476,7 +477,7 @@ def cmd_agent_settings(name: str, args: argparse.Namespace) -> int:
         from emporia import autonomy
         if not _person_sets("agent settings", typed=f"agent settings {name} --set KEY=VALUE"):
             return 1
-        if why := autonomy.unattended_live(profile / "plugin-data" / "emporia"):
+        if why := autonomy.unattended_live(profile_paths.of(profile).data):
             print(f"agent settings: a {why} turn is running for {name}: these limits are a person's to change, "
                   "not something an unattended turn does. Run it yourself, when no turn is live.")
             return 1

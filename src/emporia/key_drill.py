@@ -24,6 +24,7 @@ from typing import Any
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
+from emporia import profile_paths
 from emporia import identity, signer
 
 DUE_DAYS = 90
@@ -35,7 +36,7 @@ class DrillError(ValueError):
 
 
 def record_path(profile: Path) -> Path:
-    return Path(profile) / "plugin-data" / "emporia" / RECORD
+    return profile_paths.of(profile).data / RECORD
 
 
 def last_pass(profile: Path) -> datetime | None:

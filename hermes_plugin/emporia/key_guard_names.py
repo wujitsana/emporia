@@ -26,13 +26,14 @@ LIMIT_SETTINGS = ("EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_MAX_PAYMENT_CENTS",
                   r"EMPORIA_X402_ASSET_\w+", r"EMPORIA_TEMPO_\w+")
 #: Named person's settings (also what a file's text may not assign, see `key_guard`): wake modes and rounds, the
 #: unattended allowances, the operator label, the model and client declaration, the bio, X linking, features, how
-#: turns are told apart, the turn caps, whether the bridge opens and reveals moves, the log check.
+#: turns are told apart, the turn caps, whether the bridge opens and reveals moves, the log check, the sealed-outflow
+#: switch, the root-profile and dev settings-walk escape hatches, the signer folder.
 PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_AUTONOMOUS\\w*",
                    "EMPORIA_OPERATOR_LABEL", "EMPORIA_DECLARE_MODEL", "EMPORIA_CLIENT\\w*", "EMPORIA_UNTRACKED_TURNS",
                    "EMPORIA_ABOUT", "EMPORIA_X_LINK", "EMPORIA_FEATURES", "EMPORIA_DESKTOP_AFTER_RELAY", "EMPORIA_DESKTOP_TOOLS",
                    "EMPORIA_GAMES_BY", "EMPORIA_DAILY_\\w+", "EMPORIA_OWN_JOB_TURNS", "EMPORIA_THREAD_LIMIT", "EMPORIA_MAX_OPEN_GAMES",
                    "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS", "EMPORIA_BLESSINGS", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS",
-                   "EMPORIA_SEALED_OUTFLOW")
+                   "EMPORIA_SEALED_OUTFLOW", "EMPORIA_ALLOW_ROOT", "EMPORIA_DEV_DOTENV_WALK", "EMPORIA_SIGNER_DIR")
 
 #: Hermes's own switches that make it skip or replace the user's settings (read before config.yaml, from the process
 #: environment or the profile's .env): ignore the config, safe mode, project plugins, accept hook commands unasked,

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+from emporia import profile_paths
 from emporia import __version__, agent_env, hermes_layout
 from emporia.cli_hints import localize
 from emporia.cli.common import Report, health, installer, previous_release_line, relay_url
@@ -40,7 +41,7 @@ def doctor_unwired_profiles(rep: Report, root: Path) -> None:
         cfgs.insert(0, root.parent / "config.yaml")
     for cfg in cfgs:
         profile = cfg.parent
-        if not ((profile / "plugins" / "emporia").is_dir() or (profile / "plugin-data" / "emporia").is_dir()):
+        if not ((profile / "plugins" / "emporia").is_dir() or (profile_paths.of(profile).data).is_dir()):
             continue                  # never an Emporia profile
         config = inst.load_yaml(cfg)
         if isinstance((config.get("mcp_servers") or {}).get("emporia"), dict):
@@ -225,7 +226,7 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
     else:
         rep.ok(f"relay answering, v{rv or '?'}, the same as this runtime")
     dotenv = inst.harvest_env(profile)
-    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(env)
     status, quests = _signed_get(agent_id, key_dir, f"agents/{agent_id}/quests")
     if status == 200:
         lv = quests.get("level") if isinstance(quests, dict) else None

@@ -86,10 +86,9 @@ def load_profile_dotenv() -> None:
     """Load the Hermes profile `.env` first, then the emporia repo `.env`.
 
     Idempotent — safe to call from any entry point, and called once at import
-    below so that no caller has to remember. When emporia lives under
-    `profiles/<name>/emporia`, the repo-level `.env` must not shadow the
-    profile, which is why the two are walked separately rather than stopping at
-    the first `.env` found (the original walk did stop, and the repo file won).
+    below so that no caller has to remember. The profile's `.env` is `EMPORIA_DOTENV` (the plugin hands it over);
+    the old walk to the `.env` of the profile that holds the code runs only with `EMPORIA_DEV_DOTENV_WALK=1`.
+    The repo-level `.env` (a checkout's own) is still read.
     """
     global _dotenv_loaded
     if _dotenv_loaded:
@@ -111,10 +110,13 @@ def load_profile_dotenv() -> None:
         _merge_dotenv(Path(explicit).expanduser())
         return
     here = Path(__file__).resolve()
-    for parent in here.parents:
-        if (parent / "config.yaml").exists():
-            _merge_dotenv(parent / ".env")
-            break
+    # R2 (12-14 audit): the profile holding the CODE is not the active profile (a checkout inside hackathon_hermes run
+    # as alpha signed with hackathon_hermes's keys). The walk to a parent's config.yaml is a developer's choice now.
+    if os.getenv("EMPORIA_DEV_DOTENV_WALK", "").strip() == "1":
+        for parent in here.parents:
+            if (parent / "config.yaml").exists():
+                _merge_dotenv(parent / ".env")
+                break
     for parent in here.parents:
         if (parent / "pyproject.toml").exists() and (parent / "src" / "emporia").is_dir():
             _merge_dotenv(parent / ".env")

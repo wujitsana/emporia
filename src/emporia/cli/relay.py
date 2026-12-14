@@ -10,13 +10,18 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from emporia import profile_paths
 from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, health, installer, previous_release_line, profiles_root, relay_url, this_profile
 
 
 # ─── relay ───────────────────────────────────────────────────────────────────
 
 def _relay_files() -> tuple[Path, Path]:
-    home = (this_profile() or REPO) / "home" / ".hermes"
+    """The pid file (kept in the profile the command runs for: the active one, else the profile holding this checkout,
+    never the live profile from a git worktree of it) and the log (in the checkout)."""
+    active = profile_paths.active_path()
+    holder = None if (REPO / ".git").is_file() else this_profile()      # a worktree's `.git` is a file
+    home = (active if active is not None and not profile_paths.of(active).is_root else (holder or REPO)) / "home" / ".hermes"
     return home / "emporia-relay.pid", REPO / ".relay.log"
 
 

@@ -51,7 +51,7 @@ except ImportError:  # pragma: no cover - not on the platforms Hermes runs on
     fcntl = None
 
 try:
-    from ._common import home as _home, make_folder, setting as _setting
+    from ._common import data_of, home as _home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -59,6 +59,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
+    data_of = _common.data_of
 
 PLATFORM = "emporia"
 DEFAULT_CAP = 80
@@ -113,7 +114,7 @@ def own_budget() -> int:
 def data_dir(home: Path | None = None) -> Path:
     """The plugin's own data in this profile (what ``plugins.plugin_storage.plugin_data_dir``
     returns, worked out from the home so the hook needs no Hermes import)."""
-    return (home or _home()) / "plugin-data" / PLATFORM
+    return data_of(home)
 
 
 def _read(path: Path) -> dict:

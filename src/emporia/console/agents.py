@@ -83,9 +83,10 @@ def _profile_env(key_dir: Path) -> dict[str, str]:
     """The profile .env beside a Hermes keys directory (<profile>/home/.hermes/keys).
     Catalog rule 11: read through Hermes (emporia.profile_env), never opened here."""
     from emporia import profile_env
-    env_file = key_dir.parent.parent.parent / ".env"
-    if len(key_dir.parts) >= 4 and env_file.is_file():
-        return profile_env.read(env_file)
+    from emporia import profile_paths
+    home = profile_paths.of_path(key_dir)
+    if home is not None and home.dotenv.is_file():
+        return profile_env.read(home.dotenv)
     return {}
 
 

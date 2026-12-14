@@ -66,8 +66,7 @@ _TIMEOUT_S = 900
 
 def profile_name(home: Path | None = None) -> str:
     """Hermes's name for this profile: `default` for the root home."""
-    home = home or hermes_home()
-    return home.name if home.parent.name == "profiles" else "default"
+    return _common.profile_paths.of(home or hermes_home()).name
 
 
 def checkout() -> Path | None:
@@ -79,11 +78,7 @@ def checkout() -> Path | None:
 
 
 def runtime_dir() -> Path:
-    try:
-        from plugins.plugin_storage import plugin_data_dir
-        return plugin_data_dir("emporia") / "runtime"
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return hermes_home() / "plugin-data" / "emporia" / "runtime"
+    return _common.data_of() / "runtime"
 
 
 def source() -> dict:
@@ -646,8 +641,7 @@ def _install_plugin_into(name: str) -> bool:
 
 
 def _hermes_root() -> Path:
-    home = hermes_home()
-    return home.parent.parent if home.parent.name == "profiles" else home
+    return _common.profile_paths.of(hermes_home()).root
 
 
 def _profile_exists(name: str) -> bool:
@@ -659,7 +653,7 @@ def _has_agent(name: str) -> bool:
     prof = _profile_home(name)
     if "emporia.mcp_server" in _read(prof / "config.yaml"):
         return True
-    keys = prof / "home" / ".hermes" / "keys"
+    keys = _common.profile_paths.of(prof).default_keys
     return keys.is_dir() and any(keys.iterdir())
 
 
@@ -922,7 +916,7 @@ def _log_line() -> str:
     `log_witness.line` says the same; the plugin imports nothing of it, so this reads the JSON itself."""
     from datetime import datetime
     try:
-        rec = json.loads((Path(hermes_home()) / "plugin-data" / "emporia" / "log_witness.json").read_text(encoding="utf-8"))
+        rec = json.loads((_common.data_of(Path(hermes_home())) / "log_witness.json").read_text(encoding="utf-8"))
         secs = int((datetime.now(UTC) - datetime.fromisoformat(rec["checked_at"])).total_seconds())
     except (OSError, ValueError, KeyError, TypeError):
         return ""
@@ -1065,7 +1059,7 @@ def _plugins_disagree(rt: Path, sha: str) -> str:
 
 
 def _profile_home(name: str) -> Path:
-    return _hermes_root() / ("" if name == "default" else f"profiles/{name}")
+    return _common.profile_paths.for_profile(name, _hermes_root()).path
 
 
 def _read(path: Path) -> str:

@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from emporia import profile_paths
 from emporia import networks as N
 
 _FAMILY_NAME = {"evm": "EVM", "svm": "Solana"}
@@ -109,7 +110,7 @@ def cmd_accept(args: Any, profile: Path, agent_id: str, dotenv: dict[str, str]) 
         return 0
 
     from emporia import autonomy
-    if why := autonomy.unattended_live(profile / "plugin-data" / "emporia"):
+    if why := autonomy.unattended_live(profile_paths.of(profile).data):
         print(f"wallet accept: a {why} turn is running for {name}: where it takes payment is a person's to "
               "change, not something an unattended turn does. Run it yourself, when no turn is live.")
         return 1

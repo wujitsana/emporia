@@ -6,8 +6,9 @@ import argparse
 import time
 from pathlib import Path
 from typing import Any
+from emporia import profile_paths
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _person_sets, _persons_terminal, ask, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url, this_profile
+from emporia.cli.common import command_name, _TTY, _person_sets, _persons_terminal, ask, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url
 
 
 def cmd_keys(args: argparse.Namespace) -> int:
@@ -22,20 +23,20 @@ def cmd_keys(args: argparse.Namespace) -> int:
     if not _persons_terminal():
         print("keys drill: only a person runs this, in their own terminal.")
         return 1
-    name = args.name or (this_profile().name if this_profile() else "")
+    name = command_name(args.name)
     profile, agent_id, env = _agent(name)
     src = Path(getattr(args, "from_", "") or "").expanduser()
     if not env or not src.is_file():
         print("keys drill: NAME --from BACKUP (the file `emporia signer backup NAME --out PATH` made)")
         return 1
     from emporia.identity import keyfile_stem
-    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(env)
     marker = key_dir / f"{keyfile_stem(agent_id)}.signer.pub"
     try:
         identity_pub = marker.read_text().strip() if marker.exists() else (_expected_public(profile, agent_id, "identity") or "")
         expected = {"identity": identity_pub, "encryption": _expected_public(profile, agent_id, "encryption") or ""}
         receipt = key_drill.drill([name, agent_id], src.read_bytes(), getpass.getpass("  The backup's passphrase (nothing is shown): "),
-                                  expected, profile / "plugin-data" / "emporia")
+                                  expected, profile_paths.of(profile).data)
     except (key_drill.DrillError, OSError) as e:
         print(f"keys drill: FAILED. {e}")
         return 1
@@ -121,7 +122,7 @@ def _agent_to_change(command: str, name: str) -> tuple[Path, str, dict[str, str]
     if not _persons_terminal():
         print(f"agent {command}: only a person runs this, in their own terminal.")
         return None
-    name = name or (this_profile().name if this_profile() else "")
+    name = command_name(name)
     profile, agent_id, env = _agent(name)
     if not env:
         print(f"agent {command}: {name or '(none)'} is not an Emporia agent profile")
@@ -237,7 +238,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
     profile = agents[name]
     env = installer().harvest_env(profile)
     home = (_mcp_env(profile).get("EMPORIA_RELAY_URL") or relay_url()).rstrip("/")
-    key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(_mcp_env(profile))
     try:
         visiting = _json.loads((key_dir / "visits.json").read_text()).get("visits", [])
     except (OSError, ValueError):
@@ -385,7 +386,7 @@ def cmd_visits(args: argparse.Namespace) -> int:
         print(f"  {args.name}: updated — it applies when its MCP server restarts "
               f"(hermes gateway restart)")
         env = {**env, **updates}
-    key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(_mcp_env(profile))
     try:
         now = _json.loads((key_dir / "visits.json").read_text()).get("visits", [])
     except (OSError, ValueError):

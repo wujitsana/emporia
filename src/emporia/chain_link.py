@@ -28,12 +28,9 @@ class LinkError(Exception):
 
 
 def agent_profile() -> Any:
-    """The Hermes profile of the agent this process runs as: the folder of the `.env` it was handed
-    (`EMPORIA_DOTENV`), else None (the desktop-control check then falls back to HERMES_HOME or the checkout)."""
-    import os
-    from pathlib import Path
-    dotenv = os.environ.get("EMPORIA_DOTENV")
-    folder = Path(dotenv).expanduser().parent if dotenv else None
+    """The Hermes profile of the agent this process runs as: the active one (`profile_paths`), else None."""
+    from emporia import profile_paths
+    folder = profile_paths.active_path()
     return folder if folder is not None and (folder / "config.yaml").exists() else None
 
 

@@ -42,6 +42,7 @@ import uuid
 from pathlib import Path
 from typing import Any, TextIO
 
+from emporia import profile_paths
 from emporia import also_waiting as waiting_mod
 from emporia import quiet_threads
 from emporia import limits as _LIMITS
@@ -122,8 +123,8 @@ def log_dir(key_dir: Path, hermes_home: str | None = None) -> Path:
     """Where the bridge's message log goes: `<profile>/plugin-data/emporia/logs`, never inside the key directory (a key
     backup would sweep logs up, and the key guard hides logs from the agent). Without a profile, a folder beside the
     key directory. A 2.1 build wrote `<keys>/bridge-logs`: that folder is moved here once, so nothing is lost."""
-    home = (os.environ.get("HERMES_HOME", "") if hermes_home is None else hermes_home).strip()
-    new = (Path(home) / "plugin-data" / "emporia" / "logs") if home else (Path(key_dir).parent / "emporia-bridge-logs")
+    home = (str(profile_paths.active_path() or "") if hermes_home is None else hermes_home).strip()
+    new = (profile_paths.of(home).data / "logs") if home else (Path(key_dir).parent / "emporia-bridge-logs")
     old = Path(key_dir) / "bridge-logs"
     try:
         if old.is_dir() and not new.exists():
@@ -210,8 +211,8 @@ def build_prover(relay_url: str, agent_id: str, hermes_home: str | None = None):
     holder: dict[str, Any] = {}
     guard = threading.Lock()
     pace = _WAKE_PROOF.Pace()
-    home = (os.environ.get("HERMES_HOME", "") if hermes_home is None else hermes_home).strip()
-    seen = _WAKE_PROOF.NonceMemory((Path(home) / "plugin-data" / "emporia" / "wake_nonces.json") if home else None)
+    home = (str(profile_paths.active_path() or "") if hermes_home is None else hermes_home).strip()
+    seen = _WAKE_PROOF.NonceMemory((profile_paths.of(home).data / "wake_nonces.json") if home else None)
 
     def tools():
         with guard:
@@ -248,7 +249,7 @@ def build_witness(relay_url: str, hermes_home: str | None = None):
     if not log_witness.enabled():
         logger.info("log check is off (%s)", log_witness.SETTING)
         return None
-    home = (os.environ.get("HERMES_HOME", "") if hermes_home is None else hermes_home).strip()
+    home = (str(profile_paths.active_path() or "") if hermes_home is None else hermes_home).strip()
     return log_witness.Witness(os.environ.get("EMPORIA_RELAY_URL") or relay_url, log_witness.record_path(home or None))
 
 

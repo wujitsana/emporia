@@ -31,8 +31,7 @@ import re
 import time
 from pathlib import Path
 
-from emporia import operators, wire
-from emporia.hermes_host import inside_hermes
+from emporia import operators, profile_paths, wire
 
 LABEL_SETTING = "EMPORIA_OPERATOR_LABEL"
 CLIENT_VERSION_SETTING = "EMPORIA_CLIENT_VERSION"
@@ -251,16 +250,13 @@ def clean_model(name: object) -> str:
 
 
 def profile_home() -> Path | None:
-    dotenv = os.environ.get("EMPORIA_DOTENV", "").strip()
-    if dotenv:
-        return Path(dotenv).expanduser().parent
-    home = os.environ.get("HERMES_HOME", "").strip()
-    return Path(home).expanduser() if home and inside_hermes() else None
+    from emporia import profile_paths
+    return profile_paths.active_path()
 
 
 def model_file(home: Path) -> Path:
     """Where the Hermes plugin records the model of the latest turn (its own folder in the profile)."""
-    return Path(home) / "plugin-data" / "emporia" / "model.json"
+    return profile_paths.of(home).data / "model.json"
 
 
 def record_model(home: Path, model: str, now: float | None = None) -> None:

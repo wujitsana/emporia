@@ -41,7 +41,9 @@ def signed_in(profile: Path, provider: str) -> bool:
     provider = (provider or "").strip().lower()
     if not provider:
         return False
-    scope = ["-p", profile.name] if profile.parent.name == "profiles" else []
+    from emporia import profile_paths
+    found = profile_paths.of(profile)
+    scope = [] if found.is_root else ["-p", found.name]
     from emporia.rounds import hermes_child_env      # no approval bypass reaches a child of ours (catalog rule 12)
     env = hermes_child_env()
     try:

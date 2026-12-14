@@ -11,6 +11,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+try:
+    from . import profile_paths
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("emporia_profile_paths", Path(__file__).with_name("profile_paths.py"))
+    profile_paths = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(profile_paths)
+
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.
 TOOL_PREFIX = "mcp__emporia__"
@@ -68,8 +76,8 @@ _RACY_NS = 2_000_000_000
 def profile_config(config: Path | None = None) -> dict | None:
     """The profile's config.yaml as a dict (read with `yaml_loader`, cached on the file's mtime and size), or None when
     it cannot be read: no file, over 1 MB, not a mapping, a parse error, no YAML parser. Read-only; never a `.env`."""
-    config = config or home() / "config.yaml"
     try:
+        config = config or home() / "config.yaml"
         st = config.stat()
         stamp = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
         key = str(config)
@@ -107,8 +115,13 @@ def is_own_tool(name) -> bool:
     (not in config.yaml; `hermes_cli.plugins.get_portable_mcp_server_names_nowait`, read, never written) count in
     the collision check too. A Hermes without that call leaves the config check alone; a call that raises is a collision (no
     tool is Emporia's until it answers)."""
-    return (isinstance(name, str) and name.startswith(TOOL_PREFIX) and _own_server_alone(home() / "config.yaml")
-            and not _plugin_server_collides())
+    if not (isinstance(name, str) and name.startswith(TOOL_PREFIX)):
+        return False
+    try:
+        config = home() / "config.yaml"
+    except profile_paths.WrongProfile:               # no profile to ask: no tool is Emporia's (fail closed)
+        return False
+    return _own_server_alone(config) and not _plugin_server_collides()
 
 
 def _plugin_server_collides() -> bool:
@@ -126,38 +139,29 @@ def _plugin_server_collides() -> bool:
 
 
 def home() -> Path:
-    """The Hermes home this call is for (Hermes scopes it per profile and per request), else the default."""
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes").expanduser()
+    """The Hermes home this call is for: `profile_paths.active()` (Hermes scopes it per profile and per request). Never
+    `~/.hermes`: with no Hermes home it stops (WrongProfile). Reading the root profile is fine; writing it is not
+    (`make_folder`)."""
+    found = profile_paths.active()
+    if found is None:
+        raise profile_paths.WrongProfile("No Hermes profile is active for this call (HERMES_HOME is unset).")
+    return found.path
+
+
+def data_of(base: Path | str | None = None) -> Path:
+    """The Emporia data folder (`plugin-data/emporia`) of a Hermes home: the home given, else this call's."""
+    return profile_paths.of(base if base is not None else home()).data
 
 
 def make_folder(path: Path | str) -> Path:
-    """Create `path` (parents too, as `mkdir(parents=True, exist_ok=True)` does) under the Hermes home.
-
-    Hermes 0.23.3 and later refuse to bring back the home of a deleted or renamed named profile
-    (`hermes_constants.mkdir_under_hermes_home` raises FileNotFoundError, an OSError): a gateway still bound to
-    a profile that is gone must not recreate `plugin-data/emporia/`. An older Hermes lacks the function and keeps
-    the plain `mkdir`."""
-    path = Path(path)
-    try:
-        from hermes_constants import mkdir_under_hermes_home as guarded
-    except ImportError:
-        guarded = None
-    if guarded is None:
-        path.mkdir(parents=True, exist_ok=True)
-    else:
-        guarded(path)
-    return path
+    """Create `path` (parents too, as `mkdir(parents=True, exist_ok=True)` does) in a Hermes profile that may be written:
+    the root profile is refused unless Emporia is set up in it (`profile_paths.writable`), and Hermes 0.23.3 and later
+    refuse to bring back the home of a deleted or renamed named profile (`mkdir_under_hermes_home`): a gateway still
+    bound to a profile that is gone must not recreate `plugin-data/emporia/`."""
+    return profile_paths.ensure_path(path)
 
 
 def plugin_data(base: Path | None = None) -> Path:
-    """The plugin's data folder in the Hermes home (not created): Hermes's own `plugin_data_dir` where it has one and
-    the profile still exists, else the same path by hand (an older Hermes; a profile deleted under a live gateway)."""
-    try:
-        from plugins.plugin_storage import plugin_data_dir
-        return Path(plugin_data_dir("emporia"))
-    except (ImportError, OSError):
-        return (base or home()) / "plugin-data" / "emporia"
+    """The plugin's data folder in the Hermes home (not created): `Home.data` of the active profile. (Hermes's own
+    `plugin_data_dir` names the same folder and refuses a deleted profile; the guard is in `make_folder`.)"""
+    return profile_paths.of(base).data if base is not None else profile_paths.need().data

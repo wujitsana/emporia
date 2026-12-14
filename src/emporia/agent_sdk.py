@@ -161,15 +161,13 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             raise ValueError(f"{key_dir} names no relay: give relay_url, or run `emporia agent init --relay URL`")
         if EmporiaAgent._key_dir is not None and EmporiaAgent._key_dir != key_dir:
             raise ValueError(f"this process already reads its keys from {EmporiaAgent._key_dir}: one process is one agent")
-        was, was_env = identity.KEY_DIR, os.environ.get("EMPORIA_KEYS_DIR")
-        identity.KEY_DIR = key_dir
+        was_env = os.environ.get("EMPORIA_KEYS_DIR")
         os.environ["EMPORIA_KEYS_DIR"] = str(key_dir)
         try:
             public = identity.read_public_key_hex(name)      # through the key source, when one is set; never minted
         except Exception:  # noqa: BLE001 - a key source that cannot be read is no key here; said below
             public = None
         if not public:
-            identity.KEY_DIR = was
             if was_env is None:
                 os.environ.pop("EMPORIA_KEYS_DIR", None)
             else:
