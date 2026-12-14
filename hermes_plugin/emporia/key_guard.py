@@ -61,9 +61,6 @@ _spellings, _path_spellings = _sr.spellings, _sr.path_spellings
 
 #: The path rules' one own-tool check is the collision-aware one (late-bound: a test may replace `is_own_tool`).
 _hermes.OWN_CHECK = lambda name: is_own_tool(name)
-#: The Hermes rules read a command inside parentheses, braces, `if`, loops, `case` and a command substitution as the shell does, with the
-#: shape rule's lexer: one reader of the compound structure (second look at int-219, P-1).
-_hermes.compound = _shape.command_statements
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder

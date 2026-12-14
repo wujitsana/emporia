@@ -31,10 +31,10 @@ class Word:
     """One shell word: `value` as the shell reads it; `live`, the text of its unquoted and double-quoted parts (where
     the shell still expands) and `bare`, of its unquoted parts only, each with `\\x1f` for what the quotes hid;
     `plain`: no quote or backslash at all; `esc`: a backslash or an ANSI-C quote was used."""
-    __slots__ = ("value", "live", "bare", "plain", "esc", "start")
+    __slots__ = ("value", "live", "bare", "plain", "esc", "start", "end")
 
-    def __init__(self, value: str, live: str, bare: str, plain: bool, esc: bool, start: int) -> None:
-        self.value, self.live, self.bare, self.plain, self.esc, self.start = value, live, bare, plain, esc, start
+    def __init__(self, value: str, live: str, bare: str, plain: bool, esc: bool, start: int, end: int = -1) -> None:
+        self.value, self.live, self.bare, self.plain, self.esc, self.start, self.end = value, live, bare, plain, esc, start, end
 
 
 class Op:
@@ -115,7 +115,7 @@ def lex(text: str, groups: bool = True) -> tuple[list, bool]:
 
     def end() -> None:
         if state["in"]:
-            toks.append(Word("".join(val), "".join(live), "".join(bare), state["plain"], state["esc"], state["start"]))
+            toks.append(Word("".join(val), "".join(live), "".join(bare), state["plain"], state["esc"], state["start"], i))
             val.clear()
             live.clear()
             bare.clear()
@@ -541,6 +541,17 @@ def words(statement: str) -> list[str]:
         return statement.replace('"', " ").replace("'", " ").split()
 
 
+def posix_split(text: str) -> list[str]:
+    """`shlex.split` of a text, exactly (a ValueError for an open quote): for a rule that wants the words of a command
+    line as a POSIX shell reads them, with none of the fallbacks of `words`."""
+    return shlex.split(text)
+
+
+def quote(word: str) -> str:
+    """A word quoted so that `words` reads it back as the one word."""
+    return shlex.quote(word)
+
+
 def unquoted(text: str) -> str:
     """`text` with each line's words as the shell reads them: every quote and backslash undone (`~/.he"rm"es`,
     `ke''ys`, `\\keys`, `.e''nv`). A line the shell could not split (an open quote) stays as written."""
@@ -647,3 +658,237 @@ def path_spellings(texts) -> list[str]:
                     seen.append(each)
     return seen
 
+
+
+# -- the tree ----------------------------------------------------------------------------------------------------------
+# What the rules read: a text as statements of words, each word as parts that say where its text comes from. The
+# lexer above stays the scanner; the tree is built on its tokens, so a rule that reads the tree reads what the
+# lexer's flat stream gave (the proof is the corpus, `tests/test_guard_corpus.py`).
+#
+# Provenance is the point: a rule asks "is this path word literal, or does a variable hide its start" by looking at
+# a word's parts, never by a second pattern over its text. A part nobody can know has `value` None.
+LIT, SQ, DQ, ANSI, ESC, TILDE, GLOB, EXTGLOB, BRACE, VAR, PARAM, BACKTICK = (
+    "LIT", "SQ", "DQ", "ANSI", "ESC", "TILDE", "GLOB", "EXTGLOB", "BRACE", "VAR", "PARAM", "BACKTICK")
+#: The parts whose text is what the shell reads (no expansion, no glob, no brace list, no home).
+KNOWN = frozenset({LIT, SQ, DQ, ANSI, ESC})
+
+
+class Part:
+    """One piece of a word: `kind`, its source `text`, and `value` (what it becomes, None when nobody can know). `open`:
+    a quote that the text ended inside."""
+    __slots__ = ("kind", "text", "value", "open")
+
+    def __init__(self, kind: str, text: str, value: str | None, open: bool = False) -> None:
+        self.kind, self.text, self.value, self.open = kind, text, value, open
+
+
+_LIT_RUN = re.compile(r"[^'\"\\$*?\[{~+@!(" + _TICK + r"]+")
+_VAR_PART = re.compile(r"\$(?:\{[^}]*\}?|[A-Za-z_]\w*|[0-9@*#?$!-])?")
+_CLASS_PART = re.compile(r"\[[!^]?\]?[^\]]*\]?")
+_BRACE_PART = re.compile(r"\{[^{}]*\}")
+
+
+def _dq_value(body: str) -> str | None:
+    """What a double-quoted body reads as when nothing in it expands, else None."""
+    if "$" in body or _TICK in body:
+        return None
+    out: list[str] = []
+    i, n = 0, len(body)
+    while i < n:
+        if body[i] == "\\" and i + 1 < n:
+            nxt = body[i + 1]
+            if nxt != "\n":
+                out.append(nxt if nxt in ('"', "\\", "$", _TICK) else "\\" + nxt)
+            i += 2
+        else:
+            out.append(body[i])
+            i += 1
+    return "".join(out)
+
+
+def word_parts(src: str, loose: bool = False) -> list[Part]:
+    """The parts of one word's source text, in order; their texts add up to `src`. Linear: each character is read once.
+    `loose`: a `shopt` stands in the text, so any parenthesis glued to the word opens an extended glob group."""
+    parts: list[Part] = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == "'":
+            if parts and parts[-1].kind == VAR and parts[-1].text == "$":          # `$'...'`: the shell decodes it
+                parts.pop()
+                m = _ANSI_BODY.match(src, i + 1)
+                end = min(n, m.end() + 1)
+                parts.append(Part(ANSI, "$" + src[i:end], _ansi(m.group()), open=m.end() >= n))
+                i = end
+                continue
+            j = src.find("'", i + 1)
+            end = n if j < 0 else j + 1
+            parts.append(Part(SQ, src[i:end], src[i + 1:j if j >= 0 else n], open=j < 0))
+            i = end
+        elif c == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            closed = j < n
+            end = min(j + 1, n)
+            parts.append(Part(DQ, src[i:end], _dq_value(src[i + 1:j if closed else n]), open=not closed))
+            i = end
+        elif c == "\\":
+            parts.append(Part(ESC, src[i:i + 2], "" if src[i + 1:i + 2] == "\n" else src[i + 1:i + 2]))   # a backslash-newline joins lines
+            i += 2
+        elif c == "$":
+            m = _VAR_PART.match(src, i)
+            text = m.group()
+            parts.append(Part(PARAM if text.startswith("${") else VAR, text, None))
+            i = m.end()
+        elif c == _TICK:
+            j = src.find(_TICK, i + 1)
+            end = n if j < 0 else j + 1
+            parts.append(Part(BACKTICK, src[i:end], None, open=j < 0))
+            i = end
+        elif c in "*?+@!" and src[i + 1:i + 2] == "(":
+            end = _group_end(src, i + 2)
+            parts.append(Part(EXTGLOB, src[i:end], None))
+            i = end
+        elif c == "(" and loose and i and src[i - 1] != "$":
+            end = _group_end(src, i + 1)
+            parts.append(Part(EXTGLOB, src[i:end], None))
+            i = end
+        elif c in "*?":
+            parts.append(Part(GLOB, c, None))
+            i += 1
+        elif c == "[":
+            m = _CLASS_PART.match(src, i)
+            parts.append(Part(GLOB, m.group(), None))
+            i = m.end()
+        elif c == "{" and (m := _BRACE_PART.match(src, i)):
+            parts.append(Part(BRACE, m.group(), None))
+            i = m.end()
+        elif c == "~" and i == 0:
+            j = src.find("/", 1)
+            end = n if j < 0 else j
+            parts.append(Part(TILDE, src[:end], None))
+            i = end
+        else:
+            m = _LIT_RUN.match(src, i)
+            text = m.group() if m else c
+            parts.append(Part(LIT, text, text))
+            i += len(text)
+    return parts
+
+
+class Redirect:
+    """A redirect: `op`, the digits glued before it (`fd`), its `target` word (None when no word follows), and for a
+    here-document the text of its `body` (and whether the shell still expands it: an unquoted tag). The words of the
+    body stay among the statements' words, as the lexer reads them (the careful reading)."""
+    __slots__ = ("op", "fd", "target", "body", "body_live")
+
+    def __init__(self, op: str, fd: str, target: Word | None) -> None:
+        self.op, self.fd, self.target, self.body, self.body_live = op, fd, target, None, False
+
+
+class Statement:
+    """The words of one command, in source order (`sequence` holds the redirects among them), and `end`: the operator
+    that ends it (`;`, `&&`, `||`, `|`, `|&`, `&`, a line end, a bracket) or "" at the end of the text. A redirect's
+    target is its own, and is not among `words`."""
+    __slots__ = ("sequence", "end")
+
+    def __init__(self) -> None:
+        self.sequence: list = []
+        self.end = ""
+
+    @property
+    def words(self) -> list:
+        return [x for x in self.sequence if isinstance(x, Word)]
+
+    @property
+    def redirects(self) -> list:
+        return [x for x in self.sequence if isinstance(x, Redirect)]
+
+    def each_word(self):
+        """Every word in source order, a redirect's target in its place."""
+        for x in self.sequence:
+            if isinstance(x, Word):
+                yield x
+            elif x.target is not None:
+                yield x.target
+
+
+class Script:
+    """A text as the lexer reads it: `tokens` (the flat stream), `statements`, `stray` (a backslash outside a word) and
+    `opaque`: a construct this reader does not model, which a rule reads as the worst case (a command substitution, a
+    backquote pair, a here-document, a quote left open, a text past `MAX_TEXT`)."""
+    __slots__ = ("text", "tokens", "statements", "stray", "opaque")
+
+    def __init__(self, text: str, tokens: list, stray: bool) -> None:
+        self.text, self.tokens, self.stray, self.statements, self.opaque = text, tokens, stray, [], False
+
+    def words(self):
+        return (t for t in self.tokens if isinstance(t, Word))
+
+
+def _here_body(text: str, tag: Word, strip_tabs: bool) -> str:
+    """The lines after the line that holds a here-document's tag, up to the line that is the tag alone."""
+    nl = text.find("\n", tag.end)
+    if nl < 0:
+        return ""
+    out, pos = [], nl + 1
+    while pos <= len(text):
+        e = text.find("\n", pos)
+        line = text[pos:] if e < 0 else text[pos:e]
+        if (line.lstrip("\t") if strip_tabs else line) == tag.value:
+            break
+        out.append(line)
+        if e < 0:
+            break
+        pos = e + 1
+    return "\n".join(out)
+
+
+def build(text: str, toks: list, stray: bool) -> Script:
+    """The tree of a lexer reading (`lex`, or one of `readings`)."""
+    script = Script(text, toks, stray)
+    opaque = stray or len(text) > MAX_TEXT
+    loose = "shopt" in text
+    cur = Statement()
+    i, n = 0, len(toks)
+    while i < n:
+        tok = toks[i]
+        i += 1
+        if isinstance(tok, Word):
+            cur.sequence.append(tok)
+            if not opaque and tok.end > tok.start >= 0 and (_TICK in tok.live or "'" in tok.live or '"' in tok.live
+                                                            or "'" in text[tok.start:tok.end] or '"' in text[tok.start:tok.end]):
+                opaque = any(p.kind == BACKTICK or p.open for p in word_parts(text[tok.start:tok.end], loose))
+        elif tok.op in SEPARATORS:
+            if tok.op == "(" and tok.fd:                         # a parenthesis glued to a word: `$(`, `<(`, `print(`
+                before = cur.sequence[-1] if cur.sequence else None
+                opaque = opaque or not isinstance(before, Word) or text[:before.end].endswith("$")
+            cur.end = tok.op
+            script.statements.append(cur)
+            cur = Statement()
+        else:
+            target = toks[i] if i < n and isinstance(toks[i], Word) else None
+            if target is not None:
+                i += 1
+            red = Redirect(tok.op, tok.fd, target)
+            if tok.op in ("<<", "<<-") and target is not None:
+                red.body = _here_body(text, target, tok.op == "<<-")
+                red.body_live = target.plain
+                opaque = True
+            cur.sequence.append(red)
+    if cur.sequence:
+        script.statements.append(cur)
+    script.opaque = opaque
+    return script
+
+
+def scripts(text: str) -> list[Script]:
+    """Every reading of a text (`readings`) as a tree."""
+    return [build(text, toks, stray) for toks, stray in readings(text)]
+
+
+def parse(text: str) -> Script:
+    """The tree of a text (its first reading: glued extended glob groups are one `*` word each)."""
+    toks, stray = lex(text)
+    return build(text, toks, stray)

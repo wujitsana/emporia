@@ -32,7 +32,6 @@ import json
 import os
 import posixpath
 import re
-import shlex
 import unicodedata
 from fnmatch import fnmatchcase
 from typing import Any
@@ -1221,7 +1220,7 @@ def paths_of(args: dict, extra=()) -> list[str]:
 def _command_texts(value: Any):
     """A command argument's texts: a string, or a list of words (`cmd: ["rm", "x"]`) as the one line it runs as."""
     if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        yield " ".join(shlex.quote(v) for v in value)
+        yield " ".join(_sr.quote(v) for v in value)
     else:
         for _, text in path_values(value):
             yield text

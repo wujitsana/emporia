@@ -24,7 +24,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 from pathlib import Path
 
 try:
@@ -72,10 +71,10 @@ _TYPED_YOLO = re.compile(r"(?m)^[^\S\n]*/yolo\b")          # the spaces before i
 
 
 
-#: Set by `key_guard` from `key_guard_shape.command_statements` (this file imports no sibling): the commands of a shell text
+#: The commands of a shell text (`shell_read.command_statements`)
 #: wherever the shell starts one (inside parentheses, braces, `if`, loops, `case`, a command substitution, after `!`). The one reader of
 #: the compound structure, so every Hermes rule below sees a command in any of those places as the plain command.
-compound = None
+compound = _sr.command_statements
 #: A word `hermes` anywhere in a text (not a part of a longer name, a path's folder or an option).
 _HERMES_WORD = re.compile(r"(?<![\w./-])hermes(?![\w-])", re.I)
 _WRAPPER_VALUED = {"xargs": frozenset(("-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a", "-J")),
@@ -149,7 +148,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                         if each in (";", "+"):
                             break
                         run.append(each)
-                    yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
+                    yield from _hermes_calls([" ".join(_sr.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
         elif dynamic and ("$" in head or head.count(_TICK) % 2):
@@ -223,7 +222,7 @@ def _code_calls(text: str, split, depth: int):
         found = False
         if words and (words[0].rsplit("/", 1)[-1] in ("hermes", "sh", "bash", "zsh", "dash", "ksh", "python", "python3", "env")
                       or any(_HERMES_WORD.search(w) for w in words)):
-            statement = " ".join(shlex.quote(w) for w in words)
+            statement = " ".join(_sr.quote(w) for w in words)
             for call in _hermes_calls(_statements(statement, split), split, depth + 1, frozenset(), mentions):
                 found = True
                 yield call
