@@ -56,3 +56,43 @@ def test_B1_the_scope_carries_the_waker_exactly_as_proven():
         line = {"sender": spelled, "topic": f"dm:{spelled}", "waker": {"agent": spelled, "via": "dm", "ref": "t", "nonce": "n"}}
         assert "wakers" not in ws.scope_of(line), spelled
     assert ws.scope_of({"waker": {"agent": "bob"}})["wakers"] == ["bob"]
+
+
+# -- B2: a stranger turn with no waker closes the set ------------------------------------------------------------
+
+def _turns(monkeypatch, tmp_path, entries):
+    import json
+    import time
+
+    from emporia import autonomy
+    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
+    monkeypatch.setattr(autonomy, "data_dir", lambda: tmp_path)
+    monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
+    now = time.time()
+    (tmp_path / "autonomy.json").write_text(json.dumps({"turns": {
+        k: {"origin": "relay", "at": now + i, "sender": "x", "writes": 0, "new_dms": [], **({"scope": sc} if sc else {})}
+        for i, (k, sc) in enumerate(entries)}}))
+
+
+FRIEND = {"threads": ["dm_vb"], "agents": ["bob"], "wakers": ["bob"]}
+
+
+@pytest.mark.parametrize("other", [
+    {"threads": ["dm_vb"], "agents": ["mallory"]},                       # an unproven DM frame naming the friend's thread
+    {"threads": ["dm_vb"], "sessions": ["sess_1"]},                      # a relay notice carrying the thread id
+    None,                                                                # an entry with no scope
+    {"wakers": []},
+])
+def test_B2_a_stranger_turn_without_a_waker_closes_the_set(monkeypatch, tmp_path, other):
+    from emporia import autonomy, autonomy_reads
+    assert autonomy_reads.wakers_of([FRIEND, other]) == ()
+    _turns(monkeypatch, tmp_path, [("s1", FRIEND), ("s2", other)])
+    assert autonomy.current().wakers == ()
+    msg = {"verified": True, "sender_id": "bob", "content": '{"keys": {"bob": "x", "vic": "y"}}'}
+    assert autonomy_reads.readers_now("https://relay.example").withheld(msg), "bob's own message stays closed"
+
+
+def test_B2_turns_that_each_have_a_waker_still_bring_every_one(monkeypatch, tmp_path):
+    from emporia import autonomy_reads
+    assert autonomy_reads.wakers_of([FRIEND, {"wakers": ["carol"]}]) == ("bob", "carol")
+    assert autonomy_reads.wakers_of([FRIEND]) == ("bob",)
