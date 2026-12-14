@@ -121,6 +121,6 @@ def test_own_tool_plugin_server_collision_and_failed_parse(tmp_path, monkeypatch
     def boom():
         raise RuntimeError
     mod.get_portable_mcp_server_names_nowait = boom
-    assert c.is_own_tool("mcp__emporia__x")                       # the config check stands alone
+    assert not c.is_own_tool("mcp__emporia__x")                   # a call that exists and fails: no tool is Emporia's (int-219 S-2)
     cfg.write_text("mcp_servers: [\n")
     assert not c.is_own_tool("mcp__emporia__x")

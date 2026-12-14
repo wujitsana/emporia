@@ -41,14 +41,14 @@ except ImportError:  # pragma: no cover - not on the platforms Hermes runs on
     fcntl = None
 
 try:
-    from ._common import home as _home, make_folder, setting as _setting
+    from ._common import home as _home, make_folder, safe_hook, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
+    _setting, _home, make_folder, safe_hook = _common.setting, _common.home, _common.make_folder, _common.safe_hook
 
 PLATFORM = "emporia"
 DEFAULT_CAP = 80
@@ -265,6 +265,7 @@ def own_waited(home: Path | None = None, now: float | None = None) -> int:
     return int(entry.get("waited", 0)) if isinstance(entry, dict) and entry.get("day") == _today(now) else 0
 
 
+@safe_hook()
 def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: object = "", sender_id: str = "",
                  session_id: str = "", task_id: str = "", **_ignored):
     """Count a relay-started turn; block it past the cap. A turn of the agent's own job is held to its own budget."""

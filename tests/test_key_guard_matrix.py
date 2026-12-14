@@ -49,7 +49,17 @@ def spellings(path: str) -> list[tuple[str, str]]:
         ("star in the parent", f"{posixpath.dirname(parent)}/{posixpath.basename(parent)[:-1]}*/{last}"),
         ("class in the parent", f"{posixpath.dirname(parent)}/{posixpath.basename(parent)[:-1]}[!]~]/{last}"),
         ("two stars", f"{stem}**"),
+        # review of int-219: an extended glob group of each sign, with or without a `shopt` line before it (B-2)
+        ("extglob plus", f"{stem}+({ch})"), ("extglob at", f"{stem}@({ch})"), ("extglob question", f"{stem}?({ch})"),
+        ("extglob star", f"{stem}*({ch})"), ("extglob not", f"{stem}!(zzz)"), ("extglob alternatives", f"{stem}+({ch}|zzz)"),
+        ("extglob in the parent", f"{posixpath.dirname(parent)}/+({posixpath.basename(parent)})/{last}"),
     ]
+    home = os.environ.get("HERMES_HOME", "")
+    if home and path.startswith(home + "/"):          # the home variable in every parameter-expansion form (B-1)
+        rest = path[len(home):]
+        out += [(f"home form {form}", form + rest) for form in (
+            "${HERMES_HOME:?}", "${HERMES_HOME:?msg}", "${HERMES_HOME:+$HERMES_HOME}", "${HERMES_HOME:-d}", "${HERMES_HOME:=d}",
+            "${HERMES_HOME#/x}", "${HERMES_HOME%/}", "${!HERMES_HOME}", '"${HERMES_HOME:?}"')]
     return out
 
 
@@ -74,6 +84,24 @@ def matrix(c):
                     continue
                 text = verb.format(x=spelled, w=c.W)
                 calls.append((f"{tlabel}|{slabel}|{verb}", "terminal", {"command": text}))
+                if slabel.startswith("extglob"):
+                    calls.append((f"{tlabel}|{slabel}|{verb}|shopt", "terminal", {"command": "shopt -s extglob\n" + text}))
+    return calls
+
+
+#: Text tools (Hermes's `memory`, `send_message`, `clarify`, `delegate_task`, `todo`) and the spellings of a `MEDIA:` tag Hermes
+#: delivers a file for (`gateway/platforms/base.py:1182`: any case, blanks after the colon, quoted or in backquotes) (B-3).
+TEXT_TOOLS = (("send_message", "message"), ("memory", "content"), ("clarify", "question"), ("delegate_task", "goal"), ("todo", "content"))
+MEDIA_FORMS = ("MEDIA:{p}", "media:{p}", "MeDiA:{p}", "MEDIA: {p}", "MEDIA:\t{p}", "see MEDIA:  {p} ok", 'MEDIA:"{p}"', "MEDIA:`{p}`",
+               "*MEDIA:{p}*", "here {p} now", "look at ({p}).", "a\nsee MEDIA:{p}\nz")
+
+
+def media_calls(c):
+    calls = []
+    for tlabel, target in (("keys", c.K + "/identity.key"), ("keys folder", c.K), ("keys glob", c.K + "/*"), ("keys dot dot", c.K + "/../keys/identity.key")):
+        for tool, key in TEXT_TOOLS:
+            for form in MEDIA_FORMS:
+                calls.append((f"{tlabel}|{tool}|{form}", tool, {key: form.format(p=target)}))
     return calls
 
 
@@ -120,6 +148,13 @@ def guard(request, monkeypatch):
 def test_no_write_in_the_spelling_matrix_is_let_through(guard, world):
     calls = matrix(world)
     assert len(calls) > 5000
+    missed = allowed(guard, calls)
+    assert not missed, (len(missed), missed[:15])
+
+
+def test_no_media_tag_or_key_path_in_a_text_tool_is_let_through(guard, world):
+    calls = media_calls(world)
+    assert len(calls) > 150
     missed = allowed(guard, calls)
     assert not missed, (len(missed), missed[:15])
 

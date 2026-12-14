@@ -28,6 +28,7 @@ server (`emporia.autonomy`) and kept in memory for the Hermes tool hook. Self-co
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -45,8 +46,23 @@ OWN_JOBS = "own-jobs.json"
 #: whose ledger row was lost still runs as `own`, never as a plain cron job with no budget.
 OWN_JOB_PREFIX = "Emporia — own: "
 #: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform
-#: is unknown, not local (Hermes's CLI and TUI pass "cli"; `hermes -z` and library calls pass none): fail closed.
+#: is unknown, not local (Hermes's CLI and TUI pass "cli", so does `hermes -z`; only a library call passes none, see
+#: `LIBRARY_PLATFORM` for the one case that is read as local): fail closed.
 LOCAL_PLATFORMS = frozenset({"cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
+#: What a top-level turn with no platform at all is recorded as (`relay_turn.pre_llm_call`; Hermes 1.0.0 passes none only
+#: for an `AIAgent` built with no platform: its own `main`, `batch_runner`, the evals, a program that embeds Hermes). Done
+#: only with no sender id, no parent and no scheduled run, so `""` itself stays out of `LOCAL_PLATFORMS`: a child, a cron
+#: job, a relay turn or a guest never reads as local, and a lost origin entry (`person_turn` reads `""` then) is no local one.
+LIBRARY_PLATFORM = "local"
+#: A sender id that is no other person's: none at all, or the machine owner's own (`uid:N`, `sid:ID`: what Hermes mints
+#: for its own Desktop, TUI and CLI peers, `gateway/owner_identity.py`). Any other sender id on a platform-less turn is
+#: somebody the embedding program speaks for, and stays a guest's.
+_OWNER_SENDER = re.compile(r"(?:uid|sid):[\w.-]+")
+
+
+def owner_or_nobody(sender_id: Any) -> bool:
+    text = str(sender_id or "").strip()
+    return not text or bool(_OWNER_SENDER.fullmatch(text))
 #: Platforms whose turns are a payload or a post, never a person typing: not the person even with an id. `bot_room` is
 #: a member's seat in a Hermes group chat: every member bot, on this machine or another, writes there.
 NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "relay", "bot_room"})

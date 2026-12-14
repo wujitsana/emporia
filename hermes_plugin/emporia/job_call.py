@@ -60,7 +60,11 @@ _JOB_READ = re.compile(_first(r"\bhermes\b") + r"(?:(?!\bcron\b)[^\n])*+\bcron\b
 _TERMINAL_RISKY = re.compile(r"(?<![\w-])--(?P<flag>script|no-agent|monitor-script|monitor-url|workdir|interpreter)(?![\w-])", re.I)
 _FIRST_WORD = re.compile(r"[^\S\n]++(?P<word>[^\s\-;&|][^\s;&|]*+)")
 #: Code that reaches Hermes's job store without the CLI or the tool.
-_CODE_JOBS = re.compile(r"\bcron\.jobs\b|\bfrom\s+cron\s+import\b|\bimport\s+cron\b|\bcronjob_tools\b", re.I)
+#: Also Hermes's job tool called by name through the tool registry (`registry.dispatch('cronjob_manage', ...)`,
+#: `handle_function_call("cronjob", ...)`, a registry entry fetched by its name): the same change with no tool call to see.
+_CODE_JOBS = re.compile(r"\bcron\.jobs\b|\bfrom\s+cron\s+import\b|\bimport\s+cron\b|\bcronjob_tools\b"
+                        r"|\b(?:dispatch|handle_function_call|get_entry|call_tool|invoke_tool)\s*\(\s*[\w.]*[\\'\"]+cronjob(?:_manage)?\b"
+                        r"|\bregistry\b[^\n]{0,160}[\\'\"]cronjob(?:_manage)?[\\'\"]", re.I)
 #: A word that is not yet a value (a variable, a substitution): the id it stands for cannot be told.
 _UNFILLED = re.compile(r"[$`(]")
 _HOME_ENV = re.compile(r"(?<![\w])HERMES_HOME=(?:'([^']*)'|\"([^\"]*)\"|(\S+))")

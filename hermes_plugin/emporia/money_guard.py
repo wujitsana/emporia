@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, setting as _setting
+    from ._common import TOOL_PREFIX, home as _home, safe_hook, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -28,6 +28,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
+    safe_hook = _common.safe_hook
 
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
 #: (pay_with_x402 / pay_with_tempo for an entry fee) and bless (a gift to another agent). tests/test_money_guard.py
@@ -212,6 +213,7 @@ def blessings_words(raw: str) -> str:
         f"Emporia: EMPORIA_BLESSINGS={raw!r} is not own, ask or off, so blessings are off. Not paid. Set it to own or ask in the .env.")
 
 
+@safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", args: dict | None = None,
                   **_: Any) -> dict | None:
     """On mainnet, refuse an Emporia payment tool in an unattended turn, and in any turn when the runtime is

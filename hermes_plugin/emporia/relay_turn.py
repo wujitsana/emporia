@@ -52,7 +52,7 @@ from collections import OrderedDict
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, setting as _setting
+    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, safe_hook, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -60,7 +60,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
-    is_own_tool, profile_config = _common.is_own_tool, _common.profile_config
+    is_own_tool, profile_config, safe_hook = _common.is_own_tool, _common.profile_config, _common.safe_hook
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -130,6 +130,9 @@ _origin: OrderedDict[str, str] = OrderedDict()   # session or task id -> platfor
 _kind: OrderedDict[str, str] = OrderedDict()     # session or task id -> "relay" | "rounds" | "person" | "guest" | "cron" | "own"
 _owner: dict[str, str] = {}                      # task id -> the session it was noted under
 _children: OrderedDict[str, str] = OrderedDict()  # session id registered as a delegated child -> its parent session
+#: Child session ids (and their task ids) whose parent the table did not know when the child began: `_verdict` holds them to
+#: Emporia's tools like a relay turn (an unknown turn would have all of Hermes's own). Bounded, never a top-level session's.
+_unknown_children: OrderedDict[str, None] = OrderedDict()
 _halted: OrderedDict[str, float] = OrderedDict()  # session or task id of a rounds turn behind a changed gate
 _stamped: dict[str, float] = {}                  # session id -> when its unattended entry was last refreshed
 _ended: OrderedDict[str, float] = OrderedDict()  # session ids whose turn ended: a late tool call re-makes nothing
@@ -151,6 +154,29 @@ def bind_cron(fn: Any) -> None:
     """Keep Hermes's "which scheduled run is this" call, or forget it (an older Hermes has none)."""
     global _cron_call
     _cron_call = fn if callable(fn) else None
+
+
+_source_call: Any = None    # `ctx.session_source`, where this Hermes has it (`session_facts.bind` sets it)
+#: The launch label of a kanban task's session (`gateway/session_kanban.py:60-61`: `source='kanban'`, `platform='cli'`):
+#: Hermes runs the task on the platform `cli`, which this plugin reads as the person's own surface, and the text is a card
+#: the dispatcher made ("work kanban task t_..."). The launch label is Hermes's own (never read from the environment).
+KANBAN_SOURCE = "kanban"
+
+
+def bind_source(fn: Any) -> None:
+    """Keep Hermes's "what launched this session" call, or forget it (an older Hermes has none)."""
+    global _source_call
+    _source_call = fn if callable(fn) else None
+
+
+def kanban_turn() -> bool:
+    """Whether Hermes says the running turn is a kanban task's. A call that is missing, fails or answers anything else: no."""
+    if _source_call is None:
+        return False
+    try:
+        return _source_call() == KANBAN_SOURCE
+    except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
+        return False
 
 
 def cron_fact() -> Any:
@@ -275,12 +301,19 @@ def _child_label_locked(session_id: str, parent_session_id: str, platform: str) 
 
 
 def _adopt_locked(session_id: str, task_id: str, parent: str, kinds: list[str]) -> str:
-    """Write a child's ids as its parent's label (R2), or remove them when the parent is unknown; the label noted."""
+    """Write a child's ids as its parent's label (R2), or remove them when the parent is unknown (and keep them apart, as
+    `_unknown_children`: the verdict holds them to Emporia's tools); the label noted."""
     if not kinds:
         for key in (session_id, task_id):
             if key:
                 _drop_locked(key)
+                _unknown_children[key] = None
+                _unknown_children.move_to_end(key)
+        while len(_unknown_children) > _MAX:
+            _unknown_children.popitem(last=False)
         return ""
+    for key in (session_id, task_id):
+        _unknown_children.pop(key, None)
     label = next((k for k in kinds if k != "person"), "person")
     platform = _origin.get(parent, "")
     if session_id:
@@ -425,6 +458,7 @@ def journal(event: dict) -> None:
         pass
 
 
+@safe_hook()
 def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", parent_session_id: str = "",
                  user_message: Any = None, sender_id: str = "", **_ignored: Any) -> None:
     """Note which platform started this session's turn (every turn, so a session that moves is right),
@@ -444,8 +478,13 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         if not session_id:
             return None            # a parent-only call has no session of its own to note, and the parent's entry stays
     else:
+        fact = cron_fact()
+        if not platform and turn_kinds.owner_or_nobody(sender_id) and not parent_session_id and not turn_kinds.is_scheduled(platform, fact):
+            platform = turn_kinds.LIBRARY_PLATFORM       # a program that embeds Hermes, with nobody else's name on the turn (below)
         kind, narrow, sender = turn_kinds.classify(platform, session_id, user_message, sender_id,
-                                                   data_dir(), _setting, cron_fact())
+                                                   data_dir(), _setting, fact)
+        if kind == "person" and not parent_session_id and kanban_turn():
+            kind, narrow, sender = "rounds", "cron", "kanban"     # no one typed it: held as an unmarked scheduled job
         # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
         # `cron`: Hermes's own tools stay as set, config files do not. `own`: held to Emporia's tools like a rounds turn (see
         # `autonomous_kind`), kept apart in the table so a child and the runtime's entry carry the narrow word.
@@ -453,6 +492,8 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         scheduled = turn_kinds.is_scheduled(platform, cron_fact())      # a person's marked job is one too
         with _lock:
             _begin_locked(session_id, task_id, platform, tool_kind)
+            for key in (session_id, task_id):
+                _unknown_children.pop(key, None)         # a top-level turn is never an unknown child
     if session_id:
         with _lock:
             _ended.pop(session_id, None)              # the session's next turn: its stamps run again
@@ -494,6 +535,7 @@ def _end_labels_locked(session_id: str, task_id: str) -> None:
             _origin.pop(task, None)
 
 
+@safe_hook()
 def post_llm_call(session_id: str = "", task_id: str = "", **_ignored: Any) -> None:
     """The turn is over: its entry leaves the live list, and its person label with it."""
     with _lock:
@@ -512,6 +554,13 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
     if "rounds" in kinds or "own" in kinds:
         return "rounds"
     return "guest" if guest and "guest" in kinds else ""
+
+
+def unknown_child(session_id: str = "", task_id: str = "") -> bool:
+    """Whether this call is a delegated child's whose parent the table did not know when the child began (a plugin
+    reload, an evicted parent). Only an id registered as such: never a top-level session, never one with a label."""
+    with _lock:
+        return any(k in _unknown_children and k not in _kind for k in (session_id, task_id) if k)
 
 
 def is_own(session_id: str = "", task_id: str = "") -> bool:
@@ -542,6 +591,7 @@ def forget(session_id: str = "") -> None:
         return
     with _lock:
         _drop_locked(session_id)
+        _unknown_children.pop(session_id, None)
 
 
 def demote(sid: str, session_id: str = "", task_id: str = "", platform: str = "") -> bool:
@@ -865,6 +915,7 @@ def _search_view(result: Any) -> str:
         return json.dumps({"success": False, "error": SEARCH_UNAVAILABLE})
 
 
+@safe_hook()
 def transform_tool_result(tool_name: str = "", args: Any = None, result: Any = None, session_id: str = "",
                           task_id: str = "", **_ignored: Any) -> None:
     """After the verification post ran: record its one-time proof only when `xurl post` succeeded (a post that
@@ -927,7 +978,7 @@ def _wrapped_calls(args: Any) -> list[tuple[str, Any]] | None:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):         # 70,000 `[` is no JSON and no stack either: unreadable, not a crash
             return None
     if isinstance(raw, dict):
         raw = [raw]
@@ -942,7 +993,7 @@ def _wrapped_calls(args: Any) -> list[tuple[str, Any]] | None:
         if isinstance(inner, str):
             try:
                 inner = json.loads(inner) if inner.strip() else {}
-            except ValueError:
+            except (ValueError, RecursionError):
                 inner = None             # Hermes refuses this call; the name is still checked
         out.append((name, inner))
     return out
@@ -962,6 +1013,7 @@ def _wrapped_verdict(session_id: str, task_id: str, args: Any) -> dict | None:
     return None
 
 
+@safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", args: Any = None,
                   **_ignored: Any) -> dict | None:
     """The guard's verdict (`_verdict`), and one journal line for it in a relay-started or rounds turn."""
@@ -1005,6 +1057,8 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
         return {"action": "block", "message": GATE_CHANGED}
     _restamp(session_id, own)
     kind = autonomous_kind(session_id, task_id)
+    if not kind and not own and unknown_child(session_id, task_id):
+        kind = "relay"          # a child whose parent was not known: Emporia's tools only, as a relay-started turn
     if name == "session_search" and kind and restricted() and _other_profile(args):
         log_action(kind, "rounds" if kind == "rounds" else "relay", name, "", "refused", "another profile's sessions")
         return {"action": "block", "message": (

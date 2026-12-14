@@ -652,13 +652,20 @@ def test_s5_the_inline_patterns_are_found_and_every_one_is_read_in_linear_time()
 #: The baseline is a sha, never a branch name: `int-217` was the branch the test ran in, so "old" and "new" were the
 #: same code and the test could not fail (review of int-217, S-10).
 #: Two baselines: int-216 and int-217 (review of int-218, S-9: a test blind to int-217 let a bracket-class spelling through).
-BASELINES = ("7822b798", "a363659e")
+#: A third, int-218 before its fixes (review of int-219: 52fd3f30 was no baseline).
+BASELINES = ("7822b798", "a363659e", "52fd3f30")
+#: What int-219 loosened against 52fd3f30 on purpose (the review's list, confirmed): a copy of a place out to a path that names
+#: none, and a path that is only the CONTENT of a file a file tool writes (a content is judged only when it is the whole path);
+#: the last two held a lone surrogate in that content, which raised at 52fd3f30 (a refusal by Hermes's rule, not by the guard).
+DELIBERATE = {"52fd3f30": frozenset({
+    "row|S1 free: cp the config out", "row|cp a file out", "row|tail -f to a file elsewhere",
+    "terminal|cp ~/.hermes/config.yaml /work/config.bak", "write_file|/cron/jobs.json", "write_file|/srv/x/cron/jobs.json",
+    "write_file|ls /x\ud800; echo x > {C}", "write_file|perl -e 'unlink \"$h/cron/jobs.json\"'", "write_file|rm -rf {P} /x\ud800"})}
 
 
 def old_guard_dir(tmp_path, baseline: str):
     out = subprocess.run(["git", "archive", baseline, "hermes_plugin/emporia"], cwd=ROOT, capture_output=True)
-    if out.returncode != 0:
-        pytest.skip(f"{baseline} is not in this checkout")
+    assert out.returncode == 0, f"{baseline} is not in this checkout: fetch the history (git fetch --unshallow); a skipped baseline hides a loosening"
     with tarfile.open(fileobj=io.BytesIO(out.stdout)) as tar:
         tar.extractall(tmp_path / "old", filter="data")
     return tmp_path / "old" / "hermes_plugin" / "emporia"
@@ -717,7 +724,10 @@ def verdicts_of(mod, calls) -> dict:
     for home, key, tool, args in calls:
         if os.environ.get("HERMES_HOME") != home:
             os.environ["HERMES_HOME"] = home
-        out[key] = (mod.pre_tool_call(tool, dict(args)) or {}).get("action", "allow")
+        try:
+            out[key] = (mod.pre_tool_call(tool, dict(args)) or {}).get("action", "allow")
+        except Exception:  # noqa: BLE001 — an older guard that raised on an odd path: Hermes 1.0.0 refuses such a call
+            out[key] = "block"
     return out
 
 
@@ -739,7 +749,8 @@ def test_nothing_that_blocked_at_an_older_guard_passes_now_and_every_row_of_the_
     assert len(calls) > 4500
     before = verdicts_of(load_guard_from(old), calls)
     after = verdicts_of(load_guard_from(PLUGIN), calls)
-    loosened = sorted(k for k in before if before[k] in ("block", "approve") and after[k] == "allow")
+    loosened = sorted(k for k in before if before[k] in ("block", "approve") and after[k] == "allow"
+                      and k not in DELIBERATE.get(baseline, ()))
     assert not loosened, loosened[:20]
     from tests import test_key_guard_shape as shape_rows
     probe = shape_rows._probe()

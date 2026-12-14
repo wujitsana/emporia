@@ -67,9 +67,11 @@ def home(tmp_path, monkeypatch):
         d.clear()
     sf._facts.clear()
     rt.bind_cron(None)
+    rt.bind_source(None)
     yield
     sf._facts.clear()
     rt.bind_cron(None)
+    rt.bind_source(None)
 
 
 def turn(ctx, platform="cli", session="s1", text="hello", sender=OWNER, parent=""):
@@ -333,3 +335,60 @@ def test_bind_takes_the_identity_call_from_the_context_and_drops_it_when_absent(
     assert rt.cron_fact().job_id == "r0und5"
     sf.bind(object())
     assert rt.cron_fact() is kinds.NO_FACT
+
+
+# -- a kanban task: Hermes runs it on the platform `cli` (gateway/session_kanban.py:61) with the launch label `kanban` (:60) ---------
+
+def test_a_kanban_task_is_held_as_an_unmarked_scheduled_job_not_the_persons_turn():
+    sf.gateway_here()
+    ids = turn(Hermes(client=None, viewers=(TERMINAL,), source="kanban"), platform="cli", text="work kanban task t_ab12")
+    assert noted()["origin"] == "rounds" and noted()["kind"] == "cron" and noted()["sender"] == "kanban"
+    assert not rt.person_turn(**ids) and rt._kind[ids["session_id"]] == "cron"
+
+
+@pytest.mark.parametrize("source", ["cli", "tui", "gui", "oneshot", "tool", ""])
+def test_no_other_launch_label_changes_a_cli_turn(source):
+    ids = turn(Hermes(client=None, viewers=(TERMINAL,), source=source), platform="cli")
+    assert rt.person_turn(**ids) and noted()["origin"] == "person"
+
+
+def test_a_kanban_label_that_cannot_be_read_leaves_the_turn_as_it_was():
+    ctx = Hermes(client=None, viewers=(TERMINAL,), source="kanban")
+    ctx.session_source = lambda: (_ for _ in ()).throw(RuntimeError("no gateway"))
+    assert rt.person_turn(**turn(ctx, platform="cli"))
+
+
+# -- a turn with no platform at all (a program that embeds Hermes): the person's only with nobody else's name on it -----------
+
+def test_a_platform_less_turn_with_no_sender_is_the_persons_and_the_empty_name_is_no_local_surface():
+    sf.gateway_here()
+    ids = turn(Hermes(client=None, viewers=(), source=""), platform="", sender="")
+    assert pays(ids) and noted()["origin"] == "person"
+    assert "" not in kinds.LOCAL_PLATFORMS and not kinds.is_person("", "", lambda name: "")
+
+
+@pytest.mark.parametrize("sender", ["telegram:42", "someone", "bot:7"])
+def test_a_platform_less_turn_with_another_senders_id_is_a_guests(sender):
+    sf.gateway_here()
+    ids = turn(Hermes(client=None, viewers=(), source=""), platform="", sender=sender)
+    assert not pays(ids) and rt.autonomous_kind(**ids, guest=True) == "guest"
+
+
+def test_a_platform_less_turn_inside_a_scheduled_run_is_never_local():
+    sf.gateway_here()
+    ids = turn(Hermes(client=None, viewers=(), source="", cron=run("j0b", "chores")), platform="", sender="", text="chores")
+    assert noted()["origin"] == "rounds" and rt.autonomous_kind(**ids, guest=True) != "relay"
+
+
+def test_a_platform_less_child_never_becomes_local_by_the_empty_name():
+    sf.gateway_here()
+    turn(Hermes(client=None, viewers=(), source="cli"), platform="emporia", session="relay1", sender="agent-x")
+    assert rt.autonomous_kind("relay1") == "relay"
+    kid = turn(Hermes(client=None, viewers=(), source="", child=True), platform="", session="kid", sender="", parent="relay1")
+    assert rt.autonomous_kind(**kid, guest=True) == "relay"
+
+
+def test_a_relay_turn_with_an_empty_platform_name_is_not_read_as_one_either():
+    sf.gateway_here()
+    ids = turn(Hermes(client=None, viewers=(), source="cli"), platform="emporia", session="relay2", sender="")
+    assert rt.autonomous_kind(**ids, guest=True) == "relay" and noted("relay2")["origin"] == "relay"

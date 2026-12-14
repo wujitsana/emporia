@@ -292,7 +292,10 @@ SHAPE_UNITS = ["cd /srv/a; ", "cd x && ", "pushd /a/b; ", "cd ..; ", "ls /*/*/*/
                # review of int-218: bracket classes, a variable before an absolute path, links and `..`, the reading shapes
                "[[:alpha:]]", "[!]~]", "a[b]c[", "$Z/a/b ", "${Z}/a/b ", "/proc/self/root/../a/b ", "/a/../b/../", "if [ -f x ]; then cat y; fi; ",
                "cat < f; ", "cat f > /w/y; ", "cp -p /a/b /w/c; ", "cat /p/{a,b}/{c,d}; ", "ls /h/home/.hermes; ", "cd /h/home; ls; ",
-               "sh -c 'sh -c \"sh -c x\"'; ", "diff -r /a /b; ", "memory 'x y'; "]
+               "sh -c 'sh -c \"sh -c x\"'; ", "diff -r /a /b; ", "memory 'x y'; ",
+               # review of int-219: extended glob groups (closed, open, nested, and with a shopt line), the home variable's forms
+               "+(", "+(a|b)", "x+(a|+(b)) ", "!(", "@(a)@(b)", "shopt -s extglob; ls a(b) ", "${HERMES_HOME:?} ", "${HOME:-${Z}} ",
+               "${!HERMES_HOME}/", "${HERMES_HOME:-", "${HERMES_HOME:${", "${HERMES_HOME:+$HERMES_HOME}/"]
 
 
 @pytest.mark.parametrize("unit", SHAPE_UNITS, ids=[repr(u) for u in SHAPE_UNITS])
@@ -386,3 +389,14 @@ def test_arguments_nested_far_past_the_cap_are_read_in_bounded_time(tmp_path, mo
     start = time.perf_counter()
     assert guard.pre_tool_call("mcp__x__run", wide) is None
     assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize("unit", ["MEDIA: ", "MEDIA:/a/b ", "media:'x y' ", "x/y ", "/a/b/c/d/e/f/g/h ", "MEDIA:`", "~/a ", "MEDIA: a b c d e f g h i j "])
+def test_the_prose_of_a_text_tool_is_read_in_bounded_time(unit, tmp_path, monkeypatch):
+    """Review of int-219 (B-3): a `MEDIA:` tag and each path-like word of a text tool's prose are judged, within caps."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "alpha"))
+    for n in (2000, 20000):
+        text = "see " + unit * n
+        start = time.perf_counter()
+        guard.pre_tool_call("send_message", {"message": text})
+        assert time.perf_counter() - start < 4.0, f"{time.perf_counter() - start:.2f} s on {n} x {unit!r}"

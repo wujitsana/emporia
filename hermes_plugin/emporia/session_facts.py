@@ -50,6 +50,7 @@ except ImportError:                                  # loaded as a bare file (te
     _spec.loader.exec_module(money_guard)
 
 relay_turn = money_guard.relay_turn
+safe_hook = money_guard.safe_hook
 
 REVIEW_FORK = "background_review"
 #: The tools a review fork saves with (Hermes's `memory` and `skill_manage`).
@@ -82,6 +83,9 @@ def bind(ctx: Any) -> None:
             _facts[name] = fn
         else:
             _facts.pop(name, None)
+    source = getattr(relay_turn, "bind_source", None)
+    if callable(source):
+        source(getattr(ctx, "session_source", None))
     keep = getattr(relay_turn, "bind_cron", None)       # the turn classifier reads the scheduler's identity itself
     if callable(keep):
         keep(getattr(ctx, "current_cron_execution", None))
@@ -155,6 +159,7 @@ def started_by(session_id: str = "", task_id: str = "") -> str:
         return next((_started[k] for k in (session_id, task_id) if k and _started.get(k)), "")
 
 
+@safe_hook()
 def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", parent_session_id: str = "",
                  **_ignored: Any) -> None:
     """After `relay_turn.pre_llm_call`: a turn Hermes started or delivered becomes a guest's, but only a person's (an
@@ -185,6 +190,7 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
     return None
 
 
+@safe_hook()
 def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: Any) -> None:
     """Compression rotated the session id (a review fork takes the new one and fires no `pre_llm_call`): the new id keeps
     the old one's kind and record, so the review of a relay-started session stays fenced."""
@@ -197,6 +203,7 @@ def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: 
     return None
 
 
+@safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_ignored: Any) -> dict | None:
     """Refuse a payment tool in a turn Hermes started, and memory or skill writes in a review of an unattended session."""
     name = tool_name.lower() if isinstance(tool_name, str) else ""

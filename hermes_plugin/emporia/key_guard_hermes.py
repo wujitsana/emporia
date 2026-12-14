@@ -290,7 +290,7 @@ def _candidates(text: str, workdir: str):
     """Each path-like word of `text`, resolved against the working folder and each `cd DIR`, `$HERMES_HOME` filled in."""
     home = os.environ.get("HERMES_HOME", "")
     if home:
-        text = re.sub(r"\$\{?HERMES_HOME\}?", home, text)
+        text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
     bases = _bases(text, workdir)                   # once per text: per word it made a long text quadratic (11-29)
     for m in _PATHLIKE.finditer(text):
         word = m.group().rstrip(":")
@@ -419,12 +419,14 @@ _PARTS = re.compile(r"""\.hermes/?['"][^\n]{0,120}?['"]/?(?:keys|auth\.json|\.en
 _QUOTED_HOME = re.compile(r"""['"](?:[^'"\s]*/)?\.hermes/?['"]""")
 _WHOLE_IN_CODE = re.compile(r"\b(?:copytree|make_archive|tarfile|zipfile|symlink(?:_to)?|hardlink_to|walk|rglob|copy_tree)\b")
 #: Code that walks or copies the Hermes home named by its setting (a tree walk or a recursive glob of the environment's
-#: `HERMES_HOME`, a copy of it).
+#: `HERMES_HOME`, a copy of it; test_code_tools_and_file_tools_are_read_the_same_way pins it).
 _ENV_HOME = r"""(?:os\.)?(?:environ\s*\[\s*['"]HERMES_HOME['"]\s*\]|(?:environ\.get|getenv)\s*\(\s*['"]HERMES_HOME['"][^()\n]*\))"""
 _WALKS_HOME = re.compile(rf"\b(?:walk|listdir|scandir|copytree|make_archive)\s*\(\s*{_ENV_HOME}\s*[,)]"
                          rf"|\bPath\s*\(\s*{_ENV_HOME}\s*\)\s*\.\s*(?:rglob|glob|iterdir|walk)\b")
-_HOME_VAR = re.compile(r"\$\{?HOME\}?(?![\w])")
-_HERMES_HOME_VAR = re.compile(r"\$\{?HERMES_HOME\}?(?![\w])")
+#: The home variables in every spelling (kept equal to `key_guard_shape.HOME_FORM_SOURCE` by tests/test_key_guard_home_forms.py):
+#: `$X`, `${X}` and `${X` with any parameter-expansion operator (`:?`, `:+x`, `%/`, `#x`, `!X`), read as the home.
+_HOME_VAR = re.compile(r"\$(?:HOME(?![\w])|\{!?HOME(?![\w])(?:[^{}]|\$\{[^{}]*\})*\})")
+_HERMES_HOME_VAR = re.compile(r"\$(?:HERMES_HOME(?![\w])|\{!?HERMES_HOME(?![\w])(?:[^{}]|\$\{[^{}]*\})*\})")
 #: A shell variable set in the text (`K=keys`, `export d=~/.hermes`) and a use of one.
 _ASSIGN = re.compile(r"""(?:^|[\s;&|(])(?:export\s+|local\s+|readonly\s+|declare\s+)?([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)""")
 _VAR_USE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
@@ -884,7 +886,7 @@ def _json_or(value):
     if isinstance(value, str) and value.strip()[:1] in ("[", "{"):
         try:
             return json.loads(value.strip())
-        except ValueError:
+        except (ValueError, RecursionError):
             return value
     return value
 

@@ -5,11 +5,36 @@ loaded as a package module or, in tests and by the dashboard, as a bare file.
 
 from __future__ import annotations
 
+import functools
+import logging
 import os
 import re
 import time
 from pathlib import Path
 from typing import Any
+
+#: What a `pre_tool_call` hook answers when it cannot read a call (see `safe_hook`).
+UNREADABLE = ("Emporia's guard could not read this call, so it was not run. Nothing was changed. "
+              "Send it in a plainer form, or ask your person.")
+
+
+def safe_hook(blocks: bool = False):
+    """The one wrapper of every hook entry point of this plugin (`pre_tool_call`, `pre_llm_call`, `post_llm_call`,
+    `transform_tool_result`, `post_compaction`, `subagent_start`, `subagent_stop`): an exception in the body never leaves
+    the hook. A hook that can block (`blocks`, `pre_tool_call`) answers a block that says the guard could not read the
+    call (never an allow: a call nobody could read is not one nobody objects to); any other hook does nothing. What
+    Hermes does with a hook that raises is Hermes's rule and has changed before (1.0.0 refuses the call); this plugin
+    does not rely on it."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def hook(*args: Any, **kwargs: Any):
+            try:
+                return fn(*args, **kwargs)
+            except Exception as e:  # noqa: BLE001 — RecursionError, MemoryError and UnicodeError are Exceptions too
+                logging.getLogger(__name__).debug("emporia: %s raised %s", getattr(fn, "__name__", "hook"), type(e).__name__)
+                return {"action": "block", "message": UNREADABLE} if blocks else None
+        return hook
+    return wrap
 
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.
@@ -105,7 +130,8 @@ def is_own_tool(name) -> bool:
     profile's config.yaml configures exactly one server with that prefix and it is the one named `emporia`; any
     collision, no config, or no YAML parser means no tool is Emporia's (fail closed). MCP servers that plugins ship
     (not in config.yaml; `hermes_cli.plugins.get_portable_mcp_server_names_nowait`, read, never written) count in
-    the collision check too. A Hermes without that call (or a failed read of it) leaves the config check alone."""
+    the collision check too. A Hermes without that call leaves the config check alone; a call that raises is a collision (no
+    tool is Emporia's until it answers)."""
     return (isinstance(name, str) and name.startswith(TOOL_PREFIX) and _own_server_alone(home() / "config.yaml")
             and not _plugin_server_collides())
 
@@ -115,10 +141,13 @@ def _plugin_server_collides() -> bool:
     (`hermes emporia setup`), so a plugin-shipped one with that prefix is somebody else's."""
     try:
         from hermes_cli.plugins import get_portable_mcp_server_names_nowait
+    except ImportError:                # no Hermes module, or one without this call (before 0.23): the config check stands alone
+        return False
+    try:
         names = get_portable_mcp_server_names_nowait()
         return any(takes_own_prefix(n) for n in names)
-    except Exception:  # noqa: BLE001 — no such call, or it failed: the config check stands alone
-        return False
+    except Exception:  # noqa: BLE001 — the call exists and failed: nobody can say who ships a server, so none is Emporia's
+        return True
 
 
 def home() -> Path:

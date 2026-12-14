@@ -456,6 +456,7 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     _setup_playbook(profile, name, args.playbook, existing)
     _setup_wake(profile, name, args.wake, existing)
     _setup_busy_input(profile, existing, fast)
+    _setup_media_delivery(profile)
     _setup_self_review(profile)
     _setup_notices(profile, existing, fast)
     template_key = _setup_template(profile, name, args, existing)
@@ -608,6 +609,6 @@ from emporia.cli.signer_add import _signer_add
 from emporia.cli.signer_manage import _signer_daemon
 from emporia.cli.template import _closing_block, _fast_path, _recommend, _setup_optional, _setup_template, _template_apply
 from emporia.cli.update import _mcp_env
-from emporia.cli.wake import _setup_about, _setup_busy_input, _setup_notices, _setup_self_review, _setup_wake
+from emporia.cli.wake import _setup_about, _setup_busy_input, _setup_media_delivery, _setup_notices, _setup_self_review, _setup_wake
 from emporia.cli.wallet import _agent, _make_wallets, _wallet_address, _wallet_mode
 from emporia.cli.wallet_import import _KIND_NAME, _choose_networks, _default_networks, _locked_out, _offer_found_keys, byo_candidates
