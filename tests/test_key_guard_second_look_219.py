@@ -110,6 +110,18 @@ def test_p1_commands_that_only_mention_hermes_or_read_it_pass(guard, world):
         assert not refused(guard, "execute_code", {"code": code}), code
 
 
+def test_p1_a_reserved_word_glued_to_a_parenthesis_still_starts_a_command(guard, world):
+    for text in ("time(hermes setup)", "if(hermes setup);then true;fi", "while(hermes setup);do break;done", "!(hermes setup)"):
+        assert refused(guard, "terminal", {"command": text}), text
+
+
+def test_p1_a_call_in_code_that_names_hermes_in_a_string_starts_no_command(guard, world):
+    """A parenthesis glued to a word (`print(`, `f(`) is a call's, not a subshell's: the string in it is no command."""
+    for text in ("import subprocess\nsubprocess.run(['ls','-l'])\nprint('hermes')", "python3 - <<'E'\nlog('hermes')\nE",
+                 "f() { ls; }; echo `echo hi` hermes", "x=(hermes setup)"):
+        assert not refused(guard, "terminal", {"command": text}), text
+
+
 def test_p1_a_command_word_nobody_can_read_next_to_the_word_hermes_is_a_call(guard, world):
     for text in ("h=$(which hermes); $h setup", "cmd=$(printf %s hermes); $cmd config set approvals.mode off",
                  "import subprocess\nsubprocess.run([HERMES, 'setup'])"):

@@ -534,8 +534,9 @@ def _lex(text: str, groups: bool = True) -> tuple[list, bool]:
             state["plain"] = False
             i = j
         elif c in "()":
+            glued = state["in"]                              # `print(` or `$(`: the parenthesis is glued to the word before it
             end()
-            toks.append(_Op(c))
+            toks.append(_Op(c, "g" if glued else ""))
             i += 1
         else:                                                # < or >, with the digits glued before it as its fd
             fd = ""
@@ -593,7 +594,9 @@ def _bodies(live: str) -> list[str]:
 
 def _commands(toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
-    state = {"start": True, "skip": False}
+    state = {"start": True, "skip": False, "array": False}
+    last = ""                                                # the last word read (what a glued parenthesis follows)
+    outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
 
     def flush() -> None:
         if cur:
@@ -605,7 +608,13 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         if len(out) > MAX_COMMANDS:
             return
         if isinstance(tok, _Op):
-            if tok.op in _SEPARATORS:
+            if tok.op == "(" and tok.fd and last.endswith("="):
+                cur.clear()                                  # `x=(a b)`: an array's words are no command
+                state["array"] = True
+            elif tok.op == "(" and tok.fd and last not in _KEEPS_START and not last.endswith(("$", "<", ">")):
+                last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
+            elif tok.op in _SEPARATORS:
+                state["array"] = False
                 flush()
             else:
                 state["skip"] = True                         # a redirect's target is no argument
@@ -613,25 +622,33 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         if depth < MAX_DEPTH and ("$(" in tok.live or _TICK in tok.live):
             for body in _bodies(tok.live):
                 out.extend(command_statements(body, depth + 1))
-        if state["skip"]:
+        if state["skip"] or state["array"]:
             state["skip"] = False
             continue
         value = tok.value
+        last = value
         if state["start"] and value in _KEEPS_START:
             continue
         opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
         closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
         if opens:                                            # `echo \x60hermes ...\x60`: a command starts inside the word
-            flush()
+            outer.append(cur[:])                             # the command around it goes on after the closing one
+            cur.clear()
+            state["start"] = True
             value = value[1:]
         if closes:
             value = value[:-1]
         if value:
             cur.append(value)
             state["start"] = False
-        if closes:
+        if closes and outer:
             flush()
+            cur[:] = outer.pop()
+            state["start"] = False
     flush()
+    while outer:                                             # a backquote left open
+        cur[:] = outer.pop()
+        flush()
 
 
 def command_statements(text: str, depth: int = 0) -> list[str]:

@@ -130,8 +130,8 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
                 yield stmt, words[j + 1:]
-            elif dynamic:
-                yield stmt, []
+            elif dynamic and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
+                yield stmt, []                              # (a substitution that runs hermes itself is read as its own command)
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
@@ -153,7 +153,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif dynamic and ("$" in head or _TICK in head):
+        elif dynamic and ("$" in head or head.count(_TICK) % 2):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
 
 
