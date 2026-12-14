@@ -127,6 +127,9 @@ def register(ctx) -> None:
     ctx.register_hook("pre_llm_call", turn_cap.pre_llm_call)
     # What the agent writes can declare the model of the turn (EMPORIA_DECLARE_MODEL=off stops it).
     ctx.register_hook("pre_llm_call", model_declare.pre_llm_call)
+    # Who wrote into a shared chat, seen at ingress before Hermes's busy lane lets a text into a running turn (watches only:
+    # it never skips or rewrites a message). A second sender's text then moves a running person turn down to a guest's.
+    ctx.register_hook("pre_gateway_dispatch", relay_turn.pre_gateway_dispatch)
     # Hermes scrubs an agent recovery key (fixed prefix, base64url body) from its logs, transcripts and
     # outbound text. Content registration, not a hook or capability, so `hermes plugins update` asks nothing.
     register_redaction = getattr(ctx, "register_redaction_patterns", None)

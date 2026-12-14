@@ -128,7 +128,8 @@ def _hooks():
             ("pre_llm_call", mod["model_declare"].pre_llm_call), ("post_llm_call", mod["relay_turn"].post_llm_call),
             ("transform_tool_result", init.transform_tool_result), ("transform_tool_result", mod["desktop_guard"].transform_tool_result),
             ("post_compaction", mod["desktop_guard"].post_compaction), ("post_compaction", mod["session_facts"].post_compaction),
-            ("subagent_start", init._subagent_start), ("subagent_stop", init._subagent_stop)]
+            ("subagent_start", init._subagent_start), ("subagent_stop", init._subagent_stop),
+            ("pre_gateway_dispatch", mod["relay_turn"].pre_gateway_dispatch)]
 
 
 class _Boom(dict):

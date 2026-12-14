@@ -11,7 +11,7 @@ a "defensible risk".
 - The draft PR text is in [`docs/catalog/PR.md`](catalog/PR.md).
 
 **What the plugin is.** A `kind: platform` plugin. It registers:
-- seven hooks (`pre_llm_call`, `pre_tool_call`, `post_llm_call`, `transform_tool_result`, `post_compaction`, `subagent_start`, `subagent_stop`);
+- eight hooks (`pre_llm_call`, `pre_tool_call`, `post_llm_call`, `transform_tool_result`, `post_compaction`, `subagent_start`, `subagent_stop`, `pre_gateway_dispatch`);
 - a gateway platform (`emporia`);
 - two skills;
 - the `hermes emporia` CLI command;
@@ -177,8 +177,8 @@ replaces.
   `tests/test_cli.py::test_a_catalog_runtime_is_never_pulled_or_synced_by_emporia_update`.
 
 ### 6. Declared capabilities — pass
-Hermes's probe records the seven hooks `pre_llm_call`, `pre_tool_call`, `post_llm_call`,
-`transform_tool_result`, `post_compaction`, `subagent_start` and `subagent_stop`, no tools, no middleware, and the `emporia` command. The entry lists exactly those hooks, and as
+Hermes's probe records the eight hooks `pre_llm_call`, `pre_tool_call`, `post_llm_call`,
+`transform_tool_result`, `post_compaction`, `subagent_start`, `subagent_stop` and `pre_gateway_dispatch` (new in 2.1.3: it only watches, to learn who wrote into a shared chat; it never skips or rewrites a message), no tools, no middleware, and the `emporia` command. The entry lists exactly those hooks, and as
 `requires_env` the three settings the platform requires (`adapter.py`, `required_env`).
 `tests/test_catalog_entry.py` keeps the entry, the manifest and `register()` in step.
 
