@@ -445,8 +445,11 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
         if not session_id:
             return None            # a parent-only call has no session of its own to note, and the parent's entry stays
     else:
+        fact = cron_fact()
+        if not platform and turn_kinds.owner_or_nobody(sender_id) and not parent_session_id and not turn_kinds.is_scheduled(platform, fact):
+            platform = turn_kinds.LIBRARY_PLATFORM       # a program that embeds Hermes, with nobody else's name on the turn (below)
         kind, narrow, sender = turn_kinds.classify(platform, session_id, user_message, sender_id,
-                                                   data_dir(), _setting, cron_fact())
+                                                   data_dir(), _setting, fact)
         # An unmarked cron job has the rounds limits inside Emporia's tools only: Hermes's own tools stay as set.
         # `cron`: Hermes's own tools stay as set, config files do not. `own`: held to Emporia's tools like a rounds turn (see
         # `autonomous_kind`), kept apart in the table so a child and the runtime's entry carry the narrow word.
