@@ -270,7 +270,7 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
             # turn notice counts as delivered, so a wake the playbook, the wake mode, the brake or a cap held back signs no lapse
             try:        # best effort: a failure is no note (no lapse), never a stopped bridge
                 await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
-            except Exception:   # noqa: BLE001
+            except Exception:
                 logger.debug("turn_handed failed", exc_info=True)
         brake.woke(notice.frame_type, key)
         if waiting is not None:
