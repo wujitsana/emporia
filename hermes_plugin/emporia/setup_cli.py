@@ -719,9 +719,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f"  ✗ {e}. Nothing was set up.")
         return 2
     if chosen is None:
-        print("  No terminal to ask in. Say which profile, and the answers, for example:\n"
-              "      hermes emporia setup --agent-profile shop --relay https://relay.example -- --role marketplace "
-              "--keys env\n  (--here sets up this profile instead of a new one)")
+        print("  No terminal to ask in, so give the two answers setup needs:\n"
+              "      hermes emporia setup --agent-profile NAME --relay URL\n"
+              "  NAME: the new profile, and the agent's name on the relay. URL: the relay's https address "
+              "(there is no default).\n"
+              "  Every other setting takes its recommended value and is listed at the end. "
+              "(--here sets up this profile instead of a new one.)")
         return 2
     name, new = chosen
     rest = [a for a in (args.rest or []) if a != "--"]
@@ -734,7 +737,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             return 2
     if not tty:
         # No one to ask: a relay that is not an Emporia relay (or not up, unless this machine's) is refused before anything is made.
-        for flag, value in (("--relay", args.relay), ("--relay-url", typed)):
+        for _flag, value in (("--relay", args.relay), ("--relay-url", typed)):
             if value is None:
                 continue
             url = normalize_relay(value)
@@ -744,8 +747,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
                 print(f"  Note: {url} is not answering now; the agent is already on it, so it stays there.")
                 continue
             if state != "ok" and not (local and state == "down"):
-                print(f"  ✗ {url} is not answering as an Emporia relay; check the address and pass {flag} again. "
-                      "Nothing was set up.")
+                print(f"  ✗ {url} " + ("did not answer in 5 seconds." if state == "down" else
+                                       "answered, but not as an Emporia relay.") +
+                      f"\n    A relay answers at {url}/health. Check the address and run setup again. Nothing was set up.")
                 return 2
     if not tty and not args.relay and typed is None and not _profile_exists(name):
         # There is no default relay: nobody is asked, so a new agent must be told where to go.

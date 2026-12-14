@@ -344,7 +344,7 @@ def test_a_relay_flag_is_looked_at_and_only_an_emporia_relay_is_taken(monkeypatc
     for bad in ("web.example.net", "bare.example.net", "down.example.net"):
         assert cli.check_relay_flag(bad, "--relay") == ""
         out = capsys.readouterr().out
-        assert "is not answering as an Emporia relay; check the address and pass --relay again" in out
+        assert "A relay answers at" in out
         assert "{" not in out, "no response body"
     assert cli.check_relay_flag("user:pw@good.example.net") == ""
     assert "relay URL is its https address" in capsys.readouterr().out

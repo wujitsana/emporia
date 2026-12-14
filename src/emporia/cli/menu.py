@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from emporia import profile_paths
 from emporia import hermes_layout, spend_limits
 from emporia.cli.common import Cancelled, _TTY, choose, health, installer, profiles_root, relay_url, this_profile
@@ -53,7 +54,14 @@ def cmd_menu(args: argparse.Namespace) -> int:
 def setup_overview() -> None:
     """Every component, its state, what it is for, and how to set it up (P169).
     Reads only; never prints a secret."""
+    from emporia import relay_default
     from emporia.networks import label
+    if not relay_default.resolve(os.getenv("EMPORIA_RELAY_URL")) and not list(_agent_profiles(profiles_root())):
+        print("Nothing is set up here yet.\n"
+              "  Try it first:  emporia quickstart\n"
+              "  Make an agent: hermes emporia setup   (from a checkout: emporia setup agent NAME)\n"
+              "  Run a relay:   emporia relay start (this machine) · emporia relay host (for others)")
+        return
     inst = installer()
     me = this_profile()
     relay_env = inst.harvest_env(me) if me and (me / ".env").exists() else {}

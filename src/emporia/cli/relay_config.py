@@ -19,7 +19,7 @@ def cmd_relay_config(args: argparse.Namespace) -> int:
 
     env_path = _relay_env_path(args)
     if env_path is None:
-        print("relay config: run it from the relay profile's emporia checkout, or give --dir for a hosted relay")
+        print("relay config: which relay? Run it as the profile that runs this machine's relay (hermes -p NAME emporia relay config), or name a hosted relay's folder with --dir FOLDER.")
         return 1
     if not env_path.exists() and _is_into_compose_folder(env_path.parent):
         print(f"relay config: {env_path.parent} only stages a relay's files: this relay's settings live on the host, "

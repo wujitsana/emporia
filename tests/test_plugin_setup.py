@@ -914,7 +914,7 @@ def test_a_relay_flag_is_made_whole_looked_at_and_refused_without_a_terminal_whe
     monkeypatch.setattr(setup_cli, "_probe_relay", lambda url: states.get(url, "ok"))
     for relay in ("web.example", "down.example"):
         assert setup_cli.cmd_setup(_args(profile="shop", relay=relay, rest=[])) == 2
-        assert "is not answering as an Emporia relay; check the address and pass --relay again" in capsys.readouterr().out
+        assert "A relay answers at" in capsys.readouterr().out
     assert setup_cli.cmd_setup(_args(profile="shop", relay="localhost:8088", rest=[])) == 0, "this machine's, not up yet"
     assert ran == [("setup", "agent", "shop", "--relay-url", "http://localhost:8088"), ("welcome", "shop")]
 

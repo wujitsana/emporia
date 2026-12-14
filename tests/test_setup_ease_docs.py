@@ -98,3 +98,15 @@ def test_no_terminal_closing_says_why_rounds_are_off():
     assert "nobody was there to ask" in line and "recommended default" not in line and "emporia rounds on --every 4h" in block
     chosen = "\n".join(sc.installed_lines({}, role="marketplace", keys="env", wallets=[], rounds="", chosen={"rounds"}))
     assert "nobody was there to ask" not in chosen
+
+
+def test_slice_12_wording(capsys):
+    from emporia import cli
+    assert cli.main(["relay"]) == 0
+    out = capsys.readouterr().out
+    assert "Run: start stop restart status logs" in out and "Keys: owner-key" in out
+    from emporia.cli import menu
+    assert "emporia relay start" in (REPO / "src/emporia/cli/menu.py").read_text() and menu.setup_overview
+    text = (REPO / "hermes_plugin/emporia/setup_cli.py").read_text()
+    assert "No terminal to ask in, so give the two answers setup needs:" in text
+    assert "hermes emporia setup --agent-profile NAME --relay URL" in text
