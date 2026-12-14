@@ -451,6 +451,7 @@
     "src/emporia/features.py",
     "src/emporia/lessons.py",
     "src/emporia/own_jobs.py",
+    "src/emporia/first_steps.py",
     "src/emporia/limits.py",
     "src/emporia/mcp_tools/briefs.py",
     "src/emporia/mcp_tools/jobs.py",
