@@ -368,3 +368,25 @@ def test_a_restart_across_the_due_round_holds_the_table_and_its_end_reads_unveri
     assert sess["state"]["metadata"]["clock_end"]["due_round"] > plain
     report = verify_game(**n1._record(relay.client, t.sid, t.agents))
     assert report["verdict"] == "unverified", [f for f in report["findings"] if f["status"] != "ok"]
+
+
+# ── S9: a sweep that awaited a beacon round never writes its stale snapshot over a signed act that landed meanwhile ──
+
+@pytest.mark.parametrize("module_type", HELD_GAMES)
+def test_a_sweep_never_writes_a_stale_table_over_a_round_proof_that_landed_while_it_waited(relay, module_type):
+    """The sweep loads the table, awaits a beacon round, and writes. A round proof lands in the metadata in that wait (no
+    new step): the hold mark and the clock's end are written from the row as it is now, so the proof stays."""
+    from emporia.module_sdk import SessionState
+    from emporia.routes.sessions import round_proofs, sweeps
+    from emporia.routes.sessions.finish import _store_clock_end
+    t = relay.table(BC.GAMES[module_type]).open().deal()
+    read = _stored(t.sid)                                             # what the sweep read before it awaited
+    state = SessionState.from_dict(read["state"])
+    proof = {"agent_id": t.agents[0], "stable_id": "stable", "round": 7, "beacon_signature": "ab" * 48, "witness": {}, "signature": "cd" * 32}
+    assert round_proofs._keep(t.sid, proof) == "stored"
+    sweeps._hold_for_beacon(_module(module_type), read, state, 9, 1.0)
+    meta = _stored(t.sid)["state"]["metadata"]
+    assert meta[round_proofs.PROOFS_KEY] == [proof] and sweeps.HOLD_KEY in meta
+    _store_clock_end(t.sid, state, {"outcome_type": "draw"}, loaded=read["state"].get("metadata") or {})
+    meta = _stored(t.sid)["state"]["metadata"]
+    assert meta[round_proofs.PROOFS_KEY] == [proof] and meta["clock_end"] == {"outcome_type": "draw"}
