@@ -228,6 +228,10 @@ def resolve(env: dict[str, str] | None = None) -> Playbook:
                 fields[setting] = raw
         except (ValueError, PlaybookError) as e:
             raise PlaybookError(f"{var}={raw!r}: {e}") from None
+    if running:      # the running agent: what it narrowed itself, inside what its person set (`self_settings`)
+        from emporia import settings_registry
+        for field_name, key in (("games", "accepted_games"), ("answers", "answers")):
+            fields[field_name] = settings_registry.effective(key, fields[field_name])
     return Playbook(**fields)
 
 

@@ -168,7 +168,8 @@ _PERSON_ONLY = (("wallet", {"backup", "mainnet", "release"}),   # `release`: pay
                 ("dms", {"on", "unblock", "topics", "any"}),
                 # 2.1.3: a new identity outside Hermes, and the relay operator's undo of a grouping or a label
                 ("agent", {"init", "connect"}), ("operator", {"ungroup", "release-label"}),
-                ("agent", {"mark-job", "unmark-job", "clear-lessons",
+                # 2.1.3: what the agent chose for its own settings is put back, or locked, only by the person
+                ("agent", {"mark-job", "unmark-job", "clear-lessons", "revert", "self-change",
                            "unattended-spend-cents"}),   # what a turn nobody watches may spend (`agent playbook`'s flag)
                 # 2.1.3: setup's flags for the same settings (on an existing agent the command itself refuses too)
                 ("setup", {"rounds", "template", "playbook"}),

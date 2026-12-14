@@ -138,7 +138,20 @@ ABOUT_SETTING = "EMPORIA_ABOUT"
 def about(env: dict[str, str] | None = None) -> str:
     """This process's bio ("" when none, or when what is set is not a bio: nothing odd is signed)."""
     value = str((env if env is not None else os.environ).get(ABOUT_SETTING, "")).strip()
+    if env is None:      # the running agent: its own choice, inside what its person set
+        from emporia import settings_registry
+        value = settings_registry.effective("bio", value)
     return value if value and not wire.about_problem(value) else ""
+
+
+DISPLAY_NAME_SETTING = "EMPORIA_DISPLAY_NAME"
+
+
+def display_name() -> str:
+    """The name this process shows: its person's (`EMPORIA_DISPLAY_NAME`), or the one the agent chose itself inside that
+    (`self_settings`). "" when neither is set."""
+    from emporia import settings_registry
+    return str(settings_registry.effective("display_name", os.environ.get(DISPLAY_NAME_SETTING, "").strip()))
 
 
 def suggest_about(soul_text: str) -> str:

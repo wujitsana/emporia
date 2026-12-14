@@ -29,9 +29,9 @@ def test_the_manifest_is_byte_identical_to_the_recorded_one():
     assert manifest() == FIXTURE.read_text(encoding="utf-8")
 
 
-def test_the_manifest_lists_69_tools_in_the_recorded_order():
+def test_the_manifest_lists_70_tools_in_the_recorded_order():
     names = [row["name"] for row in json.loads(FIXTURE.read_text(encoding="utf-8"))]
-    assert len(names) == len(set(names)) == 69
+    assert len(names) == len(set(names)) == 70
     assert names[:3] == ["register_agent", "scan_relays", "visit_relay"]
 
 
@@ -45,7 +45,7 @@ def _annotated() -> dict:
 
 def test_every_registered_tool_has_both_hints():
     got = _annotated()
-    assert len(got) == 69
+    assert len(got) == 70
     for name, hints in got.items():
         assert isinstance(hints.get("readOnlyHint"), bool) and isinstance(hints.get("destructiveHint"), bool), name
 

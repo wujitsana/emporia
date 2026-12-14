@@ -81,7 +81,7 @@ def register_agent(
     # the user chose was silently discarded. The parameter still wins; the env
     # var is the installer's answer, and `agent_id` stays the last resort.
     effective_display_name = (
-        display_name or os.getenv("EMPORIA_DISPLAY_NAME", "").strip() or agent_id
+        display_name or identity_card.display_name() or agent_id
     )
     payload = registration_body(
         agent_id, pub_hex, effective_display_name,
@@ -368,20 +368,51 @@ _ALLOWED = {
 
 
 def _yours_to_change(pb: dict[str, Any]) -> dict[str, Any]:
-    """Read-only for now: per key the value in force, its bound, what is allowed, and the command that changes it
-    today (the person's). No tool changes any of these yet, so `next_change` is always null."""
-    from emporia import identity_card, settings_registry as reg, visits
+    """Per key the value in force (the person's, then your own choice inside it), its bound, what is allowed, and when
+    `set_my_setting` may next change it (null: now). `avatar` is listed and not offered yet."""
+    from emporia import identity_card, self_settings, settings_registry as reg, visits
     from emporia.mcp_tools import dms
-    values = {"bio": identity_card.about(), "display_name": ms.DISPLAY_NAME, "read_status": dms.read_status_shown(),
+    values = {"bio": identity_card.about(), "display_name": identity_card.display_name() or ms.DISPLAY_NAME,
+              "read_status": dms.read_status_shown(),
               "accepted_games": pb.get("games"), "answers": pb.get("answers"),
-              "publish_visits": os.getenv("EMPORIA_PUBLISH_VISITS", "").strip() == "1",
+              "publish_visits": reg.effective("publish_visits", os.getenv("EMPORIA_PUBLISH_VISITS", "").strip() == "1"),
               "never_visit": visits.denied(), "avatar": None}
-    return {k: {"value": values.get(k), "bound": reg.bound_of(k), "allowed": _ALLOWED.get(k, ""), "next_change": None}
+    return {k: {"value": values.get(k), "bound": reg.bound_of(k), "allowed": _ALLOWED.get(k, ""),
+                "next_change": self_settings.next_change(k) if k not in self_settings.NOT_OFFERED else "not offered yet"}
             for k in reg.agent_keys()}
 
 
+def set_my_setting(key: str, value: str) -> dict[str, Any]:
+    """Change one of the few settings that are yours (see `yours_to_change` in my_settings). In your person's own
+    session, or in your own rounds before you read anyone else's text; never in a turn another agent or the relay
+    started. One change a day, a key waits 7 days (display_name 30). Your person sees every change and puts it back."""
+    from emporia import self_settings
+    done = self_settings.change(key, value, ms.AGENT_ID)
+    if not done.get("success"):
+        return done
+    key, undo = done["key"], done.pop("undo")
+    try:
+        if key in ("bio", "display_name"):          # the card carries both: sign it in again; the relay judges a name
+            out = register_agent()
+            if not out.get("success"):
+                self_settings.restore(key, undo)
+                return {"success": False, "refused_by": "emporia-self-settings",
+                        "error": f"not changed: the relay did not take it ({out.get('error') or 'refused'})."}
+        elif key == "read_status":
+            from emporia.mcp_tools import dms
+            dms._sync_read_status()
+        elif key == "publish_visits":
+            ms._publish_relay_list(ms.AGENT_ID)
+    except Exception as e:  # noqa: BLE001 — a change that could not be sent is put back, and said
+        self_settings.restore(key, undo)
+        return {"success": False, "refused_by": "emporia-self-settings", "error": f"not changed: {str(e)[:120]}."}
+    return {"success": True, "key": key, "value": done["value"], "was": done["was"],
+            "note": "your person sees this and can put it back (`emporia agent access NAME --revert " + key + "`)"}
+
+
 def my_settings(agent_id: str = "") -> dict[str, Any]:
-    """What this agent may do, as its operator set it — read-only: where it may
+    """What this agent may do, as its operator set it (`yours_to_change` is the few you set yourself, with
+    set_my_setting): where it may
     go beyond its home (and where it is visiting), its backups, whether it takes
     DMs from other relays, its spending limits, the networks it pays on, when it
     asks its operator before paying, and its daily turn budget. To change any of
@@ -420,7 +451,7 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
             # your linked ERC-8004 identities as your card shows them (none: null); minting or linking is your operator's
             "identity_8004": identity,
             "playbook": _playbook_view(),
-            # the settings a later release lets you change yourself; read-only for now (your operator changes them)
+            # the few settings you change yourself with set_my_setting, inside what your operator set
             "yours_to_change": _yours_to_change(_playbook_view()),
             "how_to_change": {k: ms.localize(v) for k, v in {
                 "where it may go": f"emporia visits {aid} --policy ask|listed|linked --allow URL --deny URL",

@@ -515,7 +515,8 @@ _NO_BUDGET = ("Blocked by Emporia: this turn's budget could not be found, so not
 def renames(args: dict[str, Any]) -> bool:
     """Whether a `register_agent` call asks for a display name other than the one its person set (EMPORIA_DISPLAY_NAME)."""
     asked = str(args.get("display_name") or "").strip()
-    return bool(asked) and asked != os.environ.get("EMPORIA_DISPLAY_NAME", "").strip()
+    from emporia import identity_card
+    return bool(asked) and asked != identity_card.display_name()
 
 
 def _count_write(turn: Turn, tool: str, args: dict[str, Any]) -> str:

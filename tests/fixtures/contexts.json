@@ -459,6 +459,7 @@
     "src/emporia/rounds.py",
     "src/emporia/rounds_stale.py",
     "src/emporia/secret_guard.py",
+    "src/emporia/self_settings.py",
     "src/emporia/turn_setting.py",
     "src/emporia/wake.py"
    ]

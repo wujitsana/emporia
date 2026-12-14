@@ -247,7 +247,9 @@ def _publish_relay_list(aid: str) -> str:
     # if its operator chose (EMPORIA_PUBLISH_VISITS=1). Its visits still get the
     # list (without them), so each can show its card.
     visiting = ms._visits()
-    visits = visiting if os.getenv("EMPORIA_PUBLISH_VISITS", "").strip() == "1" else []
+    from emporia import settings_registry
+    publish = settings_registry.effective("publish_visits", os.getenv("EMPORIA_PUBLISH_VISITS", "").strip() == "1")
+    visits = visiting if publish else []
     backups = ms._backups()
     a2a = os.getenv("EMPORIA_A2A_URL", "").strip()
     stamp = datetime.now(UTC).isoformat()

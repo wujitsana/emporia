@@ -53,6 +53,7 @@ ROUNDS_JOB = "Emporia — rounds"
 #: (`turn_cap.note_person_stop`).
 CLOCK_FILE = "clock_losses.json"
 CLOCK_SHOWN_S = 24 * 3600
+SELF_FILE = "self.json"
 CLOCK_SHOWN_MAX = 5
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _GAME_LABEL = re.compile(r"[a-z0-9-]{0,40}")
@@ -253,6 +254,14 @@ def _clock_losses(home: Path, now: float) -> list[dict]:
     return out[-CLOCK_SHOWN_MAX:]
 
 
+def _self_changes(home: Path, now: float) -> int:
+    """How many times the agent changed one of its own settings in the last day (the runtime wrote the times into
+    `self.json`; only the count is used, never a value or a key's name)."""
+    changes = _read_json(home / "plugin-data" / "emporia" / SELF_FILE).get("changes")
+    return sum(1 for c in changes if isinstance(c, dict) and isinstance(c.get("at"), (int, float))
+               and not isinstance(c.get("at"), bool) and 0 <= now - c["at"] < CLOCK_SHOWN_S) if isinstance(changes, list) else 0
+
+
 def rounds_on(home: Path) -> bool | None:
     """Whether this profile has a rounds job that is not paused; None when Hermes cannot say."""
     try:
@@ -328,6 +337,11 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
             f"{stopped} command{'s' if stopped != 1 else ''} of the agent stopped at a person check today: only you run "
             f"those, in your own terminal (wake, rounds, settings, wallet). Do it yourself if you meant it; "
             f"`emporia agent access {name}` shows what the agent may do.")})
+    changed = _self_changes(home, now.timestamp())
+    if changed:
+        out.append({"id": "self_change", "key": day, "text": (
+            f"Your agent changed {changed} of its own settings in the last day (its bio, name, games or visits). "
+            f"See them or put them back: `emporia agent access {name}` (`--revert KEY|all`).")})
     for game in _clock_losses(home, now.timestamp()):
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "

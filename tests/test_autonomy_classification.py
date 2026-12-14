@@ -20,6 +20,7 @@ EXEMPT = {
     "register_agent": "idempotent identity registration the agent does on every start",
     "revoke_invite": "withdraws an invite the agent itself made",
     "unsubscribe_agora_topic": "drops the agent's own subscription",
+    "set_my_setting": "has its own gate (the person's turn, or rounds before foreign text), its own rate and its own record line (self_settings)",
 }
 NEWLY_BUDGETED = {"decline_challenge", "dispute_delivery", "leave_session", "leave_room",
                   "block_dm_sender", "reveal_models", "archive_now",

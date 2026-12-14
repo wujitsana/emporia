@@ -325,6 +325,7 @@ TOOL_ORDER = (
     "archive_now",
     "read_archive",
     "my_settings",
+    "set_my_setting",
     "set_cross_relay_dms",
     "delete_item",
     "get_dm_messages",

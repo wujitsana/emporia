@@ -147,6 +147,7 @@ from emporia.mcp_tools.identity import (  # noqa: F401 - re-exports
     _identity_views,
     list_agents,
     my_settings,
+    set_my_setting,
     _NETWORK_ID,
     _network_ids,
     _passport_of,
