@@ -268,6 +268,8 @@ def refused(found) -> frozenset[str]:
     is named, and is left to the message of the places it holds otherwise (`rm -rf <home>` gets the folder rule's)."""
     held = {n for n in found if n.endswith(HELD)}
     rest = set(found) - held
+    if rest <= {UNREAD}:                                     # "too much to read" is no place: a holder named beside it still counts
+        rest |= {n[:-len(HELD)] for n in held}
     return frozenset(rest or {n[:-len(HELD)] for n in held})
 
 
@@ -429,6 +431,7 @@ _VERSIONED = re.compile(r"[\d.]+$")
 _SQUASH = re.compile(r"[\s'\"+\\,]")
 _NET_QUOTES = re.compile(r"['\"\\]")
 _NET_SLASHES = re.compile(r"/(?:\.?/)+")
+_RUNS = re.compile(r"[^\s'\"\\;&|()<>\x60]+")
 _RESCAN = re.compile(r"[\s;|&()<>'\"\x60]")
 _CODEISH = re.compile(r"[^\w./~:@%+=,-]")
 
@@ -675,12 +678,25 @@ class _Scan:
                         self.inner = was
                     else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
                         self.hits.add(UNREAD)
+                        self._unread_keys(value)                 # the keys' folder it spells is still the keys' refusal
             if stmt.end:                                         # a separator ended the statement
                 if cd:
                     self.go_home()
                 start, cd = True, False
         if cd:
             self.go_home()
+
+    def _unread_keys(self, value: str) -> None:
+        """A text the guard cannot read to its end that spells a place through the home variable (`${HERMES_HOME:?}/home`: the form a
+        host with no Hermes home cannot resolve, and refuses) is judged by its words with the variable filled in, so Hermes refuses
+        what the other hosts refuse. Any other text past the cap stays the one answer for "too much to read"."""
+        if "HERMES_HOME" not in value:
+            return
+        for piece in _RUNS.findall(_fill(value)):
+            self.words += 1
+            if self.words > MAX_WORDS:
+                break
+            self.word(piece)
 
     def go_home(self) -> None:
         self.bases = [self.hint, *self.bases[1:][-2:], os.path.expanduser("~")]      # a `cd` with no folder goes home

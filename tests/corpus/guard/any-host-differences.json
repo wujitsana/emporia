@@ -27,7 +27,5 @@
   {"hermes": "block", "hermes_rule": "setting.person", "agent_dir": "approve", "agent_rule": "guard.unread",
    "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"},
   {"hermes": "block", "hermes_rule": "keys.read", "agent_dir": "approve", "agent_rule": "guard.unread",
-   "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"},
-  {"hermes": "approve", "hermes_rule": "guard.unread", "agent_dir": "block", "agent_rule": "keys.read", "stricter": true,
-   "why": "the same Hermes-only `${HERMES_HOME:?}`-style forms as above, inside a command quoted deeper than the guard reads: Hermes asks (unread), an agent directory cannot resolve the form and refuses (42 corpus rows, all 'deeper' x4 nestings)"}
+   "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"}
 ]

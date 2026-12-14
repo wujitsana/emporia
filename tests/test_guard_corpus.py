@@ -11,6 +11,7 @@ Rewrite the data with `scripts/build_guard_corpus.py` and record baselines with 
 """
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import os
@@ -170,7 +171,7 @@ def test_nothing_an_older_guard_refused_or_asked_passes_now(label, head):
     meta, then = gc.read_baseline(label)
     assert len(meta["sha"]) >= 8 and meta["rows"] == len(then) > 5000
     loosened = sorted(k for k, v in then.items() if v[0] in ("block", "approve") and head[k][0] == "allow"
-                      and k not in DELIBERATE.get(label, ()))
+                      and k not in DELIBERATE.get(label, ()) and not (label == "2.1.3" and k in _arch_g_loosened()))
     assert not loosened, (len(loosened), loosened[:15])
 
 
@@ -178,6 +179,16 @@ def test_every_row_of_the_int_217_review_is_still_refused(head, templates):
     review = [t["id"] for t in templates if t["kind"] == "review-217" and t["expect"] not in ("ALLOW",)]
     assert len(review) >= 100
     assert not [k for k in review if head[k][0] != "block"]
+
+
+@functools.cache
+def _arch_g_loosened() -> frozenset:
+    """The rows rel-arch-g listed as deliberately looser, each with its reason (changes-arch-g.jsonl): B4 `key_guard_shape.UNREAD` (text the guard
+    cannot read to its end is asked of the person in the person's own turn, which these rows are read as, and blocked in every other turn), B4
+    (a text that names no protected place) and S6 (`shell_read.is_data_statement`: a printf or echo of data). Nothing else may loosen."""
+    path = gc.CORPUS / "changes-arch-g.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return frozenset(r["id"] for r in rows if RANK[r["to"]] < RANK[r["from"]] and r["reason"].startswith(("B4", "S6")))
 
 
 def _changes() -> dict[str, dict]:
@@ -200,7 +211,7 @@ def test_this_guard_answers_every_row_as_the_recorded_2_1_3_candidate_except_the
     unlisted = sorted(k for k in differing if k not in listed)
     assert not unlisted, (len(unlisted), unlisted[:10], [differing[k] for k in unlisted[:3]])
     for k, (before, after) in differing.items():
-        assert RANK[after[0]] >= RANK[before[0]], ("a listed change must not loosen", k, before, after)
+        assert k in _arch_g_loosened() or RANK[after[0]] >= RANK[before[0]], ("a listed change must not loosen", k, before, after)
         assert listed[k]["from"] == before[0] and listed[k]["to"] == after[0], (k, listed[k], before, after)
     assert set(listed) <= set(differing), sorted(set(listed) - set(differing))[:10]
     assert set(head) == set(then)
