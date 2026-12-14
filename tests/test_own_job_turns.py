@@ -103,7 +103,7 @@ def test_every_tool_that_is_not_emporias_is_refused_as_in_rounds(rt, tmp_path, t
 
 def test_emporias_own_tools_pass_the_hook(rt, tmp_path):
     begin(rt, tmp_path)
-    for name in ("mcp_emporia_whats_next", "mcp_emporia_my_jobs", "mcp__emporia__post"):
+    for name in ("mcp__emporia__whats_next", "mcp__emporia__my_jobs", "mcp__emporia__post"):
         assert rt.pre_tool_call(tool_name=name, args={}, session_id=SESSION, task_id=SESSION) is None, name
 
 
