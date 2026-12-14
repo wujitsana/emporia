@@ -116,6 +116,95 @@ def _past_wrappers(words: list[str]) -> int:
     return i
 
 
+#: A call with an unreadable word and more words than this is read as the unknown call alone (a 100 KB call is not read twice).
+_READ_TOO = 2000
+
+
+def _scan_words(text: str) -> list[bool]:
+    """One flag per shell word of `text`, in one pass: whether the word is no plain literal, i.e. what the shell makes of it
+    is not what it spells. Opaque: an unquoted brace group with a comma or `..`, an unquoted glob character (`*`, `?`, `[`
+    with its `]`), an extglob group (`@(`, `+(`, `!(`), any dollar sign outside single quotes (a variable, a
+    substitution, a `$"..."` or `$'..'` quote), a backquote outside single quotes. A quoted character is a literal one. Words come out as `shlex.split` cuts
+    them (blanks outside quotes), so the list lines up with `_tokens` when that read the same text."""
+    out, opaque, started, quote, i, n = [], False, False, "", 0, len(text)
+    brace = comma = bracket = False
+    while i < n:
+        c = text[i]
+        if quote == "'":
+            quote = "" if c == "'" else quote
+        elif quote == '"':
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quote = ""
+            elif c in "$" + _TICK:
+                opaque = True
+        elif c in " \t\n\r":
+            if started:
+                out.append(opaque or (brace and comma))
+            opaque = started = brace = comma = bracket = False
+            i += 1
+            continue
+        else:
+            started = True
+            if c == "\\":
+                i += 1
+            elif c in "'\"":
+                quote = c
+            elif c in "$" + _TICK or c in "*?":
+                opaque = True
+            elif c == "{":
+                brace = True
+            elif c == "[":
+                bracket = True
+            elif c == "]" and bracket:
+                opaque = True
+            elif brace and (c == "," or text.startswith("..", i)):
+                comma = True
+            elif c == "(" and i and text[i - 1] in "@+!":
+                opaque = True
+        started = True if quote else started
+        i += 1
+    if started:
+        out.append(opaque or (brace and comma))
+    return out
+
+
+def _unreadable(stmt: str, rest: list[str]) -> bool:
+    """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`_scan_words`), or a tilde in the
+    subcommand's place: what the shell passes to Hermes is then unknown, so the call is read as one of an unknown
+    subcommand (`hermes {backup,}`, `hermes ba*`, a hermes call with a substitution all come out as `hermes` and a word nobody can
+    read; the guards ask in the person's turn, block elsewhere)."""
+    if not rest:
+        return False
+    flags = _scan_words(stmt)
+    if len(flags) != len(_tokens(stmt)):
+        return any(flags)
+    tail = flags[len(flags) - len(rest):]
+    plain = [w for w in rest if not w.startswith("-")]
+    return any(tail) or (bool(plain) and plain[0].startswith("~"))
+
+
+def _unreadable_head(stmt: str, words: list[str], i: int) -> bool:
+    """Whether the command word `words[i]` is one nobody can read: a variable, a substitution (an odd number of backquotes),
+    or any word that is no plain literal (`_scan_words`: a brace list, a glob, an extglob group). Asked only in a text that
+    holds `hermes` anywhere (as a substring), so it may be the one that runs."""
+    head = words[i]
+    if "$" in head or head.count(_TICK) % 2:
+        return True
+    flags = _scan_words(stmt)
+    return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags)
+
+
+def _with_unknown(stmt: str, rest: list[str]):
+    """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand."""
+    unknown = _unreadable(stmt, rest)
+    if unknown:
+        yield stmt, []
+    if not unknown or len(rest) <= _READ_TOO:
+        yield stmt, rest
+
+
 def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
@@ -129,13 +218,13 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
-                yield stmt, words[j + 1:]
+                yield from _with_unknown(stmt, words[j + 1:])
             elif dynamic and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
                 yield stmt, []                              # (a substitution that runs hermes itself is read as its own command)
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
-            yield stmt, words[i + 1:]
+            yield from _with_unknown(stmt, words[i + 1:])
         elif head in _SHELLS and depth < 3:
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
@@ -153,7 +242,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif dynamic and ("$" in head or head.count(_TICK) % 2):
+        elif dynamic and _unreadable_head(stmt, words, i):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
 
 
@@ -311,9 +400,13 @@ def _calls(args: dict, split):
     for key in _CODE_ARGS:
         for text in _texts(args.get(key)):
             if "hermes" in text.lower():
-                text = _filled(text)                       # `h=hermes; $h config set ...`
+                for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
+                                                frozenset(_ALIAS.findall(text)), True):
+                    if not rest:
+                        yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
+                text = _filled(text, False)                # `h=hermes; $h config set ...`
                 yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
-                                         bool(_HERMES_WORD.search(text)))
+                                         True)
                 yield from _code_calls(text, split, 0)
 
 
@@ -719,13 +812,24 @@ def _words_at(stmt: str, bases: list[str]):
             yield word, None
 
 
-def _filled(text: str) -> str:
-    """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in."""
+_NEXT_WORD = re.compile(r"""(?:[ \t]+[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|)]*))*[ \t]+[^\s;&|()#<>]""")
+
+
+def _is_prefix(text: str, end: int) -> bool:
+    """Whether the assignment ending at `end` is a prefix of a command (`x=1 cmd ...`): the shell expands that command's own
+    words with the value from before it, so the assignment fills none of them."""
+    return _NEXT_WORD.match(text, end) is not None
+
+
+def _filled(text: str, prefix: bool = True) -> str:
+    """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in. `prefix` False: a prefix
+    assignment (`x=1 cmd`) fills nothing."""
     text = _HOME_VAR.sub(lambda _m: os.path.expanduser("~"), text)
     home = os.environ.get("HERMES_HOME", "")
     if home:
         text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
-    found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text)}
+    found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text)
+             if prefix or not _is_prefix(text, m.end())}
     if found:
         text = _VAR_USE.sub(lambda m: found.get(m.group(1) or m.group(2), m.group()), text)
     return text

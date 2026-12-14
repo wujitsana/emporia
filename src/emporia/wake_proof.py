@@ -116,9 +116,10 @@ def _verified(via: str, ref: str, row: dict[str, Any], key: str) -> bool:
 
 def _canonical(sender: str, relay_url: str) -> bool:
     """Whether `sender` is already the one spelling this client keeps for an agent of its home relay: folded as
-    `identity.same_agent` folds it, and no address (a frame from the home relay names a home agent by its bare id)."""
+    `identity.canonical_agent_id` folds it (the fold `same_agent` and the pins use),
+    and no address (a frame from the home relay names a home agent by its bare id)."""
     from emporia import identity
-    return "@" not in sender and identity._canonical_agent(sender, relay_url) == sender
+    return "@" not in sender and identity.canonical_agent_id(sender) == sender
 
 
 def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMemory,

@@ -592,6 +592,20 @@ def _bodies(live: str) -> list[str]:
     return out
 
 
+class _Raw(str):
+    """A word of a statement that is written out as the shell would read it (its expanding parts bare), not quoted."""
+
+
+_UNSAFE_RAW = re.compile(r"""([\s'"\\;&|()<>#])""")
+_BRACE_LIST = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
+
+
+def _opaque(tok: _Word) -> bool:
+    """Whether a word is no plain literal: what the shell makes of it is not what it spells (an expansion in its unquoted or
+    double-quoted parts, a glob sign, a brace list or range outside quotes). `bare` holds a glued extended glob group as `*`."""
+    return ("$" in tok.live or _TICK in tok.live or any(c in tok.bare for c in "*?[") or bool(_BRACE_LIST.search(tok.bare)))
+
+
 def _commands(toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
     state = {"start": True, "skip": False, "array": False}
@@ -600,7 +614,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
 
     def flush() -> None:
         if cur:
-            out.append(" ".join(shlex.quote(w) for w in cur))
+            out.append(" ".join(w if isinstance(w, _Raw) else shlex.quote(w) for w in cur))
             cur.clear()
         state["start"] = True
 
@@ -639,7 +653,8 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         if closes:
             value = value[:-1]
         if value:
-            cur.append(value)
+            # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
+            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value)) if not (opens or closes) and _opaque(tok) else value)
             state["start"] = False
         if closes and outer:
             flush()

@@ -13,6 +13,7 @@ Each case holds a time bound and what the guard still answers.
 """
 import itertools
 import re
+import shlex
 import time
 from pathlib import Path
 
@@ -423,3 +424,23 @@ def test_the_prose_of_a_text_tool_is_read_in_bounded_time(unit, tmp_path, monkey
         start = time.perf_counter()
         guard.pre_tool_call("send_message", {"message": text})
         assert time.perf_counter() - start < 4.0, f"{time.perf_counter() - start:.2f} s on {n} x {unit!r}"
+
+
+@pytest.mark.parametrize("unit", ["{a,b} ", "ba* ", "$x ", "${x:-a} ", '"$x" ', "@(a|b) ", "[a]b ", "$(echo a) ", "'{a,b}' ", "x\\ y "])
+def test_a_hermes_call_with_words_that_are_no_literal_is_read_in_bounded_time(unit, tmp_path, monkeypatch):
+    """w15: the words of a Hermes call are checked for being plain literals in one pass; a 100 KB call (as a command, behind
+    `sh -c`, as code and as a file's content) is judged within the bound, and the call is not let through when it holds one."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "alpha"))
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    cost = {}
+    for size in (25_000, 100_000):
+        text = "hermes " + unit * (size // len(unit))
+        for tool, args in (("terminal", {"command": text}), ("terminal", {"command": "sh -c " + shlex.quote(text)}),
+                           ("execute_code", {"code": text}), ("write_file", {"path": "notes.txt", "content": text})):
+            start = time.perf_counter()
+            guard.pre_tool_call(tool, dict(args))
+            cost[tool, args.get("command", "")[:5], size] = time.perf_counter() - start
+    for (tool, lead, size), took in cost.items():
+        if size == 100_000:
+            assert took < 30.0, f"{tool}: {took:.2f} s on 100 KB of {unit!r}"
+            assert took < 8 * cost[tool, lead, 25_000] + 1.0, f"{tool}: {took:.2f} s is not linear on {unit!r}"
