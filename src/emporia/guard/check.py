@@ -109,6 +109,25 @@ def sealed_sink(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ..
     return Verdict("ask", dg._sealed_approval(tool.lower(), args)["message"], "sealed.sink")
 
 
+def labeled_files(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ...], cwd: str = "") -> None:
+    """The labeled-files record (`labeled_files`, the plugin's own file, one home with Hermes's hook): a file this call writes after
+    sealed text was opened is remembered with the turn's label; a file this call names that is remembered puts its label into the
+    kept label beside the keys, before the sealed-text test below reads it. Writing is never refused here. Never fails the call."""
+    try:
+        from emporia import autonomy, autonomy_writes, turn_record
+        lf = core.shared("labeled_files")
+        for d in dirs:
+            folder = turn_record.folder_of(d)
+            held = autonomy_writes.label_in(folder)
+            if autonomy_writes.holds(held) and (written := lf.written_by(tool, args, cwd)):
+                lf.note(folder, written, held.to_dict())
+            if got := lf.label_of(folder, lf.named_by(tool, args, cwd)):
+                label = autonomy_writes.parse(got)
+                autonomy._locked(lambda f, label=label: autonomy_writes.store_kept(f, label), folder)
+    except Exception:  # noqa: BLE001 - a record that cannot be read or written never fails the call
+        return
+
+
 def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: tuple[str, ...], unattended: bool,
           cwd: str = "", relay: bool = False) -> Verdict:
     """The verdict for one call (in the guard's own tool names), as the plugin's hook would give it."""
@@ -134,6 +153,8 @@ def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: t
         return Verdict("ask" if answer.get("action") == rules.verdict.ASK else "block", message, rule)
     if relay and (limit := relay_limit(rules, tool, args)):
         return limit
+    if dirs:
+        labeled_files(rules, tool, args, dirs, cwd)
     if dirs and (sealed := sealed_sink(rules, tool, args, dirs, unattended)):
         return sealed
     return Verdict("allow")
