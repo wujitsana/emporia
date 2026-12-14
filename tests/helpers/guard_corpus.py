@@ -28,7 +28,7 @@ TOKEN = "{R}"
 #: the memory of every path it lists), so a baseline of an older guard leaves these rows out.
 WALKS_THE_DISK = re.compile(r"(?:/[^/\s]*[*?\[][^/\s]*){3}")
 STRING_TOOLS = (("terminal", "command"), ("execute_code", "code"), ("write_file", "content"))
-CORPUS_FILES = ("strings", "review-217", "review-216", "everyday", "matrix")
+CORPUS_FILES = ("strings", "review-217", "review-216", "everyday", "matrix", "w15")
 #: The guard tests whose string constants make up `strings.jsonl` (the corpus tests themselves are not among them).
 TEST_GLOB = ("tests/test_key_guard*.py", "tests/test_guard_facts.py")
 

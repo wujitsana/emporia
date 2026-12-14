@@ -105,9 +105,19 @@ COMMAND_WORD_ROWS = ("{hermes,} backup", "hermes{,} backup", "{hermes,backup}", 
 FREE_ROWS = ("ls *.txt", "echo {a,b}", "cat $FILE", 'for f in *.md; do wc -l "$f"; done', "echo hermes is great")
 
 
+def command_word_calls():
+    return [(f"{r}|{j}", "terminal", {"command": c.format(c=r, q=shlex.quote(r))})
+            for r in COMMAND_WORD_ROWS for j, c in enumerate(VAR_CARRIERS)]
+
+
+def free_calls():
+    plain = ("hermes status", "hermes cron list", "hermes 'ba*'", 'hermes "{backup,}"', "hermes '$x'",
+             "hermes status 2>&1 | head -5", "echo {a,b} | hermes status", "hermes status --help")
+    return [(f"free|{r}", "terminal", {"command": r}) for r in FREE_ROWS + plain]
+
+
 def test_a_command_word_that_is_no_literal_in_a_text_that_names_hermes_is_never_let_through(guard, world, monkeypatch):
-    calls = [(f"{r}|{j}", "terminal", {"command": c.format(c=r, q=shlex.quote(r))})
-             for r in COMMAND_WORD_ROWS for j, c in enumerate(VAR_CARRIERS)]
+    calls = command_word_calls()
     assert not allowed(guard, calls)
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
     assert all((guard.pre_tool_call(t, dict(a)) or {}).get("action") == "block" for _n, t, a in calls)

@@ -46,6 +46,7 @@ def build(base: Path) -> dict[str, list[dict]]:
     from tests import test_key_guard_matrix as matrix
     from tests import test_key_guard_review_216 as r216
     from tests import test_key_guard_shape as shape
+    from tests import test_key_guard_w15 as w15
     worlds = gc.build_worlds(base)
     plain, spaced = worlds["plain"], worlds["spaced"]
     os.environ["HERMES_HOME"] = plain.H                      # the matrix spells the home variable by this
@@ -72,6 +73,9 @@ def build(base: Path) -> dict[str, list[dict]]:
     add("everyday", "row", "plain", shape.everyday_rows(s) + shape.speed_bump_rows(s))
     add("review-216", "row", "plain", r216.all_rows(s))
     refuse = lambda r: "REFUSE"
+    add("w15", "w15", "plain", [(n, t, a, "") for n, t, a in w15.non_literal_calls() + w15.variable_calls() + w15.command_word_calls()],
+        refuse)
+    add("w15", "w15free", "plain", [(n, t, a, "") for n, t, a in w15.free_calls()], lambda r: "ALLOW")
     add("matrix", "matrix", "plain", [(n, t, a, "") for n, t, a in matrix.matrix(s)], refuse)
     add("matrix", "media", "plain", [(n, t, a, "") for n, t, a in matrix.media_calls(s)], refuse)
     add("matrix", "deeper", "plain", [(n, t, a, "") for n, t, a in matrix.deeper(s)], refuse)

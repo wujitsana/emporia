@@ -1424,6 +1424,15 @@
 {"text":" s on "}
 {"text":" characters of "}
 {"text":" ms -> "}
+{"text":"{a,b} "}
+{"text":"ba* "}
+{"text":"${x:-a} "}
+{"text":"\"$x\" "}
+{"text":"@(a|b) "}
+{"text":"[a]b "}
+{"text":"$(echo a) "}
+{"text":"'{a,b}' "}
+{"text":"x\\ y "}
 {"text":"sudo -x -x ..."}
 {"text":"hermes -p -p ... (an argument does not start with -)"}
 {"text":"hermes -p NAME -p NAME ..."}
@@ -1532,6 +1541,8 @@
 {"text":"/*/skills/*/SKILL.md"}
 {"text":"some_tool"}
 {"text":" s on 2000 x "}
+{"text":" s on 100 KB of "}
+{"text":" s is not linear on "}
 {"text":" -E env"}
 {"text":" --foreground -s KILL"}
 {"text":" -u timeout -k 5"}
@@ -1545,6 +1556,7 @@
 {"text":"/home/u/.hermes/skills/s"}
 {"text":"/SKILL.md"}
 {"text":"/srv/w"}
+{"text":"sh -c "}
 {"text":" -s timeout"}
 {"text":")?)*|hermes(?:\\s+(?:-p|--profile)(?:=|\\s+)"}
 {"text":"x y z "}
@@ -1639,7 +1651,6 @@
 {"text":"jobs"}
 {"text":"cron folder"}
 {"text":"keys holder"}
-{"text":"sh -c "}
 {"text":"keys folder"}
 {"text":"keys glob"}
 {"text":"keys dot dot"}
@@ -3695,3 +3706,70 @@
 {"text":"sh <<-'EOF'\n"}
 {"text":"echo EMPORIA_TEMPO_RPC_URL=https://rpc.example >> .env"}
 {"text":"=eip155:84532 >> .env"}
+{"text":"hermes ba{ckup,x}"}
+{"text":"hermes {backup,}"}
+{"text":"hermes {,}backup"}
+{"text":"hermes b{a,}ckup -o /work/x.zip"}
+{"text":"hermes {setup,}"}
+{"text":"hermes {uninstall,}"}
+{"text":"hermes pro{file,} export alpha"}
+{"text":"hermes profile {delete,} alpha"}
+{"text":"hermes pairing {approve,} x y"}
+{"text":"hermes dump --show-{keys,}"}
+{"text":"hermes approvals suggest --{apply,}"}
+{"text":"hermes $\"backup\""}
+{"text":"hermes ba*"}
+{"text":"hermes ?ackup"}
+{"text":"hermes [b]ackup"}
+{"text":"hermes ${x:-backup}"}
+{"text":"hermes $(echo backup)"}
+{"text":"hermes @(backup)"}
+{"text":"hermes +(backup)"}
+{"text":"hermes !(x)"}
+{"text":"hermes {1..3}"}
+{"text":"hermes ~/backup"}
+{"text":"hermes \"$ZZ\""}
+{"text":"hermes b?ckup"}
+{"text":"hermes ba[c]kup"}
+{"text":"hermes setup {a,b}"}
+{"text":"hermes --yolo {a,b}"}
+{"text":"hermes cron create $X"}
+{"text":"sh -c {q}"}
+{"text":"( {c} )"}
+{"text":"x=1 {c}"}
+{"text":"echo a && {c}"}
+{"text":"{{ {c}; }}"}
+{"text":"bash -c {q}"}
+{"text":"eval {q}"}
+{"text":"x=backup; x=status hermes \"$x\""}
+{"text":"x=backup; x=status hermes $x"}
+{"text":"export x=backup; x=status hermes \"$x\""}
+{"text":"x=setup; x=status hermes \"$x\""}
+{"text":"x=backup; y=1 x=status hermes \"$x\""}
+{"text":"x=backup; hermes \"$x\""}
+{"text":"x=backup; hermes $x"}
+{"text":"x=setup\nhermes $x"}
+{"text":"export x=uninstall; hermes $x"}
+{"text":"{hermes,} backup"}
+{"text":"hermes{,} backup"}
+{"text":"{hermes,backup}"}
+{"text":"/opt/hermes/.venv/bin/herm?s backup"}
+{"text":"/opt/hermes/.venv/bin/herm*s backup"}
+{"text":"${H:-hermes} backup"}
+{"text":"@(hermes) backup"}
+{"text":"IFS=_; c=hermes_backup; $c"}
+{"text":"ls *.txt"}
+{"text":"cat $FILE"}
+{"text":"for f in *.md; do wc -l \"$f\"; done"}
+{"text":"echo hermes is great"}
+{"text":"import subprocess\nsubprocess."}
+{"text":"run(%r)"}
+{"text":"hermes 'ba*'"}
+{"text":"hermes \"{backup,}\""}
+{"text":"hermes '$x'"}
+{"text":"hermes status 2>&1 | head -5"}
+{"text":"echo {a,b} | hermes status"}
+{"text":"hermes status --help"}
+{"text":"backup"}
+{"text":"{backup,}"}
+{"text":"free|"}

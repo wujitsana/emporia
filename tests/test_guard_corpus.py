@@ -117,7 +117,7 @@ def guard(request, monkeypatch):
     return mod
 
 
-@pytest.mark.parametrize("kind", ["review-217", "review-216", "everyday"])
+@pytest.mark.parametrize("kind", ["review-217", "review-216", "everyday", "w15"])
 def test_each_review_row_gets_the_verdict_its_table_gives_it(guard, worlds, kind, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", worlds["plain"].H)
     rows = gc.read_rows(kind)

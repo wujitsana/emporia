@@ -807,25 +807,61 @@ def is_opaque(src: str) -> bool:
     return i >= 0 and ("," in text[i:] or ".." in text[i:])
 
 
+_GAP = re.compile(r"\s+|\S+")
+
+
 def opaque_words(text: str) -> list[bool]:
-    """One flag per word of `text` (`lex`'s words): whether it is no plain literal (`is_opaque`)."""
+    """One flag per word of `text`, whether it is no plain literal (`is_opaque`). Words are cut at blanks outside quotes, as
+    `shlex.split` cuts them (an operator sign glued to a word belongs to it; one on its own is a word with no flag), so the
+    list lines up with `words` when that read the same text."""
     toks, _ = lex(text)
-    return [is_opaque(text[t.start:t.end]) for t in toks if isinstance(t, Word)]
+    out: list[bool] = []
+    state = {"open": False, "flag": False}
+
+    def close() -> None:
+        if state["open"]:
+            out.append(state["flag"])
+            state["open"] = state["flag"] = False
+
+    def gap(piece: str) -> None:
+        for m in _GAP.finditer(piece):
+            if m.group()[0].isspace():
+                close()
+            else:
+                state["open"] = True
+
+    pos = 0
+    for t in toks:
+        if not isinstance(t, Word):
+            continue
+        gap(text[pos:t.start])
+        state["open"] = True
+        state["flag"] = state["flag"] or is_opaque(text[t.start:t.end])
+        pos = t.end
+    gap(text[pos:])
+    close()
+    return out
 
 
 _ASSIGN_WORD = re.compile(r"[A-Za-z_]\w*\+?=")
 
 
-def prefix_assignments(text: str) -> set[int]:
+def prefix_assignments(text: str, depth: int = 0, base: int = 0, out: set[int] | None = None) -> set[int]:
     """The start offsets (in `text`) of each assignment word that has another word after it in its command: `x=1 cmd`,
     `x=1 y=2`. Such an assignment is a prefix of that command (the shell expands the command's words before it takes
-    effect), where a bare `x=1` or `export x=1` sets a variable for what follows."""
-    out: set[int] = set()
+    effect), where a bare `x=1` or `export x=1` sets a variable for what follows. A word that is one quoted text
+    (`sh -c 'x=1 cmd'`) is read the same way, `MAX_DEPTH` deep."""
+    out = set() if out is None else out
     for stmt in parse(text).statements:
         words = stmt.words
-        for w in words[:-1]:
-            if w.start >= 0 and _ASSIGN_WORD.match(text, w.start, w.end):
-                out.add(w.start)
+        for i, w in enumerate(words):
+            if w.start < 0:
+                continue
+            src = text[w.start:w.end]
+            if i < len(words) - 1 and _ASSIGN_WORD.match(src):
+                out.add(base + w.start)
+            elif depth < MAX_DEPTH and len(src) > 2 and src[0] in "'\"" and src[-1] == src[0] and any(c in src for c in " ;\n"):
+                prefix_assignments(src[1:-1], depth + 1, base + w.start + 1, out)
     return out
 
 
