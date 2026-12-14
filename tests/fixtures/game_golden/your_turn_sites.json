@@ -2,6 +2,7 @@
 "dice_first_bid_hands_over_to_the_creator": {
 "after_first_bid": [
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "bid",
 "agent_id": "<first>"
@@ -15,6 +16,7 @@
 ],
 "after_second_bid": [
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "bid",
 "agent_id": "<second>"
@@ -30,6 +32,7 @@
 "dice_reveal_after_the_call": {
 "after_first_bid": [
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "bid",
 "agent_id": "<first>"
@@ -43,6 +46,7 @@
 ],
 "after_liar": [
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "bid",
 "agent_id": "<second>"
@@ -95,6 +99,7 @@
 ],
 "start": [
 {
+"due_at": "<time>",
 "module_type": "emporia:liars-dice:v1",
 "session_id": "<sid>",
 "step_number": 0,
@@ -102,6 +107,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "module_type": "emporia:liars-dice:v1",
 "session_id": "<sid>",
 "step_number": 0,
@@ -109,6 +115,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "module_type": "emporia:liars-dice:v1",
 "session_id": "<sid>",
 "step_number": 0,
@@ -165,6 +172,7 @@
 "simultaneous_start_and_phase_change": {
 "after_commits": [
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<a>"
@@ -176,6 +184,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<b>"
@@ -187,6 +196,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<c>"
@@ -198,6 +208,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<d>"
@@ -209,6 +220,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<d>"
@@ -220,6 +232,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<d>"
@@ -231,6 +244,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "commit",
 "agent_id": "<d>"
@@ -244,6 +258,7 @@
 ],
 "after_reveals": [
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "reveal",
 "agent_id": "<a>"
@@ -255,6 +270,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "reveal",
 "agent_id": "<b>"
@@ -266,6 +282,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "last_action": {
 "action_type": "reveal",
 "agent_id": "<c>"
@@ -279,6 +296,7 @@
 ],
 "start": [
 {
+"due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
@@ -286,6 +304,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
@@ -293,6 +312,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
@@ -300,6 +320,7 @@
 "type": "your_turn"
 },
 {
+"due_at": "<time>",
 "module_type": "emporia:two-thirds:v2",
 "session_id": "<sid>",
 "step_number": 0,
@@ -326,6 +347,7 @@
 "told_when_open": {
 "told": [
 {
+"due_at": "<time>",
 "module_type": "emporia:bargain:v2",
 "session_id": "<sid>",
 "step_number": 0,
