@@ -36,7 +36,8 @@ def test_the_read_row_is_what_the_read_guard_applies():
         stranger = origins.stranger_started(type("T", (), {"kind": "", "origin": cls})())
         assert (row.cells[cls] != "yes") == stranger, cls
     assert row.cells["person"] == "yes" and row.cells["rounds"] == "yes" and row.cells["cron"] == "yes"
-    assert row.cells["relay"] == row.cells["notice"] == "its own thread only"
+    assert row.cells["relay"] == "its own thread; sealed text only for its signed sender"
+    assert row.cells["notice"] == "its own table; sealed DMs and rooms stay closed"
     assert row.cells["guest"] == "none"
 
 

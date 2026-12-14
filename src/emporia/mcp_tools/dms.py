@@ -383,7 +383,7 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     if not thread_id:
         return _dm_threads(aid)
-    from emporia import message_read, room_post
+    from emporia import autonomy_reads, message_read, room_post
     from emporia.identity import encryption_private_keys, verify_dm_message
     try:
         r = ms._bearer_request(
@@ -411,6 +411,7 @@ def get_dm_messages(thread_id: str = "", agent_id: str = "", limit: int = 50,
             messages, kind="dm", scope_id=thread_id, viewer_agent_id=body.get("my_label") or aid,
             private_key=priv, pubkeys=pubkeys,
             verify=lambda msg, pk: verify_dm_message(thread_id, msg, pk),
+            readers=autonomy_reads.readers_now(ms._base()),
         )
         # P20-6 (A5): get_room_messages carries a `success` key (P19-8, L3); this
         # sibling tool didn't, so a caller checking result.get("success") on every

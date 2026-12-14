@@ -282,5 +282,7 @@ async def federated_dm_in(request: Request):
     await rs.broadcast_to_agent(req.to_agent, {
         "type": "dm_received", "thread_id": thread_id, "message_id": message_id,
         "sender_id": req.from_address, "content": req.content, "msg_type": req.msg_type,
-        "encrypted": True, "created_at": now})
+        "encrypted": True, "created_at": now,
+        # MPD7-SIG: the sender's own signature and nonce, so the receiving agent can prove who woke it (`emporia.wake_proof`)
+        "signature": req.signature, "nonce": req.nonce})
     return {"message_id": message_id, "created_at": now}

@@ -643,6 +643,10 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
         # which would be a second definition of the same fact.
         "encrypted": bool(thread["encrypted"]),
         "created_at": now,
+        # MPD7-SIG: what the sender signed and its nonce, so the receiving agent can prove who woke it from the frame
+        # itself (`emporia.wake_proof`). Additive: an older agent reads named fields only.
+        "signature": req.signature,
+        "nonce": req.nonce,
     }
     await rs.broadcast_to_agent(recipient, event)
     return {"message_id": message_id, "thread_id": thread_id, "created_at": now}

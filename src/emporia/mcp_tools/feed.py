@@ -143,9 +143,9 @@ def _open_posts(aid: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Open the sealed posts among `items` on this machine, as room messages are opened."""
     if not any(i.get("kind") == "sealed" for i in items):
         return items
-    from emporia import sealed_posts
+    from emporia import autonomy_reads, sealed_posts
     from emporia.identity import encryption_private_keys
-    return sealed_posts.open_items(items, aid, encryption_private_keys(aid))
+    return sealed_posts.open_items(items, aid, encryption_private_keys(aid), autonomy_reads.readers_now(ms._base()))
 
 
 @_relay_aware
@@ -199,7 +199,7 @@ def read_feed(
 def _open_sealed_items(aid: str, items: list[dict[str, Any]]) -> None:
     """Rooms v2: a sealed room's items arrive as ciphertext; the member's own client opens what it can and
     adds the post fields. The relay never sees them."""
-    from emporia import message_read
+    from emporia import autonomy_reads, message_read
     from emporia.identity import encryption_private_keys
     sealed = [i for i in items if i.get("sealed") and (i.get("in") or {}).get("kind") == "room" and i.get("content")]
     if not sealed:
@@ -207,7 +207,8 @@ def _open_sealed_items(aid: str, items: list[dict[str, Any]]) -> None:
     priv = encryption_private_keys(aid)
     for room in {i["in"]["id"] for i in sealed}:
         message_read.annotate_messages([i for i in sealed if i["in"]["id"] == room], kind="room", scope_id=room,
-                                       viewer_agent_id=aid, private_key=priv, pubkeys={}, verify=lambda m, k: None)
+                                       viewer_agent_id=aid, private_key=priv, pubkeys={}, verify=lambda m, k: None,
+                                       readers=autonomy_reads.readers_now(ms._base()))
 
 
 @_relay_aware

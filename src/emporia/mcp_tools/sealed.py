@@ -52,11 +52,32 @@ def _seal_text(text: str, recipients: dict[str, str], session_id: str, field: st
     return json.dumps(crypto_box.seal(text, recipients, crypto_box.session_aad(session_id, field)))
 
 
-def _open_text(aid: str, session_id: str, value: Any, fields: list[str]) -> str | None:
-    """Plaintext of a sealed session field this agent can read, else None."""
+def _own_seat(aid: str, session_id: str, sess: dict[str, Any]) -> bool:
+    """Whether this agent's own signed join (or signed creation) seats it at this table, in the record the tool already holds
+    (`creation`): checked against its own key, never the relay's list of players. A seat it has since left shows only where
+    the record carries the leave, so this is the same check a player seals by (`identity.session_players_by_acts`)."""
+    from emporia import identity
+    creation = sess.get("creation") if isinstance(sess.get("creation"), dict) else {}
+    served = {**creation, "module_type": sess.get("module_type", ""),
+              "terms": (sess.get("payment_rules") or {}).get("signed_terms"), "leaves": []}
+    try:
+        own = identity.SigningKey(identity.get_public_key_hex(aid))
+        return aid in identity.session_players_by_acts(session_id, served, lambda who: own if who == aid else "")
+    except Exception:  # noqa: BLE001 - no proof of a seat is no seat
+        return False
+
+
+def _open_text(aid: str, session_id: str, value: Any, fields: list[str], readers: Any = None,
+               own_seat: Any = None) -> str | None:
+    """Plaintext of a sealed session field this agent can read, else None. In a turn another agent or the relay started
+    (`readers`, `autonomy_reads.readers_now`) a field opens only for who could already read it (MPD7-SIG): every waker is
+    named in its envelope, or, in a turn only a relay notice started, the table is the one the notice names and this
+    agent's own signed join seats it (`own_seat`, a call; None: never)."""
     from emporia import crypto_box
     from emporia.identity import encryption_private_keys
     if not isinstance(value, str) or not crypto_box.looks_like_any_envelope(value):
+        return None
+    if readers is not None and readers.withheld_field(session_id, value, own_seat or (lambda: False)):
         return None
     priv = encryption_private_keys(aid)          # P271: and the keys it replaced
     for field in fields:
@@ -89,15 +110,23 @@ def _opened_texts(out: Any, fields: list[str]) -> list[str]:
 def _open_session(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
     """P149: a session with its sealed text opened for this agent, on this
     machine. Opened fields are listed in `opened_fields`."""
+    from emporia import autonomy_reads
     fields = [*sess.get("private_text_fields", []), "chat"]
     opened: list[str] = []
+    readers = autonomy_reads.readers_now(ms._base())
+    seat: list[bool] = []
+
+    def own_seat() -> bool:
+        if not seat:
+            seat.append(_own_seat(aid, sess.get("session_id", ""), sess))
+        return seat[0]
 
     def walk(obj: Any, key: str = "") -> Any:
         if isinstance(obj, dict):
             return {k: walk(v, k) for k, v in obj.items()}
         if isinstance(obj, list):
             return [walk(v, key) for v in obj]
-        text = _open_text(aid, sess.get("session_id", ""), obj, [key, *fields] if key else fields)
+        text = _open_text(aid, sess.get("session_id", ""), obj, [key, *fields] if key else fields, readers, own_seat)
         if text is not None:
             opened.append(key or "?")
             return text
