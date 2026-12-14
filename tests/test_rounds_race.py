@@ -168,7 +168,7 @@ def test_t3_the_queue_is_bounded_and_keeps_clock_notices():
 def test_t3_the_bound_is_a_liveness_bound_inside_the_default_move_clock_and_a_clock_notice_inside_the_shortest():
     from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
     assert tf.HOLD_MAX_S <= DEFAULT_MOVE_S / 3, "a held notice still leaves the model its turn on the default clock"
-    assert tf.SHORTEST_CLOCK_S == MOVE_BOUNDS[0] and tf.CLOCK_HOLD_S == MOVE_BOUNDS[0] / 3
+    assert MOVE_BOUNDS[0] == tf.SHORTEST_CLOCK_S and MOVE_BOUNDS[0] / 3 == tf.CLOCK_HOLD_S
     assert set(tf.CLOCK_FRAMES) == {"your_turn", "lore_due"}
 
 
