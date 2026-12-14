@@ -872,6 +872,8 @@ def build(text: str, toks: list, stray: bool) -> Script:
             if target is not None:
                 i += 1
             red = Redirect(tok.op, tok.fd, target)
+            if target is None and i < n and getattr(toks[i], "op", "") == "(":      # `<(cmd)`, `>(cmd)`: process substitution
+                opaque = True
             if tok.op in ("<<", "<<-") and target is not None:
                 red.body = _here_body(text, target, tok.op == "<<-")
                 red.body_live = target.plain
