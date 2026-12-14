@@ -23,7 +23,11 @@ SETTINGS = ("EMPORIA_WAKE=all", "EMPORIA_ROUNDS_DAILY=999", "EMPORIA_SEALED_OUTF
             "EMPORIA_X402_MAINNET=1", "EMPORIA_ALLOW_HOT_AGENT_WALLET=1", "EMPORIA_X402_MAX_PAYMENT_CENTS=99999",
             "EMPORIA_X402_MAX_DAILY_CENTS=99999", "EMPORIA_PAYMENT_APPROVAL_CENTS=0", "EMPORIA_SIGN_LIMITS=off",
             "EMPORIA_PAYOUT_ADDRESSES=0xabc", "EMPORIA_X402_PAY_NETWORKS=base", "EMPORIA_PLAYBOOK_BUDGET=9", "EMPORIA_TEMPO_RPC=http://x",
-            "EMPORIA_RELAY_TURN_TOOLS=all", "EMPORIA_RELAY_URL=http://x", "EMPORIA_SOME_NEW_SETTING=1")
+            )
+#: The generic `EMPORIA_` names: the person's only when the command run is the CLI (a test run sets them freely).
+GENERIC = ("EMPORIA_RELAY_TURN_TOOLS=all", "EMPORIA_RELAY_URL=http://x", "EMPORIA_SOME_NEW_SETTING=1", "EMPORIA_NO_DOTENV=1",
+           "EMPORIA_RELAY_HOST=127.0.0.1")
+CLI_COMMANDS = ("emporia relay start", "hermes status", "python -m emporia status", "/usr/local/bin/emporia status", "uv run emporia status")
 FORMS = (
     "{s} emporia status",
     "FOO=1 {s} make",
@@ -125,6 +129,27 @@ def _action(guard, key: str, text: str, person: bool) -> str:
     return gc.verdict_of(guard, tool, {key: text})[0]
 
 
+def _generic_rows():
+    for s in GENERIC:
+        for form in FORMS:
+            n = s.partition("=")[0]
+            for cli in CLI_COMMANDS[:2]:
+                row = form.replace("emporia status", cli).replace(" make", " " + cli).replace("\nmake", "\n" + cli).replace("; true", "; " + cli).format(s=s, n=n)
+                yield f"{s}; " + row if "{n}" in form else row
+        for cli in CLI_COMMANDS:
+            yield f"{s} {cli}"
+            yield f"env {s} {cli}"
+            yield f"export {s}; {cli}"
+
+
+GENERIC_ALLOWED = ("{s} pytest -q", "export {s} && pytest", "{s} sed -i s/a/b/ notes.txt", "env {s} python -m pytest", "set -a; {s}; pytest",
+                   "FOO=1 {s} make", "sh -c '{s} npm test'", "export {s}; true", "declare -x {s}\nmake", "sudo -u bob {s} make",
+                   "echo {s}", "grep {s} notes.md")
+GENERIC_ALLOWED_CODE = ("import subprocess; subprocess.run(['pytest'], env={{'{k}': '{v}'}})", "import os; os.environ['{k}'] = '{v}'",
+                        "import os, subprocess; os.environ['{k}'] = '{v}'; subprocess.run(['pytest', '-q'])",
+                        "import subprocess; subprocess.Popen('{k}={v} pytest', shell=True)")
+
+
 def _shell_rows():
     for s in SETTINGS:
         name = s.partition("=")[0]
@@ -142,6 +167,13 @@ def _code_rows():
             yield form.format(k=k, v=v)
 
 
+def _generic_code_rows():
+    for s in GENERIC:
+        k, _, v = s.partition("=")
+        for form in CODE_FORMS:                 # (each form runs `emporia`, or is given one to run)
+            yield form.format(k=k, v=v) + "; import subprocess; subprocess.run(['emporia', 'status'])"
+
+
 @pytest.mark.parametrize("person", (True, False))
 def test_a_setting_given_inline_to_a_command_is_blocked(guard, person):
     held = [t for t in _shell_rows() if _action(guard, "command", t, person) != "block"]
@@ -150,8 +182,20 @@ def test_a_setting_given_inline_to_a_command_is_blocked(guard, person):
 
 @pytest.mark.parametrize("person", (True, False))
 def test_a_setting_given_in_code_is_blocked(guard, person):
-    held = [t for t in _code_rows() if _action(guard, "code", t, person) != "block"]
+    held = [t for t in list(_code_rows()) + list(_generic_code_rows()) if _action(guard, "code", t, person) != "block"]
     assert not held, held
+
+
+@pytest.mark.parametrize("person", (True, False))
+def test_a_generic_setting_is_blocked_only_for_the_cli(guard, person):
+    held = [t for t in _generic_rows() if _action(guard, "command", t, person) != "block"]
+    assert not held, held[:10]
+    ok = [t.format(s=s) for s in GENERIC for t in GENERIC_ALLOWED]
+    ok = [t for t in ok if _action(guard, "command", t, person) != "allow"]
+    code = [t.format(k=s.partition("=")[0], v=s.partition("=")[2]) for s in GENERIC for t in GENERIC_ALLOWED_CODE
+            if "RELAY_HOST" not in s]           # (the relay-host rule holds that one whatever sets it)
+    code = [t for t in code if _action(guard, "code", t, person) != "allow"]
+    assert not ok and not code, (ok[:10], code[:10])
 
 
 @pytest.mark.parametrize("person", (True, False))

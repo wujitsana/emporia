@@ -43,7 +43,12 @@ PLACES = ("EMPORIA_KEYS_DIR", "EMPORIA_DOTENV", "HERMES_HOME")
 #: mainnet switch, and every other `EMPORIA_` name (`ANY_SETTING`, bar `AGENT_WRITABLE`), with the three places.
 _ALT = "|".join((*_names.PERSON_SETTINGS, *_names.HERMES_SWITCHES, *_names.LIMIT_SETTINGS, *_names.MAINNET_SETTING,
                  _names.ANY_SETTING, *PLACES))
-_NAME = re.compile(rf"(?:{_ALT})", re.I)
+#: Two classes. The named ones (the person's settings, Hermes's switches, the limits, mainnet, the places) are the person's
+#: given to any command. The generic `EMPORIA_` names are the person's only handed to the CLI itself (`EMPORIA_NO_DOTENV=1
+#: pytest -q` is a test run, not a setting of the agent).
+_NAMED = re.compile("(?:" + "|".join((*_names.PERSON_SETTINGS, *_names.HERMES_SWITCHES, *_names.LIMIT_SETTINGS,
+                                      *_names.MAINNET_SETTING, *PLACES)) + ")", re.I)
+_GENERIC = re.compile(_names.ANY_SETTING, re.I)
 _MAX_NAME = 100
 _MAX_DEPTH = _sr.MAX_DEPTH
 
@@ -70,7 +75,8 @@ _LAUNCHERS = {
     "xargs": frozenset({"-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"}), "watch": frozenset({"-n", "-d"}),
 }
 _NEEDS_A_WORD = frozenset({"timeout"})            # `timeout 5 cmd`: a duration comes before the command
-_DUMB = re.compile(rf"(?:^|[;&|(\n{{\x60]|\$\()\s*(?:\w+=\S*\s+)*(?:{_ALT})\+?=", re.I)
+_NAMED_ALT = "|".join((*_names.PERSON_SETTINGS, *_names.HERMES_SWITCHES, *_names.LIMIT_SETTINGS, *_names.MAINNET_SETTING, *PLACES))
+_DUMB = re.compile(rf"(?:^|[;&|(\n{{\x60]|\$\()\s*(?:\w+=\S*\s+)*(?:{_NAMED_ALT})\+?=", re.I)
 #: A settings file's text handed to `export` or `eval` through a substitution: the file's lines become settings.
 _ENV_TOKEN = re.compile(r"[^\s'\")(" + _sr.TICK + r"|;&<>]*\.env\b|\.hermes\S*|HERMES_HOME\S*")
 _ENV_FILE_LOADED = re.compile(r"\b(?:export|eval|declare|typeset)\b[^\n]{0,200}?(?:\$\(|" + _sr.TICK + r")[^\n)" + _sr.TICK + r"]{0,300}?\.env\b", re.I)
@@ -100,11 +106,28 @@ def _same(name: str, value: str) -> bool:
         return False
 
 
-def _person(name: str, value: str) -> bool:
-    """Whether `NAME=value` is a person's setting set for the command (a place only when it points elsewhere)."""
-    if len(name) > _MAX_NAME or not _NAME.fullmatch(name):
+def _person(name: str, value: str, cli: bool = False) -> bool:
+    """Whether `NAME=value` is a person's setting set for a command (a place only when it points elsewhere; a generic
+    `EMPORIA_` name only when `cli`: the command is the CLI)."""
+    if len(name) > _MAX_NAME:
         return False
-    return not (name in PLACES and _same(name, value))
+    if _NAMED.fullmatch(name):
+        return not (name in PLACES and _same(name, value))
+    return cli and bool(_GENERIC.fullmatch(name))
+
+
+def _is_cli(vals: list[str], at) -> bool:
+    """Whether the command word at `at` is the CLI: `emporia`, `hermes`, a path ending in one, an entry point named for
+    one (`emporia-mcp`), or `python -m emporia...` / `python -m hermes_cli...`."""
+    if at is None:
+        return False
+    base = os.path.basename(vals[at]).lower()
+    if base.startswith(("emporia", "hermes")):
+        return True
+    rest = vals[at + 1:]
+    if base in _RUNNERS and any(os.path.basename(a).lower().startswith(("emporia", "hermes")) for a in rest):
+        return True                                # a runner in front of the CLI
+    return any(a == "-m" and k + 1 < len(rest) and rest[k + 1].lower().startswith(("emporia", "hermes")) for k, a in enumerate(rest))
 
 
 def _skip_launcher(vals: list[str], i: int, payloads: list[str]) -> int:
@@ -150,6 +173,7 @@ def _lead(vals: list[str]):
 
 
 _CLIS = frozenset({"emporia", "hermes"})
+_RUNNERS = frozenset({"uv", "uvx", "poetry", "pipx", "pdm", "rye", "npx"})
 _CONTAINER_ENV = re.compile(r"(?:-[A-Za-z]*e|--env)(?:=(.*))?\Z", re.S)
 #: A profile's own files: anything under a `.hermes` folder, and what sits directly in a profile's home (`profiles/NAME/.env`,
 #: the active `HERMES_HOME`) or is the active `.env`. (A project that lives inside a profile's folder is not the profile's.)
@@ -194,7 +218,7 @@ def _container_env(vals: list[str], at) -> bool:
         else:
             e = _CONTAINER_ENV.match(a)
             m = _ASSIGN.match(e.group(1) if e and e.group(1) else args[k + 1] if e and k + 1 < len(args) else "")
-        if m and _person(m.group(1), m.group(2)):
+        if m and _person(m.group(1), m.group(2), True):
             return True
     return False
 
@@ -205,7 +229,7 @@ def _piped_assignment(vals: list[str], at, nxt: list[str]) -> bool:
         return False
     if os.path.basename(nxt[0]).lower() != "xargs" or not _runs_cli(nxt):
         return False
-    return any((m := _ASSIGN.match(a)) and _person(m.group(1), m.group(2)) for a in vals[at + 1:])
+    return any((m := _ASSIGN.match(a)) and _person(m.group(1), m.group(2), True) for a in vals[at + 1:])
 
 
 def _stmt_vals(stmt, keeps) -> list[str]:
@@ -250,7 +274,7 @@ def _in(spans, pos: int) -> bool:
 def _scan(script, depth: int, spans_out: list | None = None) -> bool:
     keeps = _sr.KEEPS_START | {"{"}
     assigned: set[str] = set()
-    allexport = pending = False
+    allexport = pending = pending_cli = False
     spans = _data_spans(script, keeps)
     if spans_out is not None:
         spans_out.extend(spans)
@@ -265,7 +289,10 @@ def _scan(script, depth: int, spans_out: list | None = None) -> bool:
         if pending:                                   # a name exported before, and now a statement that gets it
             return True
         hits, at, bare, payloads = _lead(vals)
-        if any(_person(name, value) for name, value in hits):
+        if pending_cli and _is_cli(vals, at):         # (a generic name: only the CLI gets it)
+            return True
+        cli = _is_cli(vals, at)
+        if any(_person(name, value, cli) for name, value in hits):
             return True
         if _container_env(vals, at) or (stmt.end in ("|", "|&") and idx + 1 < len(stmts)
                                         and _piped_assignment(vals, at, _stmt_vals(stmts[idx + 1], keeps))):
@@ -277,6 +304,8 @@ def _scan(script, depth: int, spans_out: list | None = None) -> bool:
             assigned.add(name)
             if allexport and _person(name, value):    # `set -a; NAME=x; cmd`
                 pending = True
+            elif allexport and _person(name, value, True):
+                pending_cli = True
         if at is None:
             continue
         cmd, args = os.path.basename(vals[at]).lower(), vals[at + 1:]
@@ -287,8 +316,12 @@ def _scan(script, depth: int, spans_out: list | None = None) -> bool:
                 m = _ASSIGN.match(a)
                 if m and _person(m.group(1), m.group(2)):
                     pending = True
+                elif m and _person(m.group(1), m.group(2), True):
+                    pending_cli = True
                 elif not m and a in assigned and _person(a, ""):
                     pending = True                    # `NAME=x; export NAME`
+                elif not m and a in assigned and _person(a, "", True):
+                    pending_cli = True
         elif cmd == "set":
             for k, a in enumerate(args):
                 if _ALLEXPORT_ON.match(a) or (a == "-o" and args[k + 1:k + 2] == ["allexport"]) or a == "-oallexport":
@@ -342,9 +375,11 @@ _HANDS_ON = re.compile(r"\b(?:Popen|run|call|check_output|check_call|system|pope
 _VALUE_AFTER = re.compile(r"""\s*(?:\]\s*[-+|]?=|[:=,])?\s*(?:['"](?P<q>[^'"\n]{0,400})['"]|(?P<u>[^\s'";)\]]{0,400}))""")
 
 
-def _code_hit(m: re.Match, text: str) -> bool:
+def _code_hit(m: re.Match, text: str, launches: bool = False) -> bool:
     d = m.groupdict()
     name = d.get("q") or d.get("p") or d.get("u") or ""
+    if not _NAMED.fullmatch(name):
+        return launches and bool(_GENERIC.fullmatch(name))     # a generic name: only when the same code launches the CLI
     if name not in PLACES:
         return True
     v = _VALUE_AFTER.match(text, m.end())
@@ -374,10 +409,10 @@ def _code(text: str) -> bool:
             return True                          # a profile's own, or then the CLI runs with it
     if launches and (_COMPUTED.search(text) or (_BUILT_ENV.search(text) and _BUILT_BY_KEY.search(text))):
         return True                              # a name the text does not spell, and the CLI runs after it
-    if any(_code_hit(m, text) for m in _ASSIGN_KEY.finditer(text)):
+    if any(_code_hit(m, text, launches) for m in _ASSIGN_KEY.finditer(text)):
         return True
     if _HANDS_ON.search(text):
-        return any(_code_hit(m, text) for m in _LISTED_KEY.finditer(text))
+        return any(_code_hit(m, text, launches) for m in _LISTED_KEY.finditer(text))
     return False
 
 
