@@ -91,7 +91,8 @@ def sealed_sink(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ..
     (`desktop_guard._sealed_sink`); `EMPORIA_SEALED_OUTFLOW=open` lifts it. A label that cannot be read holds."""
     from emporia import autonomy_writes, turn_record
     dg = rules.desktop_guard
-    if _agent_setting(dirs, dg.SEALED_SETTING).lower() == "open" or not dg._sealed_sink(tool.lower(), tool, args):
+    if core.shared("sealed_rule").lifted(_agent_setting(dirs, core.shared("sealed_rule").SETTING)) \
+            or not dg._sealed_sink(tool.lower(), tool, args):
         return None
     held = None
     for d in dirs:
@@ -116,10 +117,12 @@ def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: t
                 return block(NO_AGENT, "guard.unwired")
         except Exception:  # noqa: BLE001 - a profile that cannot be named is no agent
             return block(NO_AGENT, "guard.unwired")
-    core.configure(rules, home=home, rows=rows, unattended=unattended)
-    if cwd and tool in ("terminal", "execute_code") and not any(args.get(k) for k in ("workdir", "cwd")):
-        args = {**args, "workdir": cwd}
-    answer = rules.key_guard.pre_tool_call(tool, args)
+    if cwd and not any(args.get(k) for k in ("workdir", "cwd")):
+        args = {**args, "workdir": cwd}                  # every tool runs in a folder: a relative path is judged from it
+    if cwd and tool == "search_files" and not args.get("path"):
+        args = {**args, "path": cwd}                     # a Grep or Glob with no path searches the folder it runs in
+    with core.scoped(rules, home=home, rows=rows, unattended=unattended):     # this call's own configuration, put back after
+        answer = rules.key_guard.pre_tool_call(tool, args)
     if answer:
         message = str(answer.get("message") or "")
         rule = _rule_of(rules, message, str(answer.get("rule_key") or ""))
@@ -129,6 +132,18 @@ def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: t
     if dirs and (sealed := sealed_sink(rules, tool, args, dirs, unattended)):
         return sealed
     return Verdict("allow")
+
+
+def restamp(dirs: tuple[str, ...], session_id: Any, turn: str) -> None:
+    """A tool call in a live turn stamps its turn-record entry again (an unattended turn pruned in a long silence is made again with
+    its budget spent; a person's never). Never fails the call: a record that cannot be written is a turn the server cannot see."""
+    if not dirs or not isinstance(session_id, str):
+        return
+    try:
+        from emporia import turn_record
+        turn_record.restamp(dirs[0], session_id, {"person": "person", "unattended": "own", "relay": "relay"}[turn])
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def parse_args(argv: list[str]) -> dict[str, Any] | None:
@@ -195,7 +210,9 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
         unattended = opts["turn"] != "person" or mode in host.self_answering      # a mode may only narrow
         tool, args = hosts.translate(host, name, given)
         rules = core.load()
-        v = judge(rules, host, tool, args, resolve_dirs(opts["dirs"]), unattended, cwd, relay=opts["turn"] == "relay")
+        dirs = resolve_dirs(opts["dirs"])
+        restamp(dirs, payload.get("session_id"), opts["turn"])
+        v = judge(rules, host, tool, args, dirs, unattended, cwd, relay=opts["turn"] == "relay")
         return render(v, fmt, opts["ask_exit"])
     except BaseException:  # noqa: BLE001 - whatever goes wrong is a block
         return render(block(UNREADABLE, "guard.unreadable"), fmt or "exit", None)
