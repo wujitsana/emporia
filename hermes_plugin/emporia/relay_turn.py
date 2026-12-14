@@ -366,10 +366,17 @@ def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope:
                                     **({"kind": narrow} if narrow else {}), **({"scope": scope} if scope else {}),
                                     **({"scheduled": True} if scheduled else {})}
         data["turns"] = turns
+        if kind in ("relay", "rounds"):          # the overlap count (ROUNDS-RACE slice 0): who else is live as this turn starts
+            others.extend(sorted(f"{v.get('origin')}{':' + v['kind'] if v.get('kind') else ''}" for k, v in turns.items()
+                                 if k != (session_id or "?") and v.get("origin") in ("relay", "rounds")
+                                 and now - float(v.get("at", 0) or 0) < 2 * RESTAMP_S))
+    others: list[str] = []
     try:
         _locked_update(apply)
     except OSError:
         pass            # unwritable: the server finds no live turn and fails closed
+    if others:
+        journal({"ev": "overlap", "turn": session_id[:64], "origin": kind, "live": others[:6]})
 
 
 def _restamp(session_id: str, kind: str) -> None:
