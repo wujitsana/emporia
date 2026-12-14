@@ -257,7 +257,13 @@ def _http_middleware() -> list:
 
 def main() -> None:
     import sys
-    from emporia import features
+    from emporia import features, profile_paths
+    # R6 (12-14 audit): HERMES_HOME, EMPORIA_DOTENV and EMPORIA_KEYS_DIR must name one profile. A profile cloned with
+    # another's absolute paths used to start as the other agent (its keys, its records); now it does not start.
+    try:
+        profile_paths.check_agreement()
+    except profile_paths.WrongProfile as e:
+        raise SystemExit(f"Emporia's server did not start: {e}") from None
     # a setting the host did not hand over (an unresolved ${EMPORIA_FEATURES}) must not turn federation off
     if features.adopt_argv(sys.argv[1:]):
         logger.info("features_from_argument", extra={"detail": "EMPORIA_FEATURES was not handed to this server "

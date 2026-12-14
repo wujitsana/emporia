@@ -186,3 +186,40 @@ def test_a_setup_made_in_the_root_may_still_make_the_folders_of_a_new_profile(wo
     monkeypatch.setenv("HERMES_HOME", str(world))
     assert c.make_folder(world / "profiles" / "c" / "plugin-data" / "emporia").is_dir()
     assert not (world / "plugin-data").exists()
+
+
+# ── R6: one process, one profile ──
+
+def test_the_mcp_server_refuses_to_start_as_another_profile(world, monkeypatch):
+    """`hermes profile create b --clone-from a` copies a's absolute paths into b's entry."""
+    from emporia.mcp_tools import server
+    a, b = world / "profiles" / "a", world / "profiles" / "b"
+    monkeypatch.setenv("HERMES_HOME", str(b))
+    monkeypatch.setenv("EMPORIA_DOTENV", str(a / ".env"))
+    monkeypatch.setenv("EMPORIA_KEYS_DIR", str(a / "home" / ".hermes" / "keys"))
+    with pytest.raises(SystemExit) as stop:
+        server.main()
+    text = str(stop.value)
+    assert "did not start" in text and str(a) in text and str(b) in text
+    assert not (a / "home" / ".hermes" / "keys").exists()                       # no key read or made from a
+
+
+def test_every_reader_names_the_one_active_profile(world, monkeypatch):
+    from emporia import autonomy, chain_link, desktop_control, identity_card
+    a = world / "profiles" / "a"
+    monkeypatch.setenv("HERMES_HOME", str(a))
+    monkeypatch.setenv("EMPORIA_DOTENV", str(a / ".env"))
+    monkeypatch.setenv("EMPORIA_KEYS_DIR", str(a / "home" / ".hermes" / "keys"))
+    assert identity_card.profile_home() == a
+    assert autonomy.home() == a and autonomy.data_dir() == a / "plugin-data" / "emporia"
+    assert chain_link.agent_profile() == a and desktop_control.profile_home() == a
+    # a disagreement leaves the readers with no profile rather than the wrong one
+    monkeypatch.setenv("EMPORIA_DOTENV", str(world / "profiles" / "b" / ".env"))
+    assert identity_card.profile_home() is None and desktop_control.profile_home() is None
+
+
+def test_nothing_is_found_by_where_the_code_sits(world, monkeypatch):
+    from emporia import desktop_control
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
+    assert desktop_control.profile_home() is None

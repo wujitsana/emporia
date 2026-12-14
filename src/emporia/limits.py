@@ -88,19 +88,19 @@ def turns(now: float | None = None) -> dict[str, Any]:
     """Relay-started turns used in the last 24 hours against EMPORIA_DAILY_TURNS (0 = no cap). (The per-conversation
     wake limit is the gateway's, not this server's: it is not read here.)"""
     from emporia import analytics
-    dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
+    from emporia import profile_paths
+    profile = profile_paths.active_path()
     cap = turn_setting.from_env(os.environ)
     out: dict[str, Any] = {"daily_cap": cap}
-    profile = Path(dotenv).expanduser().parent if dotenv else None
     if profile is not None and not (_plugin_present(profile) and _plugin_enabled(profile)):
         # only the Hermes plugin, installed and enabled, stops turns at the cap: otherwise the number is the
         # setting, not a limit
         return {**out, "enforced": False,
                 "note": "no daily turn cap applies on this host: only the Hermes plugin enforces one"}
-    if dotenv:
-        used = analytics.turns_used(Path(dotenv).expanduser().parent, time.time() if now is None else now)
+    if profile is not None:
+        used = analytics.turns_used(profile, time.time() if now is None else now)
         out.update(used_today=used, left_today=max(0, cap - used) if cap else None)
-        waited = analytics.moves_waited(Path(dotenv).expanduser().parent, time.time() if now is None else now)
+        waited = analytics.moves_waited(profile, time.time() if now is None else now)
         if waited:
             out["game_moves_waited_today"] = waited
             out["note"] = turn_cap_note(waited)

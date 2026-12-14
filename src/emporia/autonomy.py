@@ -142,7 +142,8 @@ def home() -> Path | None:
 
 def data_dir() -> Path | None:
     h = home()
-    return None if h is None else h / "plugin-data" / "emporia"
+    from emporia import profile_paths
+    return None if h is None else profile_paths.of(h).data
 
 
 def store_dir() -> Path | None:

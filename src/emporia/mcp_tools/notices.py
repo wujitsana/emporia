@@ -316,12 +316,13 @@ def _elsewhere(aid: str, pb: Any) -> tuple[list[dict[str, Any]], list[dict[str, 
 
 def _moves_waited_today() -> int:
     """Game moves the daily turn cap held back today (0 when unknown): from the plugin's alert entry."""
-    dotenv = os.getenv("EMPORIA_DOTENV", "").strip()
-    if not dotenv:
+    from emporia import profile_paths
+    profile = profile_paths.active_path()
+    if profile is None:
         return 0
     try:
         from emporia import analytics
-        return analytics.moves_waited(Path(dotenv).expanduser().parent)
+        return analytics.moves_waited(profile)
     except Exception:  # noqa: BLE001 — a hint only
         return 0
 

@@ -253,22 +253,13 @@ def detect(config: Any, env: Mapping[str, str] | None = None, cua: bool | None =
 
 
 def profile_home(profile: Path | str | None = None) -> Path | None:
-    """The profile whose config is read: the one given, else the one whose `.env` this process was handed
-    (`EMPORIA_DOTENV`: an agent's MCP server and the helpers that run as it), else HERMES_HOME (with a
-    config.yaml), else the profile holding this checkout, else None."""
+    """The profile whose config is read: the one given, else the active one (`profile_paths.active`: the agent's MCP server
+    and the helpers that run as it, `hermes -p NAME ...`, HERMES_HOME), else None. Never the profile holding this checkout."""
     if profile:
         return Path(profile)
-    dotenv = os.environ.get("EMPORIA_DOTENV")
-    if dotenv and (Path(dotenv).expanduser().parent / "config.yaml").exists():
-        return Path(dotenv).expanduser().parent
-    home = os.environ.get("HERMES_HOME")
-    if home and (Path(home) / "config.yaml").exists():
-        return Path(home)
-    try:
-        from emporia import hermes_layout
-        return hermes_layout.containing_profile(Path(__file__).resolve().parents[2])
-    except Exception:  # noqa: BLE001 — no way to find it: unknown
-        return None
+    from emporia import profile_paths
+    home = profile_paths.active_path()
+    return home if home is not None and (home / "config.yaml").exists() else None
 
 
 _config_cache: dict[str, tuple[float, Any]] = {}

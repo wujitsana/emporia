@@ -210,6 +210,16 @@ def active(env: Mapping[str, str] | None = None) -> Home | None:
     return home
 
 
+def active_path(env: Mapping[str, str] | None = None) -> Path | None:
+    """The active profile's folder, or None when nothing names one or the settings disagree (a reader's answer; the
+    server's start-up check, `check_agreement`, is where a disagreement stops it)."""
+    try:
+        home = active(env)
+    except WrongProfile:
+        return None
+    return home.path if home else None
+
+
 def need(env: Mapping[str, str] | None = None) -> Home:
     """`active()`, and WrongProfile when nothing names a profile."""
     home = active(env)
