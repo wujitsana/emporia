@@ -1,0 +1,20 @@
+[
+  {"hermes": "block", "hermes_rule": "place.data", "agent_dir": "allow", "agent_rule": "",
+   "why": "Hermes-only place: the plugin's data folder (an agent directory has no plugin-data)"},
+  {"hermes": "block", "hermes_rule": "setting.rounds", "agent_dir": "allow", "agent_rule": "",
+   "why": "Hermes-only place: the profile's cron/jobs.json"},
+  {"hermes": "block", "hermes_rule": "setting.person", "agent_dir": "allow", "agent_rule": "",
+   "why": "Hermes-only place: the profile's config.yaml and its Hermes settings (the host's own config rows replace them)"},
+  {"hermes": "block", "hermes_rule": "keys.read", "agent_dir": "allow", "agent_rule": "",
+   "why": "forms that name the keys folder through Hermes's own words (the home variable, `hermes config`, the profile's layout) rather than by its path: an agent directory is named by its path"},
+  {"hermes": "block", "hermes_rule": "place.data", "agent_dir": "approve", "agent_rule": "emporia.sensitive",
+   "why": "a piped command that builds an emporia call: Hermes blocked it for naming plugin-data, the neutral entry asks as it does for the call alone"},
+  {"hermes": "block", "hermes_rule": "place.data", "agent_dir": "approve", "agent_rule": "hermes.unknown_call",
+   "why": "same row: a Hermes command it cannot read is asked"},
+  {"hermes": "block", "hermes_rule": "place.data", "agent_dir": "approve", "agent_rule": "runtime.in_turn",
+   "why": "same row: Emporia's own code loaded into a call is asked"},
+  {"hermes": "allow", "hermes_rule": "", "agent_dir": "block", "agent_rule": "keys.read", "stricter": true,
+   "why": "`${HERMES_HOME:?}`-style operator forms of the Hermes home variable: with no Hermes home the form cannot be resolved, so it is refused (26 of 33,048 corpus rows; no coding command spells it)"},
+  {"hermes": "allow", "hermes_rule": "", "agent_dir": "approve", "agent_rule": "other", "stricter": true,
+   "why": "`hermes -p NAME config set ...`: the Hermes command policy asks where it cannot name the profile (6 corpus rows; a Hermes command, not a coding one)"}
+]

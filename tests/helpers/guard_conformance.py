@@ -7,7 +7,7 @@ Three passes (`tests/test_guard_conformance.py`):
 2. the same call in another host's names (Claude Code's): every row whose tool has a twin goes through `check.run` in that
    host's JSON and must answer as pass 1 did ("the map loses nothing");
 3. the same call against an agent directory (the profile's keys folder named by `--dir`): rows about the keys give the same
-   action; every other difference is a line of `tests/corpus/guard/any-host-differences.jsonl`, reviewed with the corpus.
+   action; every other difference is a line of `tests/corpus/guard/any-host-differences.json`, reviewed with the corpus.
 
 The functions here only compute: the test asserts, and `scripts`-style probes print the numbers.
 """
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 from typing import Any
 
 from emporia.guard import check, core, hosts
@@ -29,7 +28,7 @@ TWINS: dict[str, tuple[str, dict[str, str]]] = {
     "edit": ("Edit", {"path": "file_path"}),
     "search_files": ("Grep", {}),
 }
-DIFFERENCES = gc.CORPUS / "any-host-differences.jsonl"
+DIFFERENCES = gc.CORPUS / "any-host-differences.json"
 RANK = {"allow": 0, "approve": 1, "block": 2}
 
 
@@ -82,10 +81,18 @@ def claude_code_verdict(home: str, payload: dict[str, Any], dirs: tuple[str, ...
     return {"deny": "block", "ask": "approve"}[body["permissionDecision"]], gc.message_hash(body["permissionDecisionReason"])
 
 
-def differences() -> dict[str, dict[str, str]]:
-    """The reviewed list of rows that may differ in pass 3: id -> {"hermes": action, "agent_dir": action, "why": ...}."""
-    path = Path(DIFFERENCES)
-    if not path.exists():
-        return {}
-    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    return {r["id"]: r for r in rows}
+def rule_name(rules: Any, mhash: str, action: str) -> str:
+    """The rule id whose message has this hash ("" for an allow; "other" for a message no rule id names)."""
+    if action == "allow":
+        return ""
+    return next((rid for rid, text in rules.verdict.MESSAGES.items() if gc.message_hash(text) == mhash), "other")
+
+
+def differences() -> list[dict[str, Any]]:
+    """The reviewed classes of difference in pass 3: what the Hermes hook said, what the agent-directory entry says, and why."""
+    return json.loads(DIFFERENCES.read_text())
+
+
+def difference_class(rules: Any, hermes: tuple[str, str], agent: tuple[str, str]) -> tuple[str, str, str, str]:
+    """(hermes action, hermes rule, agent-directory action, agent-directory rule) of one differing row."""
+    return hermes[0], rule_name(rules, hermes[1], hermes[0]), agent[0], rule_name(rules, agent[1], agent[0])
