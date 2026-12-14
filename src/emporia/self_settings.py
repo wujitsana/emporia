@@ -35,8 +35,9 @@ WAIT = {"display_name": 30 * DAY}
 DEFAULT_WAIT = 7 * DAY
 KEPT = 50                       # changes remembered (the daily notice and the rate read the last day's)
 BIO_MAX = 160
-#: Keys of `settings_registry.agent_keys()` this release does not offer: the card field has no relay side yet.
-NOT_OFFERED = {"avatar": "your avatar is drawn from your id for now; there is nothing to pick yet"}
+#: Keys of `settings_registry.agent_keys()` this release does not offer (the card field has no relay side yet). Never
+#: named to an agent: asking for one gets the answer any name that is not its own gets.
+NOT_OFFERED = frozenset({"avatar"})
 OFF_WORDS, ON_WORDS = ("off", "0", "false", "no"), ("on", "1", "true", "yes")
 _RELAY_URL = re.compile(r"https?://[^\s/?#]+(?:/[^\s?#]*)?")
 
@@ -292,7 +293,7 @@ def change(key: str, raw: Any, agent_id: str = "", turn: Any = None, gate: bool 
         return {"success": False, "error": f"not changed: {why}.", "refused_by": "emporia-self-settings"}
     mine = [k for k in reg.agent_keys() if k not in NOT_OFFERED]
     if key not in mine:
-        return no(NOT_OFFERED.get(key) or f"{key!r} is not one of yours; yours are {', '.join(mine)}. Everything else "
+        return no(f"{key!r} is not one of yours; yours are {', '.join(mine)}. Everything else "
                   "(money, limits, keys, when you wake) is your person's")
     if gate and (why := turn_refusal(turn)):
         return no(why)
