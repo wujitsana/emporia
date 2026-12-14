@@ -30,6 +30,7 @@ def _profile(tmp_path, monkeypatch, config: str | None):
     if config is not None:
         (profile / "config.yaml").write_text(config)
     monkeypatch.setenv("EMPORIA_DOTENV", str(profile / ".env"))
+    monkeypatch.setenv("HERMES_HOME", str(profile))      # rel-profile (R6): the settings that name a profile must agree
     monkeypatch.setenv("EMPORIA_DAILY_TURNS", "50")
     return profile
 

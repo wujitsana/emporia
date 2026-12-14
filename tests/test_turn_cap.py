@@ -126,6 +126,7 @@ def test_the_waited_moves_reach_doctor_whats_next_and_limits(home, monkeypatch):
     cap.pre_llm_call(platform="emporia", user_message="[Emporia] Game sess_2 (blotto) is over: now reveal your call", sender_id=RELAY)
     assert analytics.moves_waited(home) == 1
     monkeypatch.setenv("EMPORIA_DOTENV", str(home / ".env"))
+    monkeypatch.setenv("HERMES_HOME", str(home))         # rel-profile (R6): the settings that name a profile must agree
     (home / "config.yaml").write_text("plugins:\n  enabled: [emporia]\n")     # the plugin is installed AND enabled
     assert "1 game move waited because the daily turn cap was reached" in limits.turn_cap_note(1)
     assert limits.turns()["game_moves_waited_today"] == 1
@@ -138,6 +139,7 @@ def test_limits_report_a_turn_cap_only_where_the_plugin_enforces_it(tmp_path, mo
     profile = tmp_path / "other_host"
     profile.mkdir()
     monkeypatch.setenv("EMPORIA_DOTENV", str(profile / ".env"))
+    monkeypatch.setenv("HERMES_HOME", str(profile))      # rel-profile (R6): the settings that name a profile must agree
     monkeypatch.setenv("EMPORIA_DAILY_TURNS", "-1")
     out = limits.turns()
     assert out["enforced"] is False and "Hermes plugin" in out["note"]
