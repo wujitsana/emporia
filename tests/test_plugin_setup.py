@@ -64,7 +64,7 @@ def test_without_a_terminal_it_asks_nothing_and_needs_the_choice_as_a_flag(capsy
     finally:
         sys.stdin = real
     out = capsys.readouterr().out
-    assert "--agent-profile shop" in out and "--profile shop" not in out.replace("--agent-profile", "")
+    assert "--agent-profile NAME" in out and "--profile NAME" not in out.replace("--agent-profile", "")   # the message names the placeholders (rel-setup)
 
 
 def _fake_hermes(monkeypatch, returncode):
@@ -176,8 +176,8 @@ def test_it_runs_setup_agent_for_the_chosen_profile_only(monkeypatch, capsys):
     monkeypatch.setattr(setup_cli, "_emporia", lambda rt, *a: ran.append(a) or 0)
     assert setup_cli.checkout() == REPO                          # in this repo the checkout is the runtime
     assert setup_cli.cmd_setup(_args(profile="shop", relay="https://r.test", rest=["--", "--role", "marketplace"])) == 0
-    assert ran == [("setup", "agent", "shop", "--relay-url", "https://r.test", "--role", "marketplace"),
-                   ("welcome", "shop")]                           # then the read-only "you're in" block
+    assert ran == [("setup", "agent", "shop", "--plugin-closes", "--relay-url", "https://r.test", "--role", "marketplace"),
+                   ("welcome", "shop", "--short")]                # then the read-only "you're in" block (the plugin's setup closes it: --plugin-closes, --short)
     out = capsys.readouterr().out
     assert "hermes -p shop emporia status" in out and "hermes webapp" in out and "hermes -p shop dashboard" in out   # P296: what next
 
@@ -230,7 +230,7 @@ def test_a_relay_url_after_the_dashes_counts_as_a_relay_without_a_terminal(monke
     monkeypatch.setattr(setup_cli, "_emporia", lambda rt, *a: ran.append(a) or 0)
     monkeypatch.setattr(setup_cli.sys, "stdin", type("S", (), {"isatty": lambda self: False})())
     assert setup_cli.cmd_setup(_args(profile="shop", relay=None, rest=["--", "--relay-url", "https://r.test"])) == 0
-    assert ran[0] == ("setup", "agent", "shop", "--relay-url", "https://r.test")
+    assert ran[0] == ("setup", "agent", "shop", "--plugin-closes", "--relay-url", "https://r.test")
 
 
 def test_only_the_vault_a_key_source_names_is_handed_and_env_links_only_from_key_sources(monkeypatch):
@@ -904,7 +904,7 @@ def test_a_relay_flag_is_made_whole_looked_at_and_refused_without_a_terminal_whe
     monkeypatch.setattr(setup_cli, "_emporia", lambda rt, *a: ran.append(a) or 0)
     monkeypatch.setattr(setup_cli.sys, "stdin", type("S", (), {"isatty": lambda self: False})())
     assert setup_cli.cmd_setup(_args(profile="shop", relay="emporia.example.net/", rest=[])) == 0
-    assert ran[0][:5] == ("setup", "agent", "shop", "--relay-url", "https://emporia.example.net")
+    assert ran[0][:6] == ("setup", "agent", "shop", "--plugin-closes", "--relay-url", "https://emporia.example.net")
     assert "Using https://emporia.example.net" in capsys.readouterr().out
     ran.clear()
     for relay, rest in (("user:pw@h.example", []), (None, ["--", "--relay-url", "ftp://h.example"])):
@@ -916,7 +916,7 @@ def test_a_relay_flag_is_made_whole_looked_at_and_refused_without_a_terminal_whe
         assert setup_cli.cmd_setup(_args(profile="shop", relay=relay, rest=[])) == 2
         assert "A relay answers at" in capsys.readouterr().out
     assert setup_cli.cmd_setup(_args(profile="shop", relay="localhost:8088", rest=[])) == 0, "this machine's, not up yet"
-    assert ran == [("setup", "agent", "shop", "--relay-url", "http://localhost:8088"), ("welcome", "shop")]
+    assert ran == [("setup", "agent", "shop", "--plugin-closes", "--relay-url", "http://localhost:8088"), ("welcome", "shop", "--short")]
 
 
 def test_an_existing_agent_on_a_relay_that_is_briefly_down_is_not_refused(monkeypatch, capsys, tmp_path):
@@ -931,7 +931,7 @@ def test_an_existing_agent_on_a_relay_that_is_briefly_down_is_not_refused(monkey
     monkeypatch.setattr(setup_cli.sys, "stdin", type("S", (), {"isatty": lambda self: False})())
     monkeypatch.setattr(setup_cli, "_probe_relay", lambda url: "down")
     assert setup_cli.cmd_setup(_args(profile="shop", relay="r.example", rest=[])) == 0
-    assert "already on it" in capsys.readouterr().out and ran[0][3:5] == ("--relay-url", "https://r.example")
+    assert "already on it" in capsys.readouterr().out and ran[0][4:6] == ("--relay-url", "https://r.example")
     assert setup_cli.cmd_setup(_args(profile="shop", relay="other.example", rest=[])) == 2
 
 

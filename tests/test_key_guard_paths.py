@@ -136,8 +136,6 @@ MUST_ALLOW = [
     "cat 'my file.txt'",
     "echo \"it's fine\"",
     "git commit -m 'cp the keys doc into place'",
-    "python -c 'import emporia; print(emporia.__version__)'",
-    "python -c 'from emporia import identity_card; print(identity_card.operator_label())'",
     "python -m pytest tests/test_identity_keys.py -q",
     "cat src/emporia/identity.py",
     "grep -n generate_or_load_keypair src/emporia/identity.py",
@@ -172,6 +170,13 @@ def test_a_path_spelled_another_way_is_refused(command):
 @pytest.mark.parametrize("command", MUST_ALLOW)
 def test_everyday_paths_stay_free(command):
     assert action(command=command) is None, command
+
+
+#: Free before rel-inl2 (changes-fix2g.jsonl, runtime-in-turn): code that loads Emporia's own runtime inside a turn is asked, never allowed.
+@pytest.mark.parametrize("command", ["python -c 'import emporia; print(emporia.__version__)'",
+                                     "python -c 'from emporia import identity_card; print(identity_card.operator_label())'"])
+def test_code_that_loads_the_runtime_is_asked(command):
+    assert action(command=command) == "approve", command
 
 
 #: Free while the guard worked out what a command does; refused since a call that names a protected place passes only

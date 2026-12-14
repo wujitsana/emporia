@@ -95,4 +95,4 @@ def test_row5_no_client_call_of_hermes_1_0_4_is_used_without_a_getattr():
     import re
     for path in PLUGIN.glob("*.py"):
         for m in re.finditer(r"\bctx\.(active_clients|request_client)\b", path.read_text(encoding="utf-8")):
-            assert False, f"{path.name}: ctx.{m.group(1)} read as an attribute (Hermes 1.0.0 has none): use getattr(ctx, ..., None)"
+            raise AssertionError(f"{path.name}: ctx.{m.group(1)} read as an attribute (Hermes 1.0.0 has none): use getattr(ctx, ..., None)")

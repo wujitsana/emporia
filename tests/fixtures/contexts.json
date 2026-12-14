@@ -417,7 +417,8 @@
     "src/emporia/schema_v67.py",
     "src/emporia/schema_v68.py",
     "src/emporia/schema_v69.py",
-    "src/emporia/schema_v70.py"
+    "src/emporia/schema_v70.py",
+    "src/emporia/cli/seed_ready.py"
    ]
   },
   "runtime": {
@@ -475,7 +476,8 @@
     "hermes_plugin/emporia/verdict.py",
     "src/emporia/autonomy_writes.py",
     "src/emporia/sealed_door.py",
-    "src/emporia/wake_proof.py"
+    "src/emporia/wake_proof.py",
+    "src/emporia/loosening.py"
    ]
   },
   "console": {

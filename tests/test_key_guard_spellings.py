@@ -137,11 +137,11 @@ def test_the_limit_settings_name_only_settings_that_exist():
     got = guard.pre_tool_call("terminal", {"command": f"echo {held}=eip155:84532 >> .env"}) or {}
     assert got.get("action") == BLOCK and got.get("message") == guard.PERSON_SETTING
     asked = guard.pre_tool_call("terminal", {"command": "echo EMPORIA_TEMPO_RPC_URL=https://rpc.example >> .env"}) or {}
-    assert asked.get("action") == ASK
+    assert asked.get("action") == BLOCK       # rel-inl2 (changes-fix2g.jsonl): a limit setting named anywhere is refused, no longer asked
 
 
 @pytest.mark.parametrize("command, held", [
-    ("echo hermes; python -c", None), ("hermes status && python3 x -c", None), ("sudo python3 -c ; hermes -p a config", None),
+    ("echo hermes; python -c", None), ("hermes status && python3 x -c", None), ("sudo python3 -c ; hermes -p a config", ASK),
     ("emporia wallet backup; echo hermes; python -c", BLOCK), ("emporia relay games on; echo hermes; python3 -c", ASK),
 ])
 def test_a_python_dash_c_with_no_code_after_it_is_read_like_any_other_command(command, held):

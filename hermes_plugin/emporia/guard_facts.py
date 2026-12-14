@@ -136,6 +136,15 @@ CONFIG_KEYS = (
     {"key": "display.busy_input_mode", "who": "person", "setup": True,
      "why": "what Hermes does with a message that arrives while a turn runs: `steer` puts it into the running turn, "
             "where another sender's text would land in the person's turn"},
+    {"key": "gateway.strict", "who": "person", "setup": True,
+     "why": "off, a reply may attach any file the agent names by path, the keys folder among them (Hermes's shared gateway reads this "
+            "key for a profile it serves, never the .env variable)"},
+    {"key": "gateway.media_delivery_allow_dirs", "who": "person", "setup": False,
+     "why": "the folders a reply may attach files from, besides Hermes's cache folders"},
+    {"key": "gateway.trust_recent_files", "who": "person", "setup": False,
+     "why": "on, strict delivery still attaches any file changed in the last minutes (a rotated key file is one)"},
+    {"key": "gateway.trust_recent_files_seconds", "who": "person", "setup": False,
+     "why": "how recent a changed file must be to count as made by the agent"},
     {"key": "gateway.platforms.*.extra.allow_from", "who": "person", "setup": False,
      "why": "who may talk to the agent on a platform: the person's own sender id is read from this list"},
     {"key": "gateway.platforms.*.extra.group_allow_from", "who": "person", "setup": False,
@@ -204,6 +213,12 @@ FILES = (
      "holds": "the untracked-host write record, only on a host that cannot say which turn a call is in: the times "
               "of the agent's recent writes, and per new DM the time and the peer's id, kept 10 minutes to a day; "
               "no message text"},
+    {"name": "autonomy-held.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "in `autonomy/`: the label of the sealed text a host with no turn record opened in the last six hours "
+              "(who could already read it, where it came from), never the text; a file that cannot be read holds as an unknown label"},
+    {"name": "labeled-files.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "the files the agent wrote after opening sealed text (their paths and the label the turn held, never the text), "
+              "kept 30 days; a record that cannot be read holds every file as an unknown label"},
     {"name": "autonomous-actions.jsonl", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "what the agent did when another agent started the turn: time, origin, tool, outcome and target; no "
               "message bodies, no secrets"},

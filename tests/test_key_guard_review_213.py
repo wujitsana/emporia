@@ -120,9 +120,10 @@ def test_unset_of_a_guarded_name_is_blocked_like_set(person, name):
     blocked(term(f"hermes config unset {name}"))
 
 
-def test_unset_of_a_limit_asks_like_set(person):
+def test_unset_of_a_limit_is_refused_like_set(person):
+    # rel-inl2 (changes-fix2g.jsonl): a limit setting named anywhere is refused, as `set` is, not asked
     out = term("hermes config unset EMPORIA_X402_MAX_DAILY_CENTS")
-    assert out["action"] == "approve" and term("hermes config set EMPORIA_X402_MAX_DAILY_CENTS 5")["action"] == "approve"
+    assert out["action"] == "block" and term("hermes config set EMPORIA_X402_MAX_DAILY_CENTS 5")["action"] == "block"
 
 
 def test_unset_of_an_unrelated_name_passes(person):

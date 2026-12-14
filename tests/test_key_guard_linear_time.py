@@ -96,7 +96,8 @@ def test_a_run_of_launcher_options_is_read_in_linear_time(lead, with_cli, word):
     # a word that does not fit means the statement only names the CLI: every word of it is read
     assert action(command) == ("approve" if word else with_cli)
     # a person-only command stays refused either way; `python -m emporia` is a module launch (rel-inl2: asked, never allowed)
-    assert action(f"{stmt}emporia wallet backup") == ("approve" if lead.endswith("python -m") else "block")
+    # (with a word that does not fit after `python -m`, the person-only command named behind it is read as named: block, rel-inl2)
+    assert action(f"{stmt}emporia wallet backup") == ("approve" if lead.endswith("python -m") and not word else "block")
 
 
 def test_a_hundred_times_the_run_takes_about_a_hundred_times_as_long():

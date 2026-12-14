@@ -39,7 +39,7 @@ PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_A
 #: environment or the profile's .env): ignore the config, safe mode, project plugins, accept hook commands unasked,
 #: skip rules, approvals off, another config backend. Written to a profile's `.env` they turn the guards off at the
 #: next start; the person's, like every other setting here.
-HERMES_SWITCHES = ("HERMES_MEDIA_DELIVERY_STRICT", "HERMES_IGNORE_USER_CONFIG", "HERMES_SAFE_MODE", "HERMES_ENABLE_PROJECT_PLUGINS", "HERMES_ACCEPT_HOOKS",
+HERMES_SWITCHES = ("HERMES_MEDIA_DELIVERY_STRICT", "HERMES_MEDIA_ALLOW_DIRS", "HERMES_MEDIA_TRUST_RECENT_FILES", "HERMES_MEDIA_TRUST_RECENT_SECONDS", "HERMES_IGNORE_USER_CONFIG", "HERMES_SAFE_MODE", "HERMES_ENABLE_PROJECT_PLUGINS", "HERMES_ACCEPT_HOOKS",
                    "HERMES_IGNORE_RULES", "HERMES_YOLO_MODE", "HERMES_CONFIG_BACKEND", "HERMES_GATEWAY_BUSY_INPUT_MODE",
                    # who may talk to the agent on a messaging platform (Hermes reads them per platform, and the person's
                    # own sender id is "its one allowed user", `turn_kinds.person_senders`): the person's to name
