@@ -610,8 +610,9 @@ def holds_sealed(session_id: str = "", task_id: str = "", conversation_id: str =
 
 
 def _unattended(session_id: str, task_id: str) -> bool:
-    """A turn nobody at the keyboard started, an unmarked scheduled job (`cron`) included."""
-    if relay_turn.autonomous_kind(session_id, task_id):
+    """A turn nobody at the keyboard started, an unmarked scheduled job (`cron`) included, and a guest's: the question of a
+    guest's turn goes to the chat the guest is in, where the guest could answer it (`approvers: ["*"]`)."""
+    if relay_turn.autonomous_kind(session_id, task_id, guest=True):
         return True
     with relay_turn._lock:
         return "cron" in [relay_turn._kind.get(k) for k in (session_id, task_id) if k]
@@ -807,7 +808,10 @@ WEB_TOOLS = frozenset({"web_search", "web_extract", "web_crawl"})
 #: A terminal, code or process text that sends something out. Only such a text is read for a leak: the profile's
 #: home path is in many a local command, and `post_leak` alone would refuse those.
 OUTBOUND = re.compile(r"https?://|\b(?:curl|wget|nc|ncat|netcat|socat|ssh|scp|sftp|rsync|ftp|telnet|nslookup|dig|"
-                      r"ping|xurl|gh|git\s+push)\b|/dev/tcp/", re.I)
+                      r"ping|xurl|gh|git\s+push|hermes\s+send|sendmail|msmtp|mutt|rclone|gsutil|twine|"
+                      r"npm\s+publish|docker\s+push|openssl\s+s_client|aws\s+s3|"
+                      r"urllib|urlopen|requests\.(?:get|post|put|request|session)|httpx|aiohttp|http\.client|smtplib|ftplib|"
+                      r"telnetlib|socket\.socket|net\.connect)\b|/dev/tcp/", re.I)
 
 REFUSED_LEAK = ("Blocked by Emporia: this session read other agents' words on Emporia, and `{tool}` would send this "
                 "agent's own {leak} out through {via}. Nothing private leaves this way; start a new session if you "
@@ -936,6 +940,32 @@ def _wrapped_verdict(session_id: str, task_id: str, conversation_id: str, args: 
     return None
 
 
+def _sealed_sink(name: str, tool_name: str, args: Any) -> bool:
+    """A call that sends text where this module cannot check who reads it: Hermes's web tools, a command that reaches the network
+    (`hermes send` and the libraries that open a socket included), another MCP server's tool, `delegate_task` (a child that
+    works from this text), and the tools that save or send words (`ASK_TOOLS`)."""
+    if name in WEB_TOOLS or name in ASK_TOOLS or name == "delegate_task":
+        return True
+    if name.startswith("mcp__"):
+        return _mcp_server(name) != "emporia"
+    if name in ("terminal", "execute_code") or name in PROCESS_TOOLS:
+        return any(OUTBOUND.search(t) for t in _command_texts(name, args))
+    return False
+
+
+def _sealed_verdict(name: str, tool_name: str, args: Any, session_id: str, task_id: str, conversation_id: str) -> dict | None:
+    """After sealed text: refused in a turn nobody (or a guest) is at, asked in the person's own. Not lifted by
+    `EMPORIA_DESKTOP_AFTER_RELAY=allow` (that setting is about relay words, not sealed text); only `EMPORIA_SEALED_OUTFLOW=open` lifts it."""
+    if not _sealed_sink(name, tool_name, args) or sealed_outflow_open() or not holds_sealed(session_id, task_id, conversation_id):
+        return None
+    if _unattended(session_id, task_id):
+        relay_turn.log_action(relay_turn.autonomous_kind(session_id, task_id, guest=True) or "cron", "sealed text", name[:60], "", "refused",
+                              "send, save or network call after opening sealed text")
+        return _verdict.block(REFUSED_SEALED.format(tool=tool_name))
+    relay_turn.log_action("person", "sealed text", name[:60], "", "asked", "send, save or network call after opening sealed text")
+    return _sealed_approval(name, args)
+
+
 @safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
                   args: Any = None, **_ignored: Any) -> dict | None:
@@ -965,20 +995,16 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     elif name in ASK_TOOLS:
         message, why = "", f"{name} asked after reading relay content"
     elif name in WEB_TOOLS or name in ("terminal", "execute_code") or name in PROCESS_TOOLS:
-        if holds_sealed(session_id, task_id, conversation_id) and not sealed_outflow_open() \
-                and (name in WEB_TOOLS or any(OUTBOUND.search(t) for t in _command_texts(name, args))):
-            if _unattended(session_id, task_id):
-                relay_turn.log_action(relay_turn.autonomous_kind(session_id, task_id) or "cron", "sealed text", name[:60], "",
-                                      "refused", "web or network command after opening sealed text")
-                return _verdict.block(REFUSED_SEALED.format(tool=tool_name))      # not lifted by SETTING
-            relay_turn.log_action("person", "sealed text", name[:60], "", "asked", "web or network command after opening sealed text")
-            return _sealed_approval(name, args)      # the person's own chat: asked, with what would go out
+        if sealed := _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id):
+            return sealed
         kind = relay_turn.autonomous_kind(session_id, task_id)
         if not (kind or is_marked(session_id, task_id, conversation_id)):
             return None
         return _leak_verdict(name, args, tool_name, kind)     # not lifted by SETTING: a leak is never wanted
     else:
-        return None
+        return _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id)
+    if name in ASK_TOOLS and (sealed := _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id)):
+        return sealed
     kind = relay_turn.autonomous_kind(session_id, task_id)
     if not (kind or is_marked(session_id, task_id, conversation_id)):
         return None
