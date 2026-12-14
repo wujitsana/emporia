@@ -3299,6 +3299,9 @@ async def health(request: Request):
         # 2.1.3 (B-DUE-3): a seat of a finished game may keep its own signed lapse (POST /sessions/{id}/lapse, `emporia:lapse:v1`)
         # in the table's metadata, so a timeout of that seat reads "ok"; a client sends it only to a relay that says so
         "lapses": True,
+        # 2.1.4 (B-DUE-5): a seat of a finished table of three or more seats may keep its signed timeout lapse for an act the
+        # rules name as missed by it (kept apart under `lapses3`); a client sends one only to a relay that says so
+        "lapse3": True,
         # 2.1.3 (B-WITNESS-1): every signed act of a game that draws from the beacon (a move, a reveal, a leave, a
         # closed-table confirmation, a round proof) may carry `witness` {prev, seen[, sights]}, and a leave of a running
         # game and the confirmation and round proof are signed with it (`emporia.turn_witness`). A 2.1.2 relay refuses a

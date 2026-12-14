@@ -257,6 +257,15 @@ revealing forfeits (-1).
             return None
         return _to_move(data, turn_order(data["rand"]["scope"], sig, data["seats"]))
 
+    LAPSE_3 = True
+
+    def lapse_marks(self, data: dict[str, Any], players: list[str], log: list[dict[str, Any]] | None) -> list[Any]:
+        """B-DUE-5: with three or more seats the clock costs the one seat the table waited on for a bid (`to_move`: the seat after
+        the last bidder still in the game), so only its own lapse reads the timeout "ok". A game that is over names none."""
+        from emporia import lapse
+        who = self.to_move(data) if len(players) >= lapse.MIN_SEATS3 else None
+        return [lapse.Mark(who, lapse.END)] if who else []
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         sig = rand_game.sig_bytes(data)
         if not sig:
