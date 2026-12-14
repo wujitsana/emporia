@@ -13,6 +13,7 @@ plugin writes on stdin (one line), which every request then carries. Relay:
 
 from __future__ import annotations
 
+from emporia import profile_paths
 import argparse
 import os
 import secrets
@@ -89,7 +90,12 @@ def main(argv: list[str] | None = None) -> int:
             print("error: no socket secret on stdin (the dashboard plugin writes one at each start)",
                   file=sys.stderr)
             return 1
-        key_dirs = [Path(args.profile).expanduser() / "home" / ".hermes" / "keys"]
+        home = profile_paths.of(Path(args.profile).expanduser())
+        from emporia import profile_env
+        settings = profile_env.read(home.dotenv) if home.dotenv.is_file() else {}
+        given = os.environ.get("EMPORIA_KEYS_DIR")
+        # the profile's own keys folder, or the one its settings name (a custom EMPORIA_KEYS_DIR is honored)
+        key_dirs = [home.keys_dir({**settings, **({"EMPORIA_KEYS_DIR": given} if given else {})})]
     else:
         secret = None
         key_dirs = [Path(d).expanduser() for d in args.keys_dir] or hermes_layout.key_dirs(

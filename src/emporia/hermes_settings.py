@@ -213,7 +213,8 @@ def _hermes_config(home: Path, *args: str) -> subprocess.CompletedProcess:
     launcher = os.getenv("EMPORIA_HERMES_BIN", "").strip() or shutil.which("hermes")
     if not launcher:
         raise SettingsUnavailable("Hermes is not installed here, so a profile's settings cannot be written through it")
-    profile = home.name if home.parent.name == "profiles" else "default"
+    from emporia import profile_paths
+    profile = profile_paths.of(home).name
     argv = [launcher, "-p", profile, "config", *args]
     try:
         return subprocess.run(argv, env=_env(home), stdin=subprocess.DEVNULL, capture_output=True, text=True,

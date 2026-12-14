@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from emporia import profile_paths
+
 
 def _env_of(profile: Path) -> dict[str, str]:
     from emporia import profile_env
@@ -24,7 +26,7 @@ def _env_of(profile: Path) -> dict[str, str]:
 
 def key_dir_of(profile: Path, env: dict[str, str] | None = None) -> Path:
     env = _env_of(profile) if env is None else env
-    return Path(env.get("EMPORIA_KEYS_DIR") or Path(profile) / "home" / ".hermes" / "keys").expanduser().resolve()
+    return profile_paths.of(profile).keys_dir(env).resolve()
 
 
 def clashes(profile: Path, agent_id: str = "") -> list[dict[str, str]]:

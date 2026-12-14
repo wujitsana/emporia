@@ -14,6 +14,7 @@ import argparse
 import json
 from pathlib import Path
 
+from emporia import profile_paths
 from emporia import access_view as V, self_settings, turn_setting
 
 
@@ -38,7 +39,7 @@ def register(parser: argparse.ArgumentParser) -> None:
 
 
 def _folder(profile: Path) -> Path:
-    return profile / "plugin-data" / "emporia"
+    return profile_paths.of(profile).data
 
 
 def _marked(folder: Path) -> list[str]:

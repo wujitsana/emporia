@@ -10,6 +10,7 @@ module's short name, both cleaned. Never raises: a failed note is only a missing
 
 from __future__ import annotations
 
+from emporia import profile_paths
 import json
 import os
 import re
@@ -57,14 +58,14 @@ def lost_round_void(frame: Any) -> dict[str, str] | None:
 
 
 def path(home: str | os.PathLike[str]) -> Path:
-    return Path(home) / "plugin-data" / "emporia" / FILE
+    return profile_paths.of(home).data / FILE
 
 
 def note(frame: Any, agent_id: str, home: str | os.PathLike[str] | None = None, now: float | None = None) -> bool:
     """Write the game down once; True when it was a new loss on the clock."""
     try:
         lost = lost_on_time(frame, agent_id)
-        home = home or os.environ.get("HERMES_HOME", "")
+        home = home or str(profile_paths.active_path() or "")
         if not lost or not home:
             return False
         file = path(home)

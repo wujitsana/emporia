@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from emporia import profile_paths
 from emporia import __version__
 from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, ask_setting, choose, heading, health, installer, profile_dir, prompt, this_profile, wizard, wizard_commit
 
@@ -116,7 +117,7 @@ def _set_agent_relay(profile: Path, url: str) -> None:
     inst.save_yaml(cfg_path, cfg)
     merge_env_file(profile / ".env", {"EMPORIA_RELAY_URL": url})
     # the dashboard tab's own setting: its console reads the relay from here (and restarts when it changes)
-    tab = profile / "plugin-data" / "emporia" / "emporia.json"
+    tab = profile_paths.of(profile).data / "emporia.json"
     if tab.is_file():
         try:
             data = json.loads(tab.read_text())

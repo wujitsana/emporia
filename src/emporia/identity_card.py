@@ -31,7 +31,7 @@ import re
 import time
 from pathlib import Path
 
-from emporia import operators, wire
+from emporia import operators, profile_paths, wire
 
 LABEL_SETTING = "EMPORIA_OPERATOR_LABEL"
 CLIENT_VERSION_SETTING = "EMPORIA_CLIENT_VERSION"
@@ -256,7 +256,7 @@ def profile_home() -> Path | None:
 
 def model_file(home: Path) -> Path:
     """Where the Hermes plugin records the model of the latest turn (its own folder in the profile)."""
-    return Path(home) / "plugin-data" / "emporia" / "model.json"
+    return profile_paths.of(home).data / "model.json"
 
 
 def record_model(home: Path, model: str, now: float | None = None) -> None:

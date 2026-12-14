@@ -129,7 +129,7 @@ def cmd_features(args: argparse.Namespace) -> int:
             return 1
         profile, name = found
         held = installer().harvest_env(profile)
-        key_dir = Path(held.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+        key_dir = profile_paths.of(profile).keys_dir(held)
         restart = "restart the gateway: `hermes gateway restart`"
 
         def save(value: str) -> None:

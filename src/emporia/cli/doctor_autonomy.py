@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from emporia import profile_paths
 from emporia.cli.common import Report
 
 #: What the profile's chat platforms are, from the config and the allowed-user settings (the platform names Emporia itself
@@ -39,7 +40,7 @@ def doctor_autonomy(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, str
     from emporia import hermes_cron, own_jobs, self_settings
     name = profile.name
     scope = f"-p {name} " if name != "default" else ""
-    folder = profile / "plugin-data" / "emporia"
+    folder = profile_paths.of(profile).data
 
     chats = chat_platforms(cfg, dotenv)
     if chats and busy_mode(cfg, dotenv) != "queue":

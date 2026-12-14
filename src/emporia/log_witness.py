@@ -21,6 +21,7 @@ in the agent's keys folder, where `logcheck` has always put it.
 
 from __future__ import annotations
 
+from emporia import profile_paths
 import hashlib
 import json
 import os
@@ -66,7 +67,7 @@ def enabled(env: dict[str, str] | None = None) -> bool:
 
 def record_path(home: str | Path | None) -> Path | None:
     """Where the last result is kept, or None without a Hermes profile (then it is kept in memory only)."""
-    return Path(home) / "plugin-data" / "emporia" / RECORD if home else None
+    return profile_paths.of(home).data / RECORD if home else None
 
 
 def read(path: Path | None) -> dict[str, Any]:

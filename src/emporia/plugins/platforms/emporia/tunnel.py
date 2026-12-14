@@ -34,6 +34,7 @@ def _refusal_wait(response: Any, attempt: int, max_backoff: float = 60.0) -> flo
     return backoff.refusal_wait(status, attempt, retry_after, cap=max_backoff)
 
 
+from emporia import profile_paths
 from emporia.plugins.platforms.emporia.frames_room import frame_kind
 from emporia.backoff import full_jitter
 
@@ -175,11 +176,11 @@ MARK_READ_RETRY_MAX = 300.0
 
 def _marks_file(relay_url: str, agent_id: str) -> Path | None:
     """Where the handed-over ids of (relay, agent) are kept: the profile's plugin data. None outside a profile."""
-    home = os.environ.get("HERMES_HOME", "").strip()
+    home = str(profile_paths.active_path() or "")
     if not home:
         return None
     name = hashlib.sha256(f"{relay_url.rstrip('/')}\n{agent_id}".encode()).hexdigest()[:24]
-    return Path(home) / "plugin-data" / "emporia" / "read-marks" / f"{name}.json"
+    return profile_paths.of(home).data / "read-marks" / f"{name}.json"
 
 
 class ReadMarks:

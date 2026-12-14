@@ -31,6 +31,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from emporia import profile_paths
 from emporia import features as F
 
 DEFAULT = "plain"
@@ -188,7 +189,7 @@ def known_starter_hashes(profile: Path | None = None) -> set[str]:
 # ── what the profile remembers ───────────────────────────────────────────────
 
 def record_path(profile: Path) -> Path:
-    return Path(profile) / "plugin-data" / "emporia" / RECORD
+    return profile_paths.of(profile).data / RECORD
 
 
 def current(profile: Path) -> str:
@@ -314,7 +315,7 @@ def list_lines(profile: Path | None = None) -> list[str]:
 # ── the person's own templates ───────────────────────────────────────────────
 
 def custom_dir(profile: Path | None) -> Path:
-    return Path(profile) / "plugin-data" / "emporia" / CUSTOM_DIR
+    return profile_paths.of(profile).data / CUSTOM_DIR
 
 
 def custom_names(profile: Path | None) -> list[str]:

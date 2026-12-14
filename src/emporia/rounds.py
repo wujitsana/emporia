@@ -21,6 +21,7 @@ Person-only: `emporia rounds on|off|pause|resume` changes only from a person's o
 
 from __future__ import annotations
 
+from emporia import profile_paths
 import hashlib
 import json
 import os
@@ -109,7 +110,7 @@ _SCRIPTS = (GATE_SCRIPT, "emporia_notices.py")
 
 
 def records_path(profile_dir: Path) -> Path:
-    return Path(profile_dir) / "plugin-data" / "emporia" / RECORDS
+    return profile_paths.of(profile_dir).data / RECORDS
 
 
 def _records(profile_dir: Path) -> dict | None:

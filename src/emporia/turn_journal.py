@@ -10,6 +10,7 @@ Local only: the relay never sees the file. Format (one JSON object a line):
 
 from __future__ import annotations
 
+from emporia import profile_paths
 import json
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ _TAIL = 400_000          # bytes read from the end: the file is capped well unde
 
 
 def journal_path(profile: Path) -> Path:
-    return profile / "plugin-data" / "emporia" / FILE
+    return profile_paths.of(profile).data / FILE
 
 
 def _text(value: Any, limit: int) -> str:

@@ -119,7 +119,9 @@ def _rounds_state(profile: Any) -> str:
     import time
 
     from emporia import rounds as R
-    name = profile.name if profile.parent.name == "profiles" else ""
+    from emporia import profile_paths
+    found = profile_paths.of(profile)
+    name = "" if found.is_root else found.name
     if not name:
         return ""
     if (hit := _ROUNDS_CACHE.get(name)) and time.monotonic() - hit[0] < _ROUNDS_CACHE_S:

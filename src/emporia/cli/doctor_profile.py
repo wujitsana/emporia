@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia import profile_paths
 from emporia import spend_limits
 import json
 import os
@@ -24,7 +25,7 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
                  f"emporia setup agent {name}")
     else:
         rep.ok("MCP entry names this profile's keys, .env and Hermes")
-    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(env)
     from emporia import profile_clash
     for c in profile_clash.clashes(profile, agent_id):
         rep.warn(f"shares its {c['same']} with the profile {c['profile']} (made with --clone-from?): two profiles "
@@ -436,7 +437,7 @@ def doctor_own_jobs(rep: Report, profile: Path) -> None:
     Hermes job is gone, a job Hermes holds under the own name that no record names, a record Hermes has not confirmed, and a
     note withheld by the checks."""
     from emporia import hermes_cron, own_jobs
-    folder = profile / "plugin-data" / "emporia"
+    folder = profile_paths.of(profile).data
     rows = own_jobs.jobs(folder)
     live = hermes_cron.live_jobs(profile)
     if live is None:

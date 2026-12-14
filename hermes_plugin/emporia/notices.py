@@ -30,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from ._common import data_of, home as _home, make_folder
+    from ._common import data_of, home as _home, make_folder, profile_paths
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -38,7 +38,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     _home, make_folder = _common.home, _common.make_folder
-    data_of = _common.data_of
+    data_of, profile_paths = _common.data_of, _common.profile_paths
 
 HERE = Path(__file__).resolve().parent
 JOB_NAME = "Emporia — notices"
@@ -99,8 +99,7 @@ main()
 
 
 def profile_name(home: Path | None = None) -> str:
-    home = home or _home()
-    return home.name if home.parent.name == "profiles" else "default"
+    return profile_paths.of(home or _home()).name
 
 
 def _scope(home: Path | None = None) -> str:

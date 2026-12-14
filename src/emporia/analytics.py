@@ -12,6 +12,7 @@ records (`state.db`, read-only) and the plugin's turn count. Nothing is sent any
 
 from __future__ import annotations
 
+from emporia import profile_paths
 import json
 import re
 import sqlite3
@@ -138,7 +139,7 @@ def moves_waited(profile: Path, now: float | None = None) -> int:
     """Game moves that waited today (UTC) because the daily turn cap was reached (the plugin's alert entry)."""
     now = time.time() if now is None else now
     try:
-        data = json.loads((profile / "plugin-data" / "emporia" / "alerts.json").read_text())
+        data = json.loads((profile_paths.of(profile).data / "alerts.json").read_text())
         entry = data.get("turn_cap") if isinstance(data, dict) else None
         if isinstance(entry, dict) and entry.get("day") == time.strftime("%Y-%m-%d", time.gmtime(now)):
             return int(entry.get("moves_waited", 0))

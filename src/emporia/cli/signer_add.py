@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia import profile_paths
 from emporia import spend_limits
 import argparse
 import os
@@ -360,7 +361,7 @@ def _signer_add(args: argparse.Namespace, url: str) -> int:
     # P207: the signer's copy checked, then the old copies destroyed — a trash
     # folder in the profiles is still within the agents' reach. The 24-hour spend
     # log goes with the keys, or the move would reset the daily cap.
-    key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(_mcp_env(profile))
     if why := _unsafe_profile_key_dir(profile, key_dir):
         print(f"signer add: refused: {why}; the old key files were left in place.")
         return 1
@@ -414,7 +415,7 @@ def _signer_add_identity(profile: Path, name: str) -> int:
     if signer.identity_path(name).exists():
         print(f"signer add: the signer already holds {name}'s identity key")
         return 1
-    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(env)
     if why := _unsafe_profile_key_dir(profile, key_dir):
         print(f"signer add: refused: {why}; nothing moved.")
         return 1

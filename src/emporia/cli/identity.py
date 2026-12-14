@@ -6,6 +6,7 @@ import argparse
 import shlex
 import subprocess
 from pathlib import Path
+from emporia import profile_paths
 from emporia.cli.common import _TTY, ask, choose, installer, prompt, relay_url
 
 
@@ -20,7 +21,7 @@ _KEYS = {"identity": ("EMPORIA_IDENTITY_KEY_SOURCE", ".priv"),
 
 def _key_file(profile: Path, agent_id: str, which: str) -> Path:
     from emporia.identity import keyfile_stem
-    key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(_mcp_env(profile))
     return key_dir / f"{keyfile_stem(agent_id)}{_KEYS[which][1]}"
 
 

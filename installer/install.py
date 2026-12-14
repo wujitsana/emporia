@@ -188,7 +188,7 @@ def find_profile_dir_by_name(name: str) -> Path | None:
 def _profile_base_dirs() -> list[Path]:
     """Ordered list of directories that may contain profiles."""
     home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes").expanduser()
-    root = home.parent.parent if home.parent.name == "profiles" else home
+    root = hermes_home_of(home)
     candidates = [
         root / "profiles",                     # wherever Hermes's data is (never a fixed path)
         Path.home() / "profiles",

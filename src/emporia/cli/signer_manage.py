@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 import time
-from pathlib import Path
+from emporia import profile_paths
 from emporia.cli.common import REPO, _persons_terminal, installer, profile_dir
 
 
@@ -93,7 +93,7 @@ def _signer_remove(args: argparse.Namespace) -> int:
         print(f"signer remove: {name} may pay real money; lock that first (emporia signer policy {name} mainnet "
               f"--lock) — a wallet with real money stays behind the signer.")
         return 1
-    key_dir = Path(_mcp_env(profile).get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(_mcp_env(profile))
     with agent_wallet.scope(agent_wallet.Scope(env={}, key_dir=held / "keys")):
         sources = {"evm": agent_wallet.wallet_path(name), "svm": agent_wallet.solana_wallet_path(name)}
         spent = agent_wallet._ledger_path(name)
@@ -327,7 +327,7 @@ def _signer_add_make(args: argparse.Namespace, url: str) -> int:
             print(f"signer add --make: {name} already has a key ({var} is set) — keys made in the signer are for an "
                   f"agent that has none yet. To move the keys it has: emporia signer add {name} --identity")
             return 1
-    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(env)
     if why := _unsafe_profile_key_dir(profile, key_dir):
         print(f"signer add --make: refused: {why}.")
         return 1
@@ -421,7 +421,7 @@ def _signer_add_sources(args: argparse.Namespace, url: str) -> int:
                   "--key-source \"identity=cmd:op read op://Agents/alpha/identity\"")
             return 1
         refs[role] = ref.strip()
-    key_dir = Path(env.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys")
+    key_dir = profile_paths.of(profile).keys_dir(env)
     stem = keyfile_stem(name)
     files = {"identity": f"{stem}.priv", "encryption": f"{stem}.x25519.priv", "evm": f"{stem}.x402.secp256k1",
              "svm": f"{stem}.x402.ed25519"}

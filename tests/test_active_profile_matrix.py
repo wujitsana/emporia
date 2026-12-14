@@ -309,3 +309,29 @@ def test_the_dashboard_caches_do_not_answer_for_another_profile():
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "dashboard" / "plugin_api.py").read_text()
     assert src.count('["home"] == here') == 2
+
+
+# ── bulk, console, scripts ──
+
+def test_bulk_commands_loop_the_agents_never_a_root_that_is_not_one(world):
+    assert [h.name for h in pp.all_agents(world)] == ["a", "b"]
+    assert all(not h.is_root for h in pp.all_agents(world))
+
+
+def test_the_console_finds_keys_in_a_custom_folder_of_its_profile(world, tmp_path, monkeypatch):
+    from emporia.console import agents
+    a = world / "profiles" / "a"
+    custom = tmp_path / "custom-keys"
+    custom.mkdir()
+    assert pp.of(a).keys_dir({"EMPORIA_KEYS_DIR": str(custom)}) == custom
+    assert pp.of(a).keys_dir({}) == a / "home" / ".hermes" / "keys"
+    assert agents._profile_env(a / "home" / ".hermes" / "keys") == {}                 # no .env yet: nothing read
+
+
+def test_the_runtime_has_one_home_for_each_path_shape():
+    """The deleted copies: the plugin-data literal, the home/.hermes/keys literal and the root-of-a-home test."""
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1] / "src" / "emporia"
+    for rel in ("hermes_layout.py", "cli/update.py", "cli/signer_add.py", "cli/signer_manage.py", "rounds.py", "templates.py"):
+        text = (src / rel).read_text()
+        assert '"plugin-data"' not in text and '"home" / ".hermes" / "keys"' not in text, rel

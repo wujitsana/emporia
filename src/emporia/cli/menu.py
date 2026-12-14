@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from emporia import profile_paths
 from emporia import hermes_layout, spend_limits
 from emporia.cli.common import Cancelled, _TTY, choose, health, installer, profiles_root, relay_url, this_profile
 
@@ -114,7 +115,7 @@ def setup_overview() -> None:
         line("!" if how else "✓", name, ", ".join(bits), how)
     print("\nDashboard")
     tabbed = [hermes_layout.name_of(p) for p, _ in _agent_profiles(profiles_root())
-              if (p / "plugin-data" / "emporia" / "emporia.json").exists()]
+              if (profile_paths.of(p).data / "emporia.json").exists()]
     line("✓" if tabbed else "·", "Emporia tab", f"with {', '.join(tabbed)}: Hermes Desktop or hermes webapp (hermes -p NAME dashboard before 0.23.4)" if tabbed
          else "comes with an agent's plugin", "" if tabbed else "emporia setup agent NAME")
     # The signer (`emporia signer`), key recovery (`emporia agent recover`) and the AWS KMS and hosted-wallet back

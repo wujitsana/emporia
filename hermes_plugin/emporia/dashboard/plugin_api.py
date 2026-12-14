@@ -376,7 +376,8 @@ async def hermes_profile(request: Request):
     name = request.query_params.get("profile", "").strip()
     if not name:
         home = Path(os.getenv("HERMES_HOME", "")).expanduser()
-        name = home.name if home.parent.name == "profiles" else ""
+        found = _c.profile_paths.of(home)
+        name = "" if found.is_root else found.name
     return JSONResponse({"profile": name, "sockets": _sockets_carried()}, headers={"Cache-Control": "no-store"})
 
 
@@ -679,7 +680,7 @@ _PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 def _other_agent_profiles(home: Path) -> list[str]:
     """The machine's other Hermes profiles set up as Emporia agents (their tab settings exist):
     names only — no key, .env or console of theirs is read."""
-    root = home.parent.parent if home.parent.name == "profiles" else home
+    root = _c.profile_paths.of(home).root
     found = sorted(s.parents[2].name for s in (root / "profiles").glob(f"*/plugin-data/emporia/{CONFIG_NAME}"))
     return [n for n in found if _PROFILE_NAME.fullmatch(n) and root / "profiles" / n != home]
 

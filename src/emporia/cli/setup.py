@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from emporia import profile_paths
 from emporia import spend_limits
 import argparse
 import os
@@ -113,7 +114,7 @@ def _holds_an_agent(profile: Path) -> bool:
     if env.get("EMPORIA_AGENT_ID") or env.get(key_source.SOURCE_VARS["identity"]) \
             or env.get(key_source.ENV_KEY_NAMES["identity"]):
         return True
-    keys = profile / "home" / ".hermes" / "keys"
+    keys = profile_paths.of(profile).default_keys
     return keys.is_dir() and any(keys.glob("*.priv")) or keys.is_dir() and any(keys.glob("*.signer.pub"))
 
 

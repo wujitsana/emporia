@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from emporia import profile_paths
 from emporia import person, wire
 
 
@@ -91,7 +92,7 @@ class _Target:
 
     def unattended(self) -> str:
         from emporia import autonomy
-        folder = (self.profile / "plugin-data" / "emporia") if self.profile is not None else (
+        folder = (profile_paths.of(self.profile).data) if self.profile is not None else (
             self.key_dir / "autonomy" if self.key_dir else None)
         return autonomy.unattended_live(folder)
 

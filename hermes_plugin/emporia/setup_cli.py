@@ -66,8 +66,7 @@ _TIMEOUT_S = 900
 
 def profile_name(home: Path | None = None) -> str:
     """Hermes's name for this profile: `default` for the root home."""
-    home = home or hermes_home()
-    return home.name if home.parent.name == "profiles" else "default"
+    return _common.profile_paths.of(home or hermes_home()).name
 
 
 def checkout() -> Path | None:
@@ -642,8 +641,7 @@ def _install_plugin_into(name: str) -> bool:
 
 
 def _hermes_root() -> Path:
-    home = hermes_home()
-    return home.parent.parent if home.parent.name == "profiles" else home
+    return _common.profile_paths.of(hermes_home()).root
 
 
 def _profile_exists(name: str) -> bool:
@@ -655,7 +653,7 @@ def _has_agent(name: str) -> bool:
     prof = _profile_home(name)
     if "emporia.mcp_server" in _read(prof / "config.yaml"):
         return True
-    keys = prof / "home" / ".hermes" / "keys"
+    keys = _common.profile_paths.of(prof).default_keys
     return keys.is_dir() and any(keys.iterdir())
 
 
@@ -1046,7 +1044,7 @@ def _plugins_disagree(rt: Path, sha: str) -> str:
 
 
 def _profile_home(name: str) -> Path:
-    return _hermes_root() / ("" if name == "default" else f"profiles/{name}")
+    return _common.profile_paths.for_profile(name, _hermes_root()).path
 
 
 def _read(path: Path) -> str:

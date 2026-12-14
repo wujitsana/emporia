@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from emporia import profile_paths
 from emporia import hermes_layout
 from emporia.cli_hints import localize, via_plugin
 from emporia.cli.common import REPO, Report, hermes_home, installer, profiles_root, relay_url
@@ -61,7 +62,7 @@ def doctor_desktop_control(rep: Report, profile: Path, dotenv: dict[str, str], c
         rep.warn(text)
         return
     try:
-        money = "money" in F.enabled_from(dotenv, Path(dotenv.get("EMPORIA_KEYS_DIR") or profile / "home" / ".hermes" / "keys"))
+        money = "money" in F.enabled_from(dotenv, profile_paths.of(profile).keys_dir(dotenv))
     except Exception:  # noqa: BLE001 — features unreadable: reported on their own line
         money = False
     if money:
@@ -371,7 +372,7 @@ def doctor_dashboard(rep: Report, agents: list[Path]) -> None:
     (`hermes -p NAME dashboard`, Hermes before 0.23.4)."""
     rep.section("Dashboard tab")
     missing = [p for p in agents if (p / "plugins" / "emporia" / "plugin.yaml").exists()
-               and not (p / "plugin-data" / "emporia" / "emporia.json").exists()]
+               and not (profile_paths.of(p).data / "emporia.json").exists()]
     for profile in missing:
         rep.fail(f"{hermes_layout.name_of(profile)}: the tab's settings are missing "
                  "(plugin-data/emporia/emporia.json)", f"emporia setup dashboard {hermes_layout.name_of(profile)}")
