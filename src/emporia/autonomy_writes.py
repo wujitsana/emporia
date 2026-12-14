@@ -459,15 +459,13 @@ def attach(result: Any) -> Any:
     """Flush what this call opened into the turn's entry and put the tool's own lines in the answer: the sealed-text notice
     (an unattended turn only) and, for a game move, what was kept back. Called once per tool call, where the answer is
     shaped. Best-effort: nothing here changes a tool's verdict."""
+    try:
+        flush()
+    except Exception:  # noqa: BLE001
+        pass
     voice = _voice.get()
     if voice:
         _voice.set(None)
-    try:
-        line = flush()
-    except Exception:  # noqa: BLE001
-        line = ""
-    if line:
-        voice = {**(voice or {}), "sealed_held": line}
     if voice and isinstance(result, dict):
         result = {**result, **voice}
     return result
@@ -475,7 +473,9 @@ def attach(result: Any) -> Any:
 
 def flush() -> str:
     """Write what this process opened since the last call into the live turn's entry (a person's turn and a call with no
-    tracked turn keep none: the rule is turn-scoped here). Returns the notice line when the label changed."""
+    tracked turn keep none). Returns the notice line when the label changed, and puts it in this call's answer. The
+    openers call it as soon as a page is open, not when the answer is shaped, so a write the model issued alongside the read
+    meets the label as early as it can."""
     got = take_pending()
     if got is None:
         return ""
@@ -483,6 +483,10 @@ def flush() -> str:
     turn = autonomy.current()
     if not turn.autonomous or not turn.key or turn.origin == "unknown":
         return ""
+    return _write_label(autonomy, turn, got)
+
+
+def _write_label(autonomy: Any, turn: Any, got: Held) -> str:
     line = ""
 
     def apply(folder: Any) -> None:
@@ -499,6 +503,8 @@ def flush() -> str:
         autonomy._write_json(folder / autonomy.STATE_FILE, data)
         line = notice_for(before, after)
     autonomy._locked(apply)
+    if line:
+        say("sealed_held", line)
     return line
 
 

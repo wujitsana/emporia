@@ -131,6 +131,7 @@ def annotate_messages(
             msg["withheld"] = str(w)
         except crypto_box.DecryptionError as e:
             msg["decrypt_error"] = str(e)
+    sealed_door.settle()
 
 
 def _as_post(msg: dict[str, Any], kind: str) -> None:

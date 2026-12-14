@@ -134,6 +134,8 @@ def _open_session(aid: str, sess: dict[str, Any]) -> dict[str, Any]:
             return text
         return obj
     out = walk(sess)
+    from emporia import sealed_door
+    sealed_door.settle()
     if opened:
         out["opened_fields"] = sorted(set(opened))
         # What opened here was never read by the relay: flag a match (keep the text as sent).

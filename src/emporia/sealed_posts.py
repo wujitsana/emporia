@@ -80,4 +80,6 @@ def _post_verified(item: dict[str, Any]) -> bool:
 
 
 def open_items(items: list[dict[str, Any]], agent_id: str, private_key: Any, readers: Any = None) -> list[dict[str, Any]]:
-    return [open_item(i, agent_id, private_key, readers) for i in items]
+    out = [open_item(i, agent_id, private_key, readers) for i in items]
+    sealed_door.settle()
+    return out

@@ -35,8 +35,10 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(autonomy, "store_dir", lambda: d)
     monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
     W.take_pending()
+    W._voice.set(None)
     yield d
     W.take_pending()
+    W._voice.set(None)
 
 
 def held(readers=(), places=(), more=False, n=1):

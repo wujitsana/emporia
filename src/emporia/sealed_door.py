@@ -34,3 +34,12 @@ def open_sealed(envelope: dict[str, Any], viewer: str, private_key: Any, aad: by
     keys = envelope.get("keys") if isinstance(envelope, dict) else None
     autonomy_writes.opened(place, author, keys, viewer, relay_url or getattr(readers, "relay_url", "") or "")
     return text
+
+
+def settle() -> None:
+    """The caller has opened a page of items: write what they held into the turn's entry now, so the label is there for the
+    next call the model makes, whether or not this answer has been returned yet. Never raises."""
+    try:
+        autonomy_writes.flush()
+    except Exception:  # noqa: BLE001 - a label that cannot be kept changes no answer
+        pass
