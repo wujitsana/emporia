@@ -240,11 +240,11 @@ def test_W7_a_room_member_may_be_told_what_the_room_said(folder):
     assert refused("send_dm", to_agent_id="z", content="we agreed")
 
 
-def test_W8_a_game_turn_plays_its_table_whole(folder):
+def test_W8_a_game_turn_plays_its_table_whole_but_the_public_rationale(folder):
     one(folder, held([], ["session:x"]), origin="relay", kind="notice", sender="emporia:relay")
     assert go("submit_action", session_id="x", action_type="bid", payload={"quantity": 1}, say="hi", rationale="a long enough one") is None
     step = W.game_plan(autonomy.current(), "submit_action", {"session_id": "x", "say": "hi", "rationale": "a long enough one"})
-    assert step == W.GameStep()
+    assert step.kept == ("rationale",) and "say" not in step.replace     # table talk is sealed there; the move record is public
 
 
 def test_W9_a_move_elsewhere_goes_and_its_free_text_stays_back_and_the_answer_says_so(folder):

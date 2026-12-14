@@ -281,6 +281,39 @@ def test_a_move_whose_payload_is_prose_is_refused_in_an_unattended_turn_and_aske
         assert go("submit_action", session_id="t9", action_type="submit", payload=payload) is None and len(ask.asked) == 1
 
 
+def _plan(folder, who, label, sid, **args):
+    (unattended_turn if who == "unattended" else person)(folder, label)
+    return W.game_plan(autonomy.current(), "submit_action", {"session_id": sid, "action_type": "move", **args})
+
+
+@pytest.mark.parametrize("who", ["unattended", "person"])
+def test_rationale_is_kept_back_at_the_table_the_text_came_from_and_the_move_still_goes(folder, who):
+    step = _plan(folder, who, held([], ["session:t9"]), "t9", rationale="my private hand is a pair of kings", say="gg")
+    assert step.replace == {"rationale": W.KEPT_BACK} and step.kept == ("rationale",) and not step.refuse
+    assert "say" not in step.replace, "table talk is sealed to the players there"
+    assert go("submit_action", session_id="t9", action_type="move", rationale="a long enough reason") is None
+
+
+@pytest.mark.parametrize("who", ["unattended", "person"])
+def test_rationale_is_kept_back_at_another_table_with_the_say(folder, who):
+    step = _plan(folder, who, held([], ["session:t9"]), "t7", rationale="a long enough reason", say="hi")
+    assert set(step.kept) == {"say", "rationale"}
+
+
+@pytest.mark.parametrize("who", ["unattended", "person"])
+def test_nothing_is_kept_back_when_the_turn_holds_nothing_or_there_is_no_rationale(folder, who):
+    assert _plan(folder, who, None, "t9", rationale="a long enough reason", say="hi") == W.GameStep()
+    assert _plan(folder, who, held([], ["session:t9"]), "t9", say="gg") == W.GameStep()
+    assert _plan(folder, who, held([], ["session:t9"]), "t9") == W.GameStep()
+
+
+def test_an_open_table_is_the_same_and_the_switch_lifts_it(folder, monkeypatch):
+    step = _plan(folder, "unattended", held([], ["session:open1"]), "open1", rationale="a long enough reason")
+    assert step.kept == ("rationale",)
+    monkeypatch.setenv("EMPORIA_SEALED_OUTFLOW", "open")
+    assert _plan(folder, "unattended", held([], ["session:open1"]), "open1", rationale="a long enough reason") == W.GameStep()
+
+
 # ── members-only places that are not sealed ──────────────────────────────────────────────
 
 def test_a_private_room_read_in_the_persons_turn_is_noted_as_well(folder, monkeypatch):

@@ -515,7 +515,8 @@ class GameStep(NamedTuple):
 
 def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
     """What a game move does in a turn that holds sealed text. At the table the text came from, nothing changes. Anywhere
-    else the move goes and its free text does not: `say` is left out and `rationale` is one fixed line. A move whose prose
+    else the move goes and its free text does not: `say` is left out and `rationale` is one fixed line (at that table too the
+    `rationale` is, being public). A move whose prose
     is the move (the Lore's passage, a delivery) is refused: the next turn writes it."""
     held = getattr(turn, "held", None)
     sink = SINKS.get(tool)
@@ -523,6 +524,12 @@ def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
         return GameStep()
     sid = str(args.get(sink.arg) or "").strip()
     if sid and _is_place(held, place_of("session", sid)):
+        # The table the text came from: `say` and the payload are sealed to its players there (or `must_seal` stops a plain
+        # send), but `rationale` is part of the public move record, so it stays back here too.
+        if isinstance(args.get("rationale"), str) and args["rationale"].strip():
+            return GameStep("", {"rationale": KEPT_BACK}, ("rationale",), (
+                f"The move went. Its rationale stayed back: the move record is public, and this conversation opened sealed text "
+                f"({_describe(held)}) from this table."))
         return GameStep()
     from emporia import game_ids
     prose = [k for k in ("payload",) if isinstance(args.get(k), dict) and any(_texty(args[k].get(f)) for f in PROSE_PAYLOAD)]
