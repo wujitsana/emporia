@@ -33,6 +33,7 @@ Self-contained apart from `hermes_tree` (loaded as a package module or a bare fi
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 try:
@@ -212,6 +213,20 @@ OPTIONS: dict[tuple, tuple[tuple[str, str, str], ...]] = {
     ("webapp",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
     ("plugins", "idle-tasks"): (("--pause", PERSON, "pauses a plugin's task"), ("--resume", PERSON, "resumes it")),
     ("debug", "share"): (("--no-redact", PERSON, "uploads the logs unredacted"),),
+    ("sessions", "export"): (
+        ("--upload", PERSON, "uploads the session's transcript to a Hugging Face dataset"),
+        ("--public", PERSON, "makes that dataset public"),
+        ("--no-redact", PERSON, "leaves the secrets in the transcript"),
+        ("--delete-after-verified", ASK, "deletes the session after exporting it"),
+        ("--force", ASK, "overwrites an existing export file"),
+        ("--yes", ASK, "answers the confirmation of a delete"), ("-y", ASK, "answers the confirmation of a delete")),
+    ("config", "get"): (("--raw", PERSON, "prints a secret unmasked"),),
+    ("journey",): (("--json", ASK, "prints the memory cards, USER.md among them, whole"),),
+    ("gateway", "restart"): (
+        ("--all", ASK, "stops every profile's gateway"), ("--system", ASK, "restarts the system service"),
+        ("--force", ASK, "restarts a profile the default gateway serves"), ("--detach", ASK, "starts a background gateway"),
+        ("-y", ASK, "interrupts live turns, cron jobs and delegations"), ("--yes", ASK, "interrupts live turns, cron jobs and delegations"),
+        ("--interrupt", ASK, "interrupts live turns, cron jobs and delegations")),
 }
 
 #: path -> (the options that make it a look only, the other options such a call may carry): `update --check`.
@@ -221,6 +236,20 @@ FREE_WITH: dict[tuple, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ("verify",): (("--detect-only",), ("--json",)),
     ("tools",): (("--summary",), ("--platform",)),
 }
+
+#: path -> why: FREE or LIMIT rows whose operands, and the values of their options, are judged as paths: a word with a `/`, a `\\`, a
+#: `..` or a leading `~` or `.` is a place, and Hermes takes these as names with no check.
+PATH_OPERANDS: dict[tuple, str] = {
+    ("skin", "use"): "a skin is loaded by name: a path loads and rewrites the profile's, or another profile's, `config.yaml`",
+    ("skin", "set"): "a skin is loaded by name: a path loads and rewrites the profile's, or another profile's, `config.yaml`",
+    ("kanban", "log"): "a task id names a file: a path reads any `*.log`, and the board is shared by every profile",
+}
+#: path -> why: rows whose operand may be an environment name (UPPER_SNAKE), which Hermes reads from the environment or `.env`.
+SECRET_OPERANDS: dict[tuple, str] = {
+    ("config", "get"): "an UPPER_SNAKE key is read from the environment or `.env`: masked to its last characters, or whole",
+}
+_PLACE = re.compile(r"[/\\]|\.\.|^[~.]")
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
 #: path -> (words an operand may contain, class, why): the skills Emporia ships are the person's to change.
 OPERANDS: dict[tuple, tuple[tuple[str, ...], str, str]] = {
@@ -366,6 +395,10 @@ def _classify(call) -> Verdict:
         words, o_cls, o_why = OPERANDS.get(p, ((), FREE, ""))
         if any(w in op.lower() for op in call.operands for w in words):
             cls, why = _raise(cls, why, [(o_cls, o_why)])
+        if p in PATH_OPERANDS and any(_PLACE.search(w) for w in [*call.operands, *(v for _, v in call.values)]):
+            cls, why = _raise(cls, why, [(PERSON, PATH_OPERANDS[p])])
+        if p in SECRET_OPERANDS and any(_ENV_NAME.fullmatch(op) for op in call.operands):
+            cls, why = _raise(cls, why, [(PERSON, SECRET_OPERANDS[p])])
         trigger = FREE_WITH.get(p)
         if trigger and cls == ASK and all(t in call.exact for t in trigger[0]) and call.options <= set(trigger[0]) | set(trigger[1]) | _NEUTRAL:
             cls, why = FREE, "a look only"
