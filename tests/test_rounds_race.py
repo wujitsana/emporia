@@ -165,9 +165,28 @@ def test_t3_the_queue_is_bounded_and_keeps_clock_notices():
     assert h.due()[0]["id"] == "n0"
 
 
-def test_t3_the_bound_is_a_liveness_bound_inside_the_shortest_default_move_clock():
-    from emporia.game_kit.clock import DEFAULT_MOVE_S
+def test_t3_the_bound_is_a_liveness_bound_inside_the_default_move_clock_and_a_clock_notice_inside_the_shortest():
+    from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
     assert tf.HOLD_MAX_S <= DEFAULT_MOVE_S / 3, "a held notice still leaves the model its turn on the default clock"
+    assert tf.SHORTEST_CLOCK_S == MOVE_BOUNDS[0] and tf.CLOCK_HOLD_S == MOVE_BOUNDS[0] / 3
+    assert set(tf.CLOCK_FRAMES) == {"your_turn", "lore_due"}
+
+
+def test_t3_a_30_s_clock_notice_held_behind_a_live_turn_is_released_within_10_s():
+    w = World()
+    h = w.hold()
+    w.is_live = True
+    h.offer(_n(1, "your_turn", "session:sess_aaaaaaaaaaaa"))         # no deadline in the frame: the shortest clock is assumed
+    h.offer(_n(2))
+    w.t += 9
+    assert h.due() == []
+    w.t += 1.5
+    assert [n["id"] for n in h.due()] == ["n1"], "the dm (no clock) stays held"
+    h.offer({**_n(3, "lore_due", "room:room_aaaaaaaaaaaa"), "clock_left_s": 90})
+    w.t += 29
+    assert h.due() == []
+    w.t += 2
+    assert [n["id"] for n in h.due()] == ["n3"], "a third of the 90 s left"
 
 
 def test_property_one_turn_at_a_time_and_nothing_lost_or_doubled():
@@ -177,6 +196,7 @@ def test_property_one_turn_at_a_time_and_nothing_lost_or_doubled():
         h = w.hold()
         ends: list[float] = []          # when each live unattended turn ends
         arrived: dict[str, float] = {}
+        clocked: set[str] = set()      # clock-bearing notices: none waits over a third of the shortest clock
         delivered: dict[str, float] = {}
         overlap_ok = False
         worst = 0
@@ -191,6 +211,8 @@ def test_property_one_turn_at_a_time_and_nothing_lost_or_doubled():
             if rnd.random() < 0.03:                      # a notice arrives
                 n = _n(len(arrived), rnd.choice(["dm", "dm", "your_turn"]), f"session:sess_{rnd.randrange(3):012x}")
                 arrived[n["id"]] = w.t
+                if n["frame_type"] == "your_turn":
+                    clocked.add(n["id"])
                 if h.offer(n):
                     delivered.setdefault(n["id"], w.t)
                     start(rnd.randint(5, 120))
@@ -208,7 +230,8 @@ def test_property_one_turn_at_a_time_and_nothing_lost_or_doubled():
                 assert len(ends) <= 1, (seed, w.t)
         for nid, at in arrived.items():
             if nid in delivered:
-                assert delivered[nid] - at <= tf.HOLD_MAX_S + 1, (seed, nid)
+                bound = tf.CLOCK_HOLD_S if nid in clocked else tf.HOLD_MAX_S
+                assert delivered[nid] - at <= bound + 1, (seed, nid)
         gone = h.dropped_stale + h.dropped_full
         assert len(delivered) + h.pending + gone == len(arrived), seed
 

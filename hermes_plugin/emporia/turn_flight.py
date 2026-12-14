@@ -34,8 +34,13 @@ START_GRACE_S = 20
 #: (open question 3 of the live observation): 60 s is the conservative figure.
 GATE_WAIT_S = 60
 GATE_STEP_S = 5
-#: Frames that carry a move clock or a window: they go first.
+#: Frames that carry a move clock or a window: they go first, and a held one never costs its game the clock: it waits at
+#: most a third of the time left on it. The frames carry no deadline today (`your_turn` names the table and the step), so
+#: unless a notice says `clock_left_s` (seconds left when it arrived) the shortest clock a table may set is assumed:
+#: `MOVE_BOUNDS[0]` = 30 s, a third of it 10 s.
 CLOCK_FRAMES = ("your_turn", "lore_due")
+SHORTEST_CLOCK_S = 30
+CLOCK_HOLD_S = SHORTEST_CLOCK_S / 3
 
 
 def _read(data_dir: Path) -> dict | None:
@@ -142,6 +147,14 @@ class Hold:
         self._queue.append((now, notice))
         return False
 
+    def _bound(self, notice: dict) -> float:
+        """How long this notice may be held: HOLD_MAX_S, or for a clock notice a third of the time left on its clock."""
+        if notice.get("frame_type") not in CLOCK_FRAMES:
+            return self._max
+        left = notice.get("clock_left_s")
+        third = left / 3 if isinstance(left, (int, float)) and not isinstance(left, bool) and left > 0 else CLOCK_HOLD_S
+        return min(self._max, third)
+
     def _order(self) -> list[tuple[float, dict]]:
         return sorted(self._queue, key=lambda item: (item[1].get("frame_type") not in CLOCK_FRAMES, item[0]))
 
@@ -160,10 +173,10 @@ class Hold:
         now = self._clock()
         self._settle(now)
         self._drop_superseded()
-        out = [n for at, n in self._order() if now - at >= self._max]
+        out = [n for at, n in self._order() if now - at >= self._bound(n)]
         if out:
             self.forced_total += len(out)
-            self._queue = [(at, n) for at, n in self._queue if now - at < self._max]
+            self._queue = [(at, n) for at, n in self._queue if now - at < self._bound(n)]
             self._release(now)
             return out
         if self._queue and self._inflight is None and not self._live():
