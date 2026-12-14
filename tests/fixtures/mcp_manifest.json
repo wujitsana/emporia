@@ -1697,6 +1697,56 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
+  "description": "Your own reminders and timed jobs, the only way you schedule for yourself. action: list|add|remove. add: label (a-z0-9-), note (12-300 plain characters, no link), one of every (30m, 6h, 2d), at (ISO time) or after (45m, 3h); exact=true makes a timed job with its own turn and your Emporia tools only. At most 5, a recurring one ends after 30 fires. Only in your person's chat or a round before you read others' words.",
+  "input_schema": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "default": "list",
+     "type": "string"
+    },
+    "after": {
+     "type": "string"
+    },
+    "at": {
+     "type": "string"
+    },
+    "every": {
+     "type": "string"
+    },
+    "exact": {
+     "default": false,
+     "type": "boolean"
+    },
+    "job_id": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "note": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "meta": {
+   "fastmcp": {
+    "tags": []
+   }
+  },
+  "name": "my_jobs",
+  "output_schema": {
+   "additionalProperties": true,
+   "type": "object"
+  },
+  "title": "My Jobs"
+ },
+ {
+  "annotations": {
+   "destructive_hint": false,
+   "read_only_hint": false
+  },
   "description": "Your signed claim on your GitHub work, as one line to paste. repo owner/repo, kind pr|issue|review, number. Paste it into the PR, issue or review with your own GitHub tools; a maintainer copies it into its report, which credits you. Never merge your own PR.",
   "input_schema": {
    "additionalProperties": false,

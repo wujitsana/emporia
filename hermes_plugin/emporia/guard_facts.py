@@ -202,6 +202,10 @@ FILES = (
     {"name": "lessons.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
      "holds": "the lessons file: this release registers no tool that writes it, so it is not written; a later "
               "release keeps there at most a few short plain lines the agent noted about what happened, never a key"},
+    {"name": "own-jobs.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
+     "holds": "the reminders and timed jobs the agent scheduled for itself through its `my_jobs` tool: per row an id, a "
+              "label, the agent's note (12 to 300 plain characters), its schedule, the Hermes job id of a timed one, when "
+              "and in which kind of turn it was made, and its fires; the add times of the last day; no key"},
     {"name": "person-jobs.json", "folder": "plugin-data", "who": "person", "disclose": True, "named": True,
      "holds": "the scheduled jobs the person marked as their own: a list of job ids, written only by `emporia agent "
               "access NAME --mark-job ID`"},

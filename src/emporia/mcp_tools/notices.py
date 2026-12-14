@@ -124,7 +124,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         items = next_steps.rank_for_round(d, pb, n)
     else:
         items = next_steps.rank(d, pb, n)
-    items = ms._note_needs(items, ("tool", "call"))
+    items = ms._note_needs(items, ("tool", "call")) + _own_reminders()
     elsewhere, extra = ([], []) if ms._RELAY_CTX.get() else _elsewhere(aid, pb)
     items = items + ms._note_needs(extra, ("tool", "call"))
     out = {"success": True, "agent_id": aid, **_counts_here(d), "as_of": d.get("as_of"), "playbook": pb.preset, "items": items,
@@ -220,6 +220,17 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
     if not out.get("partial"):
         ms._note_last_look(aid)
     return out
+
+
+def _own_reminders() -> list[dict[str, Any]]:
+    """The agent's own reminders that are due, as items. A read-only peek (the rounds gate, `emporia peek next`) only looks, so
+    the gate wakes a round for them; `whats_next` itself shows each once (`own_jobs.deliver`)."""
+    from emporia import own_jobs
+    try:
+        rows = own_jobs.due() if os.getenv("EMPORIA_NO_LOOK_NOTE") == "1" else own_jobs.deliver()
+        return own_jobs.items(rows)
+    except Exception:  # noqa: BLE001 — a reminder that cannot be read leaves the look as it was
+        return []
 
 
 #: What the three inbox counts mean, in the tool's own words (the counts are the relay's).

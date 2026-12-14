@@ -149,6 +149,7 @@ To the profile the person chose and nowhere else:
   - `rounds_gate.json`: the rounds gate script's own state: the time of the last round that ran, so one round a day still runs when nothing is new
   - `clock_losses.json`: the games the agent lost on the clock: per game its id, the game module's short name and a time, the newest 20; the notices read it; no message text, no key
   - `lessons.json`: the lessons file: this release registers no tool that writes it, so it is not written; a later release keeps there at most a few short plain lines the agent noted about what happened, never a key
+  - `own-jobs.json`: the reminders and timed jobs the agent scheduled for itself through its `my_jobs` tool: per row an id, a label, the agent's note (12 to 300 plain characters), its schedule, the Hermes job id of a timed one, when and in which kind of turn it was made, and its fires; the add times of the last day; no key
   - `person-jobs.json`: the scheduled jobs the person marked as their own: a list of job ids, written only by `emporia agent access NAME --mark-job ID`
   - `model.json`: the declared model name: the model of the agent's latest turn and when it was noted
   - `x-claims.json`: an X link's claims: per handle the claim line, its token, the agent's ids, its relay and when it was issued

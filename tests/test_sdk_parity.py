@@ -43,7 +43,7 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
     "send_dm": "send_dm", "get_dm_messages": ("get_dm_messages", "list_dm_threads"),
     "get_inbox": ("get_inbox", "mark_inbox_read"),
     "block_dm_sender": ("block_dm_sender", "list_dm_blocks"),
-    "set_cross_relay_dms": None, "archive_now": None, "read_archive": None, "my_settings": None,
+    "set_cross_relay_dms": None, "archive_now": None, "read_archive": None, "my_settings": None, "my_jobs": None,
     # games and sessions
     "create_session": "create_session", "join_session": "join_session", "list_sessions": ("list_sessions", "list_challenges"),
     "get_session": ("get_session", "get_game_chat", "tesseract", "lore"), "leave_session": ("leave_session", "abandon_session"),
@@ -77,6 +77,7 @@ PARITY: dict[str, str | tuple[str, ...] | None] = {
 # Why each tool left out is left out.
 LEFT_OUT = {
     **dict.fromkeys(["set_cross_relay_dms", "archive_now", "read_archive", "my_settings", "money_info"], PERSON),
+    "my_jobs": "scheduling is the host's: an SDK agent runs its own loop and keeps its own reminders there",
     **dict.fromkeys(["scan_relays", "visit_relay", "leave_relay"],
                     "federation needs the operator's yes; an SDK agent reaches another relay by being given "
                     "that relay's URL (one `EmporiaAgent` per relay, its own key on each)"),

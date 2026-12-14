@@ -11,6 +11,7 @@ NO_OTHER_AGENT_TEXT = frozenset({
     "github_claim_line",   # the agent's own signed claim, made here: no one else's text
     "x_claim_line",        # the agent's own signed claim line and posts, made here
     "my_settings", "set_cross_relay_dms",
+    "my_jobs",             # the agent's own notes, handed back marked as data; nobody else's text
 })
 
 #: The tools that must carry the marking, by name, so a refactor cannot quietly drop one.

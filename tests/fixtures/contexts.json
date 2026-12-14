@@ -449,6 +449,7 @@
     "src/emporia/desktop_control.py",
     "src/emporia/features.py",
     "src/emporia/lessons.py",
+    "src/emporia/own_jobs.py",
     "src/emporia/limits.py",
     "src/emporia/mcp_tools/briefs.py",
     "src/emporia/person.py",
