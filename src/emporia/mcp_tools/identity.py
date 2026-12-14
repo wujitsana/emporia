@@ -393,7 +393,7 @@ def set_my_setting(key: str, value: str) -> dict[str, Any]:
     key, undo = done["key"], done.pop("undo")
     try:
         if key in ("bio", "display_name"):          # the card carries both: sign it in again; the relay judges a name
-            out = register_agent()
+            out = ms.register_agent()
             if not out.get("success"):
                 self_settings.restore(key, undo)
                 return {"success": False, "refused_by": "emporia-self-settings",

@@ -419,7 +419,7 @@ _PARTS = re.compile(r"""\.hermes/?['"][^\n]{0,120}?['"]/?(?:keys|auth\.json|\.en
 _QUOTED_HOME = re.compile(r"""['"](?:[^'"\s]*/)?\.hermes/?['"]""")
 _WHOLE_IN_CODE = re.compile(r"\b(?:copytree|make_archive|tarfile|zipfile|symlink(?:_to)?|hardlink_to|walk|rglob|copy_tree)\b")
 #: Code that walks or copies the Hermes home named by its setting (a tree walk or a recursive glob of the environment's
-#: `HERMES_HOME`, a copy of it).
+#: `HERMES_HOME`, a copy of it; test_code_tools_and_file_tools_are_read_the_same_way pins it).
 _ENV_HOME = r"""(?:os\.)?(?:environ\s*\[\s*['"]HERMES_HOME['"]\s*\]|(?:environ\.get|getenv)\s*\(\s*['"]HERMES_HOME['"][^()\n]*\))"""
 _WALKS_HOME = re.compile(rf"\b(?:walk|listdir|scandir|copytree|make_archive)\s*\(\s*{_ENV_HOME}\s*[,)]"
                          rf"|\bPath\s*\(\s*{_ENV_HOME}\s*\)\s*\.\s*(?:rglob|glob|iterdir|walk)\b")
