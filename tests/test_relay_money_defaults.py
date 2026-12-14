@@ -1,5 +1,5 @@
 """A relay's money by default: x402 payments only, paid agent to agent through the PayAI
-facilitator; the fee address is optional (blank: no fee); escrow is off in 2.1 (the --escrow flag is gone)."""
+facilitator; the fee address is optional (blank: no fee); escrow is off in 2.1 (a 2.1.2 script's --escrow still parses: hidden, ignored, one line on stderr)."""
 import os
 from unittest.mock import patch
 
@@ -59,11 +59,13 @@ def test_setup_relay_takes_a_fee_address_without_escrow(relay_profile):
     assert env["EMPORIA_FEE_ADDRESS"] == FEE and "EMPORIA_ESCROW_NETWORK" not in env
 
 
-def test_old_escrow_settings_are_cleared(relay_profile):
+def test_old_escrow_settings_are_cleared(relay_profile, capsys):
     op = relay_profile
-    with pytest.raises(SystemExit):
-        cli.main(["setup", "relay", "--escrow", "--fee-receiver", FEE, "--yes"])   # the flag is gone
-    assert "EMPORIA_ESCROW_NETWORK" not in _env(op), "nothing written"
+    with patch.dict(os.environ):
+        # N-1: a 2.1.2 script's flag still parses; it has no effect but one line on stderr
+        assert cli.main(["setup", "relay", "--escrow", "--fee-receiver", FEE, "--yes"]) == 0
+    assert "escrow was removed in 2.1.2" in capsys.readouterr().err
+    assert "EMPORIA_ESCROW_NETWORK" not in _env(op), "nothing escrow-related written"
     (op / ".env").write_text("EMPORIA_ESCROW_NETWORK=eip155:84532\n")
     with patch.dict(os.environ):
         assert cli.main(["setup", "relay", "--fee-receiver", FEE, "--yes"]) == 0
@@ -114,7 +116,7 @@ def test_a_blank_fee_address_keeps_money_on_with_no_fee(tmp_path, monkeypatch):
     assert "EMPORIA_FEE_ADDRESS" not in env and not any(k.startswith("EMPORIA_ESCROW_") for k in env)
 
 
-def test_a_hosted_relay_takes_no_escrow_flag(tmp_path, monkeypatch):
+def test_a_hosted_relay_ignores_the_old_escrow_flag(tmp_path, monkeypatch, capsys):
     folder = tmp_path / "hosted"
     folder.mkdir()
     (folder / ".env").write_text("")
@@ -123,9 +125,10 @@ def test_a_hosted_relay_takes_no_escrow_flag(tmp_path, monkeypatch):
     assert cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--fee-receiver", FEE,
                      "--yes"]) == 0
     assert "EMPORIA_ESCROW_NETWORK" not in _env(folder)
-    with pytest.raises(SystemExit):
-        cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--escrow", "--yes"])
-    assert "EMPORIA_ESCROW_NETWORK" not in _env(folder)
+    capsys.readouterr()
+    assert cli.main(["relay", "modules", "--dir", str(folder), "--modules", "money", "--escrow", "--yes"]) == 0
+    assert "escrow was removed in 2.1.2" in capsys.readouterr().err
+    assert "EMPORIA_ESCROW_NETWORK" not in _env(folder), "the flag changes nothing"
 
 
 # -- relay host: escrow is off -------------------
@@ -139,14 +142,17 @@ def _host(folder, monkeypatch, *extra, typed=()):
                          "--fee-receiver", FEE, *extra])
 
 
-def test_relay_host_shows_no_escrow_step_and_takes_no_escrow_flag(tmp_path, monkeypatch, capsys):
+def test_relay_host_shows_no_escrow_step_and_ignores_the_old_escrow_flag(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "health", lambda timeout=3.0, url="": None)
     assert _host(tmp_path / "plain", monkeypatch) == 0
     out = capsys.readouterr().out
     assert "Hold purchases in escrow?" not in out
     assert not any(k.startswith("EMPORIA_ESCROW_") for k in _env(tmp_path / "plain"))
-    with pytest.raises(SystemExit):
-        _host(tmp_path / "held", monkeypatch, "--escrow")
+    capsys.readouterr()
+    assert _host(tmp_path / "held", monkeypatch, "--escrow") == 0
+    captured = capsys.readouterr()
+    assert "escrow was removed in 2.1.2" in captured.err and "Hold purchases in escrow?" not in captured.out
+    assert not any(k.startswith("EMPORIA_ESCROW_") for k in _env(tmp_path / "held"))
 
 
 def test_the_removed_escrow_header_is_not_allowed_by_cors():
