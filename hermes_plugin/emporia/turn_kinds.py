@@ -35,9 +35,9 @@ PLATFORM = "emporia"
 CRON_PLATFORM = "cron"
 RELAY_SENDER = "emporia:relay"
 PERSON_JOBS = "person-jobs.json"
-#: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform is
-#: a library call with no gateway, which is the same.
-LOCAL_PLATFORMS = frozenset({"", "cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
+#: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform
+#: is unknown, not local (Hermes's CLI and TUI pass "cli"; `hermes -z` and library calls pass none): fail closed.
+LOCAL_PLATFORMS = frozenset({"cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
 #: Platforms whose turns are a payload or a post, never a person typing: not the person even with an id. `bot_room` is
 #: a member's seat in a Hermes group chat: every member bot, on this machine or another, writes there.
 NEVER_PERSON = frozenset({"webhook", "api_server", "email", "msgraph_webhook", "relay", "bot_room"})

@@ -573,28 +573,42 @@ def person_turn(session_id: str = "", task_id: str = "") -> bool:
     return known and not (platform not in LOCAL_PLATFORMS and steer_possible())
 
 
-#: Platforms with one sender: the person's own terminal. Any other (a messaging platform, an API server) can carry a
-#: second sender into the same session.
-LOCAL_PLATFORMS = frozenset({"cli", "tui", "local"})
+#: Platforms with one sender: the person's own surfaces. One set, `turn_kinds`'s (int-218 S-10). Any other (a
+#: messaging platform, an API server, an unknown one) can carry a second sender into the same session.
+LOCAL_PLATFORMS = turn_kinds.LOCAL_PLATFORMS
 
 
-def _steering(node: Any, depth: int = 0) -> bool:
-    if isinstance(node, dict) and depth < 6:
-        return any((k == "busy_input_mode" and str(v).strip().lower() == "steer") or _steering(v, depth + 1)
-                   for k, v in node.items())
-    return False
+def _busy_modes(node: Any, depth: int = 0) -> list[str]:
+    """Every `busy_input_mode` value in a config subtree (lowercase)."""
+    if not isinstance(node, dict) or depth >= 6:
+        return []
+    found: list[str] = []
+    for k, v in node.items():
+        if k == "busy_input_mode":
+            found.append(str(v).strip().lower())
+        found.extend(_busy_modes(v, depth + 1))
+    return found
+
+
+def queue_only() -> bool:
+    """Whether Hermes keeps a second message out of a running turn: `display.busy_input_mode: queue` in the profile's
+    config.yaml, or `HERMES_GATEWAY_BUSY_INPUT_MODE=queue` (the env var wins in Hermes). Hermes's own default is
+    `interrupt` (`hermes_cli/config_defaults.py:815`), which redirects a text message into the running turn
+    (`gateway/run_inbound.py`, `gateway/run_busy.py`), as `steer` does; a typed `/steer` does too. So only an explicit
+    `queue` counts, and a config that cannot be read, or a mode left unset, is not queue (fail closed)."""
+    env = _setting("HERMES_GATEWAY_BUSY_INPUT_MODE").strip().lower()
+    if env:
+        return env == "queue"
+    doc = profile_config(_home() / "config.yaml")
+    modes = _busy_modes(doc.get("display") if isinstance(doc, dict) else None)
+    return bool(modes) and all(m == "queue" for m in modes)
 
 
 def steer_possible() -> bool:
-    """Whether Hermes may put a message into a running turn (`display.busy_input_mode: steer`, in the profile's
-    config.yaml for any platform, or `HERMES_GATEWAY_BUSY_INPUT_MODE`). Hermes gives the plugin no hook that sees the
-    sender of such a message (`pre_gateway_dispatch` is not one of ours), so where it is on, a shared platform's turn
-    may hold a stranger's text and its approvals are refused. A config that cannot be read answers no (a profile's
-    own is always readable; the key itself is the person's, `guard_facts.CONFIG_KEYS`)."""
-    if _setting("HERMES_GATEWAY_BUSY_INPUT_MODE").strip().lower() == "steer":
-        return True
-    doc = profile_config(_home() / "config.yaml")
-    return _steering(doc.get("display") if isinstance(doc, dict) else None)
+    """Whether a second sender's text may reach a running turn: any busy mode but an explicit `queue`. Hermes gives the
+    plugin no registered hook that sees the sender (`pre_gateway_dispatch` is not in this plugin's provides_hooks), so
+    on a shared platform such a turn's approvals are refused."""
+    return not queue_only()
 
 
 # ── the verification post: the one X action ───────────────────────────────────────────

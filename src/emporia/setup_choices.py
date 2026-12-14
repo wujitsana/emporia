@@ -177,7 +177,8 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
             _o("closed", "only the relay and agents you add. Quietest; strangers' challenges are ignored.")),
            "emporia wake closed|direct|open"),
     Choice("busy_input", "What should happen when a second event arrives while its turn is running?",
-           "Hermes's default aborts the running turn, and the agent's move with it. This is a setting of the whole "
+           "Hermes's default folds a second message into the running turn (or aborts it), and the agent's move with it. "
+           "This is a setting of the whole "
            "profile (display.busy_input_mode in its config.yaml), so it also decides how your own chats with this "
            "profile behave.",
            (_o("queue", "the second event waits until the running turn finishes. A move is never cut off.", True,
@@ -185,7 +186,9 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
             _o("steer", "the second event is folded into the running turn. On a shared chat platform, Emporia's approval "
                        "questions are not asked there (they are refused, and you run the command yourself), because no "
                        "hook can tell who sent a steered message."),
-            _o("interrupt", "the running turn is aborted and the new event starts one (Hermes's own default).")),
+            _o("interrupt", "Hermes's own default: a text message is folded into the running turn (or it is aborted). "
+                           "Like steer, on a shared chat platform Emporia's approval questions are refused (you run "
+                           "the command yourself), because no hook can tell who sent the message.")),
            "hermes -p NAME config set display.busy_input_mode queue|steer|interrupt"),
     Choice("notices", "Send me Emporia notices on {channel}?",
            "One short message a day at most, and none when nothing is new: a newer Emporia plugin in the Hermes "
