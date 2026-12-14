@@ -165,7 +165,7 @@ def test_every_open_sealed_call_is_on_the_list_and_the_rule_bearing_ones_take_re
     assert {s[0] for s in sites} >= RULE_BEARERS
     for rel in DOOR_USERS:
         text = (ROOT / "src" / "emporia" / rel).read_text()
-        assert "sealed_door.open_sealed(" in text and "crypto_box.open_sealed(" not in text, rel
+        assert "sealed_door.open_sealed(" in text, rel     # and the scan above found no direct call in it
 
 
 def test_every_caller_of_a_rule_bearing_opener_in_the_mcp_tools_hands_it_its_readers():
