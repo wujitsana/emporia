@@ -133,10 +133,12 @@ def _structured_call(stmt: str, rest: list[str]) -> dict | None:
             words.append(w.strip())
     profile = ""
     for k, w in enumerate(before):
-        if w in ("-p", "--profile") and k + 1 < len(before):
-            profile = before[k + 1]
-        elif w.startswith("--profile="):
+        flag = w.split("=", 1)[0]
+        spelled = flag == "-p" or (len(flag) > 2 and "--profile".startswith(flag))        # argparse takes a prefix: `--prof`
+        if spelled and "=" in w:
             profile = w.split("=", 1)[1]
+        elif spelled and k + 1 < len(before):
+            profile = before[k + 1]
     env = _HOME_ENV.search(stmt)
     homes = _profile_homes(profile, next((g for g in env.groups() if g), "") if env else "")
     risky = tuple(sorted({f.group("flag").lower().replace("-", "_") for f in _TERMINAL_RISKY.finditer(stmt)}))

@@ -260,19 +260,30 @@ def _python_hermes(stmt: str, args: list[str], split, depth: int, aliases):
         yield stmt, []
 
 
+def is_long(flag: str, names) -> bool:
+    """Whether `flag` (a word's part before any `=`) spells one of the long options `names`: argparse takes any prefix of a
+    long option (`--show-k`), and `--opt=value`. Hermes sets no `allow_abbrev=False` (hermes_cli/subcommands/*.py)."""
+    return len(flag) > 2 and flag.startswith("--") and any(n.startswith(flag) for n in names)
+
+
+def has_long(words, name: str) -> bool:
+    """Whether a long option, in any spelling argparse reads as it (a prefix of it, with or without `=value`), is among `words`."""
+    return any(is_long(w.split("=", 1)[0], (name,)) for w in words)
+
+
 def _subcommand(rest: list[str]):
     """(subcommand or None, whether a flag starts a turn by itself) of the words after `hermes`."""
     turn, i = False, 0
     while i < len(rest):
         w = rest[i]
         flag = w.split("=", 1)[0]
-        if flag in _TURN_FLAGS or (w.startswith("-z") and not w.startswith("--")):
+        if flag in _TURN_FLAGS or is_long(flag, _TURN_FLAGS) or (w.startswith("-z") and not w.startswith("--")):
             turn = True
         if flag in ("--version", "-V", "--help", "-h"):
             return "info", turn
         if not w.startswith("-"):
             return w, turn
-        i += 2 if flag in _VALUED and "=" not in w else 1
+        i += 2 if (flag in _VALUED or is_long(flag, _VALUED)) and "=" not in w else 1
     return None, turn
 
 
@@ -299,7 +310,7 @@ def yolo(args: dict, split) -> dict | None:
     if any(_TYPED_YOLO.search(t) for key in ("data", "input") for t in _texts(args.get(key))):
         return {"action": "block", "message": YOLO}
     for stmt, rest in _calls(args, split):
-        if any(w.split("=", 1)[0] == "--yolo" for w in rest) or _YOLO_ENV.search(stmt):
+        if has_long(rest, "--yolo") or _YOLO_ENV.search(stmt):
             return {"action": "block", "message": YOLO}
     return None
 
@@ -1103,9 +1114,8 @@ def _value_after(rest: list[str], flags: tuple[str, ...]) -> str | None:
     for k, w in enumerate(rest):
         if w in flags and k + 1 < len(rest):
             return rest[k + 1]
-        for f in flags:
-            if f.startswith("--") and w.startswith(f + "="):
-                return w.split("=", 1)[1]
+        if "=" in w and is_long(w.split("=", 1)[0], [f for f in flags if f.startswith("--")]):
+            return w.split("=", 1)[1]
     return None
 
 

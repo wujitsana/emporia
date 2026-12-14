@@ -115,3 +115,30 @@ def test_p1_a_command_word_nobody_can_read_next_to_the_word_hermes_is_a_call(gua
                  "import subprocess\nsubprocess.run([HERMES, 'setup'])"):
         tool, key = ("execute_code", "code") if text.startswith("import") else ("terminal", "command")
         assert refused(guard, tool, {key: text}), text
+
+
+# -- S-1: door spellings. argparse reads any prefix of a long option and `--opt=value`; Hermes defines subcommand aliases
+# (hermes_cli/subcommands/webhook.py:14 `subscribe` has `add`; hooks.py:34-35 `revoke` has `remove` and `rm`) -------------------
+DOOR_SPELLINGS = ("hermes dump --show-k", "hermes dump --show", "hermes dump --s", "hermes dump --show-keys=1",
+                  "hermes approvals suggest --app 3", "hermes approvals suggest --apply=3", "hermes approvals suggest --a 3",
+                  "hermes webhook add x", "hermes hooks remove y", "hermes hooks rm y", "(hermes hooks rm y)",
+                  "hermes --prof alpha setup", "hermes --yo chat", "hermes plugins install x --ena")
+
+
+@pytest.mark.parametrize("text", DOOR_SPELLINGS)
+def test_s1_every_spelling_argparse_reads_is_the_door(guard, world, text):
+    """Red before the fix: each of these was allowed (the doors looked for the exact words)."""
+    assert refused(guard, "terminal", {"command": text}), text
+
+
+def test_s1_the_reading_forms_next_to_the_doors_stay_free(guard, world):
+    for text in ("hermes dump", "hermes approvals suggest", "hermes approvals suggest --days 5", "hermes webhook list",
+                 "hermes hooks list", "hermes profile list", "hermes pairing list"):
+        assert not refused(guard, "terminal", {"command": text}), text
+
+
+def test_s1_one_helper_reads_a_long_option_by_prefix_and_with_a_value(guard):
+    has = guard._hermes.has_long
+    assert has(["--show-keys"], "--show-keys") and has(["--show-k"], "--show-keys") and has(["--s=1"], "--show-keys")
+    assert not has(["--x"], "--show-keys") and not has(["--"], "--show-keys") and not has(["-s"], "--show-keys")
+    assert not has(["--show-keys-more"], "--show-keys")

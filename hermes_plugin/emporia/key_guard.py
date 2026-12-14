@@ -1008,12 +1008,12 @@ def _person_only_command(sub: str, after: list[str], rest: list[str]) -> bool:
     `profile export|import`, `dump --show-keys`, `pairing approve|revoke|clear-pending`, `approvals suggest --apply`,
     `webhook subscribe` (a new source of turns) and `hooks revoke`."""
     first = after[:1]
-    return (sub == "backup" or (sub == "dump" and "--show-keys" in rest)
+    return (sub == "backup" or (sub == "dump" and _hermes.has_long(rest, "--show-keys"))
             or (sub == "profile" and first in (["export"], ["import"]))
             or (sub == "pairing" and first in (["approve"], ["revoke"], ["clear-pending"]))
-            or (sub == "approvals" and first == ["suggest"] and "--apply" in rest)
-            or (sub == "webhook" and first in (["subscribe"], ["sub"]))
-            or (sub == "hooks" and first == ["revoke"]))
+            or (sub == "approvals" and first == ["suggest"] and _hermes.has_long(rest, "--apply"))
+            or (sub == "webhook" and first in (["subscribe"], ["sub"], ["add"]))        # `add`: hermes_cli/subcommands/webhook.py:14
+            or (sub == "hooks" and first in (["revoke"], ["remove"], ["rm"])))         # hermes_cli/subcommands/hooks.py:34-35
 
 
 def _config_door(args: dict) -> bool:
@@ -1037,7 +1037,7 @@ def _config_door(args: dict) -> bool:
         if sub == "uninstall" or (sub == "profile" and after[:1] in (["delete"], ["rm"], ["remove"])):
             return True
         if sub in ("plugins", "plugin") and (after[:1] in (["enable"], ["disable"])
-                                             or (after[:1] in (["install"], ["add"]) and "--enable" in rest)):
+                                             or (after[:1] in (["install"], ["add"]) and _hermes.has_long(rest, "--enable"))):
             return True
     return False
 
