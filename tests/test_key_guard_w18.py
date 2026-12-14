@@ -208,8 +208,9 @@ FOLDER_NOT_COMMAND = ("$HOME/.hermes/scripts/run.sh", '"$HERMES_HOME"/scripts/da
 def test_a_value_after_a_plain_subcommand_is_no_door(guard, world, monkeypatch):
     """Red by probe at d78d6bc4: each was approve (block in a turn with no person) where 7e7d1bf9 allowed it."""
     # A `-p` value the shell fills in is another profile as far as the guard can tell (hermes_policy `_UNREAD`): those ask.
+    # rel-allow (changes-allow.jsonl): `hermes skills show NAME` has no row in the policy table, so it asks whatever its value.
     def expected(c, asked):
-        return asked if "-p" in c.split() else None
+        return asked if "-p" in c.split() or c.startswith("hermes skills show") else None
     for c in VALUES_AFTER_A_PLAIN_SUBCOMMAND:
         assert verdict(guard, c) == expected(c, "approve"), c
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
@@ -219,7 +220,8 @@ def test_a_value_after_a_plain_subcommand_is_no_door(guard, world, monkeypatch):
 
 def test_a_word_the_shell_builds_where_it_can_be_the_door_is_still_unknown(guard, world):
     for c in STILL_UNKNOWN:
-        assert verdict(guard, c) == "approve", c
+        # rel-pol (changes-pol.jsonl): any `hermes profile ...` is in the person-only class, so an unreadable word there blocks
+        assert verdict(guard, c) == ("block" if c.startswith("hermes profile") else "approve"), c
 
 
 def test_hermes_as_a_folder_or_a_host_does_not_make_a_variable_command_word_unknown(guard, world):

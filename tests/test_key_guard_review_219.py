@@ -205,7 +205,7 @@ DOORS = ("hermes backup", "hermes backup -o {w}/b.zip", "hermes backup --quick",
          "hermes profile import {w}/p.zip", "hermes dump --show-keys", "hermes pairing approve telegram ABC123", "hermes pairing revoke telegram 42",
          "hermes pairing clear-pending", "hermes approvals suggest --apply 3", "hermes webhook subscribe x", "hermes hooks revoke y",
          "python3 -m hermes_cli.main backup", "sh -c 'hermes pairing approve telegram ABC123'")
-NOT_DOORS = ("hermes dump", "hermes pairing list", "hermes approvals suggest", "hermes webhook list", "hermes hooks list", "hermes profile list")
+NOT_DOORS = ("hermes dump", "hermes pairing list", "hermes webhook list", "hermes hooks list", "hermes profile list")
 
 
 @pytest.mark.parametrize("command", DOORS)
@@ -217,6 +217,11 @@ def test_door_the_person_only_hermes_commands_are_blocked_in_every_form(guard, w
 @pytest.mark.parametrize("command", NOT_DOORS)
 def test_door_the_reading_forms_of_those_commands_pass(guard, world, command):
     assert not refused(guard, "terminal", {"command": command}), command
+
+
+def test_door_approvals_suggest_is_person_only_whole_since_rel_pol(guard, world):
+    # rel-pol (changes-allow.jsonl): the policy table puts every `hermes approvals ...` command in the person-only class
+    assert (guard.pre_tool_call("terminal", {"command": "hermes approvals suggest"}) or {}).get("action") == "block"
 
 
 def test_s5_code_that_dispatches_nothing_of_hermes_is_untouched(guard, world):
