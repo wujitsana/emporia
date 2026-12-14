@@ -90,6 +90,7 @@ packages = ["src/emporia"]
 "hermes_plugin/emporia/profile_paths.py" = "emporia/guard_files/profile_paths.py"
 "hermes_plugin/emporia/relay_turn.py" = "emporia/guard_files/relay_turn.py"
 "hermes_plugin/emporia/rounds_marker.py" = "emporia/guard_files/rounds_marker.py"
+"hermes_plugin/emporia/labeled_files.py" = "emporia/guard_files/labeled_files.py"
 "hermes_plugin/emporia/sealed_rule.py" = "emporia/guard_files/sealed_rule.py"
 "hermes_plugin/emporia/shell_read.py" = "emporia/guard_files/shell_read.py"
 "hermes_plugin/emporia/turn_flight.py" = "emporia/guard_files/turn_flight.py"

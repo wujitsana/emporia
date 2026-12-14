@@ -132,7 +132,7 @@ _KEY_NAMES = re.compile(
 # operator's yes: a developer agent must not, say, hand a marketplace agent back
 # its terminal. Matched by the words a command contains, not their order —
 # argparse takes options anywhere — and however emporia is started.
-_EMPORIA_CLI = re.compile(r"(?:\bemporia\b(?![._/-])|\bemporia\.cli\b|\bemporia/cli\.py\b|\bemporia/cli/\w+\.py\b)")
+_EMPORIA_CLI = re.compile(r"(?:\bemporia\b(?![._/-])|\bemporia\.(?:cli|guard)\b|\bemporia/cli\.py\b|\bemporia/cli/\w+\.py\b)")
 _SENSITIVE = (
     ("setup", {"agent", "relay", "dashboard",
                "hermes"}),                                 # P295: `hermes emporia setup` — profiles, roles, keys
@@ -337,6 +337,8 @@ def _cli_matches(text: str, rules) -> bool:
         return False
     opaque, heredoc = False, bool(_HEREDOC.search(text))
     for stmt in _split_statements(text):
+        if _sr.is_data_statement(stmt, text):    # a commit message, an echo, a search pattern: a sentence that names Emporia is no command
+            continue
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
         # one statement's own words: where the CLI token is its command word, a word inside a one-argument URL or
         # path is not among them (the bag above and the opaque fallback below still read every word)
@@ -488,6 +490,22 @@ _WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS, _shape.READ_TOOLS)
 #: The place rows the guard judges by, for a host that is not Hermes (the neutral guard entry sets them: an agent directory's own
 #: rows, with absolute paths). Unset (Hermes's own hook), `guard_facts.PLACES`.
 PLACE_ROWS: Any = None
+
+
+def _project_ask(refused: frozenset, args: dict) -> dict | None:
+    """A project's own host settings and MCP list (the host's `project` place rows): ordinary work for a coding agent
+    with the person's yes (a block where nobody can answer), unlike the user-level files, which are the person's alone."""
+    if "project" not in refused:
+        return None
+    return _verdict.ask(_verdict.text("setting.host_project"), f"emporia-project-{_verdict.digest_args(args)}")
+
+
+def _unread_ask(refused: frozenset, args: dict) -> dict | None:
+    """The one answer for a call with more in it than the guard reads (`key_guard_shape.UNREAD`): the person is asked in their own
+    turn, and in every other turn it is a block (`_no_person`). A call that a rule above refused for its own reason never gets here."""
+    if _shape.UNREAD not in refused:
+        return None
+    return _verdict.ask(_verdict.text("guard.unread"), f"emporia-unread-{_verdict.digest_args(args)}")
 
 
 def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
@@ -1016,6 +1034,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
         return connections
     args = with_process_input(tool_name, args)
+    _hermes.EXTRA_KEYS_DIRS = tuple(p for row in PLACE_ROWS or () if row.get("place") == "keys" for p in row.get("abs") or ())
     workdir = _call_folder(next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), ""), task_id, tool_name)
     for key in _READ_ARGS:
         for raw in _strings(args.get(key)):
@@ -1112,6 +1131,17 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     command_block, command_ask = _hermes.command_policy(args, _split_statements)
     if command_block:
         return command_block
+    host_block, host_ask = _hermes.host_cli(args, _split_statements)         # the host's own launcher (`claude`), read the same way
+    if host_block:
+        return host_block
+    command_ask = command_ask or host_ask
+    # a file a `hermes` command writes from an operand (`sessions export PATH`) is judged as a `write_file` of that path
+    written, unread = _hermes.written_files(args, _split_statements, workdir)
+    for path in written:
+        if (as_file := _decide("write_file", {"path": path, "content": ""}, task_id)):
+            return as_file
+    if unread:
+        return _verdict.ask(_hermes.ASK_COMMAND, f"emporia-hermes-write-{_verdict.digest_args(args)}")
     if _writes_setting(args, _LIMITS_WRITE):
         digest = _verdict.digest_args(args)
         return _verdict.ask(APPROVE, f"emporia-setting-{digest}")
@@ -1145,7 +1175,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
                 # a harmless change must not approve every later one.
                 digest = _verdict.digest_text(text)
                 return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
-    return _hermes.child_turn(args, _split_statements) or command_ask
+    return _hermes.child_turn(args, _split_statements) or command_ask or _unread_ask(refused, args) or _project_ask(refused, args)
 
 
 @safe_hook()

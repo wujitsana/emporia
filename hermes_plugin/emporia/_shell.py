@@ -5,6 +5,10 @@ Imports nothing from Emporia and nothing from the rest of the plugin: it is load
 
 from __future__ import annotations
 
+import importlib.util as _ilu
+import sys as _sys
+from pathlib import Path as _Path
+
 
 
 def first_on_line(word: str, stop: str = r"\n") -> str:
@@ -12,8 +16,7 @@ def first_on_line(word: str, stop: str = r"\n") -> str:
     end a line, for a rule that reads one command of a line). For a rule of the shape "`word`, then something later
     on the same line". When the first `word` of a line has nothing after it, no later one has; a search that tries
     each `word` in turn reads the rest of the line once for each, which is quadratic in the `word`s on one line.
-    `word` itself must not match across a line end. key_guard_names.py and key_guard_hermes.py, which import
-    nothing, hold the same text as `_first` (tests/test_key_guard_linear_time.py compares them)."""
+    `word` itself must not match across a line end. The key guard's files import it as `_first`: there is no second copy."""
     return rf"(?:^|(?<=[{stop}]))(?:(?!{word})[^{stop}])*+{word}"
 
 
@@ -31,3 +34,15 @@ def first_pair_on_line(a: str, b: str) -> str:
 
 
 
+
+
+def sibling(here: str, name: str):
+    """The plugin file `name` (no `.py`) that sits beside `here` (a file's `__file__`), loaded by path once and shared. For a file
+    that is loaded as a bare file (tests, tools) and so has no package to import its neighbors from; the one loader every guard file uses."""
+    key = f"emporia_{name}"
+    if key not in _sys.modules:
+        spec = _ilu.spec_from_file_location(key, _Path(here).with_name(f"{name}.py"))
+        mod = _ilu.module_from_spec(spec)
+        _sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    return _sys.modules[key]

@@ -5,6 +5,7 @@ agent directory is guarded as the keys folder of a Hermes profile is, and every 
 """
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -70,8 +71,8 @@ def test_pass_2_the_same_call_in_claude_codes_names_answers_the_same(rows, herme
 
 def test_pass_3_an_agent_directory_is_guarded_as_a_keys_folder_and_every_difference_is_reviewed(rows, both, hermes):
     _, rules = both
-    reviewed = {(r["hermes"], r["hermes_rule"], r["agent_dir"], r["agent_rule"]) for r in gx.differences()}
-    unreviewed, seen = [], set()
+    reviewed = {(r["hermes"], r["hermes_rule"], r["agent_dir"], r["agent_rule"]): r for r in gx.differences()}
+    unreviewed, seen, outside = [], set(), []
     for home, key, tool, args in rows:
         keys = os.path.join(home, "home", ".hermes", "keys")
         got = gx.neutral_verdict(rules, home, tool, args, dirs=(keys,))
@@ -80,7 +81,10 @@ def test_pass_3_an_agent_directory_is_guarded_as_a_keys_folder_and_every_differe
             seen.add(cls)
             if cls not in reviewed:
                 unreviewed.append((key, cls))
+            elif reviewed[cls].get("needs") and not any(w in json.dumps(args).lower() for w in reviewed[cls]["needs"]):
+                outside.append((key, cls))        # a class that names its forms covers only calls that use them (S2 hid in a wide one)
     assert not unreviewed, unreviewed[:10]
+    assert not outside, outside[:10]
     assert len(seen) >= 3, "the sample should show the main classes"
 
 
@@ -89,7 +93,7 @@ def test_every_reviewed_class_says_why_and_the_stricter_ones_are_marked_and_few(
     assert all(r["why"] for r in rows)
     stricter = [r for r in rows if gx.RANK[r["agent_dir"]] > gx.RANK[r["hermes"]]]
     assert all(r.get("stricter") is True for r in stricter), "a class that is stricter than Hermes must be marked, and reviewed as such"
-    assert len(stricter) <= 2, "nothing stricter than Hermes for the same call, beyond the two Hermes-only forms listed"
+    assert len(stricter) <= 3, "nothing stricter than Hermes for the same call, beyond the Hermes-only forms listed (the third is the first one again, inside a deeper nesting)"
     assert all("hermes" in r["why"].lower() for r in stricter), "a stricter class is a Hermes-only form"
 
 

@@ -51,10 +51,15 @@ _WORD_END = r"(?![A-Za-z0-9_])"
 #: Any EMPORIA_ name, bar the ones above, assigned (`NAME=`, `NAME:`) or named by `config set`.
 ANY_SETTING = rf"(?!(?:{_ALL_BUT}){_WORD_END})EMPORIA_\w+"
 
-def _first(word: str) -> str:
-    """`word`, tried once a line, at the line's first one (`_shell.first_on_line`, whose text this is: this file
-    imports nothing): a rule "`word`, then something later on the line" is then read in linear time."""
-    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+try:
+    from ._shell import first_on_line as _first
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _fsilu
+    from pathlib import Path as _FSPath
+    _fsspec = _fsilu.spec_from_file_location("emporia_shell_for_first", _FSPath(__file__).with_name("_shell.py"))
+    _fsmod = _fsilu.module_from_spec(_fsspec)
+    _fsspec.loader.exec_module(_fsmod)
+    _first = _fsmod.first_on_line
 
 
 #: The agent's character: a file only its person writes (a starter is written by `emporia template`).

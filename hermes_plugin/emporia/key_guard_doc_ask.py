@@ -16,22 +16,23 @@ import re
 from pathlib import Path
 
 try:
+    from . import _shell as _sh
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _shilu
+    from pathlib import Path as _SHPath
+    _shspec = _shilu.spec_from_file_location("emporia_shell_loader", _SHPath(__file__).with_name("_shell.py"))
+    _sh = _shilu.module_from_spec(_shspec)
+    _shspec.loader.exec_module(_sh)
+
+try:
     from . import _common
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _cilu
-    from pathlib import Path as _CPath
-    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
-    _common = _cilu.module_from_spec(_cspec)
-    _cspec.loader.exec_module(_common)
+    _common = _sh.sibling(__file__, "_common")
 
 try:
     from . import verdict as _verdict
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _vilu
-    from pathlib import Path as _VPath
-    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
-    _verdict = _vilu.module_from_spec(_vspec)
-    _vspec.loader.exec_module(_verdict)
+    _verdict = _sh.sibling(__file__, "verdict")
 
 DOC_SUFFIXES = (".md", ".markdown", ".txt", ".rst", ".adoc")
 #: A file that runs by itself or that a tool runs by name; a profile's scripts/cron folders; hooks and workflows.

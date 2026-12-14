@@ -28,13 +28,18 @@ import re
 from pathlib import Path
 
 try:
+    from . import _shell as _sh
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _shilu
+    from pathlib import Path as _SHPath
+    _shspec = _shilu.spec_from_file_location("emporia_shell_loader", _SHPath(__file__).with_name("_shell.py"))
+    _sh = _shilu.module_from_spec(_shspec)
+    _shspec.loader.exec_module(_sh)
+
+try:
     from . import verdict as _verdict
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _vilu
-    from pathlib import Path as _VPath
-    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
-    _verdict = _vilu.module_from_spec(_vspec)
-    _vspec.loader.exec_module(_verdict)
+    _verdict = _sh.sibling(__file__, "verdict")
 
 SECRETS = (_verdict.text("secrets.read"))
 PLUGIN_FILES = (_verdict.text("plugin.files"))
@@ -45,19 +50,12 @@ APPROVE_CHILD = (_verdict.text("hermes.child_turn"))
 try:
     from . import _common
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _cilu
-    from pathlib import Path as _CPath
-    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
-    _common = _cilu.module_from_spec(_cspec)
-    _cspec.loader.exec_module(_common)
+    _common = _sh.sibling(__file__, "_common")
 
 try:
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _silu
-    _sspec = _silu.spec_from_file_location("emporia_shell_read", Path(__file__).with_name("shell_read.py"))
-    _sr = _silu.module_from_spec(_sspec)
-    _sspec.loader.exec_module(_sr)
+    _sr = _sh.sibling(__file__, "shell_read")
 try:
     from . import hermes_policy as _policy, hermes_tree as _tree
 except ImportError:                                  # loaded as a bare file (tests, tools): the neighbors, by path
@@ -661,17 +659,51 @@ def child_turn(args: dict, split) -> dict | None:
     return None
 
 
+# -- the host's own command line: `claude` -------------------------------------------------------------------------------------------------
+HOST_PERSON_COMMAND = (_verdict.text("host.person_command"))
+HOST_CHILD_TURN = (_verdict.text("host.child_turn"))
+#: `claude` options that start it with other hooks, permissions or servers than the person wired: the person's.
+_CLAUDE_OPTIONS = ("--settings", "--setting-sources", "--bare", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
+                   "--permission-mode", "--mcp-config", "--strict-mcp-config", "--plugin-dir", "--append-system-prompt-file")
+#: `claude SUB ACTION` that change what it is set up with (the person's), and the reads that change nothing.
+_CLAUDE_WRITES = {"mcp": {"add", "add-json", "add-from-claude-desktop", "remove", "reset-project-choices"}, "config": {"set", "add", "remove"},
+                  "plugin": {"install", "uninstall", "enable", "disable", "update", "marketplace"}, "plugins": {"install", "uninstall", "enable",
+                                                                                                           "disable", "update", "marketplace"}}
+_CLAUDE_READS = frozenset({"doctor", "update", "--version", "-v", "--help", "-h", "help", "mcp", "config", "plugin", "plugins", "migrate-installer",
+                           "install", "setup-token", "auth"})
+
+
+def host_cli(args: dict, split) -> tuple[dict | None, dict | None]:
+    """(block, ask) for a `claude` command (the host's own launcher), read as `hermes chat` is: what rewrites its settings or starts it
+    with hooks or permissions of its own is a block, anything else that starts another agent turn (`claude -p ...`, bare `claude`) is an ask,
+    and its reads (`claude mcp list`, `--version`, `doctor`) pass."""
+    ask = None
+    for key in _CODE_ARGS:
+        for text in _texts(args.get(key)):
+            for stmt in split(text):
+                prog, rest = _sr.command_of(stmt)
+                if prog != "claude" or any(w in ("-h", "--help") for w in rest):
+                    continue
+                if any(w == o or w.startswith(o + "=") for w in rest for o in _CLAUDE_OPTIONS):
+                    return _verdict.block(HOST_PERSON_COMMAND), None
+                plain = [w for w in rest if not w.startswith("-")]
+                sub, action = (plain + ["", ""])[:2]
+                if action in _CLAUDE_WRITES.get(sub, ()):
+                    return _verdict.block(HOST_PERSON_COMMAND), None
+                if (sub in _CLAUDE_READS or any(w in ("--version", "-v") for w in rest)) and not any(w in ("-p", "--print") for w in rest):
+                    continue
+                if ask is None:
+                    ask = _verdict.ask(HOST_CHILD_TURN, f"emporia-host-child-{_digest(stmt)}")
+    return None, ask
+
+
 #: Programs after which a word `hermes` is most often a container, a service or a process name (`docker exec -it hermes bash`): the word
 #: after it is no Hermes command, so an unknown one there is not asked about (a command the table does classify still is).
 _NAMES_HERMES = frozenset({"docker", "podman", "nerdctl", "kubectl", "systemctl", "journalctl", "service", "pgrep", "pkill", "killall", "ps"})
 
 
-def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
-    """(block, ask) for the `hermes` commands of a call, by the policy table (`hermes_policy`) read against the installed
-    Hermes's own command tree (`hermes_tree`): a block for the first command only a person runs; else, an ask for the
-    first one that needs the person's yes (the table's ASK rows, and any command it does not classify). A call whose
-    command word the shell builds (`_Unknown`) is not read here: `child_turn` asks for it."""
-    ask = None
+def _read_calls(args: dict, split):
+    """(statement, `hermes_tree.read` of its words) for each `hermes` command of a call whose command word is readable."""
     for stmt, rest in _calls(args, split):
         if isinstance(rest, _Unknown):
             continue
@@ -680,7 +712,41 @@ def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
             words.pop()
         if words and re.fullmatch(r"[\w-]+[)}]+", words[-1]):    # ... or glued to the last word (`<(echo hermes status)`)
             words[-1] = words[-1].rstrip(")}")
-        verdict = _policy.classify(_tree.read(words))
+        yield stmt, _tree.read(words)
+
+
+_UNREAD_PATH = re.compile(r"[$`*?\[\]{}()\\]|^~[^/]")
+
+
+def written_files(args: dict, split, workdir: str) -> tuple[list[str], bool]:
+    """(the files the `hermes` commands of a call write, whether one is a path the shell builds). A file is each operand
+    `hermes_policy.WRITE_OPERANDS` names, as an absolute path where a folder is known (the tool's `workdir` and each `cd` of the
+    command), else as written: the caller judges each as a `write_file` path. A word the shell fills in (a variable, a
+    substitution, a glob) cannot be read, and is unread."""
+    folders = [workdir] if workdir else []
+    for key in _CODE_ARGS:
+        for text in _texts(args.get(key)):
+            for _stmt, _words, here in _statement_bases(text, workdir, split):
+                folders += [f for f in here if f not in folders]
+    files, unread = [], False
+    for _stmt, call in _read_calls(args, split):
+        for word in _policy.written(call):
+            if _UNREAD_PATH.search(word):
+                unread = True
+            files.append(word)
+            if not word.startswith(("/", "~")):
+                files += [os.path.join(b, word) for b in folders]
+    return list(dict.fromkeys(files)), unread
+
+
+def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
+    """(block, ask) for the `hermes` commands of a call, by the policy table (`hermes_policy`) read against the installed
+    Hermes's own command tree (`hermes_tree`): a block for the first command only a person runs; else, an ask for the
+    first one that needs the person's yes (the table's ASK rows, and any command it does not classify). A call whose
+    command word the shell builds (`_Unknown`) is not read here: `child_turn` asks for it."""
+    ask = None
+    for stmt, call in _read_calls(args, split):
+        verdict = _policy.classify(call)
         if not verdict.listed and any(w.rsplit("/", 1)[-1] in _NAMES_HERMES for w in stmt.split()[:3]):
             continue
         where = "hermes " + " ".join(verdict.path)
@@ -713,10 +779,15 @@ _HERMES_TAIL = re.compile(r"(?:^|/)\.hermes/(?:profiles/[^/]+/(?:home/\.hermes/)
 _PROFILE_TAIL = re.compile(r"(?:^|/)profiles/[^/]+/(?:home/\.hermes/)?(?:auth\.json|\.env)$")
 _SECRET_NAME = re.compile(r"(?:^|/)(?:auth\.json|\.env)$")
 _GLOB = re.compile(r"[*?\[]")
-def _first(word: str) -> str:
-    """`word`, tried once a line, at the line's first one (`_shell.first_on_line`, whose text this is: this file
-    imports nothing): a rule "`word`, then something later on the line" is then read in linear time."""
-    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+try:
+    from ._shell import first_on_line as _first
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _fsilu
+    from pathlib import Path as _FSPath
+    _fsspec = _fsilu.spec_from_file_location("emporia_shell_for_first", _FSPath(__file__).with_name("_shell.py"))
+    _fsmod = _fsilu.module_from_spec(_fsspec)
+    _fsspec.loader.exec_module(_fsmod)
+    _first = _fsmod.first_on_line
 
 
 _WRITES = re.compile(
@@ -966,9 +1037,14 @@ _DIR_FLAGS = frozenset({"-C", "--directory", "--chdir", "--cwd"})
 _DIR_FLAG_EQ = ("--directory=", "--chdir=", "--cwd=")
 
 
+#: The keys folders a host that is not Hermes names (an agent directory's `keys` place rows, set by `key_guard` for each call).
+EXTRA_KEYS_DIRS: tuple[str, ...] = ()
+
+
 def _keys_dirs() -> list[str]:
-    """The keys folders this process may hold: EMPORIA_KEYS_DIR, and `keys` in each Hermes home (and its home/.hermes)."""
-    dirs = [_common.setting("EMPORIA_KEYS_DIR")]
+    """The keys folders this process may hold: EMPORIA_KEYS_DIR, the ones the host's place rows name, and `keys` in each Hermes
+    home (and its home/.hermes)."""
+    dirs = [_common.setting("EMPORIA_KEYS_DIR"), *EXTRA_KEYS_DIRS]
     for h in _homes():
         dirs += [os.path.join(h, "keys"), os.path.join(h, "home", ".hermes", "keys")]
     return list(dict.fromkeys(_real(d) for d in dirs if d))
@@ -1081,10 +1157,12 @@ def _statement_bases(text: str, workdir: str, split):
 
 def _words_at(stmt: str, bases: list[str]):
     """Each path-like word of a statement with the path it names: (word, None) for a relative word with no known base."""
+    done: set[str] = set()                           # a word repeated in a statement names the same path: resolved once
     for m in _PATHLIKE.finditer(stmt):
         word = m.group().rstrip(":")
-        if not word or word.startswith("-") and "/" not in word:
+        if not word or word.startswith("-") and "/" not in word or word in done:
             continue
+        done.add(word)
         if word.startswith(("/", "~")):
             yield word, _real(word)
         elif bases:
@@ -1138,7 +1216,7 @@ def names_keys(texts, workdir: str, split) -> bool:
                     return True
             if _carries_folders(words, text):
                 if held is None:
-                    held = keys_dirs + sorted(_secret_files())
+                    held = keys_dirs + sorted(_secret_files()) + [_real(os.path.dirname(d)) for d in EXTRA_KEYS_DIRS]   # an agent folder holds its keys
                 dest = _destination(words)        # `mv a.txt ~/`: what goes into a home carries nothing out of it
                 if any(_whole(word, real, held) for word, real in pairs if word != dest):
                     return True

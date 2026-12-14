@@ -68,7 +68,7 @@ except ImportError:                                  # loaded as a bare file (te
 safe_hook = _verdict.safe_hook
 
 try:
-    from . import key_guard, relay_turn, sealed_rule
+    from . import key_guard, labeled_files, relay_turn, sealed_rule
     from ._common import PROCESS_TOOLS, TOOL_PREFIX, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
@@ -79,7 +79,7 @@ except ImportError:                                  # loaded as a bare file (te
         spec.loader.exec_module(mod)
         return mod
     relay_turn, _common, key_guard = _sibling("relay_turn"), _sibling("_common"), _sibling("key_guard")
-    sealed_rule = _sibling("sealed_rule")
+    sealed_rule, labeled_files = _sibling("sealed_rule"), _sibling("labeled_files")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
@@ -694,7 +694,27 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
         # a search hit from an Emporia conversation or a read under the archive path: whose text it was cannot be said
         _hold(UNKNOWN_HELD, session_id, task_id, conversation_id)
         _seed_entry(session_id, UNKNOWN_HELD)
+    _labeled_files(name, args, session_id, task_id, conversation_id)
     return None
+
+
+def _labeled_files(name: str, args: Any, session_id: str, task_id: str, conversation_id: str) -> None:
+    """A file written after sealed text was opened is remembered as holding it; reading such a file later puts its label back on
+    this conversation (the record is `labeled_files`, beside the state; the neutral check keeps the same one). Writing stays free:
+    only what leaves afterwards is held. Never changes the call or its result."""
+    try:
+        folder = relay_turn.data_dir()
+        if name.startswith(TOOL_PREFIX) or not isinstance(args, dict):
+            return
+        held = held_of(session_id, task_id, conversation_id) or _entry_held(session_id)
+        if held and (written := labeled_files.written_by(name, args, os.getcwd())):
+            labeled_files.note(folder, written, held)
+        if got := labeled_files.label_of(folder, labeled_files.named_by(name, args, os.getcwd())):
+            _mark(session_id, task_id, conversation_id)
+            _hold(got, session_id, task_id, conversation_id)
+            _seed_entry(session_id, got)
+    except Exception:  # noqa: BLE001 - a record that cannot be read or written never fails the call
+        return
 
 
 @safe_hook()

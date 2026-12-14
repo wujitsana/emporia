@@ -26,30 +26,28 @@ import re
 from pathlib import Path
 
 try:
+    from . import _shell as _sh
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _shilu
+    from pathlib import Path as _SHPath
+    _shspec = _shilu.spec_from_file_location("emporia_shell_loader", _SHPath(__file__).with_name("_shell.py"))
+    _sh = _shilu.module_from_spec(_shspec)
+    _shspec.loader.exec_module(_sh)
+
+try:
     from . import verdict as _verdict
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _vilu
-    from pathlib import Path as _VPath
-    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
-    _verdict = _vilu.module_from_spec(_vspec)
-    _vspec.loader.exec_module(_verdict)
+    _verdict = _sh.sibling(__file__, "verdict")
 
 try:
     from . import _common
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _cilu
-    from pathlib import Path as _CPath
-    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
-    _common = _cilu.module_from_spec(_cspec)
-    _cspec.loader.exec_module(_common)
+    _common = _sh.sibling(__file__, "_common")
 
 try:
     from . import guard_facts as _facts
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("emporia_guard_facts", Path(__file__).with_name("guard_facts.py"))
-    _facts = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(_facts)
+    _facts = _sh.sibling(__file__, "guard_facts")
 
 CONFIG_UNCHECKED = (_verdict.text("config.unchecked"))
 
@@ -63,9 +61,15 @@ _MOVE_TO = re.compile(r"\*\*\*[^\S\n]*+Move[^\S\n]*+to[^\S\n]*+:?+[^\S\n]*+([^\n
 _MOVE_FILE = re.compile(r"\*\*\*[^\S\n]*+Move[^\S\n]*+File[^\S\n]*+:?+[^\S\n]*+([^\n]++)", re.I)
 
 
-def _first(word: str) -> str:
-    """`word`, tried once a line (the text of `_shell.first_on_line`: this file imports nothing)."""
-    return rf"(?:^|(?<=[\n]))(?:(?!{word})[^\n])*+{word}"
+try:
+    from ._shell import first_on_line as _first
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _fsilu
+    from pathlib import Path as _FSPath
+    _fsspec = _fsilu.spec_from_file_location("emporia_shell_for_first", _FSPath(__file__).with_name("_shell.py"))
+    _fsmod = _fsilu.module_from_spec(_fsspec)
+    _fsspec.loader.exec_module(_fsmod)
+    _first = _fsmod.first_on_line
 
 
 # -- a terminal command ---------------------------------------------------------------------------------------------

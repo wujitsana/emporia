@@ -1,0 +1,182 @@
+"""The record of files that hold sealed text: the one home both sides read and write.
+
+An agent that opened sealed text (a DM, a sealed room, topic or table) and then writes a file may have put the words in it. The file
+is remembered here, with the label the turn held (who could already read it, where it came from), beside the keys. Reading the file
+in a later turn puts the label back on that turn, so the later outward write is held as for any labeled turn. Writing the file is
+never refused (a file is not a way out); only what leaves afterwards is held.
+
+Two hooks write and read the record, each in its own process: Hermes's `desktop_guard` (write_file, patch, terminal redirections;
+its reads label the conversation) and the neutral check `emporia guard check` (Write, Edit, MultiEdit, redirections; its reads
+put the label into the kept-label file beside the keys). What they must not do is read a call differently, so the reading of a
+call (which paths it writes, which it names) and the file's form are here, once.
+
+Standard library only: the plugin loads it as a sibling file, the runtime by path (`emporia.guard.core.shared`).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from typing import Any
+
+FILE = "labeled-files.json"
+#: How long a file stays remembered after it was last written (a note that lapsed is a file nobody has written to in a month).
+TTL = 30 * 24 * 3600
+MAX_FILES = 512
+MAX_WORDS = 4000
+#: The label of text whose readers cannot be named: it holds, and allows nothing outward.
+UNKNOWN = {"readers": [], "places": [], "more": True, "n": 1}
+
+WRITE_TOOLS = frozenset({"write_file", "patch", "write", "edit", "multiedit", "notebookedit", "apply_patch", "str_replace_editor"})
+READ_TOOLS = frozenset({"read_file", "read", "view", "grep", "search_files", "notebookread", "cat"})
+PATH_KEYS = ("path", "file_path", "filepath", "notebook_path", "filename", "paths")
+COMMAND_TOOLS = frozenset({"terminal", "bash", "execute_code", "process", "shell"})
+_PATCH_HEADER = re.compile(r"^\*\*\*[ \t]*(?:Update|Add|Move to|Move File)[ \t]*(?:File)?[ \t]*:?[ \t]*(.+?)[ \t]*$", re.M | re.I)
+#: `> file`, `>> file`, `&> file`, `1> file` and `tee [-a] file` (the file words of a terminal command that writes by itself).
+_REDIRECT = re.compile(r"(?:^|[\s;&|(])(?:\d?|&)>>?[ \t]*(?!&)(?P<file>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"']+)")
+_TEE = re.compile(r"(?:^|[|;&\s])tee(?:[ \t]+-[a-zA-Z]+)*[ \t]+(?P<file>\"[^\"\n]+\"|'[^'\n]+'|[^\s;&|<>()\"'-][^\s;&|<>()\"']*)")
+_WORD = re.compile(r"[^\s'\"=;&|<>(){}`$,]+")
+
+
+def _key(path: str, workdir: str = "") -> str:
+    """The file a path names, as one string (relative paths from `workdir`, `~` and links resolved)."""
+    p = os.path.expanduser(path)
+    if not os.path.isabs(p) and workdir:
+        p = os.path.join(os.path.expanduser(workdir), p)
+    return os.path.realpath(p)
+
+
+def _strings(value: Any, depth: int = 0) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if depth < 3 and isinstance(value, list):
+        return [s for v in value for s in _strings(v, depth + 1)]
+    return []
+
+
+def _paths_of(args: Any) -> list[str]:
+    if not isinstance(args, dict):
+        return []
+    out = [s for k in PATH_KEYS for s in _strings(args.get(k))]
+    for k in ("patch", "input", "diff"):
+        v = args.get(k)
+        if isinstance(v, str):
+            out += [m.group(1).strip("\"'") for m in _PATCH_HEADER.finditer(v)]
+    return [p for p in out if p and len(p) < 4096]
+
+
+def _command_texts(args: Any) -> list[str]:
+    if not isinstance(args, dict):
+        return []
+    return [v for k in ("command", "cmd", "script", "code", "data", "input") if isinstance((v := args.get(k)), str)]
+
+
+def redirect_targets(command: str) -> list[str]:
+    """The files a command line writes by itself: the word after `>`, `>>`, `&>` and `tee`."""
+    found = [m.group("file").strip("\"'") for m in _REDIRECT.finditer(command)]
+    found += [m.group("file").strip("\"'") for m in _TEE.finditer(command)]
+    return [f for f in found if f and not f.startswith(("/dev/", "&")) and f not in ("-",)]
+
+
+def written_by(tool: str, args: Any, workdir: str = "") -> list[str]:
+    """The files this call writes (a file tool's path, a patch's headers, a terminal command's redirections), as resolved keys."""
+    name = (tool or "").lower()
+    if not isinstance(args, dict):
+        return []
+    workdir = workdir or str(args.get("workdir") or args.get("cwd") or "")
+    out: list[str] = []
+    if name in WRITE_TOOLS:
+        out += _paths_of(args)
+    if name in COMMAND_TOOLS or name in ("terminal", "execute_code"):
+        out += [t for text in _command_texts(args) for t in redirect_targets(text[:200_000])]
+    return sorted({_key(p, workdir) for p in out})
+
+
+def named_by(tool: str, args: Any, workdir: str = "") -> list[str]:
+    """The files this call may read: a file tool's path, and every word of a command that names a path (resolved keys; at most
+    `MAX_WORDS` words are looked at, the rest are not)."""
+    name = (tool or "").lower()
+    if not isinstance(args, dict):
+        return []
+    workdir = workdir or str(args.get("workdir") or args.get("cwd") or "")
+    out: list[str] = []
+    if name in READ_TOOLS or name in WRITE_TOOLS:
+        out += _paths_of(args)
+    if name in COMMAND_TOOLS or name in ("terminal", "execute_code"):
+        for text in _command_texts(args):
+            out += [w for w in _WORD.findall(text[:200_000])[:MAX_WORDS] if "/" in w or "." in w or w.startswith("~")]
+    return sorted({_key(p, workdir) for p in out})
+
+
+# -- the record ---------------------------------------------------------------------------------------------------------------
+
+def _path(folder: Any) -> str:
+    return os.path.join(str(folder), FILE)
+
+
+def _load(folder: Any, now: float) -> dict:
+    """The live notes (path -> {"held", "at"}); a record that cannot be read is empty (the next note starts it again)."""
+    try:
+        with open(_path(folder), encoding="utf-8") as f:
+            data = json.load(f)
+        files = data["files"]
+        return {k: v for k, v in files.items() if isinstance(v, dict) and isinstance(v.get("held"), dict)
+                and isinstance(v.get("at"), (int, float)) and now - v["at"] < TTL}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def merge(a: dict | None, b: dict | None) -> dict | None:
+    """Two labels of one file: equal ones are one; different ones hold as the unknown label (stricter than either)."""
+    if a is None or b is None:
+        return a or b
+    return a if a == b else dict(UNKNOWN)
+
+
+def _locked(folder: Any, fn):
+    os.makedirs(str(folder), exist_ok=True)
+    with open(os.path.join(str(folder), f".{FILE}.lock"), "a") as lock:
+        try:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except ImportError:                                  # pragma: no cover
+            pass
+        return fn()
+
+
+def note(folder: Any, keys: list[str], held: dict | None, now: float | None = None) -> None:
+    """Remember these files (resolved keys) as holding text with label `held`; a file already noted keeps the stricter of both.
+    The newest `MAX_FILES` stay. Never raises: a record that cannot be written is a file not remembered."""
+    if not keys or not isinstance(held, dict):
+        return
+    now = time.time() if now is None else now
+
+    def apply() -> None:
+        files = _load(folder, now)
+        for k in keys:
+            had = files.get(k, {}).get("held")
+            files[k] = {"held": merge(had, held), "at": now}
+        if len(files) > MAX_FILES:
+            files = dict(sorted(files.items(), key=lambda kv: kv[1]["at"])[-MAX_FILES:])
+        tmp = _path(folder) + f".{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"files": files}, f)
+        os.replace(tmp, _path(folder))
+    try:
+        _locked(folder, apply)
+    except OSError:
+        pass
+
+
+def label_of(folder: Any, keys: list[str], now: float | None = None) -> dict | None:
+    """The label the noted files among `keys` carry together (None when none is noted)."""
+    if not keys:
+        return None
+    now = time.time() if now is None else now
+    files = _load(folder, now)
+    got = None
+    for k in keys:
+        if k in files:
+            got = merge(got, files[k]["held"])
+    return got

@@ -2,7 +2,7 @@
 as `agent mcp-config` prints the server entry. It writes nothing and changes nothing.
 
 The turn kind is the person's to write here (never the call's): `unattended` (the default) turns every question into a refusal;
-`person` lets the host ask. A command that crashes or is missing becomes exit 2, which a hook host reads as a block.
+`person` lets the host ask. A command that crashes, is missing or runs out of time becomes exit 2, which a hook host reads as a block.
 """
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ from emporia import host_configs
 from emporia.guard import hosts
 
 
+HOOK_TIMEOUT = 30        # seconds Claude Code waits for the hook: longer than the guard's own deadline (`check.DEADLINE`)
+FAIL_LINE = "Blocked by Emporia: the guard did not answer (it crashed, ran out of time or is missing), so this call does not run."
+
+
 class WiringError(ValueError):
     pass
 
@@ -27,6 +31,17 @@ def command_path() -> str:
     beside = Path(sys.executable).parent / "emporia"
     found = str(beside) if beside.is_file() else (shutil.which("emporia") or "")
     return found or f"{shlex.quote(sys.executable)} -m emporia.cli"
+
+
+def hook_command() -> str:
+    """What a hook runs: this install's Python and the guard's own entry (`python -m emporia.guard`), not `emporia`, which loads every
+    command's parser before it reads one argument. `emporia guard check|turn` still answers the same (wirings printed before)."""
+    return f"{shlex.quote(sys.executable)} -m emporia.guard"
+
+
+def check_deadline() -> int:
+    from emporia.guard import check
+    return check.DEADLINE
 
 
 def build(host: str, key_dir: str, turn: str = "unattended") -> tuple[str, list[str]]:
@@ -40,12 +55,13 @@ def build(host: str, key_dir: str, turn: str = "unattended") -> tuple[str, list[
     if turn not in ("person", "unattended", "relay"):
         raise WiringError("--turn is person, unattended or relay")
     folder = os.path.abspath(os.path.expanduser(key_dir))
-    command = f"{command_path()} guard check --host {host} --dir {shlex.quote(folder)} --turn {turn} || exit 2"
+    command = (f"{hook_command()} check --host {host} --dir {shlex.quote(folder)} --turn {turn} "
+               f"|| {{ echo {shlex.quote(FAIL_LINE)} >&2; exit 2; }}")
     deny = [f"{t}(/{folder}/**)" for t in ("Read", "Edit")] + list(host_configs.CLAUDE_CODE_DENY)
     kind = {"person": "person", "unattended": "own", "relay": "relay"}[turn]
-    base = f"{command_path()} guard turn"
+    base = f"{hook_command()} turn"
     record = lambda cmd: [{"hooks": [{"type": "command", "command": f"{cmd} || true", "timeout": 10}]}]
-    entry = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 10}]}],
+    entry = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]}],
                        # the turn record: the server learns whose turn it is from the person's wiring (per-turn budgets and labels)
                        "UserPromptSubmit": record(f"{base} begin --dir {shlex.quote(folder)} --kind {kind}"),
                        "Stop": record(f"{base} end --dir {shlex.quote(folder)}")},
@@ -59,7 +75,10 @@ def build(host: str, key_dir: str, turn: str = "unattended") -> tuple[str, list[
         "The UserPromptSubmit and Stop hooks write the turn record (`emporia guard turn`): the server then knows this is a "
         f"{'person' if turn == 'person' else 'relay-started' if turn == 'relay' else 'unattended'} turn and keeps its per-turn "
         "budget and sealed-text label as Hermes does. Without them the server limits writes by a rolling window instead.",
-        "A crashed or missing command exits 2, which blocks the call. A hook wired to no agent blocks every call.",
+        "A crashed or missing command exits 2, which blocks the call; so does a guard that runs out of time (it stops itself after "
+        f"{check_deadline()} s, before the host's {HOOK_TIMEOUT} s: a host lets a hook that times out go on, so the guard must end "
+        "first). A call too large to judge in time is asked in a person's turn and refused in any other. A hook wired to no agent "
+        "blocks every call.",
         "This is a speed bump against a shell (a command can be disguised or built at run time). The walls are another OS user or "
         "a container for the agent's keys, and the signer for real money.",
         "Keep the key folder out of where a coding session works (`~/.emporia/agents/NAME`, never inside a project): a "

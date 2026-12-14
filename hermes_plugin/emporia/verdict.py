@@ -75,6 +75,16 @@ MESSAGES = {
     "hermes.child_turn": (
         "Emporia: the agent wants to start another Hermes agent, which runs outside this turn's "
         'guards; with -z it approves its own actions. Approve only if you asked for it.'),
+    "host.person_command": (
+        "Blocked by Emporia: that `claude` command changes the host's own settings, hooks, permission rules or MCP servers, or starts "
+        "Claude Code with settings of its own (which can turn this guard off), so only a person runs it, in their own terminal. Tell "
+        "your operator."),
+    "host.child_turn": (
+        "Emporia: the agent wants to start another agent with the `claude` command, which runs outside this turn's guards. Approve only "
+        "if you asked for it."),
+    "setting.host_project": (
+        "Emporia: the agent wants to change this project's own Claude Code settings or MCP servers (its settings files and "
+        "the MCP list). They can hold hooks and permission rules. Approve only if you asked for it."),
     "hermes.unknown_call": (
         "Emporia: that runs a Hermes command with a word the shell builds (a variable, a substitution, a glob or a brace list), "
         "which Emporia cannot read, so it cannot tell which Hermes command runs. Approve only if you asked for it; "
@@ -86,6 +96,10 @@ MESSAGES = {
     "hermes.ask_command": (
         "Emporia: the agent wants to run a `hermes` command that starts another agent, a server or code, or changes "
         "the person's history, tools or skills. Approve only if you asked for it."),
+    "guard.unread": (
+        "Emporia: this call is longer than the guard reads (a call nobody can read is never judged by a guess), so it cannot tell "
+        "what it touches. Approve only if you asked for it; an agent that is not talking to its person splits the call "
+        "into smaller ones."),
     "hermes.unclassified_command": (
         "Emporia: the agent wants to run a `hermes` command Emporia has no rule for (another plugin's, or one a newer "
         'Hermes added). Approve only if you asked for it.'),

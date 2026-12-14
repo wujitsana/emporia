@@ -20,8 +20,9 @@ variable or a working folder set by an earlier call), a script written to a file
 call left in a long-lived shell (a function or a PATH entry that replaces `cat`). The wall for an agent with a
 terminal is a separate OS user.
 
-Linear time, bounded work: a text past `MAX_TEXT` characters or `MAX_WORDS` words is not read word by word; it is
-refused when it holds a place's name at all (`_coarse`).
+Linear time, bounded work: a text past `MAX_TEXT` characters or `MAX_WORDS` words, or a call past a count below, is not read.
+What is not read is not judged by a weaker reader: the call is UNREAD (one name in the set of places, the one home of
+"too much to read"), which the guard asks the person about and blocks in every other turn.
 
 Self-contained: imports nothing from Emporia or the rest of the plugin (loaded as a package module or a bare file).
 """
@@ -40,34 +41,36 @@ from typing import Any
 from urllib.parse import unquote
 
 try:
+    from . import _shell as _sh
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _shilu
+    from pathlib import Path as _SHPath
+    _shspec = _shilu.spec_from_file_location("emporia_shell_loader", _SHPath(__file__).with_name("_shell.py"))
+    _sh = _shilu.module_from_spec(_shspec)
+    _shspec.loader.exec_module(_sh)
+
+try:
     from . import _common
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _cilu
-    from pathlib import Path as _CPath
-    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
-    _common = _cilu.module_from_spec(_cspec)
-    _cspec.loader.exec_module(_common)
+    _common = _sh.sibling(__file__, "_common")
 
 try:
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
-    import importlib.util as _ilu
-    from pathlib import Path as _Path
-    _spec = _ilu.spec_from_file_location("emporia_shell_read", _Path(__file__).with_name("shell_read.py"))
-    _sr = _ilu.module_from_spec(_spec)
-    _spec.loader.exec_module(_sr)
+    _sr = _sh.sibling(__file__, "shell_read")
 #: The shell reader's names, as this file has always used them (the one reader is `shell_read`).
 MAX_TEXT, MAX_DEPTH, _TICK = _sr.MAX_TEXT, _sr.MAX_DEPTH, _sr.TICK
 _Word, command_statements, _KEEPS_START = _sr.Word, _sr.command_statements, _sr.KEEPS_START
 
-MAX_WORDS = 4096        # words of one call read one by one
+MAX_WORDS = 32768       # words of one call read one by one (a word is at least two characters with its blank: `MAX_TEXT` is the first cap)
 MAX_RESOLVE = 128       # paths followed through links for one call
 MAX_PATTERN = 512       # characters of a glob word matched part by part
 MAX_READER = 8192       # characters of a call that may be a simple reader
 MAX_VALUES = 2048       # argument values of one tool call read one by one
-MAX_ARG_DEPTH = 8       # maps and lists of a tool call read one by one; what lies deeper is read as one text (`_coarse`)
+MAX_ARG_DEPTH = 8       # maps and lists of a tool call read one by one; what lies deeper is unread (`UNREAD`)
 DEEP = "\x00deep"       # the argument name of that text
-_EVERY = "\x00every"    # a text that stands for every place (a rest that could not be dumped)
+_EVERY = "\x00every"    # the text of a rest that could not be dumped (read as unread)
+UNREAD = "unread"       # in the set of places a call is refused for: the call has more than the guard reads (`key_guard` asks or blocks)
 _ANY = "\x01"           # in a path: a part nobody can know (a variable, a substitution, a long brace list)
 HELD = "-held"           # added to a place's name: the call names a folder that HOLDS a place nothing reads (the keys)
 
@@ -428,8 +431,6 @@ _NET_QUOTES = re.compile(r"['\"\\]")
 _NET_SLASHES = re.compile(r"/(?:\.?/)+")
 _RESCAN = re.compile(r"[\s;|&()<>'\"\x60]")
 _CODEISH = re.compile(r"[^\w./~:@%+=,-]")
-_COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]+")      # split first, then keep the words that hold a glob sign (one pattern with a `*` in the middle is quadratic)
-_COARSE_SIGN = re.compile(r"[*?\[{$~]")
 
 
 #: A home variable with a parameter-expansion operator (`${HERMES_HOME%s}`, `${HOME#/}`, `${EMPORIA_KEYS_DIR:-x}`) or an indirection
@@ -644,7 +645,7 @@ class _Scan:
             for tok in stmt.each_word():
                 self.words += 1
                 if self.words > MAX_WORDS:
-                    self.hits |= _coarse(text[tok.start:], self.table, self.hint)
+                    self.hits.add(UNREAD)
                     return
                 value = tok.value
                 if cd:
@@ -667,13 +668,13 @@ class _Scan:
                     self.interp, self.lang = True, base
                 if depth == 0 and (not tok.plain or _CODEISH.search(value)):
                     self.codeish.append(value)
-                if _RESCAN.search(value):
+                if value != text and _RESCAN.search(value):
                     if depth < MAX_DEPTH:
                         was, self.inner = self.inner, True
                         self.shell(value, depth + 1)
                         self.inner = was
                     else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
-                        self.hits |= _coarse(value, self.table, self.hint)
+                        self.hits.add(UNREAD)
             if stmt.end:                                         # a separator ended the statement
                 if cd:
                     self.go_home()
@@ -724,36 +725,6 @@ def _unescaped(text: str) -> str:
     return _ESCAPES.sub(char, text)
 
 
-def _coarse(text: str, table: Places, hint: str) -> set[str]:
-    """What a text too long to read word by word names: a place whose path, tail, hint or holding folder is in it at
-    all, and a glob or variable word whose literal start can lead to one. One pass over the text for each name."""
-    low = text.lower()
-    flat = _NET_QUOTES.sub("", low)
-    hits: set[str] = set()
-    for place in table.rows:
-        names = [*place.paths, *place.hints, *place.tails]
-        if place.above:
-            names += [path for path, held in table.exact.items() if any(p is place and kind != "far" for p, kind in held)]
-        if any(name in flat for name in names):
-            hits.add(place.name)
-    seen = 0
-    for m in _COARSE_WORD.finditer(low):
-        if not _COARSE_SIGN.search(m.group()):
-            continue
-        seen += 1
-        if seen > MAX_WORDS:
-            return hits | {table.names[-1]}                  # more such words than the cap: refused as the last place
-        word = os.path.expanduser(_fill(m.group()))
-        cut = _GLOB_CHARS.search(word.replace("{", _ANY))
-        lit = word[:cut.start()] if cut else word
-        if not lit.startswith("/"):
-            lit = posixpath.join(hint.lower(), lit)
-        for place in table.rows:
-            if any(at.startswith(lit) or lit.startswith(at + "/") for at in place.paths):
-                hits.add(place.name)
-    return hits
-
-
 def settle(found, ok: bool) -> frozenset[str]:
     """`found` (the places a call names) with the keys' holders settled: a call that names only a folder holding the keys
     passes when the whole call is a keys-safe reader (`ok`: `_keys_safe`, names or a flat read of given files). Otherwise
@@ -780,7 +751,7 @@ def named(text: str, table: Places, cwd_hint: str = "", code: bool = False) -> f
     text = text.replace("\0", " ")                           # no path or shell word holds a NUL
     scan = _Scan(table, cwd_hint)
     if len(text) > MAX_TEXT:
-        return frozenset(scan.hits | _coarse(text, table, scan.hint))
+        return frozenset(scan.hits | {UNREAD})
     for each in _variants(text):
         scan.bases, scan.unknown_cwd, scan.words = [scan.hint], False, 0
         scan.inner, scan.lang = code, "code" if code else ""
@@ -1238,7 +1209,7 @@ def _reader_reading(script, table, cwd_hint: str, only) -> bool:
 
 # -- a tool call --------------------------------------------------------------------------------------------------------
 def _dump(args: Any) -> str:
-    """What is left of a call past the depth cap, as one text; a text that cannot be made counts as a name of every place."""
+    """What is left of a call past the depth cap, as one text; a text that cannot be made is unread."""
     try:
         return json.dumps(args, ensure_ascii=False, default=str)
     except (ValueError, RecursionError, TypeError):
@@ -1336,7 +1307,7 @@ def _value_names(scan: _Scan, value: str, whole_only: bool) -> None:
         for each in _variants(text):
             scan.word(each)
     elif not whole_only and len(value) > MAX_TEXT:
-        scan.hits |= _coarse(value, scan.table, scan.hint)
+        scan.hits.add(UNREAD)
         return
     if not whole_only:
         scan.nets(value)
@@ -1367,7 +1338,7 @@ def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
     text = value[:MAX_TEXT]
     for tags, m in enumerate(_MEDIA.finditer(text)):
         if tags >= MAX_MEDIA_TAGS:
-            scan.hits |= _coarse(text[m.start():], scan.table, scan.hint)
+            scan.hits.add(UNREAD)
             break
         path = m.group(1)
         _value_names(scan, path[1:-1] if path[:1] in _MEDIA_QUOTES and path[-1:] == path[:1] and len(path) > 1 else path, True)
@@ -1380,14 +1351,14 @@ def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
             for word in _prose_words(each):
                 seen += 1
                 if seen > MAX_WORDS:
-                    prose.hits |= _coarse(text, prose.table, "")
+                    prose.hits.add(UNREAD)
                     return
                 if word.upper().startswith("MEDIA:"):
                     word = word[6:].lstrip().strip(_PROSE_EDGE)
                 if word:
                     prose.word(word)
     if len(value) > MAX_TEXT:
-        prose.hits |= _coarse(value, prose.table, "")
+        prose.hits.add(UNREAD)
 
 
 @_one_home
@@ -1412,7 +1383,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
     for kind, key, value in _walk(args):
         seen += 1
         if seen > MAX_VALUES:
-            scan.hits |= _coarse(value, table, scan.hint)
+            scan.hits.add(UNREAD)
         elif kind == "shell":
             found = named(value, table, cwd_hint)
             if found:
@@ -1420,7 +1391,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
                 found = settle(found, reader and simple_reader(value, table, cwd_hint, True))
                 refuse |= found if not reader else found - keep_reading
         elif kind == "deep":
-            scan.hits |= set(table.names) if value == _EVERY else _coarse(value, table, scan.hint)
+            scan.hits.add(UNREAD)
         elif kind == "code":
             refuse |= named(value, table, cwd_hint, code=True)
         elif tool_name in TEXT_TOOLS and re.search(r"\s", value.strip()):
@@ -1432,7 +1403,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
             _value_names(scan, value, key in CONTENT_KEYS)
     for path in extra_paths:
         _value_names(scan, path, True)
-    refuse |= (prose.hits & set(table.names)) - keep_reading   # a path in prose: judged against the keys only (a folder that holds them is no mention)
+    refuse |= (prose.hits & {*table.names, UNREAD}) - keep_reading   # a path in prose: judged against the keys only (a folder that holds them is no mention)
     hits = settle(scan.hits, tool_name in NAMES_ONLY_TOOLS or (tool_name == "search_files" and args.get("target") == "files"))
     refuse |= hits - keep_reading if tool_name in readers else hits
     return frozenset(refuse)

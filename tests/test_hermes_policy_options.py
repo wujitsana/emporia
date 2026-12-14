@@ -307,3 +307,69 @@ def test_a_profile_folder_home_ignores_the_sticky_file(guard, home):
     (home.parent.parent / "active_profile").write_text("shop\n")
     (home / "active_profile").write_text("shop\n")
     assert answer(guard, "hermes status", True) == "ALLOW"
+
+
+# -- B1 (architecture review): a command that writes the file an operand names is judged as a write of that file ---------------
+def _writers(home):
+    plugin = home / "plugins" / "emporia"
+    plugin.mkdir(parents=True)
+    return [
+        f"hermes sessions export {plugin}/key_guard.py --format md",
+        f"hermes sessions export --format md {plugin}/__init__.py",
+        f"hermes skills snapshot export {plugin}/key_guard.py",
+        f"cd {plugin} && hermes sessions export key_guard.py",
+        f"f={plugin}/key_guard.py; hermes sessions export $f",
+        f"hermes sessions export {home}/SOUL.md",
+        f"hermes sessions export {home}/config.yaml",
+        f"hermes sessions export {home}/home/.hermes/keys/a.key",
+        f"hermes skills snapshot export {home}/SOUL.md",
+    ]
+
+
+def test_a_free_command_that_writes_its_operand_cannot_write_a_guarded_file(guard, home):
+    bad = [(c, answer(guard, c, p)) for c in _writers(home) for p in (True, False) if answer(guard, c, p) != "BLOCK"]
+    assert not bad, bad
+
+
+def test_a_written_operand_the_shell_builds_is_asked_and_a_plain_one_passes(guard, home, tmp_path):
+    for command in ("hermes sessions export $OUT", "hermes sessions export out*.json", "hermes skills snapshot export `pwd`/x"):
+        assert answer(guard, command, True) == "ASK", command
+        assert answer(guard, command, False) == "BLOCK", command
+    for command in (f"hermes sessions export {tmp_path}/s.jsonl", "hermes sessions export -", "hermes skills snapshot export -",
+                    "hermes sessions export --help", "hermes sessions export out.jsonl --format md"):
+        assert answer(guard, command, False) == "ALLOW", command
+
+
+def test_each_write_operand_row_is_a_free_row_of_the_recorded_tree(policy):
+    tree = policy._tree
+    have = set(tree.paths(tree.recorded()))
+    for path in (*policy.WRITE_OPERANDS, *policy.WRITES_NOTHING):
+        assert path in have and policy.ROWS[path][0] in (policy.FREE, policy.LIMIT), path
+    assert not set(policy.WRITE_OPERANDS) & set(policy.WRITES_NOTHING)
+
+
+def test_every_free_row_with_a_positional_writes_nothing_or_is_a_write_operand(policy):
+    """Read from the installed Hermes's own parser: a positional of a FREE or LIMIT row is a file Hermes writes
+    (`WRITE_OPERANDS`) or is listed as one it does not (`WRITES_NOTHING`), so a verb a newer Hermes gives an output path fails here."""
+    argparse = pytest.importorskip("argparse")
+    main = pytest.importorskip("hermes_cli.main")
+    built = main._build_cli_parser()
+    parser = built[0] if isinstance(built, tuple) else built
+    unlisted = []
+
+    def walk(p, path):
+        subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
+        if subs:
+            seen = set()
+            for name, child in subs[0].choices.items():
+                if id(child) not in seen:
+                    seen.add(id(child))
+                    walk(child, path + (name,))
+            return
+        row = policy.ROWS.get(path)
+        has_positional = any(not a.option_strings and not isinstance(a, argparse._HelpAction) for a in p._actions)
+        if row and row[0] in (policy.FREE, policy.LIMIT) and has_positional and path not in policy.WRITE_OPERANDS \
+                and path not in policy.WRITES_NOTHING:
+            unlisted.append(path)
+    walk(parser, ())
+    assert not unlisted, unlisted

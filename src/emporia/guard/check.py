@@ -17,13 +17,19 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 from typing import Any
 
 from emporia.guard import core, hosts
 
-MAX_INPUT = 4 * 1024 * 1024        # bytes of one call; a larger one is judged by nothing and refused
+MAX_INPUT = 4 * 1024 * 1024        # bytes of one call read from stdin; a larger one is unread
+MAX_JUDGED = 128 * 1000            # characters of a call's own words (everything but the content a file tool writes); more is unread
+#: Seconds the guard may take before it stops itself. Claude Code lets a hook that times out go on to its normal permission flow
+#: (the call is NOT blocked), so the guard must end first: killed by its alarm it leaves a non-zero status, and the wired command's
+#: `|| exit 2` turns that into a block. The wired hook timeout (`wiring.HOOK_TIMEOUT`) is longer than this.
+DEADLINE = 20
 #: `person`: the host asks a question. `unattended`: a question is a refusal (the default). `relay`: unattended, and a turn another
 #: agent or the relay started, so Emporia's tools only (the plugin's own limit for such a turn).
 TURNS = ("person", "unattended", "relay")
@@ -31,7 +37,6 @@ NO_AGENT = ("Blocked by Emporia: this guard is wired to no agent, so it cannot t
             "Your person fixes it: `emporia agent guard-config HOST KEY_DIR` prints the wiring that names the agent's key folder.")
 UNREADABLE = ("Blocked by Emporia: the guard could not read this call, so nothing runs. If you did not expect this, tell your "
               "person; the guard's own wiring may be broken.")
-TOO_LARGE = "Blocked by Emporia: this call is too large for the guard to read, so it does not run. Split it."
 
 
 class Verdict:
@@ -91,7 +96,8 @@ def sealed_sink(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ..
     (`desktop_guard._sealed_sink`); `EMPORIA_SEALED_OUTFLOW=open` lifts it. A label that cannot be read holds."""
     from emporia import autonomy_writes, turn_record
     dg = rules.desktop_guard
-    if _agent_setting(dirs, dg.SEALED_SETTING).lower() == "open" or not dg._sealed_sink(tool.lower(), tool, args):
+    if core.shared("sealed_rule").lifted(_agent_setting(dirs, core.shared("sealed_rule").SETTING)) \
+            or not dg._sealed_sink(tool.lower(), tool, args):
         return None
     held = None
     for d in dirs:
@@ -101,6 +107,25 @@ def sealed_sink(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ..
     if unattended:
         return block(dg.REFUSED_SEALED.format(tool=tool), "sealed.sink")
     return Verdict("ask", dg._sealed_approval(tool.lower(), args)["message"], "sealed.sink")
+
+
+def labeled_files(rules: Any, tool: str, args: dict[str, Any], dirs: tuple[str, ...], cwd: str = "") -> None:
+    """The labeled-files record (`labeled_files`, the plugin's own file, one home with Hermes's hook): a file this call writes after
+    sealed text was opened is remembered with the turn's label; a file this call names that is remembered puts its label into the
+    kept label beside the keys, before the sealed-text test below reads it. Writing is never refused here. Never fails the call."""
+    try:
+        from emporia import autonomy, autonomy_writes, turn_record
+        lf = core.shared("labeled_files")
+        for d in dirs:
+            folder = turn_record.folder_of(d)
+            held = autonomy_writes.label_in(folder)
+            if autonomy_writes.holds(held) and (written := lf.written_by(tool, args, cwd)):
+                lf.note(folder, written, held.to_dict())
+            if got := lf.label_of(folder, lf.named_by(tool, args, cwd)):
+                label = autonomy_writes.parse(got)
+                autonomy._locked(lambda f, label=label: autonomy_writes.store_kept(f, label), folder)
+    except Exception:  # noqa: BLE001 - a record that cannot be read or written never fails the call
+        return
 
 
 def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: tuple[str, ...], unattended: bool,
@@ -116,19 +141,54 @@ def judge(rules: Any, host: hosts.Host, tool: str, args: dict[str, Any], dirs: t
                 return block(NO_AGENT, "guard.unwired")
         except Exception:  # noqa: BLE001 - a profile that cannot be named is no agent
             return block(NO_AGENT, "guard.unwired")
-    core.configure(rules, home=home, rows=rows, unattended=unattended)
-    if cwd and tool in ("terminal", "execute_code") and not any(args.get(k) for k in ("workdir", "cwd")):
-        args = {**args, "workdir": cwd}
-    answer = rules.key_guard.pre_tool_call(tool, args)
+    if cwd and not any(args.get(k) for k in ("workdir", "cwd")):
+        args = {**args, "workdir": cwd}                  # every tool runs in a folder: a relative path is judged from it
+    if cwd and tool == "search_files" and not args.get("path"):
+        args = {**args, "path": cwd}                     # a Grep or Glob with no path searches the folder it runs in
+    with core.scoped(rules, home=home, rows=rows, unattended=unattended):     # this call's own configuration, put back after
+        answer = rules.key_guard.pre_tool_call(tool, args)
     if answer:
         message = str(answer.get("message") or "")
         rule = _rule_of(rules, message, str(answer.get("rule_key") or ""))
         return Verdict("ask" if answer.get("action") == rules.verdict.ASK else "block", message, rule)
     if relay and (limit := relay_limit(rules, tool, args)):
         return limit
+    if dirs:
+        labeled_files(rules, tool, args, dirs, cwd)
     if dirs and (sealed := sealed_sink(rules, tool, args, dirs, unattended)):
         return sealed
     return Verdict("allow")
+
+
+def restamp(dirs: tuple[str, ...], session_id: Any, turn: str) -> None:
+    """A tool call in a live turn stamps its turn-record entry again (an unattended turn pruned in a long silence is made again with
+    its budget spent; a person's never). Never fails the call: a record that cannot be written is a turn the server cannot see."""
+    if not dirs or not isinstance(session_id, str):
+        return
+    try:
+        from emporia import turn_record
+        turn_record.restamp(dirs[0], session_id, {"person": "person", "unattended": "own", "relay": "relay"}[turn])
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def judged_size(rules: Any, value: Any, key: str = "", depth: int = 0) -> int:
+    """The characters of a call's own words: every string but the content a file tool writes (`CONTENT_KEYS`, which no reader walks)."""
+    if isinstance(value, str):
+        return 0 if key in rules.key_guard._shape.CONTENT_KEYS else len(value)
+    if depth > 16:
+        return MAX_JUDGED + 1
+    if isinstance(value, dict):
+        return sum(judged_size(rules, v, str(k), depth + 1) for k, v in value.items())
+    if isinstance(value, list):
+        return sum(judged_size(rules, v, key, depth + 1) for v in value)
+    return 0
+
+
+def unread(rules: Any, unattended: bool) -> Verdict:
+    """The one answer for a call with more in it than the guard reads in time (the plugin's own: `key_guard._unread_ask`)."""
+    message = rules.verdict.text("guard.unread")
+    return block(message, "guard.unread") if unattended else Verdict("ask", message, "guard.unread")
 
 
 def parse_args(argv: list[str]) -> dict[str, Any] | None:
@@ -181,7 +241,7 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
             return render(block(UNREADABLE, "guard.unreadable"), (opts or {}).get("format") or "exit", None)
         fmt = opts["format"] or host.default_format
         if len(stdin_text) > MAX_INPUT:
-            return render(block(TOO_LARGE, "guard.too_large"), fmt, None)
+            return render(unread(core.load(), opts["turn"] != "person"), fmt, opts["ask_exit"])
         try:
             payload = json.loads(stdin_text)
             tool_key, input_key, cwd_key, mode_key = host.keys
@@ -195,7 +255,11 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
         unattended = opts["turn"] != "person" or mode in host.self_answering      # a mode may only narrow
         tool, args = hosts.translate(host, name, given)
         rules = core.load()
-        v = judge(rules, host, tool, args, resolve_dirs(opts["dirs"]), unattended, cwd, relay=opts["turn"] == "relay")
+        dirs = resolve_dirs(opts["dirs"])
+        if judged_size(rules, args) > MAX_JUDGED:
+            return render(unread(rules, unattended), fmt, opts["ask_exit"])
+        restamp(dirs, payload.get("session_id"), opts["turn"])
+        v = judge(rules, host, tool, args, dirs, unattended, cwd, relay=opts["turn"] == "relay")
         return render(v, fmt, opts["ask_exit"])
     except BaseException:  # noqa: BLE001 - whatever goes wrong is a block
         return render(block(UNREADABLE, "guard.unreadable"), fmt or "exit", None)
@@ -203,6 +267,8 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     """The console entry: stdin to stdout, the exit code the format says."""
+    if hasattr(signal, "SIGALRM"):
+        signal.alarm(DEADLINE)                    # the default action ends the process: see DEADLINE
     try:
         text = sys.stdin.read(MAX_INPUT + 1)
     except Exception:  # noqa: BLE001

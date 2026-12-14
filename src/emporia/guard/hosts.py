@@ -24,10 +24,12 @@ class Host:
     keys: tuple[str, str, str, str] = ("tool", "args", "cwd", "permission_mode")
     #: permission modes in which the host answers a question by itself: a person turn is then no person at the keyboard
     self_answering: frozenset[str] = frozenset()
-    #: (tail of a path, hint) rows: the host's own config files, wherever they sit (project or user level)
+    #: the host's user-level config, which only a person writes: tails of a path wherever it sits (`.claude.json`)
     config_tails: tuple[str, ...] = ()
-    #: the same files under the user's home (`~/...`), as absolute rows
+    #: the same under the user's home (`~/...`), as absolute rows; the folder `~/.claude` itself is one (no move, delete or copy onto it; what lies below it is free)
     config_home: tuple[str, ...] = ()
+    #: the project's own config (a coding agent works on it with the person's yes: asked, refused where nobody can answer)
+    project_tails: tuple[str, ...] = ()
     mcp_prefix: str = "mcp__"
 
 
@@ -50,8 +52,9 @@ CLAUDE_CODE = Host(
     },
     keys=("tool_name", "tool_input", "cwd", "permission_mode"),
     self_answering=frozenset({"bypassPermissions", "dontAsk"}),
-    config_tails=(".mcp.json", ".claude.json", ".claude/settings.json", ".claude/settings.local.json"),
-    config_home=("~/.claude.json", "~/.claude/settings.json", "~/.claude/settings.local.json"),
+    config_tails=(".claude.json",),
+    config_home=("~/.claude.json", "~/.claude/settings.json", "~/.claude/settings.local.json", "~/.claude"),
+    project_tails=(".mcp.json", ".claude/settings.json", ".claude/settings.local.json"),
 )
 
 HOSTS: dict[str, Host] = {h.name: h for h in (GENERIC, CLAUDE_CODE)}
@@ -73,17 +76,33 @@ def translate(host: Host, name: str, given: Any) -> tuple[str, dict[str, Any]]:
     return ours, out
 
 
+def _tails(key_dirs: tuple[str, ...]) -> tuple[str, ...]:
+    """The last two names of each agent folder (`agent/keys`), as Hermes's keys row has `.hermes/keys`: the folder's name behind a
+    variable nobody can fill (`$D/agent/keys/a.key`) is still the keys folder. The last name alone would be every folder called `keys`."""
+    out = []
+    for d in key_dirs:
+        parts = [p for p in d.replace("\\", "/").split("/") if p]
+        if len(parts) >= 2:
+            out.append("/".join(parts[-2:]).lower())
+    return tuple(dict.fromkeys(out))
+
+
 def place_rows(host: Host, key_dirs: tuple[str, ...], home: str) -> list[dict]:
     """The places the guard judges a call by on this host: the agent directories (nothing reads them), and the host's own config
     files (anything may read them, nothing the agent runs writes them)."""
     rows: list[dict] = [{
-        "place": "keys", "at": (), "abs": tuple(key_dirs), "folder": True, "read": False, "above": True, "tails": (),
+        "place": "keys", "at": (), "abs": tuple(key_dirs), "folder": True, "read": False, "above": True, "tails": _tails(key_dirs),
         "hints": (), "code": (),
         "why": "the agent's keys folder: never read, printed or changed by its own tools"}]
     if host.config_tails or host.config_home:
         rows.append({
             "place": "config", "at": (), "abs": tuple(home + "/" + p[2:] for p in host.config_home) if home else (),
             "folder": False, "read": True, "above": False,
-            "tails": host.config_tails, "hints": (".mcp.json", ".claude.json"), "code": ((".mcp.json",), (".claude", "settings")),
+            "tails": host.config_tails, "hints": (".claude.json",), "code": ((".claude", "settings"),),
             "why": "the host's own settings: its server entry, its permissions and the hook that guards this agent"})
+    if host.project_tails:
+        rows.append({
+            "place": "project", "at": (), "abs": (), "folder": False, "read": True, "above": False,
+            "tails": host.project_tails, "hints": (".mcp.json",), "code": ((".mcp.json",),),
+            "why": "the project's own host settings and MCP servers: changed with the person's yes"})
     return rows

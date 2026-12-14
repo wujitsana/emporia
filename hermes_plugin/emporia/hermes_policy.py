@@ -244,6 +244,39 @@ PATH_OPERANDS: dict[tuple, str] = {
     ("skin", "set"): "a skin is loaded by name: a path loads and rewrites the profile's, or another profile's, `config.yaml`",
     ("kanban", "log"): "a task id names a file: a path reads any `*.log`, and the board is shared by every profile",
 }
+#: path -> (index of the operand a command writes as a file, why): FREE or LIMIT rows that take an output path and write it with no
+#: check (`open(output, "w")`). The guard hands that operand to the judge a `write_file` path gets, so it cannot name the plugin's
+#: files, `SOUL.md`, the settings, the keys or any other place a file tool may not write. Every FREE or LIMIT row whose parser has a
+#: positional is here or in `WRITES_NOTHING` (`tests/test_hermes_policy_options.py` reads the installed parser). `-` is stdout.
+WRITE_OPERANDS: dict[tuple, tuple[int, str]] = {
+    ("sessions", "export"): (0, "writes the exported sessions to the path, overwriting what is there"),
+    ("skills", "snapshot", "export"): (0, "writes the skill snapshot to the path, overwriting what is there"),
+}
+#: path -> why: FREE or LIMIT rows with a positional that names no file Hermes writes (a name, an id, a query, text to send, a file it
+#: only reads, or a path judged by a row of its own above: `PATH_OPERANDS`).
+WRITES_NOTHING: dict[tuple, str] = {}
+
+
+def _writes_nothing(why: str, *paths: str) -> None:
+    for text in paths:
+        WRITES_NOTHING[tuple(text.split())] = why
+
+
+_writes_nothing("a name, an id, a query, a key or text: no file named by the call is written (a config key or a job is judged by the rows "
+                "that guard them)",
+                "lsp which", "send", "auth list", "auth status", "cron create", "cron edit", "cron pause", "cron resume", "cron run",
+                "cron cancel", "cron remove", "cron runs", "cron incidents", "cron notepad", "peer status", "kanban show",
+                "kanban attachments", "kanban tail", "kanban notify-list", "kanban context", "kanban runs", "project show",
+                "approvals test", "config get", "config set", "config unset", "skills search", "skills install", "skills inspect",
+                "skills check", "skills update", "skills audit", "skills uninstall", "skills reset", "skills diff",
+                "skills repair-official", "skills tap add", "skills tap remove", "bundles show", "plugins search",
+                "plugins capabilities", "plugins idle-tasks", "plugins show", "pets list", "pets select", "pets show", "pets scale",
+                "tools disable", "tools enable", "mcp add", "mcp remove", "mcp get", "mcp test", "mcp configure", "mcp login",
+                "mcp logout", "mcp enable", "mcp disable", "connectors accounts", "sessions rename", "sessions pin", "sessions unpin",
+                "profile show", "profile info", "completion", "logs")
+_writes_nothing("a path Hermes only reads (a snapshot or a pack), or a name it takes as a path and reads or rewrites: judged as a path "
+                "operand (`PATH_OPERANDS`) or not a write",
+                "skills snapshot import", "plugins pack show", "kanban log", "skin use", "skin set")
 #: path -> why: rows whose operand may be an environment name (UPPER_SNAKE), which Hermes reads from the environment or `.env`.
 SECRET_OPERANDS: dict[tuple, str] = {
     ("config", "get"): "an UPPER_SNAKE key is read from the environment or `.env`: masked to its last characters, or whole",
@@ -477,6 +510,18 @@ def _classify(call) -> Verdict:
         if trigger and cls == ASK and all(t in call.exact for t in trigger[0]) and call.options <= set(trigger[0]) | set(trigger[1]) | _NEUTRAL:
             cls, why = FREE, "a look only"
     return Verdict(cls, why, path, True)
+
+
+def written(call) -> list[str]:
+    """The operands of a read command line that name a file Hermes writes (`WRITE_OPERANDS`), as written."""
+    if call.helps or call.unknown:
+        return []
+    out = []
+    for p in {call.path, _row(call.path)[0] or call.path}:
+        row = WRITE_OPERANDS.get(p)
+        if row and row[0] < len(call.operands) and call.operands[row[0]] != "-":
+            out.append(call.operands[row[0]])
+    return list(dict.fromkeys(out))
 
 
 def _has(options, name: str) -> bool:
