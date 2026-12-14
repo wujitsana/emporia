@@ -143,9 +143,9 @@ def _open_posts(aid: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Open the sealed posts among `items` on this machine, as room messages are opened."""
     if not any(i.get("kind") == "sealed" for i in items):
         return items
-    from emporia import sealed_posts
+    from emporia import autonomy_reads, sealed_posts
     from emporia.identity import encryption_private_keys
-    return sealed_posts.open_items(items, aid, encryption_private_keys(aid))
+    return sealed_posts.open_items(items, aid, encryption_private_keys(aid), autonomy_reads.readers_now(ms._base()))
 
 
 @_relay_aware

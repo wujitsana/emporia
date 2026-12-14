@@ -67,7 +67,9 @@ def reads_in_class(cls: str) -> str:
         return "none"
     if cls == "unknown" and UNTRACKED_READS_OPEN:
         return "its own thread; all without Hermes"
-    return "its own thread only"
+    if cls == origins.NOTICE:
+        return "its own table; sealed DMs and rooms stay closed"      # no waker: nothing sealed opens (`Readers`)
+    return "its own thread; sealed text only for its signed sender"
 
 
 def base_id(value: Any) -> str:
@@ -136,6 +138,10 @@ class Readers:
     (a relay notice, an unproven or missing sender) opens nothing sealed."""
     wakers: tuple[str, ...] = ()
     relay_url: str = ""
+    #: A turn only relay notices started (a game's `your_turn`, a Lore window): it has no waker, yet must read its own table.
+    notice: bool = False
+    #: The tables every stranger turn's scope names (what the notice exception is held to).
+    sessions: tuple[str, ...] = ()
 
     def withheld(self, msg: dict[str, Any]) -> str:
         """Why this sealed message stays closed in this turn ("" when it may open)."""
@@ -156,6 +162,26 @@ class Readers:
                 return WITHHELD_NOT_READABLE
         return ""
 
+    def withheld_field(self, session_id: str, envelope: str, own_seat: Any) -> str:
+        """The same question for a sealed field of a private table (sealed to its seats; no author signature of its own).
+        Every waker must be named in the envelope's `keys`. A turn only relay notices started has no waker: it reads a
+        table its scope names, when `own_seat()` says this agent's own signed join or creation is in the record the tool
+        already holds (the relay's list of players is not asked)."""
+        from emporia import identity
+        if self.notice:
+            return "" if base_id(session_id) in self.sessions and own_seat() else WITHHELD_NOT_READABLE
+        if not self.wakers:
+            return WITHHELD_NO_WAKER
+        try:
+            keys = json.loads(envelope).get("keys")
+        except (ValueError, AttributeError):
+            keys = None
+        named = [str(k) for k in keys] if isinstance(keys, dict) else []
+        for w in self.wakers:
+            if not any(identity.same_agent(w, k, self.relay_url) for k in named):
+                return WITHHELD_NOT_READABLE
+        return ""
+
 
 WITHHELD_NOT_READABLE = "not readable by who started this turn"
 WITHHELD_UNSIGNED = "its author's signature could not be verified, and this turn was started by someone else"
@@ -169,7 +195,9 @@ def readers_now(relay_url: str = "") -> Readers | None:
     turn = autonomy.current()
     if not origins.stranger_started(turn) or (UNTRACKED_READS_OPEN and getattr(turn, "untracked", False)):
         return None
-    return Readers(tuple(getattr(turn, "wakers", ()) or ()), relay_url)
+    scope = clean_scope(getattr(turn, "scope", None))
+    return Readers(tuple(getattr(turn, "wakers", ()) or ()), relay_url, notice=origins.turn_class(turn) == origins.NOTICE,
+                   sessions=tuple(scope.get("sessions", ())))
 
 
 def _session_open(turn: Any, session_id: Any) -> bool:

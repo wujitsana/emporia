@@ -201,6 +201,9 @@ FILES = (
     {"name": "rounds_gate.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the rounds gate script's own state: the time of the last round that ran, so one round a day still "
               "runs when nothing is new"},
+    {"name": "wake_nonces.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "the last 512 nonces of the DMs and room messages that woke the agent, so one genuine message cannot "
+              "wake it twice as a proven sender; nonces only, no message text, no key"},
     {"name": "clock_losses.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the games the agent lost on the clock: per game its id, the game module's short name and a time, "
               "the newest 20; the notices read it; no message text, no key"},

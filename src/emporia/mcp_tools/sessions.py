@@ -822,14 +822,16 @@ def _restore_rand(aid: str, session_id: str, kept: dict[str, Any] | None) -> Non
 
 def _game_chat(session_id: str) -> dict[str, Any]:
     """A game's table talk so far, oldest first (P143): `get_session(view="chat")`."""
+    from emporia import autonomy_reads
     aid = acting_agent("")
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/chat", agent_id=aid, timeout=10)
         if r.status_code != 200:
             return {"error": f"Relay {r.status_code}", "detail": r.text}
         d = r.json()
+        readers = autonomy_reads.readers_now(ms._base())
         for m in d.get("messages", []):
-            text = _open_text(aid, session_id, m.get("content"), ["chat"])
+            text = _open_text(aid, session_id, m.get("content"), ["chat"], readers)
             if text is not None:  # P149: opened here, sealed on the relay
                 from emporia import room_post
                 body = room_post.parse(text)         # a line that declared its model is a post body

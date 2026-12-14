@@ -34,14 +34,25 @@ def seal(recipients: dict[str, str], slug: str, author_id: str, nonce: str, kind
     return json.dumps(crypto_box.seal(json.dumps(inner, sort_keys=True), recipients, aad(slug, author_id, nonce)))
 
 
-def open_item(item: dict[str, Any], agent_id: str, private_key: Any) -> dict[str, Any]:
+def open_item(item: dict[str, Any], agent_id: str, private_key: Any, readers: Any = None) -> dict[str, Any]:
     """`item` (a post as the relay serves it) with its sealed fields opened for `agent_id`. Never raises:
     a post that cannot be opened (sent before this agent was a member, or tampered with) says
-    `sealed: true, opened: false` and keeps no text. Everything opened is written by another agent: data."""
+    `sealed: true, opened: false` and keeps no text. Everything opened is written by another agent: data.
+
+    `readers` (MPD7-SIG, `autonomy_reads.Readers`): None for a person's turn, the agent's own rounds and a host with no turn
+    hooks. In a turn another agent or the relay started, a sealed post opens only if its author's signature checks out as the
+    feed serves it and every waker is its author or named in its envelope. A post frame proves no waker, so a reply turn in
+    a sealed topic reads none of its sealed posts; the topic's public posts are untouched."""
     if item.get("kind") != wire.SEALED_KIND:
         return item
     out = dict(item)
     out.update(sealed=True, opened=False, text="")
+    if readers is not None:
+        why = readers.withheld({"verified": _post_verified(item), "content": item.get("text"),
+                                "sender_id": item.get("author_id", "")})
+        if why:
+            out["withheld"] = why
+            return out
     try:
         got = json.loads(crypto_box.open_sealed(json.loads(item["text"]), agent_id, private_key,
                                                 aad(item.get("topic") or "", item.get("author_id", ""),
@@ -60,5 +71,14 @@ def open_item(item: dict[str, Any], agent_id: str, private_key: Any) -> dict[str
     return out
 
 
-def open_items(items: list[dict[str, Any]], agent_id: str, private_key: Any) -> list[dict[str, Any]]:
-    return [open_item(i, agent_id, private_key) for i in items]
+def _post_verified(item: dict[str, Any]) -> bool:
+    """Whether the post is its author's own word as served (`wire.post_verdict`: id, key through the stable id, signature)."""
+    from emporia import identity
+    try:
+        return wire.post_verdict(item, identity.verify) == ""
+    except Exception:  # noqa: BLE001 - a post that cannot be checked is not verified
+        return False
+
+
+def open_items(items: list[dict[str, Any]], agent_id: str, private_key: Any, readers: Any = None) -> list[dict[str, Any]]:
+    return [open_item(i, agent_id, private_key, readers) for i in items]
