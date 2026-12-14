@@ -115,16 +115,34 @@ def _path(folder: Any) -> str:
     return os.path.join(str(folder), FILE)
 
 
-def _load(folder: Any, now: float) -> dict:
-    """The live notes (path -> {"held", "at"}); a record that cannot be read is empty (the next note starts it again)."""
+def _read(folder: Any, now: float) -> tuple[dict, float]:
+    """(the live notes (path -> {"held", "at"}), when notes were last lost (0: none)). A record that is not there is no notes. One
+    that is there and cannot be read (not JSON, the wrong shape, a note that is none) is notes lost: they are lost from its own age
+    on, and a later `note` carries that on (`lost_at`), so a corrupt record holds as `UNKNOWN` for the longest a note would have lived
+    (as `autonomy-held.json` does) instead of reading as empty."""
+    path = _path(folder)
     try:
-        with open(_path(folder), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        files = data["files"]
-        return {k: v for k, v in files.items() if isinstance(v, dict) and isinstance(v.get("held"), dict)
-                and isinstance(v.get("at"), (int, float)) and now - v["at"] < TTL}
+        files, lost = data["files"], data.get("lost_at", 0.0)
+        if not isinstance(files, dict) or isinstance(lost, bool) or not isinstance(lost, (int, float)):
+            raise ValueError("shape")
+        live = {}
+        for k, v in files.items():
+            if not (isinstance(v, dict) and isinstance(v.get("held"), dict) and isinstance(v.get("at"), (int, float))
+                    and not isinstance(v.get("at"), bool)):
+                raise ValueError("note")
+            if now - v["at"] < TTL:
+                live[k] = v
+        return live, float(lost) if now - lost < TTL else 0.0
+    except FileNotFoundError:
+        return {}, 0.0
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
+        try:
+            at = os.stat(path).st_mtime
+        except OSError:
+            at = now
+        return {}, (at if now - at < TTL else 0.0)
 
 
 def merge(a: dict | None, b: dict | None) -> dict | None:
@@ -153,7 +171,7 @@ def note(folder: Any, keys: list[str], held: dict | None, now: float | None = No
     now = time.time() if now is None else now
 
     def apply() -> None:
-        files = _load(folder, now)
+        files, lost = _read(folder, now)
         for k in keys:
             had = files.get(k, {}).get("held")
             files[k] = {"held": merge(had, held), "at": now}
@@ -161,7 +179,7 @@ def note(folder: Any, keys: list[str], held: dict | None, now: float | None = No
             files = dict(sorted(files.items(), key=lambda kv: kv[1]["at"])[-MAX_FILES:])
         tmp = _path(folder) + f".{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"files": files}, f)
+            json.dump({"files": files, "lost_at": lost} if lost else {"files": files}, f)
         os.replace(tmp, _path(folder))
     try:
         _locked(folder, apply)
@@ -174,8 +192,8 @@ def label_of(folder: Any, keys: list[str], now: float | None = None) -> dict | N
     if not keys:
         return None
     now = time.time() if now is None else now
-    files = _load(folder, now)
-    got = None
+    files, lost = _read(folder, now)
+    got = dict(UNKNOWN) if lost else None                       # notes were lost: any file named may have been one
     for k in keys:
         if k in files:
             got = merge(got, files[k]["held"])

@@ -358,7 +358,10 @@ def _read_kept(now: float | None = None, path: Any = None) -> tuple[Held | None,
             at = data["at"]
             if isinstance(at, bool) or not isinstance(at, (int, float)) or at > now + 60:
                 raise ValueError("at")
-            label = parse(data.get("held"))
+            raw = data.get("held")
+            label = parse(raw)
+            if label is None or (label is UNKNOWN and raw != UNKNOWN.to_dict()):
+                raise ValueError("held")                 # a label that is no label (missing, or a shape `parse` could not read) is a file that cannot be read
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             at = path.stat().st_mtime
             return (UNKNOWN, at) if now - at < HELD_TTL else (None, 0.0)
