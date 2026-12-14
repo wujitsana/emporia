@@ -120,6 +120,34 @@ def test_S2_a_key_the_sender_rotated_away_from_proves_nobody_whatever_time_the_r
     assert wake_proof.prove(frame(new_p), key_of=lambda who: current, seen=wake_proof.NonceMemory()), "the current key still proves"
 
 
+# -- should-fix 3: signing-pin writes are one locked step ------------------------------------------------------------
+
+def _pin_many(who, folder):
+    from pathlib import Path
+
+    from emporia import identity
+    identity.KEY_DIR = Path(folder)                       # (a forked child: its own copy of the module)
+    for i in range(20):
+        identity.pinned_signing_key(f"agent{who}_{i}", RELAY, ("%02x" % who) * 16 + ("%02x" % i) * 16)
+
+
+def test_S3_pins_written_at_once_by_several_processes_are_all_kept(tmp_path):
+    import multiprocessing
+    from unittest.mock import patch
+
+    from emporia import identity
+    with patch.object(identity, "KEY_DIR", tmp_path):
+        ctx = multiprocessing.get_context("fork")
+        procs = [ctx.Process(target=_pin_many, args=(w, str(tmp_path))) for w in range(8)]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join()
+        assert all(p.exitcode == 0 for p in procs)
+        assert len(identity.load_peer_signing_keys()) == 8 * 20, "no pin lost to a writer that read the file before it changed"
+        assert (tmp_path / ".peer_signing_keys.json.lock").exists()
+
+
 # -- B2: a stranger turn with no waker closes the set ------------------------------------------------------------
 
 def _turns(monkeypatch, tmp_path, entries):

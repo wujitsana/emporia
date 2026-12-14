@@ -371,7 +371,7 @@ FILES = (
               "guardians to sign"},
     {"name": ".<file>.lock", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "empty lock files beside the files they guard (`.payee_pins.json.lock`, `.dm_thread_peers.json.lock`, "
-              "`log_states.json.lock`, one beside each commitments file)"},
+              "`.peer_signing_keys.json.lock`, `log_states.json.lock`, one beside each commitments file)"},
     {"name": "_relay_id.txt", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "only where a relay runs with this keys folder: the relay's id, taken from its key the first time and "
               "unchanged by a key rotation"},

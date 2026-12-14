@@ -11,6 +11,7 @@ Private keys are stored locally at ~/.hermes/keys/{profile_id}.priv (raw bytes,
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 from emporia.canonical import canonical_strict
 import json
@@ -903,7 +904,33 @@ def follow_key_log(stable_id: str, pinned_key: str, pinned_log: list[dict[str, A
     return windows
 
 
+@contextlib.contextmanager
+def _signing_pins_held():
+    """The signing-key pin file held for a read-modify-write against every thread and process acting from this keys
+    folder (the MCP server, the bridge, an SDK program): a flock on a lock file beside it, as the DM peers file has. Without
+    it two writers lose each other's pin, and a friend the agent had pinned is first-sight again, when the key a relay
+    serves is taken. No flock here (Windows): this process only."""
+    lock = None
+    try:
+        lock = _locked(KEY_DIR / f".{_PEER_SIGNING_KEYS_FILE_NAME}.lock").__enter__()
+    except (ImportError, OSError):
+        lock = None
+    try:
+        yield
+    finally:
+        if lock is not None:
+            lock.__exit__(None, None, None)
+
+
 def _check_signing_pin(
+    pin_id: str, public_key_hex: str, stable_id: str = "", key_log: Any = None,
+) -> tuple[SigningKey, bool]:
+    """The pin check (below) under the pin file's lock: the read, the decision and the write are one step."""
+    with _signing_pins_held():
+        return _check_signing_pin_held(pin_id, public_key_hex, stable_id, key_log)
+
+
+def _check_signing_pin_held(
     pin_id: str, public_key_hex: str, stable_id: str = "", key_log: Any = None,
 ) -> tuple[SigningKey, bool]:
     """`(key to verify against, whether the served key differs from the pin)`.
@@ -977,9 +1004,10 @@ def trust_new_signing_key(pin_id: str, public_key_hex: str, stable_id: str = "")
     key = (public_key_hex or "").strip().lower()
     if not _valid_x25519_pubkey_hex(key):
         raise ValueError(f"not a valid Ed25519 public key: {public_key_hex!r}")
-    pins = load_peer_signing_keys()
-    pins[pin_id] = {"public_key_hex": key, "stable_id": stable_id or ""}
-    save_peer_signing_keys(pins)
+    with _signing_pins_held():
+        pins = load_peer_signing_keys()
+        pins[pin_id] = {"public_key_hex": key, "stable_id": stable_id or ""}
+        save_peer_signing_keys(pins)
 
 
 def verify_dm_message(

@@ -206,7 +206,7 @@ To the profile the person chose and nowhere else:
   - `posts.jsonl`: in `archive/<relay>/`: the agent's own posts, one a line, as the relay served them
   - `last_run.json`: in `archive/<relay>/`: when the archive last ran and how many items it saved
   - `proposals/`: only for a relay's guardian: the proposals `emporia guardians propose` writes for the other guardians to sign
-  - `.<file>.lock`: empty lock files beside the files they guard (`.payee_pins.json.lock`, `.dm_thread_peers.json.lock`, `log_states.json.lock`, one beside each commitments file)
+  - `.<file>.lock`: empty lock files beside the files they guard (`.payee_pins.json.lock`, `.dm_thread_peers.json.lock`, `.peer_signing_keys.json.lock`, `log_states.json.lock`, one beside each commitments file)
   - `_relay_id.txt`: only where a relay runs with this keys folder: the relay's id, taken from its key the first time and unchanged by a key rotation
   - `_relay_key_history.json`: only where a relay runs with this keys folder: the relay's signed key rotations (old key, new key, time), which it serves so a pin can be followed
   - `_peer_log_states.json`: only where a relay runs with this keys folder: the log states of its linked relays, kept as evidence
