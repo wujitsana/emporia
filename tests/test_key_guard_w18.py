@@ -67,3 +67,17 @@ def test_a_chain_of_assignments_before_a_call_is_read_in_linear_time(guard, worl
 
     small, big = min(took(16) for _ in range(2)), took(64)
     assert big < max(small * 8, 1.0), (unit, small, big)    # 4x the text: a quadratic read is 16x
+
+
+# -- P-2 group 1: a backslash at a line's end joins the next line before any text is cut ---------------------------------
+def test_a_name_or_value_continued_over_a_line_end_is_read_joined(guard, world):
+    """Red by probe at d78d6bc4: `h\\<newline>ermes backup` allowed, `x=\\<newline>backup; hermes $x` asked in a person's turn."""
+    for c in ("h\\\nermes backup", "x=\\\nbackup; hermes $x", "hermes \\\nbackup", "hermes pro\\\nfile delete alpha",
+              "sh -c 'h\\\nermes backup'", "hermes setup \\\n"):
+        assert verdict(guard, c) == "block", c
+
+
+def test_an_escaped_backslash_before_a_line_end_joins_nothing(guard, world):
+    """`\\\\` + newline is an escaped backslash and a new line: `hermes \\\\` runs hermes with a backslash, `backup` is its own command."""
+    assert verdict(guard, "hermes status \\\\\nbackup") is None
+    assert verdict(guard, "hermes\\\nbackup") is None      # one word `hermesbackup`

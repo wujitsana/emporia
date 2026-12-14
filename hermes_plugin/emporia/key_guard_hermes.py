@@ -83,6 +83,8 @@ def _tokens(statement: str) -> list[str]:
 #: wherever the shell starts one (inside parentheses, braces, `if`, loops, `case`, a command substitution, after `!`). The one reader of
 #: the compound structure, so every Hermes rule below sees a command in any of those places as the plain command.
 compound = None
+#: Set by `key_guard` from `_shell.join_continuations`: a backslash at a line's end joins the next line, before any text is cut.
+join_lines = None
 #: A word `hermes` anywhere in a text (not a part of a longer name, a path's folder or an option).
 _HERMES_WORD = re.compile(r"(?<![\w./-])hermes(?![\w-])", re.I)
 _WRAPPER_VALUED = {"xargs": frozenset(("-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a", "-J")),
@@ -94,6 +96,7 @@ _FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
 
 def _statements(text: str, split, shell: bool = True) -> list[str]:
     """The statements of a shell text: the splitter's, and every command of its compound structure (`compound`)."""
+    text = join_lines(text) if join_lines else text
     out = list(split(text))
     if shell and compound is not None:
         try:
@@ -400,6 +403,7 @@ _ALIAS = re.compile(r"""\balias\s+(\w+)=['"]?hermes\b""")
 def _calls(args: dict, split):
     for key in _CODE_ARGS:
         for text in _texts(args.get(key)):
+            text = join_lines(text) if join_lines else text
             if "hermes" in text.lower():
                 for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
                                                 frozenset(_ALIAS.findall(text)), True):

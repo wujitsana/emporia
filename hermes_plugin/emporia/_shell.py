@@ -23,6 +23,18 @@ _LITERAL_LINE = re.compile(r"""(?m)^([ \t]*[fFrRbB]?(?:"[^"\n]*"|'[^'\n]*')[ \t]
 _ARGV_GROUP = re.compile(r"[\[(]\s*" + _ARGV_ITEM + r"(?:\s*,\s*" + _ARGV_ITEM + r")+\s*(?:,\s*)?[\])]")
 
 
+#: A backslash that is the last character of a line (an odd run of them before the line end: `\\\\` + newline is an escaped
+#: backslash, then a new line). The lookbehind keeps a search from starting inside a run, so the read is linear.
+_CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\r?\n")
+
+
+def join_continuations(text: str) -> str:
+    """`text` as the shell reads its lines: a backslash at a line's end joins the next line to it, with nothing between
+    (`her\\` newline `mes` is `hermes`). The one place the guard joins them: the statement splitter, the compound reader and the
+    Hermes reader all take their text through this."""
+    return _CONTINUATION.sub(r"\1", text) if "\\" in text else text
+
+
 def first_on_line(word: str, stop: str = r"\n") -> str:
     """A pattern for `word` that a search tries once a line: at the line's first `word` (`stop`: the characters that
     end a line, for a rule that reads one command of a line). For a rule of the shape "`word`, then something later
@@ -137,7 +149,7 @@ def split_statements(text: str) -> tuple[str, ...]:
     `emporia $(echo wallet) mainnet` is still one statement: the safe direction). A quote left open ends at its line.
     `2>&1`, `&>` and `>|` are redirections, not separators. A comma between two display lines is a separator too.
     A tuple, so the one cached result is shared by every caller."""
-    text = join_literals(_LITERAL_LINE.sub(r"\1 ", text.replace("\\\n", " ")))
+    text = join_literals(_LITERAL_LINE.sub(r"\1 ", join_continuations(text)))
     commas = {m.start(1) for m in _LITERAL_COMMA.finditer(text)}
     statements, start, skip = [], 0, 0
     quote, depth, tick = "", 0, False

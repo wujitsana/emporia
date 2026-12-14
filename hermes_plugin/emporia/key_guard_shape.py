@@ -666,6 +666,10 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         flush()
 
 
+#: Set by `key_guard` from `_shell.join_continuations` (this file imports no sibling).
+join_lines = None
+
+
 def command_statements(text: str, depth: int = 0) -> list[str]:
     """Every command of a shell text, one text each, wherever the shell starts one: after a separator or a line end, a
     parenthesis or brace, a negation, a control word (then, else, do, if, while, time), a case arm, and inside a command
@@ -674,7 +678,7 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
     out: list[str] = []
     if not isinstance(text, str):
         return out
-    for toks, _ in _readings(text[:MAX_TEXT]):
+    for toks, _ in _readings((join_lines(text) if join_lines else text)[:MAX_TEXT]):
         _commands(toks, out, depth)
     return out
 

@@ -25,7 +25,7 @@ from typing import Any
 
 try:
     from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool, safe_hook
-    from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, split_statements as _split_statements
+    from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, join_continuations as _join_lines, split_statements as _split_statements
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
@@ -43,6 +43,7 @@ except ImportError:                                  # loaded as a bare file (te
     FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS, _common.is_own_tool
     safe_hook = _common.safe_hook
     _first, _split_statements = _sibling("_shell").first_on_line, _sibling("_shell").split_statements
+    _join_lines = _sibling("_shell").join_continuations
     _first_pair, _Lead = _sibling("_shell").first_pair_on_line, _sibling("_shell").Lead
     _names = _sibling("key_guard_names")
     _doc_ask = _sibling("key_guard_doc_ask")
@@ -57,6 +58,7 @@ _hermes.OWN_CHECK = lambda name: is_own_tool(name)
 #: The Hermes rules read a command inside parentheses, braces, `if`, loops, `case` and a command substitution as the shell does, with the
 #: shape rule's lexer: one reader of the compound structure (second look at int-219, P-1).
 _hermes.compound = _shape.command_statements
+_hermes.join_lines = _shape.join_lines = _join_lines     # a backslash-newline is joined before any statement is cut
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
