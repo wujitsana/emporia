@@ -1,0 +1,1 @@
+- Key guard: a call with no `workdir` is read in the folder Hermes will run it in (the session's last `cd`, the task override, the configured terminal folder), not the gateway's; when that cannot be known (a container or remote backend, a failed read, `cd -`, `popd`) relative paths and globs are read as possibly inside the profile home.

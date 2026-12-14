@@ -783,7 +783,7 @@ def _crowded(text: str) -> bool:
 
 
 def _bases(text: str, workdir: str) -> list[str]:
-    return [workdir or os.getcwd(), *_cd_targets(text)[:_MAX_BASES]]
+    return [workdir or os.getcwd(), *_cd_targets(text)[:_MAX_BASES], *_common.unknown_cd_folders(text)]
 
 
 def _candidates(text: str, workdir: str):
@@ -1033,15 +1033,21 @@ def _statement_bases(text: str, workdir: str, split):
     then each `cd`/`pushd` before it (a relative one joined to the folder before), and a `-C DIR` of its own command.
     Never the guard process's own working folder: with none of these a relative word is not judged."""
     base = _real(workdir) if workdir else None
+    lost: list[str] = []                        # after a `cd -` / `popd`: the folders it may have led to (never judged less)
     seen: set[tuple] = set()                    # a statement repeated under the same folders says the same again: read once
     for stmt in split(text):
         words = _tokens(stmt)
         for k, w in enumerate(words):              # `cd X` as its own statement, or inside `sh -c "cd X; …"`
-            if w.lstrip("({") in ("cd", "pushd"):
+            verb = w.lstrip("({")
+            if verb in ("cd", "pushd", "popd"):
                 rest = [t for t in words[k + 1:] if not t.startswith("-")]
-                base = _join(base, rest[0] if rest else "~")
+                nxt = words[k + 1] if k + 1 < len(words) else ""
+                if verb == "popd" or nxt == "-" or nxt.startswith("+") or "OLDPWD" in nxt or (verb == "pushd" and not rest):
+                    lost = [_real(f) for f in _common.unknown_cd_folders("popd")]
+                else:
+                    base = _join(base, rest[0] if rest else "~")
                 break
-        here = [base] if base else []
+        here = ([base] if base else []) + [f for f in lost if f != base]
         for i, w in enumerate(words):
             d = words[i + 1] if w in _DIR_FLAGS and i + 1 < len(words) else (
                 w.split("=", 1)[1] if w.startswith(_DIR_FLAG_EQ) else "")

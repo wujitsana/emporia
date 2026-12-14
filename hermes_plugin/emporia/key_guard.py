@@ -24,7 +24,7 @@ from pathlib import Path as _Path
 from typing import Any
 
 try:
-    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool
+    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, call_folder as _call_folder, is_own_tool, unknown_cd_folders as _unknown_cd
     from . import verdict as _verdict
     from ._shell import first_on_line as _first, first_pair_on_line as _first_pair
     from . import shell_read as _sr
@@ -44,6 +44,7 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     _common = _sibling("_common")
     FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS, _common.is_own_tool
+    _call_folder, _unknown_cd = _common.call_folder, _common.unknown_cd_folders
     _verdict = _sibling("verdict")
     _first, _first_pair = _sibling("_shell").first_on_line, _sibling("_shell").first_pair_on_line
     _sr = _sibling("shell_read")
@@ -767,6 +768,7 @@ def _variants(text: str, workdir: str = ""):
             return
     if workdir:
         bases.insert(0, (workdir, 0))
+    bases += [(folder, 0) for folder in _unknown_cd(norm)]   # `cd -`, `popd`, a bare `cd`: where it leads is not known
     for base, start in bases:
         base = base.rstrip("/")
         rest = " " + norm[start:]
@@ -861,7 +863,7 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
     operator (Hermes's approval prompt — the agent cannot answer it). A call stopped because only a person does it
     is also counted, for the person's notices."""
     try:
-        answer = _decide(tool_name, args)
+        answer = _decide(tool_name, args, task_id)
     except RecursionError:                                 # a call nested past Python's own limit: refused, never let through
         answer = _verdict.block(BLOCKED)
     if _verdict.is_ask(answer):
@@ -946,13 +948,13 @@ def _config_door(args: dict) -> bool:
     return False
 
 
-def _decide(tool_name: str, args: dict | None) -> dict | None:
+def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
     if not isinstance(args, dict):
         return None
-    if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch))):
+    if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
         return connections
     args = with_process_input(tool_name, args)
-    workdir = next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), "")
+    workdir = _call_folder(next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), ""), task_id)
     for key in _READ_ARGS:
         for raw in _strings(args.get(key)):
             for spelled in _path_spellings([raw]):        # as the shell reads it: `ke''ys`, `.he"rm"es`, `$'\x6b'eys`
