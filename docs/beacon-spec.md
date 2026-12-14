@@ -821,7 +821,10 @@ round covers nothing) reads "unverified" too.
   are missing or cannot be read (`turn_witness.attempt_problem`): a relay that dropped, refused or never answered the seat's act must
   not be turned into "the miss was its own" (receipts exist to catch exactly that). The list starts at the first read of the table
   (`note_head`). A confirmation and a round proof are kept but are never the awaited act. The client sends the lapse only to a relay
-  whose `/health` says `lapses`.
+  whose `/health` says `lapses`. "Handed" is noted by the bridge as it writes the notice line to the adapter; the adapter's hold (`turn_flight.Hold`) never drops a
+  clock notice (a full queue of them delivers the next at once), and the adapter reads the wake mode and the limits again with the same rules
+  (residual: a wake setting the person changed between the bridge's write and the adapter's read can still stop a notice the
+  bridge noted, so a lapse may then be signed for a turn the model did not see).
 - **Enforced by:** client.
 - **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`, `TURN_DELIVERED`), `rand.py` (`client_lapse_wait`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`, `_note_head`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
 - **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified"; nor does a seat whose model was never handed its turn. A turn notice from a visited relay is not noted, so its lapse is not signed)

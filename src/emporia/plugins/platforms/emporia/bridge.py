@@ -318,8 +318,9 @@ async def run(relay_url: str, agent_id: str, profile_id: str | None,
         out.write(line + "\n")
         out.flush()
         if auto is not None and not relay and frame.get("type") == "your_turn":
-            # B-DUE-3: the turn really reached the model (every gate that can drop a wake is behind us): the one place a
-            # turn notice counts as delivered, so a wake the playbook, the wake mode, the brake or a cap held back signs no lapse
+            # B-DUE-3: the turn is handed to the model (the bridge's own gates, the playbook, the wake mode, the brake and the caps,
+            # are behind us): the one place a turn notice counts as delivered. The adapter reads the wake mode and the limits once more
+            # (the same rules, a setting changed meanwhile can still stop one) and its hold never drops a clock notice (`turn_flight`)
             try:        # best effort: a failure is no note (no lapse), never a stopped bridge
                 await asyncio.to_thread(auto.turn_handed, str(frame.get("session_id") or ""))
             except Exception:

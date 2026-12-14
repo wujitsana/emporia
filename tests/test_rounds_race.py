@@ -165,6 +165,21 @@ def test_t3_the_queue_is_bounded_and_keeps_clock_notices():
     assert h.due()[0]["id"] == "n0"
 
 
+def test_t3_a_clock_notice_is_never_dropped_by_a_full_queue_of_clock_notices():
+    """Review should-fix 1 (B-DUE-4): the bridge notes a turn as handed when it writes the line, so a `your_turn` the hold then
+    dropped for a full queue (32 clock notices held, e.g. a visited relay's flood) left a record that the model was handed the turn,
+    and a lapse could be signed for it. A full queue of clock notices now delivers the next one at once."""
+    w = World()
+    h = w.hold(cap=3)
+    w.is_live = True
+    for i in range(3):
+        assert h.offer(_n(i, "your_turn", f"session:sess_{i:012d}")) is False
+    assert h.pending == 3
+    assert h.offer(_n(9, "your_turn", "session:sess_bbbbbbbbbbbb")) is True, "delivered, not dropped"
+    assert h.pending == 3 and h.dropped_full == 0
+    assert h.offer(_n(10, "dm_received", "dm:x")) is False and h.dropped_full == 1, "a notice with no clock is still the one dropped"
+
+
 def test_t3_the_bound_is_a_liveness_bound_inside_the_default_move_clock_and_a_clock_notice_inside_the_shortest():
     from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
     assert tf.HOLD_MAX_S <= DEFAULT_MOVE_S / 3, "a held notice still leaves the model its turn on the default clock"
