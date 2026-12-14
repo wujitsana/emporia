@@ -186,3 +186,40 @@ def test_a_name_the_shell_builds_at_run_time_is_an_unknown_command(guard, world,
 def test_a_variable_command_word_in_a_text_that_does_not_spell_hermes_stays_free(guard, world):
     for c in NOT_HERMES_AT_ALL:
         assert verdict(guard, c) is None, c
+
+
+# -- S-1: the false asks of w15 -----------------------------------------------------------------------------------------------
+VALUES_AFTER_A_PLAIN_SUBCOMMAND = (
+    'hermes send "$MSG"', 'hermes send --to telegram "$(cat out.txt)"', 'hermes send "files: $(ls | wc -l)"', "hermes send [ok]",
+    'hermes -p "$PROFILE" status', 'for p in alpha beta; do hermes -p "$p" cron list; done', "hermes skills show wudaosports-*",
+    'hermes send "done: $?"', 'hermes send --to telegram "Report: ${COUNT} posts"',
+)
+STILL_UNKNOWN = ("hermes $x", 'hermes "$x" backup', 'hermes -p "$x" $y', "hermes cron $x", 'hermes cron "$x"', "hermes config $x",
+                 'hermes profile "$x" alpha', "hermes send $x", "hermes send `cat f`", 'hermes dump "$x"', 'hermes pairing "$x"',
+                 "hermes {backup,}", "hermes ba*", 'hermes "ba"*', "hermes ~/x")
+FOLDER_NOT_COMMAND = ("$HOME/.hermes/scripts/run.sh", '"$HERMES_HOME"/scripts/daily.py', "$EDITOR ~/.hermes/SOUL.md",
+                      "cd /opt/hermes && $PYTHON -m pytest -q", "PY=python3; $PY /opt/hermes/tools/x.py",
+                      "$(which python3) ~/.hermes/scripts/x.py", 'for s in ~/.hermes/scripts/*.sh; do "$s" --check; done',
+                      "./run_*.sh /opt/hermes", "git clone https://example.com/hermes-agent && cd hermes-agent && $EDITOR README.md",
+                      '"$BROWSER" https://hermes.example')
+
+
+def test_a_value_after_a_plain_subcommand_is_no_door(guard, world, monkeypatch):
+    """Red by probe at d78d6bc4: each was approve (block in a turn with no person) where 7e7d1bf9 allowed it."""
+    for c in VALUES_AFTER_A_PLAIN_SUBCOMMAND:
+        assert verdict(guard, c) is None, c
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    for c in VALUES_AFTER_A_PLAIN_SUBCOMMAND:
+        assert verdict(guard, c) is None, c
+
+
+def test_a_word_the_shell_builds_where_it_can_be_the_door_is_still_unknown(guard, world):
+    for c in STILL_UNKNOWN:
+        assert verdict(guard, c) == "approve", c
+
+
+def test_hermes_as_a_folder_or_a_host_does_not_make_a_variable_command_word_unknown(guard, world):
+    """Red by probe at d78d6bc4 (approve): `hermes` as a substring anywhere armed the rule. `hermes_backup`-like words still arm it."""
+    for c in FOLDER_NOT_COMMAND:
+        assert verdict(guard, c) is None, c
+    assert verdict(guard, "$CC -o hermes_test test.c") == "approve"

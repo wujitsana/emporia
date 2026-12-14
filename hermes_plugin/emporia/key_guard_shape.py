@@ -606,6 +606,14 @@ def _opaque(tok: _Word) -> bool:
     return ("$" in tok.live or _TICK in tok.live or any(c in tok.bare for c in "*?[") or bool(_BRACE_LIST.search(tok.bare)))
 
 
+def _raw_word(tok: _Word, value: str) -> _Raw:
+    """An opaque word as the statement carries it: its expanding parts bare, except a word that is one double-quoted piece
+    (`"$x"`), which keeps its quotes so a reader can tell that it is one word."""
+    if tok.bare == _HID and tok.live != _HID and '"' not in value and "\\" not in value:
+        return _Raw('"' + value + '"')
+    return _Raw(_UNSAFE_RAW.sub(r"\\\1", value))
+
+
 def _commands(toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
     state = {"start": True, "skip": False, "array": False, "coproc": False}
@@ -660,7 +668,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
             value = value[:-1]
         if value:
             # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
-            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value)) if not (opens or closes) and _opaque(tok) else value)
+            cur.append(_raw_word(tok, value) if not (opens or closes) and _opaque(tok) else value)
             state["start"] = False
         if closes and outer:
             flush()

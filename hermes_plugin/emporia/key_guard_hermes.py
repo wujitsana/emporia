@@ -127,13 +127,14 @@ def _past_wrappers(words: list[str]) -> int:
     return i
 
 
-def _scan_words(text: str) -> list[bool]:
+def _scan_words(text: str, spans: list | None = None) -> list[bool]:
     """One flag per shell word of `text`, in one pass: whether the word is no plain literal, i.e. what the shell makes of it
     is not what it spells. Opaque: an unquoted brace group with a comma or `..`, an unquoted glob character (`*`, `?`, `[`
     with its `]`), an extglob group (`@(`, `+(`, `!(`), any dollar sign outside single quotes (a variable, a
     substitution, a `$"..."` or `$'..'` quote), a backquote outside single quotes. A quoted character is a literal one. Words come out as `shlex.split` cuts
-    them (blanks outside quotes), so the list lines up with `_tokens` when that read the same text."""
-    out, opaque, started, quote, i, n = [], False, False, "", 0, len(text)
+    them (blanks outside quotes), so the list lines up with `_tokens` when that read the same text. `spans`: a list that gets each
+    word's (start, end) in `text`."""
+    out, opaque, started, quote, i, n, wstart = [], False, False, "", 0, len(text), -1
     brace = comma = bracket = False
     while i < n:
         c = text[i]
@@ -149,10 +150,15 @@ def _scan_words(text: str) -> list[bool]:
         elif c in " \t\n\r":
             if started:
                 out.append(opaque or (brace and comma))
+                if spans is not None:
+                    spans.append((wstart, i))
             opaque = started = brace = comma = bracket = False
+            wstart = -1
             i += 1
             continue
         else:
+            if not started:
+                wstart = i
             started = True
             if c == "\\":
                 i += 1
@@ -174,22 +180,64 @@ def _scan_words(text: str) -> list[bool]:
         i += 1
     if started:
         out.append(opaque or (brace and comma))
+        if spans is not None:
+            spans.append((wstart, n))
     return out
 
 
+#: Subcommands with a door among their own options or sub-words (`config set KEY`, `profile delete`, `cron create`, ...): a word after one
+#: that the shell builds may be the door, so the call is read as unknown. After any other subcommand (`send`, `skills`, `status`) a word
+#: the shell builds is a value, never a door.
+_DOOR_SUBS = frozenset({"config", "profile", "pairing", "dump", "approvals", "backup", "cron", "plugins", "plugin", "tools", "mcp", "hooks",
+                        "webhook", "import", "setup", "uninstall"})
+
+
+def _sub_place(rest: list[str]) -> int | None:
+    """The index in `rest` of the subcommand's place (the first word that is no option and no option's value), or None."""
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        flag = w.split("=", 1)[0]
+        if flag in ("--version", "-V", "--help", "-h") or not w.startswith("-"):
+            return i
+        i += 2 if (flag in _VALUED or is_long(flag, _VALUED)) and "=" not in w else 1
+    return None
+
+
 def _unreadable(stmt: str, rest: list[str]) -> bool:
-    """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`_scan_words`), or a tilde in the
-    subcommand's place: what the shell passes to Hermes is then unknown, so the call is read as one of an unknown
-    subcommand (`hermes {backup,}`, `hermes ba*`, a hermes call with a substitution all come out as `hermes` and a word nobody can
-    read; the guards ask in the person's turn, block elsewhere)."""
+    """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`_scan_words`) where it can change what runs: at
+    or before the subcommand's place (unless it is wholly inside double quotes, one word, the value of an option such as `-p`), or after a
+    subcommand with a door among its words (`_DOOR_SUBS`), or with no subcommand at all; or a tilde in the subcommand's place. The
+    call is then read as one of an unknown subcommand (`hermes {backup,}`, `hermes ba*`, `hermes $(x) backup` all come out as `hermes`
+    and a word nobody can read; the guards ask in the person's turn, block elsewhere). A value after a plain subcommand (`hermes send
+    "$MSG"`, `hermes skills show wudaosports-*`, `hermes send [ok]`) is no door: only an unquoted variable or substitution there (it may
+    split into options, `--yolo`) still makes the call unknown."""
     if not rest:
         return False
-    flags = _scan_words(stmt)
+    spans: list = []
+    flags = _scan_words(stmt, spans)
     if len(flags) != len(_tokens(stmt)):
         return any(flags)
     tail = flags[len(flags) - len(rest):]
+    where = spans[len(flags) - len(rest):]
+    place = _sub_place(rest)
     plain = [w for w in rest if not w.startswith("-")]
-    return any(tail) or (bool(plain) and plain[0].startswith("~"))
+    if bool(plain) and plain[0].startswith("~"):
+        return True
+    if place is None or (rest[place].lower() in _DOOR_SUBS and place < len(rest) - 1 and any(tail[place + 1:])):
+        return any(tail)
+    for k, opaque in enumerate(tail):
+        if opaque:
+            raw = stmt[where[k][0]:where[k][1]]
+            if k <= place or "$" in raw or _TICK in raw:
+                if k == place or not _whole_double_quoted(raw):
+                    return True
+    return False
+
+
+def _whole_double_quoted(raw: str) -> bool:
+    """Whether a word as written is one double-quoted piece (`"$x"`, `"a $(b) c"`): one word whatever it holds, never two."""
+    return len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"' and '"' not in raw[1:-1]
 
 
 _PLACEHOLDER = re.compile(r"\$\{[^}]*\}?|\$\(\)|\$\w+|\$[@*#?$!-]|[\x60$]")
