@@ -104,3 +104,22 @@ def test_a_clock_already_out_is_not_held():
     w.live = True
     h.offer({"id": "a", "frame_type": "your_turn", "topic": "session:sess_aaaaaaaaaaaa", "text": "x", "clock_left_s": 0})
     assert [x["id"] for x in h.due()] == ["a"]
+
+
+def test_clock_left_is_read_on_the_beacon_corrected_clock(monkeypatch):
+    """Review should-fix 2 (B-CLOCK-2): a machine whose clock is five minutes behind read five minutes too many left on a clock
+    (words and hold). `clock_left_s` reads `beacon_clock.now`, as every other client time check: with the beacon proving the true
+    time, the same frame says the true time left. Never lower than the local clock (nothing proven: unchanged)."""
+    import time
+
+    from emporia import beacon_clock
+    true_now = time.time()
+    local = true_now - 300                                    # this machine's clock, five minutes behind
+    due = datetime.fromtimestamp(true_now + 120, UTC).isoformat()
+    frame = {"type": "your_turn", "due_at": due}
+    monkeypatch.setattr(beacon_clock, "_local", lambda: local)
+    monkeypatch.setattr(beacon_clock, "floor", lambda: None)
+    assert clock_left_s(frame) == 420, "nothing proven: this machine's clock, as before"
+    monkeypatch.setattr(beacon_clock, "floor", lambda: true_now)
+    assert clock_left_s(frame) == 120, "the beacon proves the true time: 120 s left"
+    assert clock_left_s(frame, now=true_now) == 120, "an explicit now is still taken as given"
