@@ -124,7 +124,7 @@ def test_a_public_post_after_sealed_text_asks_and_yes_sends_it(folder, monkeypat
     assert go("post", text="the thread said we ship on friday") is None
     assert len(ask.asked) == 1
     msg = ask.asked[0]
-    assert "sealed" in msg and "post" in msg and "the thread said we ship on friday" in msg and "dm:t1" in msg
+    assert "sealed" in msg and "post" in msg and "the thread said we ship on friday" in msg and "a DM (t1)" in msg
 
 
 def test_no_refuses_the_write_and_says_so(folder, monkeypatch):

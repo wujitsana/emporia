@@ -544,8 +544,6 @@ def _keep_back(name: str, sig: inspect.Signature, args: tuple, kwargs: dict) -> 
     if name not in autonomy.GAME_MOVE_TOOLS:
         return args, kwargs
     turn = autonomy.current()
-    if not turn.autonomous:
-        return args, kwargs
     try:
         bound = dict(sig.bind_partial(*args, **{k: v for k, v in kwargs.items() if k in sig.parameters}).arguments)
     except TypeError:
