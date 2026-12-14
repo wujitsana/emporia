@@ -173,11 +173,11 @@ def test_a_flush_writes_the_label_into_the_turns_entry_and_says_so(folder):
     assert W.flush() == ""
 
 
-def test_a_persons_turn_keeps_no_label(folder):
+def test_a_persons_turn_keeps_its_label_too_and_is_told_it_will_be_asked(folder):
     turns(folder, p={"origin": "person", "sender": "person"})
     W.opened("dm:t1", "f", {"me": 1, "f": 1}, "me")
-    assert W.flush() == ""
-    assert "held" not in json.loads((folder / autonomy.STATE_FILE).read_text())["turns"]["p"]
+    assert "asks your person" in W.flush()
+    assert json.loads((folder / autonomy.STATE_FILE).read_text())["turns"]["p"]["held"]["places"] == ["dm:t1"]
 
 
 def test_the_notice_rides_the_answer_beside_the_verdict_not_under_untrusted_content(folder):
@@ -223,11 +223,15 @@ def test_W6_a_reply_that_would_fall_to_plaintext_is_refused_at_must_seal(folder)
     assert W.must_seal("room r1", members_only=True) == ""
 
 
-def test_W6b_a_turn_that_holds_nothing_or_a_persons_turn_is_not_asked(folder):
+def test_W6b_a_turn_that_holds_nothing_is_not_asked_and_a_persons_turn_is_asked(folder, monkeypatch):
     one(folder)
     assert W.must_seal("room r1") == ""
     turns(folder, p={"origin": "person", "sender": "person", "held": held([], ["room:r1"])})
+    monkeypatch.setattr(W, "ASK", lambda message, title="": True)
     assert W.must_seal("room r1") == ""
+    monkeypatch.setattr(W, "ASK", lambda message, title="": False)
+    assert "did not approve" in W.must_seal("room r1")
+    monkeypatch.setattr(W, "ASK", None)
 
 
 def test_W7_a_room_member_may_be_told_what_the_room_said(folder):
@@ -236,11 +240,11 @@ def test_W7_a_room_member_may_be_told_what_the_room_said(folder):
     assert refused("send_dm", to_agent_id="z", content="we agreed")
 
 
-def test_W8_a_game_turn_plays_its_table_whole(folder):
+def test_W8_a_game_turn_plays_its_table_whole_but_the_public_rationale(folder):
     one(folder, held([], ["session:x"]), origin="relay", kind="notice", sender="emporia:relay")
     assert go("submit_action", session_id="x", action_type="bid", payload={"quantity": 1}, say="hi", rationale="a long enough one") is None
     step = W.game_plan(autonomy.current(), "submit_action", {"session_id": "x", "say": "hi", "rationale": "a long enough one"})
-    assert step == W.GameStep()
+    assert step.kept == ("rationale",) and "say" not in step.replace     # table talk is sealed there; the move record is public
 
 
 def test_W9_a_move_elsewhere_goes_and_its_free_text_stays_back_and_the_answer_says_so(folder):
@@ -383,9 +387,12 @@ def test_nothing_held_nothing_changes(folder):
         assert W.refusal(autonomy.current(), tool, args) == ""
 
 
-def test_a_person_with_a_label_in_the_file_is_not_asked(folder):
+def test_a_person_with_a_label_in_the_file_is_asked_not_refused(folder, monkeypatch):
     turns(folder, p={"origin": "person", "sender": "person", "held": held([], ["dm:t1"])})
-    assert go("post", text="x") is None
+    asked = []
+    monkeypatch.setattr(W, "ASK", lambda message, title="": asked.append(message) or True)
+    assert go("post", text="x") is None and len(asked) == 1
+    monkeypatch.setattr(W, "ASK", None)
 
 
 # ── properties (table-driven, seeded) ────────────────────────────────────────────────────

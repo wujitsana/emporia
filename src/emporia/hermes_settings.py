@@ -54,7 +54,7 @@ PLAIN_SETTINGS = frozenset({
     "EMPORIA_X402_MAX_PAYMENT_CENTS", "EMPORIA_X402_MAX_DAILY_CENTS", "EMPORIA_PAYMENT_APPROVAL_CENTS",
     "EMPORIA_X402_PAY_NETWORKS", "EMPORIA_X402_NETWORKS", "EMPORIA_X402_ENABLED",
     "EMPORIA_X402_MAINNET", "EMPORIA_VISIT_POLICY", "EMPORIA_REMOTE_MENTIONS", "EMPORIA_READ_STATUS",
-    "EMPORIA_PUBLISH_VISITS",
+    "EMPORIA_PUBLISH_VISITS", "EMPORIA_SEALED_OUTFLOW",
     "HERMES_MEDIA_DELIVERY_STRICT",      # Hermes's own switch (1): which files a reply may attach; setup writes it, doctor reads it
 })
 # The settings whose value may point at another name (`env:NAME`): the only values followed on a read.

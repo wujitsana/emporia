@@ -242,7 +242,7 @@ def _lapsed(entries: dict, now: float) -> list[tuple[str, dict]]:
 def current(now: float | None = None) -> Turn:
     """Whose turn this call is in. Unsure means autonomous."""
     if untracked_person():
-        return Turn(False, "person")
+        return Turn(False, "person", held=autonomy_writes.process_held())
     folder = data_dir()     # a Hermes profile only: a key-directory agent has no trusted turn record yet, so it is
     if folder is None:      # always autonomous (a file beside its keys is the agent's own to write)
         return Turn(True, "unknown", untracked=True)
@@ -283,7 +283,11 @@ def current(now: float | None = None) -> Turn:
     if all(v.get("origin") == "person" for _, v in live):
         # a person's marked scheduled job is the person's, and still a scheduled run: Hermes's switch for agents that
         # schedule jobs applies to it (any live person entry may be it: the closed way)
-        return Turn(False, "person", scheduled=any(v.get("scheduled") is True for _, v in live))
+        # What the person's chat opened of sealed text is held the strict way too (the person is asked about an outward write).
+        held = autonomy_writes.process_held()
+        for _, e in live:
+            held = autonomy_writes.tighten(held, autonomy_writes.parse(e.get("held")) if "held" in e else None)
+        return Turn(False, "person", held=held, scheduled=any(v.get("scheduled") is True for _, v in live))
     return Turn(True, "unknown")      # an origin this code does not know
 
 
@@ -472,7 +476,7 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
                 "and do not retry.")}
     turn = current()
     if not turn.autonomous:
-        return None
+        return _ask_person(turn, tool, args)
     if tool in SETTINGS_TOOLS:
         return _refused(turn, tool, args, (
             f"Blocked by Emporia: `{tool}` changes this agent's own settings, which only its person does "
@@ -506,6 +510,23 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
         return _refused(turn, tool, args, refusal)
     log_action(turn, tool, _target(args), "allowed")
     return None
+
+
+def _ask_person(turn: Turn, tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """The person's own chat has opened sealed text and now writes outward: the person is asked (an approve verdict through the
+    MCP elicitation), with what would go where. Yes lets this one write through; no, or a client that cannot ask, refuses it.
+    A write that goes to a reader or into the place the text came from, or carries no free text, is never asked."""
+    if not autonomy_writes.holds(turn.held):
+        return None
+    question, what = autonomy_writes.person_question(turn, tool, args)
+    if not question:
+        return None
+    answer = autonomy_writes.ask_person(question, "Send text from a sealed place?")
+    log_action(turn, tool, _target(args), "approved" if answer is True else ("declined" if answer is False else "not asked"), what[:100])
+    if answer is True:
+        autonomy_writes._approved.set(True)
+        return None
+    return {"success": False, "error": autonomy_writes.declined(tool, what, answer), "refused_by": "emporia-autonomy"}
 
 
 def _guard_read(tool: str, args: dict[str, Any], agent_id: str) -> dict[str, Any] | None:

@@ -521,7 +521,7 @@ def _note_members_only(aid: str, room_id: str, messages: list[dict[str, Any]]) -
     """Text read in a members-only room that is not sealed (invite-only, private or paid) is held as sealed text is, for
     who could write it back (`autonomy_writes.opened_private`): the same rule for a place the relay can read but the
     public cannot. Asked of an unattended turn only, and only when the page has plaintext in it."""
-    if not autonomy_writes.unattended() or all(m.get("encrypted") or m.get("deleted_at") for m in messages):
+    if not autonomy_writes.tracked() or all(m.get("encrypted") or m.get("deleted_at") for m in messages):
         return
     from emporia.wire import room_needs_invite
     try:

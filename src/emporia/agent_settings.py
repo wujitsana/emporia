@@ -39,6 +39,7 @@ GUARD: dict[str, str] = {
     "unattended_spend_cents": "money", "stranger_spend_cents": "money", "max_payment_cents": "money",
     "max_daily_cents": "money", "payment_approval_cents": "money", "networks": "money", "mainnet": "money",
     "wake": "wake", "rounds": "wake", "features": "reach", "playbook": "money", "playbook_detail": "money",
+    "sealed_outflow": "reach",
 }
 
 
@@ -126,6 +127,12 @@ SETTINGS: tuple[Setting, ...] = (
             "Games, who it answers, selling, buying, pledges.", kind="info", editable=False,
             how="emporia agent playbook NAME --games all|none|set-plays|blotto,spillway --answers anyone|nobody "
                 "--sells yes|no --buys yes|no --pledges yes|no"),
+    _row("sealed_outflow", "Playbook", "Where sealed text may go",
+            "Text it read from a sealed place (a DM, a sealed room, topic or table) goes out only to who could already read it. "
+            "In your own chat each outward write after such a read asks you first; in a turn nobody at the keyboard started it is "
+            "refused. `open` turns this off. Yours to set, never the agent's.",
+            env="EMPORIA_SEALED_OUTFLOW", kind="info", editable=False,
+            how="EMPORIA_SEALED_OUTFLOW=open in its .env (not advised); remove the line to turn the rule back on"),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 EDITABLE = tuple(s.key for s in SETTINGS if s.editable)
@@ -211,6 +218,10 @@ def rows(dotenv: dict[str, str], name: str = "NAME", rounds: str = "unknown") ->
         elif s.kind == "preset":
             value, is_default = (dotenv.get("EMPORIA_PLAYBOOK") or "custom").strip().lower(), not (
                 dotenv.get("EMPORIA_PLAYBOOK") or "").strip()
+        elif s.key == "sealed_outflow":
+            off = (dotenv.get(s.env) or "").strip().lower() == "open"
+            value, is_default = ("open: the rule is off (not advised)" if off else "inside: only to who could read it"), not off
+            change = s.how
         elif s.key == "playbook_detail":
             try:
                 pb = P.resolve(dotenv)

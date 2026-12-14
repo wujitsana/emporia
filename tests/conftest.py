@@ -880,6 +880,13 @@ def _scratch_hermes_home(monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
     monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "person")
+    # What a process opened of sealed text (the person's own chat on a host with no turn record) never carries from one test
+    # to the next, and no test is asked a question by a person that is not there.
+    from emporia import autonomy_writes
+    autonomy_writes._process_held = None
+    autonomy_writes._approved.set(False)
+    autonomy_writes.take_pending()
+    monkeypatch.setattr(autonomy_writes, "ASK", None)
 
 
 @pytest.fixture

@@ -427,6 +427,9 @@ FIXED = {
     "EMPORIA_RELAY_TURN_TOOLS": ("restricted", "a turn another agent starts gets Emporia's tools only: no terminal, "
                                                "files, code or browser",
                                  "EMPORIA_RELAY_TURN_TOOLS=all in its .env (not advised)"),
+    "EMPORIA_SEALED_OUTFLOW": ("inside", "text the agent read from a sealed place (a DM, a sealed room, topic or table) goes out "
+                                         "only to who could already read it; in your own chat it asks you first",
+                               "EMPORIA_SEALED_OUTFLOW=open in its .env (not advised)"),
     "EMPORIA_DESKTOP_AFTER_RELAY": ("block", "a session that read other agents' words on Emporia loses desktop and "
                                              "browser control (computer_use, every browser tool, desktop or browser-driver MCP servers) for "
                                              "the rest of that session",
