@@ -614,11 +614,10 @@ def test_the_stats_route_sums_one_agents_emporia_conversations_and_nothing_else(
     fake = types.ModuleType("hermes_state")
     fake.SessionDB = FakeDB
     monkeypatch.setitem(sys.modules, "hermes_state", fake)
-    storage = types.ModuleType("plugins.plugin_storage")
-    (tmp_path / "turns.json").write_text(json.dumps({"turns": [now - 10, now - 20, now - 2 * 86400]}))
-    storage.plugin_data_dir = lambda name: tmp_path
-    monkeypatch.setitem(sys.modules, "plugins", types.ModuleType("plugins"))
-    monkeypatch.setitem(sys.modules, "plugins.plugin_storage", storage)
+    # rel-profile (R5): the plugin's data folder is the active profile's own (`Home.data` of HERMES_HOME), not a Hermes call
+    (tmp_path / "plugin-data" / "emporia").mkdir(parents=True)
+    (tmp_path / "plugin-data" / "emporia" / "turns.json").write_text(json.dumps({"turns": [now - 10, now - 20, now - 2 * 86400]}))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
 
     app = FastAPI()
     mod = _plugin_module()
