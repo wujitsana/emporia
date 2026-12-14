@@ -81,7 +81,7 @@ def test_no_relay_answer_is_spread_beside_the_verdict_bare(path):
     import re
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / path).read_text()
-    bare = re.findall(r'\{"success": (?:True|False)[^{}\n]***(?!relay_body\(|_relay_ok\(|relay_answer\.body\()(\w+)', text)
+    bare = re.findall(r'\{"success": (?:True|False)[^{}\n]*\*\*(?!relay_body\(|_relay_ok\(|relay_answer\.body\()(\w+)', text)
     assert [b for b in bare if b not in ("st", "limits")] == [], (path, bare)
 
 
