@@ -137,6 +137,28 @@ def test_s1_the_reading_forms_next_to_the_doors_stay_free(guard, world):
         assert not refused(guard, "terminal", {"command": text}), text
 
 
+# -- S-3: a key path glued to markdown or URL punctuation in a text tool's prose ------------------------------------------------
+S3_PROSE = ("see ![x](K/identity.key) ok", "see ?K/identity.key ok", "see <K/identity.key> ok", "see (K/identity.key) ok",
+            'see "K/identity.key" ok', "see [x](<K/identity.key>)", "u=K/identity.key", "a|K/identity.key", "!K/identity.key")
+S3_TOOLS = (("send_message", "message"), ("memory", "content"), ("clarify", "question"), ("delegate_task", "goal"), ("todo", "content"))
+
+
+@pytest.mark.parametrize("tool,key", S3_TOOLS)
+@pytest.mark.parametrize("text", S3_PROSE)
+def test_s3_a_key_path_behind_markdown_or_url_punctuation_is_refused_in_prose(guard, world, tool, key, text):
+    """Red before the fix: `![x](K/identity.key)` and `?K/identity.key` were allowed in all five tools."""
+    assert refused(guard, tool, {key: text.replace("K/", world.K + "/")}), text
+
+
+def test_s3_prose_with_other_paths_and_punctuation_passes_and_is_read_in_bounded_time(guard, world):
+    import time
+    for text in ("see ![img](https://example.com/x.png) and (docs/readme.md)", "a and/or b is fine", "the config lives at ~/.hermes/config.yaml"):
+        assert not refused(guard, "send_message", {"message": text}), text
+    start = time.perf_counter()
+    refused(guard, "send_message", {"message": "(/a)" * 15000 + " " + "![x](/a/b)?" * 5000})
+    assert time.perf_counter() - start < 3.0
+
+
 def test_s1_one_helper_reads_a_long_option_by_prefix_and_with_a_value(guard):
     has = guard._hermes.has_long
     assert has(["--show-keys"], "--show-keys") and has(["--show-k"], "--show-keys") and has(["--s=1"], "--show-keys")

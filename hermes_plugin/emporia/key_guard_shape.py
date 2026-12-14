@@ -1546,6 +1546,23 @@ def _value_names(scan: _Scan, value: str, whole_only: bool) -> None:
         scan.nets(value)
 
 
+_PROSE_SPLIT = re.compile(r"[()<>\[\]{}\"'\x60?!,;=|&]+")
+
+
+def _prose_words(token: str) -> list[str]:
+    """The path-like words of one blank-free prose token: the token with a sentence's punctuation off its edges, and each
+    piece of it between markdown and URL punctuation (`![x](K/identity.key)`, `?K/identity.key`, `<K/x>`, `(K/x)`, `"K/x"`)
+    that holds a slash or starts a home (Hermes finds a bare path after any character that is no `/`, `:`, `.` or word
+    character, `gateway/platforms/base.py`)."""
+    out = [token.lstrip(_PROSE_EDGE).rstrip(_PROSE_EDGE + ".!?")]
+    if _PROSE_SPLIT.search(token):
+        for piece in _PROSE_SPLIT.split(token)[:64]:
+            piece = piece.lstrip(_PROSE_EDGE).rstrip(_PROSE_EDGE + ".!?")
+            if piece and ("/" in piece or piece.startswith("~")) and piece not in out:
+                out.append(piece)
+    return out
+
+
 def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
     """A text tool's prose (`TEXT_TOOLS`). A `MEDIA:` tag in it is a file sent, whatever its case or spacing: its path (and
     the few tokens after it, joined: an unquoted path may hold blanks) is judged like any path, every place. A word of the
@@ -1564,15 +1581,15 @@ def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
     seen = 0
     for each in text.split():
         if "/" in each or each.startswith("~"):
-            seen += 1
-            if seen > MAX_WORDS:
-                prose.hits |= _coarse(text, prose.table, "")
-                return
-            word = each.lstrip(_PROSE_EDGE).rstrip(_PROSE_EDGE + ".!?")      # a sentence's own punctuation is no part of a path
-            if word.upper().startswith("MEDIA:"):
-                word = word[6:].lstrip().strip(_PROSE_EDGE)
-            if word:
-                prose.word(word)
+            for word in _prose_words(each):
+                seen += 1
+                if seen > MAX_WORDS:
+                    prose.hits |= _coarse(text, prose.table, "")
+                    return
+                if word.upper().startswith("MEDIA:"):
+                    word = word[6:].lstrip().strip(_PROSE_EDGE)
+                if word:
+                    prose.word(word)
     if len(value) > MAX_TEXT:
         prose.hits |= _coarse(value, prose.table, "")
 
