@@ -678,6 +678,8 @@ def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
         where = "hermes " + " ".join(verdict.path)
         if verdict.cls == _policy.PERSON:
             return _verdict.block(f"{PERSON_COMMAND} ({where.strip()}: {verdict.why})"), None
+        if words and re.fullmatch(r"[\w-]+[)}]+", words[-1]):    # ... or glued to the last word (`<(echo hermes status)`)
+            words[-1] = words[-1].rstrip(")}")
         if verdict.cls == _policy.ASK and ask is None:
             ask = _verdict.ask(f"{ASK_COMMAND if verdict.listed else ASK_UNCLASSIFIED} ({where.strip()}: {verdict.why})",
                                f"emporia-hermes-cmd-{_digest(stmt)}")
