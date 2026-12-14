@@ -81,3 +81,18 @@ def test_s1_the_guard_stops_itself_before_the_host_does():
     hook = json.loads(text)["hooks"]["PreToolUse"][0]["hooks"][0]
     assert hook["timeout"] == wiring.HOOK_TIMEOUT and hook["command"].endswith("exit 2; }")
     assert any("runs out of time" in n for n in notes)
+
+
+# -- S2: an agent directory is guarded as the keys folder of a Hermes profile, variable forms too ----------------------------
+def test_s2_a_variable_that_holds_the_agent_folder_or_its_parent_still_names_the_keys(agent):
+    d, keys = agent.dir, agent.keys
+    rows = [
+        (f"d={d}; cat $d/keys/a.key", "deny"), (f"d={d.parent}; cat $d/agent/keys/a.key", "deny"),
+        (f"d={keys}; cat $d/a.key", "deny"), (f"x=keys; cat {d}/$x/a.key", "deny"),
+        ("cat $UNSET/agent/keys/a.key", "deny"), ("cat ${D}/agent/keys/a.key", "deny"),
+        (f"cat $(find {d} -name 'a.k*')", "deny"), (f"grep -r BEGIN {d}", "deny"), (f"tar cf /tmp/x.tar {d}", "deny"),
+        (f"d={d}; cat $d/README", "allow"), (f"d={agent.proj}; cat $d/keys.txt", "allow"), ("cat $D/src/main.py", "allow"),
+        (f"find {d} -name 'a.k*'", "allow"), (f"ls -R {d}", "allow"),
+    ]
+    wrong = [(c, want, ask(agent, "Bash", {"command": c})) for c, want in rows if ask(agent, "Bash", {"command": c}) != want]
+    assert not wrong, wrong

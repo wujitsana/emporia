@@ -1024,6 +1024,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
         return connections
     args = with_process_input(tool_name, args)
+    _hermes.EXTRA_KEYS_DIRS = tuple(p for row in PLACE_ROWS or () if row.get("place") == "keys" for p in row.get("abs") or ())
     workdir = _call_folder(next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), ""), task_id, tool_name)
     for key in _READ_ARGS:
         for raw in _strings(args.get(key)):

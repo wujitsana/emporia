@@ -996,9 +996,14 @@ _DIR_FLAGS = frozenset({"-C", "--directory", "--chdir", "--cwd"})
 _DIR_FLAG_EQ = ("--directory=", "--chdir=", "--cwd=")
 
 
+#: The keys folders a host that is not Hermes names (an agent directory's `keys` place rows, set by `key_guard` for each call).
+EXTRA_KEYS_DIRS: tuple[str, ...] = ()
+
+
 def _keys_dirs() -> list[str]:
-    """The keys folders this process may hold: EMPORIA_KEYS_DIR, and `keys` in each Hermes home (and its home/.hermes)."""
-    dirs = [_common.setting("EMPORIA_KEYS_DIR")]
+    """The keys folders this process may hold: EMPORIA_KEYS_DIR, the ones the host's place rows name, and `keys` in each Hermes
+    home (and its home/.hermes)."""
+    dirs = [_common.setting("EMPORIA_KEYS_DIR"), *EXTRA_KEYS_DIRS]
     for h in _homes():
         dirs += [os.path.join(h, "keys"), os.path.join(h, "home", ".hermes", "keys")]
     return list(dict.fromkeys(_real(d) for d in dirs if d))
@@ -1170,7 +1175,7 @@ def names_keys(texts, workdir: str, split) -> bool:
                     return True
             if _carries_folders(words, text):
                 if held is None:
-                    held = keys_dirs + sorted(_secret_files())
+                    held = keys_dirs + sorted(_secret_files()) + [_real(os.path.dirname(d)) for d in EXTRA_KEYS_DIRS]   # an agent folder holds its keys
                 dest = _destination(words)        # `mv a.txt ~/`: what goes into a home carries nothing out of it
                 if any(_whole(word, real, held) for word, real in pairs if word != dest):
                     return True

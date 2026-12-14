@@ -73,11 +73,22 @@ def translate(host: Host, name: str, given: Any) -> tuple[str, dict[str, Any]]:
     return ours, out
 
 
+def _tails(key_dirs: tuple[str, ...]) -> tuple[str, ...]:
+    """The last two names of each agent folder (`agent/keys`), as Hermes's keys row has `.hermes/keys`: the folder's name behind a
+    variable nobody can fill (`$D/agent/keys/a.key`) is still the keys folder. The last name alone would be every folder called `keys`."""
+    out = []
+    for d in key_dirs:
+        parts = [p for p in d.replace("\\", "/").split("/") if p]
+        if len(parts) >= 2:
+            out.append("/".join(parts[-2:]).lower())
+    return tuple(dict.fromkeys(out))
+
+
 def place_rows(host: Host, key_dirs: tuple[str, ...], home: str) -> list[dict]:
     """The places the guard judges a call by on this host: the agent directories (nothing reads them), and the host's own config
     files (anything may read them, nothing the agent runs writes them)."""
     rows: list[dict] = [{
-        "place": "keys", "at": (), "abs": tuple(key_dirs), "folder": True, "read": False, "above": True, "tails": (),
+        "place": "keys", "at": (), "abs": tuple(key_dirs), "folder": True, "read": False, "above": True, "tails": _tails(key_dirs),
         "hints": (), "code": (),
         "why": "the agent's keys folder: never read, printed or changed by its own tools"}]
     if host.config_tails or host.config_home:
