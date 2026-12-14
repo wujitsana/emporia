@@ -437,8 +437,8 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
                   receipts: list[dict] | None = None, log: list[dict[str, Any]] | None = None) -> str:
     """Why this seat does not sign a lapse for a finished game ("" when it does), the client's guard (B-DUE-4): the game ended
     on the clock against THIS seat in a game of two (`lapse.timed_out_seat`), and the miss was its own: its own record shows
-    the model was handed its turn at (or itself read) the head the table waited on at least `CLIENT_TURN_LEAD_ROUNDS` before the end, counted from the move limit
-    (`clock_rounds.k_rounds`), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
+    the model was handed its turn at (or itself read) the head the table waited on at least `rand.client_lapse_wait(k)` rounds before now
+    (`k` from the move limit, `clock_rounds.k_rounds`; the limit less a lead of at most 20 rounds and a third of it, never under 1), as the end came a limit after the head. A seat that was shown its turn late, or whose machine
     has no record of the head, signs nothing: the end stays "unverified", which is the truth. `seen`: the round its model was first handed its turn at that head, or read the table at it (`turn_witness.TURN_DELIVERED`;
     None: no record, e.g. only the bridge's own read on `move_landed`). And it never TRIED to act: `rec` is its record of the game, which lists every act it attempted to
     send, written before the request went out (`turn_witness.note_attempt`), `step` the step the table waited on, `receipts` the
@@ -467,7 +467,7 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
         k = clock_rounds.k_rounds(data.get("move_time_limit_s") or 0)
     except ValueError:
         return "the game states no move limit"
-    if now_round - seen < k - rand.CLIENT_TURN_LEAD_ROUNDS:
+    if now_round - seen < rand.client_lapse_wait(k):
         return "this seat first read its turn too late for the miss to be shown as its own"
     if receipts is None:
         return "this machine's receipts for this game cannot be read"

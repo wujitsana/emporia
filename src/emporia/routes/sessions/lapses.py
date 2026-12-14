@@ -77,16 +77,24 @@ def keep_lapse(session_id: str, agent_id: str, ent: dict[str, Any]) -> str:
     return "stored"
 
 
-def miss_problem(session: dict[str, Any], agent_id: str, ent: dict[str, Any]) -> str:
-    """Why a timeout lapse of a table of three or more seats is refused for what it says, or "": the rules name no miss of this
-    seat's (`lapse.marks_of`, from the stored data: a wrong seat, a seat that did act, a game that reads none) or none at the
-    round the entry names. The step is read against the signed log by the checker (a stale head credits nothing)."""
-    marks = [m for m in lapse_rules.marks_of(session) if m.seat == agent_id]
-    if not marks:
-        return "the rules name no act of yours that this table waited on in vain, so there is no lapse of yours to keep"
-    if not any(m.kind == lapse_rules.END or m.round == ent["round"] for m in marks):
-        return f"none of the acts the rules name as missed by you was due before drand round {ent['round']}"
-    return ""
+def _kept_already(s: dict[str, Any], caller: str, ent: dict[str, Any]) -> bool:
+    """Whether this seat's lapse (or, with three or more seats, this miss's) is kept already: `keep_lapse` answers "known"."""
+    meta = (s.get("state") or {}).get("metadata")
+    if len(s["participants"]) >= lapse_rules.MIN_SEATS3 and ent["ending"] == lapse_rules.TIMEOUT:
+        return any(isinstance(e, dict) and e.get("round") == ent["round"] for e in lapse_rules.stored3(meta).get(caller, []))
+    return caller in lapse_rules.stored(meta)
+
+
+def kept_refusal(session_id: str, s: dict[str, Any], ent: dict[str, Any]) -> str:
+    """Why the relay keeps no such lapse ("" when it does): the reader (`lapse.read`) would FAIL it or leave it unchecked, so it
+    is never kept: a seat's word cannot turn a finished record to FAIL, nor lock the seat out with a stale step. One reading
+    with the verifier's (`lapse.refusal`), over the same log, seats, due round and hold."""
+    from emporia import beacon_game, due_rounds
+    from emporia.routes.sessions.reads import _signed_creation
+    from emporia.session_audit import get_public_log
+    seen = {**s, "creation": _signed_creation(s)}
+    return lapse_rules.refusal(seen, get_public_log(session_id), ent, beacon_game.seats_by_stable_id(seen),
+                               due=due_rounds.record_end_due(seen), held=due_rounds.record_held(seen))
 
 
 @router.post("/sessions/{session_id}/lapse")
@@ -108,9 +116,9 @@ async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     if not agent_registry.AGENT_REGISTRY.verify_signature(
             caller, wire.signed_lapse_payload(session_id, stable, req.ending, req.step, req.round, req.at), req.signature):
         raise HTTPException(403, "the lapse's signature does not verify against this agent's key")
-    if len(s["participants"]) >= lapse_rules.MIN_SEATS3 and req.ending == lapse_rules.TIMEOUT \
-            and (why := miss_problem(s, caller, ent)):
-        raise HTTPException(409, why)
+    if s["status"] == "completed" and not _kept_already(s, caller, ent):
+        if why := kept_refusal(session_id, s, ent):
+            raise HTTPException(409, why)
     done = keep_lapse(session_id, caller, ent)
     if done not in ("stored", "known"):
         raise HTTPException(409, done)
