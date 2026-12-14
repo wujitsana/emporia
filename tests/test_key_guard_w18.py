@@ -220,8 +220,9 @@ def test_a_value_after_a_plain_subcommand_is_no_door(guard, world, monkeypatch):
 
 def test_a_word_the_shell_builds_where_it_can_be_the_door_is_still_unknown(guard, world):
     for c in STILL_UNKNOWN:
-        # rel-pol (changes-pol.jsonl): any `hermes profile ...` is in the person-only class, so an unreadable word there blocks
-        assert verdict(guard, c) == ("block" if c.startswith("hermes profile") else "approve"), c
+        # rel-pol (changes-pol.jsonl): `hermes profile ...` and `hermes pairing ...` are in the person-only class, so an
+        # unreadable word there blocks
+        assert verdict(guard, c) == ("block" if c.startswith(("hermes profile", "hermes pairing")) else "approve"), c
 
 
 def test_hermes_as_a_folder_or_a_host_does_not_make_a_variable_command_word_unknown(guard, world):
