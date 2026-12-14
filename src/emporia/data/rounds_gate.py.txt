@@ -2,6 +2,8 @@
 """Emporia rounds gate. Written by `emporia rounds on` (on by default; `--no-skip-quiet` leaves it out), removed by
 `emporia rounds off`.
 
+Waits (up to a minute, in steps) while a turn another agent's message started is live, so a round does not run over it; if
+that turn is still live it prints {"wakeAgent": false} and leaves the one-round-a-day clock alone.
 Prints {"wakeAgent": false} when `whats_next` is quiet (Hermes then skips the round: no model call), except that one
 quiet round a day still runs, so that a `try` line can start a conversation. Otherwise prints counts and ids only,
 never relay text, because Hermes puts this output into the round's prompt unwrapped.
@@ -22,7 +24,14 @@ ID = re.compile(r"(?:sess|room)_[0-9a-f]{12}|plg_[0-9a-f]{16}")   # the shapes t
 ID_KEYS = ("session_id", "room_id", "pledge_id", "deal_id", "challenge_id")
 #: A quiet round still runs when none has run for this long (a little under a day, so the daily slot is not missed).
 PASS_AFTER_S = 23 * 3600
-STATE = PROFILE / "plugin-data" / "emporia" / "rounds_gate.json"
+FOLDER = PROFILE / "plugin-data" / "emporia"
+STATE = FOLDER / "rounds_gate.json"
+#: One unattended turn at a time: a round waits (re-checking, never skipping) while a turn another agent's message started
+#: is live. The twin of the plugin's `turn_flight` (`LIVE_S`, `GATE_WAIT_S`); a test keeps the two equal.
+LIVE_S = 120
+#: Open question (live observation 3): how long Hermes lets a pre-run script run. 60 s is the design's figure, the conservative one.
+GATE_WAIT_S = 60
+GATE_STEP_S = 5
 
 
 def last_run():
@@ -40,7 +49,48 @@ def note_run(now):
         pass
 
 
+def relay_turn_live(now):
+    """Whether a relay-started turn is live: an entry of that origin stamped within LIVE_S. Unreadable: none."""
+    try:
+        turns = json.loads((FOLDER / "autonomy.json").read_text(encoding="utf-8")).get("turns")
+        entries = list(turns.values())
+    except Exception:
+        return False
+    for e in entries:
+        try:
+            if e.get("origin") == "relay" and now - float(e.get("at")) < LIVE_S:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def wait_for_flight(now=time.time, sleep=time.sleep):
+    """True when the round may go on (no relay turn is live, or it ended within GATE_WAIT_S); False when one is still live."""
+    began = now()
+    while relay_turn_live(now()):
+        if now() - began >= GATE_WAIT_S:
+            return False
+        sleep(GATE_STEP_S)
+    return True
+
+
+def note_deferred(now):
+    """One line in the plugin's turn journal (ids and times only); last_run is not touched."""
+    try:
+        FOLDER.mkdir(parents=True, exist_ok=True)
+        with open(FOLDER / "turn-journal.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": round(now, 1), "ev": "deferred", "origin": "rounds", "where": "gate"},
+                               separators=(",", ":")) + "\n")
+    except Exception:
+        pass
+
+
 def main() -> None:
+    if not wait_for_flight():
+        note_deferred(time.time())
+        print(json.dumps({"wakeAgent": False}))
+        return
     hermes = HERMES if HERMES and Path(HERMES).exists() else shutil.which("hermes")
     try:
         out = subprocess.run([hermes, "emporia", "peek", "next"], capture_output=True, text=True, timeout=90,

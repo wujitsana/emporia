@@ -360,3 +360,8 @@ asyncio.run(main())
     held, still, got = json.loads(out.stdout.strip().splitlines()[-1])
     assert held == [] and still == [], "nothing is handed over while the turn is live"
     assert got == ["t2"], "the clock notice first, and only one: its turn has not shown in the record yet"
+
+
+def test_the_liveness_bound_is_two_restamps_and_below_the_entry_ttl():
+    assert tf.LIVE_S == 2 * rt.RESTAMP_S and tf.LIVE_S < rt.TURN_TTL
+    assert tf.UNATTENDED == ("relay", "rounds")
