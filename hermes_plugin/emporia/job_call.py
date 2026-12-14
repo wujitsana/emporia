@@ -12,7 +12,7 @@ whose project files the run loads); `fields` is every argument the call carries.
 
 A terminal or code call is found two ways: the text patterns below, and the key guard's own reading of where Hermes is
 called (`calls`, given by the key guard: `key_guard_hermes._calls`, which sees `python -m hermes_cli.main`, `$h`,
-`$(which hermes)`, `uv run hermes`, aliases and `sh -c`), so a job call is no more hidden from this rule than a config
+a command substitution that finds it, a package runner, aliases and shell `-c` strings), so a job call is no more hidden from this rule than a config
 change is from the config rules. This file keeps no second recognizer. Code that imports Hermes's job store
 (`cron.jobs`, `tools.cronjob_tools`) is a job change too.
 
