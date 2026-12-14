@@ -255,8 +255,11 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
     scheduled job, to tell an Emporia job from another (also the file of the profile a `-p NAME` or
     `HERMES_HOME=` in that command names). It reads the profile's `config.yaml` read-only (`_common.profile_config`,
     keys `mcp_servers` and `display.busy_input_mode`): which MCP server is Emporia's own (exactly one server whose
-    sanitized name takes the `mcp__emporia__` prefix, named `emporia`), and whether Hermes may steer a message into
-    a running turn. Nothing is written to either file.
+    sanitized name takes the `mcp__emporia__` prefix, named `emporia`), and whether Hermes keeps a second message
+    out of a running turn (`queue`; `interrupt`, Hermes's default, and `steer` both fold it in). It reads the
+    environment variable `HERMES_GATEWAY_BUSY_INPUT_MODE` (Hermes's override of that key) for the same fact, and
+    calls `hermes_cli.plugins.get_portable_mcp_server_names_nowait()` (read-only, inside a `try`) for the MCP
+    servers other plugins ship, which count in the own-server collision check. Nothing is written to either file.
 - **No write into Hermes's own files.** `emporia features on|off` used to delete the Emporia entry from
   `<profile>/cache/mcp_schema_cache.json` so Hermes would list the tools again. It no longer touches that file.
   Hermes keys its cached tool list on a fingerprint of the MCP entry's command, args, url, transport and
