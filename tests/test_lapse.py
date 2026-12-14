@@ -180,6 +180,27 @@ def test_a_client_signs_a_lapse_only_when_the_miss_was_its_own():
     assert problem({**sess, "outcome": {**sess["outcome"], "termination": "forfeit"}})
 
 
+@pytest.mark.parametrize("limit", [30, 60, 63, 90, 600])
+def test_a_client_signs_a_lapse_only_after_a_real_part_of_the_limit_whatever_the_limit(limit):
+    """B-DUE-4: at a move limit of 60 s or less the guard used to need `k - 20` rounds, 0 or less, so a relay that handed the turn
+    and ended the game on its clock at once got the seat to sign and the timeout read "ok". Now (`rand.client_lapse_wait`) the
+    wait is always 1 or more and at least two thirds of the limit: a turn handed 0 rounds ago signs nothing, one handed the whole
+    limit ago does."""
+    from emporia import clock_rounds, rand
+    sess = {"status": "completed", "participants": ["A", "B"],
+            "outcome": {"winner": "B", "outcome_type": "won", "termination": "timeout"},
+            "state": {"data": {"move_time_limit_s": limit}, "metadata": {}}}
+    now, k = 10_000, clock_rounds.k_rounds(limit)
+    wait = rand.client_lapse_wait(k)
+    assert 1 <= wait <= k and 3 * wait >= 2 * k, (limit, k, wait)
+
+    def problem(seen):
+        return tools.lapse_problem(sess, "A", seen, now, {"attempts": []}, 2, [])
+    assert "too late" in problem(now), "handed at once and ended at once: no lapse"
+    assert "too late" in problem(now - (wait - 1))
+    assert problem(now - wait) == "" and problem(now - k) == ""
+
+
 def test_a_seat_that_tried_to_act_or_holds_a_receipt_or_keeps_no_record_signs_no_lapse():
     """B-DUE-4: the rule that keeps a relay's censorship from reading as "the miss was its own". The client writes every act it
     ATTEMPTED (`turn_witness.note_attempt`, before the request goes out, whatever the answer). It signs a lapse only when its
