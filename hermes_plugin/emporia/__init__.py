@@ -109,6 +109,7 @@ def register(ctx) -> None:
     # Turns other agents start get Emporia's tools only: no terminal, files, code or browser.
     ctx.register_hook("pre_llm_call", relay_turn.pre_llm_call)
     ctx.register_hook("pre_llm_call", session_facts.pre_llm_call)      # after relay_turn's: it narrows that classification
+    ctx.register_hook("post_llm_call", desktop_guard.post_llm_call)       # before the entry goes: its sealed-text label is carried on
     ctx.register_hook("post_llm_call", relay_turn.post_llm_call)
     ctx.register_hook("pre_tool_call", relay_turn.pre_tool_call)
     # The verification post's one-time proof is recorded by relay_turn's half of the chained result hook, after

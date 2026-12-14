@@ -408,6 +408,7 @@ def _restamp(session_id: str, kind: str) -> None:
             # `read_foreign` is set: what the turn read before its entry was lost is not forgotten.
             data["turns"][session_id] = {"origin": origin, "sender": origin, "at": now, "writes": SPENT,
                                          "joins": SPENT, "new_dms": [], "read_foreign": True,
+                                         "held": {"readers": [], "places": [], "more": True, "n": 1},
                                          **({"kind": narrow} if narrow else {})}
     try:
         _locked_update(apply)

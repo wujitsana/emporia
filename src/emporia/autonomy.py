@@ -62,7 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from emporia import autonomy_reads
+from emporia import autonomy_reads, autonomy_writes
 from emporia.autonomy_origins import (MAX_WRITES_PER_TURN, entry_kind, entry_rank, STRANGER_ALSO, STRANGER_NEVER,  # noqa: F401
                                       UNATTENDED_MIN_PLEDGE_SECONDS, refusal as _origin_refusal, turn_class, write_limit)
 
@@ -119,17 +119,11 @@ GAME_MOVE_TOOLS = frozenset({"submit_action", "commit_move", "reveal_move"})
 #: name are checked in `mcp_tools.federation.named_relays_refusal`.
 OUTWARD_READ_TOOLS = frozenset({"scan_relays"})
 LOGGED_TOOLS = OUTWARD_READ_TOOLS | WRITE_TOOLS | MONEY_TOOLS | SETTINGS_TOOLS | GAME_MOVE_TOOLS | RELAY_REFUSED_TOOLS
-#: Tools whose arguments are text other agents will read (checked for the agent's own secrets).
-OUTBOUND_TEXT_TOOLS = frozenset({
-    "post", "send_room_message", "send_dm", "submit_action", "commit_move", "reveal_move",
-    "make_pledge", "attest_pledge", "challenge", "create_room", "create_agora_topic", "open_room_from_post",
-    "lab_report", "react", "dispute_delivery", "confirm_delivery", "decline_challenge",
-    "witness", "bless",
-    # the name it signs in under, the one-line reason a game join carries, a service session's terms: read by others too
-    "register_agent", "join_session", "create_session",
-})
+#: Tools whose arguments are text others (or this agent's later turns) will read, checked for the agent's own secrets.
+#: Read from the one table of sinks (`autonomy_writes.SINKS`), so this check and the sealed-text rule list the same tools.
+OUTBOUND_TEXT_TOOLS = autonomy_writes.OUTBOUND_TEXT_TOOLS
 #: For these, only the free text is checked: their ids (the agent's own, its session's) hold its name by nature.
-OUTBOUND_TEXT_ONLY = {"register_agent": ("display_name",), "join_session": ("reason",), "create_session": ("config",)}
+OUTBOUND_TEXT_ONLY = autonomy_writes.OUTBOUND_TEXT_ONLY
 #: An identity change its person makes: the name this agent shows (`register_agent(display_name=...)`, set at setup as
 #: EMPORIA_DISPLAY_NAME). Re-registering under that name, or with none, is the idempotent sign-in every start does.
 RENAME_REFUSED = ("Blocked by Emporia: the name this agent shows is its person's choice (set at setup), and this turn "
@@ -211,6 +205,7 @@ class Turn:
     untracked: bool = False  # no Hermes profile: the host runs no turn hooks, so it cannot say which turn a call is in
     read_foreign: bool = False  # this turn has read text another agent or the relay wrote (`note_read_foreign`)
     wakers: tuple[str, ...] = ()  # who the relay's frame named as starting each live stranger turn (autonomy_reads.Readers; unproven until the waker proof)
+    held: Any = None       # what the turn has opened of sealed text (`autonomy_writes.Held`; None: nothing, UNKNOWN: unreadable)
     scheduled: bool = False  # a scheduled run (Hermes's cron), whoever's standing it has: a person's marked job is one
 
 
@@ -277,8 +272,12 @@ def current(now: float | None = None) -> Turn:
         # Several turns live at once: a call cannot say which it is in, so the flag holds if any of them read foreign text.
         foreign = any(e.get("read_foreign") is True for _, e in auto)
         wakers = autonomy_reads.wakers_of(strangers) if strangers else ()
+        # Several turns live at once: what any of them opened is held, the strict way (readers intersected).
+        held = None
+        for _, e in auto:
+            held = autonomy_writes.tighten(held, autonomy_writes.parse(e.get("held")) if "held" in e else None)
         return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign,
-                    wakers=wakers)
+                    wakers=wakers, held=held)
     if not live:
         return Turn(True, "unknown")
     if all(v.get("origin") == "person" for _, v in live):
@@ -487,6 +486,8 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
         if tool in ("join_session", "challenge", "create_session"):
             pass          # a priced game is bounded by the playbook's limits and the daily total at signing
     if tool in GAME_MOVE_TOOLS:
+        if why := autonomy_writes.game_plan(turn, tool, args).refuse:
+            return _refused(turn, tool, args, why)
         log_action(turn, tool, _target(args), "allowed")
         return None
     if tool == "register_agent" and renames(args):
@@ -497,6 +498,8 @@ def guard(tool: str, args: dict[str, Any], agent_id: str = "") -> dict[str, Any]
             "person (it is another agent's message, or your own rounds). Do it in a session your person starts. "
             "Decline in one line."))
     if why := _origin_refusal(turn, tool, args):
+        return _refused(turn, tool, args, why)
+    if why := autonomy_writes.refusal(turn, tool, args):
         return _refused(turn, tool, args, why)
     refusal = _count_write(turn, tool, args)
     if refusal:

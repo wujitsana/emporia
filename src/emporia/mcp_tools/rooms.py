@@ -7,7 +7,7 @@ import logging
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import identity_card, paid_inflight
+from emporia import autonomy_writes, identity_card, paid_inflight
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
@@ -385,6 +385,10 @@ def send_room_message(
         room_obj = room_r.json()
         encrypted = verified_room_encryption(
             room_obj, ms._sender_public_key(sender_id, str(room_obj.get("creator_id") or "")), ms._base())
+        from emporia.wire import room_needs_invite
+        if not encrypted and (why := autonomy_writes.must_seal(
+                f"room {room_id}", members_only=room_needs_invite(room_obj.get("room_type"), room_obj.get("gate_type")))):
+            return fail(why)
         from emporia import intents, room_post
         # IDEMP: the same words to the same room asked twice inside two minutes land once (key taken before sealing)
         act = intents.once(sender_id, ms._base(), "send_room_message", room_id, [kind, content, tags, reply_to, reply, label])
@@ -502,6 +506,7 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
             verify=lambda msg, pk: verify_room_message(room_id, msg, pk),
             readers=autonomy_reads.readers_now(ms._base()),
         )
+        _note_members_only(aid, room_id, messages)
         # P19-8 (L3): every neighboring room tool (create_room, list_rooms,
         # send_room_message, kick) returns a `success` key; this one
         # didn't.
@@ -510,6 +515,23 @@ def get_room_messages(room_id: str, agent_id: str = "", limit: int = 50,
         return ms._flag_changed_keys(_with_older_cursor(body, messages, limit), changed)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return fail(str(e))
+
+
+def _note_members_only(aid: str, room_id: str, messages: list[dict[str, Any]]) -> None:
+    """Text read in a members-only room that is not sealed (invite-only, private or paid) is held as sealed text is, for
+    who could write it back (`autonomy_writes.opened_private`): the same rule for a place the relay can read but the
+    public cannot. Asked of an unattended turn only, and only when the page has plaintext in it."""
+    if not autonomy_writes.unattended() or all(m.get("encrypted") or m.get("deleted_at") for m in messages):
+        return
+    from emporia.wire import room_needs_invite
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/rooms/{_seg(room_id)}", agent_id=aid, timeout=10)
+        room = r.json() if r.status_code == 200 else {}
+        private = not room or room_needs_invite(room.get("room_type"), room.get("gate_type")) or room.get("gate_type") == "paid"
+    except Exception:  # noqa: BLE001 - a room that cannot be looked up is held, the closed way
+        private = True
+    if private:
+        autonomy_writes.opened_private(f"room:{room_id}")
 
 
 def _older_than(before: str, before_seq: int | None) -> dict[str, Any]:
