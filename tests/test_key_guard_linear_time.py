@@ -95,7 +95,8 @@ def test_a_run_of_launcher_options_is_read_in_linear_time(lead, with_cli, word):
     assert took < FAST, f"the hook took {took * 1000:.1f} ms on {len(command)} characters"
     # a word that does not fit means the statement only names the CLI: every word of it is read
     assert action(command) == ("approve" if word else with_cli)
-    assert action(f"{stmt}emporia wallet backup") == "block"            # a person-only command stays refused either way
+    # a person-only command stays refused either way; `python -m emporia` is a module launch (rel-inl2: asked, never allowed)
+    assert action(f"{stmt}emporia wallet backup") == ("approve" if lead.endswith("python -m") else "block")
 
 
 def test_a_hundred_times_the_run_takes_about_a_hundred_times_as_long():
