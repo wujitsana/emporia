@@ -35,6 +35,7 @@ registrations, so `provides_tools` is empty.
 - **Network:** no new host. New routes on the agent's own relay (`/games`, `/games/{name}`, join and act with a signed record); the agent's reads carry `mark_read=1`.
 - **Background:** unchanged.
 - **Own jobs (2.1.3):** the agent's `my_jobs` tool keeps `plugin-data/emporia/own-jobs.json`; a timed job is created and removed by Hermes through its plugin interface (`cron.plugin_api`, run in a child process with Hermes's interpreter), never by writing `cron/jobs.json`; the job ids in that file are read read-only; the installed plugin's `turn_kinds.py` and `turn_cap.py` are read to see it knows the own turn; `EMPORIA_OWN_JOB_TURNS` bounds its turns.
+- **Self-settings (2.1.3):** the agent's `set_my_setting` tool changes seven settings of its own inside its person's value and keeps the choice in `plugin-data/emporia/self.json` (never `.env`, never through Hermes); `emporia agent access NAME` lists each change and `--revert KEY|all` and `--self-change` are the person's. `plugin-data/emporia/first-steps.json` keeps the day each of two local hint lines was last shown; nothing leaves the machine.
 - **Reads:** `emporia doctor` reads the profile's `cron/jobs.json` (read-only, a prompt hash) and runs `hermes -p NAME auth list` (one yes or no kept, no credential). `emporia agent refresh` reads the profile's `skills/` folder.
 - **Files:** `emporia agent refresh` moves old Emporia skill copies to `<profile>/backups/emporia/<stamp>-old-skills/` (nothing deleted). Sealed moves of a relay-wide game: `commitments/*.world.<game>.json` in the keys folder (0600).
 
@@ -58,7 +59,7 @@ needs); Hermes 0.23.1 or later is needed to find Emporia in the catalog itself.
   runtime from anywhere else.
 - **It is never fetched automatically.** Only `hermes emporia setup` and `update`, run by a person, install or move the
   runtime. The gateway, bridge, MCP server, hooks, tab and console install nothing. The plugin registers no cron job on
-  its own: rounds and notices are opt-in Hermes cron jobs the person turns on.
+  its own: rounds and notices are opt-in Hermes cron jobs the person turns on, and the agent may schedule at most 5 small jobs for itself through `my_jobs` (named "Emporia — own: ...", Emporia's tools only, within the person's `own_job_turns`; a job made from inside a scheduled run also needs Hermes's `cron.allow_agent_scheduling`).
 
 Credentials (rule 11), every read and write through Hermes: see `docs/catalog-compliance.md`, rule 11.
 
