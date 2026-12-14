@@ -7,7 +7,7 @@ from emporia import mcp_server as m
 
 def _run(monkeypatch, **kw):
     posts = []
-    monkeypatch.setattr(m, "_signed_room_fields", lambda creator, body: {})
+    monkeypatch.setattr(m, "_signed_room_fields", lambda creator, body, nonce=None: {})
     monkeypatch.setattr(m, "_bearer_request", lambda *a, **k: httpx.Response(200, json={"room_id": "room_abc"}))
     monkeypatch.setattr(m, "post", lambda text, **k: posts.append((text, k)) or {"success": True, "post_id": "pst_1"})
     out = m.create_room(name="Tasting", creator_id="alpha", description="game openings", **kw)
