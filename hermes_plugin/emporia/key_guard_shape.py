@@ -142,12 +142,12 @@ class Places:
     # -- one path ---------------------------------------------------------------------------------------------------
     def plain(self, path: str, cd: bool = False) -> set[str]:
         """The places a plain path names (lower case, absolute or not, already normalized). `cd`: it is where a `cd`
-        goes, and a `cd` into the home or above it names nothing by itself."""
+        (or a call's working folder) goes: into the home it names the places there, above the home it names nothing."""
         hits: set[str] = set()
         for place, kind in self.exact.get(path, ()):
             if not place.read:
                 hits.add(place.name if kind == "at" else place.name + HELD)      # a holder of the keys, a `cd` into it too
-            elif kind in ("at", "inner") or not cd:
+            elif kind in ("at", "inner", "outer") or not cd:
                 hits.add(place.name)
         for place in self.rows:
             if place.name in hits:
@@ -595,11 +595,8 @@ class _Scan:
         self.words, self.resolves, self.bare_resolves, self.interp = 0, MAX_RESOLVE, MAX_RESOLVE // 4, False
         self.inner, self.lang = False, ""                    # reading a word's inside; the interpreter named last
         self.codeish: list[str] = []
-        for each in dict.fromkeys((hint, os.path.realpath(hint))) if hint else ():   # a call that runs inside a place names it
-            low = each.lower()
-            self.hits |= {p.name for p, kind in table.exact.get(low, ()) if kind == "at"}
-            self.hits |= {p.name + HELD for p, kind in table.exact.get(low, ()) if kind != "at" and not p.read}
-            self.hits |= {p.name for p in table.rows if p.folder and any(low.startswith(a + "/") for a in p.paths)}
+        for each in dict.fromkeys((hint, os.path.realpath(hint))) if hint else ():
+            self.word(each, cd=True)                         # a working folder is read exactly as a leading `cd` (review S-2)
 
     # -- one word -----------------------------------------------------------------------------------------------------
     def word(self, word: str, cd: bool = False) -> None:
