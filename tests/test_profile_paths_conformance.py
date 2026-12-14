@@ -33,6 +33,7 @@ _SCRIPT = "a script run by a developer on a machine of their own, with its own a
 _INSTALLER = "the installer states the layout it writes (the canonical statement; N-1 runtimes read it)"
 _PERSON = "a person's own terminal proposing a folder; they confirm it"
 ALLOWED = {
+    "hermes_plugin/emporia/_common.py": "the call's folder: the person's own home directory, where a relative word resolves when a recorded folder is gone (as Hermes's terminal backend does); not a profile",
     "hermes_plugin/emporia/adapter.py": "the gateway's secret-scope / override-aware home resolver (R8): asks Hermes, refuses the root",
     "hermes_plugin/emporia/dashboard/plugin_api.py": "the dashboard asks Hermes for the request's profile (`?profile=`) and the console's launch profile",
     "hermes_plugin/emporia/desktop_guard.py": "reads the cua store roots, read-only (twin of desktop_control)",

@@ -152,7 +152,8 @@ def test_a_deleted_profile_home_is_not_brought_back(tmp_path, monkeypatch):
 def test_no_plugin_module_makes_its_data_folder_with_a_raw_mkdir():
     raw = []
     for path in sorted(PLUGIN.rglob("*.py")):
-        if "dist" in path.parts or "desktop" in path.parts or path.name == "_common.py":
+        # profile_paths.py holds the guarded creation (`_mkdir`, which `_common.make_folder` calls since rel-profile R5)
+        if "dist" in path.parts or "desktop" in path.parts or path.name in ("_common.py", "profile_paths.py"):
             continue
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if ".mkdir(" in line and not line.lstrip().startswith("#"):
