@@ -294,6 +294,7 @@ def _timed_out(rel):
 def _lapse_body(rel, t, who: str, *, rnd: int = 0, step: int | None = None) -> dict[str, Any]:
     chain = rel.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": who}).json()["chain"]
     step = lapse.awaited_step(chain) if step is None else step
+    from datetime import UTC, datetime      # (imported here: the test chain's clock replaces the module's name, not the top import's)
     at = datetime.now(UTC).isoformat()
     if not rnd and (stored := rel.raw(t.sid, who)):      # a table held to due rounds: its lapse names the due round (B-DUE-3)
         rnd = due_rounds.record_end_due(stored)

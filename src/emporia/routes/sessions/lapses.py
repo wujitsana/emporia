@@ -15,6 +15,7 @@ sends the act only to a relay that says it.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -68,7 +69,8 @@ def kept_refusal(session_id: str, s: dict[str, Any], ent: dict[str, Any], key: A
     from emporia.session_audit import get_public_log
     seen = {**s, "creation": _signed_creation(s)}
     return lapse_rules.refusal(seen, get_public_log(session_id), ent, beacon_game.seats_by_stable_id(seen),
-                               due=due_rounds.record_end_due(seen), held=due_rounds.record_held(seen), key=key)
+                               due=due_rounds.record_end_due(seen), held=due_rounds.record_held(seen), key=key,
+                               now=datetime.now(UTC))
 
 
 @router.post("/sessions/{session_id}/lapse")
@@ -90,7 +92,7 @@ async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     key = agent_registry.AGENT_REGISTRY.signing_key(caller)
     if key is None:
         raise HTTPException(403, "no key is registered for this agent")
-    if why := lapse_rules.signature_problem(session_id, caller, ent, key):
+    if why := lapse_rules.signature_problem(session_id, caller, ent, key, now=datetime.now(UTC)):
         raise HTTPException(403, why)
     if caller not in lapse_rules.stored((s.get("state") or {}).get("metadata")) and s["status"] == "completed":
         if why := kept_refusal(session_id, s, ent, key):
