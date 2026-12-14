@@ -389,7 +389,11 @@ def _calls(args: dict, split):
     for key in _CODE_ARGS:
         for text in _texts(args.get(key)):
             if "hermes" in text.lower():
-                text = _filled(text)                       # `h=hermes; $h config set ...`
+                for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
+                                                frozenset(_ALIAS.findall(text)), bool(_HERMES_WORD.search(text))):
+                    if not rest:
+                        yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
+                text = _filled(text, False)                # `h=hermes; $h config set ...`
                 yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
                                          bool(_HERMES_WORD.search(text)))
                 yield from _code_calls(text, split, 0)
@@ -797,13 +801,24 @@ def _words_at(stmt: str, bases: list[str]):
             yield word, None
 
 
-def _filled(text: str) -> str:
-    """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in."""
+_NEXT_WORD = re.compile(r"""(?:[ \t]+[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|)]*))*[ \t]+[^\s;&|()#<>]""")
+
+
+def _is_prefix(text: str, end: int) -> bool:
+    """Whether the assignment ending at `end` is a prefix of a command (`x=1 cmd ...`): the shell expands that command's own
+    words with the value from before it, so the assignment fills none of them."""
+    return _NEXT_WORD.match(text, end) is not None
+
+
+def _filled(text: str, prefix: bool = True) -> str:
+    """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in. `prefix` False: a prefix
+    assignment (`x=1 cmd`) fills nothing."""
     text = _HOME_VAR.sub(lambda _m: os.path.expanduser("~"), text)
     home = os.environ.get("HERMES_HOME", "")
     if home:
         text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
-    found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text)}
+    found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text)
+             if prefix or not _is_prefix(text, m.end())}
     if found:
         text = _VAR_USE.sub(lambda m: found.get(m.group(1) or m.group(2), m.group()), text)
     return text

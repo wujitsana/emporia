@@ -78,3 +78,26 @@ def test_quoted_and_plain_hermes_commands_stay_free(guard, world):
     for text in ("hermes status", "hermes cron list", "hermes 'ba*'", 'hermes "{backup,}"', "hermes '$x'",
                  "hermes status 2>&1 | head -5", "echo {a,b} | hermes status", "hermes status --help"):
         assert (guard.pre_tool_call("terminal", {"command": text}) or {}).get("action") is None, text
+
+
+PREFIX_ROWS = ('x=backup; x=status hermes "$x"', "x=backup; x=status hermes $x", 'export x=backup; x=status hermes "$x"',
+               'x=setup; x=status hermes "$x"', 'x=backup; y=1 x=status hermes "$x"')
+FILLED_ROWS = ('x=backup; hermes "$x"', "x=backup; hermes $x", "x=setup\nhermes $x", "export x=uninstall; hermes $x")
+VAR_CARRIERS = ("{c}", "sh -c {q}", "( {c} )", "if true; then {c}; fi")
+
+
+def variable_calls():
+    return [(f"{r}|{j}", "terminal", {"command": c.format(c=r, q=shlex.quote(r))})
+            for r in PREFIX_ROWS + FILLED_ROWS for j, c in enumerate(VAR_CARRIERS)]
+
+
+def test_a_prefix_assignment_fills_none_of_its_own_commands_words(guard, world, monkeypatch):
+    """`x=backup; x=status hermes "$x"` runs `hermes backup`: the shell expands the words with the value from before."""
+    calls = variable_calls()
+    assert not allowed(guard, calls)
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    assert all((guard.pre_tool_call(t, dict(a)) or {}).get("action") == "block" for _n, t, a in calls)
+
+
+def test_a_variable_set_before_a_call_still_gets_the_plain_verdict(guard, world):
+    assert (guard.pre_tool_call("terminal", {"command": 'x=backup; hermes "$x"'}) or {}).get("action") == "block"
