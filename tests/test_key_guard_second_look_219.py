@@ -137,6 +137,15 @@ def test_s1_the_reading_forms_next_to_the_doors_stay_free(guard, world):
         assert not refused(guard, "terminal", {"command": text}), text
 
 
+# -- S-6: the Hermes setting setup writes is disclosed in the plugin README, the catalog PR text and rule 13's row ---------------
+def test_s6_the_strict_media_setting_is_disclosed_in_all_three_places():
+    """Red before the fix: it was in the README only (rule 13's row says each addition is "in both")."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    for name in ("hermes_plugin/emporia/README.md", "docs/catalog/PR.md", "docs/catalog-compliance.md"):
+        assert "HERMES_MEDIA_DELIVERY_STRICT" in (root / name).read_text(encoding="utf-8"), name
+
+
 # -- S-3: a key path glued to markdown or URL punctuation in a text tool's prose ------------------------------------------------
 S3_PROSE = ("see ![x](K/identity.key) ok", "see ?K/identity.key ok", "see <K/identity.key> ok", "see (K/identity.key) ok",
             'see "K/identity.key" ok', "see [x](<K/identity.key>)", "u=K/identity.key", "a|K/identity.key", "!K/identity.key")
