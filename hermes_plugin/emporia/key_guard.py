@@ -882,7 +882,7 @@ def _touches_jobs_file(tool_name: str, args: dict, workdir: str) -> bool:
     terminal or code write to it is the shell reading's (read here only by what the job calls say)."""
     if tool_name not in _WRITE_TOOLS:
         return False
-    named = [value for _, value in _shape.path_values(args)]
+    named = _shape.paths_of(args)                          # path arguments only: a command or code is no path (review B-1)
     for patch in _strings(args.get("patch")):
         for m in _hermes._PATCH_PATHS.finditer(patch):
             named += _hermes.arrow_parts(m.group(1))
