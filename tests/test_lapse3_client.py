@@ -223,6 +223,49 @@ def test_an_attempt_on_a_table_that_shows_no_round_of_play_has_no_tag(monkeypatc
     assert rec[turn_witness.ATTEMPTS][0]["play"] is None
 
 
+def test_a_reveal_sent_when_only_secrets_are_owed_is_tagged_for_no_phase_and_blocks_no_phase_lapse(monkeypatch):
+    """Review should-fix 3: a silent seat stays in the game and reveals its secret at the end; that attempt (the table shows no seal
+    or open: `play_of` is None) was untagged and so blocked every phase lapse of the seat. A reveal while the game says only
+    secrets are owed (`in_secrets`) is tagged `SECRETS`, which names no seal or open: it blocks nothing. Any other act on such a
+    table (a move, a leave) stays untagged and blocks as before, and a reveal on a table the game cannot read stays untagged.
+    A seal or open attempt is tagged as before."""
+    from emporia import clock_rounds, rand
+    secrets = type("S", (_Phase,), {"in_secrets": lambda self, data: True})
+    monkeypatch.setattr(due_rounds, "_module_of", lambda session: secrets(None))
+    rec = _Rec()
+    turn_witness.note_attempt(lambda: rec, "reveal", 9, 1.0, sess=SESS, payload={}, act="reveal")
+    turn_witness.note_attempt(lambda: rec, "move", 9, 1.0, sess=SESS, payload={}, act="seal")
+    turn_witness.note_attempt(lambda: rec, "leave", 9, 1.0, sess=SESS, payload={}, act="leave")
+    assert [a["play"] for a in rec[turn_witness.ATTEMPTS]] == [[[0, "secrets"]], None, None]
+    _shown(monkeypatch, None)                                              # a game that cannot say: untagged
+    turn_witness.note_attempt(lambda: rec, "reveal", 9, 1.0, sess=SESS, payload={}, act="reveal")
+    assert rec[turn_witness.ATTEMPTS][-1]["play"] is None
+    # ... and the tagged reveal does not stop the phase lapse of the same seat
+    wait = rand.client_lapse_wait(clock_rounds.k_rounds(LIMIT))
+    ok = _rec(**{turn_witness.PLAYS_HANDED: {"1:seal": {"round": DUE - wait, "pending": ["B"]}},
+                 "attempts": [{"step": 9, "kind": "reveal", "at": 1.0, "play": [[0, "secrets"]]}]})
+    assert _go(monkeypatch, [mark()], rec=ok) == [mark()]
+    bad = _rec(**{turn_witness.PLAYS_HANDED: {"1:seal": {"round": DUE - wait, "pending": ["B"]}},
+                  "attempts": [{"step": 9, "kind": "reveal", "at": 1.0, "play": None}]})
+    assert _go(monkeypatch, [mark()], rec=bad) == []
+
+
+def test_tesseract_v2_knows_when_only_secrets_are_owed(monkeypatch):
+    mod = T.TesseractModuleV2()
+    data = TV._table(who=(), opened=())
+    _at_start(monkeypatch, 5)
+    assert mod.in_secrets(data) is False, "a seal phase is running"
+    _at_start(monkeypatch, 10 ** 7)
+    assert mod.in_secrets(data) is True
+    assert mod.in_secrets({**data, "ended": {"how": "x"}}) is True
+    assert mod.in_secrets({**data, "voided": True}) is False
+    assert T.TesseractModule().in_secrets(TV._table(TV.V1, who=(), opened=())) is False, "v1 is not read"
+    sess = {"module_type": T.GAME_ID_V2, "state": {"data": data}}
+    rec = _Rec()
+    turn_witness.note_attempt(lambda: rec, "reveal", 9, 1.0, sess=sess, payload={}, act="reveal")
+    assert rec[turn_witness.ATTEMPTS][0]["play"] == [[0, "secrets"]]
+
+
 def test_a_handed_turn_keeps_the_first_sight_of_each_phase(monkeypatch):
     _shown(monkeypatch, (1, "seal", ["B", "C"]))
     rec: dict[str, Any] = {}

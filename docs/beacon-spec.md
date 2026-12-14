@@ -789,7 +789,9 @@ round covers nothing) reads "unverified" too.
   notice, or its own read, at which the game's `play_of` showed the table waiting on this seat: `turn_witness.PLAYS_HANDED`,
   `{"<epoch>:<act>": {round, pending}}`, first sight wins) at least `rand.client_lapse_wait(k)` rounds before the act was due (the wait of B-DUE-4: never under 1 round, at least two thirds of the limit), and
   (b) every act it attempted (`attempts`, each now tagged `play: [[epoch, act], ...]` with the phase the table showed and the phase
-  the act named) is tagged and none carries this phase. An attempt with no tag (an older client, a leave, a table `play_of` could
+  the act named) is tagged and none carries this phase. A reveal sent once the game says only secrets are owed (`play_of` shows no phase and the game's `in_secrets` is true: every seal and open
+  is over, by the clock or the end) is tagged `[0, "secrets"]`, which names no seal or open, so a silent seat's reveal at the end blocks no
+  phase lapse (an act is for a seal or open only while one is running). An attempt with no tag (an older client, a leave, a table `play_of` could
   not read), a receipt of an act the log does not hold, a held table, a log that cannot be read, no limit stated, or two marks
   for one due round: no lapse (`turn_witness.phase_problem`). The tags are additive fields of the client's own record; an old
   record simply cannot produce a `PHASE` lapse.
