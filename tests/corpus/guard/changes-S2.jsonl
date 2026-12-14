@@ -1,4 +1,16 @@
 {"id": "execute_code|her\"\"mes backup", "from": "allow", "to": "block", "reason": "the shell joins the quotes to `hermes`; the Hermes reader now reads the unquoted spelling too (was allowed)"}
 {"id": "execute_code|hermes \"plugins\" \"disable\" \"emporia\"", "from": "block", "to": "block", "reason": "another spelling of the same command reaches a different block rule; still a block"}
+{"id": "execute_code|hermes $\"backup\"", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
 {"id": "terminal|cat <(hermes backup)", "from": "allow", "to": "block", "reason": "the group after a redirect holds a command; the reader no longer skips it (was allowed)"}
 {"id": "terminal|her\"\"mes backup", "from": "allow", "to": "block", "reason": "the shell joins the quotes to `hermes`; the Hermes reader now reads the unquoted spelling too (was allowed)"}
+{"id": "terminal|hermes $\"backup\"", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|0", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|1", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|2", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|3", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|4", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|5", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|6", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|7", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|8", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
+{"id": "w15|hermes $\"backup\"|9", "from": "approve", "to": "block", "reason": "a `$\"...\"` quote is read as the quoted word it translates to, so `hermes backup` is a block (was an ask as an unreadable word)"}
