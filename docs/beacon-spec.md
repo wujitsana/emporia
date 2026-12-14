@@ -752,8 +752,11 @@ round covers nothing) reads "unverified" too.
   first one standing, 409 while the game runs; `/health` says `lapses`), and only a timeout lapse the reader would credit: the relay
   reads it with the table's own log, due round and hold through the one check the verifier uses (`lapse.timeout_reading`,
   `lapse.refusal`) and answers 409 for a round the signed data does not fix, a step at or before one of the seat's own moves, a
-  step the log does not end at, or a held table, so a seat can neither turn a finished record to FAIL nor lock itself out with a
-  stale step. (A void's lapse is read apart.); a relay that drops one only turns "ok" into "unverified".
+  step the log does not end at, a held table, a stable id the record does not map to the seat, or a signature the reader would
+  FAIL: the signature is read with the key the seat held at the lapse's `at` (`lapse.signature_problem`, the one function the
+  reader and the route share; a key log answers for that time), and an `at` that does not parse, lies more than 5 minutes ahead
+  of the checker's clock or precedes the game's signed creation is refused. So a seat can neither turn a finished record to FAIL
+  nor lock itself out with a stale step. (A void's lapse is read apart.); a relay that drops one only turns "ok" into "unverified".
   A 2.1.2 agent plays under the relay's clock as before and signs none: its timeouts read "unverified"; a 2.1.2 checker reads a
   record that carries lapses exactly as one that does not (`tests/test_n1_matrix.py`).
 - **Enforced by:** relay, client, verifier.

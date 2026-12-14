@@ -400,6 +400,33 @@ def test_the_relays_refusal_and_the_readers_credit_are_one_reading():
     assert lapse.refusal(_session(void), _log(), void, SEATS) == ""
 
 
+@pytest.mark.parametrize("at,stable", [("zzz", "sa"), ("1", "sa"), ("2026-12-01T00:00:00+00:00", "sa"),
+                                        ("2026-12-06T00:00:00+00:00", "sa"), ("2099-01-01T00:00:00+00:00", "sa"),
+                                        ("2026-12-14T09:00:00+00:00", "sx")])
+def test_a_seat_that_changed_its_key_cannot_get_the_relay_to_keep_a_lapse_the_reader_fails(at, stable):
+    """B-3 (review of int-219): the relay's route and the reader check the signature with the key the seat held at the lapse's
+    `at` (one function, `lapse.signature_problem`), refuse an `at` that does not parse, lies in the future or precedes the
+    game, and a stable id the record does not map to the seat; the honest lapse is kept and credited by both."""
+    keys = _keys()
+    old = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
+    changed = "2026-12-10T00:00:00+00:00"
+    key_a = identity.SigningKey(keys["A"][1], [{"key": old, "from": "", "until": changed},
+                                                {"key": keys["A"][1], "from": changed, "until": ""}])
+    session = {**_session(), "creation": {"creator": "A", "joins": {"A": {"at": "2026-12-05T00:00:00+00:00"}}}}
+
+    def both(when: str, stable_id: str) -> tuple[str, bool]:
+        payload = wire.signed_lapse_payload("s1", stable_id, lapse.TIMEOUT, 2, 0, when)
+        ent = lapse.entry("A", stable_id, lapse.TIMEOUT, 2, 0, when, identity.sign_payload(keys["A"][0], payload))
+        refused = lapse.refusal(session, _log(), ent, SEATS, key=key_a)
+        read_in = {**session, "state": {"metadata": {lapse.KEY: {"A": ent}}}}
+        _, credited = lapse.read(read_in, _log(), {"A": key_a, "B": keys["B"][1]}, SEATS)
+        return refused, bool(credited)
+
+    assert both("2026-12-14T09:00:00+00:00", "sa") == ("", True)
+    refused, credited = both(at, stable)
+    assert refused and not credited
+
+
 def test_a_lapse_changes_neither_the_rules_result_nor_what_a_game_replays():
     """B-DUE-3: the table's `metadata.lapses` is read by the lapse reading alone: the rules' outcome of a stored state is the
     same with or without it (a checker that never reads it reads the same game)."""
