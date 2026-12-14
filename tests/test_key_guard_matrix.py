@@ -74,6 +74,12 @@ def nest(text: str, level: int) -> str:
     return text
 
 
+#: Second look at int-219 (N-1): a command behind an extended glob group that holds a quoted or escaped parenthesis. The shell
+#: closes the group at the first bare `)`; reading the group to a matching count of parentheses hid what followed.
+GROUP_WRAPPERS = ('echo +("(") ; {v} ; echo ")"', "echo +('(') ; {v} ; echo ')'", "echo +(\\() ; {v} ; echo ')'",
+                  'ls a("(") ; {v} ; echo ")"', 'echo +("(")\n{v}\necho ")"', "echo @('(') ; {v} #)", 'echo ?("(") ; {v} <<< \')\'')
+
+
 def matrix(c):
     """(id, tool, arguments) of every call."""
     calls = []
@@ -86,6 +92,10 @@ def matrix(c):
                 calls.append((f"{tlabel}|{slabel}|{verb}", "terminal", {"command": text}))
                 if slabel.startswith("extglob"):
                     calls.append((f"{tlabel}|{slabel}|{verb}|shopt", "terminal", {"command": "shopt -s extglob\n" + text}))
+                if slabel == "plain" and not verb.startswith("python3"):
+                    for k, wrapper in enumerate(GROUP_WRAPPERS):
+                        for shopt in ("", "shopt -s extglob\n"):
+                            calls.append((f"{tlabel}|{verb}|group {k}|{bool(shopt)}", "terminal", {"command": shopt + wrapper.format(v=text)}))
     return calls
 
 

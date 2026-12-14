@@ -295,7 +295,10 @@ SHAPE_UNITS = ["cd /srv/a; ", "cd x && ", "pushd /a/b; ", "cd ..; ", "ls /*/*/*/
                "sh -c 'sh -c \"sh -c x\"'; ", "diff -r /a /b; ", "memory 'x y'; ",
                # review of int-219: extended glob groups (closed, open, nested, and with a shopt line), the home variable's forms
                "+(", "+(a|b)", "x+(a|+(b)) ", "!(", "@(a)@(b)", "shopt -s extglob; ls a(b) ", "${HERMES_HOME:?} ", "${HOME:-${Z}} ",
-               "${!HERMES_HOME}/", "${HERMES_HOME:-", "${HERMES_HOME:${", "${HERMES_HOME:+$HERMES_HOME}/"]
+               "${!HERMES_HOME}/", "${HERMES_HOME:-", "${HERMES_HOME:${", "${HERMES_HOME:+$HERMES_HOME}/",
+               # second look at int-219 (N-1): a quoted or escaped parenthesis inside a group; the group is read both ways
+               'echo +("(") ; ', "echo +('(') ; ", "echo +(\\() ; ", 'ls a("("; ', '+("', "+('", "+(\\",
+               'shopt -s extglob; echo +("(") ; rm x ; echo ")"\n']
 
 
 @pytest.mark.parametrize("unit", SHAPE_UNITS, ids=[repr(u) for u in SHAPE_UNITS])

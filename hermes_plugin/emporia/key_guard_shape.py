@@ -403,10 +403,30 @@ def _extglob_start(last: str, loose: bool) -> bool:
     return end in _EXTGLOB_SIGNS or (loose and end != "$")
 
 
-def _lex(text: str) -> tuple[list, bool]:
+def _group_end(text: str, i: int) -> int:
+    """Where the extended glob group whose `(` stands at `text[i - 1]` ends: past its closing `)`, reading `'...'`,
+    `"..."` and `\\x` as the shell does (a parenthesis inside a quote or after a backslash closes nothing)."""
+    depth, j, n = 1, i, len(text)
+    while j < n and depth:
+        c = text[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c in "'\"":
+            k = j + 1
+            while k < n and text[k] != c:
+                k += 2 if (c == '"' and text[k] == "\\") else 1
+            j = k + 1
+            continue
+        depth += (c == "(") - (c == ")")
+        j += 1
+    return min(j, n)
+
+
+def _lex(text: str, groups: bool = True) -> tuple[list, bool]:
     """(the words and operators of a shell text, whether a backslash stood outside a word). Lenient: a quote left open
-    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction). A glued
-    extended glob group is one `*` of the word."""
+    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction). With
+    `groups` a glued extended glob group is one `*` of the word; without, its parentheses are operators (see `_readings`)."""
     loose = "shopt" in text
     toks: list = []
     val: list[str] = []
@@ -504,11 +524,8 @@ def _lex(text: str) -> tuple[list, bool]:
             else:
                 toks.append(_Op(c))
                 i += 1
-        elif c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
-            depth, j = 1, i + 1                              # `+(a|b)`: the group is one glob sign, as the bracket class is
-            while j < n and depth:
-                depth += (text[j] == "(") - (text[j] == ")")
-                j += 1
+        elif groups and c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
+            j = _group_end(text, i + 1)                      # `+(a|b)`: the group is one glob sign, as the bracket class is
             sign = bare[-1][-1:] in _EXTGLOB_SIGNS
             for part in (val, live, bare):
                 if sign:                                     # the group's own sign is part of it (`+(x)` is `*`, not `+*`)
@@ -537,6 +554,16 @@ def _lex(text: str) -> tuple[list, bool]:
             i = j
     end()
     return toks, bool(state["stray"])
+
+
+def _readings(text: str) -> list[tuple[list, bool]]:
+    """Every reading of a text's words that a shell with and without `extglob` could make of it: the glued glob groups as
+    one `*` word each, and (when the text has a `(` at all) their parentheses as operators. A verdict that must hold for
+    both is the union of what each names, or the first that is not a reader (a quoted parenthesis hides nothing)."""
+    first = _lex(text)
+    if "(" not in text:
+        return [first]
+    return [first, _lex(text, False)]
 
 
 # -- names_protected ----------------------------------------------------------------------------------------------------
@@ -729,7 +756,12 @@ class _Scan:
     def shell(self, text: str, depth: int = 0) -> None:
         """Read `text` as shell words. A `cd` moves the folder later relative words are judged in (the last three are
         kept, with the call's own); a word that holds a space or a separator is read again as a text of its own."""
-        toks, _ = _lex(text)
+        for toks, _ in _readings(text):
+            if self.words > MAX_WORDS:
+                return
+            self._shell_words(text, toks, depth)
+
+    def _shell_words(self, text: str, toks: list, depth: int) -> None:
         start, cd = True, False
         for tok in toks:
             if isinstance(tok, _Op):
@@ -1276,7 +1308,10 @@ def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
         return False
     if _CONTROL.search(text) or _ENV_HAZARD.search(text):
         return False
-    toks, stray = _lex(text)
+    return all(_reader_reading(toks, stray, table, cwd_hint, only) for toks, stray in _readings(text))
+
+
+def _reader_reading(toks: list, stray: bool, table, cwd_hint: str, only) -> bool:
     if stray or len(toks) > 1024:
         return False
     statement: list[_Word] = []
