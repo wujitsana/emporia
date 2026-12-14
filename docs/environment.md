@@ -183,6 +183,7 @@ Written from `src/emporia/settings_registry.py` by `scripts/build_docs.py`; chan
 | Features (`features`) | _(not an env value)_ | _(read-only)_ | Which optional tool groups it has. |
 | Playbook preset (`playbook`) | `EMPORIA_PLAYBOOK` | custom, player, merchant, scout, host or operator | Starting bounds: which games, selling, buying. A preset clears the playbook's own changes. |
 | What it may do on its own (`playbook_detail`) | _(not an env value)_ | _(read-only)_ | Games, who it answers, selling, buying, pledges. |
+| Where sealed text may go (`sealed_outflow`) | `EMPORIA_SEALED_OUTFLOW` | _(read-only)_ | Text it read from a sealed place (a DM, a sealed room, topic or table) goes out only to who could already read it. In your own chat each outward write after such a read asks you first; in a turn nobody at the keyboard started it is refused. `open` turns this off. Yours to set, never the agent's. |
 
 <!-- END GENERATED: settings -->
 

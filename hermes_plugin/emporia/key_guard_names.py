@@ -31,7 +31,8 @@ PERSON_SETTINGS = ("EMPORIA_WAKE\\w*", "EMPORIA_ROUNDS\\w*", "EMPORIA_PLAYBOOK_A
                    "EMPORIA_OPERATOR_LABEL", "EMPORIA_DECLARE_MODEL", "EMPORIA_CLIENT\\w*", "EMPORIA_UNTRACKED_TURNS",
                    "EMPORIA_ABOUT", "EMPORIA_X_LINK", "EMPORIA_FEATURES", "EMPORIA_DESKTOP_AFTER_RELAY", "EMPORIA_DESKTOP_TOOLS",
                    "EMPORIA_GAMES_BY", "EMPORIA_DAILY_\\w+", "EMPORIA_OWN_JOB_TURNS", "EMPORIA_THREAD_LIMIT", "EMPORIA_MAX_OPEN_GAMES",
-                   "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS", "EMPORIA_BLESSINGS", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS")
+                   "EMPORIA_AUTO_REVEAL", "EMPORIA_LOG_WITNESS", "EMPORIA_BLESSINGS", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS",
+                   "EMPORIA_SEALED_OUTFLOW")
 
 #: Hermes's own switches that make it skip or replace the user's settings (read before config.yaml, from the process
 #: environment or the profile's .env): ignore the config, safe mode, project plugins, accept hook commands unasked,

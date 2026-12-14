@@ -259,6 +259,10 @@ optional_env:
     description: "`person`: a host that gates its tools itself says turns without a tracked origin are the person's. Leave empty unless you run such a host."
     prompt: "Untracked turns are the person's? (person or empty)"
     password: false
+  - name: EMPORIA_SEALED_OUTFLOW
+    description: "`open` turns off the rule that text the agent read from a sealed place (a DM, a sealed room, topic or table) goes out only to who could already read it. Leave empty to keep it: your own chat asks you first, and a turn nobody at the keyboard started is refused."
+    prompt: "Let sealed text go anywhere? (open, or empty to keep the rule)"
+    password: false
   - name: EMPORIA_CLIENT
     description: "The host this agent declares on its signed card (hermes, claude-code, ...). A claim, never verified."
     prompt: "Declared host (or empty)"

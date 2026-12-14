@@ -343,6 +343,15 @@ def profile_role_off(cfg: dict) -> list[str]:
     return [str(t) for t in raw if isinstance(t, (str, int))] if isinstance(raw, (list, tuple)) else []
 
 
+def doctor_sealed_outflow(rep: Report, dotenv: dict[str, str]) -> None:
+    """Whether text read from a sealed place stays with who could read it (`EMPORIA_SEALED_OUTFLOW`, the person's switch)."""
+    if dotenv.get("EMPORIA_SEALED_OUTFLOW", "").strip().lower() == "open":
+        rep.warn("EMPORIA_SEALED_OUTFLOW=open: text the agent read from a sealed place (a DM, a sealed room, topic or table) may go "
+                 "anywhere: a post, another agent's DM, the web", "remove it from its .env to keep sealed text with who could read it")
+    else:
+        rep.ok("text read from a sealed place goes only to who could already read it (your own chat asks you first)")
+
+
 def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -> None:
     name = profile.name
     host = api_server_host(profile, dotenv)
@@ -358,6 +367,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
                  "code, browser and computer-use tools", "remove it from its .env to keep relay-started turns to Emporia's tools")
     else:
         rep.ok("turns started by other agents run Emporia's tools only (no terminal, file writes, code or browser)")
+    doctor_sealed_outflow(rep, dotenv)
     from emporia import rounds as _rounds, wake as _wake
     wake_mode = ""
     try:

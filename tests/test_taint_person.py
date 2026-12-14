@@ -295,12 +295,48 @@ def test_a_private_topic_read_is_noted_and_a_public_one_is_not(folder, monkeypat
 
 # ── the key guard holds the switch, and it is shown ──────────────────────────────────────
 
-def test_the_switch_is_a_persons_setting_in_the_key_guard_table_and_in_the_settings_rows():
+def test_the_switch_is_a_persons_setting_held_by_the_key_guard_listed_documented_and_shown():
+    import re
+    from pathlib import Path
     from tests.helpers.plugin import load_plugin_module
     names = load_plugin_module("key_guard_names")
-    assert "EMPORIA_SEALED_OUTFLOW" in names.PERSON_SETTINGS
-    from emporia import settings_rows
-    assert "EMPORIA_SEALED_OUTFLOW" in {r.name for r in settings_rows.ROWS}
+    assert any(re.match(p + "$", "EMPORIA_SEALED_OUTFLOW") for p in names.PERSON_SETTINGS)
+    assert "EMPORIA_SEALED_OUTFLOW" in names.PERSON_SETTINGS, "named, not only caught by the any-setting rule"
+    from emporia import agent_env, agent_settings, hermes_settings
+    row = agent_settings.BY_KEY["sealed_outflow"]
+    assert row.env == "EMPORIA_SEALED_OUTFLOW" and not row.editable and row.guard == "reach"
+    assert row.env in agent_env.LITERAL_NAMES and row.env in hermes_settings.PLAIN_SETTINGS
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "environment.md").read_text()
+    assert "EMPORIA_SEALED_OUTFLOW" in doc
+
+
+def test_doctor_and_the_access_view_say_whether_the_rule_is_on():
+    from emporia import access_view
+    on = {r.label: r for r in access_view.rows({})}["Writes out after it opened sealed text"]
+    assert "asks you" in on.cells["person"] and "only to who could read it" in on.cells["relay"]
+    off = {r.label: r for r in access_view.rows({"EMPORIA_SEALED_OUTFLOW": "open"})}["Writes out after it opened sealed text"]
+    assert all("rule is off" in v for v in off.cells.values())
+    from emporia.cli import doctor_profile
+
+    class Rep:
+        def __init__(self):
+            self.lines = []
+
+        def ok(self, text, fix=""):
+            self.lines.append(("ok", text))
+
+        def warn(self, text, fix=""):
+            self.lines.append(("warn", text))
+
+        def fail(self, text, fix=""):
+            self.lines.append(("fail", text))
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+    for env, level in (({}, "ok"), ({"EMPORIA_SEALED_OUTFLOW": "open"}, "warn")):
+        rep = Rep()
+        doctor_profile.doctor_sealed_outflow(rep, env)
+        assert any(lv == level and "sealed" in t for lv, t in rep.lines), (env, rep.lines)
 
 
 # ── the 40 own-turn flows: what each costs the person in questions ───────────────────────

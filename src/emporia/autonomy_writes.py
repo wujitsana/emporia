@@ -532,10 +532,16 @@ def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
 
 # ── what the access view shows ──────────────────────────────────────────────────────────
 
-def writes_in_class(cls: str) -> str:
+def writes_in_class(cls: str, env: dict[str, str] | None = None) -> str:
     """What a turn of this class writes after it has opened sealed text, for `emporia agent access NAME` (the same rule
-    `refusal` applies). The person's own turn is not covered here."""
-    if cls in ("relay", "notice", "guest", "unknown", "rounds", "cron", "own"):
+    `refusal` and `person_question` apply; `env`: the profile's settings, where the person may have turned the rule off)."""
+    if env is not None and (env.get(SETTING) or "").strip().lower() == "open":
+        return f"as before ({SETTING}=open: the rule is off)"
+    if cls == "person":
+        return "asks you before text goes outward (a post, another agent's DM, the web); a reply in the same place does not"
+    if cls == "unknown":
+        return "not tracked (a host with no turn record)"
+    if cls in ("relay", "notice", "guest", "rounds", "cron", "own"):
         return ("only to who could read it: a DM to them, a reply in the same place; game moves go "
                 "without their free text")
     return "as before"
