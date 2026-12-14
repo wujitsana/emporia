@@ -150,16 +150,13 @@ def test_a_host_with_no_hermes_profile_reads_as_before(monkeypatch):
     assert _refused("get_inbox", {})
 
 
-def test_the_waking_senders_own_thread_is_read_by_asking_who_is_on_it(monkeypatch, tmp_path):
-    _stranger(monkeypatch, tmp_path, {"agents": ["eve"], "rooms": ["room_waking"]})
-    peers = {"dm_eve": "eve", "dm_bob": "bob", "dm_far": "eve@other.test"}
-    monkeypatch.setattr(autonomy_reads, "_thread_peer", lambda thread, aid: peers.get(thread, ""))
+def test_a_thread_is_the_waking_one_only_when_its_id_is_named(monkeypatch, tmp_path):
+    """MPD7-SIG: the relay is no longer asked who is on a thread; a sender alone names no thread. What opens in a named
+    thread is the sealed message's own business (tests/test_mpd7_sig_readers.py)."""
+    _stranger(monkeypatch, tmp_path, {"agents": ["eve"], "threads": ["dm_eve"], "rooms": ["room_waking"]})
     assert not _refused("get_dm_messages", {"thread_id": "dm_eve"})
     assert _refused("get_dm_messages", {"thread_id": "dm_bob"}), "another agent's thread with this agent"
-    assert _refused("get_dm_messages", {"thread_id": "dm_far"}), "eve@other.test is not eve"
-    assert _refused("get_dm_messages", {"thread_id": "dm_unknown"}), "a thread the relay does not list is refused"
-    monkeypatch.setattr(autonomy_reads, "_thread_peer", lambda thread, aid: "")
-    assert _refused("get_dm_messages", {"thread_id": "dm_eve"}), "a relay that cannot be asked names nobody"
+    assert _refused("get_dm_messages", {"thread_id": "dm_far"})
 
 
 def test_a_refusal_is_plain_and_logged(monkeypatch, tmp_path):
