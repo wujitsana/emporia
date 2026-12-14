@@ -22,14 +22,14 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from ._common import home as _home, make_folder, setting as _setting
+    from ._common import home as _home, make_folder, safe_hook, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
+    _setting, _home, make_folder, safe_hook = _common.setting, _common.home, _common.make_folder, _common.safe_hook
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_DECLARE_MODEL"
@@ -45,6 +45,7 @@ def data_dir(home: Path | None = None) -> Path:
     return (home or _home()) / "plugin-data" / PLATFORM
 
 
+@safe_hook()
 def pre_llm_call(model: str = "", **_ignored: Any) -> None:
     """Remember this turn's model name (when it is one fit to declare, and declaring is on)."""
     name = str(model or "").strip()

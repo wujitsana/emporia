@@ -59,7 +59,7 @@ from collections.abc import Mapping
 
 try:
     from . import key_guard, relay_turn
-    from ._common import PROCESS_TOOLS, TOOL_PREFIX, yaml_loader
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX, safe_hook, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
@@ -70,6 +70,7 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     relay_turn, _common, key_guard = _sibling("relay_turn"), _sibling("_common"), _sibling("key_guard")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
+    safe_hook = _common.safe_hook
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -535,6 +536,7 @@ def reads_relay_content(name: str, args: Any, result: Any) -> bool:
     return False
 
 
+@safe_hook()
 def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
                           args: Any = None, result: Any = None, **_ignored: Any) -> None:
     """An Emporia tool answered, or the terminal, a file read or the session search brought Emporia's text in: this
@@ -559,6 +561,7 @@ def transform_tool_result(tool_name: str = "", session_id: str = "", task_id: st
     return None
 
 
+@safe_hook()
 def pre_llm_call(session_id: str = "", task_id: str = "", parent_session_id: str = "", conversation_id: str = "",
                  **_ignored: Any) -> None:
     """A sub-session is linked to its parent; it is marked when the parent is (and the parent when it is)."""
@@ -579,12 +582,14 @@ def _link(parent: str, child: str) -> None:
         _mark(parent, child)
 
 
+@safe_hook()
 def subagent_start(parent_session_id: str = "", child_session_id: str = "", **_ignored: Any) -> None:
     if parent_session_id and child_session_id:
         _link(parent_session_id, child_session_id)
     return None
 
 
+@safe_hook()
 def subagent_stop(parent_session_id: str = "", child_session_id: str = "", **_ignored: Any) -> None:
     """A child finished: its summary is about to reach the parent. A marked child marks the parent."""
     if parent_session_id and child_session_id:
@@ -592,6 +597,7 @@ def subagent_stop(parent_session_id: str = "", child_session_id: str = "", **_ig
     return None
 
 
+@safe_hook()
 def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: Any) -> None:
     """Compression rotated the session id: the new one keeps the old one's mark."""
     if session_id and old_session_id and is_marked(old_session_id):
@@ -756,6 +762,7 @@ def _wrapped_verdict(session_id: str, task_id: str, conversation_id: str, args: 
     return None
 
 
+@safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", conversation_id: str = "",
                   args: Any = None, **_ignored: Any) -> dict | None:
     """Refuse desktop control (and what reaches around it) in a session that read relay content, or a

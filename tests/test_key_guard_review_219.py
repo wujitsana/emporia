@@ -108,6 +108,74 @@ def test_b3_ordinary_prose_naming_other_places_passes_in_a_text_tool(guard, worl
     assert not refused(guard, "send_message", {"message": text.format(c=world.C, h=world.H)}), text
 
 
+#: B-4: no hook entry point of the plugin raises. A `pre_tool_call` answers a block that says the guard could not read the call;
+#: the others do nothing.
+def _hooks():
+    """Every hook entry point the plugin registers, as (kind, function), from the registered code (the package)."""
+    import importlib
+    pkg = "hermes_plugin.emporia"
+    mod = {name: importlib.import_module(f"{pkg}.{name}") for name in
+           ("key_guard", "relay_turn", "desktop_guard", "money_guard", "session_facts", "turn_cap", "model_declare")}
+    init = importlib.import_module(pkg)
+    return [("pre_tool_call", mod["key_guard"].pre_tool_call), ("pre_tool_call", mod["relay_turn"].pre_tool_call),
+            ("pre_tool_call", mod["desktop_guard"].pre_tool_call), ("pre_tool_call", mod["money_guard"].pre_tool_call),
+            ("pre_tool_call", mod["session_facts"].pre_tool_call),
+            ("pre_llm_call", mod["relay_turn"].pre_llm_call), ("pre_llm_call", mod["desktop_guard"].pre_llm_call),
+            ("pre_llm_call", mod["session_facts"].pre_llm_call), ("pre_llm_call", mod["turn_cap"].pre_llm_call),
+            ("pre_llm_call", mod["model_declare"].pre_llm_call), ("post_llm_call", mod["relay_turn"].post_llm_call),
+            ("transform_tool_result", init.transform_tool_result), ("transform_tool_result", mod["desktop_guard"].transform_tool_result),
+            ("post_compaction", mod["desktop_guard"].post_compaction), ("post_compaction", mod["session_facts"].post_compaction),
+            ("subagent_start", init._subagent_start), ("subagent_stop", init._subagent_stop)]
+
+
+class _Boom(dict):
+    """An argument map every reading of which raises."""
+    def _raise(self, *a, **k):
+        raise RuntimeError("boom")
+    get = items = keys = values = __iter__ = __getitem__ = __contains__ = __len__ = _raise
+
+
+@pytest.mark.parametrize("kind,fn", _hooks(), ids=lambda v: v if isinstance(v, str) else f"{v.__module__.split('.')[-1]}.{v.__name__}")
+def test_b4_a_hook_whose_body_raises_answers_a_block_or_nothing_and_never_raises(kind, fn):
+    answer = fn(tool_name="terminal", args=_Boom(), result=_Boom(), session_id="s", task_id="t", platform=_Boom(),
+                user_message=_Boom(), sender_id=_Boom(), parent_session_id=_Boom(), child_session_id=_Boom())
+    if kind == "pre_tool_call" and answer is not None:
+        assert answer.get("action") == "block"
+
+
+def test_b4_the_wrapper_turns_any_exception_into_the_guards_answer():
+    common = importlib_common()
+    boom = common.safe_hook(blocks=True)(lambda **k: 1 / 0)
+    assert boom() == {"action": "block", "message": common.UNREADABLE}
+    assert "could not read this call" in common.UNREADABLE
+    assert common.safe_hook()(lambda **k: 1 / 0)() is None
+    assert common.safe_hook(blocks=True)(lambda **k: {"ok": 1})() == {"ok": 1}
+
+
+def importlib_common():
+    import importlib
+    return importlib.import_module("hermes_plugin.emporia._common")
+
+
+@pytest.mark.parametrize("command", ("rm -rf {P} /x\ud800", "ls /x\ud800; echo x > {C}", "emporia wallet mainnet on; ls /x\ud800"))
+def test_b4_a_lone_surrogate_in_a_path_is_a_block_not_an_exception(guard, world, command):
+    answer = guard.pre_tool_call("terminal", {"command": command.format(P=world.P, C=world.C)})
+    assert (answer or {}).get("action") == "block"
+
+
+def test_b4_a_surrogate_in_a_working_folder_or_a_file_tools_note_is_a_block(guard, world):
+    assert (guard.pre_tool_call("terminal", {"command": f"rm -rf {world.P}", "workdir": "/x\ud800"}) or {}).get("action") == "block"
+    answer = guard.pre_tool_call("write_file", {"path": world.C, "content": "approvals:\n  mode: off\n", "note": "/x\ud800"})
+    assert (answer or {}).get("action") == "block"
+
+
+def test_b4_seventy_thousand_brackets_in_a_tool_calls_calls_are_unreadable_not_a_crash():
+    import importlib
+    relay = importlib.import_module("hermes_plugin.emporia.relay_turn")
+    assert relay._wrapped_calls({"calls": "[" * 70000}) is None
+    assert relay._wrapped_calls({"calls": [{"name": "x", "arguments": "[" * 70000}]}) == [("x", None)]
+
+
 def test_b2_subshells_substitutions_and_arithmetic_pass_as_before(guard, world):
     for text in ("echo $(date)", "x=$((1+2))", "echo $(echo hi) && ls", "f() { ls; }", "arr=(a b)", "shopt -s extglob\nls +(a)"):
         assert not refused(guard, "terminal", {"command": text}), text

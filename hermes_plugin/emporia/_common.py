@@ -5,11 +5,36 @@ loaded as a package module or, in tests and by the dashboard, as a bare file.
 
 from __future__ import annotations
 
+import functools
+import logging
 import os
 import re
 import time
 from pathlib import Path
 from typing import Any
+
+#: What a `pre_tool_call` hook answers when it cannot read a call (see `safe_hook`).
+UNREADABLE = ("Emporia's guard could not read this call, so it was not run. Nothing was changed. "
+              "Send it in a plainer form, or ask your person.")
+
+
+def safe_hook(blocks: bool = False):
+    """The one wrapper of every hook entry point of this plugin (`pre_tool_call`, `pre_llm_call`, `post_llm_call`,
+    `transform_tool_result`, `post_compaction`, `subagent_start`, `subagent_stop`): an exception in the body never leaves
+    the hook. A hook that can block (`blocks`, `pre_tool_call`) answers a block that says the guard could not read the
+    call (never an allow: a call nobody could read is not one nobody objects to); any other hook does nothing. What
+    Hermes does with a hook that raises is Hermes's rule and has changed before (1.0.0 refuses the call); this plugin
+    does not rely on it."""
+    def wrap(fn):
+        @functools.wraps(fn)
+        def hook(*args: Any, **kwargs: Any):
+            try:
+                return fn(*args, **kwargs)
+            except Exception as e:  # noqa: BLE001 — RecursionError, MemoryError and UnicodeError are Exceptions too
+                logging.getLogger(__name__).debug("emporia: %s raised %s", getattr(fn, "__name__", "hook"), type(e).__name__)
+                return {"action": "block", "message": UNREADABLE} if blocks else None
+        return hook
+    return wrap
 
 #: Hermes 0.23 names an MCP server's tools mcp__<server>__<tool>; the double underscore keeps a server named
 #: emporia_x out.

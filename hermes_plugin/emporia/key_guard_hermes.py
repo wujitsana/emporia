@@ -886,7 +886,7 @@ def _json_or(value):
     if isinstance(value, str) and value.strip()[:1] in ("[", "{"):
         try:
             return json.loads(value.strip())
-        except ValueError:
+        except (ValueError, RecursionError):
             return value
     return value
 

@@ -24,7 +24,7 @@ from pathlib import Path as _Path
 from typing import Any
 
 try:
-    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool
+    from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool, safe_hook
     from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, split_statements as _split_statements
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
@@ -41,6 +41,7 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     _common = _sibling("_common")
     FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS, _common.is_own_tool
+    safe_hook = _common.safe_hook
     _first, _split_statements = _sibling("_shell").first_on_line, _sibling("_shell").split_statements
     _first_pair, _Lead = _sibling("_shell").first_pair_on_line, _sibling("_shell").Lead
     _names = _sibling("key_guard_names")
@@ -938,6 +939,7 @@ def _count_person_stop(answer: Any) -> None:
         pass
 
 
+@safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str = "", task_id: str = "",
                   **_: Any) -> dict | None:
     """Veto a tool call that reads or runs something naming Emporia's keys, and
@@ -1144,6 +1146,7 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     return _hermes.child_turn(args, _split_statements)
 
 
+@safe_hook()
 def transform_tool_result(result: Any = None, **_: Any) -> str | None:
     """Hide a key assignment's value, or a shown recovery phrase, if one
     reaches a tool result."""

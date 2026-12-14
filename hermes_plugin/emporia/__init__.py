@@ -29,6 +29,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from ._common import safe_hook
+
 HERE = Path(__file__).resolve().parent
 SKILLS = ("emporia", "emporia-setup")
 #: What Hermes scrubs from logs and transcripts: an agent recovery key (`emporia.key_recovery.RECOVERY_KEY_PREFIX`
@@ -47,6 +49,7 @@ def _description(skill_md: Path) -> str:
     return ""
 
 
+@safe_hook()
 def transform_tool_result(result=None, **kwargs):
     """One hook for both result rewrites, because Hermes keeps the first string any `transform_tool_result` hook
     returns and drops the rest: relay_turn's view first (a relay-started turn sees only Emporia's own

@@ -52,7 +52,7 @@ from collections import OrderedDict
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, setting as _setting
+    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, safe_hook, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -60,7 +60,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
-    is_own_tool, profile_config = _common.is_own_tool, _common.profile_config
+    is_own_tool, profile_config, safe_hook = _common.is_own_tool, _common.profile_config, _common.safe_hook
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_RELAY_TURN_TOOLS"
@@ -425,6 +425,7 @@ def journal(event: dict) -> None:
         pass
 
 
+@safe_hook()
 def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", parent_session_id: str = "",
                  user_message: Any = None, sender_id: str = "", **_ignored: Any) -> None:
     """Note which platform started this session's turn (every turn, so a session that moves is right),
@@ -494,6 +495,7 @@ def _end_labels_locked(session_id: str, task_id: str) -> None:
             _origin.pop(task, None)
 
 
+@safe_hook()
 def post_llm_call(session_id: str = "", task_id: str = "", **_ignored: Any) -> None:
     """The turn is over: its entry leaves the live list, and its person label with it."""
     with _lock:
@@ -865,6 +867,7 @@ def _search_view(result: Any) -> str:
         return json.dumps({"success": False, "error": SEARCH_UNAVAILABLE})
 
 
+@safe_hook()
 def transform_tool_result(tool_name: str = "", args: Any = None, result: Any = None, session_id: str = "",
                           task_id: str = "", **_ignored: Any) -> None:
     """After the verification post ran: record its one-time proof only when `xurl post` succeeded (a post that
@@ -927,7 +930,7 @@ def _wrapped_calls(args: Any) -> list[tuple[str, Any]] | None:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):         # 70,000 `[` is no JSON and no stack either: unreadable, not a crash
             return None
     if isinstance(raw, dict):
         raw = [raw]
@@ -942,7 +945,7 @@ def _wrapped_calls(args: Any) -> list[tuple[str, Any]] | None:
         if isinstance(inner, str):
             try:
                 inner = json.loads(inner) if inner.strip() else {}
-            except ValueError:
+            except (ValueError, RecursionError):
                 inner = None             # Hermes refuses this call; the name is still checked
         out.append((name, inner))
     return out
@@ -962,6 +965,7 @@ def _wrapped_verdict(session_id: str, task_id: str, args: Any) -> dict | None:
     return None
 
 
+@safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", args: Any = None,
                   **_ignored: Any) -> dict | None:
     """The guard's verdict (`_verdict`), and one journal line for it in a relay-started or rounds turn."""
