@@ -148,6 +148,39 @@ def test_S3_pins_written_at_once_by_several_processes_are_all_kept(tmp_path):
         assert (tmp_path / ".peer_signing_keys.json.lock").exists()
 
 
+# -- should-fix 11: fetch pacing is per sender --------------------------------------------------------------------
+
+def test_S11_the_fetch_budget_is_each_senders_own_and_bounded_in_all():
+    now = [0.0]
+    pace = wake_proof.Pace(lambda: now[0])
+    assert [pace.allow("a") for _ in range(wake_proof.FETCH_PER_MINUTE + 1)] == [True] * wake_proof.FETCH_PER_MINUTE + [False]
+    assert pace.allow("friend"), "another sender's frames did not spend the friend's budget"
+    allowed = sum(pace.allow(f"s{i}") for i in range(100))
+    assert allowed + wake_proof.FETCH_PER_MINUTE + 1 <= wake_proof.FETCH_TOTAL_PER_MINUTE, "and all senders together are bounded"
+    now[0] = 61.0
+    assert pace.allow("a")
+
+
+def test_S11_an_unsigned_frame_is_fetched_only_for_a_sender_with_a_pin_and_inside_its_budget():
+    asked = []
+
+    def fetch(thread, message):
+        asked.append(thread)
+        return None
+    frame = {"type": "dm_received", "thread_id": "dm_x", "message_id": "m", "sender_id": "stranger", "content": "{}",
+             "msg_type": "sealed"}
+    pace = wake_proof.Pace(lambda: 0.0)
+    for _ in range(20):
+        assert wake_proof.prove(frame, key_of=lambda who: "", seen=wake_proof.NonceMemory(), fetch=fetch, pace=pace) is None
+    assert asked == [], "no pin, no fetch: nothing the relay could return would prove it"
+    for _ in range(20):
+        wake_proof.prove(frame, key_of=lambda who: "ab" * 32, seen=wake_proof.NonceMemory(), fetch=fetch, pace=pace)
+    assert len(asked) == wake_proof.FETCH_PER_MINUTE
+    friend = dict(frame, sender_id="friend")
+    wake_proof.prove(friend, key_of=lambda who: "ab" * 32, seen=wake_proof.NonceMemory(), fetch=fetch, pace=pace)
+    assert len(asked) == wake_proof.FETCH_PER_MINUTE + 1, "the friend's own budget is untouched"
+
+
 # -- B2: a stranger turn with no waker closes the set ------------------------------------------------------------
 
 def _turns(monkeypatch, tmp_path, entries):
