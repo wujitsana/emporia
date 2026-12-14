@@ -35,6 +35,15 @@ except ImportError:                                  # loaded as a bare file (te
     _vspec.loader.exec_module(_verdict)
 
 try:
+    from . import _common
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _cilu
+    from pathlib import Path as _CPath
+    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
+    _common = _cilu.module_from_spec(_cspec)
+    _cspec.loader.exec_module(_common)
+
+try:
     from . import guard_facts as _facts
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
@@ -203,7 +212,7 @@ def _is_profile(real: str) -> bool:
     """A Hermes profile's config: under a Hermes home (`HERMES_HOME`, `~/.hermes`), a `profiles/NAME/` folder or a
     `.hermes` folder."""
     parts = Path(real).parts
-    homes = [os.path.realpath(os.path.expanduser(p)) for p in (os.environ.get("HERMES_HOME"), "~/.hermes") if p]
+    homes = [os.path.realpath(os.path.expanduser(p)) for p in (str(_common.home()), "~/.hermes") if p]
     return "profiles" in parts or ".hermes" in parts or any(real.startswith(h.rstrip(os.sep) + os.sep) for h in homes)
 
 

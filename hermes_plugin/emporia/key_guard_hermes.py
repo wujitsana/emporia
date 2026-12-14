@@ -43,6 +43,15 @@ YOLO = (_verdict.text("hermes.yolo"))
 APPROVE_CHILD = (_verdict.text("hermes.child_turn"))
 
 try:
+    from . import _common
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _cilu
+    from pathlib import Path as _CPath
+    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
+    _common = _cilu.module_from_spec(_cspec)
+    _cspec.loader.exec_module(_common)
+
+try:
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _silu
@@ -634,6 +643,11 @@ def child_turn(args: dict, split) -> dict | None:
     return None
 
 
+#: Programs after which a word `hermes` is most often a container, a service or a process name (`docker exec -it hermes bash`): the word
+#: after it is no Hermes command, so an unknown one there is not asked about (a command the table does classify still is).
+_NAMES_HERMES = frozenset({"docker", "podman", "nerdctl", "kubectl", "systemctl", "journalctl", "service", "pgrep", "pkill", "killall", "ps"})
+
+
 def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
     """(block, ask) for the `hermes` commands of a call, by the policy table (`hermes_policy`) read against the installed
     Hermes's own command tree (`hermes_tree`): a block for the first command only a person runs; else, an ask for the
@@ -644,6 +658,8 @@ def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
         if isinstance(rest, _Unknown):
             continue
         verdict = _policy.classify(_tree.read(rest))
+        if not verdict.listed and any(w.rsplit("/", 1)[-1] in _NAMES_HERMES for w in stmt.split()[:3]):
+            continue
         where = "hermes " + " ".join(verdict.path)
         if verdict.cls == _policy.PERSON:
             return _verdict.block(f"{PERSON_COMMAND} ({where.strip()}: {verdict.why})"), None
@@ -701,7 +717,7 @@ def _real(path: str) -> str:
 
 def _homes() -> list[str]:
     """The Hermes homes this process may be: HERMES_HOME and ~/.hermes, resolved."""
-    out = [_real(p) for p in (os.environ.get("HERMES_HOME"), "~/.hermes") if p]
+    out = [_real(p) for p in (str(_common.home()), "~/.hermes") if p]
     return list(dict.fromkeys(out))
 
 
@@ -769,7 +785,7 @@ def _bases(text: str, workdir: str) -> list[str]:
 
 def _candidates(text: str, workdir: str):
     """Each path-like word of `text`, resolved against the working folder and each `cd DIR`, `$HERMES_HOME` filled in."""
-    home = os.environ.get("HERMES_HOME", "")
+    home = str(_common.home())
     if home:
         text = _home_sub(_HERMES_HOME_VAR, home, text)
     bases = _bases(text, workdir)                   # once per text: per word it made a long text quadratic (11-29)
@@ -929,7 +945,7 @@ _DIR_FLAG_EQ = ("--directory=", "--chdir=", "--cwd=")
 
 def _keys_dirs() -> list[str]:
     """The keys folders this process may hold: EMPORIA_KEYS_DIR, and `keys` in each Hermes home (and its home/.hermes)."""
-    dirs = [os.environ.get("EMPORIA_KEYS_DIR", "")]
+    dirs = [_common.setting("EMPORIA_KEYS_DIR")]
     for h in _homes():
         dirs += [os.path.join(h, "keys"), os.path.join(h, "home", ".hermes", "keys")]
     return list(dict.fromkeys(_real(d) for d in dirs if d))
@@ -1060,7 +1076,7 @@ def _filled(text: str, prefix: bool = True) -> str:
     """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in. `prefix` False: a prefix
     assignment (`x=1 cmd`) fills nothing."""
     text = _home_sub(_HOME_VAR, os.path.expanduser("~"), text)
-    home = os.environ.get("HERMES_HOME", "")
+    home = str(_common.home())
     if home:
         text = _home_sub(_HERMES_HOME_VAR, home, text)
     skip = set() if prefix else _prefix_starts(text)

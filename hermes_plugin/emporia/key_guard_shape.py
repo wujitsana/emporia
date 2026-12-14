@@ -38,6 +38,15 @@ from typing import Any
 from urllib.parse import unquote
 
 try:
+    from . import _common
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _cilu
+    from pathlib import Path as _CPath
+    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
+    _common = _cilu.module_from_spec(_cspec)
+    _cspec.loader.exec_module(_common)
+
+try:
     from . import shell_read as _sr
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
@@ -91,7 +100,7 @@ CONTENT_KEYS = frozenset({"content", "text", "new_string", "new_str", "old_strin
 def _homes() -> tuple[list[str], list[str]]:
     """(the Hermes homes this process may be, the root installs they lie in), each as written and as it resolves."""
     homes: list[str] = []
-    for raw in (os.environ.get("HERMES_HOME"), "~/.hermes"):
+    for raw in (str(_common.home()), "~/.hermes"):
         if raw:
             path = os.path.normpath(os.path.expanduser(raw.replace("\0", "")))
             homes += [path, os.path.realpath(path)]
@@ -129,7 +138,7 @@ class Places:
         self.rows = [_Place(row, tuple(writable)) for row in rows]
         self.exact: dict[str, list[tuple[_Place, str]]] = {}
         self.under = [h.lower() + "/" for h in self.homes]
-        keys_dir = os.environ.get("EMPORIA_KEYS_DIR", "")
+        keys_dir = _common.setting("EMPORIA_KEYS_DIR")
         for place, row in zip(self.rows, rows, strict=True):
             for base in [*self.homes, *self.roots]:
                 for at in row["at"]:
@@ -434,12 +443,12 @@ def _fill(piece: str) -> str:
     def operator(m: re.Match) -> str:
         if _SIMPLE_HOME.match(m.group()):
             return m.group()
-        return os.path.expanduser("~") if m.group().startswith("${HOME") else os.environ.get("HERMES_HOME", "") or os.path.expanduser("~")
+        return os.path.expanduser("~") if m.group().startswith("${HOME") else str(_common.home()) or os.path.expanduser("~")
     piece = _OPERATOR_FORM.sub(operator, piece)
 
     def home(m: re.Match) -> str:
         name = m.group(1) or m.group(2)
-        value = os.path.expanduser("~") if name == "HOME" else os.environ.get("HERMES_HOME", "")
+        value = os.path.expanduser("~") if name == "HOME" else str(_common.home())
         return value or _ANY
     return _UNKNOWN.sub(_ANY, _HOME_FORM.sub(home, piece))
 

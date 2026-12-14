@@ -260,7 +260,7 @@ def classify(call) -> Verdict:
                        path + (call.unknown,), False)
     if call.helps:
         return Verdict(FREE, "prints help and runs nothing", path, True)
-    if not path and call.options & _ROOT_LOOKS and call.options <= _ROOT_LOOKS | _NEUTRAL and not call.operands:
+    if not path and call.options & _ROOT_LOOKS and call.options <= _ROOT_LOOKS | _NEUTRAL:
         return Verdict(FREE, "prints the version", path, True)
     where, row = _row(path)
     if row is None:

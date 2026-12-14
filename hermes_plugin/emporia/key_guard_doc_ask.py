@@ -16,6 +16,15 @@ import re
 from pathlib import Path
 
 try:
+    from . import _common
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _cilu
+    from pathlib import Path as _CPath
+    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
+    _common = _cilu.module_from_spec(_cspec)
+    _cspec.loader.exec_module(_common)
+
+try:
     from . import verdict as _verdict
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _vilu
@@ -74,9 +83,7 @@ def _resolve(path: str, workdir: str) -> str:
 
 
 def _in_home_scripts(real: str) -> bool:
-    home = os.environ.get("HERMES_HOME")
-    if not home:
-        return False
+    home = str(_common.home())
     return any(Path(real).is_relative_to(Path(os.path.realpath(home)) / folder) for folder in ("scripts", "cron"))
 
 
@@ -92,7 +99,7 @@ def _instruction_surface(path: str, real: str) -> bool:
     """A file named as instructions, or anything under a Hermes home (skills, memories, prompts, config)."""
     if any(os.path.basename(p.replace("\\", "/").rstrip("/")).lower() in _INSTRUCTION_NAMES for p in (path, real)):
         return True
-    homes = [os.path.realpath(os.path.expanduser(h)) for h in (os.environ.get("HERMES_HOME"), "~/.hermes") if h]
+    homes = [os.path.realpath(os.path.expanduser(h)) for h in (str(_common.home()), "~/.hermes") if h]
     return any(real == h or real.startswith(h + os.sep) for h in homes)
 
 

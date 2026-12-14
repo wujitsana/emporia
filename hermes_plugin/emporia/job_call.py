@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import importlib.util as _ilu
 import json
-import os
 import re
 from pathlib import Path as _Path
 from typing import Any
@@ -38,6 +37,15 @@ except ImportError:                                  # loaded as a bare file (te
     _shell = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_shell)
     _first = _shell.first_on_line
+
+try:
+    from . import _common
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _cilu
+    from pathlib import Path as _CPath
+    _cspec = _cilu.spec_from_file_location("emporia_common_for_guard", _CPath(__file__).with_name("_common.py"))
+    _common = _cilu.module_from_spec(_cspec)
+    _cspec.loader.exec_module(_common)
 
 #: Hermes's job tool, under both of its names.
 TOOLS = frozenset({"cronjob_manage", "cronjob"})
@@ -97,7 +105,7 @@ def _tool_call(tool_name: str, args: dict) -> dict:
 
 
 def _base_home() -> _Path:
-    return _Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser()
+    return _Path(str(_common.home())).expanduser()
 
 
 def _profile_homes(profile: str, env_home: str) -> list[str] | None:
@@ -218,7 +226,7 @@ def is_change(call: dict | None) -> bool:
 def _jobs(home: str = "") -> list[dict] | None:
     """The jobs of `HERMES_HOME/cron/jobs.json` (or `home`'s), None when the file cannot be read as Hermes writes it."""
     try:
-        root = _Path(home or os.environ.get("HERMES_HOME") or "~/.hermes").expanduser()
+        root = _Path(home or str(_common.home())).expanduser()
         path = root / "cron" / "jobs.json"
         if path.stat().st_size > _MAX_JOBS_FILE:
             return None
