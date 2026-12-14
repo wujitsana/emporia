@@ -37,7 +37,9 @@ def allowed() -> list[str]:
 
 
 def denied() -> list[str]:
-    return _urls(os.getenv("EMPORIA_VISIT_DENY", ""))
+    """The relays it never visits: its person's list, and what the agent added itself (`self_settings`)."""
+    from emporia import settings_registry
+    return settings_registry.effective("never_visit", _urls(os.getenv("EMPORIA_VISIT_DENY", "")))
 
 
 def may_read(url: str) -> bool:

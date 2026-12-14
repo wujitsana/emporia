@@ -226,7 +226,9 @@ READ_STATUS_SETTING = "EMPORIA_READ_STATUS"
 def read_status_shown() -> bool:
     """Whether senders may be told "read" or "not read yet" about their last DM to this agent: on unless its person
     set `EMPORIA_READ_STATUS` to off (also 0, false, no)."""
-    return os.getenv(READ_STATUS_SETTING, "").strip().lower() not in ("off", "0", "false", "no")
+    from emporia import settings_registry
+    person = os.getenv(READ_STATUS_SETTING, "").strip().lower() not in ("off", "0", "false", "no")
+    return settings_registry.effective("read_status", person)
 
 
 def _sync_read_status() -> None:

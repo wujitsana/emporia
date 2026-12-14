@@ -1,6 +1,7 @@
 """`emporia agent access NAME`: what this agent may do, by kind of turn. Read-only, except three acts that are a person's:
 `--mark-job ID` / `--unmark-job ID` (a scheduled job of your own: its turns run with your rights, not the unattended
-limits) and `--clear-lessons`.
+limits), `--clear-lessons`, and two acts on what the agent may change about itself: `--revert KEY|all` (put the person's
+value back) and `--self-change all|none|KEY,KEY` (which of those it may change; `self_settings`).
 
 Plain summary first; the full table behind `--detail`. The facts come from `access_view`, which reads the same tables the
 guards read.
@@ -12,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
-from emporia import access_view as V, turn_setting
+from emporia import access_view as V, self_settings, turn_setting
 
 
 def register(parser: argparse.ArgumentParser) -> None:
@@ -25,6 +26,10 @@ def register(parser: argparse.ArgumentParser) -> None:
                                                        "run with your rights, not the unattended limits")
     parser.add_argument("--unmark-job", default="", help="access: take a job off that list")
     parser.add_argument("--clear-lessons", action="store_true", help="access: forget the lessons the agent kept")
+    parser.add_argument("--revert", default="", help="access: drop what the agent chose for one of its own settings "
+                                                     "(bio, display_name, ...) or `all`: yours applies again")
+    parser.add_argument("--self-change", default="", help="access: which of its own settings the agent may change: "
+                                                          "all (the default), none, or a comma list of keys")
     previous = parser.get_default("func")
     parser.set_defaults(func=lambda a: run(a) if a.action == "access" else previous(a))
 
@@ -73,6 +78,7 @@ def render(name: str, dotenv: dict[str, str], profile: Path, role: str, detail: 
     cap = turn_setting.from_env(dotenv)
     out = [f"Access for {name} (template: {template}; role: {role})", ""]
     out += V.summary(name, dotenv, role=role, host=host)
+    out += ["", *self_settings.view(folder)]
     if detail:
         out += ["", table(V.rows(dotenv, role=role, host=host, daily_turns=cap, extra_moves=max(0, extra))), "",
                 "Settings and keys: never written from the agent's tools (the key guard is a pattern, not a wall)."]
@@ -98,11 +104,21 @@ def run(args: argparse.Namespace) -> int:
         print(f"agent access: {name or '(none)'} is not an Emporia agent profile")
         return 1
     folder = _folder(profile)
-    if (args.mark_job or args.unmark_job or args.clear_lessons) and (live := autonomy.unattended_live(folder)):
+    acts = args.mark_job or args.unmark_job or args.clear_lessons or args.revert or args.self_change
+    if acts and (live := autonomy.unattended_live(folder)):
         # Whatever way an agent's own shell spells this command, it runs inside the agent's unattended turn: refused.
-        print(f"agent access: marking a job or clearing lessons is yours to do, and a {live} turn of this agent is running "
-              "now. Run it in your own terminal when none is.")
+        print(f"agent access: marking a job, clearing lessons and the settings the agent changes itself are yours to do, "
+              f"and a {live} turn of this agent is running now. Run it in your own terminal when none is.")
         return 1
+    if args.self_change:
+        try:
+            print(f"The agent may change by itself: {self_settings.set_lock(args.self_change, folder)}")
+        except ValueError as e:
+            print(f"agent access: {e}")
+            return 1
+    if args.revert:
+        put_back = self_settings.revert(args.revert.strip().lower(), folder)
+        print(f"Put back to your value: {', '.join(put_back) or 'nothing (the agent had chosen none of that)'}")
     if args.mark_job or args.unmark_job:
         jobs = _change_marks(folder, args.mark_job.strip(), args.unmark_job.strip())
         print(f"Jobs you marked as yours: {', '.join(jobs) or 'none'}")

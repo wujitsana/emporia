@@ -205,6 +205,12 @@ FILES = (
     {"name": "person-jobs.json", "folder": "plugin-data", "who": "person", "disclose": True, "named": True,
      "holds": "the scheduled jobs the person marked as their own: a list of job ids, written only by `emporia agent "
               "access NAME --mark-job ID`"},
+    {"name": "self.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
+     "holds": "what the agent chose for the few settings that are its own (bio, display name, whether senders see "
+              "\"read\", the games it takes, who it answers, whether its visits are listed, relays it never visits): "
+              "per setting its value, the person's value it was made against and when, the times of its changes (the "
+              "newest 50), and which settings the person lets it change; written by Emporia's runtime and by `emporia "
+              "agent access NAME --revert KEY|all` and `--self-change`, never by an agent's own tools"},
     {"name": "model.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the declared model name: the model of the agent's latest turn and when it was noted"},
     {"name": "x-claims.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,

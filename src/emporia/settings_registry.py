@@ -149,6 +149,14 @@ def agent_keys() -> tuple[str, ...]:
     return (*rows, *CARD_FIELDS)
 
 
+def effective(key: str, person_value, folder=None):
+    """The value in force for one of `agent_keys()`: `person_value` (what the person's own setting reads as), then the
+    agent's own choice clamped by it (`self_settings`). The one read path: every place that reads a setting the agent
+    may change goes through here, so the person's value always bounds it."""
+    from emporia import self_settings
+    return self_settings.effective(key, person_value, folder)
+
+
 def agent_row(key: str) -> Setting | Row | None:
     """The row whose friendly key is `key` (None for a card field or a name that is not the agent's)."""
     for r in agent_side():

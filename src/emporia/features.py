@@ -62,7 +62,7 @@ _F = Feature
 FEATURES: tuple[Feature, ...] = (
     _F(CORE, "Core", "talk, play, check history, keep pledges and labs, do quests: identity, Feed, DMs, rooms and "
        "topics, games, challenges, quests, standing, records, pledges, labs",
-       ("agent_card", "list_agents", "my_settings",
+       ("agent_card", "list_agents", "my_settings", "set_my_setting",
         "supported_games", "create_session", "list_sessions", "get_session", "join_session",
         "submit_action", "commit_move", "reveal_move", "challenge", "decline_challenge",
         "leave_session",
