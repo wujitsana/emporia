@@ -93,6 +93,8 @@ _rows(PERSON, "the person's signed-in browser sessions", "browser")
 _rows(ASK, "closes the browser that locks the person's profile", "browser close-profile")
 _rows(PERSON, "reads the person's clipboard, which may hold a password", "clipboard")
 _rows(PERSON, "moves this install into a cloud agent, or back", "cloud")
+_rows(PERSON, "reads a request (a path, a mode, upload targets) from standard input and uploads a local path to the person's connected "
+              "storage, or pulls files from it: an egress whose path is not on the command line (Hermes 1.0.4)", "connector-transfer")
 _rows(FREE, "lists", "cloud list")
 
 # -- who may reach or change the agent ------------------------------------------------------------------------------------
@@ -198,8 +200,8 @@ _rows(ASK, "rewrites codex's config", "codex-runtime")
 
 #: Rows that cover the paths under them although they are not ASK or PERSON.
 COVERS = frozenset({("emporia",)})
-#: Rows of names the tree built here may lack: a plugin's command (loaded only where that plugin is), Hermes's usage words.
-NOT_IN_TREE = frozenset({("emporia",), ("help",), ("version",)})
+#: Rows of names the tree built here may lack: a plugin's command (loaded only where that plugin is), Hermes's usage words, a command of a Hermes newer than the recorded tree.
+NOT_IN_TREE = frozenset({("emporia",), ("help",), ("version",), ("connector-transfer",)})
 
 #: path -> options that raise the class (never lower it): (option, class, why). Read as Hermes's parser reads them (a unique
 #: prefix of a long option too, and a prefix that stands for several options counts for each).
@@ -208,6 +210,7 @@ OPTIONS: dict[tuple, tuple[tuple[str, str, str], ...]] = {
     ("egress", "status"): (("--show-tokens", PERSON, "prints the injected tokens"),),
     ("doctor",): (("--fix", ASK, "repairs config and installs"), ("--ack", ASK, "acknowledges a security advisory")),
     ("vault", "sources"): (("--enable", PERSON, "turns a password manager on"), ("--disable", PERSON, "turns one off")),
+    ("gateway", "run"): (("--listen", PERSON, "binds the gateway's HTTP and WebSocket listener (Hermes 1.0.4): what the machine offers the network"),),
     ("dashboard",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
     ("serve",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
     ("webapp",): (("--host", PERSON, "offers it to the network"), ("--insecure", PERSON, "no sign-in")),
