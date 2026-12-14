@@ -798,7 +798,7 @@ def is_opaque(src: str) -> bool:
         if k in (VAR, PARAM, BACKTICK, EXTGLOB) or (k == DQ and p.value is None):
             return True
         if k == GLOB:
-            if p.text[:1] != "[" or p.text.endswith("]") or any(c in p.text for c in "$*?" + _TICK):
+            if p.text[:1] != "[" or "]" in p.text or any(c in p.text for c in "$*?" + _TICK):
                 return True
         elif k in (LIT, BRACE, TILDE):
             unquoted.append(p.text)

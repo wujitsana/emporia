@@ -133,13 +133,15 @@ def _unreadable(stmt: str, rest: list[str]) -> bool:
     return any(tail) or (bool(plain) and plain[0].startswith("~"))
 
 
-def _unreadable_head(stmt: str, words: list[str], i: int) -> bool:
+def _unreadable_head(stmt: str, words: list[str], i: int, wide: bool = True) -> bool:
     """Whether the command word `words[i]` is one nobody can read: a variable, a substitution (an odd number of backquotes),
     or any word that is no plain literal (`shell_read.opaque_words`: a brace list, a glob, an extglob group). Asked only in a text that
     holds `hermes` anywhere (as a substring), so it may be the one that runs."""
     head = words[i]
     if "$" in head or head.count(_TICK) % 2:
         return True
+    if not wide:
+        return False
     flags = _sr.opaque_words(stmt)
     return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags)
 
@@ -153,7 +155,7 @@ def _with_unknown(stmt: str, rest: list[str]):
         yield stmt, rest
 
 
-def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
+def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool | str = False):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
     text). `dynamic`: the text holds a word `hermes`, so a command word that is a variable or a substitution may be it
@@ -190,7 +192,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(_sr.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif dynamic and _unreadable_head(stmt, words, i):
+        elif dynamic and _unreadable_head(stmt, words, i, dynamic is True):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
 
 
@@ -355,14 +357,15 @@ def _calls(args: dict, split):
         for raw in _texts(args.get(key)):
             for text in _spelled(raw):
                 text_is_raw = text == raw
+                dyn = True if text_is_raw else ("vars" if _HERMES_WORD.search(text) else False)    # (a spelling asks only about a variable or substitution as the command word)
                 if "hermes" in text.lower():
                     for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
-                                                    frozenset(_ALIAS.findall(text)), True):
+                                                    frozenset(_ALIAS.findall(text)), dyn):
                         if not rest:
                             yield stmt, rest           # the words as written (a `$` word is unknown whatever filling makes of it)
                     text = _filled(text, False)            # `h=hermes; $h config set ...`
                     yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
-                                             True)
+                                             dyn)
                     if text_is_raw:
                         yield from _code_calls(text, split, 0)      # (code reads its own quotes: a spelling has none left)
 
