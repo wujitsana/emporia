@@ -448,7 +448,7 @@ def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_ke
         credited[who] = ent
         out.append(("lapse", "ok", f"lapse of {who}: signed by that seat ({ent['ending']}, step {ent['step']}"
                                    + (f", round {ent['round']})" if ent["round"] else ")")))
-    found3, credited3, _ = read3(session, log, public_keys, seats, due=due, held=held)
+    found3, credited3, _ = read3(session, log, public_keys, seats, due=due, held=held, now=now)
     out += found3
     for seat, ent in credited3.items():
         credited.setdefault(seat, ent)

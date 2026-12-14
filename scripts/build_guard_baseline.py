@@ -56,7 +56,7 @@ def main() -> int:
 
 def _head_shas() -> set[str]:
     """The commits whose guard is known to read a triple-glob word without walking the disk (int-219 and later)."""
-    return {"efff4c88", "4ef70ffb"}
+    return {"efff4c88", "4ef70ffb", "acdc4cd1"}
 
 
 if __name__ == "__main__":

@@ -540,7 +540,15 @@ def _despelled(text: str) -> str:
 
 _HER = re.compile(r"(?<![A-Za-z])her(?![A-Za-z])")
 _MES = re.compile(r"(?<![A-Za-z])mes(?![A-Za-z])")
-_GLOB_WORD = re.compile(r"\S*[*?\[]\S*")
+_GLOB_SIGN = re.compile(r"[*?\[]")
+_WORD = re.compile(r"\S+")
+
+
+def _glob_words(text: str):
+    """Each blank-separated word of `text` that holds a glob sign, in one pass over the text."""
+    for m in _WORD.finditer(text):
+        if _GLOB_SIGN.search(m.group()):
+            yield m.group()
 
 
 def _names_hermes(plain: str) -> bool:
@@ -549,7 +557,7 @@ def _names_hermes(plain: str) -> bool:
     outside the folder and host forms (`_HERMES_FOLDER`). A command word the shell builds is then a call of an unknown name."""
     plain = _HERMES_FOLDER.sub("", plain)
     return ("hermes" in plain or bool(_HER.search(plain) and _MES.search(plain))
-            or any(_may_spell_hermes(m.group()) for m in itertools.islice(_GLOB_WORD.finditer(plain), 64)))
+            or any(_may_spell_hermes(w) for w in itertools.islice(_glob_words(plain), 64)))
 
 
 def _spelled(raw: str) -> list[str]:
