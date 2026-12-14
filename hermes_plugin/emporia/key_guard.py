@@ -1005,7 +1005,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
         return connections
     args = with_process_input(tool_name, args)
-    workdir = _call_folder(next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), ""), task_id)
+    workdir = _call_folder(next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), ""), task_id, tool_name)
     for key in _READ_ARGS:
         for raw in _strings(args.get(key)):
             for spelled in _path_spellings([raw]):        # as the shell reads it: `ke''ys`, `.he"rm"es`, `$'\x6b'eys`
