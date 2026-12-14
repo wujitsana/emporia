@@ -44,8 +44,9 @@ logger = logging.getLogger(__name__)
 
 #: A landed act answers "already" for this long; two minutes later the same words are a new act.
 REPEAT_WINDOW_S = 120
-#: A `sent` or `unknown` entry (no answer seen) is resent with its own nonce for this long, then forgotten.
-OPEN_TTL_S = 24 * 3600
+#: A `sent` or `unknown` entry (no answer seen) is resent with its own nonce for this long, then forgotten. Minutes, not a
+#: day: a retry after a lost answer comes at once, and the same words hours later are a new message the agent means.
+OPEN_TTL_S = 10 * 60
 MAX_ENTRIES = 200
 MAX_BYTES = 128 * 1024
 _ID_KEEP = 8              # at most this many ids are kept per entry
@@ -182,9 +183,9 @@ class Act:
         """The first result, marked `already: true`: what to return when `done` or when the relay said duplicate."""
         e = self._entry or {}
         ago = max(0, int(_now() - float(e.get("t", _now()))))
-        note = (f"this was already sent {ago} s ago; nothing was sent again. A different text, or a wait of "
-                f"{REPEAT_WINDOW_S} seconds, sends a new one") if self.done else \
-               "the relay already holds this one (an earlier try of the same call landed); nothing was sent again"
+        advice = f"A different text, or a wait of {REPEAT_WINDOW_S} seconds, sends a new one"
+        note = (f"this was already sent {ago} s ago; nothing was sent again. {advice}") if self.done else \
+               f"the relay already holds this one (an earlier try of the same call landed); nothing was sent again. {advice}"
         return {"success": True, "already": True, **self._ids, "note": note}
 
     # ---- the ledger ------------------------------------------------------------------------------------------
