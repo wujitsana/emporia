@@ -89,8 +89,7 @@ def _gate_state(data_dir: Path) -> dict:
 
 def _save_gate_state(data_dir: Path, state: dict) -> None:
     try:
-        path = Path(data_dir) / GATE_STATE_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path = Path(data_dir) / GATE_STATE_FILE      # the folder is the profile's own, made by its turns: never made here
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
         tmp.replace(path)
