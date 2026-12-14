@@ -346,6 +346,9 @@ def _stays(key: str, value: Any) -> bool:
     """A top-level key that stays beside `untrusted_content`: the tool's verdict, or a RELAY_KEYS fact that is plain."""
     if key in _CURSOR_KEYS:
         return value is None or isinstance(value, str) and bool(_CURSOR.fullmatch(value))
+    if key == "first_steps":                # Emporia's own hint lines, word for word: not other agents' text
+        from emporia import first_steps
+        return first_steps.is_own(value)
     return key in ("success", "error", "untrusted") or (key in RELAY_KEYS and _relay_fact(value))
 
 

@@ -9,8 +9,11 @@ prove (the no-telemetry stance: the agent does not report its local behavior). S
 
 Nothing leaves the machine and nothing counts toward standing, XP or a badge. Each line shows at most once a day and at
 most `MAX_SHOWN` times in all, so a hint never becomes a nag; the days are kept in `first-steps.json` (plugin data).
-A turn that could not use the tool anyway (a relay's, a guest's, a scheduled job's, any that has read another agent's
-text) is told nothing, and a read-only peek neither shows nor counts.
+Only the person's own turn is told: a rounds turn that reads `whats_next` has read the relay's words by the end of that
+very answer, which closes the gate on both tools, so a hint shown there could not be followed (and would use one of the
+five showings). A relay's, a guest's and a scheduled job's turn are told nothing either, and a read-only peek neither
+shows nor counts. The lines are Emporia's own words: `mcp_surface.shape` keeps them beside `untrusted_content`
+(`is_own`), because a hint is not other agents' text.
 """
 
 from __future__ import annotations
@@ -61,9 +64,23 @@ def _holds_none() -> bool:
 
 
 def _turn_may(check) -> bool:
-    """Whether this turn could use the tool the hint names (`check`: that tool's own turn refusal, "" when it may)."""
+    """Whether to tell this turn: it is the person's own (so the answer that carries the hint closes no gate), and it could
+    use the tool the hint names (`check`: that tool's own turn refusal, "" when it may)."""
     from emporia import autonomy
-    return not check(autonomy.current())
+    turn = autonomy.current()
+    return not turn.autonomous and not check(turn)
+
+
+def own_lines() -> frozenset[str]:
+    """Every line this module can say (the one set `mcp_surface` compares against to keep them beside the answer's marked part)."""
+    from emporia import self_settings, settings_registry as reg
+    return frozenset({SETTING_LINE, JOB_LINE,
+                      *(SETTING_LINE_OTHER.format(key=k) for k in reg.agent_keys() if k not in self_settings.NOT_OFFERED)})
+
+
+def is_own(value: Any) -> bool:
+    """Whether `value` is a list of this module's own lines, word for word."""
+    return isinstance(value, list) and bool(value) and all(isinstance(v, str) for v in value) and set(value) <= own_lines()
 
 
 def lines(now: float | None = None) -> list[str]:
