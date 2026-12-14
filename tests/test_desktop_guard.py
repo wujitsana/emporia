@@ -42,6 +42,7 @@ def fresh(tmp_path, monkeypatch):
     dg._marked.clear()
     dg._parent.clear()
     dg._children.clear()
+    dg._helds.clear()          # the label a session holds after sealed text (the next test must not start with it)
     dg._cache.clear()
     dg._loaded_stamp = None
     for name in ("BU_CDP_WS", "BU_CDP_URL", "BROWSER_CDP_URL", "EMPORIA_DESKTOP_TOOLS"):
