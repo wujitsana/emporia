@@ -5,8 +5,9 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
 
 * The key guard builds its config rules from `CONFIG_KEYS` (`key_guard_config.build`): `hermes config set|unset`,
   a file tool's edit of a profile's `config.yaml` and a terminal edit of one are all judged against the same rows.
-* The key guard's folder rule and its older file-name rule read `FILES` (`key_guard_hermes.touches_data`,
-  `key_guard_hermes.named_files`).
+* The key guard's rule for a protected place reads `PLACES` (`key_guard_shape.places`): a terminal, code or file
+  call that names one is refused unless it is a simple reader. Its older file-name rule reads `FILES`
+  (`key_guard_hermes.named_files`), and so do the files a row gives to the agent (`key_guard_hermes.agent_writable`).
 * The README's list of files written is generated from `FILES` (`scripts/build_readme_files.py`), and a test fails
   when the code names a file that has no row (`tests/test_readme_names_every_file.py`).
 * A test runs setup's own config writers and fails when one writes a key that is no `setup: True` row
@@ -34,18 +35,35 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
     disclose  True: the README names it.
     named     True on the state files the guard has always refused by name: a command that names one at all is
               refused, wherever the file lies (the folder rule only covers writes under `plugin-data/emporia/`).
+
+`PLACES`, one row a protected place: a folder or a file of a Hermes home that an agent's tools do not change.
+
+    place     its short name; the key guard picks the refusal's message by it.
+    at        where it lies below a Hermes home (the profile's folder, and the root install's).
+    folder    True: a folder, and every path under it; False: the one file.
+    read      True: a simple reader may read it (`cat`, `grep`, `ls`, the file-reading tools). False: nothing reads it.
+    above     True: a command that names a folder holding it (below the Hermes install's root) names it too.
+    tails     the ends of a path that name it wherever the home is (another profile, a home this process does not
+              know); for a file the path ends with one, for a folder the path holds one.
+    within    when not empty, a tail only counts in a path that has one of these folder names, or under a Hermes home.
+    hints     the names that give it away in a word whose start a variable hides (`$X/config.yaml`).
+    code      groups of name pieces: interpreter code that holds every piece of one group names it.
+    why       one line: what a write there would do.
 """
 
 #: Where each `folder` of `FILES` is, and the line the README puts above its files.
 FOLDERS = (
     {"folder": "plugin-data", "path": "<profile>/plugin-data/emporia/",
      "says": "`plugin-data/emporia/`, the plugin's own data folder. The key guard refuses an agent's tools any command "
-             "or code that names a path under it, or runs inside it, unless a plain reader leads it (`cat`, `grep`, "
-             "`ls`, `tail`: reading stays free), and any file tool aimed at it. It reads the direct forms; against a "
-             "path built at run time (an environment variable and string pieces joined in code) it is a speed bump, "
-             "and for an agent that has a terminal (the developer role; the marketplace role has none) the wall is a "
-             "separate OS user for that shell (`logs/` holds the bridge's message log, outside the keys folder, so a "
-             "key backup never sweeps it up)"},
+             "or code that names a path under it, or runs inside it, unless the whole command is a plain reader with "
+             "plain arguments (`cat`, `grep`, `ls`, `tail`, `jq` and the like, alone or piped into each other: "
+             "reading stays free), and any file tool aimed at it that is not one of Hermes's own reading tools. The "
+             "same rule keeps the profile's `config.yaml` and `cron/jobs.json` (the sanctioned way to change a "
+             "setting no guard holds is `hermes config set`). The direct forms are refused; against a path built at "
+             "run time (string pieces joined in a script file, a variable set in an earlier command) it is a speed "
+             "bump, and for an agent that has a terminal (the developer role; the marketplace role has terminal, "
+             "file and code tools off) the wall is a separate OS user for that shell (`logs/` holds the bridge's "
+             "message log, outside the keys folder, so a key backup never sweeps it up)"},
     {"folder": "keys", "path": "<profile>/home/.hermes/keys/",
      "says": "the keys folder (`<profile>/home/.hermes/keys/`, or where `EMPORIA_KEYS_DIR` points), which the key "
              "guard keeps from the agent's tools altogether. Beside the keys it holds what the agent's own client "
@@ -58,6 +76,24 @@ FOLDERS = (
      "says": "`<profile>/scripts/`, only when the person turns rounds or notices on"},
     {"folder": "profile", "path": "<profile>/",
      "says": "elsewhere in the profile"},
+)
+
+PLACES = (
+    {"place": "keys", "at": ("home/.hermes/keys",), "folder": True, "read": False, "above": False,
+     "tails": (".hermes/keys",), "within": (), "hints": (), "code": (),
+     "why": "the agent's keys: never read, printed or changed by its own tools"},
+    {"place": "config", "at": ("config.yaml", "config.yml"), "folder": False, "read": True, "above": True,
+     "tails": ("config.yaml", "config.yml"), "within": ("profiles", ".hermes"),
+     "hints": ("config.yaml", "config.yml"), "code": (("config.yaml",), ("config.yml",)),
+     "why": "Hermes's settings for the profile: approvals, hooks, toolsets, the plugin lists (`CONFIG_KEYS`)"},
+    {"place": "jobs", "at": ("cron/jobs.json",), "folder": False, "read": True, "above": True,
+     "tails": ("cron/jobs.json",), "within": (), "hints": ("jobs.json",), "code": (("jobs.json",),),
+     "why": "the profile's scheduled jobs: a job written here runs later outside every guard, and Emporia's own "
+            "jobs could be rewritten or removed"},
+    {"place": "data", "at": ("plugin-data/emporia",), "folder": True, "read": True, "above": True,
+     "tails": ("plugin-data/emporia",), "within": (), "hints": ("plugin-data",),
+     "code": (("plugin-data", "emporia"), ("plugin", "data", "emporia")),
+     "why": "the guards' own memory and the runtime: a rewritten file loosens a guard after the next restart"},
 )
 
 CONFIG_KEYS = (

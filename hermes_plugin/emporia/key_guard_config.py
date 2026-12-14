@@ -388,14 +388,30 @@ def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict, pers
         return blocked
 
 
-def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dict, person: dict | None = None) -> dict | None:
+def _own_paths(args: dict) -> list[str]:
+    return [p for key in ("path", "file_path") if isinstance(args.get(key), str) for p in [args[key]]]
+
+
+def names_config(paths, args: dict, workdir: str) -> bool:
+    """Whether a file tool's paths, or a V4A header of its patch, name a config.yaml (by the name, or where a link
+    leads): the calls `file_edit` works out."""
+    if any(_NAME.search(p.strip()) or _NAME.search(_real(p, workdir)) for p in paths):
+        return True
+    patch = args.get("patch")
+    return isinstance(patch, str) and any(m and _NAME.search(m.group(m.lastindex).strip()) for line in patch.split("\n")
+                                          for m in (_HEADER.match(line), _MOVE_TO.match(line)))
+
+
+def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dict, person: dict | None = None,
+              paths: list[str] | None = None) -> dict | None:
     """The block for a file-write tool whose result changes Emporia's entries (`blocked`) or the person's own keys
-    (`person`, default `blocked`) in a config.yaml, else None."""
+    (`person`, default `blocked`) in a config.yaml, else None. `paths`: the tool's path arguments under any name
+    (`key_guard_shape.paths_of`: `filename`, `destination`, `paths`, nested ones); by default `path` and `file_path`."""
     person = person or blocked
     if tool_name not in file_tools:
         return None
     unchecked = {"action": "block", "message": CONFIG_UNCHECKED}
-    paths = [p for key in ("path", "file_path") if isinstance(args.get(key), str) for p in [args[key]]]
+    paths = _own_paths(args) if paths is None else list(paths)
     try:
         effects = []
         for path in paths:

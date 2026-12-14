@@ -1,0 +1,1087 @@
+"""The key guard's rule for a protected place: an allowlist grammar (review of int-217).
+
+Three reviews in a row found shell spellings past a rule that worked out WHAT a command does: first a list of write
+verbs, then a list of readers with their writing flags. What a shell command does cannot be worked out completely,
+so this rule does not try. It asks two questions that can be answered:
+
+* `names_protected`: does the call NAME a protected place (`guard_facts.PLACES`: the plugin's data folder, the
+  profile's `config.yaml`, its `cron/jobs.json`, the keys folder), in any form? Conservative and textual: a path
+  under a place, a glob, brace or variable word that could become one, a folder that holds one, a `cd` toward one,
+  the place's name pieces in interpreter code. When in doubt, yes. No glob is walked on the disk.
+* `simple_reader`: is the WHOLE call one of a few plain reading shapes? Strict: every statement starts with a
+  command of `READERS`, with only the flags its row lists and plain words for arguments. Anything else is not.
+
+A terminal or code call that names a place and is not a simple reader is refused, whatever it does. A place whose
+row says `read: False` (the keys) is refused to readers too. A file tool is a reader only when its exact name is in
+`READ_TOOLS`; any other tool is judged by every path-like argument it carries (`path_values`).
+
+What this cannot see, and so stays a speed bump: a path built at run time (pieces joined inside a script file, a
+variable or a working folder set by an earlier call), a script written to a file and run later, state an earlier
+call left in a long-lived shell (a function or a PATH entry that replaces `cat`). The wall for an agent with a
+terminal is a separate OS user.
+
+Linear time, bounded work: a text past `MAX_TEXT` characters or `MAX_WORDS` words is not read word by word; it is
+refused when it holds a place's name at all (`_coarse`).
+
+Self-contained: imports nothing from Emporia or the rest of the plugin (loaded as a package module or a bare file).
+"""
+
+from __future__ import annotations
+
+import os
+import posixpath
+import re
+import shlex
+import unicodedata
+from fnmatch import fnmatchcase
+from typing import Any
+from urllib.parse import unquote
+
+MAX_TEXT = 65536        # characters of one text read word by word
+MAX_WORDS = 4096        # words of one call read one by one
+MAX_DEPTH = 3           # a quoted word that is itself a command line or code is read again, this deep
+MAX_RESOLVE = 128       # paths followed through links for one call
+MAX_PATTERN = 512       # characters of a glob word matched part by part
+MAX_READER = 8192       # characters of a call that may be a simple reader
+MAX_VALUES = 2048       # argument values of one tool call read one by one
+_ANY = "\x00"           # in a path: a part nobody can know (a variable, a substitution, a long brace list)
+_TICK = "\x60"          # a backquote (spelled so: Hermes's install scan reads one in a source file as a subshell)
+
+#: Hermes's own file-reading tools (tools/file_tools.py: `read_file`, `search_files`) and the reading tools of the
+#: reference filesystem MCP server under the name Hermes gives them (`mcp__filesystem__NAME`). A tool is a reader
+#: only by its exact name: a name pattern let a "reader" with an output argument through (review S-4).
+READ_TOOLS = frozenset({"read_file", "search_files"} | {"mcp__filesystem__" + name for name in (
+    "read_file", "read_text_file", "read_media_file", "read_multiple_files", "list_directory",
+    "list_directory_with_sizes", "directory_tree", "search_files", "get_file_info", "list_allowed_directories")})
+#: Argument names: a command line, code, the folder a call runs in, and what a tool writes or searches for.
+SHELL_KEYS = frozenset({"command", "cmd", "argv"})
+CODE_KEYS = frozenset({"code", "script"})
+CWD_KEYS = frozenset({"workdir", "cwd"})
+CONTENT_KEYS = frozenset({"content", "text", "new_string", "new_str", "old_string", "old_str", "file_text", "patch", "data",
+                          "input", "body", "message", "description", "title", "prompt", "query", "pattern", "regex"})
+
+
+# -- the places ---------------------------------------------------------------------------------------------------------
+def _homes() -> tuple[list[str], list[str]]:
+    """(the Hermes homes this process may be, the root installs they lie in), each as written and as it resolves."""
+    homes: list[str] = []
+    for raw in (os.environ.get("HERMES_HOME"), "~/.hermes"):
+        if raw:
+            path = os.path.normpath(os.path.expanduser(raw.replace("\0", "")))
+            homes += [path, os.path.realpath(path)]
+    homes = list(dict.fromkeys(homes))
+    roots = [os.path.dirname(os.path.dirname(h)) for h in homes if os.path.basename(os.path.dirname(h)) == "profiles"]
+    return homes, list(dict.fromkeys(roots))
+
+
+class _Place:
+    __slots__ = ("name", "folder", "read", "above", "paths", "tails", "tail", "within", "hints", "code", "writable")
+
+    def __init__(self, row: dict, writable: tuple[str, ...]) -> None:
+        self.name, self.folder, self.read = str(row["place"]), bool(row["folder"]), bool(row["read"])
+        self.above, self.within = bool(row.get("above")), tuple(row.get("within") or ())
+        self.hints, self.code = tuple(row.get("hints") or ()), tuple(tuple(g) for g in row.get("code") or ())
+        self.paths: list[str] = []
+        self.tails = tuple(str(t).lower() for t in row.get("tails") or ())
+        tails = "|".join(re.escape(t) for t in self.tails)
+        self.tail = re.compile(r"(?:^|/)(?:" + tails + r")" + (r"(?:/|$)" if self.folder else r"$")) if tails else None
+        self.writable = writable if self.name == "data" else ()
+
+    def frees(self, below: str) -> bool:
+        """A path below the folder that a row of `guard_facts.FILES` gives to the agent (none today)."""
+        below = below.strip("/")
+        return bool(below) and any(fnmatchcase(below, w) or fnmatchcase(below.split("/")[0], w) for w in self.writable)
+
+
+class Places:
+    """The protected places as this process sees them: each row with its paths under every Hermes home, the folders
+    that hold it, and the names that give it away. Built once a call (the homes come from the environment)."""
+
+    def __init__(self, rows, writable: tuple[str, ...] = ()) -> None:
+        self.homes, self.roots = _homes()
+        self.rows = [_Place(row, tuple(writable)) for row in rows]
+        self.exact: dict[str, list[tuple[_Place, str]]] = {}
+        self.under = [h.lower() + "/" for h in self.homes]
+        keys_dir = os.environ.get("EMPORIA_KEYS_DIR", "")
+        for place, row in zip(self.rows, rows, strict=True):
+            for base in [*self.homes, *self.roots]:
+                for at in row["at"]:
+                    self._add(place, base, posixpath.join(base, at))
+            if place.name == "keys" and keys_dir:
+                path = os.path.normpath(os.path.expanduser(keys_dir.replace("\0", "")))
+                for each in (path, os.path.realpath(path)):
+                    self._add(place, "", each)
+        self.names = [p.name for p in self.rows]
+        self.readable = frozenset(p.name for p in self.rows if p.read)
+
+    def _add(self, place: _Place, base: str, path: str) -> None:
+        low = path.lower()
+        if low not in place.paths:
+            place.paths.append(low)
+        self.exact.setdefault(low, []).append((place, "at"))
+        if not place.above or not base:
+            return
+        folder = posixpath.dirname(path)
+        while len(folder) > len(base):                       # the folders between the home and the place
+            self.exact.setdefault(folder.lower(), []).append((place, "inner"))
+            folder = posixpath.dirname(folder)
+        outer = [base]                                       # the home, and what holds it up to the install's root
+        for root in self.roots:
+            if base.startswith(root + "/"):
+                outer += [posixpath.join(root, "profiles"), root]
+        for each in outer:
+            self.exact.setdefault(each.lower(), []).append((place, "outer"))
+
+    # -- one path ---------------------------------------------------------------------------------------------------
+    def plain(self, path: str, cd: bool = False) -> set[str]:
+        """The places a plain path names (lower case, absolute or not, already normalized). `cd`: it is where a `cd`
+        goes, and a `cd` into the home or above it names nothing by itself."""
+        hits: set[str] = set()
+        for place, kind in self.exact.get(path, ()):
+            if kind != "outer" or not cd:
+                hits.add(place.name)
+        for place in self.rows:
+            if place.name in hits:
+                continue
+            if place.folder:
+                for at in place.paths:
+                    if path.startswith(at + "/") and not place.frees(path[len(at) + 1:]):
+                        hits.add(place.name)
+                        break
+            m = place.tail.search(path) if place.tail and place.name not in hits else None
+            if m and (not place.within or self._within(place, path)) and not (
+                    place.folder and place.frees(path[m.end():])):
+                hits.add(place.name)
+        return hits
+
+    def _within(self, place: _Place, path: str) -> bool:
+        return any(seg in place.within for seg in path.split("/")) or any(path.startswith(h) for h in self.under)
+
+    def pattern(self, pat: str) -> set[str]:
+        """The places a word with a glob or an unknown part can name: one it can match, a path under one, or (a
+        place with `above`) a folder that holds one. An unknown start is judged by the names left in the word."""
+        hits: set[str] = set()
+        literal = re.sub(r"[\x00*?\[\]]", "", pat)
+        unknown = _ANY in pat
+        cut = min((i for i in (pat.find(c) for c in (_ANY, "*", "?", "[")) if i >= 0), default=len(pat))
+        lit = pat[:cut]
+        toks = _glob_tokens(pat) if len(pat) <= MAX_PATTERN else None
+        segs = pat.split("/") if not unknown and len(pat) <= MAX_PATTERN else None
+        for place in self.rows:
+            if unknown and any(h in literal for h in place.hints):
+                hits.add(place.name)
+                continue
+            if pat.startswith(_ANY) or (unknown and not place.read):
+                continue                                 # what nothing reads is not refused on a guess (the keys' own rules read variables)
+            for at in place.paths:
+                if not (at.startswith(lit) or lit.startswith(at + "/")):
+                    continue
+                if toks is None or _glob_reaches(toks, at, place.folder, place.above):
+                    hits.add(place.name)                 # too long to match part by part: its literal start decides
+                    break
+            if place.name not in hits and segs and place.tail and (not place.within or self._within(place, lit)):
+                if _tail_glob(segs, place):
+                    hits.add(place.name)
+        return hits
+
+
+def places(rows, writable: tuple[str, ...] = ()) -> Places:
+    return Places(rows, writable)
+
+
+# -- a glob against a path ----------------------------------------------------------------------------------------------
+def _glob_tokens(pat: str) -> list[str]:
+    """A glob as tokens: a literal character, `?` (one character of a name; a `[...]` class reads as one too), `*` (a
+    run inside a name) and `_ANY` (any run, slashes too)."""
+    out: list[str] = []
+    i, n = 0, len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "[":
+            j = pat.find("]", i + 2)
+            if j > 0:
+                out.append("?")
+                i = j + 1
+                continue
+        if c in ("*", _ANY) and out and out[-1] == c:
+            i += 1
+            continue
+        out.append("*" if c == "*" else "?" if c == "?" else c)
+        i += 1
+    return out
+
+
+def _closure(states: set[int], toks: list[str]) -> set[int]:
+    todo = list(states)
+    while todo:
+        s = todo.pop()
+        if s < len(toks) and toks[s] in ("*", _ANY) and s + 1 not in states:
+            states.add(s + 1)
+            todo.append(s + 1)
+    return states
+
+
+def _glob_step(states: set[int], toks: list[str], ch: str) -> set[int]:
+    new: set[int] = set()
+    for s in states:
+        if s >= len(toks):
+            continue
+        tok = toks[s]
+        if tok == _ANY or (tok == "*" and ch != "/"):
+            new.add(s)
+        elif tok == ch or (tok == "?" and ch != "/"):
+            new.add(s + 1)
+    return _closure(new, toks)
+
+
+def _glob_reaches(toks: list[str], path: str, folder: bool, above: bool) -> bool:
+    """Whether the glob can match `path`, a path under it (`folder`), or a folder that holds it (`above`). The glob is
+    followed along the path once: the work is the path's length times the states alive, at most the glob's length."""
+    states = _closure({0}, toks)
+    end, last = len(toks), len(path) - 1
+    for i, ch in enumerate(path):
+        states = _glob_step(states, toks, ch)
+        if not states:
+            return False
+        if above and end in states and i < last and path[i + 1] == "/":
+            return True
+    if end in states:
+        return True
+    return folder and bool(_glob_step(states, toks, "/"))
+
+
+def _name_matches(glob: str, name: str) -> bool:
+    toks = _glob_tokens(glob)
+    states = _closure({0}, toks)
+    for ch in name:
+        states = _glob_step(states, toks, ch)
+        if not states:
+            return False
+    return len(toks) in states
+
+
+def _tail_glob(segs: list[str], place: _Place) -> bool:
+    """A glob whose parts can spell one of the place's tails in a home this process does not know
+    (`/srv/x/plug*/emporia/f`). Parts of only wildcards do not count: they match nearly everything."""
+    for tail in place.tails:
+        want = tail.split("/")
+        spans = range(len(segs) - len(want) + 1) if place.folder else [len(segs) - len(want)]
+        for i in spans:
+            if i < 0:
+                continue
+            window = segs[i:i + len(want)]
+            if all(not s.strip("*?[]") for s in window):
+                continue
+            if all(_name_matches(s, w) for s, w in zip(window, want, strict=True)):
+                return True
+    return False
+
+
+# -- the shell's words --------------------------------------------------------------------------------------------------
+class _Word:
+    """One shell word: `value` as the shell reads it; `live`, the text of its unquoted and double-quoted parts (where
+    the shell still expands) and `bare`, of its unquoted parts only, each with `\\x1f` for what the quotes hid;
+    `plain`: no quote or backslash at all; `esc`: a backslash or an ANSI-C quote was used."""
+    __slots__ = ("value", "live", "bare", "plain", "esc", "start")
+
+    def __init__(self, value: str, live: str, bare: str, plain: bool, esc: bool, start: int) -> None:
+        self.value, self.live, self.bare, self.plain, self.esc, self.start = value, live, bare, plain, esc, start
+
+
+class _Op:
+    """An operator: a separator (`;`, `&&`, `||`, `|`, a line end), a bracket, or a redirect with its `fd`."""
+    __slots__ = ("op", "fd")
+
+    def __init__(self, op: str, fd: str = "") -> None:
+        self.op, self.fd = op, fd
+
+
+_RUN = re.compile(r"""[^ \t\r\n'"\\;&|()<>]+""")
+_DQ_RUN = re.compile(r'[^"\\]+')
+_ANSI_BODY = re.compile(r"(?:[^'\\]|\\.)*", re.S)
+_ANSI_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|(.))", re.S)
+_HID = "\x1f"
+
+
+def _ansi(body: str) -> str:
+    def char(m: re.Match) -> str:
+        for k, base in ((1, 16), (2, 16), (3, 16), (4, 8)):
+            if m.group(k):
+                code = int(m.group(k), base)
+                return chr(code) if 0 < code < 0x110000 else " "
+        return {"n": "\n", "t": "\t", "r": "\r", "e": " ", "E": " ", "a": " ", "b": " ", "f": " ", "v": " "}.get(m.group(5), m.group(5))
+    return _ANSI_ESCAPE.sub(char, body)
+
+
+def _lex(text: str) -> tuple[list, bool]:
+    """(the words and operators of a shell text, whether a backslash stood outside a word). Lenient: a quote left open
+    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction)."""
+    toks: list = []
+    val: list[str] = []
+    live: list[str] = []
+    bare: list[str] = []
+    state = {"in": False, "plain": True, "esc": False, "start": 0, "stray": False}
+
+    def end() -> None:
+        if state["in"]:
+            toks.append(_Word("".join(val), "".join(live), "".join(bare), state["plain"], state["esc"], state["start"]))
+            val.clear()
+            live.clear()
+            bare.clear()
+            state.update({"in": False, "plain": True, "esc": False})
+
+    def begin(i: int) -> None:
+        if not state["in"]:
+            state["in"], state["start"] = True, i
+
+    i, n = 0, len(text)
+    while i < n:
+        m = _RUN.match(text, i)
+        if m:
+            begin(i)
+            s = m.group()
+            val.append(s)
+            live.append(s)
+            bare.append(s)
+            i = m.end()
+            continue
+        c = text[i]
+        if c in " \t\r":
+            end()
+            i += 1
+        elif c == "\n":
+            end()
+            toks.append(_Op("\n"))
+            i += 1
+        elif c == "'":
+            ansi = state["in"] and bool(bare) and bare[-1].endswith("$")
+            begin(i)
+            state["plain"] = False
+            if ansi:                                         # $'...': the shell decodes its escapes
+                for part in (val, live, bare):
+                    part[-1] = part[-1][:-1]
+                body = _ANSI_BODY.match(text, i + 1)
+                val.append(_ansi(body.group()))
+                state["esc"] = True
+                i = body.end() + 1
+            else:
+                j = text.find("'", i + 1)
+                j = n if j < 0 else j
+                val.append(text[i + 1:j])
+                i = j + 1
+            live.append(_HID)
+            bare.append(_HID)
+        elif c == '"':
+            begin(i)
+            state["plain"] = False
+            bare.append(_HID)
+            i += 1
+            while i < n and text[i] != '"':
+                run = _DQ_RUN.match(text, i)
+                if run:
+                    val.append(run.group())
+                    live.append(run.group())
+                    i = run.end()
+                    continue
+                state["esc"] = True                          # a backslash inside double quotes
+                nxt = text[i + 1:i + 2]
+                if nxt != "\n":
+                    val.append(nxt if nxt in ('"', "\\", "$", _TICK) else "\\" + nxt)
+                live.append(_HID)
+                i += 2
+            i += 1
+        elif c == "\\":
+            nxt = text[i + 1:i + 2]
+            if nxt and nxt != "\n":
+                begin(i)
+                val.append(nxt)
+                live.append(_HID)
+                bare.append(_HID)
+                state["plain"], state["esc"] = False, True
+            else:
+                state["stray"] = True                        # a line joined to the next, or a backslash at the end
+            i += 2
+        elif c in ";&|":
+            end()
+            two = text[i:i + 2]
+            if two in ("&&", "||", ";;", "|&", "&>"):
+                if two == "&>" and text[i + 2:i + 3] == ">":
+                    two = "&>>"
+                toks.append(_Op(two))
+                i += len(two)
+            else:
+                toks.append(_Op(c))
+                i += 1
+        elif c in "()":
+            end()
+            toks.append(_Op(c))
+            i += 1
+        else:                                                # < or >, with the digits glued before it as its fd
+            fd = ""
+            if state["in"] and state["plain"] and len(val) == 1 and val[0].isdigit():
+                fd = val[0]
+                val.clear()
+                live.clear()
+                bare.clear()
+                state["in"] = False
+            else:
+                end()
+            j = i + 1
+            while j < n and j < i + 3 and text[j] in "<>&|":
+                j += 1
+            toks.append(_Op(text[i:j], fd))
+            i = j
+    end()
+    return toks, bool(state["stray"])
+
+
+# -- names_protected ----------------------------------------------------------------------------------------------------
+_SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
+#: Words after which a statement's command word still follows: the shell's control words and an assignment.
+_KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
+#: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `${HOME:-x}` and the same of
+#: HERMES_HOME. Any other variable, substitution or `${...}` is a part nobody can know.
+_HOME_FORM = re.compile(r"\$(?:(HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(HOME|HERMES_HOME)(?::?[-=][^}]*)?\})")
+_UNKNOWN = re.compile(r"\$\{[^}]*\}?|\$[A-Za-z_]\w*|\$[0-9@*#?$!-]|\$")
+_BRACE = re.compile(r"\{([^{}]*)\}")
+_GLOB_CHARS = re.compile(r"[\x00*?\[]")
+_ESCAPES = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([0-7]{3}))")
+#: Interpreters: when one is a word of the call, the call's quoted text is code, and code that holds the name pieces
+#: of a place names it (`os.path.join(h, 'plugin-data', 'emporia')`). Kept as data: a word list, not a pattern.
+_INTERPRETERS = frozenset(("python ipython pypy node nodejs deno bun ruby irb perl php lua rscript julia osascript tclsh "
+                           "groovy jshell awk gawk mawk nawk sh bash zsh dash ksh fish eval").split())
+_VERSIONED = re.compile(r"[\d.]+$")
+_SQUASH = re.compile(r"[\s'\"+\\,]")
+_NET_QUOTES = re.compile(r"['\"\\]")
+_NET_SLASHES = re.compile(r"/(?:\.?/)+")
+_RESCAN = re.compile(r"[\s;|&()<>'\"\x60]")
+_CODEISH = re.compile(r"[^\w./~:@%+=,-]")
+_COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]*[*?\[{$~][^\s'\"<>|;&()=,:\x60]*")
+
+
+def _fill(piece: str) -> str:
+    """`piece` with `~` and the home forms filled in, and every other variable as `_ANY`."""
+    if piece.startswith("~"):
+        piece = os.path.expanduser(piece)
+    if "$" not in piece:
+        return piece
+
+    def home(m: re.Match) -> str:
+        name = m.group(1) or m.group(2)
+        value = os.path.expanduser("~") if name == "HOME" else os.environ.get("HERMES_HOME", "")
+        return value or _ANY
+    return _UNKNOWN.sub(_ANY, _HOME_FORM.sub(home, piece))
+
+
+def _braces(piece: str) -> list[str]:
+    """The words a brace list makes of `piece` (at most 16), else the list as a part nobody can know."""
+    if "{" not in piece:
+        return [piece]
+    done, todo = [], [piece]
+    while todo:
+        if len(done) + len(todo) > 16:
+            return [_BRACE.sub(_ANY, piece)]
+        word = todo.pop()
+        m = _BRACE.search(word)
+        if m is None or ("," not in m.group(1) and ".." not in m.group(1)):
+            done.append(word if m is None else word[:m.start()] + "\x02" + m.group(1) + "\x03" + word[m.end():])
+        elif ".." in m.group(1) and "," not in m.group(1):
+            done.append(word[:m.start()] + _ANY + word[m.end():])            # a range: {1..9}
+        else:
+            todo += [word[:m.start()] + item + word[m.end():] for item in m.group(1).split(",")]
+    return [w.replace("\x02", "{").replace("\x03", "}") for w in done]
+
+
+def _pieces(word: str) -> list[str]:
+    """The paths a word can carry: itself, each side of a backquote, a value after `=` (`of=P`, `--file=P`, `Q=P`),
+    the parts of a `host:path` or a list, a value glued to a short flag (`-oP`), a `file://` path, a `%2D` spelling."""
+    out = [word]
+    if _TICK in word:
+        out += [p for p in word.split(_TICK) if p]
+    for p in list(out):
+        if "=" in p and not p.startswith("="):
+            out.append(p.split("=", 1)[1])
+        if p.startswith("-") and not p.startswith("--") and len(p) > 2:
+            out.append(p[2:])
+        for sep in (":", ","):
+            if sep in p:
+                out += [q for q in p.split(sep, 8) if q]
+        if len(out) > 24:
+            break
+    more = []
+    for p in out:
+        q = p.strip("()[]{};,'\"@<>")
+        if q.lower().startswith("file://"):
+            q = q[7:]
+            q = q[q.find("/"):] if "/" in q else q
+        if "%" in q:
+            q = unquote(q)
+        if q != p:
+            more.append(q)
+    return list(dict.fromkeys(out + more))[:32]
+
+
+def _normal_pattern(pat: str) -> str:
+    """A glob path with `//`, `/./` and `..` undone; a `..` after a part nobody can know leaves only what is known."""
+    if ".." in pat.split("/"):
+        cut = pat.find(_ANY)
+        if cut >= 0 and ".." in pat[cut:].split("/"):
+            pat = pat[:cut + 1]
+    lead = "/" if pat.startswith("/") else ""
+    out: list[str] = []
+    for seg in pat.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == ".." and out and out[-1] != ".." and _ANY not in out[-1]:
+            out.pop()
+        elif seg != ".." or not lead:
+            out.append(seg)
+    return lead + "/".join(out)
+
+
+class _Scan:
+    """One call's reading: the places named so far, the folders a relative word may be relative to, and the budgets."""
+
+    def __init__(self, table: Places, cwd_hint: str) -> None:
+        self.table, self.hits = table, set()
+        hint = os.path.normpath(os.path.expanduser(cwd_hint.replace("\0", ""))) if cwd_hint else os.getcwd()
+        self.hint = hint
+        self.bases = [hint]
+        self.unknown_cwd = False
+        self.words, self.resolves, self.bare_resolves, self.interp = 0, MAX_RESOLVE, MAX_RESOLVE // 4, False
+        self.codeish: list[str] = []
+        for each in dict.fromkeys((hint, os.path.realpath(hint))):          # a call that runs inside a place names it
+            low = each.lower()
+            self.hits |= {p.name for p, kind in table.exact.get(low, ()) if kind == "at"}
+            self.hits |= {p.name for p in table.rows if p.folder and any(low.startswith(a + "/") for a in p.paths)}
+
+    # -- one word -----------------------------------------------------------------------------------------------------
+    def word(self, word: str, cd: bool = False) -> None:
+        for piece in _pieces(word):
+            if not piece or len(piece) > 4096 or (piece.startswith("-") and "/" not in piece):
+                continue
+            for each in _braces(_fill(piece)):
+                self.piece(each, cd)
+
+    def piece(self, p: str, cd: bool) -> None:
+        table = self.table
+        wild = bool(_GLOB_CHARS.search(p))
+        if p.startswith(_ANY):
+            self.hits |= table.pattern(_normal_pattern(p).lower())
+            return
+        cands = [p] if p.startswith("/") else [posixpath.join(b, p) for b in self.bases]
+        if not p.startswith("/") and self.unknown_cwd:
+            self.hits |= table.pattern((_ANY + "/" + _normal_pattern(p)).lower())
+        for cand in cands:
+            if wild:
+                self.hits |= table.pattern(_normal_pattern(cand).lower())
+                continue
+            path = posixpath.normpath(cand)
+            path = "/" + path.lstrip("/") if path.startswith("//") else path
+            found = table.plain(path.lower(), cd)
+            if not found and len(path) <= 1024 and "\n" not in path and self._may_resolve("/" in p):
+                real = os.path.realpath(path.replace("\0", ""))             # where a link leads (never a walk)
+                if real != path:
+                    found = table.plain(real.lower(), cd)
+            self.hits |= found
+
+    def _may_resolve(self, pathlike: bool) -> bool:
+        """The budget of paths followed through links: words with a slash first, bare words from a smaller one."""
+        if pathlike and self.resolves > 0:
+            self.resolves -= 1
+            return True
+        if not pathlike and self.bare_resolves > 0:
+            self.bare_resolves -= 1
+            return True
+        return False
+
+    # -- a text -------------------------------------------------------------------------------------------------------
+    def shell(self, text: str, depth: int = 0) -> None:
+        """Read `text` as shell words. A `cd` moves the folder later relative words are judged in (the last three are
+        kept, with the call's own); a word that holds a space or a separator is read again as a text of its own."""
+        toks, _ = _lex(text)
+        start, cd = True, False
+        for tok in toks:
+            if isinstance(tok, _Op):
+                if tok.op in _SEPARATORS:
+                    if cd:
+                        self.go_home()
+                    start, cd = True, False
+                continue
+            self.words += 1
+            if self.words > MAX_WORDS:
+                self.hits |= _coarse(text[tok.start:], self.table, self.hint)
+                return
+            value = tok.value
+            if cd:
+                if value.startswith("-") and value != "-":
+                    continue                                 # `cd -P DIR`, `cd -- DIR`
+                self.word(value, cd=True)
+                self.move(value)
+                cd = False
+                continue
+            if start and tok.plain and value in ("cd", "pushd"):
+                cd, start = True, False
+                continue
+            if start and tok.plain and value == "popd":
+                self.unknown_cwd = True
+            if not (start and (value in _KEEPS_START or _ASSIGNMENT.match(value))):
+                start = False
+            self.word(value)
+            base = value.rsplit("/", 1)[-1].lower()
+            if base in _INTERPRETERS or _VERSIONED.sub("", base) in _INTERPRETERS:
+                self.interp = True
+            if depth == 0 and (not tok.plain or _CODEISH.search(value)):
+                self.codeish.append(value)
+            if depth < MAX_DEPTH and _RESCAN.search(value):
+                self.shell(value, depth + 1)
+        if cd:
+            self.go_home()
+
+    def go_home(self) -> None:
+        self.bases = [self.hint, *self.bases[1:][-2:], os.path.expanduser("~")]      # a `cd` with no folder goes home
+
+    def move(self, target: str) -> None:
+        filled = _fill(target)
+        if target == "-" or _GLOB_CHARS.search(filled) or "{" in filled:
+            self.unknown_cwd = True
+            return
+        here = posixpath.normpath(posixpath.join(self.bases[-1], filled))
+        self.bases = [self.hint, *self.bases[1:][-2:], here]
+
+    def code(self, text: str) -> None:
+        """Interpreter code that holds every name piece of one of a place's groups names the place, however the
+        pieces are joined (`'plugin-' + 'data'`, `os.path.join(h, 'plugin-data', 'emporia')`, a `\\x2d`)."""
+        squashed = _SQUASH.sub("", _unescaped(text).lower())
+        for place in self.table.rows:
+            if any(all(piece in squashed for piece in group) for group in place.code):
+                self.hits.add(place.name)
+
+    def nets(self, text: str) -> None:
+        """A place's own path, or its tail, anywhere in the text with its quotes and backslashes taken out: a path
+        inside a string of code, a home with a space in it, a word the splitting above cut another way."""
+        flat = _NET_SLASHES.sub("/", _NET_QUOTES.sub("", text.lower()))
+        for place in self.table.rows:
+            if place.name in self.hits or place.writable:
+                continue
+            if any(at in flat for at in place.paths) or (not place.within and any(t in flat for t in place.tails)):
+                self.hits.add(place.name)
+
+
+def _unescaped(text: str) -> str:
+    """`\\x2d`, `\\u002d` and `\\055` (a code string's escapes) as the characters they stand for."""
+    if "\\" not in text:
+        return text
+
+    def char(m: re.Match) -> str:
+        code = m.group(1) or m.group(2)
+        value = int(code, 16) if code else int(m.group(3), 8)
+        return chr(value) if 0 < value < 0x110000 else m.group()
+    return _ESCAPES.sub(char, text)
+
+
+def _coarse(text: str, table: Places, hint: str) -> set[str]:
+    """What a text too long to read word by word names: a place whose path, tail, hint or holding folder is in it at
+    all, and a glob or variable word whose literal start can lead to one. One pass over the text for each name."""
+    low = text.lower()
+    flat = _NET_QUOTES.sub("", low)
+    hits: set[str] = set()
+    for place in table.rows:
+        names = [*place.paths, *place.hints, *place.tails]
+        if place.above:
+            names += [path for path, held in table.exact.items() if any(p is place for p, _ in held)]
+        if any(name in flat for name in names):
+            hits.add(place.name)
+    seen = 0
+    for m in _COARSE_WORD.finditer(low):
+        seen += 1
+        if seen > MAX_WORDS:
+            return hits | {table.names[-1]}                  # more such words than the cap: refused as the last place
+        word = _fill(m.group())
+        cut = _GLOB_CHARS.search(word.replace("{", _ANY))
+        lit = word[:cut.start()] if cut else word
+        if not lit.startswith("/"):
+            lit = posixpath.join(hint.lower(), lit)
+        for place in table.rows:
+            if any(at.startswith(lit) or lit.startswith(at + "/") for at in place.paths):
+                hits.add(place.name)
+    return hits
+
+
+def _variants(text: str):
+    """The text as written, with its compatibility characters folded (NFKC: a full-width letter), and with a code
+    string's escapes decoded."""
+    yield text
+    seen = {text}
+    for each in (unicodedata.normalize("NFKC", text), _unescaped(text)):
+        if each not in seen:
+            seen.add(each)
+            yield each
+
+
+def named(text: str, table: Places, cwd_hint: str = "", code: bool = False) -> frozenset[str]:
+    """The places a terminal text (or, `code`, a text of code) names."""
+    if not isinstance(text, str) or not text.strip():
+        return frozenset()
+    scan = _Scan(table, cwd_hint)
+    if len(text) > MAX_TEXT:
+        return frozenset(scan.hits | _coarse(text, table, scan.hint))
+    for each in _variants(text):
+        scan.bases, scan.unknown_cwd, scan.words = [scan.hint], False, 0
+        scan.shell(each)
+        scan.nets(each)
+        if code:
+            scan.code(each)
+    if scan.interp and not code:
+        scan.code(" , ".join(scan.codeish))
+    return frozenset(scan.hits)
+
+
+def names_protected(text: str, table: Places, cwd_hint: str = "") -> bool:
+    """Whether a terminal text names any protected place, in any form (see the module's text)."""
+    return bool(named(text, table, cwd_hint))
+
+
+# -- simple_reader ------------------------------------------------------------------------------------------------------
+def _row(short: str = "", valued: str = "", long: str = "", long_valued: str = "", operands: int = -1,
+         numeric: bool = False, free: bool = False, check: str = "") -> dict:
+    return {"short": frozenset(short), "valued": frozenset(valued), "long": frozenset("--" + w for w in long.split()),
+            "long_valued": frozenset("--" + w for w in long_valued.split()), "operands": operands, "numeric": numeric,
+            "free": free, "check": check}
+
+
+_HASHES = _row("bt", long="binary text tag")
+_GREP = _row("nirRlLcEFGPvwxhHoqsIazU", "ABCem",
+             "line-number ignore-case recursive dereference-recursive files-with-matches files-without-match count "
+             "extended-regexp fixed-strings basic-regexp perl-regexp invert-match word-regexp line-regexp no-filename "
+             "with-filename only-matching quiet silent no-messages text color colour null-data",
+             "color colour include exclude exclude-dir after-context before-context context regexp max-count")
+#: THE table of plain readers: the command word, and for each the only flags it may carry. `short`: letters that
+#: take no value (they may be bundled, `-la`); `valued`: letters whose value is the rest of the word or the next
+#: word; `long`: long flags, spelled in full (GNU's unique-prefix forms are not read: `--o` is no flag here);
+#: `long_valued`: long flags with `=VALUE` or the next word; `operands`: how many plain operands at most (-1: any);
+#: `numeric`: `-50` is a count; `free`: every word is an operand (`test`, `echo`); `check`: one more test by name.
+#: Left out on purpose, whatever their flags: `less`, `more`, `xxd`, `tee`, `awk`, `find`, `xargs`, `parallel`,
+#: `git`, `tar`, `ag`, `ack`, `zgrep`, every shell and interpreter, `cd`, `export`, and every wrapper (`env`,
+#: `command`, `builtin`, `exec`, `time`, `nohup`).
+READERS = {
+    "cat": _row("nAbsETvet", long="number show-all number-nonblank squeeze-blank show-ends show-tabs show-nonprinting"),
+    "tac": _row("br", "s"),
+    "nl": _row("p", "bnwsvihfl"),
+    "head": _row("qvz", "nc", "quiet silent verbose zero-terminated", "lines bytes", numeric=True),
+    "tail": _row("qvzfF", "nc", "quiet silent verbose zero-terminated follow retry", "lines bytes follow pid", numeric=True),
+    "grep": _GREP, "egrep": _GREP, "fgrep": _GREP,
+    "rg": _row("nilcFvwSsNHIuUx", "eABCgtm",
+               "line-number ignore-case smart-case case-sensitive files-with-matches count fixed-strings invert-match "
+               "word-regexp hidden no-ignore files no-heading heading no-line-number with-filename no-filename "
+               "line-regexp multiline",
+               "regexp after-context before-context context glob type max-count max-depth color"),
+    "ls": _row("laAhR1dtrSFGgopisnUXcu",
+               long="all almost-all human-readable recursive directory color colour group-directories-first classify si "
+                    "full-time reverse size inode numeric-uid-gid no-group",
+               long_valued="color colour time-style sort"),
+    "wc": _row("lwcmL", long="lines words bytes chars max-line-length"),
+    "stat": _row("Lft", "c", "dereference file-system terse", "format printf"),
+    "file": _row("biLhk", long="brief mime mime-type mime-encoding dereference no-dereference keep-going"),
+    "du": _row("shackmbLx", "d", "summarize human-readable all total apparent-size si bytes one-file-system", "max-depth"),
+    "df": _row("hkmTPi", long="human-readable portability inodes print-type"),
+    "md5sum": _HASHES, "sha1sum": _HASHES, "sha256sum": _HASHES, "sha512sum": _HASHES,
+    "diff": _row("urqNswbBiyac", "U",
+                 "unified recursive brief new-file report-identical-files ignore-all-space ignore-space-change "
+                 "ignore-blank-lines ignore-case side-by-side text color", "unified color"),
+    "cmp": _row("slb", "ni", "silent quiet verbose print-bytes"),
+    "cut": _row("sz", "dfcb", "only-delimited complement zero-terminated", "delimiter fields characters bytes output-delimiter"),
+    "sort": _row("nrufhVbgMRszcCdim", "kt",
+                 "numeric-sort reverse unique ignore-case human-numeric-sort version-sort stable check merge "
+                 "ignore-leading-blanks dictionary-order general-numeric-sort month-sort zero-terminated",
+                 "key field-separator"),
+    "uniq": _row("cdui", "fsw", "count repeated unique ignore-case", "skip-fields skip-chars check-chars", operands=0),
+    "tr": _row("dscCt", long="delete squeeze-repeats complement truncate-set1", operands=2),
+    "column": _row("tx", "sc", "table", "separator"),
+    "fold": _row("sb", "w", "spaces bytes", "width"),
+    "paste": _row("sz", "d", "serial", "delimiters"),
+    "comm": _row("123z"),
+    "rev": _row(),
+    "strings": _row("a", "nt", "all", "bytes radix"),
+    "od": _row("cbxodv", "AtjNw"),
+    "hexdump": _row("Ccbdoxv", "ns"),
+    "zcat": _row(), "bzcat": _row(), "xzcat": _row(),
+    "tree": _row("adfhpsugDC", "LIP", "dirsfirst noreport"),
+    "jq": _row("rcesSMCnajR", long="raw-output compact-output exit-status slurp sort-keys monochrome-output color-output "
+                                   "null-input ascii-output join-output raw-input tab stream seq",
+               long_valued="indent", check="jq"),
+    "yq": _row("rPCMeNyY", long="raw-output prettyPrint colors no-colors exit-status no-doc yaml-output unwrapScalar",
+               long_valued="output-format", check="yq"),
+    "sed": _row("nEr", "e", "quiet silent regexp-extended", "expression", check="sed"),
+    "echo": _row(free=True), "printf": _row(free=True, check="printf"),
+    "test": _row(free=True), "[": _row(free=True),
+    "true": _row(operands=0), "false": _row(operands=0), "pwd": _row("LP", operands=0),
+    "whoami": _row(operands=0), "id": _row("ugnGr", operands=1),
+    "date": _row("uR", "dr", "utc rfc-email", "date iso-8601 rfc-3339 reference"),
+    "sleep": _row(operands=1, check="sleep"),
+    "basename": _row("az", "s"), "dirname": _row("z"),
+    "realpath": _row("emLPqsz", long="canonicalize-existing canonicalize-missing logical physical quiet strip no-symlinks",
+                     long_valued="relative-to relative-base"),
+    "readlink": _row("femnqsvz", long="canonicalize canonicalize-existing canonicalize-missing no-newline"),
+}
+#: A sed script that only prints: an address or two (`N`, `$`, `N,M`, `N,+M`, `/re/`) and `p`. No `w`, `e`, `s`, `r`.
+_SED_RE = r"/(?:[^/\\\n]|\\[^\n])*/"
+_SED_PRINT = re.compile(r"(?:(?:\d+|\$|" + _SED_RE + r")(?:,(?:\d+|\$|\+\d+|" + _SED_RE + r"))?)?p")
+#: yq expressions that read another file or run something, in any spelling of the two yq programs.
+_YQ_REACH = re.compile(r"load|system|exec|eval-all|env", re.I)
+_SLEEP = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+#: The redirects a simple reader may carry: its output or errors to /dev/null, and its errors onto its output.
+_NULL = "/dev/null"
+#: An environment name whose assignment changes which program a command word runs or what a shell reads first.
+_ENV_HAZARD = re.compile(r"(?<![A-Za-z0-9_])(?:PATH|CDPATH|BASH_ENV|ENV)=")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_HOME_ONLY = re.compile(r"\$(?:(?:HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(?:HOME|HERMES_HOME)\})")
+_DEFINES = frozenset({"function", "alias"})
+
+
+def _plain_word(word: _Word) -> bool:
+    """A word the shell leaves as written: no backslash, no ANSI-C quote, no backquote, no `$` but the home forms,
+    no brace, no comment sign, and no glob that starts the word (one that expands to a name with a leading `-`)."""
+    if word.esc or _TICK in word.live or "$" in _HOME_ONLY.sub("", word.live):
+        return False
+    bare = word.bare
+    return not ("{" in bare or "}" in bare or bare[:1] in ("*", "?", "[", "#"))
+
+
+def _reader_args(spec: dict, words: list[_Word]):
+    """(operands, option values, flags seen) of a reader's words by its row, or None when a word is no flag of it."""
+    operands: list[str] = []
+    values: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    if spec["free"]:
+        return [w.value for w in words], values, seen
+    i, opts = 0, True
+    while i < len(words):
+        w = words[i].value
+        if opts and w == "--":
+            opts = False
+        elif opts and w.startswith("--"):
+            name, eq, value = w.partition("=")
+            if eq:
+                if name not in spec["long_valued"]:
+                    return None
+            elif name in spec["long"]:
+                seen.add(name)
+                i += 1
+                continue
+            elif name in spec["long_valued"] and i + 1 < len(words):
+                i += 1
+                value = words[i].value
+            else:
+                return None
+            seen.add(name)
+            values.append((name, value))
+        elif opts and w.startswith("-") and len(w) > 1:
+            if not (spec["numeric"] and w[1:].isdigit()):
+                j = 1
+                while j < len(w):
+                    c = w[j]
+                    if c in spec["short"]:
+                        seen.add(c)
+                        j += 1
+                    elif c in spec["valued"]:
+                        value = w[j + 1:]
+                        if not value:
+                            if i + 1 >= len(words):
+                                return None
+                            i += 1
+                            value = words[i].value
+                        seen.add(c)
+                        values.append((c, value))
+                        break
+                    else:
+                        return None
+        else:
+            operands.append(w)
+        i += 1
+    return operands, values, seen
+
+
+def _reader_statement(words: list[_Word]) -> bool:
+    head = words[0]
+    spec = READERS.get(head.value) if head.plain else None
+    if spec is None or not all(_plain_word(w) for w in words) or any(w.value in _DEFINES for w in words):
+        return False
+    parsed = _reader_args(spec, words[1:])
+    if parsed is None:
+        return False
+    operands, values, seen = parsed
+    if 0 <= spec["operands"] < len(operands):
+        return False
+    check = spec["check"]
+    if check == "sed":
+        scripts = [v for k, v in values if k in ("e", "--expression")]
+        if not scripts:
+            if not operands:
+                return False
+            scripts = operands[:1]
+        return bool(seen & {"n", "--quiet", "--silent"}) and all(_SED_PRINT.fullmatch(s) for s in scripts)
+    if check == "yq":
+        if operands and operands[0] in ("e", "eval"):
+            operands = operands[1:]
+        return not any(_YQ_REACH.search(w.value) for w in words[1:]) and not any(
+            o in ("ea", "eval-all", "shell-completion", "completion") for o in operands[:1])
+    if check == "jq":
+        return bool(operands)
+    if check == "printf":
+        return bool(operands) and not operands[0].startswith("-")
+    if check == "sleep":
+        return bool(operands) and bool(_SLEEP.fullmatch(operands[0]))
+    return True
+
+
+def simple_reader(text: str) -> bool:
+    """True only when the WHOLE call is a sequence (`;`, `&&`, `||`, a line end) or a pipe of statements that each
+    start with a command of `READERS`, written plainly, with only the flags of its row and plain words after it.
+    The only redirects are to /dev/null and `2>&1`. Everything else is False: an assignment before the command, a
+    path to the command, a wrapper, a substitution, a variable but the home forms, a here-document, a function or
+    an alias, a PATH-like assignment anywhere, a backslash outside single quotes."""
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_READER:
+        return False
+    if _CONTROL.search(text) or _ENV_HAZARD.search(text):
+        return False
+    toks, stray = _lex(text)
+    if stray or len(toks) > 1024:
+        return False
+    statement: list[_Word] = []
+    count, i, need = 0, 0, False                             # need: a `|`, `&&` or `||` waits for its next statement
+    toks.append(_Op("\n"))
+    while i < len(toks):
+        tok = toks[i]
+        i += 1
+        if isinstance(tok, _Word):
+            statement.append(tok)
+        elif tok.op in (";", "&&", "||", "|", "\n"):
+            if statement:
+                count += 1
+                if count > 64 or not _reader_statement(statement):
+                    return False
+                statement, need = [], tok.op in ("&&", "||", "|")
+            elif tok.op != "\n":
+                return False                                 # `| cat`, `;;`, a `;` with nothing before it
+        else:
+            target = toks[i] if i < len(toks) else None
+            i += 1
+            if not statement or not isinstance(target, _Word) or not target.plain:
+                return False
+            null = target.value == _NULL
+            if not ((tok.op in (">", ">>") and tok.fd in ("", "1", "2") and null) or (tok.op in ("&>", "&>>") and null)
+                    or (tok.op == ">&" and tok.fd == "2" and target.value == "1")):
+                return False
+    return count > 0 and not need
+
+
+# -- a tool call --------------------------------------------------------------------------------------------------------
+def path_values(args: Any, depth: int = 0, key: str = ""):
+    """(argument name, value) of every string a tool call carries, at any depth: nested maps and lists, whatever the
+    argument is called (`path`, `filename`, `destination`, `source`, `paths`, `input.path`, `pattern`, a list of
+    words). The name is the nearest map key. THE argument walker: the folder rule and the config rule both read it."""
+    if isinstance(args, str):
+        yield key, args
+    elif depth > 8:
+        return
+    elif isinstance(args, dict):
+        for k, v in args.items():
+            yield from path_values(v, depth + 1, str(k))
+    elif isinstance(args, (list, tuple)):
+        for v in args:
+            yield from path_values(v, depth + 1, key)
+
+
+def paths_of(args: dict, extra=()) -> list[str]:
+    """The path arguments of a file tool: every short one-line value that is neither a command, code, a working
+    folder nor a content (`CONTENT_KEYS`), then `extra` (the paths of a patch's headers)."""
+    out = []
+    for key, value in path_values(args):
+        if key in SHELL_KEYS or key in CODE_KEYS or key in CWD_KEYS or key in CONTENT_KEYS:
+            continue
+        value = value.strip()
+        if value and len(value) <= 4096 and "\n" not in value:
+            out.append(value)
+        if len(out) >= MAX_VALUES:
+            break
+    return [*out, *extra]
+
+
+def _command_texts(value: Any):
+    """A command argument's texts: a string, or a list of words (`cmd: ["rm", "x"]`) as the one line it runs as."""
+    if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
+        yield " ".join(shlex.quote(v) for v in value)
+    else:
+        for _, text in path_values(value):
+            yield text
+
+
+def _walk(args: Any, depth: int = 0, key: str = ""):
+    """("shell" | "code" | "value", argument name, text) of everything a tool call carries, at any depth: a command
+    and code are found under their names wherever they sit (`{"input": {"command": ...}}`); the folder a call runs
+    in is not a value."""
+    if isinstance(args, str):
+        yield "value", key, args
+    elif depth > 8:
+        return
+    elif isinstance(args, dict):
+        for k, v in args.items():
+            k = str(k)
+            if k in SHELL_KEYS or k in CODE_KEYS:
+                for text in _command_texts(v):
+                    yield ("shell" if k in SHELL_KEYS else "code"), k, text
+            elif k not in CWD_KEYS:
+                yield from _walk(v, depth + 1, k)
+    elif isinstance(args, (list, tuple)):
+        for v in args:
+            yield from _walk(v, depth + 1, key)
+
+
+def _value_names(scan: _Scan, value: str, whole_only: bool) -> None:
+    """A tool argument's value as ONE path (a space in it is part of the path), and, for an argument that is no
+    content, the nets over its text."""
+    text = value.strip()
+    if text and len(text) <= 4096 and "\n" not in text:
+        for each in _variants(text):
+            scan.word(each)
+    elif not whole_only and len(value) > MAX_TEXT:
+        scan.hits |= _coarse(value, scan.table, scan.hint)
+        return
+    if not whole_only:
+        scan.nets(value)
+
+
+def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=frozenset(), readers=READ_TOOLS,
+          extra_paths=()) -> frozenset[str]:
+    """The places this call is refused for (empty: the rule has nothing to say).
+
+    * a command (`command`, `cmd`, `argv`) that names a place and is not a simple reader: every place it names;
+      a simple reader: only the places nothing reads (the keys);
+    * code (`code`, `script`) that names a place: every place it names (code is never a simple reader);
+    * any other argument, by the tool: a reader (`readers`, exact names) is refused only the places nothing reads;
+      an editor (`editors`) is judged by its path arguments, its contents left alone; any other tool by every
+      argument (a content only when the whole of it is one path)."""
+    refuse: set[str] = set()
+    keep_reading = table.readable
+    scan = _Scan(table, cwd_hint)
+    scan.hits = set()                                        # a file tool does not run in the call's folder
+    is_editor = tool_name in editors
+    seen = 0
+    for kind, key, value in _walk(args):
+        seen += 1
+        if seen > MAX_VALUES:
+            scan.hits |= _coarse(value, table, scan.hint)
+        elif kind == "shell":
+            found = named(value, table, cwd_hint)
+            if found:
+                refuse |= found if not simple_reader(value) else found - keep_reading
+        elif kind == "code":
+            refuse |= named(value, table, cwd_hint, code=True)
+        elif not (is_editor and key in CONTENT_KEYS):
+            _value_names(scan, value, key in CONTENT_KEYS)
+    for path in extra_paths:
+        _value_names(scan, path, True)
+    refuse |= scan.hits - keep_reading if tool_name in readers else scan.hits
+    return frozenset(refuse)

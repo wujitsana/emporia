@@ -31,6 +31,7 @@ try:
     from . import key_guard_config as _config
     from . import guard_facts as _facts
     from . import job_call as _jobs
+    from . import key_guard_shape as _shape
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -47,6 +48,7 @@ except ImportError:                                  # loaded as a bare file (te
     _config = _sibling("key_guard_config")
     _facts = _sibling("guard_facts")
     _jobs = _sibling("job_call")
+    _shape = _sibling("key_guard_shape")
 
 _KEY_PATHS = re.compile(
     r"\.hermes/keys\b"                              # the keys folder
@@ -454,18 +456,28 @@ _REVIEW_WRITE = re.compile(r"(?<!\w)(?<!\w\.)(?:(?!background_review\b)\w++\.)*+
                            + _CONFIG_SET + r"[^\n]*\bbackground_review\b")
 # The plugin's state files are the guards' own memory (the notices on/off choice, the desktop marks, the live turns'
 # origin, the turn counter and its alerts, the X proofs): an agent that rewrites one loosens a guard after the next
-# restart. Two rules, both read from the rows of `guard_facts.FILES`:
-# - by folder (`_hermes.touches_data`): any command or code that names a path under `plugin-data/emporia/`, or runs
-#   inside it, and is not led by a plain reader (`_hermes.READERS`), whatever the file is called and whatever the verb;
-#   any tool that is not a known reader is judged by its path arguments. A hand-kept list of names missed seven files
-#   (2.1.3 audit N-1), and a list of verbs missed the verbs it did not know (2.1.3 review B1).
-# - by name, the older rule, kept as it was: a command or a file tool that names one of the `named` rows at all is
-#   refused, wherever the file lies (an old copy at the profile's root, a path the folder rule cannot resolve).
+# restart. Two rules:
+# - by place (`_protected`, the rows of `guard_facts.PLACES`, read by `key_guard_shape`): the folder
+#   `plugin-data/emporia/`, the profile's config.yaml, its cron/jobs.json and the keys folder. A terminal or code call
+#   that NAMES one, in any form, passes only when the whole call is a simple reader (an allowlist grammar); any tool
+#   that is not a reader by its exact name is judged by every path-like argument. A hand-kept list of names missed
+#   seven files (2.1.3 audit N-1), a list of verbs missed the verbs it did not know (2.1.3 review B1), and a list of
+#   readers missed the readers that write (review of int-217): what a command does is no longer worked out.
+# - by name, the older rule, kept as it was (the rows of `guard_facts.FILES`): a command or a file tool that names one
+#   of the `named` rows at all is refused, wherever the file lies (an old copy at the profile's root).
 _NOTICES_STATE = _hermes.named_files(_facts.FILES)
 _DATA_WRITABLE = _hermes.agent_writable(_facts.FILES)
-#: The tools whose path arguments the folder, plugin-file and config.yaml rules judge: the editors, and any tool that is
-#: not a known reader (`_hermes.is_reader_tool`): an MCP file tool with a `path` argument is judged like `write_file`.
-_WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS)
+#: The tools whose path arguments the plugin-file and job-script rules judge: the editors, and any tool that is no
+#: reader by its exact name (`key_guard_shape.READ_TOOLS`): an MCP file tool with a `path` is judged like `write_file`.
+_WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS, _shape.READ_TOOLS)
+
+
+def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
+    """The protected places (`guard_facts.PLACES`) this call is refused for: see `key_guard_shape.judge`."""
+    if _hermes.own_tool(tool_name):
+        return frozenset()                                 # Emporia's own tools are the runtime
+    table = _shape.places(_facts.PLACES, _DATA_WRITABLE)
+    return _shape.judge(tool_name, args, workdir, table, FILE_WRITE_TOOLS, extra_paths=_hermes.patch_paths(args))
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
 # a write to a config file that lists it as disabled is the person's, whatever tool wrote it.
 _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])|\bdisabled\b[\s\S]{0,200}?-\s*['\"]?emporia\b(?![._/-])",
@@ -790,13 +802,32 @@ def _normal(text: str) -> str:
     return text
 
 
+#: The `cd` targets a text is rewritten under, at most. Each one rewrites the rest of the text, so many of them made a
+#: long command quadratic (review S-9: 1,000 `cd` statements took 13 seconds). A target is kept once; past the cap
+#: only those that can start a guarded path are kept (`.hermes` + `keys`, `profiles` + `.signer`, ...: a pattern that
+#: fits inside one word matches in the text as written); and a text with more of those than the cap is not rewritten
+#: at all: it is refused as the keys (`_TOO_MANY_FOLDERS` is a text the key patterns match).
+_MAX_CD = 16
+_CD_REACH = re.compile(r"hermes|profiles|backends|agents|plugin-data|metamask|emporia|signer|\.\.", re.I)
+_TOO_MANY_FOLDERS = ".hermes/keys"
+
+
 def _variants(text: str, workdir: str = ""):
     """`text`, normalised, and each relative word after a `cd DIR` (or in `workdir`) as DIR/word."""
     yield text
     norm = _normal(text)
     if norm != text:
         yield norm
-    bases = [(m.group(2), m.end()) for m in _CD.finditer(norm)]
+    bases, seen = [], set()
+    for m in _CD.finditer(norm):
+        if m.group(2) not in seen:
+            seen.add(m.group(2))
+            bases.append((m.group(2), m.end()))
+    if len(bases) > _MAX_CD:
+        bases = [b for b in bases if _CD_REACH.search(b[0])]
+        if len(bases) > _MAX_CD:
+            yield _TOO_MANY_FOLDERS
+            return
     if workdir:
         bases.insert(0, (workdir, 0))
     for base, start in bases:
@@ -938,15 +969,22 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     # An edit it cannot work out waits until the specific settings rules below have named what it writes (both block;
     # the person reads the clearer reason), and is returned before any rule that could only ask.
     person = {"action": "block", "message": PERSON_SETTING}
-    if (cfg := _config.file_edit(tool_name, args, workdir, _WRITE_TOOLS, server, person)) \
+    # The protected places, read once (`_protected`). The editors (FILE_WRITE_TOOLS) keep one door to config.yaml: their
+    # edit is worked out and judged by what the file would hold (`file_edit`); every other tool or command that names
+    # the file and is no reader is refused below, and `hermes config set` of a key no row guards is the terminal's door.
+    refused = _protected(tool_name, args, workdir)
+    paths = _shape.paths_of(args)                          # the one argument walker: every path-like argument
+    if (cfg := _config.file_edit(tool_name, args, workdir, FILE_WRITE_TOOLS, server, person, paths)) \
             and cfg.get("message") != _config.CONFIG_UNCHECKED:
         return cfg
     if (edit := _config.terminal_edit(args, _split_statements, _spellings)):
         return server if edit == "server" else person
-    # Any terminal or code write to a Hermes profile's config.yaml, whatever it names (`sed -i 's/manual/off/' C`,
-    # `cp x C`, `: > C`, `rm C`): the file is the person's; `hermes config set` of a key no row guards is the door.
-    if _hermes.writes_profile_config(args, workdir, _split_statements, _spellings, _config.is_profile_file):
-        return person
+    if "keys" in refused:
+        return {"action": "block", "message": _hermes.KEYS}
+    if "config" in refused and not (tool_name in FILE_WRITE_TOOLS and _config.names_config(paths, args, workdir)):
+        return person                                      # an editor's edit of the file itself was judged just above
+    if "jobs" in refused:
+        return {"action": "block", "message": ROUNDS_SETTING}
     if _writes_setting(args, _MAINNET_WRITE):
         return {"action": "block", "message": PERSON_ONLY}
     if _writes_setting(args, _TURN_TOOLS_WRITE):
@@ -968,7 +1006,7 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     if any(_TEMPLATES_DIR.search(t) for t in _strings(args)) and (
             tool_name in FILE_WRITE_TOOLS or any(k in args for k in ("command", "cmd", "code", "script"))):
         return {"action": "block", "message": PERSON_SETTING}
-    if _hermes.touches_data(tool_name, args, workdir, _WRITE_TOOLS, _spellings, _split_statements, _DATA_WRITABLE):
+    if "data" in refused:
         return {"action": "block", "message": _hermes.DATA_FOLDER}
     if tool_name in FILE_WRITE_TOOLS:
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
