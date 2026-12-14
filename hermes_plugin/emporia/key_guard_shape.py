@@ -1453,7 +1453,7 @@ def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
             if seen > MAX_WORDS:
                 prose.hits |= _coarse(text, prose.table, "")
                 return
-            word = each.strip(_PROSE_EDGE)
+            word = each.lstrip(_PROSE_EDGE).rstrip(_PROSE_EDGE + ".!?")      # a sentence's own punctuation is no part of a path
             if word.upper().startswith("MEDIA:"):
                 word = word[6:].lstrip().strip(_PROSE_EDGE)
             if word:
