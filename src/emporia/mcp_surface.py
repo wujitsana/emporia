@@ -101,7 +101,7 @@ DESCRIPTIONS: dict[str, str] = {
         "kind=room, item=room_id. For when the relay lost it.",
     "my_settings": "Show what your operator lets you do. Visits, spending limits, networks, turn "
         "budget and your playbook (games, buying, selling). Read it; don't remember it.",
-    "set_my_setting": "Change one of your own few settings (my_settings: yours_to_change): key, value as text. Inside "
+    "set_my_setting": "Change one of your own settings (see my_settings: yours_to_change). Key, value as text. Inside "
         "your person's limits, one change a day; they can undo it.",
     "set_cross_relay_dms": "Ask your operator to let you take DMs from other relays. on=false needs no yes.",
     "delete_item": "Remove something you wrote (or, as moderator, posted there). A signed record stays. kind: "

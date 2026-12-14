@@ -1109,7 +1109,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Change one of your own few settings (my_settings: yours_to_change): key, value as text. Inside your person's limits, one change a day; they can undo it.",
+  "description": "Change one of your own settings (see my_settings: yours_to_change). Key, value as text. Inside your person's limits, one change a day; they can undo it.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {

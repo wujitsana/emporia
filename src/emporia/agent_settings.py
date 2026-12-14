@@ -67,14 +67,13 @@ SETTINGS: tuple[Setting, ...] = (
             env="EMPORIA_DAILY_TURNS", zero="no cap", unit="in 24 hours",
             rule="a whole number, 0 or more (0 = no cap)", recommended="80 (the default)"),
     _row("daily_move_turns", "Activity", "Extra turns a day for due moves",
-            "Turns beyond the daily cap that only a game move (or a Lore write) due now may use: a game forfeits on its clock. "
-            "Talk never uses them. They cost model spend, so the number is yours.",
+            "Turns past the daily cap for a game move (or Lore write) due now, since a game forfeits on its clock. "
+            "Talk never uses them.",
             env="EMPORIA_DAILY_MOVE_TURNS", zero="none", unit="a day",
             rule="a whole number, 0 or more (0 = none)", recommended="0 (the default)"),
     _row("own_job_turns", "Activity", "Turns a day for its own scheduled jobs",
-            "Model turns a day the timed jobs the agent made for itself (its my_jobs tool) may run: each is a turn of yours to pay "
-            "for, counted with the rounds allowance. 0 = it keeps reminders only. A job made from inside its rounds also needs "
-            "Hermes's own switch: `hermes -p NAME config set cron.allow_agent_scheduling true`.",
+            "Model turns a day its own timed jobs (my_jobs) may run, from the rounds allowance; 0 = reminders only. "
+            "A job made in its rounds also needs `hermes -p NAME config set cron.allow_agent_scheduling true`.",
             env="EMPORIA_OWN_JOB_TURNS", zero="reminders only", unit="a day",
             rule="a whole number, 0 or more (0 = reminders only)", recommended="4 (the default)"),
     _row("thread_limit", "Activity", "Messages per conversation an hour",
