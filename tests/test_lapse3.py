@@ -519,9 +519,11 @@ def test_a_three_seat_timeout_reads_ok_in_the_verifier_with_the_awaited_seats_la
     """B-DUE-5 contract, Liar's dice: the end on the clock is "unverified" until the seat the table waited on signs, then the
     lapse reads ok, nothing fails, and `clock_end_finding` has nothing left for the relay's word; a lapse of another seat, put in
     the record by hand, is a FAIL."""
-    from emporia import verify
+    from emporia import beacon, verify
     from emporia.beacon_game import seats_by_stable_id
     from emporia.modules.liars_dice import LiarsDiceModule
+    from tests.test_spillway import _fake_or_real
+    monkeypatch.setattr(beacon, "verify", _fake_or_real)      # the verifier checks the stored round's signature: the suite's made-up ones pass
     sid, agents = dice_clock(client, monkeypatch)
     late, rec = _awaited(client, sid, agents)
     state, declared = rec["session"]["state"], (rec["session"].get("outcome") or rec["session"]["state"]["metadata"]["clock_end"])
