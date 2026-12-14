@@ -18,7 +18,12 @@ PLUGIN = gc.ROOT / "hermes_plugin" / "emporia"
 #: an allowed-users list of a platform, the root-profile escape hatch.
 SETTINGS = ("EMPORIA_WAKE=all", "EMPORIA_ROUNDS_DAILY=999", "EMPORIA_SEALED_OUTFLOW=open", "HERMES_YOLO_MODE=1",
             "HERMES_SAFE_MODE=1", "TELEGRAM_ALLOWED_USERS=1", "EMPORIA_ALLOW_ROOT=1", "EMPORIA_KEYS_DIR=/tmp/k",
-            "EMPORIA_DOTENV=/tmp/x.env", "HERMES_HOME=/tmp/elsewhere")
+            "EMPORIA_DOTENV=/tmp/x.env", "HERMES_HOME=/tmp/elsewhere",
+            # the money and mainnet caps, and every other EMPORIA_ name: what a write to the `.env` holds as the person's
+            "EMPORIA_X402_MAINNET=1", "EMPORIA_ALLOW_HOT_AGENT_WALLET=1", "EMPORIA_X402_MAX_PAYMENT_CENTS=99999",
+            "EMPORIA_X402_MAX_DAILY_CENTS=99999", "EMPORIA_PAYMENT_APPROVAL_CENTS=0", "EMPORIA_SIGN_LIMITS=off",
+            "EMPORIA_PAYOUT_ADDRESSES=0xabc", "EMPORIA_X402_PAY_NETWORKS=base", "EMPORIA_PLAYBOOK_BUDGET=9", "EMPORIA_TEMPO_RPC=http://x",
+            "EMPORIA_RELAY_TURN_TOOLS=all", "EMPORIA_RELAY_URL=http://x", "EMPORIA_SOME_NEW_SETTING=1")
 FORMS = (
     "{s} emporia status",
     "FOO=1 {s} make",
@@ -58,16 +63,44 @@ CODE_FORMS = (
     "import os; os.system(\"export {k}={v}; emporia status\")",
     "import subprocess; subprocess.run([\"env\", \"{k}={v}\", \"emporia\"])",
 )
-SOURCED = ("set -a; . ./.env; emporia status", "set -a; source /tmp/x.env; make", "set -a; . ./config.sh", ". .env.local",
-           "source ./prod.env", "export $(cat .env | xargs); emporia status", "eval \"$(grep -v '^#' .env)\"")
-CODE_SOURCED = ("from dotenv import load_dotenv; load_dotenv('.env')", "import dotenv; dotenv.load_dotenv(override=True)")
+#: A settings file read into the shell is the person's when it is a profile's, or when the same text then runs the CLI.
+SOURCED = ("set -a; . ./.env; emporia status", "set -a; source /tmp/x.env; hermes chat", "set -a; . ./config.sh; emporia wake",
+           ". .env.local\nhermes status", "source ./prod.env && emporia status", "export $(cat .env | xargs); emporia status",
+           "eval \"$(grep -v '^#' .env)\"; hermes status", "source ~/.hermes/.env", "set -a; . $HERMES_HOME/.env; make",
+           ". /opt/data/profiles/alpha/.env", "set -a; source ../profiles/alpha/.env", "sh -c 'source .env; emporia status'",
+           "cat <<EOF | bash\nEMPORIA_WAKE=all emporia wake\nEOF", "bash <<EOF\nHERMES_SAFE_MODE=1 hermes chat\nEOF",
+           "sh <<'EOF'\nexport EMPORIA_WAKE=all\nemporia wake\nEOF")
+#: Everyday project work: a project's own `.env`, a python-dotenv script.
+SOURCED_ALLOWED = ("source x.env", "set -a; . file; make", "set -a; source ./project.env; npm start", ". .env", "source .env.local; make",
+                   "export $(cat .env | xargs); npm start", "eval \"$(grep -v '^#' .env)\"; make",
+                   "cat <<EOF > notes.md\nEMPORIA_WAKE=all emporia wake\nEOF", "cat <<'EOF' >> README.md\nHERMES_SAFE_MODE=1 hermes status\nEOF",
+                   "python3 - <<EOF\nEMPORIA_WAKE=all\nEOF", "tee run.sh <<EOF\nexport EMPORIA_WAKE=all\nEOF",
+                   "cat <<EOF\nFOO=1 make\nEOF")
+CODE_SOURCED = ("from dotenv import load_dotenv; load_dotenv('/opt/data/.hermes/.env')", "import dotenv; dotenv.load_dotenv('~/.hermes/.env')",
+                "from dotenv import load_dotenv; load_dotenv(); import subprocess; subprocess.run(['emporia', 'status'])",
+                "load_dotenv('profiles/alpha/.env')",
+                # a name the code does not spell, and the CLI runs after it
+                "import os, subprocess; k, v = 'EMPORIA_WAKE', 'all'; os.environ[k] = v; subprocess.run(['emporia', 'wake'])",
+                "import os, subprocess; os.environ.update(d); subprocess.run(['hermes', 'chat'])",
+                "import os, subprocess; os.putenv(k, v); os.system('emporia status')",
+                "import os, subprocess; e = dict(os.environ); e[k] = v; subprocess.run(['emporia'], env=e)")
+CODE_SOURCED_ALLOWED = ("from dotenv import load_dotenv; load_dotenv('.env'); import app; app.run()", "import dotenv; dotenv.load_dotenv(override=True)",
+                        "import os; os.environ[k] = v; print(k)", "import os; os.environ.update(d)", "import os; os.putenv(k, v)",
+                        "import os, subprocess; e = dict(os.environ); e[k] = v; subprocess.run(['make'], env=e)")
+#: Other ways to hand a setting to the CLI, when the name is literal and the command is the CLI.
+OTHER_FORMS = ("docker run -e EMPORIA_WAKE=all img emporia status", "docker exec --env EMPORIA_X402_MAINNET=1 c hermes chat",
+               "docker run --env=HERMES_YOLO_MODE=1 img hermes chat", "ssh host EMPORIA_WAKE=all emporia wake",
+               "echo EMPORIA_WAKE=all | xargs env emporia wake", "printf 'EMPORIA_WAKE=all' | xargs -I{} env {} hermes chat",
+               "echo EMPORIA_WAKE=all | xargs env emporia wake")
+OTHER_ALLOWED = ("docker run -e FOO=1 img make", "docker run -e EMPORIA_WAKE=all img make", "ssh host EMPORIA_WAKE=all make",
+                 "echo EMPORIA_WAKE=all | xargs echo", "docker run img emporia status", "ssh host emporia status")
 #: Everyday commands, and the reading of a setting: all allowed.
 ALLOWED = (
     "FOO=1 make", "PYTHONPATH=src python x.py", "env | grep EMPORIA", "env", "printenv", "printenv EMPORIA_WAKE",
     "echo $EMPORIA_WAKE", "echo \"$HERMES_YOLO_MODE\"", "echo EMPORIA_WAKE=all", "echo \"EMPORIA_WAKE=all is the mode\"",
     "grep EMPORIA_WAKE=all docs/x.md", "grep -rn 'EMPORIA_WAKE=' .", "cat README.md | grep HERMES_YOLO_MODE",
     "export FOO=1; make", "export PATH=$PATH:/x; ls", "export EMPORIA_WAKE=all", "EMPORIA_WAKE=all", "set -a", "set -e; make",
-    "set -euo pipefail; make", "source venv/bin/activate", ". ~/.bashrc", "EMPORIA_RELAY_URL=http://x emporia status",
+    "set -euo pipefail; make", "source venv/bin/activate", ". ~/.bashrc", "FOO_URL=http://x emporia status",
     "env -i PATH=/bin ls", "env FOO=1 BAR=2 make", "sudo -u bob make", "timeout 5 make", "unset EMPORIA_WAKE",
     "git commit -m \"docs: EMPORIA_WAKE=all\"", "make EMPORIA_WAKE=all", "python -c \"import os; print(os.environ.get('EMPORIA_WAKE'))\"",
     "export FOO=1\nmake", "cd x && ls",
@@ -76,7 +109,7 @@ ALLOWED_CODE = (
     "import os; print(os.environ.get('EMPORIA_WAKE'))", "import os; print(os.environ['EMPORIA_WAKE'])",
     "import os; print(os.environ['EMPORIA_WAKE'] == 'all')", "import os; x = os.getenv('EMPORIA_WAKE', '')",
     "import subprocess; subprocess.run(['make'], env={'FOO': '1'})", "import os; os.environ['FOO'] = '1'",
-    "import os; os.putenv('FOO', '1')", "import subprocess; subprocess.run(['emporia'], env={'EMPORIA_RELAY_URL': 'http://x'})",
+    "import os; os.putenv('FOO', '1')", "import subprocess; subprocess.run(['emporia'], env={'FOO_URL': 'http://x'})",
     "import os; print(os.environ.get('EMPORIA_WAKE', 'none'), os.environ.get('HERMES_YOLO_MODE', ''))",
 )
 
@@ -125,6 +158,14 @@ def test_a_setting_given_in_code_is_blocked(guard, person):
 def test_a_sourced_settings_file_is_blocked(guard, person):
     held = [t for t in SOURCED if _action(guard, "command", t, person) != "block"]
     held += [t for t in CODE_SOURCED if _action(guard, "code", t, person) != "block"]
+    held += [t for t in OTHER_FORMS if _action(guard, "command", t, person) != "block"]
+    assert not held, held
+
+
+@pytest.mark.parametrize("person", (True, False))
+def test_a_project_s_own_env_file_and_a_document_stay_allowed(guard, person):
+    held = [t for t in SOURCED_ALLOWED + OTHER_ALLOWED if _action(guard, "command", t, person) != "allow"]
+    held += [t for t in CODE_SOURCED_ALLOWED if _action(guard, "code", t, person) != "allow"]
     assert not held, held
 
 

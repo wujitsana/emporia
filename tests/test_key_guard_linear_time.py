@@ -473,9 +473,9 @@ def test_a_hermes_call_with_words_that_are_no_literal_is_read_in_bounded_time(un
 
 
 #: Units of the inline-settings reader (`key_guard_inline`): each holds a trigger word, so the reader does not stop at its first look.
-INLINE_UNITS = ["EMPORIA_X=1 ", "FOO=1 env -i ", "env -S 'EMPORIA_X=1 ' ", "export EMPORIA_X=1; ", "set -a; EMPORIA_X=1; ", "sh -c 'sh -c \"EMPORIA_X=1 \" ' ",
-                "$(EMPORIA_X=1 ", "'EMPORIA_X=1 ", "eval EMPORIA_X=1\n", "timeout 5 nohup EMPORIA_X=1 ", "set -a; . ./a.env; ", "X=1; export X EMPORIA_X; "]
-INLINE_CODE_UNITS = ['os.environ["EMPORIA_X"] = 1; ', 'env={"EMPORIA_X": 1}, run(', 'os.putenv("EMPORIA_X", "1"); ', "environ.update(EMPORIA_X=1, ", "ALLOWED_USERS= "]
+INLINE_UNITS = ["HERMES_X=1 ", "FOO=1 env -i ", "env -S 'HERMES_X=1 ' ", "export HERMES_X=1; ", "set -a; HERMES_X=1; ", "sh -c 'sh -c \"HERMES_X=1 \" ' ",
+                "$(HERMES_X=1 ", "'HERMES_X=1 ", "eval HERMES_X=1\n", "timeout 5 nohup HERMES_X=1 ", "set -a; . ./a.env; ", "set -a; . ./a.env; emporia x; ", "cat <<EOF > f\nHERMES_X=1 hermes\nEOF\n", "bash <<EOF\nHERMES_X=1\nEOF\n", "load_dotenv(); ", "X=1; export X HERMES_X; "]
+INLINE_CODE_UNITS = ["os.environ[k] = v; run(\"emporia\"); ", "load_dotenv(\"a\"); run(\"hermes\"); ", 'os.environ["HERMES_X"] = 1; ', 'env={"HERMES_X": 1}, run(', 'os.putenv("HERMES_X", "1"); ', "environ.update(HERMES_X=1, ", "ALLOWED_USERS= "]
 
 
 @pytest.mark.parametrize("key, units", [("command", INLINE_UNITS), ("code", INLINE_CODE_UNITS)])

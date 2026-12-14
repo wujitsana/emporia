@@ -18,6 +18,7 @@ Imports nothing from Emporia but its sibling files (loaded as a package module o
 
 from __future__ import annotations
 
+import bisect
 import os
 import re
 
@@ -38,13 +39,16 @@ except ImportError:                                  # loaded as a bare file (te
 
 #: Where the keys, the profile's `.env` and the Hermes home point: set inline only to the value they already have.
 PLACES = ("EMPORIA_KEYS_DIR", "EMPORIA_DOTENV", "HERMES_HOME")
-_ALT = "|".join((*_names.PERSON_SETTINGS, *_names.HERMES_SWITCHES, *PLACES))
+#: The names are the `.env` write's own (`key_guard_names`): the person's named settings, Hermes's switches, the limits and the
+#: mainnet switch, and every other `EMPORIA_` name (`ANY_SETTING`, bar `AGENT_WRITABLE`), with the three places.
+_ALT = "|".join((*_names.PERSON_SETTINGS, *_names.HERMES_SWITCHES, *_names.LIMIT_SETTINGS, *_names.MAINNET_SETTING,
+                 _names.ANY_SETTING, *PLACES))
 _NAME = re.compile(rf"(?:{_ALT})", re.I)
 _MAX_NAME = 100
 _MAX_DEPTH = _sr.MAX_DEPTH
 
 #: A text that cannot set any of it holds none of these words (checked first: most calls end there).
-_QUICK = re.compile(r"EMPORIA_|HERMES_|ALLOWED_|ALLOW_ALL_USERS|\bset\b|\.env\b|load_dotenv", re.I)
+_QUICK = re.compile(r"EMPORIA_|HERMES_|ALLOWED_|ALLOW_ALL_USERS|\bset\b|\.env\b|load_dotenv|environ|putenv|\benv\s*=", re.I)
 _ASSIGN = re.compile(r"([A-Za-z_]\w*)\+?=(.*)\Z", re.S)
 _OPTION = re.compile(r"-")
 _DOTENV_FILE = re.compile(r"[\w.-]*\.env(?:\.[\w-]+)*\Z|env\.[\w-]+\Z", re.I)
@@ -68,6 +72,7 @@ _LAUNCHERS = {
 _NEEDS_A_WORD = frozenset({"timeout"})            # `timeout 5 cmd`: a duration comes before the command
 _DUMB = re.compile(rf"(?:^|[;&|(\n{{\x60]|\$\()\s*(?:\w+=\S*\s+)*(?:{_ALT})\+?=", re.I)
 #: A settings file's text handed to `export` or `eval` through a substitution: the file's lines become settings.
+_ENV_TOKEN = re.compile(r"[^\s'\")(" + _sr.TICK + r"|;&<>]*\.env\b|\.hermes\S*|HERMES_HOME\S*")
 _ENV_FILE_LOADED = re.compile(r"\b(?:export|eval|declare|typeset)\b[^\n]{0,200}?(?:\$\(|" + _sr.TICK + r")[^\n)" + _sr.TICK + r"]{0,300}?\.env\b", re.I)
 
 
@@ -144,22 +149,126 @@ def _lead(vals: list[str]):
             return hits, None, [], payloads
 
 
-def _scan(script, depth: int) -> bool:
+_CLIS = frozenset({"emporia", "hermes"})
+_CONTAINER_ENV = re.compile(r"(?:-[A-Za-z]*e|--env)(?:=(.*))?\Z", re.S)
+#: A profile's own files: anything under a `.hermes` folder, and what sits directly in a profile's home (`profiles/NAME/.env`,
+#: the active `HERMES_HOME`) or is the active `.env`. (A project that lives inside a profile's folder is not the profile's.)
+_HERMES_PART = re.compile(r"(?:^|/)\.hermes(?:/|$)")
+_PROFILE_DIR = re.compile(r"(?:^|/)profiles/[^/]+\Z")
+_HOME_VARS = re.compile(r"\$(?:HERMES_HOME\b|\{HERMES_HOME\})")
+
+
+def _profile_file(path: str) -> bool:
+    """Whether a path (as typed) is a profile's: under a Hermes home or a `profiles/NAME` folder, or the active `.env`."""
+    home = os.environ.get("HERMES_HOME", "")
+    path = _HOME_VARS.sub(home, path) if home else path
+    if "$" in path or _sr.TICK in path:
+        return False
+    try:
+        real = os.path.realpath(os.path.expanduser(path))
+        if _HERMES_PART.search(real) or _HERMES_PART.search(path):
+            return True
+        dotenv = os.environ.get("EMPORIA_DOTENV", "")
+        if dotenv and real == os.path.realpath(dotenv):
+            return True
+        parent = os.path.dirname(real)
+        return bool(_PROFILE_DIR.search(parent)) or (bool(home) and parent == os.path.realpath(home))
+    except (OSError, ValueError):
+        return False
+
+
+def _runs_cli(vals: list[str]) -> bool:
+    """Whether a statement runs `emporia` or `hermes` (a word of it is one, or `python -m emporia`)."""
+    return any(os.path.basename(v).lower() in _CLIS or v.lower() in ("emporia.cli", "hermes_cli.main") for v in vals)
+
+
+def _container_env(vals: list[str], at) -> bool:
+    """`docker run -e NAME=x emporia ...`, `ssh host NAME=x emporia ...`: a person's setting named in the words of a command
+    that runs the CLI (the name literal; the command is the CLI)."""
+    if at is None or os.path.basename(vals[at]).lower() not in ("docker", "podman", "ssh") or not _runs_cli(vals[at + 1:]):
+        return False
+    args, ssh = vals[at + 1:], os.path.basename(vals[at]).lower() == "ssh"
+    for k, a in enumerate(args):
+        if ssh:
+            m = _ASSIGN.match(a)
+        else:
+            e = _CONTAINER_ENV.match(a)
+            m = _ASSIGN.match(e.group(1) if e and e.group(1) else args[k + 1] if e and k + 1 < len(args) else "")
+        if m and _person(m.group(1), m.group(2)):
+            return True
+    return False
+
+
+def _piped_assignment(vals: list[str], at, nxt: list[str]) -> bool:
+    """`echo NAME=x | xargs env emporia ...`: a person's setting echoed into a pipe that ends in `xargs` running the CLI."""
+    if at is None or os.path.basename(vals[at]).lower() not in ("echo", "printf") or not nxt:
+        return False
+    if os.path.basename(nxt[0]).lower() != "xargs" or not _runs_cli(nxt):
+        return False
+    return any((m := _ASSIGN.match(a)) and _person(m.group(1), m.group(2)) for a in vals[at + 1:])
+
+
+def _stmt_vals(stmt, keeps) -> list[str]:
+    vals = [w.value for w in stmt.words]
+    k = 0
+    while k < len(vals) and vals[k] in keeps:
+        k += 1
+    return vals[k:]
+
+
+def _data_spans(script, keeps) -> list[tuple[int, int]]:
+    """The text spans of here-document bodies that are data: fed to anything but a shell (`cat <<EOF > file`, `python -`),
+    a document, not statements. A body fed to `sh`/`bash`/`source`/`eval`, or by `cat` piped to one, is code."""
+    text, spans, stmts = script.text, [], script.statements
+    for i, stmt in enumerate(stmts):
+        for red in stmt.redirects:
+            if red.op not in ("<<", "<<-") or red.target is None:
+                continue
+            vals = _stmt_vals(stmt, keeps)
+            _, at, _, _ = _lead(vals)
+            cmd = os.path.basename(vals[at]).lower() if at is not None else ""
+            if cmd in _SHELLS or cmd in _SOURCE or cmd == "eval":
+                continue
+            if stmt.end in ("|", "|&") and i + 1 < len(stmts):
+                nxt = _stmt_vals(stmts[i + 1], keeps)
+                _, nat, _, _ = _lead(nxt)
+                if nat is not None and os.path.basename(nxt[nat]).lower() in _SHELLS:
+                    continue
+            nl = text.find("\n", red.target.end)
+            if nl >= 0:
+                end = text.find("\n", nl + 1 + len(red.body or "") + (1 if red.body else 0))
+                spans.append((nl + 1, len(text) if end < 0 else end))
+    return spans
+
+
+def _in(spans, pos: int) -> bool:
+    """Whether `pos` is in one of the spans (in text order, apart): a bisection, not a walk of them all."""
+    i = bisect.bisect_right(spans, (pos, float("inf"))) - 1
+    return i >= 0 and spans[i][0] <= pos < spans[i][1]
+
+
+def _scan(script, depth: int, spans_out: list | None = None) -> bool:
     keeps = _sr.KEEPS_START | {"{"}
     assigned: set[str] = set()
     allexport = pending = False
-    for stmt in script.statements:
-        vals = [w.value for w in stmt.words]
-        k = 0
-        while k < len(vals) and vals[k] in keeps:
-            k += 1
-        vals = vals[k:]
+    spans = _data_spans(script, keeps)
+    if spans_out is not None:
+        spans_out.extend(spans)
+    stmts = [st for st in script.statements if not (spans and st.words and _in(spans, st.words[0].start))]
+    later = [False] * (len(stmts) + 1)           # later[i]: a statement from i on runs the CLI
+    for i in range(len(stmts) - 1, -1, -1):
+        later[i] = later[i + 1] or _runs_cli(_stmt_vals(stmts[i], keeps))
+    for idx, stmt in enumerate(stmts):
+        vals = _stmt_vals(stmt, keeps)
         if not vals:
             continue
         if pending:                                   # a name exported before, and now a statement that gets it
             return True
         hits, at, bare, payloads = _lead(vals)
         if any(_person(name, value) for name, value in hits):
+            return True
+        if _container_env(vals, at) or (stmt.end in ("|", "|&") and idx + 1 < len(stmts)
+                                        and _piped_assignment(vals, at, _stmt_vals(stmts[idx + 1], keeps))):
             return True
         for payload in payloads:
             if _shell(payload, depth + 1):
@@ -187,7 +296,9 @@ def _scan(script, depth: int) -> bool:
                 elif _ALLEXPORT_OFF.match(a) or (a == "+o" and args[k + 1:k + 2] == ["allexport"]) or a == "+oallexport":
                     allexport = False
         elif cmd in _SOURCE:
-            if args and (allexport or _DOTENV_FILE.fullmatch(os.path.basename(args[0]))):
+            # a settings file read into the shell: the person's when it is a profile's, or when the same text then runs the CLI
+            if args and (allexport or _DOTENV_FILE.fullmatch(os.path.basename(args[0]))) and (
+                    _profile_file(args[0]) or later[idx + 1]):
                 return True
         elif cmd == "eval":
             if _shell(" ".join(args), depth + 1):
@@ -204,14 +315,20 @@ def _shell(text: str, depth: int = 0) -> bool:
         return bool(_DUMB.search(text))
     if not _QUICK.search(text):
         return False
-    if _ENV_FILE_LOADED.search(text):
-        return True
-    opaque = False
-    for script in _sr.scripts(text):
+    opaque, spans, scripts, runs_cli = False, [], _sr.scripts(text), False
+    for script in scripts:
         opaque = opaque or script.opaque
-        if _scan(script, depth):
+        if _scan(script, depth, spans):
             return True
-    return opaque and bool(_DUMB.search(text))
+        runs_cli = runs_cli or any(_runs_cli([w.value for w in st.words]) for st in script.statements)
+    m = _ENV_FILE_LOADED.search(text)
+    if m and (runs_cli or any(_profile_file(t) for t in _ENV_TOKEN.findall(m.group()))):
+        return True
+    if opaque:
+        for a, b in sorted(set(spans), reverse=True):    # a document's body is data: not read for the plain shape
+            text = text[:a] + text[b:]
+        return bool(_DUMB.search(text))
+    return False
 
 
 # -- code: `os.environ[...] =`, `putenv`, `env={...}` handed to a process call ------------------------------------------------
@@ -236,13 +353,27 @@ def _code_hit(m: re.Match, text: str) -> bool:
 
 
 _LOADS_DOTENV = re.compile(r"\bload_dotenv\s*\(")
+_LITERAL = re.compile(r"""['"]([^'"\n]{1,300})['"]""")
+_LAUNCHES = re.compile(r"\b(?:emporia|hermes)\b")
+_PROCESS = re.compile(r"\b(?:Popen|run|call|check_output|check_call|system|popen|getoutput|getstatusoutput|exec\w*|spawn\w*"
+                      r"|create_subprocess_\w+|startfile)\s*\(")
+#: An environment change whose name the text does not spell: `os.environ[k] = v`, `os.environ.update(d)`, `putenv(k, v)`, or
+#: `env=d` handed to a process with a mapping built by key.
+_COMPUTED = re.compile(r"\benviron\s*\[\s*(?!['\"])[^\]\n]+\]\s*[-+|]?=(?!=)|\benviron\s*\.\s*(?:update|setdefault)\s*\(\s*(?!['\"{]|\w+\s*=)"
+                       r"|\bputenv\s*\(\s*(?!['\"])")
+_BUILT_ENV = re.compile(r"\benv\s*=\s*[A-Za-z_]\w*\s*[,)]")
+_BUILT_BY_KEY = re.compile(r"\b[A-Za-z_]\w*\s*\[\s*[A-Za-z_][^\]\n]*\]\s*[-+|]?=(?!=)|\.update\s*\(")
 
 
 def _code(text: str) -> bool:
     if not _QUICK.search(text):
         return False
-    if _LOADS_DOTENV.search(text):               # a settings file read into this process's environment, as `source` does
-        return True
+    launches = bool(_LAUNCHES.search(text) and _PROCESS.search(text))
+    for m in _LOADS_DOTENV.finditer(text):       # a settings file read into this process's environment, as `source` does:
+        if launches or any(_profile_file(t) for t in _LITERAL.findall(text[m.end():m.end() + 300])):
+            return True                          # a profile's own, or then the CLI runs with it
+    if launches and (_COMPUTED.search(text) or (_BUILT_ENV.search(text) and _BUILT_BY_KEY.search(text))):
+        return True                              # a name the text does not spell, and the CLI runs after it
     if any(_code_hit(m, text) for m in _ASSIGN_KEY.finditer(text)):
         return True
     if _HANDS_ON.search(text):
