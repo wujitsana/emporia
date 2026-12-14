@@ -234,7 +234,7 @@ def holds(held: Held | None) -> bool:
     return held is not None and (held.n > 0 or held.more or bool(held.places))
 
 
-def canonical(name: str, relay_url: str = "") -> str:
+def agent_name(name: str, relay_url: str = "") -> str:
     from emporia import identity
     return identity._canonical_agent(name, relay_url)
 
@@ -263,11 +263,11 @@ _pending_lock = threading.Lock()
 def item_label(place: str, author: str, keys: Any, viewer: str, url: str = "") -> Held:
     """The label of one opened item: its author and its envelope's recipients, this agent left out."""
     url = url or relay_url()
-    me = canonical(viewer, url)
+    me = agent_name(viewer, url)
     names = [str(k) for k in keys] if isinstance(keys, (dict, list)) else []
     if author:
         names.append(str(author))
-    readers = sorted({c for c in (canonical(n, url) for n in names) if c and c != me})
+    readers = sorted({c for c in (agent_name(n, url) for n in names) if c and c != me})
     return Held(tuple(readers[:256]), (place_of(*place.split(":", 1)),) if ":" in place else (), False, 1)
 
 
@@ -393,7 +393,7 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
     if not _present(args, sink.fields, tool):
         return ""
     if sink.kind == DM:
-        to = canonical(str(args.get(sink.arg) or ""), url)
+        to = agent_name(str(args.get(sink.arg) or ""), url)
         if to and to in held.readers:
             return ""
         return "it in a message to someone who could not read it"
