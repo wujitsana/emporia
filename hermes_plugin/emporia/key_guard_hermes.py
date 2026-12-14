@@ -93,7 +93,7 @@ def _tokens(statement: str) -> list[str]:
 #: wherever the shell starts one (inside parentheses, braces, `if`, loops, `case`, a command substitution, after `!`). The one reader of
 #: the compound structure, so every Hermes rule below sees a command in any of those places as the plain command.
 compound = None
-#: Set by `key_guard` from `_shell.join_continuations`: a backslash at a line's end joins the next line, before any text is cut.
+#: Set by `key_guard` from `_shell.line_readings`: the readings of a text whose lines end in a backslash, before any text is cut.
 join_lines = None
 #: A word `hermes` anywhere in a text (not a part of a longer name, a path's folder or an option).
 _HERMES_WORD = re.compile(r"(?<![\w./-])hermes(?![\w-])", re.I)
@@ -107,7 +107,6 @@ _FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
 
 def _statements(text: str, split, shell: bool = True) -> list[str]:
     """The statements of a shell text: the splitter's, and every command of its compound structure (`compound`)."""
-    text = join_lines(text) if join_lines else text
     out = list(split(text))
     if shell and compound is not None:
         try:
@@ -286,9 +285,12 @@ def _with_unknown(stmt: str, rest: list[str], code: bool = False):
 
 def _reads_stdin(words: list[str], i: int) -> bool:
     """Whether the command at `words[i]` is a shell (or `source`/`.` of `/dev/stdin`) that runs the text it is given: a shell
-    with no `-c` and no script file (`sh`, `bash -s`, `bash -`), `source /dev/stdin`, `bash /dev/stdin`."""
+    with no `-c` and no script file (`sh`, `bash -s`, `bash -`), `source /dev/stdin`, `bash /dev/stdin`, or one that runs a process
+    substitution's output as a file."""
     head = words[i].rsplit("/", 1)[-1]
     rest = words[i + 1:]
+    if (head in _SHELLS or head in ("source", ".")) and any(w.startswith("<(") or "=<(" in w for w in words):
+        return True                                  # `bash <(echo ...)`, `source <(...)`, `BASH_ENV=<(...) bash -c :`: a file the shell runs
     if head in ("source", "."):
         return any(w in ("/dev/stdin", "/proc/self/fd/0", "/dev/fd/0", "-") for w in rest)
     if head not in _SHELLS:
@@ -307,8 +309,10 @@ def _piped_text(statements, split, depth: int, aliases, dynamic: bool):
     """The calls in text that is piped to a shell (`echo hermes backup | sh`, `printf 'hermes backup\\n' | bash -s`): when one
     statement of the text is a shell that reads its input, the words of each of the others, when they hold `hermes`, are shell text."""
     parsed = [_tokens(stmt) for stmt in statements]
-    if not any(_past_wrappers(w) < len(w) and _reads_stdin(w, _past_wrappers(w)) for w in parsed):
-        return
+    feeds = any(any("<(" in w for w in words) and any(w.rsplit("/", 1)[-1] in _SHELLS or w in ("source", ".") for w in words)
+                for words in parsed)
+    if not feeds and not any(_past_wrappers(w) < len(w) and _reads_stdin(w, _past_wrappers(w)) for w in parsed):
+        return                                       # (`feeds`: `timeout 5 bash <(echo ...)`, `BASH_ENV=<(echo ...) bash -c :`: a file a shell runs)
     for words in parsed:
         i = _past_wrappers(words)
         if i < len(words) and _reads_stdin(words, i):
@@ -607,20 +611,20 @@ def _names_hermes(plain: str) -> bool:
 
 def _calls(args: dict, split):
     for key in _CODE_ARGS:
-        for text in _texts(args.get(key)):
-            text = join_lines(text) if join_lines else text
-            plain = _despelled(text)
-            if "hermes" in plain.lower() or _names_hermes(plain):
-                dynamic = _names_hermes(plain)
-                code = key == "code"
-                for stmt, rest in _hermes_calls(_statements(text, split, not code), split, 0,
-                                                frozenset(_ALIAS.findall(plain)), dynamic and not code, not code, code):
-                    if not rest:
-                        yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
-                for filled in dict.fromkeys((_filled(text, False), _filled(text))):   # `h=hermes; $h config set ...`
-                    yield from _hermes_calls(_statements(filled, split, not code), split, 0,
-                                             frozenset(_ALIAS.findall(_despelled(filled))), dynamic and not code, not code, code)
-                    yield from _code_calls(filled, split, 0)
+        for raw in _texts(args.get(key)):
+            for text in (join_lines(raw) if join_lines else (raw,)):
+                plain = _despelled(text)
+                if "hermes" in plain.lower() or _names_hermes(plain):
+                    dynamic = _names_hermes(plain)
+                    code = key == "code"
+                    for stmt, rest in _hermes_calls(_statements(text, split, not code), split, 0,
+                                                    frozenset(_ALIAS.findall(plain)), dynamic and not code, not code, code):
+                        if not rest:
+                            yield stmt, rest           # the words as written (a `$` word is unknown whatever filling makes of it)
+                    for filled in dict.fromkeys((_filled(text, False), _filled(text))):   # `h=hermes; $h config set ...`
+                        yield from _hermes_calls(_statements(filled, split, not code), split, 0,
+                                                 frozenset(_ALIAS.findall(_despelled(filled))), dynamic and not code, not code, code)
+                        yield from _code_calls(filled, split, 0)
 
 
 def yolo(args: dict, split) -> dict | None:

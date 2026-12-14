@@ -680,7 +680,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         flush()
 
 
-#: Set by `key_guard` from `_shell.join_continuations` (this file imports no sibling).
+#: Set by `key_guard` from `_shell.line_readings` (this file imports no sibling).
 join_lines = None
 
 
@@ -692,8 +692,9 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
     out: list[str] = []
     if not isinstance(text, str):
         return out
-    for toks, _ in _readings((join_lines(text) if join_lines else text)[:MAX_TEXT]):
-        _commands(toks, out, depth)
+    for reading in (join_lines(text) if join_lines else (text,)):
+        for toks, _ in _readings(reading[:MAX_TEXT]):
+            _commands(toks, out, depth)
     return out
 
 

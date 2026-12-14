@@ -23,16 +23,18 @@ _LITERAL_LINE = re.compile(r"""(?m)^([ \t]*[fFrRbB]?(?:"[^"\n]*"|'[^'\n]*')[ \t]
 _ARGV_GROUP = re.compile(r"[\[(]\s*" + _ARGV_ITEM + r"(?:\s*,\s*" + _ARGV_ITEM + r")+\s*(?:,\s*)?[\])]")
 
 
-#: A backslash that is the last character of a line (an odd run of them before the line end: `\\\\` + newline is an escaped
-#: backslash, then a new line). The lookbehind keeps a search from starting inside a run, so the read is linear.
-_CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\r?\n")
+#: A backslash at the end of a line (any number of them: the old reading, kept so no spelling that was read before is let through).
+_CONTINUATION = re.compile(r"\\\r?\n")
 
 
-def join_continuations(text: str) -> str:
-    """`text` as the shell reads its lines: a backslash at a line's end joins the next line to it, with nothing between
-    (`her\\` newline `mes` is `hermes`). The one place the guard joins them: the statement splitter, the compound reader and the
-    Hermes reader all take their text through this."""
-    return _CONTINUATION.sub(r"\1", text) if "\\" in text else text
+def line_readings(text: str) -> tuple[str, ...]:
+    """The readings of `text` the guard cuts statements from: the text as the shell reads its lines, a backslash at a line's end
+    joining the next line to it with nothing between (`h\\` newline `ermes` is `hermes`), and the same with a blank between (`hermes\\`
+    newline `backup` is read as two words too: the careful direction). The one place a line is joined: the statement splitter, the
+    compound reader and the Hermes reader all take their text through this. A text with no such line is its own one reading."""
+    if "\\" not in text or not _CONTINUATION.search(text):
+        return (text,)
+    return tuple(dict.fromkeys((_CONTINUATION.sub("", text), _CONTINUATION.sub(" ", text))))
 
 
 def first_on_line(word: str, stop: str = r"\n") -> str:
@@ -144,12 +146,17 @@ def join_literals(text: str) -> str:
 
 @functools.lru_cache(maxsize=8)
 def split_statements(text: str) -> tuple[str, ...]:
+    """The shell statements of a text (`_split_statements`), of each reading of its continued lines (`line_readings`)."""
+    return tuple(dict.fromkeys(s for reading in line_readings(text) for s in _split_statements(reading)))
+
+
+def _split_statements(text: str) -> tuple[str, ...]:
     """The shell statements of a text: split at a newline, `;`, `&&`, `||`, `|` and a lone `&`. What sits inside
     quotes, `$(...)` or backticks stays in its statement (so an `sh -c "cd x; emporia ..."` or an
     `emporia $(echo wallet) mainnet` is still one statement: the safe direction). A quote left open ends at its line.
     `2>&1`, `&>` and `>|` are redirections, not separators. A comma between two display lines is a separator too.
     A tuple, so the one cached result is shared by every caller."""
-    text = join_literals(_LITERAL_LINE.sub(r"\1 ", join_continuations(text)))
+    text = join_literals(_LITERAL_LINE.sub(r"\1 ", text))
     commas = {m.start(1) for m in _LITERAL_COMMA.finditer(text)}
     statements, start, skip = [], 0, 0
     quote, depth, tick = "", 0, False

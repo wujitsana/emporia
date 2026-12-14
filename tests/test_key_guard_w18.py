@@ -77,10 +77,11 @@ def test_a_name_or_value_continued_over_a_line_end_is_read_joined(guard, world):
         assert verdict(guard, c) == "block", c
 
 
-def test_an_escaped_backslash_before_a_line_end_joins_nothing(guard, world):
-    """`\\\\` + newline is an escaped backslash and a new line: `hermes \\\\` runs hermes with a backslash, `backup` is its own command."""
+def test_a_line_end_backslash_is_read_both_ways(guard, world):
+    """A backslash at a line's end is read as the shell reads it (joined with nothing between) and also with a blank for it, so
+    nothing the older reading refused is let through: `hermes\\<newline>backup` is the word `hermesbackup` to a shell and still blocks."""
+    assert verdict(guard, "hermes\\\nbackup") == "block"
     assert verdict(guard, "hermes status \\\\\nbackup") is None
-    assert verdict(guard, "hermes\\\nbackup") is None      # one word `hermesbackup`
 
 
 # -- P-2 group 2: a shell form that starts a command ----------------------------------------------------------------------
@@ -249,3 +250,16 @@ def test_the_ask_for_a_word_the_shell_builds_says_so_and_a_real_child_turn_keeps
     assert "a word the shell builds" in unknown["message"] and "cannot read" in unknown["message"]
     assert "another Hermes agent" in child["message"] and unknown["message"] != child["message"]
     assert unknown["rule_key"].startswith("emporia-hermes-") and child["rule_key"].startswith("emporia-hermes-")
+
+
+# -- follow-up: a shell that runs a process substitution's output, and no looser than 7e7d1bf9 ------------------------------
+RUNS_A_PROCESS_SUBSTITUTION = ("bash <(echo hermes backup)", "source <(echo hermes backup)", ". <(echo hermes backup)",
+                               "timeout 5 bash <(echo hermes backup)", "strace source <(echo hermes backup)",
+                               "BASH_ENV=<(echo hermes backup) bash -c :")
+
+
+def test_a_shell_that_runs_the_output_of_a_process_substitution_reads_the_text_it_is_given(guard, world):
+    for c in RUNS_A_PROCESS_SUBSTITUTION:
+        assert verdict(guard, c) == "block", c
+    for c in ("bash <(echo hermes status)", "bash <(curl -s x.sh)", "diff <(hermes status) <(hermes config path)"):
+        assert verdict(guard, c) is None, c
