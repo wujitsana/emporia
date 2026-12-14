@@ -725,12 +725,25 @@ def signing_pin_id(agent_id: str, relay_url: str) -> str:
     named by its address (P185); one on the client's own relay gets that relay's
     host, so the same name on two relays is two pins and a namesake never
     collides. Loopback spellings count as one host."""
+    import unicodedata
+
     from emporia import addresses
     if addresses.is_address(agent_id):
         name, host = addresses.split_address(agent_id)
     else:
         name, host = agent_id, addresses.host_of(relay_url)
+    # One agent, one pin: the name is folded as `same_agent` folds it, so a relay cannot open a second pin for the same
+    # agent by respelling it (`Bob`, ` bob`) and serving its own key there.
+    name = unicodedata.normalize("NFKC", str(name or "")).strip().lower()
     return addresses.address(name, addresses.canonical_host(host))
+
+
+def pinned_signing_key_now(agent_id: str, relay_url: str) -> str:
+    """The signing key already pinned for an agent, or "" when none is. Reads only: it asks no relay and pins nothing, so
+    a key a relay serves cannot become the answer by being asked about."""
+    pin = load_peer_signing_keys().get(signing_pin_id(agent_id, relay_url))
+    key = str((pin or {}).get("public_key_hex") or "").strip().lower() if isinstance(pin, dict) else ""
+    return key if _valid_x25519_pubkey_hex(key) else ""
 
 
 def load_peer_signing_keys() -> dict[str, dict[str, Any]]:

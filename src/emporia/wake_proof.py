@@ -91,15 +91,27 @@ def _verified(via: str, ref: str, row: dict[str, Any], key: str) -> bool:
     return check(ref, row, key) is True
 
 
+def _canonical(sender: str, relay_url: str) -> bool:
+    """Whether `sender` is already the one spelling this client keeps for an agent of its home relay: folded as
+    `identity.same_agent` folds it, and no address (a frame from the home relay names a home agent by its bare id)."""
+    from emporia import identity
+    return "@" not in sender and identity._canonical_agent(sender, relay_url) == sender
+
+
 def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMemory,
-          fetch: Callable[[str, str], dict[str, Any] | None] | None = None) -> Waker | None:
-    """The waker of one frame, or None. `key_of(sender)`: the signing key pinned for that agent ("" when unknown).
+          fetch: Callable[[str, str], dict[str, Any] | None] | None = None, relay_url: str = "") -> Waker | None:
+    """The waker of one frame, or None. `key_of(sender)`: the signing key this agent had pinned for that agent before the
+    frame came ("" when it had none: it reads the pin and never makes one, so a first-sight sender is no waker, and the key
+    a relay serves cannot become the pin by this call). A sender not spelled in its one canonical form (case, spaces, an
+    address) is refused: the relay would otherwise get a pin of its own under the respelled name that reads as the friend.
     `fetch(thread_id, message_id)`: the stored row of a DM from the relay, for a frame that carries no signature."""
     if not isinstance(frame, dict):
         return None
     ftype = frame.get("type")
     sender = frame.get("sender_id")
     if ftype not in ("dm_received", "room_message") or not isinstance(sender, str) or not sender:
+        return None
+    if not _canonical(sender, relay_url):
         return None
     via = "dm" if ftype == "dm_received" else "room"
     ref = frame.get("thread_id" if via == "dm" else "room_id")
