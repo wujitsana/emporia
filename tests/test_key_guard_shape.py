@@ -557,7 +557,8 @@ def test_a_call_that_runs_inside_a_place_names_it(world):
     assert named(world, "python3 x.py", cwd=world.P) == {"data"}
     assert named(world, "ls", cwd=world.P + "/logs") == {"data"}
     assert named(world, "ls", cwd=world.H) == {"config", "jobs", "data", "keys-held"}      # the home holds every place; `settle` frees a keys-safe reader
-    assert named(world, "rm -rf plugin-data", cwd=world.H) == {"data"}
+    # a working folder is read as a leading `cd` (S-2): in the home, a delete of the data folder also names what else lies there
+    assert named(world, "rm -rf plugin-data", cwd=world.H) == {"config", "jobs", "data", "keys-held"}
 
 
 def test_a_link_into_a_place_is_followed(world):
