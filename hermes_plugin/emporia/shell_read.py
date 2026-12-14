@@ -296,6 +296,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
                 last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
             elif tok.op in SEPARATORS:
                 state["array"] = False
+                state["skip"] = False                        # `cat <(hermes x)`: the group after a redirect holds commands
                 flush()
             else:
                 state["skip"] = True                         # a redirect's target is no argument

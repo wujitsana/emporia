@@ -305,14 +305,21 @@ _OPENS_SUBST, _TICK = "$" + "(", chr(96)
 _ALIAS = re.compile(r"""\balias\s+(\w+)=['"]?hermes\b""")
 
 
+def _spelled(raw: str) -> list[str]:
+    """`raw` and the other ways the shell reads it (quotes undone, ANSI-C quotes decoded): the word `hermes` can be
+    spelled `her""mes`, so each reading is looked at."""
+    return list(dict.fromkeys([raw, *_sr.spellings([raw])]))
+
+
 def _calls(args: dict, split):
     for key in _CODE_ARGS:
-        for text in _texts(args.get(key)):
-            if "hermes" in text.lower():
-                text = _filled(text)                       # `h=hermes; $h config set ...`
-                yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
-                                         bool(_HERMES_WORD.search(text)))
-                yield from _code_calls(text, split, 0)
+        for raw in _texts(args.get(key)):
+            for text in _spelled(raw):
+                if "hermes" in text.lower():
+                    text = _filled(text)                       # `h=hermes; $h config set ...`
+                    yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
+                                             bool(_HERMES_WORD.search(text)))
+                    yield from _code_calls(text, split, 0)
 
 
 def yolo(args: dict, split) -> dict | None:

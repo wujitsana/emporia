@@ -1158,6 +1158,7 @@
 {"text":"(HOME|HERMES_HOME)"}
 {"text":"desktop_guard"}
 {"text":"_shell"}
+{"text":"shell_read"}
 {"text":"lead, with_cli"}
 {"text":"word"}
 {"text":"[\\w.][\\w.-]*"}
@@ -1227,6 +1228,22 @@
 {"text":"eval hermes "}
 {"text":"find . -exec hermes x \\; "}
 {"text":"$h hermes "}
+{"text":"echo hi; "}
+{"text":"cat a b | grep x && ls "}
+{"text":"cat <<EOF\nbody $(x) `y`\nEOF\n"}
+{"text":"echo \"a $(b) ${c:-d}\" 'e' $'f\\n' "}
+{"text":"ls *.{a,b} [x]* @(p|q) "}
+{"text":"x=1 y=$(z) cmd > o 2>&1 "}
+{"text":"cat <(ls) >(wc) "}
+{"text":"a\\\nb "}
+{"text":"(a; (b; c)) "}
+{"text":"'unclosed "}
+{"text":"parse"}
+{"text":"scripts"}
+{"text":"split_statements"}
+{"text":"command_statements"}
+{"text":"spellings"}
+{"text":"read"}
 {"text":"emporia_linear_{name}"}
 {"text":"the lead pattern took "}
 {"text":" ms on "}
@@ -1404,6 +1421,9 @@
 {"text":"MEDIA:`"}
 {"text":"~/a "}
 {"text":"MEDIA: a b c d e f g h i j "}
+{"text":" s on "}
+{"text":" characters of "}
+{"text":" ms -> "}
 {"text":"sudo -x -x ..."}
 {"text":"hermes -p -p ... (an argument does not start with -)"}
 {"text":"hermes -p NAME -p NAME ..."}
@@ -1454,7 +1474,6 @@
 {"text":"notes/a.md"}
 {"text":"/srv"}
 {"text":"cat a/../.hermes//keys --dir=b/c/../../x 'd/../e' ./f/../g"}
-{"text":" characters of "}
 {"text":"import a\n"}
 {"text":"python3 -c \"import b"}
 {"text":"import b\nprint(2)"}
@@ -1470,7 +1489,6 @@
 {"text":"[^\\n]*\\s--[muc]"}
 {"text":" emporia status"}
 {"text":"echo "}
-{"text":" s on "}
 {"text":" cd statements"}
 {"text":"/plugin-data/emporia/pause.json"}
 {"text":"; rm -rf plugin-data"}
@@ -1902,7 +1920,6 @@
 {"text":"tar czf /work/a.tgz ."}
 {"text":"grep -r foo ."}
 {"text":"cp -r . /work/copy"}
-{"text":"scripts"}
 {"text":"work"}
 {"text":"vault"}
 {"text":"this agent's keys"}
@@ -2020,6 +2037,7 @@
 {"text":"key_guard_names.py"}
 {"text":"job_call.py"}
 {"text":"_shell.py"}
+{"text":"shell_read.py"}
 {"text":"the arrow split is one of them"}
 {"text":"7822b798"}
 {"text":"a363659e"}
@@ -2576,7 +2594,7 @@
 {"text":"see MEDIA:/tmp/out.png fine"}
 {"text":"the keys folder is private"}
 {"text":"could not read this call"}
-{"text":"hermes_plugin.emporia._common"}
+{"text":"hermes_plugin.emporia.verdict"}
 {"text":"rm -rf {P} /x\ud800"}
 {"text":"ls /x\ud800; echo x > {C}"}
 {"text":"emporia wallet mainnet on; ls /x\ud800"}
@@ -2630,6 +2648,9 @@
 {"text":"(emporia)"}
 {"text":"shopt -s extglob; "}
 {"text":"arguments"}
+{"text":"her\"\"mes backup"}
+{"text":"cat <(hermes backup)"}
+{"text":"module"}
 {"text":"echo +(\"(\") ; {v} #)"}
 {"text":"echo +(\"(\") ; {v} <<< ')'"}
 {"text":"rm -rf {h}/cron/*"}
@@ -3417,7 +3438,6 @@
 {"text":"/plugin-data/emporia"}
 {"text":"/cron/jobs.json"}
 {"text":"/home/.hermes/keys"}
-{"text":"read"}
 {"text":"above"}
 {"text":"tails"}
 {"text":"hints"}
