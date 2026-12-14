@@ -928,6 +928,8 @@ def _config_door(args: dict) -> bool:
     each is the person's (int-217 review S-5), as are the other commands of `_person_only_command`. Found the way the
     config rules find a Hermes call (`_hermes._calls`)."""
     for _stmt, rest in _hermes._calls(args, _split_statements):
+        if _hermes.prints_help(rest):                 # `hermes backup --help` prints and runs nothing
+            continue
         sub, _turn = _hermes._subcommand(rest)
         plain = [w.strip().lower() for w in rest if not w.startswith("-")]
         sub = (sub or "").lower()

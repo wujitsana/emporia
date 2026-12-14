@@ -633,9 +633,21 @@ def yolo(args: dict, split) -> dict | None:
     return None
 
 
+def prints_help(rest) -> bool:
+    """Whether the words after `hermes` only print help: a command of the installed tree with `-h` or `--help`, which Hermes's
+    parser answers before anything runs (the policy's help row, `hermes_policy.classify`, reads it the same way). A call the
+    guard cannot read (a word the shell builds) never is."""
+    if isinstance(rest, _Unknown) or not rest:
+        return False
+    call = _tree.read(list(rest))
+    return call.helps and call.known
+
+
 def child_turn(args: dict, split) -> dict | None:
     """An ask for a command that starts another agent turn (bare `hermes`, `chat`, `-z`, `-q`); else None."""
     for stmt, rest in _calls(args, split):
+        if prints_help(rest):
+            continue
         sub, turn = _subcommand(rest)
         if sub in (None, "chat") or turn:
             return _verdict.ask(APPROVE_UNKNOWN if isinstance(rest, _Unknown) else APPROVE_CHILD,
