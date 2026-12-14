@@ -161,7 +161,7 @@ def test_every_open_sealed_call_is_on_the_list_and_the_rule_bearing_ones_take_re
     for rel, fn, has_readers in sites:
         if rel in RULE_BEARERS:
             assert has_readers, f"{rel}:{fn} opens sealed text and takes no `readers`"
-    assert RULE_BEARERS <= {s[0] for s in sites}
+    assert {s[0] for s in sites} >= RULE_BEARERS
 
 
 def test_every_caller_of_a_rule_bearing_opener_in_the_mcp_tools_hands_it_its_readers():
