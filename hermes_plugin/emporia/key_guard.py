@@ -492,6 +492,14 @@ _WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS, _shape.READ_TOOLS)
 PLACE_ROWS: Any = None
 
 
+def _project_ask(refused: frozenset, args: dict) -> dict | None:
+    """A project's own host settings and MCP list (the host's `project` place rows): ordinary work for a coding agent
+    with the person's yes (a block where nobody can answer), unlike the user-level files, which are the person's alone."""
+    if "project" not in refused:
+        return None
+    return _verdict.ask(_verdict.text("setting.host_project"), f"emporia-project-{_verdict.digest_args(args)}")
+
+
 def _unread_ask(refused: frozenset, args: dict) -> dict | None:
     """The one answer for a call with more in it than the guard reads (`key_guard_shape.UNREAD`): the person is asked in their own
     turn, and in every other turn it is a block (`_no_person`). A call that a rule above refused for its own reason never gets here."""
@@ -1123,6 +1131,10 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
     command_block, command_ask = _hermes.command_policy(args, _split_statements)
     if command_block:
         return command_block
+    host_block, host_ask = _hermes.host_cli(args, _split_statements)         # the host's own launcher (`claude`), read the same way
+    if host_block:
+        return host_block
+    command_ask = command_ask or host_ask
     # a file a `hermes` command writes from an operand (`sessions export PATH`) is judged as a `write_file` of that path
     written, unread = _hermes.written_files(args, _split_statements, workdir)
     for path in written:
@@ -1163,7 +1175,7 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
                 # a harmless change must not approve every later one.
                 digest = _verdict.digest_text(text)
                 return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
-    return _hermes.child_turn(args, _split_statements) or command_ask or _unread_ask(refused, args)
+    return _hermes.child_turn(args, _split_statements) or command_ask or _unread_ask(refused, args) or _project_ask(refused, args)
 
 
 @safe_hook()

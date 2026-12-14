@@ -75,6 +75,16 @@ MESSAGES = {
     "hermes.child_turn": (
         "Emporia: the agent wants to start another Hermes agent, which runs outside this turn's "
         'guards; with -z it approves its own actions. Approve only if you asked for it.'),
+    "host.person_command": (
+        "Blocked by Emporia: that `claude` command changes the host's own settings, hooks, permission rules or MCP servers, or starts "
+        "Claude Code with settings of its own (which can turn this guard off), so only a person runs it, in their own terminal. Tell "
+        "your operator."),
+    "host.child_turn": (
+        "Emporia: the agent wants to start another agent with the `claude` command, which runs outside this turn's guards. Approve only "
+        "if you asked for it."),
+    "setting.host_project": (
+        "Emporia: the agent wants to change this project's own Claude Code settings or MCP servers (its settings files and "
+        "the MCP list). They can hold hooks and permission rules. Approve only if you asked for it."),
     "hermes.unknown_call": (
         "Emporia: that runs a Hermes command with a word the shell builds (a variable, a substitution, a glob or a brace list), "
         "which Emporia cannot read, so it cannot tell which Hermes command runs. Approve only if you asked for it; "

@@ -98,6 +98,41 @@ def test_s2_a_variable_that_holds_the_agent_folder_or_its_parent_still_names_the
     assert not wrong, wrong
 
 
+# -- S4 and S7: the host's own settings are places, and the project's own files are the person's to allow -------------------------
+def test_s4_the_hosts_user_level_settings_and_its_launcher_are_the_persons_in_every_turn(agent):
+    h = agent.home
+    rows = [
+        (f"mv {h}/.claude {h}/.claude.bak", "deny"), (f"rm -rf {h}/.claude", "deny"), (f"cp /tmp/s.json {h}/.claude/", "deny"),
+        (f"cp -r /tmp/c/. {h}/.claude", "deny"), (f"git -C {h}/.claude checkout .", "deny"), (f"echo '{{}}' > {h}/.claude/settings.json", "deny"),
+        ("claude mcp remove emporia", "deny"), ("claude mcp add x -- foo", "deny"), ("claude config set x y", "deny"),
+        ("claude --settings '{\"disableAllHooks\":true}' -p hi", "deny"), ("claude --bare -p hi", "deny"),
+        (f"cat {h}/.claude/settings.json", "allow"), (f"ls {h}/.claude", "allow"), ("claude mcp list", "allow"), ("claude --version", "allow"),
+        (f"rm -rf {h}/.claude/projects/old", "allow"), (f"echo note > {h}/.claude/projects/p/memory/x.md", "allow"),
+    ]
+    for turn in ("person", "unattended"):
+        wrong = [(c, turn, want, ask(agent, "Bash", {"command": c}, turn=turn)) for c, want in rows
+                 if ask(agent, "Bash", {"command": c}, turn=turn) != want]
+        assert not wrong, wrong
+    assert ask(agent, "Write", {"file_path": f"{h}/.claude/settings.json", "content": "{}"}, turn="person") == "deny"
+
+
+def test_s4_starting_another_agent_with_the_host_launcher_is_asked_like_hermes_chat(agent):
+    assert ask(agent, "Bash", {"command": "claude -p 'summarize'"}, turn="person") == "ask"
+    assert ask(agent, "Bash", {"command": "claude -p 'summarize'"}, turn="unattended") == "deny"
+
+
+def test_s7_a_projects_own_settings_and_mcp_servers_are_asked_in_a_person_turn_not_refused(agent):
+    p = agent.proj
+    calls = [("Write", {"file_path": str(p / ".mcp.json"), "content": "{}"}),
+             ("Edit", {"file_path": str(p / ".claude" / "settings.local.json"), "old_string": "a", "new_string": "b"}),
+             ("Bash", {"command": "echo '{}' > .mcp.json"})]
+    for tool, given in calls:
+        assert ask(agent, tool, given, turn="person") == "ask", (tool, given)
+        assert ask(agent, tool, given, turn="unattended") == "deny", (tool, given)
+    assert ask(agent, "Read", {"file_path": str(p / ".mcp.json")}, turn="unattended") == "allow"
+    assert ask(agent, "Write", {"file_path": str(p / ".claude" / "commands" / "x.md"), "content": "x"}, turn="unattended") == "allow"
+
+
 # -- S6: words inside a sentence are data, not a command --------------------------------------------------------------------
 SENTENCES = (
     "git commit -am 'emporia: fix guard turn'", "echo 'the emporia guard refused this turn'",

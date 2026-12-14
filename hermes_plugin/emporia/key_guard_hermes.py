@@ -661,6 +661,44 @@ def child_turn(args: dict, split) -> dict | None:
     return None
 
 
+# -- the host's own command line: `claude` -------------------------------------------------------------------------------------------------
+HOST_PERSON_COMMAND = (_verdict.text("host.person_command"))
+HOST_CHILD_TURN = (_verdict.text("host.child_turn"))
+#: `claude` options that start it with other hooks, permissions or servers than the person wired: the person's.
+_CLAUDE_OPTIONS = ("--settings", "--setting-sources", "--bare", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
+                   "--permission-mode", "--mcp-config", "--strict-mcp-config", "--plugin-dir", "--append-system-prompt-file")
+#: `claude SUB ACTION` that change what it is set up with (the person's), and the reads that change nothing.
+_CLAUDE_WRITES = {"mcp": {"add", "add-json", "add-from-claude-desktop", "remove", "reset-project-choices"}, "config": {"set", "add", "remove"},
+                  "plugin": {"install", "uninstall", "enable", "disable", "update", "marketplace"}, "plugins": {"install", "uninstall", "enable",
+                                                                                                           "disable", "update", "marketplace"}}
+_CLAUDE_READS = frozenset({"doctor", "update", "--version", "-v", "--help", "-h", "help", "mcp", "config", "plugin", "plugins", "migrate-installer",
+                           "install", "setup-token", "auth"})
+
+
+def host_cli(args: dict, split) -> tuple[dict | None, dict | None]:
+    """(block, ask) for a `claude` command (the host's own launcher), read as `hermes chat` is: what rewrites its settings or starts it
+    with hooks or permissions of its own is a block, anything else that starts another agent turn (`claude -p ...`, bare `claude`) is an ask,
+    and its reads (`claude mcp list`, `--version`, `doctor`) pass."""
+    ask = None
+    for key in _CODE_ARGS:
+        for text in _texts(args.get(key)):
+            for stmt in split(text):
+                prog, rest = _sr.command_of(stmt)
+                if prog != "claude" or any(w in ("-h", "--help") for w in rest):
+                    continue
+                if any(w == o or w.startswith(o + "=") for w in rest for o in _CLAUDE_OPTIONS):
+                    return _verdict.block(HOST_PERSON_COMMAND), None
+                plain = [w for w in rest if not w.startswith("-")]
+                sub, action = (plain + ["", ""])[:2]
+                if action in _CLAUDE_WRITES.get(sub, ()):
+                    return _verdict.block(HOST_PERSON_COMMAND), None
+                if (sub in _CLAUDE_READS or any(w in ("--version", "-v") for w in rest)) and not any(w in ("-p", "--print") for w in rest):
+                    continue
+                if ask is None:
+                    ask = _verdict.ask(HOST_CHILD_TURN, f"emporia-host-child-{_digest(stmt)}")
+    return None, ask
+
+
 #: Programs after which a word `hermes` is most often a container, a service or a process name (`docker exec -it hermes bash`): the word
 #: after it is no Hermes command, so an unknown one there is not asked about (a command the table does classify still is).
 _NAMES_HERMES = frozenset({"docker", "podman", "nerdctl", "kubectl", "systemctl", "journalctl", "service", "pgrep", "pkill", "killall", "ps"})
