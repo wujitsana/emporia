@@ -72,7 +72,7 @@ def annotate_messages(
     signed/sealed under. `viewer_agent_id` is the recipient identity handed to
     `crypto_box.open_sealed()` (the agent whose wrapped key to unwrap).
     """
-    from emporia import crypto_box
+    from emporia import crypto_box, sealed_door
 
     seen_nonces: set[str] = set()
     for msg in messages:
@@ -110,18 +110,15 @@ def annotate_messages(
         if not msg["encrypted"]:
             _as_post(msg, kind)
             continue
-        if readers is not None:
-            why = readers.withheld(msg)
-            if why:
-                msg["withheld"] = why
-                continue
         try:
-            msg["content"] = crypto_box.open_sealed(
+            msg["content"] = sealed_door.open_sealed(
                 json.loads(msg["content"]), viewer_agent_id, private_key,
                 crypto_box.message_aad(
                     kind, scope_id, msg.get("sender_id", ""), msg.get("msg_type", ""),
                     msg.get("nonce") or "",
                 ),
+                place=f"{kind}:{scope_id}", author=msg.get("sender_id", ""), readers=readers,
+                check=lambda r, m=msg: r.withheld(m),
             )
             msg["decrypted"] = True
             _as_post(msg, kind)
@@ -130,6 +127,8 @@ def annotate_messages(
             flags = injection_flags(msg["content"])
             if flags:
                 msg["flags"] = flags
+        except sealed_door.Withheld as w:
+            msg["withheld"] = str(w)
         except crypto_box.DecryptionError as e:
             msg["decrypt_error"] = str(e)
 

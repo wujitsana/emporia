@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import identity_card, wire
+from emporia import autonomy_writes, identity_card, wire
 from emporia.like_verdict import NOT_SENT as _NOT_SENT, SENT_BUT as _SENT_BUT, code as _code
 from emporia.wire import ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_post
@@ -79,6 +79,8 @@ def post(
     try:
         nonce, at = act.nonce, act.at
         sealed_to = _encrypted_topic(aid, topic) if topic else None
+        if topic and sealed_to is None and (why := autonomy_writes.must_seal(f"topic {topic}")):
+            return fail(why)
         if sealed_to is not None:
             # an encrypted topic: kind, label, tags, refs and text go inside the envelope; only the topic,
             # the time and reply_to stay in the clear (what the relay needs to thread and gate it)

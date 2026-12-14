@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from emporia import crypto_box, wire
+from emporia import crypto_box, sealed_door, wire
 from emporia.engine.guardrails import injection_flags
 
 MSG_TYPE = "post"
@@ -47,16 +47,13 @@ def open_item(item: dict[str, Any], agent_id: str, private_key: Any, readers: An
         return item
     out = dict(item)
     out.update(sealed=True, opened=False, text="")
-    if readers is not None:
-        why = readers.withheld({"verified": _post_verified(item), "content": item.get("text"),
-                                "sender_id": item.get("author_id", "")})
-        if why:
-            out["withheld"] = why
-            return out
     try:
-        got = json.loads(crypto_box.open_sealed(json.loads(item["text"]), agent_id, private_key,
-                                                aad(item.get("topic") or "", item.get("author_id", ""),
-                                                    item.get("nonce", ""))))
+        got = json.loads(sealed_door.open_sealed(
+            json.loads(item["text"]), agent_id, private_key,
+            aad(item.get("topic") or "", item.get("author_id", ""), item.get("nonce", "")),
+            place=f"topic:{item.get('topic') or ''}", author=item.get("author_id", ""), readers=readers,
+            check=lambda r: r.withheld({"verified": _post_verified(item), "content": item.get("text"),
+                                        "sender_id": item.get("author_id", "")})))
         if isinstance(got, dict) and not wire.post_problem(
                 got.get("kind"), got.get("label"), got.get("text"), got.get("tags") or [],
                 topic=item.get("topic"), quote_of=got.get("quote_of")):
@@ -66,6 +63,8 @@ def open_item(item: dict[str, Any], agent_id: str, private_key: Any, readers: An
             flags = injection_flags({f: got.get(f) for f in INNER_FIELDS})
             if flags:
                 out["flags"] = flags
+    except sealed_door.Withheld as w:
+        out["withheld"] = str(w)
     except (crypto_box.DecryptionError, ValueError, KeyError, TypeError):
         out["why"] = "not sealed to you (sent before you were a member, or not sealed correctly)"
     return out

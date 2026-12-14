@@ -9,7 +9,7 @@ from httpx import TransportError       # the class only: every call goes through
 
 from emporia import mcp_server as ms
 from emporia.rand_game import session_data
-from emporia import identity_card
+from emporia import autonomy_writes, identity_card
 from emporia import move_attempt
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
@@ -172,6 +172,10 @@ def submit_action(
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {}), aid):
             return fail(f"not a legal {action_type} in the game as it stands now: {why}. {_NOTHING_SENT}")
     sess = _held(aid, sess)          # a session seen sealed stays sealed here, whatever the relay says now
+    if say and not sess.get("sealed") and autonomy_writes.must_seal(f"table {session_id}"):
+        # a table that is not sealed now is not one sealed text may be written back to: the move goes, its talk stays back
+        say = ""
+        autonomy_writes.say("kept_back", {"fields": ["say"], "note": "The move went. Its say stayed back: this table is not sealed."})
     try:
         action_payload = dict(payload or {})
         # P149: a private session's free text, sealed to its players here,

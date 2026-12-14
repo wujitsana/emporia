@@ -73,17 +73,19 @@ def _open_text(aid: str, session_id: str, value: Any, fields: list[str], readers
     (`readers`, `autonomy_reads.readers_now`) a field opens only for who could already read it (MPD7-SIG): every waker is
     named in its envelope, or, in a turn only a relay notice started, the table is the one the notice names and this
     agent's own signed join seats it (`own_seat`, a call; None: never)."""
-    from emporia import crypto_box
+    from emporia import crypto_box, sealed_door
     from emporia.identity import encryption_private_keys
     if not isinstance(value, str) or not crypto_box.looks_like_any_envelope(value):
-        return None
-    if readers is not None and readers.withheld_field(session_id, value, own_seat or (lambda: False)):
         return None
     priv = encryption_private_keys(aid)          # P271: and the keys it replaced
     for field in fields:
         try:
-            return crypto_box.open_sealed(json.loads(value), aid, priv,
-                                          crypto_box.session_aad(session_id, field))
+            return sealed_door.open_sealed(
+                json.loads(value), aid, priv, crypto_box.session_aad(session_id, field),
+                place=f"session:{session_id}", readers=readers,
+                check=lambda r: r.withheld_field(session_id, value, own_seat or (lambda: False)))
+        except sealed_door.Withheld:
+            return None
         except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
             continue
     return None

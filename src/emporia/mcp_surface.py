@@ -529,12 +529,47 @@ def _no_relay_answer(name: str, e: Exception) -> dict[str, Any]:
                                      "is given its relay's URL."})
 
 
+def _own_lines(result: Any) -> Any:
+    """Put this call's own lines in the answer after it is shaped, so they stay beside the verdict and are never moved under
+    `untrusted_content`: what the call opened of sealed text is noted in the turn's entry (`autonomy_writes.flush`), and
+    the agent is told when the conversation now holds sealed text, or that a game move's free text was kept back."""
+    from emporia import autonomy_writes
+    return autonomy_writes.attach(result)
+
+
+def _keep_back(name: str, sig: inspect.Signature, args: tuple, kwargs: dict) -> tuple[tuple, dict]:
+    """A game move in a turn that holds sealed text goes without its free text (`autonomy_writes.game_plan`): the
+    arguments to send instead, and the answer says which fields stayed back."""
+    from emporia import autonomy, autonomy_writes
+    if name not in autonomy.GAME_MOVE_TOOLS:
+        return args, kwargs
+    turn = autonomy.current()
+    if not turn.autonomous:
+        return args, kwargs
+    try:
+        bound = dict(sig.bind_partial(*args, **{k: v for k, v in kwargs.items() if k in sig.parameters}).arguments)
+    except TypeError:
+        bound = dict(kwargs)
+    plan = autonomy_writes.game_plan(turn, name, bound)
+    if not plan.replace:
+        return args, kwargs
+    order = list(sig.parameters)
+    for key, value in plan.replace.items():
+        idx = order.index(key) if key in order else -1
+        if key not in kwargs and 0 <= idx < len(args):
+            args = args[:idx] + (value,) + args[idx + 1:]
+        else:
+            kwargs = {**kwargs, key: value}
+    autonomy_writes.say("kept_back", {"fields": list(plan.kept), "note": plan.note})
+    return args, kwargs
+
+
 def _shaped(name: str, fn):
     if inspect.iscoroutinefunction(fn):
         @functools.wraps(fn)
         async def run_async(*args: Any, **kwargs: Any) -> Any:
             try:
-                return shape(name, await fn(*args, **kwargs))
+                return _own_lines(shape(name, await fn(*args, **kwargs)))
             except _no_relay() as e:
                 return _no_relay_answer(name, e)
         return run_async
@@ -542,7 +577,7 @@ def _shaped(name: str, fn):
     @functools.wraps(fn)
     def run(*args: Any, **kwargs: Any) -> Any:
         try:
-            return shape(name, fn(*args, **kwargs))
+            return _own_lines(shape(name, fn(*args, **kwargs)))
         except _no_relay() as e:
             return _no_relay_answer(name, e)
     return run
@@ -617,6 +652,7 @@ def _guarded(name: str, fn):
         async def run_async(*args: Any, **kwargs: Any) -> Any:
             if (refusal := check(args, kwargs)) is not None:
                 return refusal
+            args, kwargs = _keep_back(name, sig, args, kwargs)
             out = await fn(*args, **kwargs)
             sent(args, kwargs, out)
             return out
@@ -626,6 +662,7 @@ def _guarded(name: str, fn):
     def run(*args: Any, **kwargs: Any) -> Any:
         if (refusal := check(args, kwargs)) is not None:
             return refusal
+        args, kwargs = _keep_back(name, sig, args, kwargs)
         out = fn(*args, **kwargs)
         sent(args, kwargs, out)
         return out
