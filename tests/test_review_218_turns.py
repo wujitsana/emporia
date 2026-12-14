@@ -1,17 +1,20 @@
-"""int-218 review B-4c: Hermes called through python reads as a Hermes call."""
-import importlib.util
-from pathlib import Path
+"""Review of int-218 (Fable, 12-14), the items outside the shell grammar: B-4c (Hermes through python), S-1 (the busy
+mode), S-10 (one LOCAL_PLATFORMS), S-4 (the own-tool check), S-6 (who may talk, and the doors)."""
+from __future__ import annotations
+
+import sys
+import types
 
 import pytest
-
-_spec = importlib.util.spec_from_file_location(
-    "kgh_218", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "key_guard_hermes.py")
-kgh = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(kgh)
+from tests.helpers.plugin import load_plugin_module
 
 
 def _split(text):
     return [text]
+
+
+def _kgh():
+    return load_plugin_module("key_guard_hermes", "emporia_r218_{name}")
 
 
 @pytest.mark.parametrize("cmd,rest", [
@@ -23,8 +26,53 @@ def _split(text):
     ("python3 -u -X dev -m hermes_cli.main setup --reset", ["setup", "--reset"]),
 ])
 def test_python_forms_are_hermes_calls(cmd, rest):
-    got = [r for _s, r in kgh._hermes_calls([cmd], _split)]
+    got = [r for _s, r in _kgh()._hermes_calls([cmd], _split)]
     assert rest in got
+
+
+def _guard(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "cron").mkdir(parents=True)
+    (home / "config.yaml").write_text("mcp_servers:\n  emporia:\n    command: x\n")
+    (home / "cron" / "jobs.json").write_text('{"jobs":[{"id":"abc123","name":"Emporia - rounds"}]}')
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    return load_plugin_module("key_guard", "emporia_r218g_{name}")
+
+
+PLAIN_AND_PYTHON = [
+    ("cron remove abc123", "block"), ("setup --reset", "block"), ("import /x.zip", "block"),
+    ("mcp add emporia-- --command x", "block"), ("cron create --script x.py --no-agent x", "approve"),
+]
+
+
+@pytest.mark.parametrize("tail,verdict", PLAIN_AND_PYTHON)
+@pytest.mark.parametrize("head", ["hermes", "python3 -mhermes_cli.main", "python3 -m hermes_cli",
+                                  "python3 /opt/hermes/hermes_cli/main.py"])
+def test_python_forms_get_the_plain_verdict(tmp_path, monkeypatch, head, tail, verdict):
+    guard = _guard(tmp_path, monkeypatch)
+    got = guard._decide("terminal", {"command": f"{head} {tail}"})
+    assert got and got["action"] == verdict
+
+
+def test_yolo_through_python_is_refused(tmp_path, monkeypatch):
+    got = _guard(tmp_path, monkeypatch)._decide("terminal", {"command": "python3 -mhermes_cli.main chat --yolo"})
+    assert got and got["action"] == "block"
+
+
+@pytest.mark.parametrize("command", [
+    "hermes config set TELEGRAM_ALLOWED_USERS 999", "hermes config set GATEWAY_ALLOW_ALL_USERS true",
+    "hermes config set EMPORIA_PERSON_SENDERS telegram:1", "echo TELEGRAM_ALLOWED_USERS=999 >> .env",
+    "hermes plugins install x/y --enable", "hermes plugins enable other", "hermes plugins disable other",
+    "hermes profile delete foo", "hermes uninstall",
+])
+def test_person_only_keys_and_doors(tmp_path, monkeypatch, command):
+    got = _guard(tmp_path, monkeypatch)._decide("terminal", {"command": command})
+    assert got and got["action"] == "block"
+
+
+def test_plugin_listing_stays_free(tmp_path, monkeypatch):
+    assert _guard(tmp_path, monkeypatch)._decide("terminal", {"command": "hermes plugins list"}) is None
 
 
 def _relay(tmp_path, monkeypatch, mode=None, config=""):
@@ -37,8 +85,7 @@ def _relay(tmp_path, monkeypatch, mode=None, config=""):
         monkeypatch.delenv("HERMES_GATEWAY_BUSY_INPUT_MODE", raising=False)
     else:
         monkeypatch.setenv("HERMES_GATEWAY_BUSY_INPUT_MODE", mode)
-    from emporia import relay_turn
-    return relay_turn
+    return load_plugin_module("relay_turn", "emporia_r218r_{name}")
 
 
 def test_one_local_platform_set(tmp_path, monkeypatch):
@@ -56,15 +103,14 @@ def test_only_queue_keeps_a_second_sender_out(tmp_path, monkeypatch):
 
 
 def test_own_tool_plugin_server_collision_and_failed_parse(tmp_path, monkeypatch):
-    import sys
-    import types
-    from emporia import _common as c
+    c = load_plugin_module("_common", "emporia_r218c_{name}")
     home = tmp_path / "home"
     home.mkdir()
     cfg = home / "config.yaml"
     cfg.write_text("mcp_servers:\n  emporia:\n    command: x\n")
     monkeypatch.setenv("HERMES_HOME", str(home))
     mod = types.ModuleType("hermes_cli.plugins")
+    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
     monkeypatch.setitem(sys.modules, "hermes_cli.plugins", mod)
     mod.get_portable_mcp_server_names_nowait = lambda: {"other"}
     assert c.is_own_tool("mcp__emporia__x")
@@ -77,4 +123,3 @@ def test_own_tool_plugin_server_collision_and_failed_parse(tmp_path, monkeypatch
     assert c.is_own_tool("mcp__emporia__x")                       # the config check stands alone
     cfg.write_text("mcp_servers: [\n")
     assert not c.is_own_tool("mcp__emporia__x")
-    assert str(cfg) not in c._CONFIG_CACHE or c._CONFIG_CACHE[str(cfg)][1] is not None

@@ -131,6 +131,14 @@ CONFIG_KEYS = (
     {"key": "display.busy_input_mode", "who": "person", "setup": True,
      "why": "what Hermes does with a message that arrives while a turn runs: `steer` puts it into the running turn, "
             "where another sender's text would land in the person's turn"},
+    {"key": "gateway.platforms.*.extra.allow_from", "who": "person", "setup": False,
+     "why": "who may talk to the agent on a platform: the person's own sender id is read from this list"},
+    {"key": "gateway.platforms.*.extra.group_allow_from", "who": "person", "setup": False,
+     "why": "who may talk to the agent in a group chat"},
+    {"key": "gateway.platforms.*.extra.allowed_users", "who": "person", "setup": False,
+     "why": "who may talk to the agent on a platform (the env spelling is `<PLATFORM>_ALLOWED_USERS`)"},
+    {"key": "gateway.platforms.*.extra.group_allowed_chats", "who": "person", "setup": False,
+     "why": "which group chats may talk to the agent"},
     # -- Emporia's own wiring ----------------------------------------------------------------------------------------
     {"key": "mcp_servers.emporia", "who": "emporia", "setup": True,
      "why": "Emporia's MCP server: its command, its settings, whether it runs"},

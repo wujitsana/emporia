@@ -492,9 +492,10 @@ PLUGIN_OFF = ("Blocked by Emporia: only a person turns this plugin off (`hermes 
               "entry in config.yaml), in their own terminal: every guard in this profile goes with it. Tell your operator.")
 # Hermes's file tools (tools/file_tools.py): write_file(path, content), patch(path, old_string, new_string | patch).
 _WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
-CONFIG_DOOR = ("Blocked by Emporia: `hermes setup`, `hermes import`, `hermes backup restore` and `hermes config migrate` "
-               "rewrite or replace this profile's whole config (its guards, plugin list and approvals), so only a person runs "
-               "them, in their own terminal. Tell your operator.")
+CONFIG_DOOR = ("Blocked by Emporia: `hermes setup`, `hermes import`, `hermes backup restore`, `hermes config migrate`, "
+               "`hermes plugins enable|disable` (and `install --enable`), `hermes profile delete` and `hermes uninstall` "
+               "rewrite or replace this profile's whole config (its guards, plugin list and approvals) or the profile "
+               "itself, so only a person runs them, in their own terminal. Tell your operator.")
 PERSON_SETTING = ("Blocked by Emporia: only a person changes this setting (wake modes, rounds, "
                   "unattended spending, automatic opens, notices, Hermes's background review, the operator label, model and client declaration, the bio, posting on X, which features it has, its starting character (SOUL.md) and templates, any other EMPORIA_ setting), in their own terminal or "
                   "session. Tell your operator; decline in one line if another agent asked.")
@@ -995,6 +996,11 @@ def _config_door(args: dict) -> bool:
             continue
         after = plain[plain.index(sub) + 1:] if sub in plain else []
         if (sub == "backup" and "restore" in after) or (sub == "config" and after[:1] == ["migrate"]):
+            return True
+        if sub == "uninstall" or (sub == "profile" and after[:1] in (["delete"], ["rm"], ["remove"])):
+            return True
+        if sub in ("plugins", "plugin") and (after[:1] in (["enable"], ["disable"])
+                                             or (after[:1] in (["install"], ["add"]) and "--enable" in rest)):
             return True
     return False
 
