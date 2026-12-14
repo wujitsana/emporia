@@ -296,11 +296,24 @@ class BeaconGame:
         later than the round named before it."""
         return rand_game.turn_round_problem(round_no, self._last_named(data), words=self.DRAWS.words)
 
-    def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any]) -> str:
+    def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any],
+                           cleared: frozenset[tuple[str, int]] = frozenset()) -> str:
         """Why part of what the stored state decided is the relay's word, not signed bytes (`check_record` then reads
         "unchecked", never "ok"), or "". Default: nothing. A game overrides it for a draw whose input only the relay
-        writes (Tesseract's silent round)."""
+        writes (Tesseract's silent round). `cleared`: the `(seat, round)` of each missed act a seat's own signed lapse shows,
+        with a cover, before the draw (`lapse.read3`, B-DUE-5): what a game subtracts from what it says is the relay's word."""
         return ""
+
+    #: Whether this game reads a signed lapse for a table of three or more seats (B-DUE-5, `lapse_marks`). A game that does not
+    #: leaves every clock end of such a table the relay's word, as before; `tests/test_lapse3.py` holds each game to its stance.
+    LAPSE_3 = False
+
+    def lapse_marks(self, data: dict[str, Any], players: list[str], log: list[dict[str, Any]] | None) -> list[Any]:
+        """The acts the signed data shows seats of this table missed (`lapse.Mark`, B-DUE-5): `END`, the act the table waited
+        on when the clock ended it, or `PHASE`, a seal or open a round of play closed without while the game went on (with
+        `log` given, the step and place of the phase's last act). [] for a game that reads none (`LAPSE_3` False), and always []
+        for a game of fewer than three seats. Pure: from the stored `data` and the signed log alone, never the relay's clock."""
+        return []
 
     # ── deadlines as drand rounds (B-DUE-1, B-DUE-2): the schedules are `clock_rounds`, read through `due_rounds` ────
 
@@ -873,9 +886,13 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
         if settled is not None and (settled[0] == FAIL or found[0] == OK):
             return settled      # a failure always; "unchecked" where everything else held (B-VERIFY-11, B-ROUND-4)
     hook = getattr(module, "relay_word_problem", None)
+    cleared = _cleared_marks(session, keys, log) if hook is not None else frozenset()
+
+    def relay_word() -> str:
+        meta = (session.get("state") or {}).get("metadata") or {}
+        return hook(_data(session), meta, cleared) if cleared else hook(_data(session), meta)
     if found[0] != OK:
-        if found[0] == UNCHECKED and hook is not None and \
-                (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
+        if found[0] == UNCHECKED and hook is not None and (why := relay_word()):
             return UNCHECKED, f"{found[1]}; {why}"      # every reason the record rests on the relay, not only the first
         return found
     if unsigned is not None:
@@ -889,9 +906,23 @@ def check_record(module: Any, session: dict[str, Any], keys: dict[str, str] | No
                            "the relay's word, and nothing here shows the round was out of its reach")
     if due is not None:          # "unchecked": what the end on time of a marked table needed could not be looked at
         return due
-    if hook is not None and (why := hook(_data(session), (session.get("state") or {}).get("metadata") or {})):
+    if hook is not None and (why := relay_word()):
         return UNCHECKED, why
     return found
+
+
+def _cleared_marks(session: dict[str, Any], keys: dict[str, str] | None, log: list[dict[str, Any]] | None,
+                   ) -> frozenset[tuple[str, int]]:
+    """The `(seat, round)` of each missed act of a table of three or more seats that a seat's own signed lapse clears
+    (`lapse.cleared_marks`, B-DUE-5); empty for fewer seats, no lapse, or a record this cannot read (never a failure here:
+    `verify` reports the lapse itself)."""
+    if len(session.get("participants") or []) < 3 or log is None:
+        return frozenset()
+    try:
+        from emporia import lapse
+        return lapse.cleared_marks(session, log, keys)
+    except Exception:  # noqa: BLE001 - a lapse this cannot read clears nothing; the record then stays the relay's word
+        return frozenset()
 
 
 def relay_word_void(declared: dict[str, Any]) -> bool:

@@ -114,6 +114,17 @@ def round_deadlines(last_round: int, limit_s: int) -> tuple[int, int, int]:
     return last_round + k, last_round + 2 * k, last_round + 2 * k + V2_DRAW_LEAD_ROUNDS
 
 
+def _last_act_index(log: list[dict[str, Any]], action: str, epoch: int) -> int:
+    """The place in the signed log of the last `action` (seal or open) of round of play `epoch`, or -1."""
+    found = -1
+    for i, e in enumerate(log):
+        pl = e.get("payload") if isinstance(e, dict) else None
+        if isinstance(e, dict) and not e.get("genesis") and e.get("action") == action and isinstance(pl, dict) \
+                and pl.get("epoch") == epoch and not isinstance(pl.get("epoch"), bool):
+            found = i
+    return found
+
+
 def _ref(data: dict[str, Any], now_ts: float) -> float:
     """The time a v2 table's round deadlines are read against: the relay's beacon clock (the local clock, corrected by
     what the beacon proves when it runs slow), so a deadline round is over for a move exactly when it is published."""
@@ -930,7 +941,35 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         why, m = tie_log(stored_s, logged_s, say_move)
         return why, n + m
 
-    def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any]) -> str:
+    LAPSE_3 = True
+
+    def lapse_marks(self, data: dict[str, Any], players: list[str], log: list[dict[str, Any]] | None) -> list[Any]:
+        """B-DUE-5, v2 only (a v1 table's deadlines are the relay's clock, so nothing of it is shown by anyone): for each round of
+        play, a seat that sealed nothing is missing a seal due before `seal_round`, a seat that sealed and did not open an open
+        due before `open_round`; both rounds are fixed by signed data (`round_deadlines`), and the round's draw is `ep["round"]`.
+        With a log: `step` is the number of moves it held once the phase's last act was in and `after` that act's place (no
+        mark when nobody acted in the phase: nothing could cover it)."""
+        from emporia import lapse
+        if not is_v2(data) or len(players) < lapse.MIN_SEATS3:
+            return []
+        try:
+            epochs = flow(data, INF)["epochs"]
+        except (KeyError, ValueError, TypeError, IndexError):
+            return []
+        out: list[Any] = []
+        for ep in epochs:
+            for kind, who, due in (("seal", ep["silent"], ep["seal_round"]), ("open", ep["late"], ep["open_round"])):
+                if not who:
+                    continue
+                after = -1 if log is None else _last_act_index(log, kind, ep["epoch"])
+                if log is not None and after < 0:
+                    continue
+                step = -1 if log is None else lapse.awaited_step(log[:after + 1])
+                out += [lapse.Mark(p, lapse.PHASE, due, step, after, ep["round"]) for p in who]
+        return out
+
+    def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any],
+                           cleared: frozenset[tuple[str, int]] = frozenset()) -> str:
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
         round that closed with a seat that sealed nothing (`silent`), or with a seat that sealed and never opened
         (`late`), takes its drand round and who was out from the round's deadline, which the relay's clock and the
@@ -941,8 +980,11 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
         word (it may have refused an honest seat's move, like every timeout), so it reads unverified too (B-TURN-6)."""
         try:
             epochs = flow(data, INF)["epochs"]
-            silent = [(str(e["epoch"]), ", ".join(map(str, e["silent"]))) for e in epochs if e["silent"]]
-            late = [(str(e["epoch"]), ", ".join(map(str, e["late"]))) for e in epochs if e["late"]]
+            # a seat whose own signed lapse is cleared for its miss (B-DUE-5) is not the relay's word any more
+            miss = [(e, [p for p in e["silent"] if (p, e.get("seal_round")) not in cleared],
+                     [p for p in e["late"] if (p, e.get("open_round")) not in cleared]) for e in epochs]
+            silent = [(str(e["epoch"]), ", ".join(map(str, sl))) for e, sl, _ in miss if sl]
+            late = [(str(e["epoch"]), ", ".join(map(str, lt))) for e, _, lt in miss if lt]
         except (KeyError, ValueError, TypeError, IndexError):
             return ""
         said = []
