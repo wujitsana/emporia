@@ -145,9 +145,10 @@ def test_a_beacon_hold_then_a_restart_shifts_the_due_round_and_the_end_reads_unv
     assert t.tool(loser, "_sign_lapse", loser, t.sid) == "nothing", "the seat's own bridge signed a lapse for a held end"
     assert not (relay.raw(t.sid, loser)["state"]["metadata"] or {}).get(lapse.KEY), "a lapse was stored"
     done = _post(relay, t, loser, _lapse_body(relay, t, loser))     # a lapse signed anyway (a bridge that is not ours)
-    assert done.status_code == 200 and done.json()["status"] == "stored", done.text
+    assert done.status_code == 409 and "hold" in done.text, done.text      # the relay keeps nothing the reader would credit no more than it
+    assert not (relay.raw(t.sid, loser)["state"]["metadata"] or {}).get(lapse.KEY), "a lapse was stored"
     again = verify_game(**n1._record(relay.client, t.sid, t.agents))
-    assert again["verdict"] == "unverified" and _findings(again, "lapse") == ["unchecked"], again["findings"]
+    assert again["verdict"] == "unverified" and _findings(again, "lapse") == [], again["findings"]
 
 
 # ── 2. a turn delivered before the hold, then a restart past the due round ─────────────────────────────────────
@@ -203,6 +204,8 @@ def test_a_restart_that_did_not_cross_the_due_round_leaves_the_end_the_seats_own
     assert _lapse_refusal(relay, record, mover, rec) == ""
     assert verify_game(**record)["verdict"] == "unverified"
     _fresh_lapse_state(monkeypatch)
+    assert t.tool(mover, "_sign_lapse", mover, t.sid) == "nothing", "no first sight of the end is kept: nothing is signed"
+    assert t.tool(mover, "_note_end", mover, t.sid) == "noted"      # the bridge's first `session_completed` frame
     assert t.tool(mover, "_sign_lapse", mover, t.sid) == "sent", "the seat's own bridge did not sign its lapse"
     assert list(relay.raw(t.sid, mover)["state"]["metadata"][lapse.KEY]) == [mover]
     assert verify_game(**n1._record(relay.client, t.sid, t.agents))["verdict"] == "ok"

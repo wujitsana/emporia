@@ -417,11 +417,25 @@ _COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]+")      # split first, then k
 _COARSE_SIGN = re.compile(r"[*?\[{$~]")
 
 
+#: A home variable with a parameter-expansion operator (`${HERMES_HOME%s}`, `${HOME#/}`, `${EMPORIA_KEYS_DIR:-x}`) or an indirection
+#: (`${!X}`, `${!X*}`: any name), with the word characters glued after it. What the shell makes of one is not known (`%s` takes a letter off
+#: the home, and the word's own `s` puts it back), so the whole piece up to the next slash is read as the home itself: the word then names
+#: the places under it as a bare `$HERMES_HOME` does.
+_OPERATOR_FORM = re.compile(r"\$\{(?:!|(?:HOME|HERMES_HOME|EMPORIA_KEYS_DIR)(?![A-Za-z0-9_]))(?:[^{}]|\$\{[^{}]*\})*\}[^/\s'\"]*")
+_SIMPLE_HOME = re.compile(r"\$\{(?:HOME|HERMES_HOME)\}")
+
+
 def _fill(piece: str) -> str:
     """A word with the home forms filled in, and every other variable as `_ANY` (before the word is cut into pieces:
     a `${A:-x}` holds a `:` of its own)."""
     if "$" not in piece:
         return piece
+
+    def operator(m: re.Match) -> str:
+        if _SIMPLE_HOME.match(m.group()):
+            return m.group()
+        return os.path.expanduser("~") if m.group().startswith("${HOME") else os.environ.get("HERMES_HOME", "") or os.path.expanduser("~")
+    piece = _OPERATOR_FORM.sub(operator, piece)
 
     def home(m: re.Match) -> str:
         name = m.group(1) or m.group(2)
@@ -842,16 +856,17 @@ _NULL = "/dev/null"
 #: An environment name whose assignment changes which program a command word runs or what a shell reads first.
 _ENV_HAZARD = re.compile(r"(?<![A-Za-z0-9_])(?:PATH|CDPATH|BASH_ENV|ENV)=")
 _CONTROL = re.compile("[" + "".join(re.escape(chr(n)) for n in (*range(9), *range(11, 32), 127)) + "]")   # all but tab, newline
-_HOME_ONLY = _HOME_FORM
+#: The home variable written plainly (no operator, no indirection): the only `$` a simple reader's word may hold.
+_HOME_SIMPLE = re.compile(r"\$(?:HOME|HERMES_HOME)(?![A-Za-z0-9_])|\$\{(?:HOME|HERMES_HOME)\}")
 _DEFINES = frozenset({"function", "alias"})
 
 
 def _plain_word(word: _Word) -> bool:
     """A word the shell leaves as written: no backslash, no ANSI-C quote, no backquote, no `$` but the home forms,
     no brace, no comment sign, and no glob that starts the word (one that expands to a name with a leading `-`)."""
-    if word.esc or _TICK in word.live or "$" in _HOME_ONLY.sub("", word.live):
+    if word.esc or _TICK in word.live or "$" in _HOME_SIMPLE.sub("", word.live):
         return False
-    bare = _HOME_ONLY.sub("", word.bare)
+    bare = _HOME_SIMPLE.sub("", word.bare)
     if ("{" in bare or "}" in bare) and not _brace_ok(bare):
         return False
     return not (bare[:1] in ("*", "?", "[", "#") and word.value != "[")

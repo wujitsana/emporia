@@ -38,6 +38,7 @@ of the previous release, which reads `lapses` as one entry per seat, never sees 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 KEY = "lapses"
@@ -55,6 +56,8 @@ ENDINGS = (TIMEOUT, VOID)
 FIELDS = frozenset({"agent_id", "stable_id", "ending", "step", "round", "at", "signature"})
 #: At most this many entries a table keeps (one per seat; a table seats at most 8).
 MAX_LAPSES = 8
+#: How far past the checker's clock a lapse's `at` may lie (clock skew between a seat and a checker).
+AT_SKEW = timedelta(minutes=5)
 
 
 def entry(agent_id: str, stable_id: str, ending: str, step: int, round_no: int, at: str, signature: str) -> dict[str, Any]:
@@ -184,23 +187,51 @@ def cover_problem(log: list[dict[str, Any]], mark: Mark, seat_of: Mapping[str, s
             "so nothing but the relay's word says the seat's act was missing before the draw was known")
 
 
+def seat_problem(ent: Mapping[str, Any], who: str, players: list[str], seats: Mapping[str, str]) -> str:
+    """Why `ent` is not the lapse of seat `who`, or "": it is kept under that name, the seat is at the table, and the stable id
+    it names is the one the record maps to that seat. The one reading the reader (`read`) and the relay's route (`refusal`) share."""
+    if ent.get("agent_id") != who or who not in players or seats.get(str(ent.get("stable_id"))) != who:
+        return f"lapse of {ent.get('agent_id')}: not a seat of this table under that stable id"
+    return ""
+
+
+def signature_problem(session_id: str, who: str, ent: Mapping[str, Any], key: Any, *, started: str = "",
+                      now: datetime | None = None) -> str:
+    """Why the lapse's signature does not stand, or "": its `at` must parse, lie no later than the checker's clock (`now`, handed in: this module reads no clock; None leaves the future unchecked) plus a skew,
+    and not precede the game (the creator's signed creation, `started`); and the signature must verify under the key the seat
+    held at `at` (`identity.signing_key_for`: a key with a key log answers for that time, "" for a time before the log). The
+    one function the reader (`read`) and the relay's route (`refusal`) share, so a seat cannot get the relay to keep a lapse
+    the reader FAILs (B-DUE-3)."""
+    from emporia import beacon_game, wire
+    when = wire.when_of(ent.get("at"))
+    if when is None:
+        return f"lapse of {who}: its time ({ent.get('at')!r}) is not a time"
+    if now is not None and when > now + AT_SKEW:
+        return f"lapse of {who}: it is dated in the future"
+    began = wire.when_of(started)
+    if began is not None and when < began:
+        return f"lapse of {who}: it is dated before this game began"
+    identity = beacon_game.signatures()
+    at_key = identity.signing_key_for(key, ent["at"])
+    payload = wire.signed_lapse_payload(session_id, ent["stable_id"], ent["ending"], ent["step"], ent["round"], ent["at"])
+    if not (at_key and identity.verify(payload, ent["signature"], at_key)):
+        return f"lapse of {who}: its signature is not that seat's over this game's lapse"
+    return ""
+
+
 def _entry_problem(who: str, ent: Any, players: list[str], seats: Mapping[str, str], public_keys: Mapping[str, Any] | None,
-                   sid: str) -> tuple[str, str] | None:
+                   sid: str, started: str = "", now: datetime | None = None) -> tuple[str, str] | None:
     """`(status, detail)` for an entry that is not a sound signed lapse of its seat (`fail`, or `unchecked` with no key to check
     it under), or None: the one reading of the shape, the seat and the signature, for both keys."""
-    from emporia import beacon_game, wire
     if why := shape_problem(ent):
         return "fail", f"the lapse kept for {who!r} is malformed ({why})"
-    if ent["agent_id"] != who or who not in players or seats.get(ent["stable_id"]) != who:
-        return "fail", f"lapse of {ent['agent_id']}: not a seat of this table under that stable id"
+    if why := seat_problem(ent, who, players, seats):
+        return "fail", why
     key = (public_keys or {}).get(who)
     if not key:
         return "unchecked", f"lapse of {who}: no public key to check it with"
-    identity = beacon_game.signatures()
-    at_key = identity.signing_key_for(key, ent["at"])
-    payload = wire.signed_lapse_payload(sid, ent["stable_id"], ent["ending"], ent["step"], ent["round"], ent["at"])
-    if not (at_key and identity.verify(payload, ent["signature"], at_key)):
-        return "fail", f"lapse of {who}: its signature is not that seat's over this game's lapse"
+    if why := signature_problem(sid, who, ent, key, started=started, now=now):
+        return "fail", why
     return None
 
 
@@ -263,7 +294,7 @@ def reading3(who: str, ent: Mapping[str, Any], c: _Ctx3) -> tuple[str, str, int]
 
 def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_keys: Mapping[str, Any] | None,
           seats: Mapping[str, str], *, due: int = 0, held: bool = False,
-          ) -> tuple[list[tuple[str, str, str]], dict[str, dict[str, Any]], frozenset[tuple[str, int]]]:
+          now: datetime | None = None) -> tuple[list[tuple[str, str, str]], dict[str, dict[str, Any]], frozenset[tuple[str, int]]]:
     """`(findings, credited, cleared)` for a table of three or more seats' timeout lapses (`KEY3`, B-DUE-5); `([], {}, frozenset())`
     for fewer seats or none kept. A lapse is credited only against a mark of its own seat (`marks_of`):
 
@@ -283,6 +314,8 @@ def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_k
     if len(players) < MIN_SEATS3 or not kept:
         return [], {}, frozenset()
     sid = str(session.get("session_id") or "")
+    from emporia import beacon_game
+    started = beacon_game.creation_time(dict(session))
     ctx = _context3(session, log, seats, due, held)
     marks = ctx.marks
     out: list[tuple[str, str, str]] = []
@@ -294,7 +327,7 @@ def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_k
             continue
         seen_rounds: set[int] = set()
         for ent in ents:
-            if (bad := _entry_problem(who, ent, players, seats, public_keys, sid)) is not None:
+            if (bad := _entry_problem(who, ent, players, seats, public_keys, sid, started, now)) is not None:
                 out.append(("lapse", *bad))
                 continue
             if ent["ending"] != TIMEOUT:
@@ -317,14 +350,14 @@ def read3(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_k
 
 
 def cleared_marks(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_keys: Mapping[str, Any] | None,
-                  ) -> frozenset[tuple[str, int]]:
+                  now: datetime | None = None) -> frozenset[tuple[str, int]]:
     """The `(seat, round)` of each phase miss a seat's own lapse clears (`read3`), for a game's `relay_word_problem`: the one
     reading `check_record` hands every game (`verify`, the export check and `scripts/verify_beacon.py` share it)."""
     from emporia import beacon_game, due_rounds
     if len(session.get("participants") or []) < MIN_SEATS3:
         return frozenset()
     return read3(session, log, public_keys, beacon_game.seats_by_stable_id(dict(session)),
-                 due=due_rounds.record_end_due(session), held=due_rounds.record_held(session))[2]
+                 due=due_rounds.record_end_due(session), held=due_rounds.record_held(session), now=now)[2]
 
 
 def timeout_reading(ent: Mapping[str, Any], who: str, log: list[dict[str, Any]] | None, seats: Mapping[str, str],
@@ -351,15 +384,23 @@ def timeout_reading(ent: Mapping[str, Any], who: str, log: list[dict[str, Any]] 
 
 
 def refusal(session: Mapping[str, Any], log: list[dict[str, Any]] | None, ent: Mapping[str, Any], seats: Mapping[str, str], *,
-            due: int = 0, held: bool = False) -> str:
+            due: int = 0, held: bool = False, key: Any = None, now: datetime | None = None) -> str:
     """Why a relay does not keep this lapse (""= it keeps it): a timeout lapse the reader would not credit, because it names
     a round or step the signed data does not fix, a step after one of the seat's own moves, and (three or more seats) an act the
     rules, read with the log, do not name as that seat's missed, or a phase nothing covers. A seat can then never turn a
     finished record to FAIL, or lock itself out with a stale step, by a lapse the relay took (B-DUE-3). A void's lapse is
-    read by `read` against the record's lost rounds, apart."""
+    read by `read` against the record's lost rounds, apart. With `key` (the seat's key with its key log) the seat, the stable
+    id and the signature's time and key are read too, as `read` reads them."""
+    who = str(ent.get("agent_id") or "")
+    if key is not None:
+        from emporia import beacon_game
+        why = (seat_problem(ent, who, list(session.get("participants") or []), seats)
+               or signature_problem(str(session.get("session_id") or ""), who, ent, key,
+                                    started=beacon_game.creation_time(dict(session)), now=now))
+        if why:
+            return f"a lapse the table's signed record would not credit: {why}"
     if ent.get("ending") != TIMEOUT:
         return ""
-    who = str(ent.get("agent_id") or "")
     players = list(session.get("participants") or [])
     if len(players) >= MIN_SEATS3:
         ctx = _context3(session, log, seats, due, held)
@@ -372,7 +413,8 @@ def refusal(session: Mapping[str, Any], log: list[dict[str, Any]] | None, ent: M
 
 
 def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_keys: Mapping[str, Any] | None,
-         seats: Mapping[str, str], *, due: int = 0, held: bool = False, lost_rounds: list[int] | None = None) -> tuple[list[tuple[str, str, str]],
+         seats: Mapping[str, str], *, due: int = 0, held: bool = False, lost_rounds: list[int] | None = None,
+         now: datetime | None = None) -> tuple[list[tuple[str, str, str]],
                                                                                              dict[str, dict[str, Any]]]:
     """`(findings, credited)`: what each lapse the table keeps says, and the ones that count.
 
@@ -383,13 +425,15 @@ def read(session: Mapping[str, Any], log: list[dict[str, Any]] | None, public_ke
     relay's clock. `held`: a wait mark of the relay moves that round (`due_rounds.held_end`): a lapse of the timeout credits
     nothing then, since the miss is shown only by the relay's word for a hold. Three or more seats: `read3` adds the timeout
     lapses of `KEY3` (and `credited[QUORUM]` when every seat the rules name signed)."""
+    from emporia import beacon_game
     players = list(session.get("participants") or [])
     sid = str(session.get("session_id") or "")
+    started = beacon_game.creation_time(dict(session))
     meta = (session.get("state") or {}).get("metadata") if isinstance(session.get("state"), Mapping) else None
     out: list[tuple[str, str, str]] = []
     credited: dict[str, dict[str, Any]] = {}
     for who, ent in stored(meta).items():
-        if (bad := _entry_problem(who, ent, players, seats, public_keys, sid)) is not None:
+        if (bad := _entry_problem(who, ent, players, seats, public_keys, sid, started, now)) is not None:
             out.append(("lapse", *bad))
             continue
         if ent["ending"] == TIMEOUT:

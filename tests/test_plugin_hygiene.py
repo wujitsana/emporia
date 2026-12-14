@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import sys
 import json
 import re
 from pathlib import Path
@@ -20,9 +21,17 @@ HARD_CONTRACT = {"adapter.py"}
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(f"emporia_hygiene_{name}", PLUGIN / f"{name}.py")
+    if name == "__init__":                   # the package's own file imports its siblings: load it as a package
+        spec = importlib.util.spec_from_file_location("emporia_hygiene_pkg", PLUGIN / "__init__.py",
+                                                      submodule_search_locations=[str(PLUGIN)])
+    else:
+        spec = importlib.util.spec_from_file_location(f"emporia_hygiene_{name}", PLUGIN / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(spec.name, None)
     return module
 
 

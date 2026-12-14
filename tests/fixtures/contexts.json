@@ -503,6 +503,7 @@
     "src/emporia/cli/common.py",
     "src/emporia/cli/doctor.py",
     "src/emporia/cli/doctor_hardening.py",
+    "src/emporia/cli/doctor_autonomy.py",
     "src/emporia/cli/doctor_profile.py",
     "src/emporia/cli/menu.py",
     "src/emporia/cli/parser.py",

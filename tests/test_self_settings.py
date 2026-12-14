@@ -280,11 +280,11 @@ def test_the_tool_signs_the_card_in_again_and_puts_a_change_back_when_the_relay_
     from emporia.mcp_tools import identity
     monkeypatch.setattr(ms, "AGENT_ID", "me")
     seen = []
-    monkeypatch.setattr(identity, "register_agent", lambda: seen.append(1) or {"success": True})
+    monkeypatch.setattr(ms, "register_agent", lambda: seen.append(1) or {"success": True})
     out = identity.set_my_setting("bio", "a bio of its own choosing")
     assert out["success"] is True and "undo" not in out and seen == [1] and "--revert bio" in out["note"]
     _fresh_day(folder)
-    monkeypatch.setattr(identity, "register_agent", lambda: {"success": False, "error": "Relay 400"})
+    monkeypatch.setattr(ms, "register_agent", lambda: {"success": False, "error": "Relay 400"})
     out = identity.set_my_setting("display_name", "Quiet Mirror")
     assert out["success"] is False and "Relay 400" in out["error"]
     assert "display_name" not in S.read(folder)["values"], "put back when the relay turned it down"

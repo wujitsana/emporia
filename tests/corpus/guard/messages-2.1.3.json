@@ -20,6 +20,7 @@
  "key_guard.WAKE_SETTING": "5e09d3ff2fbc",
  "key_guard_config.CONFIG_UNCHECKED": "62050bde5fa0",
  "key_guard_hermes.APPROVE_CHILD": "e46bb15d16df",
+ "key_guard_hermes.APPROVE_UNKNOWN": "7268aeb4d998",
  "key_guard_hermes.CONFIG_EDITOR": "142c430d333f",
  "key_guard_hermes.CRON_SCRIPTS": "a1e0483d8fc4",
  "key_guard_hermes.DATA_FOLDER": "8952df6e1325",

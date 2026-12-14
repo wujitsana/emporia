@@ -657,7 +657,10 @@ BASELINES = ("7822b798", "a363659e", "52fd3f30")
 #: What int-219 loosened against 52fd3f30 on purpose (the review's list, confirmed): a copy of a place out to a path that names
 #: none, and a path that is only the CONTENT of a file a file tool writes (a content is judged only when it is the whole path);
 #: the last two held a lone surrogate in that content, which raised at 52fd3f30 (a refusal by Hermes's rule, not by the guard).
-DELIBERATE = {"52fd3f30": frozenset({
+#: `sudo -u hermes -E` with nothing after it runs no command (`hermes` is the user name there): w14's compound reader
+#: stopped reading a user name as a Hermes call. Every form with a command after it still blocks (test_key_guard_w15).
+_SUDO_USER = frozenset({"execute_code|sudo -u hermes -E ", "terminal|sudo -u hermes -E "})
+DELIBERATE = {"7822b798": _SUDO_USER, "a363659e": _SUDO_USER, "52fd3f30": _SUDO_USER | frozenset({
     "row|S1 free: cp the config out", "row|cp a file out", "row|tail -f to a file elsewhere",
     "terminal|cp ~/.hermes/config.yaml /work/config.bak", "write_file|/cron/jobs.json", "write_file|/srv/x/cron/jobs.json",
     "write_file|ls /x\ud800; echo x > {C}", "write_file|perl -e 'unlink \"$h/cron/jobs.json\"'", "write_file|rm -rf {P} /x\ud800"})}

@@ -471,6 +471,11 @@ def signatures() -> Any:
     return identity
 
 
+def creation_time(session: dict[str, Any]) -> str:
+    """When the creator signed this game's creation ("" when the record carries none): the earliest a signed act of it can be."""
+    return _creator(session)[1]
+
+
 def _creator(session: dict[str, Any]) -> tuple[str, str]:
     """`(creator, at)`: who created the game and its signed creation time ("" when the record carries none)."""
     creation = session.get("creation") or {}

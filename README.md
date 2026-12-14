@@ -131,6 +131,14 @@ trustless here means **between operators** — you never have to trust the perso
   time and state an earlier call left are not read. An agent with a terminal is walled off from its keys only by a
   separate OS user for that shell; the marketplace role has terminal, file and code tools off, so there is nothing to
   get around ([agent-security-setup](docs/agent-security-setup.md)).
+- The guard reads a Hermes command where the shell starts one in the forms it knows (a command word `hermes`, the word after
+  a launcher, a quoted command line after `su -c`, `watch`, `ssh` and the like, text piped into a shell, `<( )`, `trap`, a
+  name spelled in parts). A Hermes command whose words come at run time (read from a file, set by an earlier call, joined in
+  code), a program that is `hermes` under another name (a copy, a link) and a statement that starts with a program that never
+  runs its arguments (`echo`, `grep`, `cat`, `git commit|log|show|diff`, `gh`) and then holds the word `hermes` are not read.
+  A Hermes command with a word the shell builds (a variable, a substitution, a glob) asks the person, and is refused in a
+  turn with no person. A home variable with an operator or an indirection (`${HERMES_HOME%s}s`, `${!X}`) is read as naming
+  the home itself.
 
 ## Docs
 

@@ -246,6 +246,20 @@ def readings(text: str) -> list[tuple[list, bool]]:
     return [first, lex(text, False)]
 
 
+#: A backslash at the end of a line (any number of them: the old reading, kept so no spelling that was read before is let through).
+_CONTINUATION = re.compile(r"\\\r?\n")
+
+
+def line_readings(text: str) -> tuple[str, ...]:
+    """The readings of `text` the guard cuts statements from: the text as the shell reads its lines, a backslash at a line's end
+    joining the next line to it with nothing between (`h\\` newline `ermes` is `hermes`), and the same with a blank between (`hermes\\`
+    newline `backup` is read as two words too: the careful direction). The one place a line is joined: the statement splitter, the
+    compound reader and the Hermes reader all take their text through this. A text with no such line is its own one reading."""
+    if "\\" not in text or not _CONTINUATION.search(text):
+        return (text,)
+    return tuple(dict.fromkeys((_CONTINUATION.sub("", text), _CONTINUATION.sub(" ", text))))
+
+
 #: What `command_statements` holds at most: a text of many thousands of commands is read to this many.
 MAX_COMMANDS = 2048
 
@@ -280,9 +294,17 @@ class _Raw(str):
 _UNSAFE_RAW = re.compile(r"""([\s'"\\;&|()<>#])""")
 
 
+def _raw_word(tok: Word, value: str) -> _Raw:
+    """An opaque word as the statement carries it: its expanding parts bare, except a word that is one double-quoted piece
+    (`"$x"`), which keeps its quotes so a reader can tell that it is one word."""
+    if tok.bare == HID and tok.live != HID and '"' not in value and "\\" not in value:
+        return _Raw('"' + value + '"')
+    return _Raw(_UNSAFE_RAW.sub(r"\\\1", value))
+
+
 def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
-    state = {"start": True, "skip": False, "array": False}
+    state = {"start": True, "skip": False, "array": False, "coproc": False}
     last = ""                                                # the last word read (what a glued parenthesis follows)
     outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
 
@@ -317,6 +339,11 @@ def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
         value = tok.value
         last = value
         if state["start"] and value in KEEPS_START:
+            state["coproc"] = value == "coproc"
+            continue
+        if value == "{" and (cur[0] == "function" if len(cur) == 2 else len(cur) == 1 and state["coproc"]):
+            cur.clear()                                      # `function NAME {` and `coproc NAME {`: the body's commands start here
+            state["start"], state["coproc"] = True, False
             continue
         opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
         closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
@@ -329,7 +356,7 @@ def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
             value = value[:-1]
         if value:
             # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
-            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value))
+            cur.append(_raw_word(tok, value)
                        if not (opens or closes) and 0 <= tok.start < tok.end and is_opaque(text[tok.start:tok.end]) else value)
             state["start"] = False
         if closes and outer:
@@ -350,8 +377,9 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
     out: list[str] = []
     if not isinstance(text, str):
         return out
-    for toks, _ in readings(text[:MAX_TEXT]):
-        _commands(text, toks, out, depth)
+    for reading in line_readings(text):
+        for toks, _ in readings(reading[:MAX_TEXT]):
+            _commands(reading, toks, out, depth)
     return out
 
 
@@ -359,7 +387,7 @@ SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
 
 
 #: Words after which a statement's command word still follows: the shell's control words and an assignment.
-KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time", "coproc"})
 
 
 
@@ -491,12 +519,17 @@ def join_literals(text: str) -> str:
 
 @functools.lru_cache(maxsize=8)
 def split_statements(text: str) -> tuple[str, ...]:
+    """The shell statements of a text (`_split_statements`), of each reading of its continued lines (`line_readings`)."""
+    return tuple(dict.fromkeys(s for reading in line_readings(text) for s in _split_statements(reading)))
+
+
+def _split_statements(text: str) -> tuple[str, ...]:
     """The shell statements of a text: split at a newline, `;`, `&&`, `||`, `|` and a lone `&`. What sits inside
     quotes, `$(...)` or backticks stays in its statement (so an `sh -c "cd x; emporia ..."` or an
     `emporia $(echo wallet) mainnet` is still one statement: the safe direction). A quote left open ends at its line.
     `2>&1`, `&>` and `>|` are redirections, not separators. A comma between two display lines is a separator too.
     A tuple, so the one cached result is shared by every caller."""
-    text = join_literals(_LITERAL_LINE.sub(r"\1 ", text.replace("\\\n", " ")))
+    text = join_literals(_LITERAL_LINE.sub(r"\1 ", text))
     commas = {m.start(1) for m in _LITERAL_COMMA.finditer(text)}
     statements, start, skip = [], 0, 0
     quote, depth, tick = "", 0, False
@@ -541,7 +574,12 @@ def split_words(text: str) -> list[str]:
     long is no command or option). Raises ValueError, as shlex does for an open quote."""
     if len(text) > _LONG_WORD and max(map(len, text.split()), default=0) > _LONG_WORD:
         raise ValueError("a word too long to split")
-    return shlex.split(text, comments=False, posix=True)
+    return list(_split_cached(text))      # one text is read by several rules, each of its calls the same split
+
+
+@functools.lru_cache(maxsize=64)
+def _split_cached(text: str) -> tuple[str, ...]:
+    return tuple(shlex.split(text, comments=False, posix=True))
 
 
 def words(statement: str) -> list[str]:
@@ -810,36 +848,42 @@ def is_opaque(src: str) -> bool:
 _GAP = re.compile(r"\s+|\S+")
 
 
-def opaque_words(text: str) -> list[bool]:
+def opaque_words(text: str, spans: list | None = None) -> list[bool]:
     """One flag per word of `text`, whether it is no plain literal (`is_opaque`). Words are cut at blanks outside quotes, as
     `shlex.split` cuts them (an operator sign glued to a word belongs to it; one on its own is a word with no flag), so the
-    list lines up with `words` when that read the same text."""
+    list lines up with `words` when that read the same text. `spans`: a list that gets each word's (start, end) in `text`."""
     toks, _ = lex(text)
     out: list[bool] = []
-    state = {"open": False, "flag": False}
+    state = {"open": False, "flag": False, "start": -1}
 
-    def close() -> None:
+    def close(at: int) -> None:
         if state["open"]:
             out.append(state["flag"])
+            if spans is not None:
+                spans.append((state["start"], at))
             state["open"] = state["flag"] = False
 
-    def gap(piece: str) -> None:
+    def opens(at: int) -> None:
+        if not state["open"]:
+            state["open"], state["start"] = True, at
+
+    def gap(piece: str, base: int) -> None:
         for m in _GAP.finditer(piece):
             if m.group()[0].isspace():
-                close()
+                close(base + m.start())
             else:
-                state["open"] = True
+                opens(base + m.start())
 
     pos = 0
     for t in toks:
         if not isinstance(t, Word):
             continue
-        gap(text[pos:t.start])
-        state["open"] = True
+        gap(text[pos:t.start], pos)
+        opens(t.start)
         state["flag"] = state["flag"] or is_opaque(text[t.start:t.end])
         pos = t.end
-    gap(text[pos:])
-    close()
+    gap(text[pos:], pos)
+    close(len(text))
     return out
 
 
@@ -854,11 +898,17 @@ def prefix_assignments(text: str, depth: int = 0, base: int = 0, out: set[int] |
     out = set() if out is None else out
     for stmt in parse(text).statements:
         words = stmt.words
+        srcs = [text[w.start:w.end] if w.start >= 0 else "" for w in words]
+        assign = [bool(_ASSIGN_WORD.match(src)) for src in srcs]
+        prefix = [False] * len(words)
+        for i in range(len(words) - 2, -1, -1):          # right to left: an assignment is a prefix when a word that is no assignment
+            if assign[i]:                                # follows it, or when the assignment next to it is one (the last of a chain decides)
+                prefix[i] = prefix[i + 1] if assign[i + 1] else True
         for i, w in enumerate(words):
             if w.start < 0:
                 continue
-            src = text[w.start:w.end]
-            if i < len(words) - 1 and _ASSIGN_WORD.match(src):
+            src = srcs[i]
+            if assign[i] and prefix[i]:
                 out.add(base + w.start)
             elif depth < MAX_DEPTH and len(src) > 2 and src[0] in "'\"" and src[-1] == src[0] and any(c in src for c in " ;\n"):
                 prefix_assignments(src[1:-1], depth + 1, base + w.start + 1, out)

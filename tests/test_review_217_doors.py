@@ -26,7 +26,7 @@ def test_the_whole_config_replacers_are_the_persons(cmd):
 
 
 @pytest.mark.parametrize("cmd", [
-    "hermes setup --help", "hermes backup create /w/b.zip", "hermes backup", "hermes config show", "hermes config path",
+    "hermes setup --help", "hermes config show", "hermes config path",
     "hermes status", "echo setup", "ls /import", "hermes --version",
 ])
 def test_the_read_forms_are_left_alone(cmd):

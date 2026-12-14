@@ -21,6 +21,7 @@ Imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -51,6 +52,8 @@ except ImportError:                                  # loaded as a bare file (te
 #: A statement's words, and a text with its quotes undone: the one reader's (`shell_read`).
 _tokens, _split_words, unquoted = _sr.words, _sr.split_words, _sr.unquoted
 
+APPROVE_UNKNOWN = (_verdict.text("hermes.unknown_call"))
+
 _READ_ARGS = ("command", "cmd", "path", "file_path", "paths", "code", "script", "pattern", "glob", "directory", "dir",
               "target", "query")
 _CODE_ARGS = ("command", "cmd", "code", "script")
@@ -67,6 +70,11 @@ _TYPED_YOLO = re.compile(r"(?m)^[^\S\n]*/yolo\b")          # the spaces before i
 
 
 
+class _Unknown(list):
+    """The words after `hermes` of a call that Emporia cannot read (a word the shell builds): always empty, and a type of its own, so the ask
+    can say what it is."""
+
+
 
 
 
@@ -79,7 +87,8 @@ compound = _sr.command_statements
 _HERMES_WORD = re.compile(r"(?<![\w./-])hermes(?![\w-])", re.I)
 _WRAPPER_VALUED = {"xargs": frozenset(("-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a", "-J")),
                    "timeout": frozenset(("-s", "-k", "--signal", "--kill-after")), "nice": frozenset(("-n",)),
-                   "env": frozenset(("-u", "-C", "-S", "--unset", "--chdir")), "su" "do": frozenset(("-u", "-g", "-C", "-h", "-p", "-D")),
+                   "env": frozenset(("-u", "-C", "-S", "--unset", "--chdir")), "su" "do": frozenset(("-u", "-g", "-C", "-h", "-p", "-D", "-r", "-t", "-U", "-T", "-R", "--user", "--group", "--role", "--type",
+                                                                                  "--other-user", "--host", "--prompt", "--chdir", "--chroot", "--close-from")),
                    "doas": frozenset(("-u", "-C")), "ionice": frozenset(("-c", "-n", "-p")), "stdbuf": frozenset(("-i", "-o", "-e"))}
 _FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
 
@@ -114,23 +123,74 @@ def _past_wrappers(words: list[str]) -> int:
     return i
 
 
-#: A call with an unreadable word and more words than this is read as the unknown call alone (a 100 KB call is not read twice).
-_READ_TOO = 2000
+#: Subcommands with a door among their own options or sub-words (`config set KEY`, `profile delete`, `cron create`, ...): a word after one
+#: that the shell builds may be the door, so the call is read as unknown. After any other subcommand (`send`, `skills`, `status`) a word
+#: the shell builds is a value, never a door.
+_DOOR_SUBS = frozenset({"config", "profile", "pairing", "dump", "approvals", "backup", "cron", "plugins", "plugin", "tools", "mcp", "hooks",
+                        "webhook", "import", "setup", "uninstall"})
+
+
+def _sub_place(rest: list[str]) -> int | None:
+    """The index in `rest` of the subcommand's place (the first word that is no option and no option's value), or None."""
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        flag = w.split("=", 1)[0]
+        if flag in ("--version", "-V", "--help", "-h") or not w.startswith("-"):
+            return i
+        i += 2 if (flag in _VALUED or is_long(flag, _VALUED)) and "=" not in w else 1
+    return None
 
 
 def _unreadable(stmt: str, rest: list[str]) -> bool:
-    """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`shell_read.opaque_words`), or a tilde in the
-    subcommand's place: what the shell passes to Hermes is then unknown, so the call is read as one of an unknown
-    subcommand (`hermes {backup,}`, `hermes ba*`, a hermes call with a substitution all come out as `hermes` and a word nobody can
-    read; the guards ask in the person's turn, block elsewhere)."""
+    """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`shell_read.opaque_words`) where it can change what runs: at
+    or before the subcommand's place (unless it is wholly inside double quotes, one word, the value of an option such as `-p`), or after a
+    subcommand with a door among its words (`_DOOR_SUBS`), or with no subcommand at all; or a tilde in the subcommand's place. The
+    call is then read as one of an unknown subcommand (`hermes {backup,}`, `hermes ba*`, a hermes call with a substitution all come out as `hermes`
+    and a word nobody can read; the guards ask in the person's turn, block elsewhere). A value after a plain subcommand (`hermes send
+    "$MSG"`, `hermes skills show wudaosports-*`, `hermes send [ok]`) is no door: only an unquoted variable or substitution there (it may
+    split into options, `--yolo`) still makes the call unknown."""
     if not rest:
         return False
-    flags = _sr.opaque_words(stmt)
+    spans: list = []
+    flags = _sr.opaque_words(stmt, spans)
     if len(flags) != len(_tokens(stmt)):
         return any(flags)
     tail = flags[len(flags) - len(rest):]
+    where = spans[len(flags) - len(rest):]
+    place = _sub_place(rest)
     plain = [w for w in rest if not w.startswith("-")]
-    return any(tail) or (bool(plain) and plain[0].startswith("~"))
+    if bool(plain) and plain[0].startswith("~"):
+        return True
+    if place is None or (rest[place].lower() in _DOOR_SUBS and place < len(rest) - 1 and any(tail[place + 1:])):
+        return any(tail)
+    for k, opaque in enumerate(tail):
+        if opaque:
+            raw = stmt[where[k][0]:where[k][1]]
+            if k <= place or "$" in raw or _TICK in raw:
+                if k == place or not _whole_double_quoted(raw):
+                    return True
+    return False
+
+
+def _whole_double_quoted(raw: str) -> bool:
+    """Whether a word as written is one double-quoted piece (a quoted variable, a quoted substitution with blanks in it): one word whatever it holds, never two."""
+    return len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"' and '"' not in raw[1:-1]
+
+
+_PLACEHOLDER = re.compile(r"\$\{[^}]*\}?|\$\(\)|\$\w+|\$[@*#?$!-]|[\x60$]")
+_BRACE_GROUP = re.compile(r"\{[^{}]*\}")
+
+
+def _may_spell_hermes(word: str) -> bool:
+    """Whether a command word that is no plain literal can be `hermes` once the shell has built it: its name, with each variable,
+    substitution and brace group as any text, matches `hermes` (`her$x`, `herm?s`, `*mes`), and holds at least one letter of its own
+    (`$EDITOR` alone says nothing)."""
+    base = word.rsplit("/", 1)[-1]
+    if not any(c in base for c in "$*?[{" + _TICK):
+        return False
+    pattern = _PLACEHOLDER.sub("*", _BRACE_GROUP.sub("*", base))
+    return any(c.isalpha() for c in pattern) and fnmatch.fnmatchcase("hermes", pattern)
 
 
 def _unreadable_head(stmt: str, words: list[str], i: int, wide: bool = True) -> bool:
@@ -146,39 +206,148 @@ def _unreadable_head(stmt: str, words: list[str], i: int, wide: bool = True) -> 
     return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags)
 
 
-def _with_unknown(stmt: str, rest: list[str]):
-    """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand."""
-    unknown = _unreadable(stmt, rest)
+def _with_unknown(stmt: str, rest: list[str], code: bool = False):
+    """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand (not in Python code: a
+    dollar sign there is no shell word)."""
+    unknown = not code and _unreadable(stmt, rest)
     if unknown:
-        yield stmt, []
-    if not unknown or len(rest) <= _READ_TOO:
-        yield stmt, rest
+        yield stmt, _Unknown()
+    yield stmt, rest
 
 
-def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool | str = False):
+#: The names the shell's own input has as a file (built from parts: a literal path of the process table trips Hermes's install scan).
+_STDIN_FILES = ("/dev/stdin", "/dev/fd/0", "/pro" + "c/self/fd/0")
+
+
+def _reads_stdin(words: list[str], i: int) -> bool:
+    """Whether the command at `words[i]` is a shell (or `source`/`.` of `/dev/stdin`) that runs the text it is given: a shell
+    with no `-c` and no script file (`sh`, `bash -s`, `bash -`), `source /dev/stdin`, `bash /dev/stdin`, or one that runs a process
+    substitution's output as a file."""
+    head = words[i].rsplit("/", 1)[-1]
+    rest = words[i + 1:]
+    if (head in _SHELLS or head in ("source", ".")) and any(w.startswith("<(") or "=<(" in w for w in words):
+        return True                                  # `bash <(echo ...)`, `source <(...)`, `BASH_ENV=<(...) bash -c :`: a file the shell runs
+    if head in ("source", "."):
+        return any(w in _STDIN_FILES + ("-",) for w in rest)
+    if head not in _SHELLS:
+        return False
+    if any(w.startswith("-") and not w.startswith("--") and "c" in w[1:] for w in rest):
+        return False
+    return all(w.startswith("-") or w in _STDIN_FILES or w.startswith("<") for w in rest)
+
+
+def _text_words(word: str) -> str:
+    """The text a word hands a shell when it is echoed or printed: `\\n` read as a line end, as `printf` and `echo -e` do."""
+    return word.replace("\\n", "\n") if "\\n" in word else word
+
+
+def _piped_text(statements, split, depth: int, aliases, dynamic: bool):
+    """The calls in text that is piped to a shell (an echo or printf of a Hermes command, then a pipe into sh or bash -s): when one
+    statement of the text is a shell that reads its input, the words of each of the others, when they hold `hermes`, are shell text."""
+    parsed = [_tokens(stmt) for stmt in statements]
+    feeds = any(any("<(" in w for w in words) and any(w.rsplit("/", 1)[-1] in _SHELLS or w in ("source", ".") for w in words)
+                for words in parsed)
+    if not feeds and not any(_past_wrappers(w) < len(w) and _reads_stdin(w, _past_wrappers(w)) for w in parsed):
+        return                                       # (`feeds`: `timeout 5 bash <(echo ...)`, `BASH_ENV=<(echo ...) bash -c :`: a file a shell runs)
+    for words in parsed:
+        i = _past_wrappers(words)
+        if i < len(words) and _reads_stdin(words, i):
+            continue
+        text = " ".join(_text_words(w) for w in words[i + 1:] if not w.startswith("-"))
+        if "hermes" in text.lower():
+            yield from _hermes_calls(_statements(text, split), split, depth + 1, aliases, dynamic)
+
+
+#: Programs that never run their arguments: a statement that starts with one of them is no launcher, so a word `hermes` after it
+#: is an argument (`echo hermes`, `grep hermes log`, `which hermes`). A statement that starts with any other program and holds the
+#: word `hermes` (or a path ending in it) later may be that program running it (`strace -f hermes backup`, `flock l hermes ...`,
+#: `su -c 'hermes ...'`), so it is read from that word as a Hermes call: one rule for every launcher, none of them listed.
+_NEVER_RUNS = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "ls", "which", "type", "man", "head", "tail",
+                         "wc", "file", "stat", "test", "[", "cd", "pwd", "true", "false", "pgrep", "pkill", "killall", "whereis", "gh"})
+_GIT_READS = frozenset({"log", "show", "diff", "grep", "commit", "tag", "notes", "blame", "status"})
+#: Programs that take a command string as one word and run it: a quoted word with blanks in it is shell text only after one of these (or
+#: after a wrapper, `watch 'hermes status'`). Anywhere else (a commit message, a search pattern) it is a sentence.
+_TAKES_COMMAND = frozenset({"su", "script", "ssh", "sed", "vim", "vi", "nvim", "gdb", "parallel", "tmux", "screen", "at", "xargs",
+                            "watch", "runuser", "doas", "busybox", "flock", "env", "timeout", "nohup", "setsid", "unbuffer", "git"})
+#: The value of these options is a user or group name (`journalctl -u hermes`, `runuser -u hermes -- ...`), not a command. A `hermes` with
+#: nothing after it is a name too (`systemctl restart hermes`, `docker compose up hermes`): a program that had a tty could start a chat
+#: with it, and a tool call has none.
+_NAME_FLAGS = frozenset({"-u", "-g", "-U", "-G"})
+_LAUNCH_BUDGET = 40000                      # words read over all the places `hermes` stands in one statement
+_WORDS_IN_WORD = 8                          # places of `hermes` read in one word that holds a command line
+
+
+def _never_runs(words: list[str], i: int) -> bool:
+    """Whether the command word at `words[i]` is a program that does not run its arguments (`_NEVER_RUNS`, `git log|show|diff|grep`)."""
+    head = words[i].rsplit("/", 1)[-1]
+    if head == "git":
+        j = i + 1
+        while j < len(words) and words[j].startswith("-"):
+            j += 2 if words[j] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+        return j < len(words) and words[j] in _GIT_READS
+    return head in _NEVER_RUNS
+
+
+def _launched(stmt: str, words: list[str], i: int, split, depth: int, aliases, dynamic: bool):
+    """The calls in a statement whose first word is some program (`i`: its index; past the words when only wrappers stand there): from
+    each later word that is `hermes` (or a path ending in it) on, as a Hermes call, since the program may run it; and, in each word
+    that holds a command line (`su -c 'hermes ...'`, `watch 'hermes status'`, `sed -n '1e hermes ...'`), from each word `hermes`
+    that has words after it, as shell text. A `hermes` last in the statement, or after `-u`, is a name. Past `_LAUNCH_BUDGET` words, a call of an unknown subcommand."""
+    if depth >= 3 or (i < len(words) and _never_runs(words, i)):
+        return
+    places = [k for k in range(i + 1, len(words) - 1) if words[k].rsplit("/", 1)[-1] == "hermes" and words[k - 1] not in _NAME_FLAGS]
+    if len(places) * len(words) > _LAUNCH_BUDGET:
+        yield stmt, _Unknown()
+        return
+    for k in places:
+        yield from _with_unknown(stmt, words[k + 1:])
+    head = words[i].rsplit("/", 1)[-1] if i < len(words) else ""
+    if i < len(words) and head not in _TAKES_COMMAND and " " not in words[i]:
+        return                                   # a sentence after an ordinary program (a commit message, a pattern) is no command
+    for w in words[0 if i >= len(words) else i:][:64]:
+        if " " in w and "hermes" in w and len(w) <= 20000 and not (head == "git" and "!" not in w):
+            for m in itertools.islice(_HERMES_WORD.finditer(w), _WORDS_IN_WORD):
+                if w[m.end():].strip():
+                    yield from _hermes_calls(_statements(w[m.start():], split), split, depth + 1, aliases, dynamic, False)
+
+
+def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool | str = False,
+                  launched: bool = True, code: bool = False):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
     text). `dynamic`: the text holds a word `hermes`, so a command word that is a variable or a substitution may be it
-    (read as a call of an unknown subcommand: the guards then ask or block)."""
+    (read as a call of an unknown subcommand: the guards then ask or block). `code`: the text is Python, not a shell's: no word of it is
+    read as one the shell builds (its calls are the code reader's, `_code_calls`)."""
+    if depth < 3:
+        yield from _piped_text(statements, split, depth, aliases, dynamic)
     for stmt in statements:
         words = _tokens(stmt)
         i = _past_wrappers(words)
         if i >= len(words):
+            if launched:
+                yield from _launched(stmt, words, i, split, depth, aliases, dynamic)      # `env -S 'hermes ...'`, `watch 'hermes ...'`
             continue
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
-                yield from _with_unknown(stmt, words[j + 1:])
-            elif dynamic and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
-                yield stmt, []                              # (a substitution that runs hermes itself is read as its own command)
+                yield from _with_unknown(stmt, words[j + 1:], code)
+            elif dynamic and not code and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
+                yield stmt, _Unknown()                      # (a substitution that runs hermes itself is read as its own command)
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
-            yield from _with_unknown(stmt, words[i + 1:])
+            yield from _with_unknown(stmt, words[i + 1:], code)
         elif head in _SHELLS and depth < 3:
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
                     yield from _hermes_calls(_statements(words[j + 1], split), split, depth + 1, aliases, dynamic)
+            yield from _here_string(words, i, split, depth, aliases, dynamic)
+        elif head in ("source", ".") and depth < 3:
+            yield from _here_string(words, i, split, depth, aliases, dynamic)
+        elif head == "trap" and depth < 3:
+            body = next((w for w in words[i + 1:] if not w.startswith("-") or w == "-"), "")      # `trap [--] 'TEXT' SIGNAL`
+            if body not in ("", "-"):
+                yield from _hermes_calls(_statements(body, split), split, depth + 1, aliases, dynamic)
         elif head == "eval" and depth < 3:
             yield from _hermes_calls(_statements(" ".join(words[i + 1:]), split), split, depth + 1, aliases, dynamic)
         elif head == "find" and depth < 3:
@@ -192,8 +361,18 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(_sr.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif dynamic and _unreadable_head(stmt, words, i, dynamic is True):
-            yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
+        elif not code and ((dynamic and _unreadable_head(stmt, words, i, dynamic is True)) or _may_spell_hermes(words[i])):
+            yield stmt, _Unknown()                          # a command word nobody can read, and `hermes` is in the text
+        if launched and head != "hermes" and head not in aliases:
+            yield from _launched(stmt, words, i, split, depth, aliases, dynamic)
+
+
+def _here_string(words: list[str], i: int, split, depth: int, aliases, dynamic: bool):
+    """The calls in a here-string handed to a shell or `source` (`bash <<< 'hermes backup'`): its text is run as the shell's input."""
+    for j, w in enumerate(words[i + 1:], i + 1):
+        if w.startswith("<<<"):
+            text = w[3:] or (words[j + 1] if j + 1 < len(words) else "")
+            yield from _hermes_calls(_statements(text, split), split, depth + 1, aliases, dynamic)
 
 
 #: A call that starts a program from code: `subprocess.run|Popen|call|check_output|check_call`, `os.system|popen|exec*|spawn*`,
@@ -343,7 +522,34 @@ def _digest(text: str) -> str:
 
 
 _OPENS_SUBST, _TICK = "$" + "(", chr(96)
-_ALIAS = re.compile(r"""\balias\s+(\w+)=['"]?hermes\b""")
+_ALIAS = re.compile(r"""\balias\s+(?:--\s+|[\w.-]+=\S*\s+)*(\w+)=['"]?(?:\S*/)?hermes\b""")
+_ESCAPE_CODE = re.compile(r"\\x([0-9a-fA-F]{2})|\\([0-7]{3})|\\u([0-9a-fA-F]{4})")
+_QUOTE_MARKS = re.compile(r"""[\\'"]""")
+#: `hermes` as a folder or a host (`.hermes/`, `/opt/hermes`, `hermes-agent`, `hermes.example`) is no command.
+_HERMES_FOLDER = re.compile(r"(?<=[./])hermes|hermes(?=[/.-])")
+
+
+def _despelled(text: str) -> str:
+    """`text` with the quotes and backslashes of a word taken out and `\\x68`-style escapes decoded: the letters the shell puts
+    together (`her''mes`, `her\\mes`, `$'\\x68ermes'`). Only for asking whether a name may be spelled in parts; no statement is cut from it."""
+    if not any(c in text for c in "'\"\\"):
+        return text
+    text = _ESCAPE_CODE.sub(lambda m: chr(int(m.group(1) or m.group(2) or m.group(3), 8 if m.group(2) else 16)), text)
+    return _QUOTE_MARKS.sub("", text)
+
+
+_HER = re.compile(r"(?<![A-Za-z])her(?![A-Za-z])")
+_MES = re.compile(r"(?<![A-Za-z])mes(?![A-Za-z])")
+_GLOB_WORD = re.compile(r"\S*[*?\[]\S*")
+
+
+def _names_hermes(plain: str) -> bool:
+    """Whether a text, quotes and backslashes taken out (`_despelled`), may spell `hermes` somewhere: the word, or its two halves `her` and
+    `mes` as words of their own in either order (`x=mes; her$x`, `c=(her mes)`), or a word with a glob sign that matches it (`herm?s`),
+    outside the folder and host forms (`_HERMES_FOLDER`). A command word the shell builds is then a call of an unknown name."""
+    plain = _HERMES_FOLDER.sub("", plain)
+    return ("hermes" in plain or bool(_HER.search(plain) and _MES.search(plain))
+            or any(_may_spell_hermes(m.group()) for m in itertools.islice(_GLOB_WORD.finditer(plain), 64)))
 
 
 def _spelled(raw: str) -> list[str]:
@@ -355,19 +561,28 @@ def _spelled(raw: str) -> list[str]:
 def _calls(args: dict, split):
     for key in _CODE_ARGS:
         for raw in _texts(args.get(key)):
-            for text in _spelled(raw):
-                text_is_raw = text == raw
-                dyn = True if text_is_raw else ("vars" if _HERMES_WORD.search(text) else False)    # (a spelling asks only about a variable or substitution as the command word)
-                if "hermes" in text.lower():
-                    for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
-                                                    frozenset(_ALIAS.findall(text)), dyn):
+            for lined in _sr.line_readings(raw):
+                for text in _spelled(lined):
+                    text_is_raw = text == lined
+                    code = key == "code"
+                    if text_is_raw:
+                        plain = _despelled(text)
+                        dyn = _names_hermes(plain)
+                        reads = "hermes" in plain.lower() or dyn
+                    else:
+                        dyn = "vars" if _HERMES_WORD.search(text) else False    # (a spelling asks only about a variable or substitution as the command word)
+                        reads = "hermes" in text.lower()
+                    if not reads:
+                        continue
+                    for stmt, rest in _hermes_calls(_statements(text, split, not code), split, 0,
+                                                    frozenset(_ALIAS.findall(_despelled(text))), dyn and not code, not code, code):
                         if not rest:
                             yield stmt, rest           # the words as written (a `$` word is unknown whatever filling makes of it)
-                    text = _filled(text, False)            # `h=hermes; $h config set ...`
-                    yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
-                                             dyn)
-                    if text_is_raw:
-                        yield from _code_calls(text, split, 0)      # (code reads its own quotes: a spelling has none left)
+                    for filled in dict.fromkeys((_filled(text, False), _filled(text))):   # `h=hermes; $h config set ...`
+                        yield from _hermes_calls(_statements(filled, split, not code), split, 0,
+                                                 frozenset(_ALIAS.findall(_despelled(filled))), dyn and not code, not code, code)
+                        if text_is_raw:
+                            yield from _code_calls(filled, split, 0)      # (code reads its own quotes: a spelling has none left)
 
 
 def yolo(args: dict, split) -> dict | None:
@@ -385,7 +600,8 @@ def child_turn(args: dict, split) -> dict | None:
     for stmt, rest in _calls(args, split):
         sub, turn = _subcommand(rest)
         if sub in (None, "chat") or turn:
-            return _verdict.ask(APPROVE_CHILD, f"emporia-hermes-{_digest(stmt)}")
+            return _verdict.ask(APPROVE_UNKNOWN if isinstance(rest, _Unknown) else APPROVE_CHILD,
+                                f"emporia-hermes-{_digest(stmt)}")
     return None
 
 
@@ -507,7 +723,7 @@ def _candidates(text: str, workdir: str):
     """Each path-like word of `text`, resolved against the working folder and each `cd DIR`, `$HERMES_HOME` filled in."""
     home = os.environ.get("HERMES_HOME", "")
     if home:
-        text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
+        text = _home_sub(_HERMES_HOME_VAR, home, text)
     bases = _bases(text, workdir)                   # once per text: per word it made a long text quadratic (11-29)
     for m in _PATHLIKE.finditer(text):
         word = m.group().rstrip(":")
@@ -630,6 +846,27 @@ _WALKS_HOME = re.compile(rf"\b(?:walk|listdir|scandir|copytree|make_archive)\s*\
 #: `$X`, `${X}` and `${X` with any parameter-expansion operator (`:?`, `:+x`, `%/`, `#x`, `!X`), read as the home.
 _HOME_VAR = re.compile(r"\$(?:HOME(?![\w])|\{!?HOME(?![\w])(?:[^{}]|\$\{[^{}]*\})*\})")
 _HERMES_HOME_VAR = re.compile(r"\$(?:HERMES_HOME(?![\w])|\{!?HERMES_HOME(?![\w])(?:[^{}]|\$\{[^{}]*\})*\})")
+_SIMPLE_HOME_FORM = re.compile(r"\$(?:HOME|HERMES_HOME)(?![\w])|\$\{(?:HOME|HERMES_HOME)\}")
+_GLUE = r"([^/\s'\"]*)"
+_GLUED = {}
+
+
+def _home_sub(pattern: re.Pattern, value: str, text: str) -> str:
+    """`text` with each form of a home variable read as its value; a form with an operator or an indirection (`${HERMES_HOME%s}s`) is
+    read as the value with the word characters glued after it dropped (what the operator takes off, the glue may put back)."""
+    if "$" not in text:
+        return text
+    glued = _GLUED.get(pattern)
+    if glued is None:
+        glued = _GLUED[pattern] = re.compile(pattern.pattern + _GLUE)
+
+    def one(m: re.Match) -> str:
+        glue = m.group(m.re.groups)
+        form = m.group()[:len(m.group()) - len(glue)]
+        return value + glue if _SIMPLE_HOME_FORM.fullmatch(form) else value
+    return glued.sub(one, text)
+
+
 #: A shell variable set in the text (`K=keys`, `export d=~/.hermes`) and a use of one.
 _ASSIGN = re.compile(r"""(?:^|[\s;&|(])(?:export\s+|local\s+|readonly\s+|declare\s+)?([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)""")
 _VAR_USE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
@@ -768,10 +1005,10 @@ def _prefix_starts(text: str) -> set[int]:
 def _filled(text: str, prefix: bool = True) -> str:
     """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in. `prefix` False: a prefix
     assignment (`x=1 cmd`) fills nothing."""
-    text = _HOME_VAR.sub(lambda _m: os.path.expanduser("~"), text)
+    text = _home_sub(_HOME_VAR, os.path.expanduser("~"), text)
     home = os.environ.get("HERMES_HOME", "")
     if home:
-        text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
+        text = _home_sub(_HERMES_HOME_VAR, home, text)
     skip = set() if prefix else _prefix_starts(text)
     found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text) if m.start(1) not in skip}
     if found:

@@ -119,11 +119,12 @@ def test_two_spellings_with_different_keys_keep_one_and_never_the_newer(_keys):
     # the canonical spelling is the one a 2.1.2 client used normally: it wins
     (_keys / "peer_encryption_keys.json").write_text(json.dumps({"Bob": b, "bob": a}))
     assert identity.load_peer_encryption_keys() == {"bob": a}
-    # none canonical: the earlier binding time wins
+    # none canonical: the id is conflicted (S-4), whatever the binding times claim: no pick is safe
     (_keys / "peer_encryption_keys.json").write_text(json.dumps({"Eve": b, " eve": a}))
     (_keys / "peer_encryption_key_times.json").write_text(json.dumps(
         {"Eve": "2026-01-02T00:00:00+00:00", " eve": "2026-01-01T00:00:00+00:00"}))
-    assert identity.load_peer_encryption_keys() == {"eve": a}
+    assert identity.load_peer_encryption_keys() == {}
+    assert identity.peer_encryption_conflicts() == {"eve"}
     # same key under two spellings is no conflict
     (_keys / "peer_encryption_keys.json").write_text(json.dumps({"Zed": a, "zed ": a}))
     assert identity.load_peer_encryption_keys() == {"zed": a}
@@ -170,3 +171,114 @@ def test_a_212_file_holding_a_home_address_folds_into_the_bare_pin(_keys):
     assert identity.load_peer_encryption_keys() == {"bob": a}
     (_keys / "peer_encryption_keys.json").write_text(json.dumps({"Bob@Home.W17.Example": b}))
     assert identity.load_peer_encryption_keys() == {"bob": b}
+
+
+def _write(keys, name, data):
+    (keys / name).write_text(json.dumps(data))
+
+
+def test_b2_a_212_pin_under_the_home_address_is_found_when_the_home_is_only_the_callers(_keys, monkeypatch):
+    """B-2 (review of int-219): the fold and the lookup read the same home (`identity._home_relay`): with EMPORIA_RELAY_URL
+    unset and `home_url` given, a 2.1.2 pin kept under `bob@<home host>` is the pin of `bob`, so the relay's replay of bob's own
+    older binding cannot move it; with no home known at all nothing is folded to bare."""
+    monkeypatch.delenv("EMPORIA_RELAY_URL")
+    real_priv, real_pub = _agent()
+    old_enc, old_sig = _bound(real_priv, at="2026-01-01T00:00:00Z")
+    cur_enc, _ = _bound(real_priv, at="2026-06-01T00:00:00Z")
+    _write(_keys, "peer_signing_keys.json", {"bob@home.w17.example": {"public_key_hex": real_pub, "stable_id": ""}})
+    _write(_keys, "peer_encryption_keys.json", {"bob@home.w17.example": cur_enc})
+    _write(_keys, "peer_encryption_key_times.json", {"bob@home.w17.example": "2026-06-01T00:00:00Z"})
+    with pytest.raises(identity.PeerKeyMismatch):
+        identity.trust_peer_encryption_key("bob@home.w17.example", old_enc, old_sig, real_pub, HOME,
+                                           at="2026-01-01T00:00:00Z", home_url=HOME)
+    assert identity.load_peer_encryption_keys(HOME) == {"bob": cur_enc}
+    assert identity.load_peer_encryption_keys() == {"bob@home.w17.example": cur_enc}       # no home known: nothing folded
+    assert identity.encryption_pin_id("bob@home.w17.example", HOME) == "bob@home.w17.example"
+
+
+RESPELLINGS = ["bob@home.w17.example:443", "bob@home.w17.example.", "bob@home.w17.example:0443", "bob@home.w17.example:",
+               "bob@[home.w17.example]", "bo\u200bb", "bob\u00ad", "bob\u2060", "bob\ufeff", "bob\x00", "b\u043eb"]
+
+
+@pytest.mark.parametrize("spelling", RESPELLINGS)
+def test_s3_a_respelling_is_the_real_pin_or_refused_never_a_fresh_pin(spelling):
+    real_priv, real_pub = _agent()
+    real_enc, real_sig = _bound(real_priv)
+    assert identity.trust_peer_encryption_key("bob", real_enc, real_sig, real_pub, HOME) == real_enc
+    evil_priv, evil_pub = _agent()
+    evil_enc, evil_sig = _bound(evil_priv)
+    with pytest.raises(identity.PeerKeyMismatch):         # (PeerNameRefused is one)
+        identity.trust_peer_encryption_key(spelling, evil_enc, evil_sig, evil_pub, HOME)
+    assert identity.load_peer_encryption_keys() == {"bob": real_enc}
+
+
+@pytest.mark.parametrize("name", ["a@b@home.w17.example", "@home.w17.example", "bob@", "bob@home w17", "x" * 65])
+def test_s3_s6_a_name_no_honest_relay_gives_is_refused_to_pin_or_seal(name):
+    _, pub = _agent()
+    assert not identity.valid_pin_name(identity.canonical_agent_id(name))
+    with pytest.raises(identity.PeerNameRefused):
+        identity.pin_peer_encryption_key(name, os.urandom(32).hex())
+    with pytest.raises(identity.PeerNameRefused):
+        identity.trust_new_encryption_key(name, os.urandom(32).hex())
+    assert identity.pinned_signing_key(name, HOME, pub, "", []) == ""
+
+
+def test_s3_pin_hosts_have_one_spelling_and_signed_hosts_keep_212s_bytes():
+    """The pin identity folds a host (`canonical_pin_host`); the host in a signed or verified string (`canonical_host`) is 2.1.2's
+    function and keeps its exact bytes, so a 2.1.2 relay verifies what this one signs and the other way round (N-1)."""
+    from emporia import addresses, federation_dm
+    for h in ["home.example:443", "home.example.", "home.example:0443", "home.example:", "[home.example]", "HOME.example"]:
+        assert addresses.canonical_pin_host(h) == "home.example", h
+    assert addresses.canonical_pin_host("home.example:8443") == "home.example:8443"
+    assert addresses.canonical_pin_host("localhost:80") == addresses.canonical_pin_host("127.0.0.1:80") == "loopback:"
+    assert addresses.canonical_pin_host("home.example:80") == "home.example:80"      # https on port 80 is another relay
+    assert addresses.same_pin_host("home.example:443", "home.example") and not addresses.same_host("home.example:443", "home.example")
+    # 2.1.2's bytes: lowercase, loopback spellings joined, nothing else
+    for h, old in [("home.example:443", "home.example:443"), ("Home.Example.", "home.example."), ("home.example:", "home.example:"),
+                   ("localhost:8088", "loopback:8088"), ("[::1]:8088", "loopback:8088"), ("[home.example]", "[home.example]")]:
+        assert addresses.canonical_host(h) == old, h
+    for h in ["home.example:443", "home.example."]:      # a 2.1.2-shaped request signed to such a host
+        got = federation_dm._request_bytes("GET", h, "/x", "1", "n", b"")
+        assert got == "\n".join(("emporia:relay-request:v3", "GET", h.lower(), "/x", "1", "n",
+                                 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")).encode()
+
+
+def test_s4_no_canonical_entry_is_a_conflict_the_person_chooses_and_nothing_is_dropped(_keys):
+    a, b, c = (os.urandom(32).hex() for _ in range(3))
+    _write(_keys, "peer_encryption_keys.json", {"Eve": b, " eve": a, "Bob": c, "BOB": a, "carol": a})
+    assert identity.load_peer_encryption_keys() == {"carol": a}
+    assert identity.peer_encryption_conflicts() == {"eve", "bob"}
+    real_priv, real_pub = _agent()
+    enc, sig = _bound(real_priv, "eve")
+    with pytest.raises(identity.PeerKeyMismatch):                         # nothing is sealed to a conflicted id
+        identity.trust_peer_encryption_key("eve", enc, sig, real_pub, HOME)
+    with pytest.raises(identity.PeerKeyMismatch):
+        identity.pin_peer_encryption_key("eve", enc)
+    identity.pin_peer_encryption_key("dave", a)                            # a write for another id keeps the conflict's entries
+    assert set(json.loads((_keys / "peer_encryption_keys.json").read_text())) == {"Eve", " eve", "Bob", "BOB", "carol", "dave"}
+    chosen = os.urandom(32).hex()
+    identity.trust_new_encryption_key("eve", chosen)
+    assert identity.load_peer_encryption_keys()["eve"] == chosen and identity.peer_encryption_conflicts() == {"bob"}
+    aside = list(_keys.glob("peer_encryption_keys.json.superseded-*"))
+    assert aside and {"Eve", " eve"} <= set(json.loads(aside[0].read_text())), "the losing entries are kept aside"
+
+
+def test_s5_trust_new_encryption_key_for_the_home_address_replaces_the_pin_the_lookup_reads():
+    old, new = os.urandom(32).hex(), os.urandom(32).hex()
+    identity.pin_peer_encryption_key("bob", old)
+    identity.trust_new_encryption_key("bob@home.w17.example", new)
+    assert identity.load_peer_encryption_keys() == {"bob": new}
+    assert identity.encryption_pin_id("bob@home.w17.example", HOME, HOME) == "bob"
+
+
+def test_n1_a_212_file_with_raw_spellings_still_serves_its_pins_whichever_way_the_home_is_known(_keys, monkeypatch):
+    """N-1: the pins a 2.1.2 client wrote (`Bob`, `bob@<home host>`, one key) are the one pin of `bob` whether the home comes
+    from the variable or only from the caller; the signing pin (`name@host`) is found as before."""
+    enc = os.urandom(32).hex()
+    _, pub = _agent()
+    _write(_keys, "peer_encryption_keys.json", {"Bob": enc, "bob@home.w17.example": enc})
+    _write(_keys, "peer_signing_keys.json", {"bob@home.w17.example": {"public_key_hex": pub, "stable_id": ""}})
+    assert identity.load_peer_encryption_keys() == {"bob": enc}
+    monkeypatch.delenv("EMPORIA_RELAY_URL")
+    assert identity.load_peer_encryption_keys(HOME) == {"bob": enc}
+    assert identity.pinned_signing_key("bob", HOME, pub, "", []) == pub

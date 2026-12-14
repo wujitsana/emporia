@@ -298,6 +298,21 @@ def note_head(rec: dict[str, Any] | None, head: str, now_round: Callable[[], int
     return kept[head]
 
 
+#: The key, in this machine's record of a game, of the drand round at which this machine FIRST learned the game was over (the first
+#: `session_completed` frame, `note_end`): written once, never reset or advanced by a frame the relay sends again. The client's wait
+#: for a lapse (B-DUE-4) is measured to it, so a relay that ends a game at once and tells the client again later gets no signature.
+END_SEEN = "end_seen"
+
+
+def note_end(rec: dict[str, Any] | None, now_round: Callable[[], int] | None = None) -> int | None:
+    """Keep the round the game's end was first seen at (`END_SEEN`, first time wins) and return it; None for no record."""
+    if rec is None:
+        return None
+    if not (isinstance(rec.get(END_SEEN), int) and not isinstance(rec.get(END_SEEN), bool) and rec[END_SEEN] >= 1):
+        rec[END_SEEN] = int((now_round or newest)())
+    return rec[END_SEEN]
+
+
 #: The key, in this machine's record of a game (the kept secret's file), of every act this client ATTEMPTED to send for it
 #: (B-DUE-4): `[{"step", "kind", "at"}]`, written BEFORE the request goes out, whatever the answer. It is what lets a client
 #: tell "I never acted" from "I acted and the relay dropped, refused or never answered it": only the first may sign a lapse.

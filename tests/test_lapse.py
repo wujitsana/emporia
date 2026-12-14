@@ -201,6 +201,28 @@ def test_a_client_signs_a_lapse_only_after_a_real_part_of_the_limit_whatever_the
     assert problem(now - wait) == "" and problem(now - k) == ""
 
 
+def test_the_wait_is_measured_to_the_round_the_end_was_first_seen_and_a_frame_sent_again_moves_nothing():
+    """P-1 (review of int-219): a relay that hands the turn and ends the game on its clock at once, then sends `session_completed`
+    again 14 rounds (42 s) later at a 60 s limit, must not get the seat to sign: the wait is counted to the round the end was
+    FIRST seen (`turn_witness.note_end`, once per game), never to the frame now. With no such round the seat signs nothing. An end
+    first seen a whole limit after the turn still signs."""
+    from emporia import clock_rounds, rand, turn_witness as tw
+    sess = {"status": "completed", "participants": ["A", "B"],
+            "outcome": {"winner": "B", "outcome_type": "won", "termination": "timeout"},
+            "state": {"data": {"move_time_limit_s": 60}, "metadata": {}}}
+    wait = rand.client_lapse_wait(clock_rounds.k_rounds(60))
+    handed = 10_000
+    rec: dict[str, Any] = {"attempts": []}
+    assert tw.note_end(rec, lambda: handed) == handed                     # the end, first seen in the round of the turn
+    assert tw.note_end(rec, lambda: handed + wait) == handed, "a frame sent again never advances it"
+    assert "too late" in tools.lapse_problem(sess, "A", handed, rec[tw.END_SEEN], rec, 2, [])
+    assert "no record" in tools.lapse_problem(sess, "A", handed, None, rec, 2, [])
+    honest: dict[str, Any] = {"attempts": []}
+    tw.note_end(honest, lambda: handed + wait)
+    assert tools.lapse_problem(sess, "A", handed, honest[tw.END_SEEN], honest, 2, []) == ""
+    assert tw.note_end(None) is None
+
+
 def test_a_seat_that_tried_to_act_or_holds_a_receipt_or_keeps_no_record_signs_no_lapse():
     """B-DUE-4: the rule that keeps a relay's censorship from reading as "the miss was its own". The client writes every act it
     ATTEMPTED (`turn_witness.note_attempt`, before the request goes out, whatever the answer). It signs a lapse only when its
@@ -272,6 +294,7 @@ def _timed_out(rel):
 def _lapse_body(rel, t, who: str, *, rnd: int = 0, step: int | None = None) -> dict[str, Any]:
     chain = rel.client.get(f"/sessions/{t.sid}/audit", headers={"x-emporia-agent-id": who}).json()["chain"]
     step = lapse.awaited_step(chain) if step is None else step
+    from datetime import UTC, datetime      # (imported here: the test chain's clock replaces the module's name, not the top import's)
     at = datetime.now(UTC).isoformat()
     if not rnd and (stored := rel.raw(t.sid, who)):      # a table held to due rounds: its lapse names the due round (B-DUE-3)
         rnd = due_rounds.record_end_due(stored)
@@ -398,6 +421,34 @@ def test_the_relays_refusal_and_the_readers_credit_are_one_reading():
     assert lapse.refusal(_session(ent), _log(), ent, SEATS, held=True), "a held table credits nothing"
     void = _signed(keys, "A", "sa", ending=lapse.VOID, rnd=5)
     assert lapse.refusal(_session(void), _log(), void, SEATS) == ""
+
+
+@pytest.mark.parametrize("at,stable", [("zzz", "sa"), ("1", "sa"), ("2026-12-01T00:00:00+00:00", "sa"),
+                                        ("2026-12-06T00:00:00+00:00", "sa"), ("2099-01-01T00:00:00+00:00", "sa"),
+                                        ("2026-12-14T09:00:00+00:00", "sx")])
+def test_a_seat_that_changed_its_key_cannot_get_the_relay_to_keep_a_lapse_the_reader_fails(at, stable):
+    """B-3 (review of int-219): the relay's route and the reader check the signature with the key the seat held at the lapse's
+    `at` (one function, `lapse.signature_problem`), refuse an `at` that does not parse, lies in the future or precedes the
+    game, and a stable id the record does not map to the seat; the honest lapse is kept and credited by both."""
+    keys = _keys()
+    old = ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw().hex()
+    changed = "2026-12-10T00:00:00+00:00"
+    NOW = datetime(2026, 12, 14, 12, tzinfo=UTC)         # the checker's clock is handed in (lapse.py reads none)
+    key_a = identity.SigningKey(keys["A"][1], [{"key": old, "from": "", "until": changed},
+                                                {"key": keys["A"][1], "from": changed, "until": ""}])
+    session = {**_session(), "creation": {"creator": "A", "joins": {"A": {"at": "2026-12-05T00:00:00+00:00"}}}}
+
+    def both(when: str, stable_id: str) -> tuple[str, bool]:
+        payload = wire.signed_lapse_payload("s1", stable_id, lapse.TIMEOUT, 2, 0, when)
+        ent = lapse.entry("A", stable_id, lapse.TIMEOUT, 2, 0, when, identity.sign_payload(keys["A"][0], payload))
+        refused = lapse.refusal(session, _log(), ent, SEATS, key=key_a, now=NOW)
+        read_in = {**session, "state": {"metadata": {lapse.KEY: {"A": ent}}}}
+        _, credited = lapse.read(read_in, _log(), {"A": key_a, "B": keys["B"][1]}, SEATS, now=NOW)
+        return refused, bool(credited)
+
+    assert both("2026-12-14T09:00:00+00:00", "sa") == ("", True)
+    refused, credited = both(at, stable)
+    assert refused and not credited
 
 
 def test_a_lapse_changes_neither_the_rules_result_nor_what_a_game_replays():

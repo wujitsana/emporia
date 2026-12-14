@@ -21,6 +21,7 @@ sends a three-seat lapse only to a relay whose `/health` says `lapse3`. A void's
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -30,7 +31,6 @@ from emporia import lapse as lapse_rules
 from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import wire
 from emporia.routes.sessions._router import router
 from emporia import relay_state
 
@@ -85,16 +85,18 @@ def _kept_already(s: dict[str, Any], caller: str, ent: dict[str, Any]) -> bool:
     return caller in lapse_rules.stored(meta)
 
 
-def kept_refusal(session_id: str, s: dict[str, Any], ent: dict[str, Any]) -> str:
+def kept_refusal(session_id: str, s: dict[str, Any], ent: dict[str, Any], key: Any) -> str:
     """Why the relay keeps no such lapse ("" when it does): the reader (`lapse.read`) would FAIL it or leave it unchecked, so it
     is never kept: a seat's word cannot turn a finished record to FAIL, nor lock the seat out with a stale step. One reading
-    with the verifier's (`lapse.refusal`), over the same log, seats, due round and hold."""
+    with the verifier's (`lapse.refusal`): the same seat and stable id, the same signature (the key the seat held at the
+    lapse's `at`, `key` with its key log), the same log, due round and hold."""
     from emporia import beacon_game, due_rounds
     from emporia.routes.sessions.reads import _signed_creation
     from emporia.session_audit import get_public_log
     seen = {**s, "creation": _signed_creation(s)}
     return lapse_rules.refusal(seen, get_public_log(session_id), ent, beacon_game.seats_by_stable_id(seen),
-                               due=due_rounds.record_end_due(seen), held=due_rounds.record_held(seen))
+                               due=due_rounds.record_end_due(seen), held=due_rounds.record_held(seen), key=key,
+                               now=datetime.now(UTC))
 
 
 @router.post("/sessions/{session_id}/lapse")
@@ -113,11 +115,13 @@ async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     ent = lapse_rules.entry(caller, stable, req.ending, req.step, req.round, req.at, req.signature)
     if why := lapse_rules.shape_problem(ent):
         raise HTTPException(400, why)
-    if not agent_registry.AGENT_REGISTRY.verify_signature(
-            caller, wire.signed_lapse_payload(session_id, stable, req.ending, req.step, req.round, req.at), req.signature):
-        raise HTTPException(403, "the lapse's signature does not verify against this agent's key")
+    key = agent_registry.AGENT_REGISTRY.signing_key(caller)
+    if key is None:
+        raise HTTPException(403, "no key is registered for this agent")
+    if why := lapse_rules.signature_problem(session_id, caller, ent, key, now=datetime.now(UTC)):
+        raise HTTPException(403, why)
     if s["status"] == "completed" and not _kept_already(s, caller, ent):
-        if why := kept_refusal(session_id, s, ent):
+        if why := kept_refusal(session_id, s, ent, key):
             raise HTTPException(409, why)
     done = keep_lapse(session_id, caller, ent)
     if done not in ("stored", "known"):

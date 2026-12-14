@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia"
-SIBLINGS = ("adapter", "desktop_guard", "key_guard", "model_declare", "money_guard", "relay_turn", "slash_command", "turn_cap")
+SIBLINGS = ("adapter", "desktop_guard", "key_guard", "model_declare", "money_guard", "relay_turn", "session_facts",
+            "slash_command", "turn_cap")
 
 
 @pytest.fixture

@@ -29,7 +29,7 @@ IDS = {
     "key_guard.APPROVE": "emporia.sensitive", "key_guard.RELAY_CONTROL": "emporia.relay_control", "key_guard.NOT_ASKED": "not_asked",
     "key_guard_config.CONFIG_UNCHECKED": "config.unchecked", "key_guard_hermes.SECRETS": "secrets.read",
     "key_guard_hermes.PLUGIN_FILES": "plugin.files", "key_guard_hermes.EMPORIA_SERVER": "hermes.own_server",
-    "key_guard_hermes.YOLO": "hermes.yolo", "key_guard_hermes.APPROVE_CHILD": "hermes.child_turn",
+    "key_guard_hermes.YOLO": "hermes.yolo", "key_guard_hermes.APPROVE_CHILD": "hermes.child_turn", "key_guard_hermes.APPROVE_UNKNOWN": "hermes.unknown_call",
     "key_guard_hermes.CRON_SCRIPTS": "cron.scripts", "key_guard_hermes.DATA_FOLDER": "place.data",
     "key_guard_hermes.CONFIG_EDITOR": "hermes.config_editor", "_common.UNREADABLE": "unreadable",
 }
