@@ -491,15 +491,20 @@ def canonical_agent_id(handle: str) -> str:
     return n
 
 
+def _own_host_bare(canonical: str, relay_url: str) -> str:
+    """An address (already `canonical_agent_id`) on `relay_url`'s own host is its bare id; anything else stays.
+    The one rule `same_agent` and the encryption pin ids share."""
+    from emporia import addresses
+    if addresses.is_address(canonical):
+        agent, host = addresses.split_address(canonical)
+        if relay_url and addresses.same_host(host, addresses.host_of(relay_url)):
+            return agent
+    return canonical
+
+
 def _canonical_agent(name: str, relay_url: str) -> str:
     """`canonical_agent_id`, except that an address on the client's own relay is its bare id."""
-    from emporia import addresses
-    n = canonical_agent_id(name)
-    if addresses.is_address(n):
-        agent, host = addresses.split_address(n)
-        if addresses.same_host(host, addresses.host_of(relay_url)):
-            return agent
-    return n
+    return _own_host_bare(canonical_agent_id(name), relay_url)
 
 
 def same_agent(a: str, b: str, relay_url: str) -> bool:
@@ -760,12 +765,15 @@ def _fold_pins(raw: dict[str, Any], kind: str) -> dict[str, Any]:
     from emporia import wire
     groups: dict[str, list[tuple[str, Any]]] = {}
     for k, v in raw.items():
-        groups.setdefault(canonical_agent_id(k), []).append((k, v))
+        cid = canonical_agent_id(k)
+        if kind != "signing":       # a signing pin is always `name@host`; an encryption pin on the home relay is bare
+            cid = _own_host_bare(cid, os.environ.get("EMPORIA_RELAY_URL", ""))
+        groups.setdefault(cid, []).append((k, v))
     out: dict[str, Any] = {}
     for cid, items in groups.items():
         if len(items) > 1 and len({json.dumps(v, sort_keys=True) for _, v in items}) > 1:
             held = items[0]
-            exact = [i for i in items if i[0] == cid]
+            exact = [i for i in items if i[0] == cid]    # the spelling a 2.1.2 client wrote for the home peer
             if exact:
                 held = exact[0]
             elif kind == "encryption":
@@ -1504,10 +1512,10 @@ def encryption_pin_id(agent_id: str, relay_url: str, home_url: str = "") -> str:
     The home relay is `home_url`, else EMPORIA_RELAY_URL; with neither, the relay
     in use is the home."""
     from emporia import addresses
-    agent_id = canonical_agent_id(agent_id)
-    if addresses.is_address(agent_id):
-        return agent_id
     home = home_url or os.environ.get("EMPORIA_RELAY_URL", "")
+    agent_id = canonical_agent_id(agent_id)
+    if addresses.is_address(agent_id):         # on the home relay it is the home peer, bare; else it stays an address
+        return _own_host_bare(agent_id, home)
     if not home or addresses.same_host(addresses.host_of(relay_url), addresses.host_of(home)):
         return agent_id
     return signing_pin_id(agent_id, relay_url)
