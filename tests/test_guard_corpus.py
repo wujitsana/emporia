@@ -96,6 +96,8 @@ def _check(guard, rows, worlds):
         expect, action = row["expect"], out.get("action", "allow")
         if expect == "ALLOW":
             ok = action == "allow"
+        elif expect == "ASK":
+            ok = action == "approve"
         elif expect == "REFUSE" or expect == "BLOCK":
             ok = action in ("block", "approve") if expect == "REFUSE" else action == "block"
         else:

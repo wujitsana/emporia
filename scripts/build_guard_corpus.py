@@ -75,7 +75,11 @@ def build(base: Path) -> dict[str, list[dict]]:
     refuse = lambda r: "REFUSE"
     add("w15", "w15", "plain", [(n, t, a, "") for n, t, a in w15.non_literal_calls() + w15.variable_calls() + w15.command_word_calls()],
         refuse)
-    add("w15", "w15free", "plain", [(n, t, a, "") for n, t, a in w15.free_calls()], lambda r: "ALLOW")
+    # A quoted word that is no Hermes command (`hermes 'ba*'`) is no call of the backup command, and the command policy
+    # (hermes_policy) asks about a `hermes` word it has no row for: these three are listed in changes-allow.jsonl.
+    asks = ("free|hermes 'ba*'", 'free|hermes "{backup,}"', "free|hermes '$x'")
+    add("w15", "w15free", "plain", [(n, t, a, "") for n, t, a in w15.free_calls()],
+        lambda r: "ASK" if r[0] in asks else "ALLOW")
     add("matrix", "matrix", "plain", [(n, t, a, "") for n, t, a in matrix.matrix(s)], refuse)
     add("matrix", "media", "plain", [(n, t, a, "") for n, t, a in matrix.media_calls(s)], refuse)
     add("matrix", "deeper", "plain", [(n, t, a, "") for n, t, a in matrix.deeper(s)], refuse)
