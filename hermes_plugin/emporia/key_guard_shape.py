@@ -28,6 +28,7 @@ Self-contained: imports nothing from Emporia or the rest of the plugin (loaded a
 
 from __future__ import annotations
 
+import json
 import os
 import posixpath
 import re
@@ -44,6 +45,9 @@ MAX_RESOLVE = 128       # paths followed through links for one call
 MAX_PATTERN = 512       # characters of a glob word matched part by part
 MAX_READER = 8192       # characters of a call that may be a simple reader
 MAX_VALUES = 2048       # argument values of one tool call read one by one
+MAX_ARG_DEPTH = 8       # maps and lists of a tool call read one by one; what lies deeper is read as one text (`_coarse`)
+DEEP = "\x00deep"       # the argument name of that text
+_EVERY = "\x00every"    # a text that stands for every place (a rest that could not be dumped)
 _ANY = "\x01"           # in a path: a part nobody can know (a variable, a substitution, a long brace list)
 _TICK = "\x60"          # a backquote (spelled so: Hermes's install scan reads one in a source file as a subshell)
 
@@ -190,18 +194,20 @@ def places(rows, writable: tuple[str, ...] = ()) -> Places:
 
 # -- a glob against a path ----------------------------------------------------------------------------------------------
 def _glob_tokens(pat: str) -> list[str]:
-    """A glob as tokens: a literal character, `?` (one character of a name; a `[...]` class reads as one too), `*` (a
-    run inside a name) and `_ANY` (any run, slashes too)."""
+    """A glob as tokens: a literal character, `?` (one character of a name), `*` (a run inside a name) and `_ANY` (any
+    run, slashes too). A bracket expression is not read as the shell reads it (`[!]x]`, `[]x]`, `[[:alpha:]]`, nested
+    classes): from a `[` to the LAST `]` of its path part is one `*`, and a `[` with no `]` after it is a `*` too (the
+    careful direction: a class matches one character, a run matches that and more; review B-2)."""
     out: list[str] = []
     i, n = 0, len(pat)
     while i < n:
         c = pat[i]
         if c == "[":
-            j = pat.find("]", i + 2)
-            if j > 0:
-                out.append("?")
-                i = j + 1
-                continue
+            end = pat.find("/", i)
+            last = pat.rfind("]", i + 1, n if end < 0 else end)
+            c = "*"
+            if last > 0:
+                i = last
         if c in ("*", _ANY) and out and out[-1] == c:
             i += 1
             continue
@@ -1076,14 +1082,22 @@ def simple_reader(text: str, table=None, cwd_hint: str = "") -> bool:
 
 
 # -- a tool call --------------------------------------------------------------------------------------------------------
+def _dump(args: Any) -> str:
+    """What is left of a call past the depth cap, as one text; a text that cannot be made counts as a name of every place."""
+    try:
+        return json.dumps(args, ensure_ascii=False, default=str)
+    except (ValueError, RecursionError, TypeError):
+        return _EVERY
+
+
 def path_values(args: Any, depth: int = 0, key: str = ""):
     """(argument name, value) of every string a tool call carries, at any depth: nested maps and lists, whatever the
     argument is called (`path`, `filename`, `destination`, `source`, `paths`, `input.path`, `pattern`, a list of
     words). The name is the nearest map key. THE argument walker: the folder rule and the config rule both read it."""
     if isinstance(args, str):
         yield key, args
-    elif depth > 8:
-        return
+    elif depth > MAX_ARG_DEPTH:
+        yield DEEP, _dump(args)                              # past the cap: the rest as one text, judged coarsely
     elif isinstance(args, dict):
         for k, v in args.items():
             yield from path_values(v, depth + 1, str(k))
@@ -1122,8 +1136,8 @@ def _walk(args: Any, depth: int = 0, key: str = ""):
     in is not a value."""
     if isinstance(args, str):
         yield "value", key, args
-    elif depth > 8:
-        return
+    elif depth > MAX_ARG_DEPTH:
+        yield "deep", DEEP, _dump(args)
     elif isinstance(args, dict):
         for k, v in args.items():
             k = str(k)
@@ -1176,6 +1190,8 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
             found = named(value, table, cwd_hint)
             if found:
                 refuse |= found if not simple_reader(value, table, cwd_hint) else found - keep_reading
+        elif kind == "deep":
+            scan.hits |= set(table.names) if value == _EVERY else _coarse(value, table, scan.hint)
         elif kind == "code":
             refuse |= named(value, table, cwd_hint, code=True)
         elif not (is_editor and key in CONTENT_KEYS):
