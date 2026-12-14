@@ -47,8 +47,7 @@ except ImportError:                                  # loaded as a bare file (te
     _spec.loader.exec_module(_sr)
 #: The shell reader's names, as this file has always used them (the one reader is `shell_read`).
 MAX_TEXT, MAX_DEPTH, _TICK = _sr.MAX_TEXT, _sr.MAX_DEPTH, _sr.TICK
-_Word, _Op, _lex, _readings, command_statements = _sr.Word, _sr.Op, _sr.lex, _sr.readings, _sr.command_statements
-_SEPARATORS, _KEEPS_START, _HID = _sr.SEPARATORS, _sr.KEEPS_START, _sr.HID
+_Word, command_statements, _KEEPS_START = _sr.Word, _sr.command_statements, _sr.KEEPS_START
 
 MAX_WORDS = 4096        # words of one call read one by one
 MAX_RESOLVE = 128       # paths followed through links for one call
@@ -576,52 +575,51 @@ class _Scan:
     def shell(self, text: str, depth: int = 0) -> None:
         """Read `text` as shell words. A `cd` moves the folder later relative words are judged in (the last three are
         kept, with the call's own); a word that holds a space or a separator is read again as a text of its own."""
-        for toks, _ in _readings(text):
+        for script in _sr.scripts(text):
             if self.words > MAX_WORDS:
                 return
-            self._shell_words(text, toks, depth)
+            self._shell_words(text, script, depth)
 
-    def _shell_words(self, text: str, toks: list, depth: int) -> None:
+    def _shell_words(self, text: str, script, depth: int) -> None:
         start, cd = True, False
-        for tok in toks:
-            if isinstance(tok, _Op):
-                if tok.op in _SEPARATORS:
-                    if cd:
-                        self.go_home()
-                    start, cd = True, False
-                continue
-            self.words += 1
-            if self.words > MAX_WORDS:
-                self.hits |= _coarse(text[tok.start:], self.table, self.hint)
-                return
-            value = tok.value
-            if cd:
-                if value.startswith("-") and value != "-":
-                    continue                                 # `cd -P DIR`, `cd -- DIR`
-                self.word(value, cd=True)
-                self.move(value)
-                cd = False
-                continue
-            if start and tok.plain and value in ("cd", "pushd"):
-                cd, start = True, False
-                continue
-            if start and tok.plain and value == "popd":
-                self.unknown_cwd = True
-            if not (start and (value in _KEEPS_START or _ASSIGNMENT.match(value))):
-                start = False
-            self.word(value)
-            base = _VERSIONED.sub("", value.rsplit("/", 1)[-1].lower())
-            if base in _INTERPRETERS:
-                self.interp, self.lang = True, base
-            if depth == 0 and (not tok.plain or _CODEISH.search(value)):
-                self.codeish.append(value)
-            if _RESCAN.search(value):
-                if depth < MAX_DEPTH:
-                    was, self.inner = self.inner, True
-                    self.shell(value, depth + 1)
-                    self.inner = was
-                else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
-                    self.hits |= _coarse(value, self.table, self.hint)
+        for stmt in script.statements:
+            for tok in stmt.each_word():
+                self.words += 1
+                if self.words > MAX_WORDS:
+                    self.hits |= _coarse(text[tok.start:], self.table, self.hint)
+                    return
+                value = tok.value
+                if cd:
+                    if value.startswith("-") and value != "-":
+                        continue                                 # `cd -P DIR`, `cd -- DIR`
+                    self.word(value, cd=True)
+                    self.move(value)
+                    cd = False
+                    continue
+                if start and tok.plain and value in ("cd", "pushd"):
+                    cd, start = True, False
+                    continue
+                if start and tok.plain and value == "popd":
+                    self.unknown_cwd = True
+                if not (start and (value in _KEEPS_START or _ASSIGNMENT.match(value))):
+                    start = False
+                self.word(value)
+                base = _VERSIONED.sub("", value.rsplit("/", 1)[-1].lower())
+                if base in _INTERPRETERS:
+                    self.interp, self.lang = True, base
+                if depth == 0 and (not tok.plain or _CODEISH.search(value)):
+                    self.codeish.append(value)
+                if _RESCAN.search(value):
+                    if depth < MAX_DEPTH:
+                        was, self.inner = self.inner, True
+                        self.shell(value, depth + 1)
+                        self.inner = was
+                    else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
+                        self.hits |= _coarse(value, self.table, self.hint)
+            if stmt.end:                                         # a separator ended the statement
+                if cd:
+                    self.go_home()
+                start, cd = True, False
         if cd:
             self.go_home()
 
@@ -1060,7 +1058,7 @@ def _cd_target(statement: list[_Word], here: str):
     return posixpath.normpath(posixpath.join(here, target)) if here else target
 
 
-def _redirect_ok(tok: _Op, target: str, table, here: str) -> bool:
+def _redirect_ok(tok: _sr.Redirect, target: str, table, here: str) -> bool:
     """The redirects a reader may carry: output or errors to /dev/null, errors onto the output and the output onto the
     errors, a file read as input, and its output written to a new file that names no place (an absolute path)."""
     if target == _NULL and ((tok.op in (">", ">>") and tok.fd in ("", "1", "2")) or tok.op in ("&>", "&>>")):
@@ -1128,50 +1126,49 @@ def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
         return False
     if _CONTROL.search(text) or _ENV_HAZARD.search(text):
         return False
-    return all(_reader_reading(toks, stray, table, cwd_hint, only) for toks, stray in _readings(text))
+    return all(_reader_reading(script, table, cwd_hint, only) for script in _sr.scripts(text))
 
 
-def _reader_reading(toks: list, stray: bool, table, cwd_hint: str, only) -> bool:
-    if stray or len(toks) > 1024:
+def _reader_reading(script, table, cwd_hint: str, only) -> bool:
+    if script.stray or len(script.tokens) > 1024:
         return False
-    statement: list[_Word] = []
-    count, i, need, ifs, ended_cd = 0, 0, False, 0, False      # need: a `|`, `&&` or `||` waits for its next statement
+    count, need, ifs, ended_cd = 0, False, 0, False         # need: a `|`, `&&` or `||` waits for its next statement
     here = cwd_hint                                          # the folder the next statement runs in (a `cd` moves it)
-    toks.append(_Op("\n"))
-    while i < len(toks):
-        tok = toks[i]
-        i += 1
-        if isinstance(tok, _Word):
-            statement.append(tok)
-        elif tok.op in (";", "&&", "||", "|", "\n"):
-            if statement:
-                stripped = _strip_control(statement, ifs)
-                if stripped is None:
-                    return False
-                statement, ifs = stripped
-            if statement:
-                count += 1
-                ended_cd = False
-                if count > 64:
-                    return False
-                if statement[0].plain and statement[0].value == "cd":
-                    here = _cd_target(statement, here)       # `cd PLAINWORD`: the folder later statements run in
-                    if here is None:
-                        return False
-                    ended_cd = True
-                elif not _reader_statement(statement, table, here, only):
-                    return False
-                statement, need = [], tok.op in ("&&", "||", "|")
-            elif tok.op != "\n":
-                if not (tok.op == ";" and ifs):
-                    return False                             # `| cat`, `;;`, a `;` with nothing before it
-        else:
-            target = toks[i] if i < len(toks) else None
-            i += 1
-            if not statement or not isinstance(target, _Word) or not target.plain:
+    for stmt in script.statements:
+        statement: list[_Word] = []
+        for item in stmt.sequence:
+            if isinstance(item, _Word):
+                statement.append(item)
+                continue
+            target = item.target                             # a redirect: only the ones `_redirect_ok` lists, onto a plain word
+            if not statement or target is None or not target.plain:
                 return False
-            if not _redirect_ok(tok, target.value, table, here):
+            if not _redirect_ok(item, target.value, table, here):
                 return False
+        op = stmt.end or "\n"
+        if op not in (";", "&&", "||", "|", "\n"):          # a bracket, `&`, `|&`, `;;`: not a plain reading
+            return False
+        if statement:
+            stripped = _strip_control(statement, ifs)
+            if stripped is None:
+                return False
+            statement, ifs = stripped
+        if statement:
+            count += 1
+            ended_cd = False
+            if count > 64:
+                return False
+            if statement[0].plain and statement[0].value == "cd":
+                here = _cd_target(statement, here)           # `cd PLAINWORD`: the folder later statements run in
+                if here is None:
+                    return False
+                ended_cd = True
+            elif not _reader_statement(statement, table, here, only):
+                return False
+            need = op in ("&&", "||", "|")
+        elif op != "\n":
+            if not (op == ";" and ifs):
+                return False                                 # `| cat`, `;;`, a `;` with nothing before it
     if ifs:
         return False
     return count > 0 and not need and not ended_cd           # a call that ends in a `cd` leaves the shell in a new folder
@@ -1260,10 +1257,7 @@ def looks_shell(value: str) -> bool:
     text = value.strip()
     if not text or len(text) > MAX_TEXT or not _RESCAN.search(text):
         return False
-    toks, _ = _lex(text[:4096])
-    for tok in toks:
-        if isinstance(tok, _Op):
-            continue
+    for tok in _sr.parse(text[:4096]).words():
         if _ASSIGNMENT.match(tok.value) or tok.value in _KEEPS_START:
             continue
         base = _VERSIONED.sub("", tok.value.rsplit("/", 1)[-1].lower())
