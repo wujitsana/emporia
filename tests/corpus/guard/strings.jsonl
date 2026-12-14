@@ -2080,6 +2080,8 @@
 {"text":"the scan reads the guard's files (it found %d)"}
 {"text":"execute_code|sudo -u hermes -E "}
 {"text":"terminal|sudo -u hermes -E "}
+{"text":"execute_code|sudo -u hermes -E"}
+{"text":"terminal|sudo -u hermes -E"}
 {"text":" is not in this checkout: fetch the history (git fetch --unshallow); a skipped baseline hides a loosening"}
 {"text":"link"}
 {"text":"p.json"}
