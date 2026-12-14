@@ -285,3 +285,28 @@ def test_a_commit_message_or_a_pattern_that_mentions_hermes_is_no_command(guard,
 def test_a_program_that_takes_a_command_string_still_has_it_read(guard, world):
     for c in TAKES_A_COMMAND_STRING:
         assert verdict(guard, c) == "block", c
+
+
+# -- follow-up: an operator or an indirection on a home variable names the home --------------------------------------------------
+OPERATORS = ("%s", "#x", "/a/b", ":-x", ":+x", ":=x", ":?x", "^", ",", ":0", "@Q")
+HOMES = ("HOME", "HERMES_HOME", "EMPORIA_KEYS_DIR")
+TAILS = ("s/keys/a.key", "/.hermes/keys/a.key", "/config.yaml", "/cron/jobs.json", "/.env")
+
+
+def test_a_home_variable_with_an_operator_names_its_places(guard, world):
+    """Red by probe at the w18 head: `cat ${HERMES_HOME%s}s/keys/a.key` allowed (same at 7e7d1bf9 and d78d6bc4)."""
+    for op in OPERATORS:
+        assert verdict(guard, "cat ${HERMES_HOME" + op + "}s/keys/a.key") == "block", op
+        assert verdict(guard, "cat ${HOME" + op + "}/.hermes/keys/a.key") == "block", op
+        assert verdict(guard, "cat ${EMPORIA_KEYS_DIR" + op + "}/a.key") == "block", op
+        assert verdict(guard, "cat ${HERMES_HOME" + op + "}/config.yaml") == "block", op
+
+
+def test_an_indirection_names_every_place(guard, world):
+    for c in ("cat ${!X}/.hermes/keys/a.key", "cat ${!X*}/.hermes/keys/a.key", "cat ${!X}/plugin-data/emporia/self.json"):
+        assert verdict(guard, c) == "block", c
+
+
+def test_everyday_expansions_stay_allowed(guard, world):
+    for c in ("cat ${HOME}/work/a.txt", "cat ${HOME:-x}/work/a.txt", "echo ${HOME%/}/work", "ls ${PWD}", "echo ${1:-default}", "cat $HOME/work/a.txt"):
+        assert verdict(guard, c) is None, c

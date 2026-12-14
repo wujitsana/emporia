@@ -776,7 +776,7 @@ def _candidates(text: str, workdir: str):
     """Each path-like word of `text`, resolved against the working folder and each `cd DIR`, `$HERMES_HOME` filled in."""
     home = os.environ.get("HERMES_HOME", "")
     if home:
-        text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
+        text = _home_sub(_HERMES_HOME_VAR, home, text)
     bases = _bases(text, workdir)                   # once per text: per word it made a long text quadratic (11-29)
     for m in _PATHLIKE.finditer(text):
         word = m.group().rstrip(":")
@@ -913,6 +913,27 @@ _WALKS_HOME = re.compile(rf"\b(?:walk|listdir|scandir|copytree|make_archive)\s*\
 #: `$X`, `${X}` and `${X` with any parameter-expansion operator (`:?`, `:+x`, `%/`, `#x`, `!X`), read as the home.
 _HOME_VAR = re.compile(r"\$(?:HOME(?![\w])|\{!?HOME(?![\w])(?:[^{}]|\$\{[^{}]*\})*\})")
 _HERMES_HOME_VAR = re.compile(r"\$(?:HERMES_HOME(?![\w])|\{!?HERMES_HOME(?![\w])(?:[^{}]|\$\{[^{}]*\})*\})")
+_SIMPLE_HOME_FORM = re.compile(r"\$(?:HOME|HERMES_HOME)(?![\w])|\$\{(?:HOME|HERMES_HOME)\}")
+_GLUE = r"([^/\s'\"]*)"
+_GLUED = {}
+
+
+def _home_sub(pattern: re.Pattern, value: str, text: str) -> str:
+    """`text` with each form of a home variable read as its value; a form with an operator or an indirection (`${HERMES_HOME%s}s`) is
+    read as the value with the word characters glued after it dropped (what the operator takes off, the glue may put back)."""
+    if "$" not in text:
+        return text
+    glued = _GLUED.get(pattern)
+    if glued is None:
+        glued = _GLUED[pattern] = re.compile(pattern.pattern + _GLUE)
+
+    def one(m: re.Match) -> str:
+        glue = m.group(m.re.groups)
+        form = m.group()[:len(m.group()) - len(glue)]
+        return value + glue if _SIMPLE_HOME_FORM.fullmatch(form) else value
+    return glued.sub(one, text)
+
+
 #: A shell variable set in the text (`K=keys`, `export d=~/.hermes`) and a use of one.
 _ASSIGN = re.compile(r"""(?:^|[\s;&|(])(?:export\s+|local\s+|readonly\s+|declare\s+)?([A-Za-z_]\w*)=("[^"\n]*"|'[^'\n]*'|[^\s;&|)]*)""")
 _VAR_USE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
@@ -1063,10 +1084,10 @@ def _prefix_flags(text: str, found: list) -> list[bool]:
 def _filled(text: str, prefix: bool = True) -> str:
     """`text` with `$HOME`, `$HERMES_HOME` and each variable set in it (`K=keys; … $K`) filled in. `prefix` False: a prefix
     assignment (`x=1 cmd`) fills nothing."""
-    text = _HOME_VAR.sub(lambda _m: os.path.expanduser("~"), text)
+    text = _home_sub(_HOME_VAR, os.path.expanduser("~"), text)
     home = os.environ.get("HERMES_HOME", "")
     if home:
-        text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
+        text = _home_sub(_HERMES_HOME_VAR, home, text)
     matches = list(_ASSIGN.finditer(text))
     flags = [False] * len(matches) if prefix else _prefix_flags(text, matches)
     found = {m.group(1): m.group(2).strip("'\"") for m, is_prefix in zip(matches, flags, strict=True) if not is_prefix}
