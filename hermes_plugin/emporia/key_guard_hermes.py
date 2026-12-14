@@ -657,7 +657,10 @@ def command_policy(args: dict, split) -> tuple[dict | None, dict | None]:
     for stmt, rest in _calls(args, split):
         if isinstance(rest, _Unknown):
             continue
-        verdict = _policy.classify(_tree.read(rest))
+        words = list(rest)
+        while words and words[-1] in (")", "}"):           # the close of a group the statement reader left on the line
+            words.pop()
+        verdict = _policy.classify(_tree.read(words))
         if not verdict.listed and any(w.rsplit("/", 1)[-1] in _NAMES_HERMES for w in stmt.split()[:3]):
             continue
         where = "hermes " + " ".join(verdict.path)
