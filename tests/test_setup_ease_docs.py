@@ -110,3 +110,10 @@ def test_slice_12_wording(capsys):
     text = (REPO / "hermes_plugin/emporia/setup_cli.py").read_text()
     assert "No terminal to ask in, so give the two answers setup needs:" in text
     assert "hermes emporia setup --agent-profile NAME --relay URL" in text
+
+
+def test_quickstart_fetches_the_runtime_first_and_says_so():
+    text = (REPO / "hermes_plugin/emporia/setup_cli.py").read_text()
+    first = text.index("Fetching Emporia's runtime first (about 20 MB")
+    assert first < text.index("install_runtime(target=None)", first) < text.index("return _emporia(rt, args.emporia_command", first)
+    assert "hermes emporia quickstart" in (REPO / "hermes_plugin/emporia/after-install.md").read_text()

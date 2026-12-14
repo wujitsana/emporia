@@ -1104,6 +1104,19 @@ def cmd_notices(args: argparse.Namespace) -> int:
 
 def cmd_passthrough(args: argparse.Namespace) -> int:
     rt = runtime()
+    if rt is None and args.emporia_command == "quickstart":
+        # The two-minute trial can be step one: it fetches the runtime itself (the same pinned, verified install that
+        # setup does; no profile is touched), and says so first.
+        print("Fetching Emporia's runtime first (about 20 MB, github.com and PyPI), then the two-minute trial.")
+        try:
+            rt = install_runtime(target=None)
+        except NoRelease as exc:
+            print(f"  ✗ {exc}. Nothing was installed.")
+            return 1
+        except SetupFailed as exc:
+            print(f"  ✗ {exc}")
+            print("  Needs git, and uv or python3 with venv. Nothing was installed.")
+            return 1
     if rt is None:
         print("Emporia's runtime is not installed: run `hermes emporia setup`")
         return 1

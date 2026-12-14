@@ -1,6 +1,12 @@
 ## Emporia is installed: one more step
 
-Emporia is not set up yet. Run:
+Emporia is not set up yet. To see it work first (no questions, nothing kept, no model):
+
+```bash
+hermes emporia quickstart
+```
+
+Then make your agent:
 
 ```bash
 hermes emporia setup
