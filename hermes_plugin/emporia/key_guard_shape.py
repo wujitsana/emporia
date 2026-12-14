@@ -64,7 +64,13 @@ NAMES_ONLY_TOOLS = frozenset("mcp__filesystem__" + name for name in (
 #: Hermes's own tools whose arguments are text for a person or a model, not paths (exact names, as `READ_TOOLS`): a value
 #: of theirs with a blank in it is prose. A single word is still read as a path, and a `MEDIA:` path in it as a file sent.
 TEXT_TOOLS = frozenset(("memory", "send_message", "clarify", "delegate_task", "todo"))
-_MEDIA = re.compile(r"MEDIA:(\S+)")
+#: Hermes's own tag (`gateway/platforms/base.py:1182-1190`, `MEDIA_TAG_CLEANUP_RE`, and `:1213`, the extension-less one): any case,
+#: blanks after the colon, a path in backquotes or quotes (blanks allowed inside), else a run with no blank.
+_MEDIA = re.compile(r"MEDIA:\s*(`[^`\n]+`|\"[^\"\n]+\"|'[^'\n]+'|\S+)", re.I)
+_MEDIA_QUOTES = "`\"'"
+MAX_MEDIA_TAGS = 64     # `MEDIA:` tags of one value read one by one
+MEDIA_SPACED = 8        # tokens after a tag, read joined (Hermes accepts an unquoted path with blanks, bounded at 8 tokens)
+_PROSE_EDGE = "`\"'*_,;:()[]{}<>"
 #: Argument names: a command line, code, the folder a call runs in, and what a tool writes or searches for.
 SHELL_KEYS = frozenset({"command", "cmd", "argv"})
 CODE_KEYS = frozenset({"code", "script"})
@@ -1425,6 +1431,37 @@ def _value_names(scan: _Scan, value: str, whole_only: bool) -> None:
         scan.nets(value)
 
 
+def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
+    """A text tool's prose (`TEXT_TOOLS`). A `MEDIA:` tag in it is a file sent, whatever its case or spacing: its path (and
+    the few tokens after it, joined: an unquoted path may hold blanks) is judged like any path, every place. A word of the
+    prose that holds a slash is judged against the keys alone, whether or not it follows a tag (Hermes also delivers a bare
+    local path found in a reply): `prose` collects those, and what it names that a reader may read is left free."""
+    text = value[:MAX_TEXT]
+    for tags, m in enumerate(_MEDIA.finditer(text)):
+        if tags >= MAX_MEDIA_TAGS:
+            scan.hits |= _coarse(text[m.start():], scan.table, scan.hint)
+            break
+        path = m.group(1)
+        _value_names(scan, path[1:-1] if path[:1] in _MEDIA_QUOTES and path[-1:] == path[:1] and len(path) > 1 else path, True)
+        tail = text[m.start() + len("MEDIA:"):m.start() + len("MEDIA:") + 512].split("\n")[0].split("MEDIA:")[0].split()
+        for upto in range(2, min(len(tail), MEDIA_SPACED) + 1):
+            _value_names(scan, " ".join(tail[:upto]).strip(_MEDIA_QUOTES), True)
+    seen = 0
+    for each in text.split():
+        if "/" in each or each.startswith("~"):
+            seen += 1
+            if seen > MAX_WORDS:
+                prose.hits |= _coarse(text, prose.table, "")
+                return
+            word = each.strip(_PROSE_EDGE)
+            if word.upper().startswith("MEDIA:"):
+                word = word[6:].lstrip().strip(_PROSE_EDGE)
+            if word:
+                prose.word(word)
+    if len(value) > MAX_TEXT:
+        prose.hits |= _coarse(value, prose.table, "")
+
+
 def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=frozenset(), readers=READ_TOOLS,
           extra_paths=()) -> frozenset[str]:
     """The places this call is refused for (empty: the rule has nothing to say).
@@ -1441,6 +1478,8 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
     scan.hits = set()                                        # a file tool does not run in the call's folder
     is_editor = tool_name in editors
     seen = 0
+    prose = _Scan(table, "")
+    prose.hits = set()
     for kind, key, value in _walk(args):
         seen += 1
         if seen > MAX_VALUES:
@@ -1456,8 +1495,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
         elif kind == "code":
             refuse |= named(value, table, cwd_hint, code=True)
         elif tool_name in TEXT_TOOLS and re.search(r"\s", value.strip()):
-            for m in _MEDIA.finditer(value):
-                _value_names(scan, m.group(1), True)
+            _prose_names(scan, value, prose)
         elif not (is_editor and key in CONTENT_KEYS):
             if tool_name not in readers and looks_shell(value):      # a command line under any argument name
                 found = named(value, table, cwd_hint)
@@ -1465,6 +1503,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
             _value_names(scan, value, key in CONTENT_KEYS)
     for path in extra_paths:
         _value_names(scan, path, True)
+    refuse |= (prose.hits & set(table.names)) - keep_reading   # a path in prose: judged against the keys only (a folder that holds them is no mention)
     hits = settle(scan.hits, tool_name in NAMES_ONLY_TOOLS or (tool_name == "search_files" and args.get("target") == "files"))
     refuse |= hits - keep_reading if tool_name in readers else hits
     return frozenset(refuse)

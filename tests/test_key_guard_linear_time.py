@@ -389,3 +389,14 @@ def test_arguments_nested_far_past_the_cap_are_read_in_bounded_time(tmp_path, mo
     start = time.perf_counter()
     assert guard.pre_tool_call("mcp__x__run", wide) is None
     assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize("unit", ["MEDIA: ", "MEDIA:/a/b ", "media:'x y' ", "x/y ", "/a/b/c/d/e/f/g/h ", "MEDIA:`", "~/a ", "MEDIA: a b c d e f g h i j "])
+def test_the_prose_of_a_text_tool_is_read_in_bounded_time(unit, tmp_path, monkeypatch):
+    """Review of int-219 (B-3): a `MEDIA:` tag and each path-like word of a text tool's prose are judged, within caps."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "alpha"))
+    for n in (2000, 20000):
+        text = "see " + unit * n
+        start = time.perf_counter()
+        guard.pre_tool_call("send_message", {"message": text})
+        assert time.perf_counter() - start < 4.0, f"{time.perf_counter() - start:.2f} s on {n} x {unit!r}"

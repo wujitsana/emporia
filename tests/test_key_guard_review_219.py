@@ -86,6 +86,28 @@ def test_b2_a_parenthesis_in_a_word_is_a_glob_once_a_shopt_stands_in_the_call(gu
         assert refused(guard, "terminal", {"command": text}), text
 
 
+#: B-3: Hermes reads a `MEDIA:` tag in any case, with blanks after the colon, quoted or in backquotes (`gateway/platforms/base.py:1182-1190`
+#: `MEDIA_TAG_CLEANUP_RE`, flagged IGNORECASE), and delivers a bare local path in a reply too.
+MEDIA_TEXTS = ("see media:{k}", "see MEDIA: {k}", "see MeDiA:{k}", "see MEDIA:\t{k}", "see MEDIA:  {k}", 'see MEDIA:"{k}"', "see MEDIA:`{k}`",
+               "see MEDIA: '{k}'", "see **MEDIA:{k}**", "here it is {k} ok", "look at ({k}).", "see '{k}' now", "a\nsee MEDIA:{k}\nz",
+               "see MEDIA:{h}/home/.hermes/k*/identity.key", "see MEDIA:{kd}/../keys/identity.key", "see MEDIA: {kd}/my key.key")
+TEXT_TOOL_ARGS = (("send_message", "message"), ("memory", "content"), ("clarify", "question"), ("delegate_task", "goal"), ("todo", "content"))
+
+
+@pytest.mark.parametrize("tool,key", TEXT_TOOL_ARGS)
+@pytest.mark.parametrize("text", MEDIA_TEXTS)
+def test_b3_a_media_tag_or_key_path_in_a_text_tools_prose_is_refused(guard, world, tool, key, text):
+    said = text.format(k=world.K + "/identity.key", kd=world.K, h=world.H)
+    assert refused(guard, tool, {key: said}), said
+
+
+@pytest.mark.parametrize("text", ("the config lives at ~/.hermes/config.yaml", "edit {c} to set it", "go to ~/.hermes/ and look",
+                                  "home {h} is here", "see the docs at https://example.com/a/b ok", "a and/or b is fine",
+                                  "see MEDIA:/tmp/out.png fine", "the keys folder is private"))
+def test_b3_ordinary_prose_naming_other_places_passes_in_a_text_tool(guard, world, text):
+    assert not refused(guard, "send_message", {"message": text.format(c=world.C, h=world.H)}), text
+
+
 def test_b2_subshells_substitutions_and_arithmetic_pass_as_before(guard, world):
     for text in ("echo $(date)", "x=$((1+2))", "echo $(echo hi) && ls", "f() { ls; }", "arr=(a b)", "shopt -s extglob\nls +(a)"):
         assert not refused(guard, "terminal", {"command": text}), text
