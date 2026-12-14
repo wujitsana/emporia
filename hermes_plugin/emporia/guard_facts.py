@@ -57,11 +57,13 @@ FOLDERS = (
      "says": "`plugin-data/emporia/`, the plugin's own data folder. The key guard refuses an agent's tools any command "
              "or code that names a path under it, or runs inside it, unless the whole command is a plain reader with "
              "plain arguments (`cat`, `grep`, `ls`, `tail`, `jq` and the like, alone or piped into each other: "
-             "reading stays free), and any file tool aimed at it that is not one of Hermes's own reading tools. The "
-             "same rule keeps the profile's `config.yaml` and `cron/jobs.json` (the sanctioned way to change a "
-             "setting no guard holds is `hermes config set`). The direct forms are refused; against a path built at "
-             "run time (string pieces joined in a script file, a variable set in an earlier command) it is a speed "
-             "bump, and for an agent that has a terminal (the developer role; the marketplace role has terminal, "
+             "reading stays free), and any file tool aimed at it that is not a reading tool on the guard's exact "
+             "list (Hermes's `read_file` and `search_files`, the filesystem server's readers). A command over a "
+             "folder that holds it (the Hermes home, `~`, `/`) names it too. The same rule keeps the profile's "
+             "`config.yaml` and `cron/jobs.json` (the sanctioned way to change a setting no guard holds is "
+             "`hermes config set`). The direct forms are refused; against a path built at run time (pieces joined "
+             "inside a script file, a variable or a working folder an earlier command left) it is a speed bump, "
+             "and for an agent that has a terminal (the developer role; the marketplace role has terminal, "
              "file and code tools off) the wall is a separate OS user for that shell (`logs/` holds the bridge's "
              "message log, outside the keys folder, so a key backup never sweeps it up)"},
     {"folder": "keys", "path": "<profile>/home/.hermes/keys/",
