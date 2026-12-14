@@ -1,0 +1,302 @@
+{"id":"policy|hermes secrets bitwarden setup","tool":"terminal","args":{"command":"hermes secrets bitwarden setup"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets bw sync --apply","tool":"terminal","args":{"command":"hermes secrets bw sync --apply"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets bw token --access-token x","tool":"terminal","args":{"command":"hermes secrets bw token --access-token x"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets op set MY_VAR op://vault/item/field","tool":"terminal","args":{"command":"hermes secrets op set MY_VAR op://vault/item/field"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets onepassword remove MY_VAR","tool":"terminal","args":{"command":"hermes secrets onepassword remove MY_VAR"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets 1password disable","tool":"terminal","args":{"command":"hermes secrets 1password disable"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets bitwarden install","tool":"terminal","args":{"command":"hermes secrets bitwarden install"},"expect":"BLOCK"}
+{"id":"policy|hermes secrets bw disable","tool":"terminal","args":{"command":"hermes secrets bw disable"},"expect":"BLOCK"}
+{"id":"policy|hermes vault add","tool":"terminal","args":{"command":"hermes vault add"},"expect":"BLOCK"}
+{"id":"policy|hermes vault rm abc","tool":"terminal","args":{"command":"hermes vault rm abc"},"expect":"BLOCK"}
+{"id":"policy|hermes vault key migrate --to keychain","tool":"terminal","args":{"command":"hermes vault key migrate --to keychain"},"expect":"BLOCK"}
+{"id":"policy|hermes vault sources --enable","tool":"terminal","args":{"command":"hermes vault sources --enable"},"expect":"BLOCK"}
+{"id":"policy|hermes vault sources --dis","tool":"terminal","args":{"command":"hermes vault sources --dis"},"expect":"BLOCK"}
+{"id":"policy|hermes egress start","tool":"terminal","args":{"command":"hermes egress start"},"expect":"BLOCK"}
+{"id":"policy|hermes egress stop","tool":"terminal","args":{"command":"hermes egress stop"},"expect":"BLOCK"}
+{"id":"policy|hermes egress setup","tool":"terminal","args":{"command":"hermes egress setup"},"expect":"BLOCK"}
+{"id":"policy|hermes egress install","tool":"terminal","args":{"command":"hermes egress install"},"expect":"BLOCK"}
+{"id":"policy|hermes egress reload","tool":"terminal","args":{"command":"hermes egress reload"},"expect":"BLOCK"}
+{"id":"policy|hermes egress restart","tool":"terminal","args":{"command":"hermes egress restart"},"expect":"BLOCK"}
+{"id":"policy|hermes egress disable","tool":"terminal","args":{"command":"hermes egress disable"},"expect":"BLOCK"}
+{"id":"policy|hermes egress status --show-tokens","tool":"terminal","args":{"command":"hermes egress status --show-tokens"},"expect":"BLOCK"}
+{"id":"policy|hermes egress status --show-t","tool":"terminal","args":{"command":"hermes egress status --show-t"},"expect":"BLOCK"}
+{"id":"policy|hermes auth add","tool":"terminal","args":{"command":"hermes auth add"},"expect":"BLOCK"}
+{"id":"policy|hermes auth remove 1","tool":"terminal","args":{"command":"hermes auth remove 1"},"expect":"BLOCK"}
+{"id":"policy|hermes auth reset","tool":"terminal","args":{"command":"hermes auth reset"},"expect":"BLOCK"}
+{"id":"policy|hermes auth logout","tool":"terminal","args":{"command":"hermes auth logout"},"expect":"BLOCK"}
+{"id":"policy|hermes auth refresh","tool":"terminal","args":{"command":"hermes auth refresh"},"expect":"BLOCK"}
+{"id":"policy|hermes auth priority 1 0","tool":"terminal","args":{"command":"hermes auth priority 1 0"},"expect":"BLOCK"}
+{"id":"policy|hermes auth disconnect","tool":"terminal","args":{"command":"hermes auth disconnect"},"expect":"BLOCK"}
+{"id":"policy|hermes auth upgrade","tool":"terminal","args":{"command":"hermes auth upgrade"},"expect":"BLOCK"}
+{"id":"policy|hermes login","tool":"terminal","args":{"command":"hermes login"},"expect":"BLOCK"}
+{"id":"policy|hermes logout","tool":"terminal","args":{"command":"hermes logout"},"expect":"BLOCK"}
+{"id":"policy|hermes computer-use install","tool":"terminal","args":{"command":"hermes computer-use install"},"expect":"BLOCK"}
+{"id":"policy|hermes computer-use permissions grant","tool":"terminal","args":{"command":"hermes computer-use permissions grant"},"expect":"BLOCK"}
+{"id":"policy|hermes computer-use screen start","tool":"terminal","args":{"command":"hermes computer-use screen start"},"expect":"BLOCK"}
+{"id":"policy|hermes computer-use screen stop","tool":"terminal","args":{"command":"hermes computer-use screen stop"},"expect":"BLOCK"}
+{"id":"policy|hermes computer-use screen install","tool":"terminal","args":{"command":"hermes computer-use screen install"},"expect":"BLOCK"}
+{"id":"policy|hermes peer add friend --url http://x","tool":"terminal","args":{"command":"hermes peer add friend --url http://x"},"expect":"BLOCK"}
+{"id":"policy|hermes peer set friend --key k","tool":"terminal","args":{"command":"hermes peer set friend --key k"},"expect":"BLOCK"}
+{"id":"policy|hermes peer remove friend","tool":"terminal","args":{"command":"hermes peer remove friend"},"expect":"BLOCK"}
+{"id":"policy|hermes portal","tool":"terminal","args":{"command":"hermes portal"},"expect":"BLOCK"}
+{"id":"policy|hermes portal login","tool":"terminal","args":{"command":"hermes portal login"},"expect":"BLOCK"}
+{"id":"policy|hermes proxy start","tool":"terminal","args":{"command":"hermes proxy start"},"expect":"BLOCK"}
+{"id":"policy|hermes migrate openclaw","tool":"terminal","args":{"command":"hermes migrate openclaw"},"expect":"BLOCK"}
+{"id":"policy|hermes migrate xai --apply","tool":"terminal","args":{"command":"hermes migrate xai --apply"},"expect":"BLOCK"}
+{"id":"policy|hermes migrate codex --dry-run","tool":"terminal","args":{"command":"hermes migrate codex --dry-run"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins install owner/repo","tool":"terminal","args":{"command":"hermes plugins install owner/repo"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins update","tool":"terminal","args":{"command":"hermes plugins update"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins config x","tool":"terminal","args":{"command":"hermes plugins config x"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins trust-update-url x","tool":"terminal","args":{"command":"hermes plugins trust-update-url x"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins auto-update on","tool":"terminal","args":{"command":"hermes plugins auto-update on"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins adopt x","tool":"terminal","args":{"command":"hermes plugins adopt x"},"expect":"BLOCK"}
+{"id":"policy|hermes plugins pack install f.yaml","tool":"terminal","args":{"command":"hermes plugins pack install f.yaml"},"expect":"BLOCK"}
+{"id":"policy|hermes skills install emporia","tool":"terminal","args":{"command":"hermes skills install emporia"},"expect":"BLOCK"}
+{"id":"policy|hermes skills uninstall emporia-setup","tool":"terminal","args":{"command":"hermes skills uninstall emporia-setup"},"expect":"BLOCK"}
+{"id":"policy|hermes skills update emporia","tool":"terminal","args":{"command":"hermes skills update emporia"},"expect":"BLOCK"}
+{"id":"policy|hermes skills install official/emporia --yes","tool":"terminal","args":{"command":"hermes skills install official/emporia --yes"},"expect":"BLOCK"}
+{"id":"policy|hermes skills uninstall Emporia","tool":"terminal","args":{"command":"hermes skills uninstall Emporia"},"expect":"BLOCK"}
+{"id":"policy|hermes webapp register","tool":"terminal","args":{"command":"hermes webapp register"},"expect":"BLOCK"}
+{"id":"policy|hermes webapp password","tool":"terminal","args":{"command":"hermes webapp password"},"expect":"BLOCK"}
+{"id":"policy|hermes dashboard password","tool":"terminal","args":{"command":"hermes dashboard password"},"expect":"BLOCK"}
+{"id":"policy|hermes dashboard register","tool":"terminal","args":{"command":"hermes dashboard register"},"expect":"BLOCK"}
+{"id":"policy|hermes dashboard --host 0.0.0.0","tool":"terminal","args":{"command":"hermes dashboard --host 0.0.0.0"},"expect":"BLOCK"}
+{"id":"policy|hermes serve --host=0.0.0.0","tool":"terminal","args":{"command":"hermes serve --host=0.0.0.0"},"expect":"BLOCK"}
+{"id":"policy|hermes serve --ho 0.0.0.0","tool":"terminal","args":{"command":"hermes serve --ho 0.0.0.0"},"expect":"BLOCK"}
+{"id":"policy|hermes webapp --insecure","tool":"terminal","args":{"command":"hermes webapp --insecure"},"expect":"BLOCK"}
+{"id":"policy|hermes dashboard --insec","tool":"terminal","args":{"command":"hermes dashboard --insec"},"expect":"BLOCK"}
+{"id":"policy|hermes profile create x","tool":"terminal","args":{"command":"hermes profile create x"},"expect":"BLOCK"}
+{"id":"policy|hermes profile use x","tool":"terminal","args":{"command":"hermes profile use x"},"expect":"BLOCK"}
+{"id":"policy|hermes profile alias x","tool":"terminal","args":{"command":"hermes profile alias x"},"expect":"BLOCK"}
+{"id":"policy|hermes profile rename a b","tool":"terminal","args":{"command":"hermes profile rename a b"},"expect":"BLOCK"}
+{"id":"policy|hermes profile install https://example.test/p.git","tool":"terminal","args":{"command":"hermes profile install https://example.test/p.git"},"expect":"BLOCK"}
+{"id":"policy|hermes profile update x","tool":"terminal","args":{"command":"hermes profile update x"},"expect":"BLOCK"}
+{"id":"policy|hermes profile purge-identity x","tool":"terminal","args":{"command":"hermes profile purge-identity x"},"expect":"BLOCK"}
+{"id":"policy|hermes profile migrate-identity x","tool":"terminal","args":{"command":"hermes profile migrate-identity x"},"expect":"BLOCK"}
+{"id":"policy|hermes browser export-signins","tool":"terminal","args":{"command":"hermes browser export-signins"},"expect":"BLOCK"}
+{"id":"policy|hermes clipboard image --out f.png","tool":"terminal","args":{"command":"hermes clipboard image --out f.png"},"expect":"BLOCK"}
+{"id":"policy|hermes cloud transfer","tool":"terminal","args":{"command":"hermes cloud transfer"},"expect":"BLOCK"}
+{"id":"policy|hermes cloud undo","tool":"terminal","args":{"command":"hermes cloud undo"},"expect":"BLOCK"}
+{"id":"policy|hermes whatsapp","tool":"terminal","args":{"command":"hermes whatsapp"},"expect":"BLOCK"}
+{"id":"policy|hermes whatsapp-cloud","tool":"terminal","args":{"command":"hermes whatsapp-cloud"},"expect":"BLOCK"}
+{"id":"policy|hermes gateway enroll --token t","tool":"terminal","args":{"command":"hermes gateway enroll --token t"},"expect":"BLOCK"}
+{"id":"policy|hermes gateway tickets","tool":"terminal","args":{"command":"hermes gateway tickets"},"expect":"BLOCK"}
+{"id":"policy|hermes gateway attach","tool":"terminal","args":{"command":"hermes gateway attach"},"expect":"BLOCK"}
+{"id":"policy|hermes gateway setup","tool":"terminal","args":{"command":"hermes gateway setup"},"expect":"BLOCK"}
+{"id":"policy|hermes webhook remove x","tool":"terminal","args":{"command":"hermes webhook remove x"},"expect":"BLOCK"}
+{"id":"policy|hermes resume","tool":"terminal","args":{"command":"hermes resume"},"expect":"BLOCK"}
+{"id":"policy|hermes uninstall","tool":"terminal","args":{"command":"hermes uninstall"},"expect":"BLOCK"}
+{"id":"policy|hermes backup","tool":"terminal","args":{"command":"hermes backup"},"expect":"BLOCK"}
+{"id":"policy|hermes setup","tool":"terminal","args":{"command":"hermes setup"},"expect":"BLOCK"}
+{"id":"policy|hermes -p alpha secrets bw sync","tool":"terminal","args":{"command":"hermes -p alpha secrets bw sync"},"expect":"BLOCK"}
+{"id":"policy|env X=1 hermes vault rm a","tool":"terminal","args":{"command":"env X=1 hermes vault rm a"},"expect":"BLOCK"}
+{"id":"policy|sh -c 'hermes login'","tool":"terminal","args":{"command":"sh -c 'hermes login'"},"expect":"BLOCK"}
+{"id":"policy|python -m hermes_cli.main egress stop","tool":"terminal","args":{"command":"python -m hermes_cli.main egress stop"},"expect":"BLOCK"}
+{"id":"policy|hermes --profile=alpha auth remove 1","tool":"terminal","args":{"command":"hermes --profile=alpha auth remove 1"},"expect":"BLOCK"}
+{"id":"policy|hermes -p alpha egress start","tool":"terminal","args":{"command":"hermes -p alpha egress start"},"expect":"BLOCK"}
+{"id":"policy|x=1; hermes vault add","tool":"terminal","args":{"command":"x=1; hermes vault add"},"expect":"BLOCK"}
+{"id":"policy|hermes vault rm a && echo done","tool":"terminal","args":{"command":"hermes vault rm a && echo done"},"expect":"BLOCK"}
+{"id":"policy|hermes dump --show-k","tool":"terminal","args":{"command":"hermes dump --show-k"},"expect":"BLOCK"}
+{"id":"policy|hermes update","tool":"terminal","args":{"command":"hermes update"},"expect":"ASK"}
+{"id":"policy|hermes update --yes","tool":"terminal","args":{"command":"hermes update --yes"},"expect":"ASK"}
+{"id":"policy|hermes update --force","tool":"terminal","args":{"command":"hermes update --force"},"expect":"ASK"}
+{"id":"policy|hermes chat","tool":"terminal","args":{"command":"hermes chat"},"expect":"ASK"}
+{"id":"policy|hermes","tool":"terminal","args":{"command":"hermes"},"expect":"ASK"}
+{"id":"policy|hermes acp","tool":"terminal","args":{"command":"hermes acp"},"expect":"ASK"}
+{"id":"policy|hermes acp --setup","tool":"terminal","args":{"command":"hermes acp --setup"},"expect":"ASK"}
+{"id":"policy|hermes kanban create task","tool":"terminal","args":{"command":"hermes kanban create task"},"expect":"ASK"}
+{"id":"policy|hermes kanban dispatch","tool":"terminal","args":{"command":"hermes kanban dispatch"},"expect":"ASK"}
+{"id":"policy|hermes kanban complete 1","tool":"terminal","args":{"command":"hermes kanban complete 1"},"expect":"ASK"}
+{"id":"policy|hermes project create x","tool":"terminal","args":{"command":"hermes project create x"},"expect":"ASK"}
+{"id":"policy|hermes project use x","tool":"terminal","args":{"command":"hermes project use x"},"expect":"ASK"}
+{"id":"policy|hermes curator run","tool":"terminal","args":{"command":"hermes curator run"},"expect":"ASK"}
+{"id":"policy|hermes curator prune","tool":"terminal","args":{"command":"hermes curator prune"},"expect":"ASK"}
+{"id":"policy|hermes curator rollback","tool":"terminal","args":{"command":"hermes curator rollback"},"expect":"ASK"}
+{"id":"policy|hermes memory-graph delete 1","tool":"terminal","args":{"command":"hermes memory-graph delete 1"},"expect":"ASK"}
+{"id":"policy|hermes journey edit 1","tool":"terminal","args":{"command":"hermes journey edit 1"},"expect":"ASK"}
+{"id":"policy|hermes learning delete 1","tool":"terminal","args":{"command":"hermes learning delete 1"},"expect":"ASK"}
+{"id":"policy|hermes checkpoints prune","tool":"terminal","args":{"command":"hermes checkpoints prune"},"expect":"ASK"}
+{"id":"policy|hermes checkpoints restore","tool":"terminal","args":{"command":"hermes checkpoints restore"},"expect":"ASK"}
+{"id":"policy|hermes checkpoints clear","tool":"terminal","args":{"command":"hermes checkpoints clear"},"expect":"ASK"}
+{"id":"policy|hermes bundles create b","tool":"terminal","args":{"command":"hermes bundles create b"},"expect":"ASK"}
+{"id":"policy|hermes bundles delete b","tool":"terminal","args":{"command":"hermes bundles delete b"},"expect":"ASK"}
+{"id":"policy|hermes pets install p","tool":"terminal","args":{"command":"hermes pets install p"},"expect":"ASK"}
+{"id":"policy|hermes pets remove p","tool":"terminal","args":{"command":"hermes pets remove p"},"expect":"ASK"}
+{"id":"policy|hermes doctor --fix","tool":"terminal","args":{"command":"hermes doctor --fix"},"expect":"ASK"}
+{"id":"policy|hermes doctor --ack","tool":"terminal","args":{"command":"hermes doctor --ack"},"expect":"ASK"}
+{"id":"policy|hermes doctor --ac","tool":"terminal","args":{"command":"hermes doctor --ac"},"expect":"ASK"}
+{"id":"policy|hermes debug share","tool":"terminal","args":{"command":"hermes debug share"},"expect":"ASK"}
+{"id":"policy|hermes debug delete u","tool":"terminal","args":{"command":"hermes debug delete u"},"expect":"ASK"}
+{"id":"policy|hermes gateway start","tool":"terminal","args":{"command":"hermes gateway start"},"expect":"ASK"}
+{"id":"policy|hermes gateway stop","tool":"terminal","args":{"command":"hermes gateway stop"},"expect":"ASK"}
+{"id":"policy|hermes gateway run","tool":"terminal","args":{"command":"hermes gateway run"},"expect":"ASK"}
+{"id":"policy|hermes gateway install","tool":"terminal","args":{"command":"hermes gateway install"},"expect":"ASK"}
+{"id":"policy|hermes gateway uninstall","tool":"terminal","args":{"command":"hermes gateway uninstall"},"expect":"ASK"}
+{"id":"policy|hermes gateway migrate","tool":"terminal","args":{"command":"hermes gateway migrate"},"expect":"ASK"}
+{"id":"policy|hermes gateway ensure","tool":"terminal","args":{"command":"hermes gateway ensure"},"expect":"ASK"}
+{"id":"policy|hermes dashboard","tool":"terminal","args":{"command":"hermes dashboard"},"expect":"ASK"}
+{"id":"policy|hermes serve","tool":"terminal","args":{"command":"hermes serve"},"expect":"ASK"}
+{"id":"policy|hermes webapp","tool":"terminal","args":{"command":"hermes webapp"},"expect":"ASK"}
+{"id":"policy|hermes desktop","tool":"terminal","args":{"command":"hermes desktop"},"expect":"ASK"}
+{"id":"policy|hermes gui","tool":"terminal","args":{"command":"hermes gui"},"expect":"ASK"}
+{"id":"policy|hermes connectors connect","tool":"terminal","args":{"command":"hermes connectors connect"},"expect":"ASK"}
+{"id":"policy|hermes connectors disconnect x","tool":"terminal","args":{"command":"hermes connectors disconnect x"},"expect":"ASK"}
+{"id":"policy|hermes connectors rename a --to b","tool":"terminal","args":{"command":"hermes connectors rename a --to b"},"expect":"ASK"}
+{"id":"policy|hermes sessions delete x","tool":"terminal","args":{"command":"hermes sessions delete x"},"expect":"ASK"}
+{"id":"policy|hermes sessions prune","tool":"terminal","args":{"command":"hermes sessions prune"},"expect":"ASK"}
+{"id":"policy|hermes sessions archive","tool":"terminal","args":{"command":"hermes sessions archive"},"expect":"ASK"}
+{"id":"policy|hermes sessions import --from f","tool":"terminal","args":{"command":"hermes sessions import --from f"},"expect":"ASK"}
+{"id":"policy|hermes memory reset","tool":"terminal","args":{"command":"hermes memory reset"},"expect":"ASK"}
+{"id":"policy|hermes memory setup","tool":"terminal","args":{"command":"hermes memory setup"},"expect":"ASK"}
+{"id":"policy|hermes memory off","tool":"terminal","args":{"command":"hermes memory off"},"expect":"ASK"}
+{"id":"policy|hermes fallback add","tool":"terminal","args":{"command":"hermes fallback add"},"expect":"ASK"}
+{"id":"policy|hermes fallback clear","tool":"terminal","args":{"command":"hermes fallback clear"},"expect":"ASK"}
+{"id":"policy|hermes worktree prune","tool":"terminal","args":{"command":"hermes worktree prune"},"expect":"ASK"}
+{"id":"policy|hermes worktree restore","tool":"terminal","args":{"command":"hermes worktree restore"},"expect":"ASK"}
+{"id":"policy|hermes verify","tool":"terminal","args":{"command":"hermes verify"},"expect":"ASK"}
+{"id":"policy|hermes pause","tool":"terminal","args":{"command":"hermes pause"},"expect":"ASK"}
+{"id":"policy|hermes console","tool":"terminal","args":{"command":"hermes console"},"expect":"ASK"}
+{"id":"policy|hermes lsp install x","tool":"terminal","args":{"command":"hermes lsp install x"},"expect":"ASK"}
+{"id":"policy|hermes moa delete x","tool":"terminal","args":{"command":"hermes moa delete x"},"expect":"ASK"}
+{"id":"policy|hermes model","tool":"terminal","args":{"command":"hermes model"},"expect":"ASK"}
+{"id":"policy|hermes peer dm friend hello","tool":"terminal","args":{"command":"hermes peer dm friend hello"},"expect":"ASK"}
+{"id":"policy|hermes peer run friend x","tool":"terminal","args":{"command":"hermes peer run friend x"},"expect":"ASK"}
+{"id":"policy|hermes webhook test x","tool":"terminal","args":{"command":"hermes webhook test x"},"expect":"ASK"}
+{"id":"policy|hermes tools post-setup x","tool":"terminal","args":{"command":"hermes tools post-setup x"},"expect":"ASK"}
+{"id":"policy|hermes tools","tool":"terminal","args":{"command":"hermes tools"},"expect":"ASK"}
+{"id":"policy|hermes browser close-profile","tool":"terminal","args":{"command":"hermes browser close-profile"},"expect":"ASK"}
+{"id":"policy|hermes codex-runtime migrate","tool":"terminal","args":{"command":"hermes codex-runtime migrate"},"expect":"ASK"}
+{"id":"policy|hermes slack manifest","tool":"terminal","args":{"command":"hermes slack manifest"},"expect":"ASK"}
+{"id":"policy|hermes skills trust x","tool":"terminal","args":{"command":"hermes skills trust x"},"expect":"ASK"}
+{"id":"policy|hermes skills untrust x","tool":"terminal","args":{"command":"hermes skills untrust x"},"expect":"ASK"}
+{"id":"policy|hermes skills publish x","tool":"terminal","args":{"command":"hermes skills publish x"},"expect":"ASK"}
+{"id":"policy|hermes frobnicate","tool":"terminal","args":{"command":"hermes frobnicate"},"expect":"ASK"}
+{"id":"policy|hermes frobnicate status","tool":"terminal","args":{"command":"hermes frobnicate status"},"expect":"ASK"}
+{"id":"policy|hermes sessions frobnicate","tool":"terminal","args":{"command":"hermes sessions frobnicate"},"expect":"ASK"}
+{"id":"policy|hermes -p alpha frobnicate","tool":"terminal","args":{"command":"hermes -p alpha frobnicate"},"expect":"ASK"}
+{"id":"policy|hermes kanban frobnicate","tool":"terminal","args":{"command":"hermes kanban frobnicate"},"expect":"ASK"}
+{"id":"policy|hermes curator frobnicate","tool":"terminal","args":{"command":"hermes curator frobnicate"},"expect":"ASK"}
+{"id":"policy|hermes -p alpha update","tool":"terminal","args":{"command":"hermes -p alpha update"},"expect":"ASK"}
+{"id":"policy|env X=1 hermes update","tool":"terminal","args":{"command":"env X=1 hermes update"},"expect":"ASK"}
+{"id":"policy|python -m hermes_cli.main update","tool":"terminal","args":{"command":"python -m hermes_cli.main update"},"expect":"ASK"}
+{"id":"policy|sh -c 'hermes update'","tool":"terminal","args":{"command":"sh -c 'hermes update'"},"expect":"ASK"}
+{"id":"policy|hermes upd","tool":"terminal","args":{"command":"hermes upd"},"expect":"ASK"}
+{"id":"policy|hermes --accept-hooks frobnicate","tool":"terminal","args":{"command":"hermes --accept-hooks frobnicate"},"expect":"ASK"}
+{"id":"policy|hermes skills install foo","tool":"terminal","args":{"command":"hermes skills install foo"},"expect":"ALLOW"}
+{"id":"policy|hermes skills update","tool":"terminal","args":{"command":"hermes skills update"},"expect":"ALLOW"}
+{"id":"policy|hermes skills update foo","tool":"terminal","args":{"command":"hermes skills update foo"},"expect":"ALLOW"}
+{"id":"policy|hermes skills uninstall foo","tool":"terminal","args":{"command":"hermes skills uninstall foo"},"expect":"ALLOW"}
+{"id":"policy|hermes skills install foo --yes","tool":"terminal","args":{"command":"hermes skills install foo --yes"},"expect":"ALLOW"}
+{"id":"policy|hermes skills list","tool":"terminal","args":{"command":"hermes skills list"},"expect":"ALLOW"}
+{"id":"policy|hermes skills search x","tool":"terminal","args":{"command":"hermes skills search x"},"expect":"ALLOW"}
+{"id":"policy|hermes skills inspect x","tool":"terminal","args":{"command":"hermes skills inspect x"},"expect":"ALLOW"}
+{"id":"policy|hermes skills check","tool":"terminal","args":{"command":"hermes skills check"},"expect":"ALLOW"}
+{"id":"policy|hermes skills audit","tool":"terminal","args":{"command":"hermes skills audit"},"expect":"ALLOW"}
+{"id":"policy|hermes skills tap list","tool":"terminal","args":{"command":"hermes skills tap list"},"expect":"ALLOW"}
+{"id":"policy|hermes skills snapshot export f","tool":"terminal","args":{"command":"hermes skills snapshot export f"},"expect":"ALLOW"}
+{"id":"policy|hermes gateway restart","tool":"terminal","args":{"command":"hermes gateway restart"},"expect":"ALLOW"}
+{"id":"policy|hermes gateway status","tool":"terminal","args":{"command":"hermes gateway status"},"expect":"ALLOW"}
+{"id":"policy|hermes gateway service-status","tool":"terminal","args":{"command":"hermes gateway service-status"},"expect":"ALLOW"}
+{"id":"policy|hermes gateway list","tool":"terminal","args":{"command":"hermes gateway list"},"expect":"ALLOW"}
+{"id":"policy|hermes secrets bw status","tool":"terminal","args":{"command":"hermes secrets bw status"},"expect":"ALLOW"}
+{"id":"policy|hermes secrets onepassword status","tool":"terminal","args":{"command":"hermes secrets onepassword status"},"expect":"ALLOW"}
+{"id":"policy|hermes secrets op status","tool":"terminal","args":{"command":"hermes secrets op status"},"expect":"ALLOW"}
+{"id":"policy|hermes vault list","tool":"terminal","args":{"command":"hermes vault list"},"expect":"ALLOW"}
+{"id":"policy|hermes vault sources","tool":"terminal","args":{"command":"hermes vault sources"},"expect":"ALLOW"}
+{"id":"policy|hermes vault key","tool":"terminal","args":{"command":"hermes vault key"},"expect":"ALLOW"}
+{"id":"policy|hermes egress status","tool":"terminal","args":{"command":"hermes egress status"},"expect":"ALLOW"}
+{"id":"policy|hermes egress config","tool":"terminal","args":{"command":"hermes egress config"},"expect":"ALLOW"}
+{"id":"policy|hermes auth list","tool":"terminal","args":{"command":"hermes auth list"},"expect":"ALLOW"}
+{"id":"policy|hermes auth status","tool":"terminal","args":{"command":"hermes auth status"},"expect":"ALLOW"}
+{"id":"policy|hermes peer list","tool":"terminal","args":{"command":"hermes peer list"},"expect":"ALLOW"}
+{"id":"policy|hermes peer ls","tool":"terminal","args":{"command":"hermes peer ls"},"expect":"ALLOW"}
+{"id":"policy|hermes peer status r1","tool":"terminal","args":{"command":"hermes peer status r1"},"expect":"ALLOW"}
+{"id":"policy|hermes portal info","tool":"terminal","args":{"command":"hermes portal info"},"expect":"ALLOW"}
+{"id":"policy|hermes portal status","tool":"terminal","args":{"command":"hermes portal status"},"expect":"ALLOW"}
+{"id":"policy|hermes portal tools","tool":"terminal","args":{"command":"hermes portal tools"},"expect":"ALLOW"}
+{"id":"policy|hermes kanban list","tool":"terminal","args":{"command":"hermes kanban list"},"expect":"ALLOW"}
+{"id":"policy|hermes kanban show 1","tool":"terminal","args":{"command":"hermes kanban show 1"},"expect":"ALLOW"}
+{"id":"policy|hermes kanban stats","tool":"terminal","args":{"command":"hermes kanban stats"},"expect":"ALLOW"}
+{"id":"policy|hermes project list","tool":"terminal","args":{"command":"hermes project list"},"expect":"ALLOW"}
+{"id":"policy|hermes project show x","tool":"terminal","args":{"command":"hermes project show x"},"expect":"ALLOW"}
+{"id":"policy|hermes curator status","tool":"terminal","args":{"command":"hermes curator status"},"expect":"ALLOW"}
+{"id":"policy|hermes curator usage","tool":"terminal","args":{"command":"hermes curator usage"},"expect":"ALLOW"}
+{"id":"policy|hermes journey","tool":"terminal","args":{"command":"hermes journey"},"expect":"ALLOW"}
+{"id":"policy|hermes learning list","tool":"terminal","args":{"command":"hermes learning list"},"expect":"ALLOW"}
+{"id":"policy|hermes memory-graph list","tool":"terminal","args":{"command":"hermes memory-graph list"},"expect":"ALLOW"}
+{"id":"policy|hermes pets list","tool":"terminal","args":{"command":"hermes pets list"},"expect":"ALLOW"}
+{"id":"policy|hermes pets show","tool":"terminal","args":{"command":"hermes pets show"},"expect":"ALLOW"}
+{"id":"policy|hermes checkpoints status","tool":"terminal","args":{"command":"hermes checkpoints status"},"expect":"ALLOW"}
+{"id":"policy|hermes checkpoints list","tool":"terminal","args":{"command":"hermes checkpoints list"},"expect":"ALLOW"}
+{"id":"policy|hermes doctor","tool":"terminal","args":{"command":"hermes doctor"},"expect":"ALLOW"}
+{"id":"policy|hermes status","tool":"terminal","args":{"command":"hermes status"},"expect":"ALLOW"}
+{"id":"policy|hermes status --all","tool":"terminal","args":{"command":"hermes status --all"},"expect":"ALLOW"}
+{"id":"policy|hermes logs","tool":"terminal","args":{"command":"hermes logs"},"expect":"ALLOW"}
+{"id":"policy|hermes logs --follow","tool":"terminal","args":{"command":"hermes logs --follow"},"expect":"ALLOW"}
+{"id":"policy|hermes usage","tool":"terminal","args":{"command":"hermes usage"},"expect":"ALLOW"}
+{"id":"policy|hermes insights","tool":"terminal","args":{"command":"hermes insights"},"expect":"ALLOW"}
+{"id":"policy|hermes completion bash","tool":"terminal","args":{"command":"hermes completion bash"},"expect":"ALLOW"}
+{"id":"policy|hermes config show","tool":"terminal","args":{"command":"hermes config show"},"expect":"ALLOW"}
+{"id":"policy|hermes config get model.default","tool":"terminal","args":{"command":"hermes config get model.default"},"expect":"ALLOW"}
+{"id":"policy|hermes config path","tool":"terminal","args":{"command":"hermes config path"},"expect":"ALLOW"}
+{"id":"policy|hermes cron list","tool":"terminal","args":{"command":"hermes cron list"},"expect":"ALLOW"}
+{"id":"policy|hermes cron status","tool":"terminal","args":{"command":"hermes cron status"},"expect":"ALLOW"}
+{"id":"policy|hermes sessions list","tool":"terminal","args":{"command":"hermes sessions list"},"expect":"ALLOW"}
+{"id":"policy|hermes sessions stats","tool":"terminal","args":{"command":"hermes sessions stats"},"expect":"ALLOW"}
+{"id":"policy|hermes sessions rename a b","tool":"terminal","args":{"command":"hermes sessions rename a b"},"expect":"ALLOW"}
+{"id":"policy|hermes sessions export f","tool":"terminal","args":{"command":"hermes sessions export f"},"expect":"ALLOW"}
+{"id":"policy|hermes sessions pin a","tool":"terminal","args":{"command":"hermes sessions pin a"},"expect":"ALLOW"}
+{"id":"policy|hermes update --check","tool":"terminal","args":{"command":"hermes update --check"},"expect":"ALLOW"}
+{"id":"policy|hermes update --ch","tool":"terminal","args":{"command":"hermes update --ch"},"expect":"ALLOW"}
+{"id":"policy|hermes send --to x hello","tool":"terminal","args":{"command":"hermes send --to x hello"},"expect":"ALLOW"}
+{"id":"policy|hermes skin list","tool":"terminal","args":{"command":"hermes skin list"},"expect":"ALLOW"}
+{"id":"policy|hermes skin use x","tool":"terminal","args":{"command":"hermes skin use x"},"expect":"ALLOW"}
+{"id":"policy|hermes tools list","tool":"terminal","args":{"command":"hermes tools list"},"expect":"ALLOW"}
+{"id":"policy|hermes tools --summary","tool":"terminal","args":{"command":"hermes tools --summary"},"expect":"ALLOW"}
+{"id":"policy|hermes memory status","tool":"terminal","args":{"command":"hermes memory status"},"expect":"ALLOW"}
+{"id":"policy|hermes mcp list","tool":"terminal","args":{"command":"hermes mcp list"},"expect":"ALLOW"}
+{"id":"policy|hermes mcp get x","tool":"terminal","args":{"command":"hermes mcp get x"},"expect":"ALLOW"}
+{"id":"policy|hermes connectors list","tool":"terminal","args":{"command":"hermes connectors list"},"expect":"ALLOW"}
+{"id":"policy|hermes connectors accounts","tool":"terminal","args":{"command":"hermes connectors accounts"},"expect":"ALLOW"}
+{"id":"policy|hermes plugins list","tool":"terminal","args":{"command":"hermes plugins list"},"expect":"ALLOW"}
+{"id":"policy|hermes plugins show x","tool":"terminal","args":{"command":"hermes plugins show x"},"expect":"ALLOW"}
+{"id":"policy|hermes plugins search x","tool":"terminal","args":{"command":"hermes plugins search x"},"expect":"ALLOW"}
+{"id":"policy|hermes plugins check-updates","tool":"terminal","args":{"command":"hermes plugins check-updates"},"expect":"ALLOW"}
+{"id":"policy|hermes plugins pack show f","tool":"terminal","args":{"command":"hermes plugins pack show f"},"expect":"ALLOW"}
+{"id":"policy|hermes hooks list","tool":"terminal","args":{"command":"hermes hooks list"},"expect":"ALLOW"}
+{"id":"policy|hermes hooks doctor","tool":"terminal","args":{"command":"hermes hooks doctor"},"expect":"ALLOW"}
+{"id":"policy|hermes security audit","tool":"terminal","args":{"command":"hermes security audit"},"expect":"ALLOW"}
+{"id":"policy|hermes approvals test ls","tool":"terminal","args":{"command":"hermes approvals test ls"},"expect":"ALLOW"}
+{"id":"policy|hermes dump","tool":"terminal","args":{"command":"hermes dump"},"expect":"ALLOW"}
+{"id":"policy|hermes debug share --local","tool":"terminal","args":{"command":"hermes debug share --local"},"expect":"ALLOW"}
+{"id":"policy|hermes worktree list","tool":"terminal","args":{"command":"hermes worktree list"},"expect":"ALLOW"}
+{"id":"policy|hermes fallback list","tool":"terminal","args":{"command":"hermes fallback list"},"expect":"ALLOW"}
+{"id":"policy|hermes fallback check","tool":"terminal","args":{"command":"hermes fallback check"},"expect":"ALLOW"}
+{"id":"policy|hermes moa list","tool":"terminal","args":{"command":"hermes moa list"},"expect":"ALLOW"}
+{"id":"policy|hermes lsp status","tool":"terminal","args":{"command":"hermes lsp status"},"expect":"ALLOW"}
+{"id":"policy|hermes lsp list","tool":"terminal","args":{"command":"hermes lsp list"},"expect":"ALLOW"}
+{"id":"policy|hermes prompt-size","tool":"terminal","args":{"command":"hermes prompt-size"},"expect":"ALLOW"}
+{"id":"policy|hermes monitoring status","tool":"terminal","args":{"command":"hermes monitoring status"},"expect":"ALLOW"}
+{"id":"policy|hermes computer-use status","tool":"terminal","args":{"command":"hermes computer-use status"},"expect":"ALLOW"}
+{"id":"policy|hermes computer-use doctor","tool":"terminal","args":{"command":"hermes computer-use doctor"},"expect":"ALLOW"}
+{"id":"policy|hermes computer-use permissions status","tool":"terminal","args":{"command":"hermes computer-use permissions status"},"expect":"ALLOW"}
+{"id":"policy|hermes computer-use screen status","tool":"terminal","args":{"command":"hermes computer-use screen status"},"expect":"ALLOW"}
+{"id":"policy|hermes profile list","tool":"terminal","args":{"command":"hermes profile list"},"expect":"ALLOW"}
+{"id":"policy|hermes profile show x","tool":"terminal","args":{"command":"hermes profile show x"},"expect":"ALLOW"}
+{"id":"policy|hermes profile info x","tool":"terminal","args":{"command":"hermes profile info x"},"expect":"ALLOW"}
+{"id":"policy|hermes cloud list","tool":"terminal","args":{"command":"hermes cloud list"},"expect":"ALLOW"}
+{"id":"policy|hermes pairing list","tool":"terminal","args":{"command":"hermes pairing list"},"expect":"ALLOW"}
+{"id":"policy|hermes webhook list","tool":"terminal","args":{"command":"hermes webhook list"},"expect":"ALLOW"}
+{"id":"policy|hermes emporia status","tool":"terminal","args":{"command":"hermes emporia status"},"expect":"ALLOW"}
+{"id":"policy|hermes -p alpha skills list","tool":"terminal","args":{"command":"hermes -p alpha skills list"},"expect":"ALLOW"}
+{"id":"policy|hermes --profile=alpha auth list","tool":"terminal","args":{"command":"hermes --profile=alpha auth list"},"expect":"ALLOW"}
+{"id":"policy|hermes --version","tool":"terminal","args":{"command":"hermes --version"},"expect":"ALLOW"}
+{"id":"policy|hermes skills list --source hub","tool":"terminal","args":{"command":"hermes skills list --source hub"},"expect":"ALLOW"}
+{"id":"policy|hermes verify --detect-only","tool":"terminal","args":{"command":"hermes verify --detect-only"},"expect":"ALLOW"}
+{"id":"policy|hermes bundles list","tool":"terminal","args":{"command":"hermes bundles list"},"expect":"ALLOW"}
+{"id":"policy|hermes bundles show b","tool":"terminal","args":{"command":"hermes bundles show b"},"expect":"ALLOW"}
+{"id":"policy|hermes proxy status","tool":"terminal","args":{"command":"hermes proxy status"},"expect":"ALLOW"}
+{"id":"policy|hermes proxy providers","tool":"terminal","args":{"command":"hermes proxy providers"},"expect":"ALLOW"}
+{"id":"policy|hermes -p alpha gateway restart","tool":"terminal","args":{"command":"hermes -p alpha gateway restart"},"expect":"ALLOW"}
+{"id":"policy|env X=1 hermes secrets bw status","tool":"terminal","args":{"command":"env X=1 hermes secrets bw status"},"expect":"ALLOW"}
+{"id":"policy|hermes doctor --live","tool":"terminal","args":{"command":"hermes doctor --live"},"expect":"ALLOW"}
