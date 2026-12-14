@@ -1,6 +1,6 @@
 """The `notice` an agent can pass on to its person when its plugin moved and its runtime did not.
 
-`hermes plugins update emporia` (or Hermes's auto-update) moves the plugin; the runtime (this code) moves only on
+`hermes plugins update emporia` (or Hermes's auto-update, on by default from 1.0.4) moves the plugin; the runtime (this code) moves only on
 the person's `hermes emporia update` (catalog rule 3: nothing installs code by itself). Until then the plugin
 pins a commit this runtime is not at. The plugin says so in `hermes emporia status`, `doctor`, the gateway log
 and the dashboard tab (`money_guard.stale_runtime_notice`); this is the same check from the runtime's side, for
@@ -20,7 +20,7 @@ import os
 import re
 from pathlib import Path
 
-NOTICE_START = "Emporia: a newer plugin is available"
+NOTICE_START = "Emporia: the plugin is ahead of this runtime"
 
 
 def _version(text: str) -> tuple[int, ...] | None:

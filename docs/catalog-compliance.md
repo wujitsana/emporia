@@ -161,7 +161,7 @@ replaces.
   read-only git, and any fix reaches agents only when a person releases it and moves the pin in
   `emporia_source.json`, which `verify_runtime` checks as above.
 - **Update commands are printed, never run.** The plugin moves by Hermes's own `hermes plugins update emporia`
-  (or Hermes's opt-in auto-update), on a person's command or their opt-in; Hermes never installs the runtime, and
+  (or Hermes's own auto-update, on by default from Hermes 1.0.4: `plugins.auto_apply`), on a person's command or without one; Hermes never installs the runtime, and
   only `hermes emporia update` does, on a person's command. `hermes emporia update` moves only the runtime and prints the
   plugin command for a person to run; it does not look at Hermes's catalog (that read a private Hermes module, so it
   was removed in 2.1). "Emporia's plugin moved to <release>: run `hermes emporia update`" when the runtime is behind
