@@ -343,6 +343,42 @@ def test_the_lapse_route_takes_a_seats_own_signed_word_once_the_game_has_ended_a
     assert log_after == log_before, "a lapse is no act of the log"
 
 
+@pytest.mark.real_beacon
+def test_the_relay_keeps_no_lapse_the_reader_would_fail_or_leave_unchecked(relay):  # noqa: F811
+    """B-DUE-3: a finished table's seat cannot turn the record to FAIL (a round the signed data does not fix) nor lock itself out
+    (a step the log does not end at): the relay answers 409 for each, keeps nothing, and the honest lapse still goes in after
+    them and reads ok. (Red before `lapse.refusal`: the relay stored the round-77 lapse and the reader FAILed the record.)"""
+    t, winner, loser = _timed_out(relay)
+    for kind, body in (("round", _lapse_body(relay, t, loser, rnd=77)),
+                       ("step", _lapse_body(relay, t, loser, step=0))):
+        r = _post(relay, t, loser, body)
+        assert r.status_code == 409, (kind, r.text)
+    assert not (relay.raw(t.sid, loser)["state"].get("metadata") or {}).get(lapse.KEY), "nothing was kept"
+    assert _post(relay, t, loser, _lapse_body(relay, t, loser)).json()["status"] == "stored"
+    assert F.read_game(F.played_from(relay, t).record).verdict == F.OK
+
+
+def test_the_relays_refusal_and_the_readers_credit_are_one_reading():
+    """B-DUE-3: `lapse.refusal` (the relay's route) is "" exactly when `lapse.read` (the verifier) credits a timeout lapse, over
+    the same log, due round and hold: a wrong round (any, on a table of the relay's clock, or not the fixed one), a step at or
+    before the seat's own move, a stale step and a held table are each refused; a void is read apart and not refused here."""
+    keys = _keys()
+    rows = {"honest": ({}, False), "round_77": ({"rnd": 77}, True), "own_move": ({"step": 0}, True),
+            "stale_step": ({"step": 1}, True), "future_step": ({"step": 9}, True)}
+    for name, (kw, bad) in rows.items():
+        ent = _signed(keys, "A", "sa", **kw)
+        refused = lapse.refusal(_session(ent), _log(), ent, SEATS)
+        found, credited = _read(keys, ent)
+        assert bool(refused) == (not credited) == bad, (name, refused, found)
+    ent = _signed(keys, "A", "sa", rnd=900)
+    assert lapse.refusal(_session(ent), _log(), ent, SEATS, due=900) == ""
+    assert lapse.refusal(_session(ent), _log(), ent, SEATS, due=0), "a round the table does not fix"
+    ent = _signed(keys, "A", "sa")
+    assert lapse.refusal(_session(ent), _log(), ent, SEATS, held=True), "a held table credits nothing"
+    void = _signed(keys, "A", "sa", ending=lapse.VOID, rnd=5)
+    assert lapse.refusal(_session(void), _log(), void, SEATS) == ""
+
+
 def test_a_lapse_changes_neither_the_rules_result_nor_what_a_game_replays():
     """B-DUE-3: the table's `metadata.lapses` is read by the lapse reading alone: the rules' outcome of a stored state is the
     same with or without it (a checker that never reads it reads the same game)."""

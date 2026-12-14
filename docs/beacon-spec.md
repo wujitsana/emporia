@@ -749,12 +749,16 @@ round covers nothing) reads "unverified" too.
   stable id that is not the seat's, a shape that is not one, a field changed after signing. A lapse with no key to check it, or for a
   step the table did not end at, is "unchecked" and credits nothing. It changes no draw and no result. Three or more seats: not read
   (the relay's word stays for the late seat). The relay takes it only from a seat of a FINISHED game (`POST /sessions/{id}/lapse`,
-  first one standing, 409 while the game runs; `/health` says `lapses`); a relay that drops one only turns "ok" into "unverified".
+  first one standing, 409 while the game runs; `/health` says `lapses`), and only a timeout lapse the reader would credit: the relay
+  reads it with the table's own log, due round and hold through the one check the verifier uses (`lapse.timeout_reading`,
+  `lapse.refusal`) and answers 409 for a round the signed data does not fix, a step at or before one of the seat's own moves, a
+  step the log does not end at, or a held table, so a seat can neither turn a finished record to FAIL nor lock itself out with a
+  stale step. (A void's lapse is read apart.); a relay that drops one only turns "ok" into "unverified".
   A 2.1.2 agent plays under the relay's clock as before and signs none: its timeouts read "unverified"; a 2.1.2 checker reads a
   record that carries lapses exactly as one that does not (`tests/test_n1_matrix.py`).
 - **Enforced by:** relay, client, verifier.
 - **Code:** `lapse.py` (`read`, `owns_timeout`, `timed_out_seat`, `awaited_step`), `verify.py` (`_verify_game`, `_rand_check`,
-  `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`),
+  `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`, `kept_refusal`),
   `wire.py` (`signed_lapse_payload`), `signing.py` (kind `lapse`), `verdict_words.py` (`lapse`).
 - **Status:** holds (for a table on the relay's clock, which is every table until B-DUE-1 is wired: the lapse names round 0. A
   marked table's lapse names the round `clock_rounds` fixes and `lapse.read(due=)` reads it (`due_rounds.record_end_due`). A timeout
