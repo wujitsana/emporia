@@ -58,6 +58,7 @@ ALLOWED = {
     "scripts/seed_demo_relay.py": _SCRIPT,
     "src/emporia/agent_card_cli.py": _HERMES_DEFAULT,
     "src/emporia/agent_init.py": "`agent init` for agents outside Hermes (~/.config); it refuses to put keys inside a Hermes home",
+    "src/emporia/guard/check.py": "the neutral guard for a host that is not Hermes: the person's own home directory expands a `~` in a call it judges; no profile is resolved",
     "src/emporia/cli/common.py": "this_profile() is 'where is this checkout'; hermes_home() is Hermes's default root; both only point at where to look",
     "src/emporia/cli/house_operator.py": _HERMES_DEFAULT,
     "src/emporia/cli/relay.py": "the relay's pid file placement (R11): active named profile, else the checkout's profile, never a worktree's",

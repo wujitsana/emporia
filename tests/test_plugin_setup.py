@@ -661,7 +661,8 @@ def test_every_emporia_command_passes_through_hermes_emporia():
 
     from emporia import cli
     commands = next(a for a in cli.build_parser()._actions if isinstance(a, ap._SubParsersAction)).choices
-    assert set(setup_cli.PASSTHROUGH) == set(commands) - {"setup", "doctor", "update"}
+    # `guard` is the neutral check a host other than Hermes calls from its own hook (`emporia guard check`); Hermes has its own hook, so `hermes emporia` does not offer it
+    assert set(setup_cli.PASSTHROUGH) == set(commands) - {"setup", "doctor", "update", "guard"}
     setup = next(a for a in commands["setup"]._actions if isinstance(a, ap._SubParsersAction)).choices
     assert set(setup_cli.SETUP_PASSTHROUGH) == set(setup) - {"agent"}
 
