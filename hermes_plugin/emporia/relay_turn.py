@@ -170,13 +170,14 @@ def bind_source(fn: Any) -> None:
 
 
 def kanban_turn() -> bool:
-    """Whether Hermes says the running turn is a kanban task's. A call that is missing, fails or answers anything else: no."""
+    """Whether Hermes says the running turn is a kanban task's. No call (an older Hermes) or another answer: no. A call that
+    raises is yes: a platform `cli` turn whose launch label cannot be read is not known to be the person's (second look S-4)."""
     if _source_call is None:
         return False
     try:
         return _source_call() == KANBAN_SOURCE
-    except Exception:  # noqa: BLE001 — a fact that cannot be read is a fact that is missing
-        return False
+    except Exception:  # noqa: BLE001 — a launch label that cannot be read: not the person's turn
+        return True
 
 
 def cron_fact() -> Any:

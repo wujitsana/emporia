@@ -352,10 +352,12 @@ def test_no_other_launch_label_changes_a_cli_turn(source):
     assert rt.person_turn(**ids) and noted()["origin"] == "person"
 
 
-def test_a_kanban_label_that_cannot_be_read_leaves_the_turn_as_it_was():
+def test_a_kanban_label_that_cannot_be_read_is_not_the_persons_turn():
+    """Second look S-4. Red before the fix: a `session_source()` that raised read as "not kanban" and the `cli` turn was the person's."""
     ctx = Hermes(client=None, viewers=(TERMINAL,), source="kanban")
     ctx.session_source = lambda: (_ for _ in ()).throw(RuntimeError("no gateway"))
-    assert rt.person_turn(**turn(ctx, platform="cli"))
+    ids = turn(ctx, platform="cli")
+    assert not rt.person_turn(**ids) and rt._kind[ids["session_id"]] == "cron"
 
 
 # -- a turn with no platform at all (a program that embeds Hermes): the person's only with nobody else's name on it -----------
