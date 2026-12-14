@@ -67,7 +67,9 @@ def test_the_testnet_default_for_unattended_spend_is_shown_as_the_default(shop, 
 
 def test_the_table_is_short_enough_for_a_chat_message(shop, capsys):
     run()
-    assert len(capsys.readouterr().out) < 3500
+    # a chat message holds 4096 characters; own_job_turns and sealed_outflow (two rows added after the 3500 margin was set)
+    # take the table to 3949, so the margin is now 4000
+    assert len(capsys.readouterr().out) < 4000
 
 
 def test_json_prints_the_table(shop, capsys):
