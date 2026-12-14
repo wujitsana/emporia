@@ -779,8 +779,9 @@ round covers nothing) reads "unverified" too.
   draw (`turn_witness.covers`). Refused or FAIL: a lapse of a seat the rules did not wait on, for a round that is none of
   its misses, by another key, for another game or step-field-changed, a seat with an act in the awaited slot, two for one miss,
   a void among the timeouts, more than 16 for a seat. "unchecked", credits nothing: a stale step, no key, a hold the relay
-  states, no cover, no log. The relay (`POST /sessions/{id}/lapse`, `/health` `lapse3`) takes one only after the game ended,
-  only for a mark of that seat's (409 otherwise), once per round. A client signs only for its own seat, only after the game
+  states, no cover, no log, and a lapse for a phase the log shows nobody acted in (a round the log-less marks name and the log's marks
+  drop: no cover can exist, so it is not a FAIL). The relay (`POST /sessions/{id}/lapse`, `/health` `lapse3`) takes one only after the game ended,
+  only for a lapse the reader would credit (409 otherwise): the relay reads the marks WITH the signed log, as the verifier does (`lapse.marks_of(session, log)`), through the one reading `lapse.reading3` (`lapse.refusal`): a seat the rules do not name, a round that is none of its marks (for an end, any round but the table's due round), a step that is not the log's, a phase nobody acted in, a phase no other seat's read covers, or a held table is refused; once per round. A client signs only for its own seat, only after the game
   ended, and only to a relay that says `lapse3`. An `END` lapse: for the awaited seat, by B-DUE-4's guard. A `PHASE` lapse
   (`mcp_tools.sessions.phase_lapse_marks`, called by the same bridge step on a finished Tesseract v2 game, whoever won): for each
   `PHASE` mark of its own seat from `marks_of(session, log)` (the mark carries its round of play `epoch` and phase `act`), when the
@@ -793,7 +794,7 @@ round covers nothing) reads "unverified" too.
   for one due round: no lapse (`turn_witness.phase_problem`). The tags are additive fields of the client's own record; an old
   record simply cannot produce a `PHASE` lapse.
 - **Enforced by:** relay, client, verifier.
-- **Code:** `lapse.py` (`Mark`, `marks_of`, `read3`, `cover_problem`, `cleared_marks`, `owns_timeout`), `beacon_game.py`
+- **Code:** `lapse.py` (`Mark`, `marks_of`, `read3`, `reading3`, `refusal`, `cover_problem`, `cleared_marks`, `owns_timeout`), `beacon_game.py`
   (`lapse_marks`, `LAPSE_3`, `relay_word_problem(cleared)`, `check_record`), `modules/liars_dice.py`, `modules/tesseract.py`
   (`lapse_marks`, `play_of`), `routes/sessions/lapses.py`, `mcp_tools/sessions.py` (`lapse_problem`, `phase_lapse_marks`),
   `turn_witness.py` (`play_of`, `note_play`, `note_attempt` tags, `phase_problem`), `autoreveal.py` (`sign_lapse`).
