@@ -136,3 +136,37 @@ def test_signing_pin_conflict_keeps_the_canonical_one(_keys):
         "Bob@home.w17.example": {"public_key_hex": p2, "stable_id": ""},
         "bob@home.w17.example": {"public_key_hex": p1, "stable_id": ""}}))
     assert identity.load_peer_signing_keys() == {"bob@home.w17.example": {"public_key_hex": p1, "stable_id": ""}}
+
+
+HOME_ADDRESSES = ["bob@home.w17.example", "BOB@HOME.W17.EXAMPLE", " bob@home.w17.example "]
+
+
+@pytest.mark.parametrize("address", HOME_ADDRESSES)
+def test_a_dm_to_the_home_address_meets_the_bare_pin(address):
+    real_priv, real_pub = _agent()
+    real_enc, real_sig = _bound(real_priv)
+    assert identity.trust_peer_encryption_key("bob", real_enc, real_sig, real_pub, HOME) == real_enc
+    evil_priv, evil_pub = _agent()
+    evil_enc, evil_sig = _bound(evil_priv)
+    with pytest.raises(identity.PeerKeyMismatch):
+        identity.trust_peer_encryption_key(address, evil_enc, evil_sig, evil_pub, HOME)
+    assert identity.trust_peer_encryption_key(address, real_enc, real_sig, real_pub, HOME) == real_enc
+    assert identity.load_peer_encryption_keys() == {"bob": real_enc}
+    assert identity.encryption_pin_id(address, HOME, HOME) == "bob"
+    assert identity.encryption_pin_id(address, VISITED, HOME) == "bob"
+    assert identity.same_agent(address, "bob", HOME)
+
+
+def test_a_visited_host_stays_distinct_from_home():
+    assert identity.encryption_pin_id("bob@visited.w17.example", HOME, HOME) == "bob@visited.w17.example"
+    assert identity.encryption_pin_id("bob@visited.w17.example", VISITED, HOME) == "bob@visited.w17.example"
+
+
+def test_a_212_file_holding_a_home_address_folds_into_the_bare_pin(_keys):
+    a, b = os.urandom(32).hex(), os.urandom(32).hex()
+    (_keys / "peer_encryption_keys.json").write_text(json.dumps({"bob@home.w17.example": a, "bob": a, "x@visited.w17.example": b}))
+    assert identity.load_peer_encryption_keys() == {"bob": a, "x@visited.w17.example": b}
+    (_keys / "peer_encryption_keys.json").write_text(json.dumps({"bob@home.w17.example": b, "bob": a}))
+    assert identity.load_peer_encryption_keys() == {"bob": a}
+    (_keys / "peer_encryption_keys.json").write_text(json.dumps({"Bob@Home.W17.Example": b}))
+    assert identity.load_peer_encryption_keys() == {"bob": b}
