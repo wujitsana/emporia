@@ -215,14 +215,11 @@ def _stable_id_in(env: dict[str, str], name: str) -> str:
     keys = env.get("EMPORIA_KEYS_DIR")
     if not keys:
         return ""
-    held = identity.KEY_DIR
     try:
-        identity.KEY_DIR = Path(keys).expanduser()
-        pub = identity.read_public_key_hex(name)
+        with identity.keys_in(Path(keys).expanduser()):
+            pub = identity.read_public_key_hex(name)
     except Exception:  # noqa: BLE001 - no key to read: the operator sets it by hand
         pub = None
-    finally:
-        identity.KEY_DIR = held
     return wire.stable_id_for(pub) if pub else ""
 
 

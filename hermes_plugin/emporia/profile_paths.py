@@ -25,6 +25,7 @@ import os
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -339,32 +340,44 @@ def child_env(home: Home, settings: Mapping[str, str] | None = None) -> dict[str
 
 # ── the keys folder ──
 
-_KEYS_OVERRIDE: list[Path] = []
+_KEYS_OVERRIDE: ContextVar[Path | None] = ContextVar("emporia_keys_override", default=None)
 
 
 @contextmanager
 def keys_in(folder: Path | str) -> Iterator[Path]:
     """Sign and read keys from `folder` for the duration of the block (replaces swapping a module global). Held per
-    process on a stack; a thread that wants a different folder passes it explicitly."""
+    thread / task (a context variable), so another thread's signing never sees it."""
     folder = Path(folder).expanduser()
-    _KEYS_OVERRIDE.append(folder)
+    token = _KEYS_OVERRIDE.set(folder)
     try:
         yield folder
     finally:
-        _KEYS_OVERRIDE.pop()
+        _KEYS_OVERRIDE.reset(token)
+
+
+def keys_override() -> Path | None:
+    """The folder of the innermost `keys_in` block, else None."""
+    return _KEYS_OVERRIDE.get()
 
 
 def key_dir(env: Mapping[str, str] | None = None) -> Path:
     """The keys folder for this call: a `keys_in` block, else `EMPORIA_KEYS_DIR`, else the active profile's own. Without
-    either it stops and names the setting; it never falls to `~/.hermes/keys`."""
-    if _KEYS_OVERRIDE:
-        return _KEYS_OVERRIDE[-1]
+    either it stops and names the setting; it never falls to `~/.hermes/keys`. A folder in the profile shape
+    (`<X>/home/.hermes/keys`) must belong to the active profile; any other explicit folder is the person's word."""
+    held = _KEYS_OVERRIDE.get()
+    if held is not None:
+        return held
     e = os.environ if env is None else env
     given = _clean(e.get("EMPORIA_KEYS_DIR", ""))
+    if given and _shaped_home(given) is None:
+        return Path(given).expanduser()
     home = active(env)
     if given:
         return Path(given).expanduser()
     if home is not None:
+        if home.is_root and not _allowed_root(home):
+            raise NoKeysDir(f"{home.path} is the root Hermes profile and Emporia is not set up in it, so no keys are kept"
+                            " there. Run it for an agent (`hermes -p NAME emporia ...`) or set EMPORIA_KEYS_DIR.")
         return home.default_keys
     raise NoKeysDir("No keys folder is set: EMPORIA_KEYS_DIR is empty and no Hermes profile is active. Set"
                     " EMPORIA_KEYS_DIR to the agent's keys folder (or run `emporia agent init` for an agent outside Hermes).")

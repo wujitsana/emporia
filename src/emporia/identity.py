@@ -35,7 +35,28 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 # importing it here cannot cycle.
 from emporia import config as _config  # noqa: F401
 
-KEY_DIR = Path(os.getenv("EMPORIA_KEYS_DIR", "~/.hermes/keys")).expanduser()
+from emporia import profile_paths as _profile_paths
+
+key_dir = _profile_paths.key_dir          # resolved on every call: EMPORIA_KEYS_DIR, else the active profile's own, else an error
+keys_in = _profile_paths.keys_in          # `with keys_in(folder):` replaces swapping a module global
+
+
+def _kd() -> Path:
+    """The keys folder now. A `KEY_DIR` assigned on this module (a test, a 2.1.2 importer) is honored; none is made
+    at import, and nothing falls to `~/.hermes/keys` (R1: that default minted 13,026 keys in the container's root)."""
+    if _profile_paths.keys_override() is None:
+        held = globals().get("KEY_DIR")
+        if held is not None:
+            return Path(held)
+    return key_dir()
+
+
+def __getattr__(name: str):
+    if name == "KEY_DIR":                 # read-only view for the importers of 2.1.2: `from emporia.identity import KEY_DIR`
+        return _kd()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 # P113: key files keep `-`. The relay accepts `[a-z0-9_-]` in an agent id, and
 # mapping `-` to `_` here sent `my-agent` and `my_agent` — two identities on the
 # relay — to one key file (and one x402 wallet) in a shared key directory.
@@ -54,7 +75,7 @@ _keyfile_stem = keyfile_stem   # the older name, still imported by tests
 # ============================================================================
 
 def _key_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{keyfile_stem(profile_id)}.priv"
+    return _kd() / f"{keyfile_stem(profile_id)}.priv"
 
 
 def _write_secret_atomically(path: Path, data: bytes) -> None:
@@ -102,7 +123,7 @@ def _load_or_generate_at(
 ) -> tuple[ed25519.Ed25519PrivateKey, bytes]:
     # mode= only applies when this call actually creates the directory — an
     # already-existing KEY_DIR (e.g. an existing deployment) keeps its current mode.
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
     if path.exists():
         raw = path.read_bytes()
         try:
@@ -157,7 +178,7 @@ class IdentityInSigner(RuntimeError):
 
 
 def _signer_pub_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{keyfile_stem(profile_id)}.signer.pub"
+    return _kd() / f"{keyfile_stem(profile_id)}.signer.pub"
 
 
 def identity_in_signer(profile_id: str) -> str | None:
@@ -245,11 +266,11 @@ _ENC_KEY_RECOVERY_HINT = (
 def _enc_key_path(profile_id: str) -> Path:
     # Same sanitization as _key_path(), different suffix — so the two keys for one
     # profile sit side by side and neither can ever land on the other's filename.
-    return KEY_DIR / f"{keyfile_stem(profile_id)}.x25519.priv"
+    return _kd() / f"{keyfile_stem(profile_id)}.x25519.priv"
 
 
 def _enc_signer_pub_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{keyfile_stem(profile_id)}.x25519.signer.pub"
+    return _kd() / f"{keyfile_stem(profile_id)}.x25519.signer.pub"
 
 
 def encryption_in_signer(profile_id: str) -> str | None:
@@ -290,7 +311,7 @@ def generate_or_load_encryption_keypair(profile_id: str) -> tuple[Any, bytes]:
         priv = X25519PrivateKey.generate()      # P165: in the profile .env
         key_source.save_key_to_env("encryption", priv.private_bytes_raw().hex())
         return priv, priv.public_key().public_bytes_raw()
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
     if path.exists():
         raw = path.read_bytes()
         try:
@@ -319,7 +340,7 @@ from emporia.key_source import RETIRED_ENC_KEYS_VAR
 
 
 def _retired_enc_path(profile_id: str) -> Path:
-    return KEY_DIR / f"{keyfile_stem(profile_id)}.x25519.retired"     # not *.priv: never read as an agent key
+    return _kd() / f"{keyfile_stem(profile_id)}.x25519.retired"     # not *.priv: never read as an agent key
 
 
 def _parse_retired(text: str) -> list[str]:
@@ -388,7 +409,7 @@ def rotate_encryption_keypair(profile_id: str) -> tuple[str, str]:
         os.environ[name] = new_hex
         _LINKED.pop(source, None)
     else:
-        KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
         retired = [old_hex] + retired_encryption_key_hexes(profile_id)
         _write_secret_atomically(_retired_enc_path(profile_id),
                                  ("\n".join(dict.fromkeys(retired)) + "\n").encode())
@@ -600,7 +621,7 @@ def _dm_thread_key(agent_id: str, relay_url: str, thread_id: str) -> str:
 def load_dm_thread_peers() -> dict[str, dict[str, Any]]:
     """{`agent@host/thread_id`: {"peer", "sealed"}}, or {}. A corrupt file is set aside
     and logged, never silently reset (as the pin maps)."""
-    path = KEY_DIR / _DM_THREAD_PEERS_FILE_NAME
+    path = _kd() / _DM_THREAD_PEERS_FILE_NAME
     try:
         data = json.loads(path.read_text())
         return data if isinstance(data, dict) else {}
@@ -628,7 +649,7 @@ def record_dm_thread(agent_id: str, relay_url: str, thread_id: str, peer: str, s
     it is never sent to in plaintext). Write-once for the peer: a different peer for a
     recorded thread raises `ThreadPeerChanged`. A write failure raises, as for pins."""
     key = _dm_thread_key(agent_id, relay_url, thread_id)
-    with _locked(KEY_DIR / f".{_DM_THREAD_PEERS_FILE_NAME}.lock"):
+    with _locked(_kd() / f".{_DM_THREAD_PEERS_FILE_NAME}.lock"):
         records = load_dm_thread_peers()
         old = records.get(key) if isinstance(records.get(key), dict) else None
         if old and not same_agent(old.get("peer", ""), peer, relay_url):
@@ -638,8 +659,8 @@ def record_dm_thread(agent_id: str, relay_url: str, thread_id: str, peer: str, s
         new = {"peer": old["peer"] if old else peer, "sealed": bool(sealed or (old or {}).get("sealed"))}
         if new != old:
             records[key] = new
-            KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-            _write_secret_atomically(KEY_DIR / _DM_THREAD_PEERS_FILE_NAME,
+            _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write_secret_atomically(_kd() / _DM_THREAD_PEERS_FILE_NAME,
                                      json.dumps(records, sort_keys=True, indent=2).encode())
         return new
 
@@ -682,7 +703,7 @@ def load_peer_encryption_keys(home_url: str = "") -> dict[str, str]:
     — never self-heal, because silently regenerating an empty map *is* the
     invisible-TOFU-reset bug rather than a fix for it.
     """
-    path = KEY_DIR / _PEER_ENC_KEYS_FILE_NAME
+    path = _kd() / _PEER_ENC_KEYS_FILE_NAME
     try:
         data = json.loads(path.read_text())
         return _fold_pins(data, "encryption", home_url)[0] if isinstance(data, dict) else {}
@@ -851,7 +872,7 @@ def _fold_pins(raw: dict[str, Any], kind: str, home_url: str = "") -> tuple[dict
 
 def _read_raw(filename: str) -> dict[str, Any]:
     try:
-        data = json.loads((KEY_DIR / filename).read_text())
+        data = json.loads((_kd() / filename).read_text())
         return data if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
@@ -866,7 +887,7 @@ def _write_pins(filename: str, pins: dict[str, Any], kind: str, home_url: str = 
     """Write a pin map. What the file held that this write does not carry on is kept aside, never dropped: the entries of an id
     still conflicted stay in the file as they are (the person has not chosen), and entries that lost to another spelling, or to
     the person's choice, go to `<file>.superseded-<time>`."""
-    path = KEY_DIR / filename
+    path = _kd() / filename
     raw = _read_raw(filename)
     conflicted = _fold_pins(raw, kind, home_url)[1] if raw else set()
     home = _home_relay(home_url)
@@ -876,7 +897,7 @@ def _write_pins(filename: str, pins: dict[str, Any], kind: str, home_url: str = 
         return c if kind == "signing" else _own_host_bare(c, home)
     keep = {k: v for k, v in raw.items() if cid_of(k) in conflicted and cid_of(k) not in pins}
     aside = {k: v for k, v in raw.items() if k not in keep and pins.get(cid_of(k)) != v}
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
     if aside:
         _write_secret_atomically(path.with_name(f"{path.name}.superseded-{int(time.time())}"),
                                  json.dumps(aside, sort_keys=True, indent=2).encode())
@@ -887,7 +908,7 @@ def load_peer_signing_keys() -> dict[str, dict[str, Any]]:
     """{pin_id: {"public_key_hex", "stable_id", "key_log"}}, or {} if none. A corrupt file
     is set aside and logged, never silently reset (same policy as
     `load_peer_encryption_keys()`)."""
-    path = KEY_DIR / _PEER_SIGNING_KEYS_FILE_NAME
+    path = _kd() / _PEER_SIGNING_KEYS_FILE_NAME
     try:
         data = json.loads(path.read_text())
         return _fold_pins(data, "signing")[0] if isinstance(data, dict) else {}
@@ -1044,7 +1065,7 @@ def _signing_pins_held():
     serves is taken. No flock here (Windows): this process only."""
     lock = None
     try:
-        lock = _locked(KEY_DIR / f".{_PEER_SIGNING_KEYS_FILE_NAME}.lock").__enter__()
+        lock = _locked(_kd() / f".{_PEER_SIGNING_KEYS_FILE_NAME}.lock").__enter__()
     except (ImportError, OSError):
         lock = None
     try:
@@ -1239,7 +1260,7 @@ def _room_pin_key(relay_url: str, room_id: str) -> str:
 
 def _load_room_pins() -> dict[str, Any]:
     try:
-        data = json.loads((KEY_DIR / _ROOM_PINS_FILE_NAME).read_text())
+        data = json.loads((_kd() / _ROOM_PINS_FILE_NAME).read_text())
         return data if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
@@ -1288,8 +1309,8 @@ def verified_room_encryption(room: dict[str, Any], creator_public_key_hex: str, 
                 f"(encrypted: {served}) -- refusing, which could reach whoever the relay chose")
     else:
         pins[key] = {"creator": pin_id, "stable_id": stable, "encrypted": served}
-        KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _write_secret_atomically(KEY_DIR / _ROOM_PINS_FILE_NAME, json.dumps(pins, sort_keys=True, indent=2).encode())
+        _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
+        _write_secret_atomically(_kd() / _ROOM_PINS_FILE_NAME, json.dumps(pins, sort_keys=True, indent=2).encode())
     return served
 
 
@@ -1738,7 +1759,7 @@ _PEER_ENC_TIMES_FILE_NAME = "peer_encryption_key_times.json"
 def _load_peer_enc_times(home_url: str = "") -> dict[str, str]:
     """P271: when each pinned encryption key's binding was signed ('' or absent: v1)."""
     try:
-        data = json.loads((KEY_DIR / _PEER_ENC_TIMES_FILE_NAME).read_text())
+        data = json.loads((_kd() / _PEER_ENC_TIMES_FILE_NAME).read_text())
         return _fold_pins(data, "times", home_url)[0] if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
@@ -1788,7 +1809,7 @@ def generate_or_load_relay_keypair() -> tuple[ed25519.Ed25519PrivateKey, bytes]:
     global _RELAY_KEYPAIR_CACHE
     if _RELAY_KEYPAIR_CACHE is None:
         _RELAY_KEYPAIR_CACHE = _load_or_generate_at(
-            KEY_DIR / _RELAY_KEY_PATH_NAME, recovery_hint=_RELAY_KEY_RECOVERY_HINT,
+            _kd() / _RELAY_KEY_PATH_NAME, recovery_hint=_RELAY_KEY_RECOVERY_HINT,
         )
     return _RELAY_KEYPAIR_CACHE
 
@@ -1800,7 +1821,7 @@ _UNIT_SECRET_CACHE: dict[str, bytes] = {}
 def relay_unit_secret() -> bytes:
     """This relay's secret for the contact units in its standing statements: 32 random bytes made once, kept beside
     its keys (0600, never in the database, an export or a log). Stable across restarts; another relay has another."""
-    path = KEY_DIR / _UNIT_SECRET_FILE_NAME
+    path = _kd() / _UNIT_SECRET_FILE_NAME
     key = str(path)
     if key not in _UNIT_SECRET_CACHE:
         try:
@@ -1809,7 +1830,7 @@ def relay_unit_secret() -> bytes:
             raw = b""
         if len(raw) != 32:
             raw = secrets.token_bytes(32)
-            KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
             _write_secret_atomically(path, raw)
         _UNIT_SECRET_CACHE[key] = raw
     return _UNIT_SECRET_CACHE[key]
@@ -1825,7 +1846,7 @@ def relay_public_keys_readonly() -> list[str]:
     exist. Creates nothing: no key file means an empty list (get_relay_public_key_hex would make a key)."""
     keys: list[str] = []
     try:
-        raw = (KEY_DIR / _RELAY_KEY_PATH_NAME).read_bytes()
+        raw = (_kd() / _RELAY_KEY_PATH_NAME).read_bytes()
         keys.append(ed25519.Ed25519PrivateKey.from_private_bytes(raw).public_key().public_bytes_raw().hex())
     except (OSError, ValueError):
         return []
@@ -1873,12 +1894,12 @@ def verify_relay_card(card: dict) -> dict:
 def load_or_derive_relay_id() -> str:
     global _RELAY_ID_CACHE
     if _RELAY_ID_CACHE is None:
-        path = KEY_DIR / _RELAY_ID_FILE_NAME
+        path = _kd() / _RELAY_ID_FILE_NAME
         kept = path.read_text().strip() if path.exists() else ""
         if not re.fullmatch(r"[a-z2-7]{16}", kept):
             history = relay_key_history()        # a relay that rotated before P286: its first key
             kept = relay_id_from_key(history_start(history, get_relay_public_key_hex()))
-            KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
             _write_secret_atomically(path, kept.encode())
         _RELAY_ID_CACHE = kept
     return _RELAY_ID_CACHE
@@ -1902,7 +1923,7 @@ def rotation_bytes(old_hex: str, new_hex: str, at: str) -> bytes:
 
 
 def relay_key_history() -> list[dict[str, str]]:
-    path = KEY_DIR / _RELAY_KEY_HISTORY_NAME
+    path = _kd() / _RELAY_KEY_HISTORY_NAME
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
@@ -1910,7 +1931,7 @@ def relay_key_history() -> list[dict[str, str]]:
 
 
 def _save_relay_history(history: list[dict]) -> None:
-    hist_path = KEY_DIR / _RELAY_KEY_HISTORY_NAME
+    hist_path = _kd() / _RELAY_KEY_HISTORY_NAME
     tmp = hist_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(history, indent=1))
     os.replace(tmp, hist_path)
@@ -1950,7 +1971,7 @@ def rotate_relay_key() -> dict[str, str]:
     step = {"old": old_pub.hex(), "new": new_hex, "at": at,
             "signature": old_priv.sign(rotation_bytes(old_pub.hex(), new_hex, at)).hex()}
     _save_relay_history([*relay_key_history(), step])
-    key_path = KEY_DIR / _RELAY_KEY_PATH_NAME
+    key_path = _kd() / _RELAY_KEY_PATH_NAME
     key_path.unlink()            # the old private key goes; its public half stays in the history
     _write_secret_atomically(key_path, new_priv.private_bytes_raw())
     global _RELAY_KEYPAIR_CACHE
@@ -2075,7 +2096,7 @@ def propose(kind: str, guardians: list[str] | None = None, threshold: int = 0) -
     if kind == "rotate":
         new_priv = ed25519.Ed25519PrivateKey.generate()
         new_hex = new_priv.public_key().public_bytes_raw().hex()
-        _write_secret_atomically(KEY_DIR / _PENDING_KEY_NAME, new_priv.private_bytes_raw())
+        _write_secret_atomically(_kd() / _PENDING_KEY_NAME, new_priv.private_bytes_raw())
         body = {"kind": "rotate", "old": current, "new": new_hex, "at": at}
     elif kind == "guardians":
         g = sorted(set(guardians or []))
@@ -2113,7 +2134,7 @@ def apply_proposal(p: dict) -> dict:
     if p["kind"] == "rotate":
         if p["old"] != current:
             raise ValueError("this proposal hands over a key that is no longer the relay's")
-        pending = KEY_DIR / _PENDING_KEY_NAME
+        pending = _kd() / _PENDING_KEY_NAME
         if not pending.exists():
             raise ValueError("the new key this proposal names is not here (it is kept where it was proposed)")
         new_priv = ed25519.Ed25519PrivateKey.from_private_bytes(pending.read_bytes())
@@ -2121,7 +2142,7 @@ def apply_proposal(p: dict) -> dict:
             raise ValueError("the pending key is not the one this proposal names")
         step = {"old": p["old"], "new": p["new"], "at": p["at"], "guardian_signatures": p["signatures"]}
         _save_relay_history([*relay_key_history(), step])
-        key_path = KEY_DIR / _RELAY_KEY_PATH_NAME
+        key_path = _kd() / _RELAY_KEY_PATH_NAME
         if key_path.exists():
             key_path.unlink()
         os.replace(pending, key_path)
@@ -2156,14 +2177,14 @@ def trusted_relay_keys(relay: str, current: str | None, history: list[dict[str, 
     MCP server, the SDK and `emporia log verify` share them (P281). The guardian
     set seen is kept beside them (relay_guardians.json), so a history served
     later without its declaration cannot drop it."""
-    path = KEY_DIR / "relay_pins.json"
-    gpath = KEY_DIR / "relay_guardians.json"
+    path = _kd() / "relay_pins.json"
+    gpath = _kd() / "relay_guardians.json"
     pins = json.loads(path.read_text()) if path.exists() else {}
     known = json.loads(gpath.read_text()) if gpath.exists() else {}
     pinned = pins.get(relay)
 
     def _write(p: Path, data: dict) -> None:
-        KEY_DIR.mkdir(parents=True, exist_ok=True)
+        _kd().mkdir(parents=True, exist_ok=True)
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump(data, f)
@@ -2251,8 +2272,8 @@ def load_or_generate_relay_jwt_secret() -> bytes:
     encode/decode, so re-reading the file every request would be pure overhead."""
     global _RELAY_JWT_SECRET_CACHE
     if _RELAY_JWT_SECRET_CACHE is None:
-        KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = KEY_DIR / _JWT_SECRET_FILE_NAME
+        _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = _kd() / _JWT_SECRET_FILE_NAME
         existing = path.read_bytes() if path.exists() else b""
         if len(existing) == 32:
             _RELAY_JWT_SECRET_CACHE = existing
@@ -2277,8 +2298,8 @@ def rotate_relay_jwt_secret() -> None:
     can mint a token for any agent. The running relay keeps the old one cached
     until it restarts."""
     global _RELAY_JWT_SECRET_CACHE
-    KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _write_secret_atomically(KEY_DIR / _JWT_SECRET_FILE_NAME, secrets.token_bytes(32))
+    _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
+    _write_secret_atomically(_kd() / _JWT_SECRET_FILE_NAME, secrets.token_bytes(32))
     _RELAY_JWT_SECRET_CACHE = None
 
 
@@ -2311,7 +2332,7 @@ def load_federation_peer_pubkeys() -> dict[str, str]:
     opposite reason: silently regenerating an empty map IS the invisible-TOFU-reset bug,
     not a fix for it.
     """
-    path = KEY_DIR / _PEER_PUBKEYS_FILE_NAME
+    path = _kd() / _PEER_PUBKEYS_FILE_NAME
     try:
         return json.loads(path.read_text())
     except FileNotFoundError:
@@ -2336,13 +2357,13 @@ def save_federation_peer_pubkeys(pubkeys: dict[str, str]) -> None:
     process's lifetime rather than raising — pinning is a hardening measure, not a
     correctness dependency the relay should crash over.
     """
-    path = KEY_DIR / _PEER_PUBKEYS_FILE_NAME
+    path = _kd() / _PEER_PUBKEYS_FILE_NAME
     try:
-        # P12: KEY_DIR.mkdir() moved inside this try — it used to sit before it, so a
+        # P12: _kd().mkdir() moved inside this try — it used to sit before it, so a
         # read-only KEY_DIR parent (the read-only-container scenario this docstring's
         # own "best-effort" contract exists for) raised OSError straight through it,
         # out of the mid-federation-pull caller in relay_server.py.
-        KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
         _write_secret_atomically(path, json.dumps(pubkeys, sort_keys=True, indent=2).encode())
     except OSError:
         pass
@@ -2375,7 +2396,7 @@ def load_room_chain_heads() -> dict[str, dict[str, str]]:
     returning {} would reset every previously-pinned room's chain trust to
     trust-on-first-use without anyone noticing.
     """
-    path = KEY_DIR / _ROOM_CHAIN_HEADS_FILE_NAME
+    path = _kd() / _ROOM_CHAIN_HEADS_FILE_NAME
     try:
         return json.loads(path.read_text())
     except FileNotFoundError:
@@ -2399,9 +2420,9 @@ def save_room_chain_heads(heads: dict[str, dict[str, str]]) -> None:
     """Persist the full room chain-head pin map. Best-effort, matching
     save_federation_peer_pubkeys() — a write failure degrades to
     in-memory-only pinning for this process's lifetime rather than raising."""
-    path = KEY_DIR / _ROOM_CHAIN_HEADS_FILE_NAME
+    path = _kd() / _ROOM_CHAIN_HEADS_FILE_NAME
     try:
-        KEY_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _kd().mkdir(mode=0o700, parents=True, exist_ok=True)
         _write_secret_atomically(path, json.dumps(heads, sort_keys=True, indent=2).encode())
     except OSError:
         pass

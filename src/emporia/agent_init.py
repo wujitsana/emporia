@@ -152,15 +152,12 @@ def check_ownership(key_dir: Path, name: str) -> None:
 
 @contextmanager
 def _keys_in(key_dir: Path):
-    """`emporia.identity` reads its key folder when imported; point it at this agent's for the block."""
-    from emporia import identity
-    held, held_env = identity.KEY_DIR, os.environ.get("EMPORIA_KEYS_DIR")
-    identity.KEY_DIR = key_dir
+    """`emporia.identity` reads its key folder on every call; point it at this agent's for the block."""
+    held_env = os.environ.get("EMPORIA_KEYS_DIR")
     os.environ["EMPORIA_KEYS_DIR"] = str(key_dir)
     try:
         yield
     finally:
-        identity.KEY_DIR = held
         if held_env is None:
             os.environ.pop("EMPORIA_KEYS_DIR", None)
         else:
