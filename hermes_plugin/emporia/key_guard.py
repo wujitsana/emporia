@@ -26,7 +26,8 @@ from typing import Any
 try:
     from ._common import FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool
     from . import verdict as _verdict
-    from ._shell import Lead as _Lead, first_on_line as _first, first_pair_on_line as _first_pair, split_statements as _split_statements
+    from ._shell import first_on_line as _first, first_pair_on_line as _first_pair
+    from . import shell_read as _sr
     from . import key_guard_names as _names
     from . import key_guard_doc_ask as _doc_ask
     from . import key_guard_hermes as _hermes
@@ -43,8 +44,8 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _sibling("_common")
     FILE_WRITE_TOOLS, PROCESS_TOOLS, is_own_tool = _common.FILE_WRITE_TOOLS, _common.PROCESS_TOOLS, _common.is_own_tool
     _verdict = _sibling("verdict")
-    _first, _split_statements = _sibling("_shell").first_on_line, _sibling("_shell").split_statements
-    _first_pair, _Lead = _sibling("_shell").first_pair_on_line, _sibling("_shell").Lead
+    _first, _first_pair = _sibling("_shell").first_on_line, _sibling("_shell").first_pair_on_line
+    _sr = _sibling("shell_read")
     _names = _sibling("key_guard_names")
     _doc_ask = _sibling("key_guard_doc_ask")
     _hermes = _sibling("key_guard_hermes")
@@ -54,6 +55,9 @@ except ImportError:                                  # loaded as a bare file (te
     _shape = _sibling("key_guard_shape")
 
 safe_hook = _verdict.safe_hook
+#: What the rules read a shell text with: the one reader (`shell_read`).
+_Lead, _split_statements = _sr.Lead, _sr.split_statements
+_spellings, _path_spellings = _sr.spellings, _sr.path_spellings
 
 #: The path rules' one own-tool check is the collision-aware one (late-bound: a test may replace `is_own_tool`).
 _hermes.OWN_CHECK = lambda name: is_own_tool(name)
@@ -453,10 +457,6 @@ _EMPORIA_NAME = re.compile(r"\bEMPORIA_\w+")
 #: A part of the blessing settings or of who the person is on a messaging platform, however an edit spells it
 #: (`sed -i 's/BLESSINGS=off/BLESSINGS=own/'`, `sed -i '/BLESS/d'`): deleting the line gives the most permissive default.
 _BLESS_TEXT = re.compile(r"BLESS|PERSON_SENDERS", re.I)
-# The quotes a shell drops: empty pairs and backslashes inside a word (`acc''ess`, `main\\net`), and a quote pair around a
-# single word (`'agent'`). Quoted text with spaces (display text, a message) keeps its quotes, so it is not read as a command.
-_INSIDE_WORD = re.compile(r"""(?<=\w)(?:''|""|\\)(?=\w)""")
-_ONE_WORD = re.compile(r"""(['"])([\w./-]+)\1""")
 # Hermes's own `auxiliary.background_review` (setup turns it off so strangers' text never reaches memory or skills):
 # written in config.yaml, or by `hermes config set auxiliary.background_review.…`, it is the person's to change.
 # (A dotted name is read once, from its start: the parts before `background_review`, then the rest of it. A search
@@ -516,79 +516,16 @@ def _writes_character(tool_name: str, args: dict) -> bool:
                for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
 
 
-# ANSI-C quotes: `$'...'` is a quoted word whose escapes the shell decodes (`$'\x62ackup'` is `backup`); `$"..."` is a
-# plain double-quoted word.
-_ANSI_C = re.compile(r"""\$'((?:[^'\\\n]|\\.)*)'""")
-_ANSI_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c.|(.))", re.S)
-_PLAIN_WORD = re.compile(r"[\w./-]*")
-# A brace list in a word: `b{ackup,ob}`, `{b,x}ackup`, `emp{oria,}`, `b{ac{kup,x},y}`. The shell writes each word
-# out; a list with a space in it is not a list to the shell. Only a short word is written out (a command word is
-# short; minified JSON is one long word), and at most 64 words of it.
-_BRACE_WORD = re.compile(r"(?:(?<=\s)|^)[^\s{}]{0,80}\{[^\s]{1,200}?\}[^\s{}]{0,80}(?=\s|$)")
-_BRACE_LIST = re.compile(r"\{([^{}]*,[^{}]*)\}")
 
 
-def _ansi_c(m: re.Match) -> str:
-    """The word an ANSI-C quoted string is, its escapes decoded; kept in quotes when it is more than one plain word."""
-    def char(e: re.Match) -> str:
-        code = next((int(g, 8 if i == 3 else 16) for i, g in enumerate(e.groups()[:4]) if g), None)
-        if code is not None:
-            return chr(code) if 0 < code < 0x110000 else " "
-        named = e.group(5) or ""
-        return " " if named in "ntrabeEfv" else named
-    word = _ANSI_ESCAPE.sub(char, m.group(1))
-    return word if _PLAIN_WORD.fullmatch(word) else "'" + word.replace("'", " ") + "'"
 
 
-def _brace_lists(text: str) -> str:
-    """`text` with each word that holds a brace list written out as the words the shell makes of it."""
-    def words(m: re.Match) -> str:
-        done, todo = [], [m.group()]
-        while todo and len(done) + len(todo) <= 64:
-            word = todo.pop()
-            inner = _BRACE_LIST.search(word)            # no brace inside it: the innermost list first
-            if inner is None:
-                done.append(word)
-            else:
-                todo += [word[:inner.start()] + item + word[inner.end():] for item in inner.group(1).split(",")]
-        return " ".join(done + todo)
-    return _BRACE_WORD.sub(words, text)
 
 
-def _spellings(texts):
-    """Each text as written and as the shell reads it: quotes and backslashes removed (`acc''ess` and `main\net` are
-    the words the shell reads; a word bag over the raw text is split by them), a backslash-newline joined, ANSI-C
-    quotes decoded (`b$'a'ckup`), and, where Emporia may be named, a glued brace list written out (`b{ackup,ob}`)."""
-    for text in texts:
-        yield text
-        plain = text.replace("\\\r\n", "").replace("\\\n", "")
-        if "$" in plain:
-            plain = _ANSI_C.sub(_ansi_c, plain).replace('$"', '"')
-        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", plain))
-        if plain != text:
-            yield plain
-        if "{" in plain and "emp" in plain.lower():
-            written = _brace_lists(plain)
-            if written != plain:
-                yield written
 
 
-#: Paths may hold a brace list anywhere (`~/.hermes/{k,}eys`): written out where a path to the keys or a home's
-#: secrets could be in it.
-_PATH_BRACES = re.compile(r"\.h|key|\.e|auth", re.I)
 
 
-def _path_spellings(texts) -> list[str]:
-    """Each text as written, as `_spellings` reads it (and with a brace list written out where a path may hold one),
-    and with every quote and backslash undone (`key_guard_hermes.unquoted`: `~/.he"rm"es/\\keys`): what a path to the
-    keys, a secrets file or a home is matched in."""
-    seen: list[str] = []
-    for text in _spellings(texts):
-        for t in (text, _hermes.unquoted(text)):
-            for each in (t, _brace_lists(t) if "{" in t and _PATH_BRACES.search(t) else t):
-                if each not in seen:
-                    seen.append(each)
-    return seen
 
 
 # The runtime's key loaders, run in the agent's own code: they open the keys folder and hand back the private key

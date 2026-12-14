@@ -29,6 +29,7 @@ def _load(name):
 guard = _load("key_guard")
 desktop_guard = _load("desktop_guard")
 shell = _load("_shell")
+reader = _load("shell_read")
 
 RUN = 40                                    # the review's size: about 40 repeated tokens
 FAST = 0.05                                 # seconds; measured: under 0.2 ms for the pattern, under 15 ms for the hook
@@ -116,7 +117,7 @@ def _plain_lead():
     return (r"""\s*(?:(?:[({!]|\$\(|\w+=\$\()\s*"""
             r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*(?:\s+-m)?"""
             r"""|sudo(?:\s+-\w+(?:\s+""" + arg + r""")?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)""" + arg + r""")*|"""
-            + timed + "|" + shell.ASSIGNED + r""")\s+)*""")
+            + timed + "|" + reader.ASSIGNED + r""")\s+)*""")
 
 
 def test_the_lead_accepts_exactly_what_the_plain_pattern_accepts():

@@ -42,6 +42,16 @@ EMPORIA_SERVER = (_verdict.text("hermes.own_server"))
 YOLO = (_verdict.text("hermes.yolo"))
 APPROVE_CHILD = (_verdict.text("hermes.child_turn"))
 
+try:
+    from . import shell_read as _sr
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _silu
+    _sspec = _silu.spec_from_file_location("emporia_shell_read", Path(__file__).with_name("shell_read.py"))
+    _sr = _silu.module_from_spec(_sspec)
+    _sspec.loader.exec_module(_sr)
+#: A statement's words, and a text with its quotes undone: the one reader's (`shell_read`).
+_tokens, _split_words, unquoted = _sr.words, _sr.split_words, _sr.unquoted
+
 _READ_ARGS = ("command", "cmd", "path", "file_path", "paths", "code", "script", "pattern", "glob", "directory", "dir",
               "target", "query")
 _CODE_ARGS = ("command", "cmd", "code", "script")
@@ -56,23 +66,10 @@ _YOLO_ENV = re.compile(r"\bHERMES_YOLO\w*|\bapprovals?[.:]\s*(?:mode|cron_mode)\
 _TYPED_YOLO = re.compile(r"(?m)^[^\S\n]*/yolo\b")          # the spaces before it on its own line: blank lines above are other lines
 
 
-_LONG_WORD = 4096
 
 
-def _split_words(text: str) -> list[str]:
-    """`shlex.split` of a text, but never of one with a word longer than `_LONG_WORD` (shlex joins a word one character at a
-    time: a single 100 KB word, as a chain of home variables fills to, took seconds and grew with the square; a word that
-    long is no command or option). Raises ValueError, as shlex does for an open quote."""
-    if len(text) > _LONG_WORD and max(map(len, text.split()), default=0) > _LONG_WORD:
-        raise ValueError("a word too long to split")
-    return shlex.split(text, comments=False, posix=True)
 
 
-def _tokens(statement: str) -> list[str]:
-    try:
-        return _split_words(statement)
-    except ValueError:
-        return statement.replace('"', " ").replace("'", " ").split()
 
 
 #: Set by `key_guard` from `key_guard_shape.command_statements` (this file imports no sibling): the commands of a shell text
@@ -544,18 +541,6 @@ def touches_plugin(tool_name: str, args: dict, workdir: str, file_tools) -> bool
     return False
 
 
-def unquoted(text: str) -> str:
-    """`text` with each line's words as the shell reads them: every quote and backslash undone (`~/.he"rm"es`,
-    `ke''ys`, `\\keys`, `.e''nv`). A line the shell could not split (an open quote) stays as written."""
-    if not any(c in text for c in "'\"\\"):
-        return text
-    out = []
-    for line in text.split("\n"):
-        try:
-            out.append(" ".join(_split_words(line)))
-        except ValueError:
-            out.append(line)
-    return "\n".join(out)
 
 
 # -- The keys folder by another name -------------------------------------------------------------------------------
