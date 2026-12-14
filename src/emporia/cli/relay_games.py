@@ -76,5 +76,7 @@ def cmd_relay_games(args: argparse.Namespace) -> int:
         tag = "" if known[name] else " (opt-in)"
         note = f" — {_lore_note(env)}" if name == offered.LORE and name in on and _lore_note(env) else ""
         print(f"  {mark} {name:<14} {ABOUT.get(name, '')}{tag}{note}")
+    for line in offered.notes(env):
+        print(f"Note: {line}")
     print("Change one: emporia relay games on|off NAME")
     return 0

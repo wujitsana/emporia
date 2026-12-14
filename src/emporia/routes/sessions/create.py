@@ -373,13 +373,14 @@ async def create_session(req: rs.CreateSessionRequest, request: Request):
     module = get_interaction_module(req.module_type)
     submitted_config = copy.deepcopy(req.config or {})      # exactly as sent: kept beside the accepted one (`agreed`)
     from emporia import relay_modules
+    if why := compat.refusal_for_new_table(type(module)):     # the older rules of a game, once no supported client needs them
+        raise HTTPException(400, why)
     if why := relay_modules.game_off_because(req.module_type):
-        raise HTTPException(400, f"{why}: {req.module_type} is not played here")
+        # A game's older rules this relay does not offer: a plain answer that names the version (a 2.1.2 client asking for them)
+        raise HTTPException(400, compat.older_rules_not_offered(type(module)) or f"{why}: {req.module_type} is not played here")
     _check_practice(module, req.config or {})
     if bad := _open_games_limit(caller, req.module_type, req.config or {}):
         raise HTTPException(429, bad)
-    if why := compat.refusal_for_new_table(type(module)):     # the older rules of a game, once no supported client needs them
-        raise HTTPException(400, why)
     if nxt := module.RETIRED_FOR:   # an older version or name: the same neutral answer, plus the current one if offered
         tail = "" if relay_modules.game_off_because(nxt) else f": create {nxt}, the same game"
         raise HTTPException(400, f"{req.module_type} is not a game this relay offers{tail}")

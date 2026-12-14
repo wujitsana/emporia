@@ -352,7 +352,8 @@ def test_a_relay_that_does_not_offer_the_game_takes_no_new_table_but_keeps_the_r
     from conftest import signed_session_body
     body = signed_session_body(names[0], {"module_type": GAME, "config": {"players": 3}})
     r = w.client.post("/sessions", json=body, headers=w.hdr(names[0]))
-    assert r.status_code == 400 and "tesseract-v1 is not a game this relay offers" in r.text   # (v1: the setting name)
+    # v1 is the 2.1.2 rules: a plain answer that names the version and what replaces it (S8), not the setting's name
+    assert r.status_code == 400 and "2.1.2" in r.text and "emporia:tesseract:v2" in r.text and "tesseract-v1" in r.text
     assert w.client.get(f"/sessions/{sid}", headers=w.hdr(names[0])).status_code == 200
     monkeypatch.delenv("EMPORIA_GAMES")
     mods = relay_modules.advertise()

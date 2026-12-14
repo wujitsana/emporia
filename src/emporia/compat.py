@@ -5,8 +5,10 @@ becomes safe once every supported client has the newer thing asks `supported_fro
 supported release is at least `version`. A release that drops its oldest support raises the constant (see the release
 steps in `docs/catalog-compliance.md`); the rules written against it switch on by themselves.
 
-Today it is 2.1.2: those agents know only the first rules of Spillway and Tesseract, so a relay still takes a new table
-of them (`InteractionModule.NO_NEW_TABLES_FROM`, read by `refusal_for_new_table`). No supported client signs a witness or a
+Today it is 2.1.2: those agents know only the first rules of Spillway and Tesseract. Whether a relay offers those rules is its
+operator's list (`EMPORIA_GAMES`: the newer rules are the default, the older ones are `tesseract-v1` and `spillway-v1`; see
+`older_rules_not_offered` for the answer a 2.1.2 agent gets). Once 2.1.2 is no longer supported even a listed game takes no new
+table (`InteractionModule.NO_NEW_TABLES_FROM`, read by `refusal_for_new_table`). No supported client signs a witness or a
 settings claim yet, so a relay still takes an act without a witness and an entry without a claim (`witness_refusal`,
 `claim_refusal`); both switch on by themselves once the constant reaches `WITNESS_FROM`.
 """
@@ -38,6 +40,19 @@ def refusal_for_new_table(module_cls: type, current: str = "") -> str:
     newer = current or getattr(module_cls, "NEWER_RULES", "")
     tail = f": create {newer}, the same game with the newer rules" if newer else ""
     return f"{module_cls.MODULE_TYPE} is the older rules of this game and takes no new table{tail}"
+
+
+def older_rules_not_offered(module_cls: type) -> str:
+    """The answer to a new table of a game's older rules that this relay does not offer ("" for a game with no newer rules): it
+    names the version, the rules that replace them and how to get them, so a 2.1.2 agent is told what is wrong and not that the
+    game "is not a game this relay offers"."""
+    newer = getattr(module_cls, "NEWER_RULES", "")
+    if not newer:
+        return ""
+    name = getattr(module_cls, "OFFER_NAME", "")
+    return (f"{module_cls.MODULE_TYPE} is the rules of an older Emporia (2.1.2 and before) and this relay does not offer them: "
+            f"it plays {newer}, the same game with the newer rules, which needs Emporia 2.1.3 or later. Update Emporia"
+            + (f"; or ask this relay's operator to offer {name}." if name else "."))
 
 
 #: The plain answers (400) of a relay that takes no unwitnessed act and no claim-less entry in a game that draws.
