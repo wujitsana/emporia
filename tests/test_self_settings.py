@@ -61,7 +61,8 @@ def test_only_the_registrys_keys_are_taken_and_a_refusal_lists_them(folder):
 
 def test_the_card_picture_is_listed_and_not_offered_yet(folder):
     out = S.change("avatar", "x", "me")
-    assert out["success"] is False and "nothing to pick" in out["error"]
+    assert out["success"] is False and "is not one of yours" in out["error"]
+    assert "avatar" not in out["error"].replace("'avatar'", ""), "the refusal names no unoffered key to the agent"
     assert not {"sells", "buys", "pledges"} & set(reg.agent_keys()), "D3: no self-narrowing of what it sells, buys, pledges"
 
 
