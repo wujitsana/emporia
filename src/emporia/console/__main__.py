@@ -93,9 +93,9 @@ def main(argv: list[str] | None = None) -> int:
         home = profile_paths.of(Path(args.profile).expanduser())
         from emporia import profile_env
         settings = profile_env.read(home.dotenv) if home.dotenv.is_file() else {}
-        given = os.environ.get("EMPORIA_KEYS_DIR")
-        # the profile's own keys folder, or the one its settings name (a custom EMPORIA_KEYS_DIR is honored)
-        key_dirs = [home.keys_dir({**settings, **({"EMPORIA_KEYS_DIR": given} if given else {})})]
+        # the profile's own keys folder, or the one ITS settings name (a custom EMPORIA_KEYS_DIR in its .env is honored); the
+        # console's own environment is never asked, so a process that holds another profile's folder serves only this one
+        key_dirs = [home.keys_dir(settings)]
     else:
         secret = None
         key_dirs = [Path(d).expanduser() for d in args.keys_dir] or hermes_layout.key_dirs(
