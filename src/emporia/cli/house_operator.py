@@ -17,7 +17,10 @@ from emporia.cli.common import command_name, _person_sets, installer, profile_di
 def _house_files(profile: Path) -> tuple[Path, Path, Path]:
     """Operator section: where `emporia house start` records the runner it started, its log,
     and the state the runner keeps (whom it greeted, its last pass) — all in its profile."""
-    return profile / "emporia_house.pid", profile / "logs" / "emporia_house.log", profile / "emporia_house.json"
+    from emporia import profile_paths
+    state = profile_paths.of(profile).file("house.json")          # 2.1.2 kept it at the top level: read there until the runner moves it
+    old = profile / "emporia_house.json"
+    return profile / "emporia_house.pid", profile / "logs" / "emporia_house.log", state if state.exists() or not old.exists() else old
 
 
 def _house_pid(profile: Path) -> int | None:

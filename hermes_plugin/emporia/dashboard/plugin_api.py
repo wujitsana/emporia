@@ -523,7 +523,7 @@ _JOB_NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
 _RUN_LINE = re.compile(r"^(?P<id>[0-9a-f]{6,64})\s+(?P<status>\w+)\s+(?:delivery=(?P<delivery>.*?)\s+)?job=(?P<job>[0-9a-f]+)\s+(?:source=\S+\s+)?(?P<at>\d{4}-\d\d-\d\dT\S+)\s*$")
 _BAD_RUN_STATES = ("failed", "unknown")
 _ROUNDS_TTL = 60.0
-_rounds_cache: dict = {"at": 0.0, "value": None}
+_rounds_cache: dict = {"at": 0.0, "value": None, "home": None}      # keyed by the profile it answered for
 
 
 def _undelivered(delivery: str | None) -> bool:
@@ -553,7 +553,8 @@ def _rounds_status() -> dict:
     "error"?}. A failure's note is the first line of Hermes's error text, control characters removed and clipped."""
     import time
     now = time.time()
-    if _rounds_cache["value"] is not None and now - _rounds_cache["at"] < _ROUNDS_TTL:
+    here = str(_home())
+    if _rounds_cache["value"] is not None and _rounds_cache["home"] == here and now - _rounds_cache["at"] < _ROUNDS_TTL:
         return _rounds_cache["value"]
     out: dict = {"on": False, "state": "", "last": None, "last_failure": None}
     try:
@@ -582,7 +583,7 @@ def _rounds_status() -> dict:
                         "last_failure": pick(next((r for r in rows if r["status"] in _BAD_RUN_STATES), None))})
     except Exception:  # noqa: BLE001 — a view must never break the page
         out["error"] = "the rounds job could not be read here"
-    _rounds_cache.update({"at": now, "value": out})
+    _rounds_cache.update({"at": now, "value": out, "home": here})
     return out
 
 
@@ -633,7 +634,7 @@ def _notices_module():
 
 
 _NOTICES_TTL = 120.0
-_notices_cache: dict = {"at": 0.0, "value": None}
+_notices_cache: dict = {"at": 0.0, "value": None, "home": None}     # keyed by the profile it answered for
 
 
 def _notices_now() -> list[dict]:
@@ -641,7 +642,8 @@ def _notices_now() -> list[dict]:
     message sends: [{"id", "text"}], fixed texts. Read-only (it fetches nothing, installs nothing, writes no state).
     The two look-ups that start a process (a reply waiting, the relay's update note) are cached for two minutes."""
     now = time.time()
-    if _notices_cache["value"] is not None and now - _notices_cache["at"] < _NOTICES_TTL:
+    here = str(_home())
+    if _notices_cache["value"] is not None and _notices_cache["home"] == here and now - _notices_cache["at"] < _NOTICES_TTL:
         return _notices_cache["value"]
     mod = _notices_module()
     home = mod._home()
@@ -655,7 +657,7 @@ def _notices_now() -> list[dict]:
                         relay_note=bool(inbox and (inbox.get("by_type") or {}).get(mod.RELAY_NOTE_FRAME)),
                         rounds_problem=mod.rounds_trouble(home))
     value = [{"id": n["id"], "text": n["text"]} for n in found]
-    _notices_cache.update({"at": now, "value": value})
+    _notices_cache.update({"at": now, "value": value, "home": here})
     return value
 
 

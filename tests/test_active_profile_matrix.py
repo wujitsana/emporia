@@ -262,3 +262,50 @@ def test_a_new_signer_is_never_made_under_home(world, monkeypatch, tmp_path):
     except pp.WrongProfile:
         folder = None
     assert folder is None or tmp_path not in folder.parents
+
+
+# ── S3: R10 state outside plugin-data, R11 pid files, R12 scripts, R14 caches ──
+
+def test_the_house_keeps_its_state_in_the_data_folder_and_carries_the_old_file_over(world, monkeypatch):
+    from emporia import profile_paths
+    from emporia.cli import house_operator
+    a = world / "profiles" / "a"
+    (a / "emporia_house.json").write_text('{"last_pass": {}}')
+    assert house_operator._house_files(a)[2] == a / "emporia_house.json"                 # read there until moved
+    (a / "plugin-data" / "emporia" / "house.json").write_text("{}")
+    assert house_operator._house_files(a)[2] == profile_paths.of(a).file("house.json")
+
+
+def test_the_audit_folder_is_never_under_home(world, monkeypatch, tmp_path):
+    from emporia import session_audit
+    monkeypatch.delenv("EMPORIA_AUDIT_DIR", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+    base = session_audit._default_base()
+    assert (tmp_path / "home" / ".hermes") not in base.parents
+    monkeypatch.setenv("HERMES_HOME", str(world / "profiles" / "a"))
+    assert session_audit._default_base() == world / "profiles" / "a" / "plugin-data" / "emporia" / "audit"
+
+
+def test_a_relay_started_from_a_git_worktree_does_not_borrow_the_live_profiles_pid_file(world, monkeypatch):
+    from emporia.cli import relay
+    pid, _ = relay._relay_files()
+    if (relay.REPO / ".git").is_file():
+        assert relay.REPO in pid.parents
+    monkeypatch.setenv("HERMES_HOME", str(world / "profiles" / "b"))
+    assert relay._relay_files()[0] == world / "profiles" / "b" / "home" / ".hermes" / "emporia-relay.pid"
+
+
+def test_cleanup_test_names_its_database_instead_of_finding_one(world):
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "cleanup_test.py"
+    out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode != 0 and "--db" in out.stderr
+
+
+def test_the_dashboard_caches_do_not_answer_for_another_profile():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "dashboard" / "plugin_api.py").read_text()
+    assert src.count('["home"] == here') == 2

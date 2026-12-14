@@ -43,11 +43,9 @@ def _load_dotenv() -> None:
 
 def _configure_profile_runtime() -> Path | None:
     """Match Hermes profile home layout so keys/DB align with MCP registration."""
-    profile_dir: Path | None = None
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "config.yaml").exists():
-            profile_dir = parent
-            break
+    # R12 (12-14 audit): the profile is the active one, never the profile that holds this script (the live one).
+    from emporia import profile_paths
+    profile_dir = profile_paths.active_path()
     if not profile_dir:
         return None
     keys_dir = profile_dir / "home" / ".hermes" / "keys"

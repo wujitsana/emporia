@@ -36,7 +36,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import random
 import sys
 import time
@@ -439,8 +438,24 @@ def main(argv: list[str] | None = None) -> int:
     if not me:
         print("emporia house run: EMPORIA_AGENT_ID is not set (run it through `emporia house run NAME`)")
         return 1
-    home = Path(a.home or os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-    house = House(me, tools, home / "emporia_house.json", adopt_after=a.adopt_after,
+    from emporia import profile_paths
+    found = profile_paths.of(a.home) if a.home else profile_paths.of(profile_paths.active_path() or "")
+    if not a.home and profile_paths.active_path() is None:
+        print("emporia house run: no Hermes profile is active (run it as `hermes -p NAME ...`, or pass --home)")
+        return 1
+    try:
+        profile_paths.writable(found)
+    except profile_paths.WrongProfile as e:
+        print(f"emporia house run: {e}")
+        return 1
+    # R10: the house's state lives in the profile's Emporia data folder (2.1.2 kept it at the profile's top level:
+    # that file is read once and carried over, never written again).
+    state = found.file("house.json")
+    legacy = found.path / "emporia_house.json"
+    if not state.exists() and legacy.is_file():
+        profile_paths.ensure(found, state.parent)
+        state.write_bytes(legacy.read_bytes())
+    house = House(me, tools, state, adopt_after=a.adopt_after,
                   step_back_at=a.step_back_at, busy_window=a.busy_window)
     while True:
         try:

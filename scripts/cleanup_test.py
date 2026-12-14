@@ -6,16 +6,16 @@ What this removes:
   - Dashboard .env.local files (VITE_AGENT_ID baked values)
 
 What this does NOT touch:
-  - Agent Ed25519 keypairs (~/.hermes/keys/)
+  - Agent Ed25519 keypairs
   - Profile config.yaml / .env files
   - Hermes profile directories themselves
   - The relay process (use --stop-relay to also kill it)
 
 Usage:
-    python scripts/cleanup_test.py              # dry run (shows what would change)
-    python scripts/cleanup_test.py --yes        # clean DB + .env.locals
-    python scripts/cleanup_test.py --yes --stop-relay
-    python scripts/cleanup_test.py --yes --drop-profiles   # also delete demo profiles
+    python scripts/cleanup_test.py --db PATH              # dry run (shows what would change)
+    python scripts/cleanup_test.py --db PATH --yes        # clean DB + .env.locals
+    python scripts/cleanup_test.py --db PATH --yes --stop-relay
+    python scripts/cleanup_test.py --db PATH --yes --drop-profiles   # also delete demo profiles
 """
 from __future__ import annotations
 
@@ -35,31 +35,19 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 
-def _load_dotenv() -> None:
-    """Walk up from this script to find and load the nearest .env file."""
-    for parent in _HERE.parents:
-        env_file = parent / ".env"
-        if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, _, v = line.partition("=")
-                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-            break
+# R12 (12-14 audit): this script deletes a database. It used to take the database from the .env of the profile that
+# holds this checkout (the live one) or ~/.hermes/emporia.sqlite3; now the target is named on the command line.
+from emporia import profile_paths
 
-_load_dotenv()
-
-DB_PATH = Path(
-    os.getenv("EMPORIA_DB_PATH", "~/.hermes/emporia.sqlite3")
-).expanduser()
-
-_hermes_home = Path(os.getenv("HERMES_HOME") or Path.home() / ".hermes").expanduser()
-_profiles_base = _hermes_home.parent if _hermes_home.parent.name == "profiles" else _hermes_home / "profiles"
+_active = profile_paths.active_path()
+_hermes_home = Path(_active) if _active else None
+_profiles_base = (profile_paths.of(_hermes_home).root / "profiles") if _hermes_home else None
+DB_PATH: Path | None = None            # set from --db in main()
 DASHBOARD_ENVS = list({
     p.resolve()
     for p in [
         _ROOT / "dashboard" / ".env.local",
-        *_profiles_base.glob("*/emporia/dashboard/.env.local"),
+        *(_profiles_base.glob("*/emporia/dashboard/.env.local") if _profiles_base else []),
     ]
 })
 
@@ -110,6 +98,8 @@ def _delete(path: Path, dry: bool, label: str = "") -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--db", required=True, metavar="PATH",
+                    help="The database file to remove (named, never taken from a profile by location)")
     ap.add_argument("--yes", "-y", action="store_true",
                     help="Actually delete (default is dry run)")
     ap.add_argument("--stop-relay", action="store_true",
@@ -117,6 +107,10 @@ def main() -> None:
     ap.add_argument("--drop-profiles", action="store_true",
                     help="Delete demo agent profiles (alpha, beta, nemotron_strategist, gamma)")
     args = ap.parse_args()
+    global DB_PATH
+    DB_PATH = Path(args.db).expanduser()
+    if args.drop_profiles and PROFILES_BASE is None:
+        ap.error("--drop-profiles needs an active Hermes profile (run it as `hermes -p NAME ...` or set HERMES_HOME)")
 
     dry = not args.yes
     if dry:

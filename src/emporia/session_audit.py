@@ -20,7 +20,20 @@ import time
 from pathlib import Path
 from typing import Any
 
-_AUDIT_BASE = Path(os.getenv("EMPORIA_AUDIT_DIR", "~/.hermes/emporia_audit")).expanduser()
+def _default_base() -> Path:
+    """EMPORIA_AUDIT_DIR, else the active agent profile's data folder, else a `.local` folder beside the process (like the
+    log folder). Never `~/.hermes/emporia_audit` (R10): that was a guess at whose profile it was."""
+    given = os.getenv("EMPORIA_AUDIT_DIR", "").strip()
+    if given:
+        return Path(given).expanduser()
+    from emporia import profile_paths
+    home = profile_paths.active_path()
+    if home is not None and profile_paths.writable_root_ok(home):
+        return profile_paths.of(home).file("audit")
+    return Path(".local") / "emporia_audit"
+
+
+_AUDIT_BASE = _default_base()
 _PRIVATE_DIR = _AUDIT_BASE / "private"
 _PUBLIC_DIR = _AUDIT_BASE / "public"
 

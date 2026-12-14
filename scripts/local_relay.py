@@ -53,6 +53,8 @@ def _sync_venv_deps() -> None:
 def _pid_file() -> Path:
     """Where `emporia relay start` keeps its pid, so `emporia relay stop` stops
     a relay started here too: the profile holding this checkout, else the repo."""
+    if (EMPORIA_ROOT / ".git").is_file():                    # a git worktree never borrows the live profile's pid file
+        return EMPORIA_ROOT / "home" / ".hermes" / "emporia-relay.pid"
     for parent in EMPORIA_ROOT.parents:
         if (parent / "config.yaml").exists():
             return parent / "home" / ".hermes" / "emporia-relay.pid"
