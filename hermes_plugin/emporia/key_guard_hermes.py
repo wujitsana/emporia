@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -89,7 +90,8 @@ join_lines = None
 _HERMES_WORD = re.compile(r"(?<![\w./-])hermes(?![\w-])", re.I)
 _WRAPPER_VALUED = {"xargs": frozenset(("-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a", "-J")),
                    "timeout": frozenset(("-s", "-k", "--signal", "--kill-after")), "nice": frozenset(("-n",)),
-                   "env": frozenset(("-u", "-C", "-S", "--unset", "--chdir")), "su" "do": frozenset(("-u", "-g", "-C", "-h", "-p", "-D")),
+                   "env": frozenset(("-u", "-C", "-S", "--unset", "--chdir")), "su" "do": frozenset(("-u", "-g", "-C", "-h", "-p", "-D", "-r", "-t", "-U", "-T", "-R", "--user", "--group", "--role", "--type",
+                                                                                  "--other-user", "--host", "--prompt", "--chdir", "--chroot", "--close-from")),
                    "doas": frozenset(("-u", "-C")), "ionice": frozenset(("-c", "-n", "-p")), "stdbuf": frozenset(("-i", "-o", "-e"))}
 _FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
 
@@ -243,7 +245,53 @@ def _piped_text(statements, split, depth: int, aliases, dynamic: bool):
             yield from _hermes_calls(_statements(text, split), split, depth + 1, aliases, dynamic)
 
 
-def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
+#: Programs that never run their arguments: a statement that starts with one of them is no launcher, so a word `hermes` after it
+#: is an argument (`echo hermes`, `grep hermes log`, `which hermes`). A statement that starts with any other program and holds the
+#: word `hermes` (or a path ending in it) later may be that program running it (`strace -f hermes backup`, `flock l hermes ...`,
+#: `su -c 'hermes ...'`), so it is read from that word as a Hermes call: one rule for every launcher, none of them listed.
+_NEVER_RUNS = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "ls", "which", "type", "man", "head", "tail",
+                         "wc", "file", "stat", "test", "[", "cd", "pwd", "true", "false", "pgrep", "pkill", "killall", "whereis"})
+_GIT_READS = frozenset({"log", "show", "diff", "grep"})
+#: The value of these options is a user or group name (`journalctl -u hermes`, `runuser -u hermes -- ...`), not a command. A `hermes` with
+#: nothing after it is a name too (`systemctl restart hermes`, `docker compose up hermes`): a program that had a tty could start a chat
+#: with it, and a tool call has none.
+_NAME_FLAGS = frozenset({"-u", "-g", "-U", "-G"})
+_LAUNCH_BUDGET = 40000                      # words read over all the places `hermes` stands in one statement
+_WORDS_IN_WORD = 8                          # places of `hermes` read in one word that holds a command line
+
+
+def _never_runs(words: list[str], i: int) -> bool:
+    """Whether the command word at `words[i]` is a program that does not run its arguments (`_NEVER_RUNS`, `git log|show|diff|grep`)."""
+    head = words[i].rsplit("/", 1)[-1]
+    if head == "git":
+        j = i + 1
+        while j < len(words) and words[j].startswith("-"):
+            j += 2 if words[j] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+        return j < len(words) and words[j] in _GIT_READS
+    return head in _NEVER_RUNS
+
+
+def _launched(stmt: str, words: list[str], i: int, split, depth: int, aliases, dynamic: bool):
+    """The calls in a statement whose first word is some program (`i`: its index; past the words when only wrappers stand there): from
+    each later word that is `hermes` (or a path ending in it) on, as a Hermes call, since the program may run it; and, in each word
+    that holds a command line (`su -c 'hermes ...'`, `watch 'hermes status'`, `sed -n '1e hermes ...'`), from each word `hermes`
+    that has words after it, as shell text. A `hermes` last in the statement, or after `-u`, is a name. Past `_LAUNCH_BUDGET` words, a call of an unknown subcommand."""
+    if depth >= 3 or (i < len(words) and _never_runs(words, i)):
+        return
+    places = [k for k in range(i + 1, len(words) - 1) if words[k].rsplit("/", 1)[-1] == "hermes" and words[k - 1] not in _NAME_FLAGS]
+    if len(places) * len(words) > _LAUNCH_BUDGET:
+        yield stmt, []
+        return
+    for k in places:
+        yield from _with_unknown(stmt, words[k + 1:])
+    for w in words[0 if i >= len(words) else i:][:64]:
+        if " " in w and "hermes" in w and len(w) <= 20000:
+            for m in itertools.islice(_HERMES_WORD.finditer(w), _WORDS_IN_WORD):
+                if w[m.end():].strip():
+                    yield from _hermes_calls(_statements(w[m.start():], split), split, depth + 1, aliases, dynamic, False)
+
+
+def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False, launched: bool = True):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
     text). `dynamic`: the text holds a word `hermes`, so a command word that is a variable or a substitution may be it
@@ -254,6 +302,8 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
         words = _tokens(stmt)
         i = _past_wrappers(words)
         if i >= len(words):
+            if launched:
+                yield from _launched(stmt, words, i, split, depth, aliases, dynamic)      # `env -S 'hermes ...'`, `watch 'hermes ...'`
             continue
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
@@ -291,6 +341,8 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
         elif dynamic and _unreadable_head(stmt, words, i):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
+        if launched and head != "hermes" and head not in aliases:
+            yield from _launched(stmt, words, i, split, depth, aliases, dynamic)
 
 
 def _here_string(words: list[str], i: int, split, depth: int, aliases, dynamic: bool):

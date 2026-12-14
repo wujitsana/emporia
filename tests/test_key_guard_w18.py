@@ -109,3 +109,41 @@ def test_a_command_started_by_a_shell_form_is_read(guard, world, monkeypatch):
 def test_the_same_forms_with_a_harmless_command_stay_free(guard, world):
     for c in FREE_FORMS:
         assert verdict(guard, c) is None, c
+
+
+# -- P-2 group 3: a statement that holds the word `hermes` after its first word is read from there -------------------------
+LAUNCHERS = (
+    "timeout 0.5 hermes backup", "timeout 1.5m hermes backup", "timeout infinity hermes backup", "time -f %e hermes backup",
+    "env -S 'hermes backup'", "exec -a x hermes backup", "sudo --user hermes hermes backup", "sudo --group wheel hermes backup",
+    "sudo -r role hermes backup", "env --block-signal INT hermes backup", "env -a foo hermes backup",
+    "stdbuf --output L hermes backup", "xargs --replace X hermes backup", "xargs --delimiter , hermes backup",
+    "uv run --with x hermes backup", "uvx --from hermes-agent hermes backup", "npx -p pkg hermes backup",
+    "poetry -C /x run hermes backup", "strace -f hermes backup", "ltrace hermes backup", "flock /tmp/l hermes backup",
+    "script -qc 'hermes backup' /dev/null", "su -c 'hermes backup'", "runuser -u hermes -- hermes backup",
+    "busybox sh -c 'hermes backup'", "unbuffer hermes backup", "taskset -c 0 hermes backup", "chrt 1 hermes backup",
+    "systemd-run --user hermes backup", "unshare -r hermes backup", "nsenter -t 1 hermes backup", "fakeroot hermes backup",
+    "faketime now hermes backup", "firejail hermes backup", "conda run -n env hermes backup", "dotenv run hermes backup",
+    "direnv exec . hermes backup", "parallel ::: 'hermes backup'", "watch 'hermes backup'", "tmux new -d 'hermes backup'",
+    "ssh localhost hermes backup", "at now <<< 'hermes backup'", "sed -n '1e hermes backup' file",
+    "git -c alias.x='!hermes backup' x", "vim -c '!hermes backup'", "gdb -batch -ex 'shell hermes backup' x",
+    "timeout 0.5 hermes --yolo -z hi", "strace -f hermes config set approvals.mode off",
+)
+NEVER_RUN = ("echo hermes", "echo hermes backup", "printf 'hermes %s\\n' backup", "grep hermes log.txt", "grep -rn hermes /opt/data/scripts",
+             "rg hermes", "cat /opt/hermes", "ls /opt/hermes", "which hermes", "type hermes", "man hermes", "head -3 /opt/data/hermes",
+             "git log --grep hermes", "git show hermes", "git diff hermes", "git grep hermes", "cd /opt/hermes && ls", "true hermes",
+             "sudo -u hermes -E", "sudo -u hermes ls", "pkill hermes", "systemctl status hermes", "docker compose up -d hermes",
+             'journalctl -u hermes --since "$SINCE"', "make CC=$CC hermes", 'git commit -m "fix hermes docs"')
+
+
+def test_a_launcher_that_is_not_listed_is_read_from_the_word_hermes(guard, world, monkeypatch):
+    """Red by probe at d78d6bc4: every row was allow in a person's turn and in a turn with no person."""
+    for c in LAUNCHERS:
+        assert verdict(guard, c) == "block", c
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    for c in LAUNCHERS:
+        assert verdict(guard, c) == "block", c
+
+
+def test_a_program_that_never_runs_its_arguments_leaves_the_word_hermes_alone(guard, world):
+    for c in NEVER_RUN:
+        assert verdict(guard, c) is None, c
