@@ -266,9 +266,10 @@ def _unreadable_head(stmt: str, words: list[str], i: int) -> bool:
     return flags[i] if len(flags) == len(words) and i < len(flags) else any(flags)
 
 
-def _with_unknown(stmt: str, rest: list[str]):
-    """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand."""
-    unknown = _unreadable(stmt, rest)
+def _with_unknown(stmt: str, rest: list[str], code: bool = False):
+    """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand (not in Python code: a
+    dollar sign there is no shell word)."""
+    unknown = not code and _unreadable(stmt, rest)
     if unknown:
         yield stmt, []
     yield stmt, rest
@@ -354,11 +355,13 @@ def _launched(stmt: str, words: list[str], i: int, split, depth: int, aliases, d
                     yield from _hermes_calls(_statements(w[m.start():], split), split, depth + 1, aliases, dynamic, False)
 
 
-def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False, launched: bool = True):
+def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False, launched: bool = True,
+                  code: bool = False):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
     text). `dynamic`: the text holds a word `hermes`, so a command word that is a variable or a substitution may be it
-    (read as a call of an unknown subcommand: the guards then ask or block)."""
+    (read as a call of an unknown subcommand: the guards then ask or block). `code`: the text is Python, not a shell's: no word of it is
+    read as one the shell builds (its calls are the code reader's, `_code_calls`)."""
     if depth < 3:
         yield from _piped_text(statements, split, depth, aliases, dynamic)
     for stmt in statements:
@@ -371,13 +374,13 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
-                yield from _with_unknown(stmt, words[j + 1:])
-            elif dynamic and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
+                yield from _with_unknown(stmt, words[j + 1:], code)
+            elif dynamic and not code and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
                 yield stmt, []                              # (a substitution that runs hermes itself is read as its own command)
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
-            yield from _with_unknown(stmt, words[i + 1:])
+            yield from _with_unknown(stmt, words[i + 1:], code)
         elif head in _SHELLS and depth < 3:
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
@@ -402,7 +405,7 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
                     yield from _hermes_calls([" ".join(shlex.quote(r) for r in run)], split, depth + 1, aliases, dynamic)
         elif re.fullmatch(r"(?:python|pypy)[\d.]*|py", head):
             yield from _python_hermes(stmt, words[i + 1:], split, depth, aliases)
-        elif (dynamic and _unreadable_head(stmt, words, i)) or _may_spell_hermes(words[i]):
+        elif not code and ((dynamic and _unreadable_head(stmt, words, i)) or _may_spell_hermes(words[i])):
             yield stmt, []                                  # a command word nobody can read, and `hermes` is in the text
         if launched and head != "hermes" and head not in aliases:
             yield from _launched(stmt, words, i, split, depth, aliases, dynamic)
@@ -600,13 +603,14 @@ def _calls(args: dict, split):
             plain = _despelled(text)
             if "hermes" in plain.lower() or _names_hermes(plain):
                 dynamic = _names_hermes(plain)
-                for stmt, rest in _hermes_calls(_statements(text, split, key != "code"), split, 0,
-                                                frozenset(_ALIAS.findall(plain)), dynamic):
+                code = key == "code"
+                for stmt, rest in _hermes_calls(_statements(text, split, not code), split, 0,
+                                                frozenset(_ALIAS.findall(plain)), dynamic and not code, not code, code):
                     if not rest:
                         yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
                 for filled in dict.fromkeys((_filled(text, False), _filled(text))):   # `h=hermes; $h config set ...`
-                    yield from _hermes_calls(_statements(filled, split, key != "code"), split, 0,
-                                             frozenset(_ALIAS.findall(_despelled(filled))), dynamic)
+                    yield from _hermes_calls(_statements(filled, split, not code), split, 0,
+                                             frozenset(_ALIAS.findall(_despelled(filled))), dynamic and not code, not code, code)
                     yield from _code_calls(filled, split, 0)
 
 

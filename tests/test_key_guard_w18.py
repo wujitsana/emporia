@@ -223,3 +223,19 @@ def test_hermes_as_a_folder_or_a_host_does_not_make_a_variable_command_word_unkn
     for c in FOLDER_NOT_COMMAND:
         assert verdict(guard, c) is None, c
     assert verdict(guard, "$CC -o hermes_test test.c") == "approve"
+
+
+# -- S-2: a dollar sign in Python text is no shell word ----------------------------------------------------------------------
+def test_python_text_that_mentions_hermes_and_a_dollar_sign_is_free(guard, world, monkeypatch):
+    """Red by probe at d78d6bc4: `print('hermes is $cool')` asked in a person's turn and blocked in any other."""
+    for code in ("print('hermes is $cool')", 'x = "$cost"; print("hermes ok", x)', "price = '$5'; label = 'hermes'"):
+        assert verdict(guard, code, "execute_code") is None, code
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    assert verdict(guard, "print('hermes is $cool')", "execute_code") is None
+
+
+def test_a_shell_string_inside_code_is_still_read_as_shell_text(guard, world):
+    for code, want in (("import subprocess\nsubprocess.run('hermes backup', shell=True)", "block"),
+                       ("import subprocess\nsubprocess.run('hermes $x backup', shell=True)", "approve"),
+                       ("import subprocess\nsubprocess.run(['hermes', sub])", "approve")):
+        assert verdict(guard, code, "execute_code") == want, code
