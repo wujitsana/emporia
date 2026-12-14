@@ -57,15 +57,16 @@ class Relay:
         if self.lose_request:
             self.lose_request -= 1
             raise httpx.ConnectTimeout("lost on the way")
+        dup = httpx.Response(409, json={"detail": {"code": wire.ERR_DUPLICATE_NONCE, "message": "x"}}, request=req)
+        nonce = json["nonce"]
+        if any(o["nonce"] == nonce for o in self.objects[route]):
+            return dup                  # the relay looks for the nonce before it judges the content
         if self.refuse:
             self.refuse -= 1
             return httpx.Response(400, json={"detail": "refused"}, request=req)
         if self.lie_duplicate:
             self.lie_duplicate -= 1
-            return httpx.Response(409, json={"detail": {"code": wire.ERR_DUPLICATE_NONCE, "message": "x"}}, request=req)
-        nonce = json["nonce"]
-        if any(o["nonce"] == nonce for o in self.objects[route]):
-            return httpx.Response(409, json={"detail": {"code": wire.ERR_DUPLICATE_NONCE, "message": "x"}}, request=req)
+            return dup
         self.objects[route].append({"nonce": nonce, "body": json, "time": self.clock[0], "agent": agent_id})
         if route == "posts":
             oid = "pst_wrong" if self.wrong_id else wire.post_id_for(wire.signed_post_payload(
