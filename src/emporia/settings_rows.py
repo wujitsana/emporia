@@ -144,6 +144,8 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PERSON_TICKET", "str", "", INTERNAL, "One-use ticket for a command the person typed in chat."),  # person.py:55
     Row("EMPORIA_UV", "path", "", INTERNAL, "The uv executable for scripts/pin_plugin_runtime.py (empty: on PATH)."),  # scripts/pin_plugin_runtime.py:50
     # --- test-only: named only by scripts ---
+    Row("EMPORIA_ALLOW_ROOT", "bool", "", TEST, "Development and tests only, person-only: 1 lets Emporia run in Hermes's root profile (a test's throwaway root, or a person who set it up there on purpose). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # profile_paths.py:265
+    Row("EMPORIA_DEV_DOTENV_WALK", "bool", "", TEST, "Development and tests only, person-only: 1 reads the `.env` of the profile that holds the code (a developer's checkout). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # config.py:115
     Row("EMPORIA_TESTNET_ASSET", "str", "", TEST, "scripts/testnet.py: the testnet asset (setdefault)."),  # scripts/testnet.py:146
     Row("EMPORIA_TESTNET_FACILITATOR_URL", "str", "", TEST, "scripts/testnet.py: the testnet facilitator (setdefault)."),  # scripts/testnet.py:144
     Row("EMPORIA_TESTNET_NETWORK", "str", "", TEST, "scripts/testnet.py: the testnet network (setdefault)."),  # scripts/testnet.py:145
