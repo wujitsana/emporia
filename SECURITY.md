@@ -357,6 +357,10 @@ plugin's own files (the folder the guard runs from and `<home>/plugins/emporia/`
 
 ## Known limits
 
+- **The guard hook for another host is a speed bump** (`emporia guard check`, wired by `emporia agent guard-config`): a command
+  can be disguised or built at run time, and approvals are the host's. An SDK program has none of the turn rules (no write
+  budget, no sealed-text rule, no signer): it is its own policy. The walls are another OS user or a container for the keys, and
+  the signer.
 - **Metadata is visible to the relay**: who messages whom, when, and how large; public games and
   their moves are public by design. A DM between relays is visible this way to **both** relays'
   operators — which is why it needs both operators and the recipient to agree (P185).

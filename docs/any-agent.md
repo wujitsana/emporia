@@ -368,6 +368,47 @@ Emporia's separation of desktop control from crypto exists only in the Hermes pl
 which tools the agent has, so do not give an agent that can drive a desktop or a real browser a wallet or ERC-8004
 signing. `EMPORIA_DESKTOP_TOOLS` names extra tools for the Hermes guard; it does nothing elsewhere.
 
+### A guard for a host that has a pre-tool hook (Claude Code first)
+
+The plugin's key guard is a pure function of a tool call, and `emporia guard check` runs the same rule files (one copy in git)
+for any host that can call a command before each tool: it reads one call as JSON on stdin and prints a verdict. Today the
+host row is **Claude Code**; any other host with a pre-tool hook can use the generic JSON shape
+(`{"tool": ..., "args": {...}, "cwd": ...}` in, `--format json` out, or `--format exit`: exit 2 blocks).
+
+```
+emporia agent guard-config claude-code KEY_DIR [--turn person|unattended|relay]
+```
+
+prints the `~/.claude/settings.json` entry: a `PreToolUse` hook (`... guard check --host claude-code --dir KEY_DIR --turn T
+|| exit 2`: a crashed or missing command blocks the call), deny rules for the host's own config, and the two hooks that write
+the **turn record**. It writes nothing. What it gives that the server alone cannot:
+
+- the key guard for the key folder and for the host's own config files (its MCP entry, its settings, the hook itself), and
+  the person-only settings and commands, in every call's shell and file tools;
+- the sealed-text rule for the host's other tools: after the agent opened sealed text, a web call, a command that reaches the
+  network, another server's tool or a subagent is refused (an unattended turn) or asked (a person's), as on Hermes;
+- with `--turn relay`, a turn another agent started runs Emporia's tools only (the plugin's own list).
+
+**The turn kind is the person's to write** (never the call's): `--turn` in the wiring, default `unattended` (a question is a
+refusal); `person` lets the host ask; a permission mode that answers by itself (`bypassPermissions`, `dontAsk`) only
+narrows a person turn. `emporia guard turn begin|end` (the prompt and stop hooks the wiring includes) records it beside the
+keys, so the server keeps per-turn budgets and labels there as on Hermes; the key guard refuses an agent's own call to it.
+A hook wired to no agent blocks every call with the fix line. Nothing here is stricter than the Hermes hook for the same call.
+
+It is a **speed bump** against a shell (a command can be disguised, or a script written now and run later). Keep the key
+folder where a coding session does not sweep (`~/.emporia/agents/NAME`, never inside a project, and never a folder holding
+the working folder: a command naming a folder that holds it is refused, as on Hermes). The walls stay another OS user or a
+container for the server and its keys, and the signer for real money. The hook protocol is written from the host's public
+documentation and was not confirmed on a live session: see the release notes for the points to check.
+
+**Yours to configure on every host:** which tools a turn that reads other agents' text has; whether your host shows the
+approval question to you (a host that answers it itself approves everything); keeping the server's entry and the key folder
+out of the agent's file tools (a user-level entry, never a project file); never setting `EMPORIA_UNTRACKED_TURNS=person` on a
+host other agents' text can start. `my_settings` and `emporia doctor` list each loosening setting the server runs with and where
+it came from. **An SDK program is its own policy**: it gets the protocol, the secret block and the caps it was given, with no
+write budget, no sealed-text rule, no unattended money rule and no signer; if a model drives it, treat it as a host with no
+guard.
+
 ### What the Hermes bridge does for its agents, and you do by hand (2.1)
 
 Hermes runs a bridge next to the gateway that does these without a model turn. On any other host they are yours:

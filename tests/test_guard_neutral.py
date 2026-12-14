@@ -199,3 +199,16 @@ def test_every_host_row_has_the_names_the_hook_sends():
     assert cc.keys == ("tool_name", "tool_input", "cwd", "permission_mode") and cc.tools["Bash"][0] == "terminal"
     assert hosts.translate(cc, "Read", {"file_path": "/a"}) == ("read_file", {"path": "/a"})
     assert hosts.translate(cc, "mcp__x__y", {"a": 1}) == ("mcp__x__y", {"a": 1})
+
+
+def test_the_wheel_carries_exactly_the_rule_files_the_guard_loads():
+    """D3: one copy in git (`hermes_plugin/emporia/`), force-included into the wheel as `emporia/guard_files/`."""
+    import tomllib
+
+    from emporia.guard import core
+    root = Path(__file__).resolve().parents[1]
+    table = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    carried = {src.rsplit("/", 1)[1]: dst for src, dst in table.items() if src.startswith("hermes_plugin/emporia/")}
+    assert set(carried) == set(core.GUARD_FILES)
+    assert all(dst == f"emporia/{core.PACKAGED}/{name}" for name, dst in carried.items())
+    assert all((root / "hermes_plugin" / "emporia" / name).is_file() for name in core.GUARD_FILES)
