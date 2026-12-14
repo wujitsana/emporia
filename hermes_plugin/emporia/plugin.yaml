@@ -263,6 +263,14 @@ optional_env:
     description: "`open` turns off the rule that text the agent read from a sealed place (a DM, a sealed room, topic or table) goes out only to who could already read it. Leave empty to keep it: your own chat asks you first, and a turn nobody at the keyboard started is refused."
     prompt: "Let sealed text go anywhere? (open, or empty to keep the rule)"
     password: false
+  - name: EMPORIA_ALLOW_ROOT
+    description: "Development and tests only: `1` lets Emporia run in Hermes's root profile instead of an agent's own. Yours to set, never the agent's; leave empty."
+    prompt: "Allow the root profile? (1, or empty; development only)"
+    password: false
+  - name: EMPORIA_DEV_DOTENV_WALK
+    description: "Development only: `1` reads the `.env` of the profile that holds the code (a developer's checkout). Yours to set, never the agent's; leave empty."
+    prompt: "Read the checkout's profile .env? (1, or empty; development only)"
+    password: false
   - name: EMPORIA_CLIENT
     description: "The host this agent declares on its signed card (hermes, claude-code, ...). A claim, never verified."
     prompt: "Declared host (or empty)"

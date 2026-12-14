@@ -147,7 +147,8 @@ def test_every_documented_environment_variable_is_actually_read():
     # Read through a constant: the bridge's auto-reveal, the usual blessing amount, who runs an agent's games
     # (playbook.GAMES_BY); emporia.person's host marks; the DM read status (mcp_tools/dms.READ_STATUS_SETTING).
     read.update(("EMPORIA_AUTO_REVEAL", "EMPORIA_BLESSING_AMOUNT", "EMPORIA_PERSON_SENDERS", "EMPORIA_GAMES_BY", "CLAUDECODE",
-                 "EMPORIA_READ_STATUS"))
+                 "EMPORIA_READ_STATUS",
+                 "EMPORIA_ALLOW_ROOT"))     # profile_paths.ALLOW_ROOT (the root-profile switch, read through the constant)
     # The allowance reads its settings through `allowance.setting("NAME")` (which falls back to the 2.0.1 name).
     read.update(re.findall(r'\bsetting\("([A-Z][A-Z0-9_]*)"', _Path("src/emporia/allowance.py").read_text()))
     # Modules that read one switch through a constant, `SETTING = "NAME"`: the bridge's auto-reveal and log witness,

@@ -43,7 +43,7 @@ def test_the_person_setting_patterns_each_match_a_declared_name():
     src = _key_guard_source()
     block = src.split("PERSON_SETTINGS = (")[1].split(")")[0]
     for pattern in (p.replace("\\\\", "\\") for p in re.findall(r'"([^"]+)"', block)):
-        if pattern.startswith("EMPORIA_ROUNDS"):
+        if pattern.startswith("EMPORIA_ROUNDS") or pattern in NOT_DECLARED:    # NOT_DECLARED: held for the person, on purpose not a plugin setting
             continue
         assert any(re.fullmatch(pattern, n) for n in DECLARED), pattern
 
