@@ -648,6 +648,7 @@ class _Scan:
 
     def go_home(self) -> None:
         self.bases = [self.hint, *self.bases[1:][-2:], os.path.expanduser("~")]      # a `cd` with no folder goes home
+        self.unknown_cwd = True      # ... which is no folder this reads (the terminal's HOME may be the profile's): as `popd`, any place
 
     def move(self, target: str) -> None:
         filled = os.path.expanduser(_fill(target))
