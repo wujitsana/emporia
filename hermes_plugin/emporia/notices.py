@@ -306,9 +306,9 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
     except Exception:  # noqa: BLE001
         stale, moved = False, ""
     if stale:
+        steps = _money_guard().update_steps(runtime_update_command(home))
         out.append({"id": "runtime", "key": plugin_pin()[:12], "text": (
-            f"Emporia's plugin moved to {moved or 'a newer release'}, its runtime did not. Run "
-            f"`{runtime_update_command(home)}`, then restart the gateway (`hermes gateway restart`).")})
+            f"Emporia's plugin moved to {moved or 'a newer release'}, its runtime did not. {steps[:1].upper()}{steps[1:]}")})
     try:
         waited = _turn_cap().moves_waited(home)
     except Exception:  # noqa: BLE001

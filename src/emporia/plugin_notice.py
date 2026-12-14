@@ -78,5 +78,5 @@ def stale_notice(dotenv: str | None = None, runtime_root: Path | None = None) ->
             return ""
     except (OSError, ValueError, AttributeError, IndexError):
         return ""
-    return (f"{NOTICE_START}. Your person updates it with `hermes emporia update`, "
-            "then `hermes gateway restart`; you cannot.")
+    return (f"{NOTICE_START}. Your person updates it with `hermes emporia update` (and, where Hermes does not reload "
+            "an updated plugin by itself, restarts the gateway with `hermes gateway restart`); you cannot.")

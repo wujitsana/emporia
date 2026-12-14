@@ -232,6 +232,9 @@ class _Guard:
     def plugin_moved_to(self):
         return "2.1.0 (aaaaaaaaaaaa)"
 
+    def update_steps(self, command):
+        return f"run `{command}`, then restart the gateway (`hermes gateway restart`)."
+
 
 class _Cap:
     def __init__(self, n):

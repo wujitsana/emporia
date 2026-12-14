@@ -13,8 +13,10 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import http.client
+import importlib.util
 import json
 import socket
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -198,15 +200,39 @@ def plugin_moved_to() -> str:
 STALE_RUNTIME_NOTICE = "Emporia's plugin moved to"
 
 
+def reloads_plugins() -> bool:
+    """Whether the Hermes this process runs under reloads an updated plugin and rebuilds its platform adapter without a
+    gateway restart (a Hermes whose plugin manager has `on_plugins_reloaded`, and which ships `plugins_revision`).
+    Asked by feature, never by a version string, and of the running process: a gateway that started before Hermes was
+    updated still answers for the old code. Nothing is imported here: a module that is not loaded is looked up by name."""
+    try:
+        manager = getattr(sys.modules.get("hermes_cli.plugins"), "PluginManager", None)
+        if manager is not None:
+            return callable(getattr(manager, "on_plugins_reloaded", None))
+        return importlib.util.find_spec("hermes_cli.plugins_revision") is not None
+    except (ImportError, ValueError, AttributeError):
+        return False
+
+
+def update_steps(command: str = "hermes emporia update") -> str:
+    """What the person does about a plugin that moved ahead of its runtime, worded for the running Hermes. Where it does not
+    reload plugins the bridge keeps the old code until the gateway restarts. Where it does, Hermes reloads the plugin by itself, but it has only
+    seen the plugin move, not this command, and a gateway that started before Hermes was updated still needs the restart:
+    so the restart is named as the fallback, never dropped."""
+    if reloads_plugins():
+        return (f"run `{command}`. This Hermes reloads an updated plugin without a gateway restart; restart the gateway "
+                "(`hermes gateway restart`) only if this notice is still there a minute later or the gateway started before "
+                "Hermes was updated.")
+    return f"run `{command}`, then restart the gateway (`hermes gateway restart`)."
+
+
 def stale_runtime_notice() -> str:
-    """"Emporia's plugin moved to <release> (<commit>): run `hermes emporia update`, then restart the gateway
-    (`hermes gateway restart`)." when `runtime_is_stale()`, else "". Reads local files and a git ref: it fetches and
-    updates nothing (catalog rule 3), and blocks nothing: only the mainnet payment tools check staleness to refuse."""
+    """"Emporia's plugin moved to <release> (<commit>): <update_steps>" when `runtime_is_stale()`, else "". Reads local
+    files and a git ref: it fetches and updates nothing (catalog rule 3), and blocks nothing: only the mainnet payment
+    tools check staleness to refuse."""
     if not runtime_is_stale():
         return ""
-    moved = plugin_moved_to()
-    return (f"{STALE_RUNTIME_NOTICE} {moved or 'a newer release'}: run `hermes emporia update`, then restart the "
-            "gateway (`hermes gateway restart`).")
+    return f"{STALE_RUNTIME_NOTICE} {plugin_moved_to() or 'a newer release'}: {update_steps()}"
 
 
 BLESSINGS_OFF = ("Emporia: blessings are off for this agent (EMPORIA_BLESSINGS=off in its profile). Not paid. Its person "
