@@ -251,6 +251,25 @@ SECRET_OPERANDS: dict[tuple, str] = {
 _PLACE = re.compile(r"[/\\]|\.\.|^[~.]")
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
+#: path -> config keys (as in `guard_facts.CONFIG_KEYS`) that a PERSON row's command only writes: `hermes config set` of one is
+#: the same door, so each has a row there (`tests/test_hermes_policy_options.py` holds the two together). Commands that write
+#: more than config (a login's token store, `setup`) are not listed: the file they write is the guard's own place.
+CONFIG_KEYS_OF: dict[tuple, tuple[str, ...]] = {
+    ("egress",): ("proxy.enabled", "proxy.credential_source", "proxy.tunnel_port", "proxy.extra_allowed_hosts"),
+    ("proxy", "start"): ("proxy.enabled",),
+    ("secrets",): ("secrets.bitwarden.enabled", "secrets.onepassword.enabled", "secrets.onepassword.env"),
+    ("vault", "sources"): ("vault.bitwarden.enabled", "vault.onepassword.enabled"),
+    ("vault",): ("vault.key_storage",),
+    ("auth",): ("credential_pool_strategies.openrouter",),
+    ("dashboard", "password"): ("dashboard.basic_auth.username", "dashboard.basic_auth.password_hash"),
+    ("webapp", "register"): ("webapp.enabled", "webapp.host", "webapp.port", "webapp.public_url"),
+    ("peer", "add"): ("bot_peers",),
+    ("plugins",): ("plugins.entries.example.allow_net",),
+    ("approvals",): ("approvals.mode", "command_allowlist"),
+    ("gateway", "enroll"): ("gateway.relay_url",),
+    ("gateway", "setup"): ("gateway.service_install_choice",),
+}
+
 #: path -> (words an operand may contain, class, why): the skills Emporia ships are the person's to change.
 OPERANDS: dict[tuple, tuple[tuple[str, ...], str, str]] = {
     path: (("emporia",), PERSON, "Emporia's own skills are the person's to install, update or remove")

@@ -254,3 +254,20 @@ def test_every_option_of_a_free_row_is_allowed_or_raised_by_the_table(policy):
         for option in options:
             call = tree.read(list(path) + [option], tree.recorded())
             assert policy.classify(call).cls in (policy.ASK, policy.PERSON), (path, option)
+
+
+# -- B5: a person's command that only writes config keys has those keys in the table -----------------------------------------
+def test_every_config_key_a_person_command_only_writes_is_a_person_row_of_the_key_table(policy):
+    guard = load_plugin_module("key_guard", "emporia_policy_options_keys_{name}")
+    for path, keys in policy.CONFIG_KEYS_OF.items():
+        assert path in policy.ROWS, path
+        for key in keys:
+            assert guard._config.KEYS.owner(key) == "person", (path, key)
+
+
+def test_a_config_write_of_each_of_those_keys_is_blocked_in_every_turn(guard, home, policy):
+    for path, keys in policy.CONFIG_KEYS_OF.items():
+        for key in keys:
+            for verb in (f"set {key} x", f"unset {key}"):
+                assert answer(guard, f"hermes config {verb}", True) == "BLOCK", (path, key, verb)
+                assert answer(guard, f"hermes config {verb}", False) == "BLOCK", (path, key, verb)
