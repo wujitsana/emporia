@@ -385,6 +385,30 @@ _SECOND_LOOK = [(a, c) for a in ("my_jobs add reminder", "set_my_setting bio", "
                 if not (a.endswith("other job") and base_of(c) == "own")]      # an own job's turn may remove: the runtime says which
 
 
+_WRAPPED = [(a, c) for a in ("my_jobs add", "set_my_setting bio")
+            for c in ("relay", "guest", "cron", "own", "child_of_relay", "child_of_guest", "child_of_cron", "child_of_own",
+                      "child_of_unknown")]
+
+
+@pytest.mark.parametrize("action,cls", _WRAPPED)
+def test_the_second_look_reaches_a_call_wrapped_in_tool_call_in_every_turn_it_applies_to(world, action, cls):
+    """Second look at int-219 (S-5). Red before the fix: a wrapped `my_jobs add` or `set_my_setting` passed the plugin in a guest's
+    turn, an unmarked cron job's, an own job's child of those and an unknown parent's child (the wrapper was opened only in
+    relay and rounds turns); the runtime still refused them."""
+    ids = world.act_as(cls)
+    tool, args = ("set_my_setting", {"key": "bio", "value": "x"}) if action.startswith("set") else ("my_jobs", {"action": "add"})
+    wrapped = {"calls": [{"name": P + tool, "arguments": args}]}
+    assert world.rt.pre_tool_call(tool_name="tool_call", args=wrapped, **ids)["message"] == world.rt.OWN_CHANGE_REFUSED
+
+
+@pytest.mark.parametrize("cls", ["person", "cron_marked", "rounds"])
+def test_a_wrapped_change_in_a_turn_that_may_make_it_is_not_refused_by_the_second_look(world, cls):
+    ids = world.act_as(cls)
+    wrapped = {"calls": [{"name": P + "my_jobs", "arguments": {"action": "add"}}, {"name": P + "my_jobs", "arguments": {"action": "list"}}]}
+    out = world.rt.pre_tool_call(tool_name="tool_call", args=wrapped, **ids)
+    assert out is None or out["message"] != world.rt.OWN_CHANGE_REFUSED
+
+
 @pytest.mark.parametrize("action,cls", _SECOND_LOOK)
 def test_the_plugins_second_look_alone_refuses_a_turn_that_may_not_change_them(world, action, cls):
     ids = world.act_as(cls)

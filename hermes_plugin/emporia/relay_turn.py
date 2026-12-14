@@ -1075,10 +1075,19 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
     if name == "clarify" and kind == "relay" and restricted():
         log_action(kind, "relay", name, "", "refused", "clarify in a relay-started turn")
         return {"action": "block", "message": CLARIFY_REFUSED}
-    if name == WRAPPER and kind and restricted():
-        return _wrapped_verdict(session_id, task_id, args)
     with _lock:
         labels = [_kind.get(k) or "" for k in (session_id, task_id) if k]
+    if kind == "relay" and "relay" not in labels:
+        labels.append("relay")                                    # an unknown parent's child is held as a relay-started turn
+    if name == WRAPPER:
+        # The second look reaches a wrapped call in every turn it applies to (a guest's and an unmarked cron job's too: the
+        # wrapper is opened below only in relay and rounds turns); an unreadable wrapper is judged below, as before.
+        for inner_name, inner in _wrapped_calls(args) or ():
+            if _own_change_refused(inner_name.lower(), inner, labels):
+                log_action(kind or "person", "rounds" if kind == "rounds" else "relay", inner_name.lower(), "", "refused", "own jobs and settings")
+                return {"action": "block", "message": OWN_CHANGE_REFUSED}
+    if name == WRAPPER and kind and restricted():
+        return _wrapped_verdict(session_id, task_id, args)
     if _own_change_refused(name, args, labels):
         log_action(kind or "person", "rounds" if kind == "rounds" else "relay", name, "", "refused", "own jobs and settings")
         return {"action": "block", "message": OWN_CHANGE_REFUSED}
