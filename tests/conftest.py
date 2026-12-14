@@ -145,6 +145,14 @@ os.environ.update(TEST_ENVIRONMENT)
 import tests.sample_game  # noqa: F401
 from emporia import relay_state
 
+# The real functions the autouse fixtures below replace, for the few tests of the real behavior (they put one back with
+# `monkeypatch.setattr`). Taken here, before any fixture has run.
+from emporia import desktop_control as _desktop_control
+from emporia.cli import relay as _cli_relay
+
+REAL_PROFILE_HOME = _desktop_control.profile_home
+REAL_RELAY_FILES = _cli_relay._relay_files
+
 # The key guard reads a turn it cannot place as nobody's, and nearly every test calls it with no turn at all: here a
 # call is the person's own turn unless a test says otherwise (tests/helpers/plugin.py says how and why).
 from tests.helpers.plugin import person_turns_by_default

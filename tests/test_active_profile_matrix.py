@@ -22,6 +22,10 @@ def world(tmp_path, monkeypatch):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
+    # The suite's session fixture assigns identity.KEY_DIR (a held folder wins over the environment, by design); these rows
+    # are about what the module does without one.
+    from emporia import identity
+    monkeypatch.delattr(identity, "KEY_DIR", raising=False)
     return root
 
 
@@ -164,7 +168,7 @@ def test_hook_on_the_root_is_refused_and_creates_nothing(world, monkeypatch):
     c = _common()
     monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
     monkeypatch.setenv("HERMES_HOME", str(world))
-    with pytest.raises(pp.WrongProfile):
+    with pytest.raises(c.profile_paths.WrongProfile):             # the plugin's own bare-loaded copy raises its own class
         c.make_folder(c.data_of() / "logs")
     assert not (world / "plugin-data").exists()
 
@@ -175,7 +179,7 @@ def test_hook_with_no_hermes_home_writes_nothing_under_dot_hermes(world, monkeyp
     monkeypatch.delenv("HERMES_HOME", raising=False)
     try:
         c.make_folder(c.data_of() / "logs")
-    except pp.WrongProfile:
+    except c.profile_paths.WrongProfile:
         pass
     assert not (tmp_path / "home" / ".hermes").exists()
 
@@ -205,7 +209,9 @@ def test_the_mcp_server_refuses_to_start_as_another_profile(world, monkeypatch):
 
 
 def test_every_reader_names_the_one_active_profile(world, monkeypatch):
+    import conftest
     from emporia import autonomy, chain_link, desktop_control, identity_card
+    monkeypatch.setattr(desktop_control, "profile_home", conftest.REAL_PROFILE_HOME)    # the suite stubs it for every test
     a = world / "profiles" / "a"
     monkeypatch.setenv("HERMES_HOME", str(a))
     monkeypatch.setenv("EMPORIA_DOTENV", str(a / ".env"))
@@ -219,7 +225,9 @@ def test_every_reader_names_the_one_active_profile(world, monkeypatch):
 
 
 def test_nothing_is_found_by_where_the_code_sits(world, monkeypatch):
+    import conftest
     from emporia import desktop_control
+    monkeypatch.setattr(desktop_control, "profile_home", conftest.REAL_PROFILE_HOME)
     monkeypatch.delenv("HERMES_HOME", raising=False)
     monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
     assert desktop_control.profile_home() is None
@@ -288,7 +296,11 @@ def test_the_audit_folder_is_never_under_home(world, monkeypatch, tmp_path):
 
 
 def test_a_relay_started_from_a_git_worktree_does_not_borrow_the_live_profiles_pid_file(world, monkeypatch):
+    import conftest
+
+    from emporia import cli
     from emporia.cli import relay
+    monkeypatch.setattr(cli, "_relay_files", conftest.REAL_RELAY_FILES)                 # the suite points it at a temp folder
     pid, _ = relay._relay_files()
     if (relay.REPO / ".git").is_file():
         assert relay.REPO in pid.parents
