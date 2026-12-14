@@ -81,3 +81,25 @@ def doctor_autonomy(rep: Report, profile: Path, cfg: dict, dotenv: dict[str, str
                  "fires",
                  f"hermes {scope}config set cron.allow_agent_scheduling true   (your choice: it lets any scheduled run of "
                  "this profile make jobs)")
+
+
+def doctor_signer_note(rep: Report, profile: Path, dotenv: dict[str, str], wake_mode: str, rounds_state: str) -> None:
+    """One informational line, never a warning and never a question: an agent that runs with no one at the keyboard and
+    has no signer keeps its keys in this profile's folder, where its own code can reach them. Silent when a signer is
+    set, or when nothing runs unattended. The default is unchanged: no signer on a testnet."""
+    if dotenv.get("EMPORIA_SIGNER_URL"):
+        return
+    from emporia import own_jobs
+    ways = []
+    if wake_mode in ("direct", "open"):
+        ways.append(f"wake {wake_mode}")
+    if rounds_state and not rounds_state.startswith(("off", "unknown", "paused")):
+        ways.append("rounds")
+    folder = profile_paths.of(profile).data
+    if (own_jobs.budget(dotenv) > 0 and not own_jobs.unreadable(folder)
+            and any(r.get("carrier") == own_jobs.TIMED for r in own_jobs.jobs(folder))):
+        ways.append("its own timed jobs")
+    if ways:
+        rep.note(f"it runs with no one at the keyboard ({', '.join(ways)}) and its keys are in this profile's folder; a "
+                 "separate signer keeps them out of reach of the agent's own code. Optional on testnet "
+                 "(docs/agent-security-setup.md, The signer)")

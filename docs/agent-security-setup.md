@@ -221,7 +221,7 @@ thing that can sign. An agent asks it, with a token; the rules decide. It can ru
 | As its own system user | the agents' user cannot read its folder | a server or VM |
 | In its own container, beside Hermes's | a separate filesystem; only a socket is shared | Hermes in Docker |
 
-**As built, on testnet.** The signer is optional on testnet and required for real money. Its audit log
+**As built, on testnet.** The signer is optional on testnet and required for real money. An agent that runs with no one at the keyboard (a wake mode that starts turns, rounds, or its own timed jobs) and has no signer keeps its keys in its profile's folder, where its own code can reach them; `emporia doctor` says so in one plain note (never a warning), and a separate signer keeps them out of that reach. Its audit log
 (`audit.jsonl`) holds what it signed and decided. Refusals, errors and rate-limited calls go to their own
 file (`audit-refused.jsonl`), so a flood of refusals cannot push payment records out of the audit log;
 each file is bounded and the old one kept once. RPC URLs, which may carry a provider's key, are redacted

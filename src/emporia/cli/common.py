@@ -428,6 +428,10 @@ class Report:
     def ok(self, msg: str) -> None:
         self._add("✓", msg, "")
 
+    def note(self, msg: str, fix: str = "") -> None:
+        """Information only: never a warning, never a failure, and it stays visible in the compact view."""
+        self._add("i", msg, fix)
+
     def warn(self, msg: str, fix: str = "") -> None:
         self._add("!", msg, fix)
 
@@ -449,7 +453,7 @@ class Report:
         if not self.compact or (self._title is None and not self._items):
             return
         width = max(40, shutil.get_terminal_size((100, 24)).columns - 1)
-        color = {"✓": "32", "!": "33", "✗": "31"}
+        color = {"✓": "32", "!": "33", "✗": "31", "i": "36"}
         if self._title is not None:      # the title, then a quiet rule to the edge
             heading(self._title)
         passed = [i for i in self._items if i[0] == "✓"]
