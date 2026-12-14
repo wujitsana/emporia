@@ -95,7 +95,7 @@ def _python_hermes(stmt: str, args: list[str], split, depth: int, aliases):
     """Hermes called through python: `-m hermes_cli.main` (also glued, `-mhermes_cli`), `hermes_cli/main.py` by path,
     `-c` code (shell text, or `runpy` of hermes_cli). A python call whose words mention `hermes_cli` and that cannot be
     read comes out as a call of an unknown subcommand (the guards then ask or block), never as no call."""
-    i, found = 0, False
+    i = 0
     while i < len(args):
         w = args[i]
         if w == "-m" or (w.startswith("-m") and not w.startswith("--")):
