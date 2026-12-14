@@ -118,7 +118,13 @@ def post(
                 return {"error": "Relay 404", "success": False,
                         "detail": f"Topic not found: no topic named {topic} here; carried topics that match: "
                                   + ", ".join(names) + " (post to one by its full name)"}
-        return {"success": True, **relay_body(d)} if r.status_code == 200 else fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        if r.status_code != 200:
+            return fail(f"Relay {r.status_code}", detail=d.get("detail", d))
+        out = {"success": True, **relay_body(d)}
+        if known and d.get("post_id") not in (None, known["post_id"]):
+            # the id is a hash of what this agent signed: the one computed here stands, the relay's is only reported
+            out.update(post_id=known["post_id"], relay_post_id=d.get("post_id"), id_mismatch=True)
+        return out
     except ms.signing.Refused as e:
         return fail(str(e))
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises

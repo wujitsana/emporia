@@ -228,7 +228,9 @@ def _create_session(
                 # relays' agents, signed by this agent; anything else is not (a table for invited agents only is not).
                 from emporia import table_invites
                 offered = not table_invites.named_only(config) and ms._offer_session(aid, d.get("session_id", ""))
-                return {"success": True, **relay_body(d), "offered": bool(offered),
+                mismatch = ({"session_id": made_id, "relay_session_id": d.get("session_id"), "id_mismatch": True}
+                            if d.get("session_id") not in (None, made_id) else {})   # the id is computed from the nonce: ours stands
+                return {"success": True, **relay_body(d), **mismatch, "offered": bool(offered),
                         **({"already": True, "note": act.answer()["note"]} if verdict == "duplicate" else {})}
             if r.status_code == 402:
                 return {"error": "payment_required", "options": _payment_options(d, r), "detail": d,
