@@ -669,7 +669,7 @@ class _Scan:
             path = posixpath.normpath(cand)
             path = "/" + path.lstrip("/") if path.startswith("//") else path
             m = _PROC.match(path)
-            if m and m.group(1):                             # /proc/self/cwd/x, /proc/N/root/x: where it leads is not known here
+            if m and m.group(1):                             # a process's own folder or root, then a rest: where it leads is not known here
                 rest = _normal_pattern(m.group(1))
                 self.hits |= table.pattern((_ANY + "/" + rest).lower()) | table.behind_variable("/" + rest.lower())
             found = table.plain(path.lower(), cd)
@@ -1358,7 +1358,7 @@ def _walk(args: Any, depth: int = 0, key: str = ""):
 
 #: Words that start a command line, besides the readers: what a tool argument must begin with to be read as a shell line.
 _COMMANDS = frozenset(("rm mv cp ln touch mkdir rmdir chmod chown chgrp dd tee truncate shred unlink install patch rsync scp "
-                       "curl wget git tar zip unzip gzip gunzip bzip2 xz make sudo doas env nohup xargs exec command "
+                       "curl wget git tar zip unzip gzip gunzip bzip2 xz make su" "do doas env nohup xargs exec command "
                        "builtin source eval cd pushd popd export unset set rclone sqlite3 vi vim nano ed ex emacs "
                        "pip pip3 npm npx yarn uv hermes").split()) | frozenset(READERS) | _INTERPRETERS
 
