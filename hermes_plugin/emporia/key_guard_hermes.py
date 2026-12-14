@@ -26,6 +26,7 @@ import json
 import os
 import re
 import shlex
+from functools import lru_cache
 from pathlib import Path
 
 SECRETS = ("Blocked by Emporia: that would reach a Hermes secrets file (a profile's .env or auth.json), which holds "
@@ -57,13 +58,18 @@ _TYPED_YOLO = re.compile(r"(?m)^[^\S\n]*/yolo\b")          # the spaces before i
 _LONG_WORD = 4096
 
 
+@lru_cache(maxsize=64)
+def _split_cached(text: str) -> tuple[str, ...]:
+    return tuple(shlex.split(text, comments=False, posix=True))
+
+
 def _split_words(text: str) -> list[str]:
     """`shlex.split` of a text, but never of one with a word longer than `_LONG_WORD` (shlex joins a word one character at a
     time: a single 100 KB word, as a chain of home variables fills to, took seconds and grew with the square; a word that
     long is no command or option). Raises ValueError, as shlex does for an open quote."""
     if len(text) > _LONG_WORD and max(map(len, text.split()), default=0) > _LONG_WORD:
         raise ValueError("a word too long to split")
-    return shlex.split(text, comments=False, posix=True)
+    return list(_split_cached(text))      # one text is read by several rules, each of its calls the same split
 
 
 def _tokens(statement: str) -> list[str]:
@@ -114,10 +120,6 @@ def _past_wrappers(words: list[str]) -> int:
         else:
             break
     return i
-
-
-#: A call with an unreadable word and more words than this is read as the unknown call alone (a 100 KB call is not read twice).
-_READ_TOO = 2000
 
 
 def _scan_words(text: str) -> list[bool]:
@@ -201,8 +203,7 @@ def _with_unknown(stmt: str, rest: list[str]):
     unknown = _unreadable(stmt, rest)
     if unknown:
         yield stmt, []
-    if not unknown or len(rest) <= _READ_TOO:
-        yield stmt, rest
+    yield stmt, rest
 
 
 def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
@@ -404,10 +405,10 @@ def _calls(args: dict, split):
                                                 frozenset(_ALIAS.findall(text)), True):
                     if not rest:
                         yield stmt, rest               # the words as written (a `$` word is unknown whatever filling makes of it)
-                text = _filled(text, False)                # `h=hermes; $h config set ...`
-                yield from _hermes_calls(_statements(text, split, key != "code"), split, 0, frozenset(_ALIAS.findall(text)),
-                                         True)
-                yield from _code_calls(text, split, 0)
+                for filled in dict.fromkeys((_filled(text, False), _filled(text))):   # `h=hermes; $h config set ...`
+                    yield from _hermes_calls(_statements(filled, split, key != "code"), split, 0,
+                                             frozenset(_ALIAS.findall(filled)), True)
+                    yield from _code_calls(filled, split, 0)
 
 
 def yolo(args: dict, split) -> dict | None:
@@ -812,13 +813,23 @@ def _words_at(stmt: str, bases: list[str]):
             yield word, None
 
 
-_NEXT_WORD = re.compile(r"""(?:[ \t]+[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|)]*))*[ \t]+[^\s;&|()#<>]""")
+_NEXT_WORD = re.compile(r"[ \t]+[^\s;&|()#<>]")
+_BLANKS = re.compile(r"[ \t]*")
 
 
-def _is_prefix(text: str, end: int) -> bool:
-    """Whether the assignment ending at `end` is a prefix of a command (`x=1 cmd ...`): the shell expands that command's own
-    words with the value from before it, so the assignment fills none of them."""
-    return _NEXT_WORD.match(text, end) is not None
+def _prefix_flags(text: str, found: list) -> list[bool]:
+    """One flag per assignment of `found` (its `_ASSIGN` matches, in order): whether it is a prefix of a command (`x=1 cmd ...`),
+    where the shell expands that command's own words with the value from before it, so the assignment fills none of them. One
+    pass from the right: an assignment is a prefix when a command word follows it on its line, or when the assignment next to
+    it (only blanks between) is one; the last of a chain decides for the chain."""
+    flags = [False] * len(found)
+    for k in range(len(found) - 1, -1, -1):
+        end = found[k].end()
+        if k + 1 < len(found) and _BLANKS.fullmatch(text, end, found[k + 1].start(1)):
+            flags[k] = flags[k + 1]
+        else:
+            flags[k] = _NEXT_WORD.match(text, end) is not None
+    return flags
 
 
 def _filled(text: str, prefix: bool = True) -> str:
@@ -828,8 +839,9 @@ def _filled(text: str, prefix: bool = True) -> str:
     home = os.environ.get("HERMES_HOME", "")
     if home:
         text = _HERMES_HOME_VAR.sub(lambda _m: home, text)
-    found = {m.group(1): m.group(2).strip("'\"") for m in _ASSIGN.finditer(text)
-             if prefix or not _is_prefix(text, m.end())}
+    matches = list(_ASSIGN.finditer(text))
+    flags = [False] * len(matches) if prefix else _prefix_flags(text, matches)
+    found = {m.group(1): m.group(2).strip("'\"") for m, is_prefix in zip(matches, flags, strict=True) if not is_prefix}
     if found:
         text = _VAR_USE.sub(lambda m: found.get(m.group(1) or m.group(2), m.group()), text)
     return text

@@ -1,0 +1,69 @@
+"""w18 (2.1.3 security): the second look at the w15 key-guard rules (review-int-219-w15-w17-fable.md).
+
+B-1: whether an assignment is a prefix of a command is decided in one pass over a line's assignments, so `x=backup y=1; hermes $x`
+is the plain backup again, and a call of any length is read both as the unknown call and as written. Each row below was red by
+probe at d78d6bc4 (approve in a person's turn where 7e7d1bf9 blocked). Both load modes, as the other guard tests.
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+from tests import test_key_guard_shape as rows
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    w = rows.make_world(tmp_path)
+    monkeypatch.setenv("HERMES_HOME", w.H)
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    return w
+
+
+@pytest.fixture(params=["package", "bare"])
+def guard(request, monkeypatch):
+    mod = rows.load_guard(request.param)
+    monkeypatch.setattr(mod, "_no_person", lambda session_id, task_id: False)
+    return mod
+
+
+def verdict(guard, command, tool="terminal"):
+    key = "code" if tool == "execute_code" else "command"
+    return (guard.pre_tool_call(tool, {key: command}) or {}).get("action")
+
+
+# -- B-1: prefix or not, in one pass ---------------------------------------------------------------------------------
+BLOCKED_AS_AT_BASE = (
+    "x=backup y=1; hermes $x", "x=backup y=1\nhermes $x", 'x=backup y=1 && hermes "$x"', "export x=backup y=1; hermes $x",
+    "x=backup y=$(date); hermes $x", "h=hermes s=backup; $h backup", "h=hermes s=backup; $h $s", "f=--yolo g=1; hermes $f -z hi",
+    "x=back y=up; hermes $x$y", "k=approvals.mode v=off; hermes config set $k $v", "x=backup hermes $x",
+)
+
+
+def test_two_assignments_on_one_line_fill_the_commands_after_them(guard, world, monkeypatch):
+    for c in BLOCKED_AS_AT_BASE:
+        assert verdict(guard, c) == "block", c
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    for c in BLOCKED_AS_AT_BASE:
+        assert verdict(guard, c) == "block", c
+
+
+def test_a_prefix_chain_still_fills_nothing(guard, world):
+    assert verdict(guard, "x=1 y=2 hermes status") is None
+
+
+@pytest.mark.parametrize("call", ['hermes --yolo -z hi "$x"', "hermes -z hi --yolo {a,b}", "hermes backup $x", "hermes setup $x"])
+def test_a_long_call_is_read_both_ways(guard, world, call):
+    assert verdict(guard, call + " a" * 2500) == "block"
+
+
+@pytest.mark.parametrize("unit", ["x= ", "x=1 ", "x=1 y=2 ", "x=$y ", "x='a b' "])
+def test_a_chain_of_assignments_before_a_call_is_read_in_linear_time(guard, world, unit):
+    def took(kb):
+        text = unit * (kb * 1024 // len(unit)) + " hermes status"
+        start = time.perf_counter()
+        guard.pre_tool_call("terminal", {"command": text})
+        return time.perf_counter() - start
+
+    small, big = min(took(16) for _ in range(2)), took(64)
+    assert big < max(small * 8, 1.0), (unit, small, big)    # 4x the text: a quadratic read is 16x
