@@ -223,3 +223,42 @@ def test_nothing_is_found_by_where_the_code_sits(world, monkeypatch):
     monkeypatch.delenv("HERMES_HOME", raising=False)
     monkeypatch.delenv("EMPORIA_DOTENV", raising=False)
     assert desktop_control.profile_home() is None
+
+
+# ── R8: no bridge for the root ──
+
+def test_the_adapters_last_resort_is_not_the_root(world):
+    """Source-level (the adapter needs Hermes's gateway to import; tests/test_platform_bridge.py runs it there)."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "adapter.py").read_text()
+    assert "or current or process" not in src
+    assert "writable_root_ok(last)" in src and '"profile_unknown"' in src
+
+
+def test_a_home_is_handed_to_a_worker_only_when_it_may_be_written(world, monkeypatch):
+    monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+    assert pp.writable_root_ok(world / "profiles" / "a") and not pp.writable_root_ok(world)
+    (world / "plugin-data" / "emporia").mkdir(parents=True)
+    (world / "plugin-data" / "emporia" / "made-by-setup").write_text("x")
+    assert pp.writable_root_ok(world)
+
+
+# ── R9: the signer's folder ──
+
+@pytest.mark.parametrize("home_env", ["root", "a", "a_toolcall"])
+def test_the_signer_folder_is_one_answer_under_the_three_env_shapes(world, monkeypatch, home_env):
+    monkeypatch.delenv("EMPORIA_SIGNER_DIR", raising=False)
+    (world / "profiles" / ".signer").mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(world if home_env == "root" else world / "profiles" / "a"))
+    monkeypatch.setenv("HOME", str(world / "profiles" / "a" / "home") if home_env == "a_toolcall" else str(world))
+    from emporia import signer
+    assert signer.signer_dir() == world / "profiles" / ".signer"
+
+
+def test_a_new_signer_is_never_made_under_home(world, monkeypatch, tmp_path):
+    monkeypatch.delenv("EMPORIA_SIGNER_DIR", raising=False)
+    try:
+        folder = pp.signer_dir({"HOME": str(tmp_path)})          # an env that names no Hermes profile
+    except pp.WrongProfile:
+        folder = None
+    assert folder is None or tmp_path not in folder.parents

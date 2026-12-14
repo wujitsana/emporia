@@ -65,15 +65,10 @@ AUDIT_MAX_BYTES = 5 * 1024 * 1024
 
 
 def signer_dir() -> Path:
-    """EMPORIA_SIGNER_DIR; else, beside Hermes's profiles (its home is often a
-    data root, not a place for loose folders); else ~/.emporia-signer."""
-    explicit = os.getenv("EMPORIA_SIGNER_DIR", "").strip()
-    if explicit:
-        return Path(explicit).expanduser()
-    hermes = os.getenv("HERMES_HOME", "").strip()
-    if hermes and (Path(hermes) / "profiles").is_dir():
-        return Path(hermes) / "profiles" / ".signer"
-    return Path("~/.emporia-signer").expanduser()
+    """One answer whoever asks (`profile_paths.signer_dir`): EMPORIA_SIGNER_DIR; else beside Hermes's profiles
+    (`<root>/profiles/.signer`); else an existing ~/.emporia-signer; else the beside-profiles folder for a new one."""
+    from emporia import profile_paths
+    return profile_paths.signer_dir()
 
 
 def agent_dir(agent_id: str) -> Path:

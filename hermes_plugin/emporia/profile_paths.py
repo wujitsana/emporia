@@ -265,6 +265,12 @@ def _allowed_root(home: Home) -> bool:
     return bool(_clean(os.environ.get(ALLOW_ROOT, "")) == "1" or home.is_agent())
 
 
+def writable_root_ok(path: Path | str) -> bool:
+    """Whether a home may be handed to a worker as its profile: any named profile, or a root where Emporia is set up."""
+    home = of(path)
+    return not home.is_root or _allowed_root(home)
+
+
 def writable(home: Home, *, by: str = "person") -> Home:
     """The gate before any write. The root profile is refused unless a person set Emporia up in it; an agent's own
     writes (`by="agent"`) go only to the active profile."""
@@ -425,16 +431,20 @@ def check_agreement(env: Mapping[str, str] | None = None) -> None:
 # ── the signer ──
 
 def signer_dir(env: Mapping[str, str] | None = None) -> Path:
-    """The signer's folder: `EMPORIA_SIGNER_DIR`; else an existing `~/.emporia-signer` (2.1.2 and older kept it
-    there, found never moved); else `<root>/profiles/.signer` of the active profile's root. One answer."""
+    """The signer's folder, one answer whoever asks: `EMPORIA_SIGNER_DIR`; else `<root>/profiles/.signer` of the active
+    profile's root when it exists; else an existing `~/.emporia-signer` (2.1.2 and older kept it there: found, never
+    moved); else `<root>/profiles/.signer` for a new signer. Never made under `~`."""
     e = os.environ if env is None else env
     given = _clean(e.get("EMPORIA_SIGNER_DIR", ""))
     if given:
         return Path(given).expanduser()
+    home = active(env)
+    canonical = home.root / "profiles" / ".signer" if home is not None else None
+    if canonical is not None and canonical.is_dir():
+        return canonical
     old = Path(os.path.expanduser("~/.emporia-signer"))
     if old.is_dir():
         return old
-    home = active(env)
-    if home is None:
+    if canonical is None:
         raise WrongProfile("No signer folder is set: EMPORIA_SIGNER_DIR is empty and no Hermes profile is active.")
-    return home.root / "profiles" / ".signer"
+    return canonical

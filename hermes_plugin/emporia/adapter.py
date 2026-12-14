@@ -251,7 +251,15 @@ def _profile_home(extra: dict | None = None) -> str:
         pass
     if current and current != process:
         return current                   # a context-local override: Hermes set it for this profile
-    return _own_dir_from_settings(extra) or current or process
+    own = _own_dir_from_settings(extra)
+    if own:
+        return own
+    last = current or process
+    # R8: the home of the gateway process is the ROOT in a multiplexed gateway, shared by every profile: no bridge is
+    # built for it unless Emporia is set up in that root (a person's own choice).
+    if last and _common.profile_paths.writable_root_ok(last):
+        return last
+    return ""
 
 
 class EmporiaAdapter(BasePlatformAdapter):
@@ -370,6 +378,11 @@ class EmporiaAdapter(BasePlatformAdapter):
         if missing:
             self._set_fatal_error("config_missing", f"{', '.join(missing)} must be set",
                                   retryable=False)
+            return False
+        if not self.profile_home:
+            self._set_fatal_error("profile_unknown", "no Emporia agent profile is named for this bridge: the gateway's own home is "
+                                  "the root profile, which holds no agent. Set EMPORIA_DOTENV and EMPORIA_KEYS_DIR in the "
+                                  "agent profile (`hermes -p NAME emporia setup`).", retryable=False)
             return False
         if not os.path.isfile(self.python):
             self._set_fatal_error(
