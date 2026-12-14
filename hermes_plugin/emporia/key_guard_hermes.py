@@ -54,9 +54,21 @@ _YOLO_ENV = re.compile(r"\bHERMES_YOLO\w*|\bapprovals?[.:]\s*(?:mode|cron_mode)\
 _TYPED_YOLO = re.compile(r"(?m)^[^\S\n]*/yolo\b")          # the spaces before it on its own line: blank lines above are other lines
 
 
+_LONG_WORD = 4096
+
+
+def _split_words(text: str) -> list[str]:
+    """`shlex.split` of a text, but never of one with a word longer than `_LONG_WORD` (shlex joins a word one character at a
+    time: a single 100 KB word, as a chain of home variables fills to, took seconds and grew with the square; a word that
+    long is no command or option). Raises ValueError, as shlex does for an open quote."""
+    if len(text) > _LONG_WORD and max(map(len, text.split()), default=0) > _LONG_WORD:
+        raise ValueError("a word too long to split")
+    return shlex.split(text, comments=False, posix=True)
+
+
 def _tokens(statement: str) -> list[str]:
     try:
-        return shlex.split(statement, comments=False, posix=True)
+        return _split_words(statement)
     except ValueError:
         return statement.replace('"', " ").replace("'", " ").split()
 
@@ -538,7 +550,7 @@ def unquoted(text: str) -> str:
     out = []
     for line in text.split("\n"):
         try:
-            out.append(" ".join(shlex.split(line, comments=False, posix=True)))
+            out.append(" ".join(_split_words(line)))
         except ValueError:
             out.append(line)
     return "\n".join(out)

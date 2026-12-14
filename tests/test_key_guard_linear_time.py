@@ -282,6 +282,20 @@ def test_the_whole_hook_stays_fast_on_long_one_line_texts():
             assert took < 2.0, f"{tool}: {took:.2f} s on {len(text)} characters ({text[:30]!r}…)"
 
 
+@pytest.mark.parametrize("unit", ["$HERMES_HOME/", "${HERMES_HOME}", "${HERMES_HOME:?}", "$HOME/"])
+def test_a_glued_chain_of_home_variables_costs_what_it_holds(unit, tmp_path, monkeypatch):
+    """Second look at int-219 (S-2). Red before the fix: one word of `$HERMES_HOME/` repeated took 0.6 s at 8 KB and 9 s at 32 KB
+    (shlex joins a word one character at a time, and the filled word is 50 times as long). A word past 4,096 characters is
+    no longer given to shlex."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "alpha"))
+    took = {}
+    for size in (8000, 32000):
+        text = unit * (size // len(unit))
+        took[size] = best(lambda: guard.pre_tool_call("terminal", {"command": text}), times=2)      # noqa: B023
+        assert took[size] < 4.0, f"{took[size]:.2f} s on {size} characters of {unit!r}"
+    assert took[32000] < max(8 * took[8000], 1.0), took
+
+
 # -- the rule for a protected place (key_guard_shape): bounded work per call ------------------------------------------
 shape = _load("key_guard_shape")
 facts = _load("guard_facts")
