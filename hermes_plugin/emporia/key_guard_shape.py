@@ -111,6 +111,7 @@ class Places:
 
     def __init__(self, rows, writable: tuple[str, ...] = ()) -> None:
         self.homes, self.roots = _homes()
+        self._seen: dict[str, frozenset[str]] = {}
         self.rows = [_Place(row, tuple(writable)) for row in rows]
         self.exact: dict[str, list[tuple[_Place, str]]] = {}
         self.under = [h.lower() + "/" for h in self.homes]
@@ -191,6 +192,15 @@ class Places:
         return hits
 
     def pattern(self, pat: str) -> set[str]:
+        """`_pattern`, remembered for the call (a text repeats its words)."""
+        got = self._seen.get(pat)
+        if got is None:
+            got = frozenset(self._pattern(pat))
+            if len(self._seen) < 4096:
+                self._seen[pat] = got
+        return set(got)
+
+    def _pattern(self, pat: str) -> set[str]:
         """The places a word with a glob or an unknown part can name: one it can match, a path under one, or (a
         place with `above`) a folder that holds one. An unknown start is judged by the names left in the word."""
         hits: set[str] = set()
@@ -521,7 +531,8 @@ _NET_QUOTES = re.compile(r"['\"\\]")
 _NET_SLASHES = re.compile(r"/(?:\.?/)+")
 _RESCAN = re.compile(r"[\s;|&()<>'\"\x60]")
 _CODEISH = re.compile(r"[^\w./~:@%+=,-]")
-_COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]*[*?\[{$~][^\s'\"<>|;&()=,:\x60]*")
+_COARSE_WORD = re.compile(r"[^\s'\"<>|;&()=,:\x60]+")      # split first, then keep the words that hold a glob sign (one pattern with a `*` in the middle is quadratic)
+_COARSE_SIGN = re.compile(r"[*?\[{$~]")
 
 
 def _fill(piece: str) -> str:
@@ -782,6 +793,8 @@ def _coarse(text: str, table: Places, hint: str) -> set[str]:
             hits.add(place.name)
     seen = 0
     for m in _COARSE_WORD.finditer(low):
+        if not _COARSE_SIGN.search(m.group()):
+            continue
         seen += 1
         if seen > MAX_WORDS:
             return hits | {table.names[-1]}                  # more such words than the cap: refused as the last place

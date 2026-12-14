@@ -846,15 +846,17 @@ def _variants(text: str, workdir: str = ""):
         yield _normal(_TOKEN.sub(lambda m: f"{base}/{m.group(1)}", rest))  # noqa: B023 — the closure runs inside the same iteration that defines it
 
 
-def _strings(value: Any):
+def _strings(value: Any, depth: int = 0):
     if isinstance(value, str):
         yield value
+    elif depth > _shape.MAX_ARG_DEPTH:
+        yield _shape._dump(value)                          # past the cap: the rest as one text, never a deeper walk
     elif isinstance(value, dict):
         for v in value.values():
-            yield from _strings(v)
+            yield from _strings(v, depth + 1)
     elif isinstance(value, (list, tuple)):
         for v in value:
-            yield from _strings(v)
+            yield from _strings(v, depth + 1)
 
 
 #: `hermes cron create|edit|...` (any profile flag in between): a job is a fresh agent turn.
@@ -939,7 +941,10 @@ def pre_tool_call(tool_name: str = "", args: dict | None = None, session_id: str
     put `emporia` commands that change keys, wallets, limits or roles to the
     operator (Hermes's approval prompt — the agent cannot answer it). A call stopped because only a person does it
     is also counted, for the person's notices."""
-    answer = _decide(tool_name, args)
+    try:
+        answer = _decide(tool_name, args)
+    except RecursionError:                                 # a call nested past Python's own limit: refused, never let through
+        answer = {"action": "block", "message": BLOCKED}
     if answer and answer.get("action") == "approve":
         if _no_person(session_id, task_id):
             answer = _job_outside(tool_name, args) or _not_asked(answer, args)
