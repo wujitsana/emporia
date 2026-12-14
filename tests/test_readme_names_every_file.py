@@ -43,6 +43,7 @@ NOT_PLUGIN_FILES = {
     "last_relay_list.json": "signer host", "policy.json": "signer host", "routes.json": "signer host",
     "sign_history.json": "signer host", "signer.pid": "signer host",
     # a relay or house operator's own host
+    "house.json": "house operator (its state since rel-profile R10: the data folder; 2.1.2 kept emporia_house.json at the top)",
     "emporia_house.json": "house operator", "emporia_house.pid": "house operator", "emporia_house.log": "house operator",
     "beacon_resettle.jsonl": "a relay operator tool",
     ".relay.log": "relay host: `emporia relay start` writes the relay's output beside the relay's own data",
