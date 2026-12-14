@@ -206,9 +206,9 @@ def reloads_plugins() -> bool:
     Asked by feature, never by a version string, and of the running process: a gateway that started before Hermes was
     updated still answers for the old code. Nothing is imported here: a module that is not loaded is looked up by name."""
     try:
-        manager = getattr(sys.modules.get("hermes_cli.plugins"), "PluginManager", None)
-        if manager is not None:
-            return callable(getattr(manager, "on_plugins_reloaded", None))
+        if "hermes_cli.plugins" in sys.modules:
+            from hermes_cli.plugins import PluginManager          # loaded already: a lookup, and visible to Hermes's import index
+            return callable(getattr(PluginManager, "on_plugins_reloaded", None))
         return importlib.util.find_spec("hermes_cli.plugins_revision") is not None
     except (ImportError, ValueError, AttributeError):
         return False

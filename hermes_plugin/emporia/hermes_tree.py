@@ -154,11 +154,13 @@ def _build(result: dict, home: str, context: contextvars.Context | None = None) 
     home in effect while building is the one the key names. Nothing is written by this: Hermes made its folders when it
     started, and the parser builders only declare options."""
     def run():
-        main = sys.modules["hermes_cli.main"]
+        # `_key` held that `hermes_cli.main` is loaded (its import runs the start-up), so this is a lookup in `sys.modules`: it
+        # is how Hermes's index of the core names catalog plugins import sees this private builder.
+        from hermes_cli.main import _build_cli_parser
         if str(_common.home()) != home:
             result["error"] = "home"
             return
-        parser, _subparsers = main._build_cli_parser()
+        parser, _subparsers = _build_cli_parser()
         result["tree"] = from_parser(parser)
     try:
         (context or contextvars.copy_context()).run(run)

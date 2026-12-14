@@ -191,6 +191,19 @@ def existing_folder(path: str) -> str:
         return _home_or_empty()
 
 
+def _visible_to_hermes_index() -> None:
+    """Hermes keeps an index of the core names each catalog plugin imports, and warns the author of a core change that removes
+    one. `call_folder` reads these through the module object it finds in `sys.modules` (an import of a module that is not
+    loaded would run its start-up), which that index cannot see. Called only once the module is loaded, so this import is a
+    lookup in `sys.modules`, binds nothing the code below uses and changes nothing; a Hermes without one of the names
+    raises ImportError here, and the reads below decide as they always did."""
+    try:
+        from tools.terminal_tool import (  # noqa: F401
+            _get_env_config, get_session_cwd, resolve_task_overrides, task_env_type, tool_session_cwd)
+    except ImportError:
+        pass
+
+
 def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     """The folder Hermes will run a call in, as the guards must read its relative paths and globs ("" = the guard
     process's own folder, which is also what Hermes uses when it is not loaded). The order is Hermes's own
@@ -208,6 +221,7 @@ def call_folder(workdir: str = "", task_id: str = "", tool: str = "") -> str:
     if tt is None:
         return ""
     try:
+        _visible_to_hermes_index()
         reader = getattr(tt, "tool_session_cwd", None)
         if reader is None:                           # a Hermes before the session folder: the process folder, as before
             return ""
