@@ -140,10 +140,17 @@ def _plugin_server_collides() -> bool:
         return True
 
 
+#: A provider of the home, for a host that is not Hermes (the neutral guard entry sets it): `HOME()` answers a folder, and every
+#: place lookup of the guards asks it first. Unset (Hermes's own hook), `home()` is what it always was.
+HOME: Any = None
+
+
 def home() -> Path:
     """The Hermes home this call is for: `profile_paths.active()` (Hermes scopes it per profile and per request). Never
     `~/.hermes`: with no Hermes home it stops (WrongProfile). Reading the root profile is fine; writing it is not
     (`make_folder`)."""
+    if HOME is not None:
+        return Path(HOME())
     found = profile_paths.active()
     if found is None:
         raise profile_paths.WrongProfile("No Hermes profile is active for this call (HERMES_HOME is unset).")

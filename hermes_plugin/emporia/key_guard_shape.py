@@ -145,6 +145,10 @@ class Places:
             for base in [*self.homes, *self.roots]:
                 for at in row["at"]:
                     self._add(place, base, posixpath.join(base, at))
+            for each_abs in row.get("abs") or ():          # a folder named by its whole path (an agent directory outside Hermes)
+                path = os.path.normpath(os.path.expanduser(str(each_abs).replace("\0", "")))
+                for each in (path, os.path.realpath(path)):
+                    self._add(place, "", each)
             if place.name == "keys" and keys_dir:
                 path = os.path.normpath(os.path.expanduser(keys_dir.replace("\0", "")))
                 for each in (path, os.path.realpath(path)):

@@ -100,6 +100,12 @@ def _hermes_home() -> str:
     """The Hermes home this call is for: the profile Hermes scopes to the request (`profile_paths.active`, as `_common.home`),
     else the process's `HERMES_HOME`. (A gateway that serves several profiles has one process environment.)"""
     try:
+        from . import _common
+        if _common.HOME is not None:          # the neutral guard entry's home (a host that is not Hermes)
+            return str(_common.home())
+    except ImportError:
+        pass
+    try:
         found = _paths.active()
     except Exception:  # noqa: BLE001 — no readable profile: the process's own setting
         found = None

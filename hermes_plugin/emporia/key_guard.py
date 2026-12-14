@@ -483,11 +483,16 @@ _DATA_WRITABLE = _hermes.agent_writable(_facts.FILES)
 _WRITE_TOOLS = _hermes.PathTools(FILE_WRITE_TOOLS, _shape.READ_TOOLS)
 
 
+#: The place rows the guard judges by, for a host that is not Hermes (the neutral guard entry sets them: an agent directory's own
+#: rows, with absolute paths). Unset (Hermes's own hook), `guard_facts.PLACES`.
+PLACE_ROWS: Any = None
+
+
 def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
     """The protected places (`guard_facts.PLACES`) this call is refused for: see `key_guard_shape.judge`."""
     if _hermes.own_tool(tool_name):
         return frozenset()                                 # Emporia's own tools are the runtime
-    table = _shape.places(_facts.PLACES, _DATA_WRITABLE)
+    table = _shape.places(PLACE_ROWS if PLACE_ROWS is not None else _facts.PLACES, _DATA_WRITABLE)
     return _shape.refused(_shape.judge(tool_name, args, workdir, table, FILE_WRITE_TOOLS,
                                        extra_paths=_hermes.patch_paths(args)))
 # Turning Emporia's plugin off in Hermes's config (`plugins.disabled`) removes every guard here at the next start:
