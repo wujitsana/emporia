@@ -179,3 +179,25 @@ def test_b4_seventy_thousand_brackets_in_a_tool_calls_calls_are_unreadable_not_a
 def test_b2_subshells_substitutions_and_arithmetic_pass_as_before(guard, world):
     for text in ("echo $(date)", "x=$((1+2))", "echo $(echo hi) && ls", "f() { ls; }", "arr=(a b)", "shopt -s extglob\nls +(a)"):
         assert not refused(guard, "terminal", {"command": text}), text
+
+
+# -- S-5: Hermes's tools called by name through the registry -----------------------------------------------------------------
+DISPATCH_CALLS = (
+    ("terminal", {"command": "python3 -c \"from tools.registry import registry; registry.dispatch('cronjob_manage', {'action': 'create'})\""}),
+    ("terminal", {"command": "python3 -c \"import model_tools; model_tools.handle_function_call('cronjob', {'action': 'remove'})\""}),
+    ("execute_code", {"code": "from tools.registry import registry\nregistry.dispatch(\"cronjob_manage\", {\"action\": \"create\"})"}),
+    ("execute_code", {"code": "from tools.registry import registry\nregistry.dispatch('write_file', {'path': 'x', 'content': 'y'})"}),
+    ("terminal", {"command": "python3 -c \"registry.get_entry('cronjob_manage').handler({})\""}),
+)
+
+
+@pytest.mark.parametrize("tool,args", DISPATCH_CALLS)
+def test_s5_a_tool_run_by_name_through_the_registry_asks_the_person_and_is_a_block_in_any_other_turn(guard, world, monkeypatch, tool, args):
+    assert (guard.pre_tool_call(tool, dict(args)) or {}).get("action") == "approve"
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    assert (guard.pre_tool_call(tool, dict(args)) or {}).get("action") == "block"
+
+
+def test_s5_code_that_dispatches_nothing_of_hermes_is_untouched(guard, world):
+    for tool, args in (("terminal", {"command": "python3 -c \"print(1)\""}), ("execute_code", {"code": "events.dispatch('x')"})):
+        assert not refused(guard, tool, args)

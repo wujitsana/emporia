@@ -904,6 +904,11 @@ JOB_OUTSIDE = ("Blocked by Emporia: a scheduled job with a script, a monitor, no
                "chat, another agent, a schedule, or a turn Emporia did not see begin). Tell your operator; they make "
                "it in their own terminal (`hermes cron`).")
 _JOB_TOOL_RULE = "emporia-jobtool-"
+APPROVE_DISPATCH = ("Emporia: this code calls one of Hermes's tools by name through its tool registry, which runs the tool "
+                    "with none of the guards that watch a tool call here. Approve only if you asked for it.")
+#: Code that runs a Hermes tool by name through the registry (`registry.dispatch('write_file', ...)`,
+#: `handle_function_call(...)`): no tool call reaches a hook, so it is the person's to approve, and nobody's in any other turn.
+_DISPATCH = re.compile(r"\b(?:registry\s*\.\s*dispatch|handle_function_call)\s*\(")
 APPROVE = ("Emporia: the agent wants to run a command that changes an agent's keys, wallet, "
            "spending limits or role. Approve only if you asked for it.")
 RELAY_CONTROL = ("Emporia: the agent wants to run one of the relay operator's controls (the house agent, "
@@ -1126,6 +1131,10 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
         return {"action": "approve", "message": APPROVE_JOB, "rule_key": f"emporia-cron-{digest}"}
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
+            if _DISPATCH.search(text):
+                import hashlib
+                digest = hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:16]
+                return {"action": "approve", "message": APPROVE_DISPATCH, "rule_key": f"emporia-dispatch-{digest}"}
             if _OPENS_RELAY.search(text):
                 return {"action": "block", "message": RELAY_OPEN}
             if _person_only_cli(text):
