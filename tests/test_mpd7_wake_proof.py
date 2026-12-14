@@ -93,9 +93,9 @@ def test_nonce_memory_is_bounded_and_survives_a_restart(tmp_path):
     mem = wake_proof.NonceMemory(path)
     assert mem.use("a") and not mem.use("a")
     assert not wake_proof.NonceMemory(path).use("a"), "a restart does not forget"
-    for i in range(wake_proof.MEMORY + 10):
+    for i in range(wake_proof.PER_SENDER + 10):
         mem.use(f"n{i}")
-    assert len(json.loads(path.read_text())) == wake_proof.MEMORY
+    assert len(json.loads(path.read_text())[""]) == wake_proof.PER_SENDER
 
 
 # -- slice 3: a relay whose frame carries no signature ---------------------------------------------------

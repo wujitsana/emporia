@@ -58,6 +58,43 @@ def test_B1_the_scope_carries_the_waker_exactly_as_proven():
     assert ws.scope_of({"waker": {"agent": "bob"}})["wakers"] == ["bob"]
 
 
+# -- should-fix 1: the nonce memory is per sender -----------------------------------------------------------------
+
+def test_S1_a_flood_of_another_senders_frames_does_not_evict_a_friends_nonce(tmp_path):
+    mem = wake_proof.NonceMemory(tmp_path / "n.json")
+    assert mem.use("friend-1", "friend")
+    for i in range(wake_proof.MEMORY * 3):
+        mem.use(f"relay-{i}", f"relay_agent_{i % 4}")
+    assert not mem.use("friend-1", "friend"), "the relay's own nonces pay for the relay's flood"
+    assert not wake_proof.NonceMemory(tmp_path / "n.json").use("friend-1", "friend"), "and a restart keeps it"
+
+
+def test_S1_the_memory_is_bounded_in_all_and_per_sender(tmp_path):
+    mem = wake_proof.NonceMemory(tmp_path / "n.json")
+    for i in range(wake_proof.PER_SENDER * 3):
+        mem.use(f"a{i}", "a")
+    for who in range(wake_proof.MEMORY // 8):
+        for i in range(wake_proof.PER_SENDER):
+            mem.use(f"s{who}-{i}", f"s{who}")
+    import json
+    data = json.loads((tmp_path / "n.json").read_text())
+    assert all(len(v) <= wake_proof.PER_SENDER for v in data.values())
+    assert sum(len(v) for v in data.values()) <= wake_proof.MEMORY
+
+
+def test_S1_an_older_flat_file_still_blocks_its_nonces_for_every_sender(tmp_path):
+    import json
+    (tmp_path / "n.json").write_text(json.dumps(["old-1", "old-2"]))
+    mem = wake_proof.NonceMemory(tmp_path / "n.json")
+    assert not mem.use("old-1", "anyone") and mem.use("new-1", "anyone")
+
+
+def test_S1_one_sender_cannot_use_anothers_nonce_as_its_own_first():
+    """A nonce is the sender's own: the same string from two senders is two different frames."""
+    mem = wake_proof.NonceMemory()
+    assert mem.use("n", "a") and mem.use("n", "b") and not mem.use("n", "a")
+
+
 # -- B2: a stranger turn with no waker closes the set ------------------------------------------------------------
 
 def _turns(monkeypatch, tmp_path, entries):

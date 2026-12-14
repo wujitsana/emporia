@@ -28,8 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-#: How many waking nonces are remembered (the oldest forgotten first).
-MEMORY = 512
+#: How many waking nonces are remembered in all, and how many of them one sender may hold (see `NonceMemory`).
+MEMORY = 1024
+PER_SENDER = 128
 #: At most this many fetches of a waking message in a minute (T-L3: a relay cannot hold the bridge by sending frames).
 FETCH_PER_MINUTE = 6
 
@@ -50,35 +51,52 @@ class Waker:
 
 
 class NonceMemory:
-    """The last `MEMORY` waking nonces, kept in a small file of the bridge's own (None: in memory only). A nonce that
-    woke the agent once never proves again, so the relay cannot replay one genuine message as a fresh wake. It cannot see
-    a genuine message that is only delayed."""
+    """The waking nonces already used, kept per sender in a small file of the bridge's own (None: in memory only). A nonce
+    that woke the agent once never proves again, so the relay cannot replay one genuine message as a fresh wake. It cannot
+    see a genuine message that is only delayed.
+
+    Each sender has a bucket of its own (`PER_SENDER`), and the whole is bounded (`MEMORY`): past that the *fullest* bucket
+    gives up its oldest nonce, so a relay that sends many frames signed by agents of its own pays out of its own buckets
+    and cannot push a friend's earlier nonces out to replay them. (An older file, one flat list, is read as a bucket that
+    belongs to no sender: it is checked for everyone and is the first to be trimmed.)"""
 
     def __init__(self, path: Path | None = None) -> None:
         self._path = path
         self._lock = threading.Lock()
-        self._seen: OrderedDict[str, None] = OrderedDict()
+        self._seen: dict[str, OrderedDict[str, None]] = {}
         if path is not None:
             try:
-                for n in json.loads(path.read_text()):
-                    if isinstance(n, str):
-                        self._seen[n] = None
+                data = json.loads(path.read_text())
+                if isinstance(data, list):
+                    data = {"": data}
+                for who, nonces in (data.items() if isinstance(data, dict) else ()):
+                    if isinstance(who, str) and isinstance(nonces, list):
+                        self._seen[who] = OrderedDict((n, None) for n in nonces if isinstance(n, str))
             except (OSError, ValueError, TypeError):
                 pass
 
-    def use(self, nonce: str) -> bool:
-        """True the first time a nonce is used, False after."""
+    def _total(self) -> int:
+        return sum(len(b) for b in self._seen.values())
+
+    def use(self, nonce: str, sender: str = "") -> bool:
+        """True the first time a sender's nonce is used, False after."""
         with self._lock:
-            if nonce in self._seen:
+            if nonce in self._seen.get(sender, ()) or nonce in self._seen.get("", ()):
                 return False
-            self._seen[nonce] = None
-            while len(self._seen) > MEMORY:
-                self._seen.popitem(last=False)
+            bucket = self._seen.setdefault(sender, OrderedDict())
+            bucket[nonce] = None
+            while len(bucket) > PER_SENDER:
+                bucket.popitem(last=False)
+            while self._total() > MEMORY:
+                fullest = max(self._seen.values(), key=len)
+                fullest.popitem(last=False)
+            for who in [w for w, b in self._seen.items() if not b]:
+                del self._seen[who]
             if self._path is not None:
                 try:
                     self._path.parent.mkdir(parents=True, exist_ok=True)
                     tmp = self._path.with_name(self._path.name + ".tmp")
-                    tmp.write_text(json.dumps(list(self._seen)))
+                    tmp.write_text(json.dumps({w: list(b) for w, b in self._seen.items()}))
                     tmp.replace(self._path)
                 except OSError:
                     pass       # the memory still holds in this process
@@ -133,7 +151,7 @@ def prove(frame: dict[str, Any], *, key_of: Callable[[str], str], seen: NonceMem
     if not key or not _verified(via, ref, row, key):
         return None
     nonce = str(row.get("nonce") or "")
-    if not seen.use(nonce):
+    if not seen.use(nonce, sender):
         return None
     return Waker(sender, via, ref, nonce)
 
