@@ -50,7 +50,7 @@ def test_imports_only_the_standard_library_at_module_level():
     top = [n for n in ast.parse(PLUGIN_COPY.read_text()).body if isinstance(n, (ast.Import, ast.ImportFrom))]
     names = {(n.module or "").split(".")[0] if isinstance(n, ast.ImportFrom) else a.name.split(".")[0]
              for n in top for a in (n.names if isinstance(n, ast.Import) else [n])}
-    assert names <= {"__future__", "os", "re", "collections", "contextlib", "dataclasses", "pathlib"}
+    assert names <= {"__future__", "os", "re", "collections", "contextlib", "contextvars", "dataclasses", "pathlib"}
     assert all((n.level == 0) for n in top if isinstance(n, ast.ImportFrom))
 
 
