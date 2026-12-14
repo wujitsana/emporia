@@ -168,9 +168,10 @@ def untracked_person() -> bool:
     return os.environ.get("EMPORIA_UNTRACKED_TURNS", "").strip().lower() == "person"
 
 
-def _locked(fn):
-    """Run fn(path_dir) holding the state lock (shared with the plugin's hook)."""
-    folder = store_dir()
+def _locked(fn, folder: Path | None = None):
+    """Run fn(path_dir) holding the state lock (shared with the plugin's hook). `folder`: another profile's plugin-data
+    folder (the person's own commands take the same lock the agent's writes do), default this process's."""
+    folder = folder or store_dir()
     if folder is None:
         return None
     folder.mkdir(parents=True, exist_ok=True)

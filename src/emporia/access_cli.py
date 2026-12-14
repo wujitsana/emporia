@@ -144,8 +144,13 @@ def run(args: argparse.Namespace) -> int:
             print(f"agent access: {e}")
             return 1
     if args.revert:
-        put_back = self_settings.revert(args.revert.strip().lower(), folder)
-        print(f"Put back to your value: {', '.join(put_back) or 'nothing (the agent had chosen none of that)'}")
+        try:
+            put_back = self_settings.revert(args.revert.strip().lower(), folder)
+        except ValueError as e:
+            print(f"agent access: {e}")
+            return 1
+        print(f"Put back to your value: {', '.join(put_back) or 'nothing (the agent had chosen none of that)'}. The agent's "
+              "card and the relay show it after the agent next starts (it signs in and registers again then)")
     if args.mark_job or args.unmark_job:
         jobs = _change_marks(folder, args.mark_job.strip(), args.unmark_job.strip())
         print(f"Jobs you marked as yours: {', '.join(jobs) or 'none'}")

@@ -56,7 +56,26 @@ def _clean(data: Any) -> dict[str, Any]:
     changes = [c for c in data.get("changes", []) if isinstance(c, dict) and isinstance(c.get("key"), str)
                and isinstance(c.get("at"), (int, float)) and not isinstance(c.get("at"), bool)]
     return {"values": {k: v for k, v in values.items() if isinstance(k, str) and isinstance(v, dict) and "value" in v},
-            "changes": changes[-KEPT:], "self_change": data.get("self_change", "all")}
+            "changes": changes[-KEPT:], "self_change": _lock_of(data["self_change"]) if "self_change" in data else "all"}
+
+
+def _lock_of(raw: Any) -> Any:
+    """The person's lock as kept: `all`, `none` or a list of keys. Anything else is `none`: the lock fails closed."""
+    if raw in ("all", "none") or (isinstance(raw, list) and all(isinstance(k, str) for k in raw)):
+        return raw
+    return "none"
+
+
+def _broken() -> dict[str, Any]:
+    """The store when `self.json` exists and cannot be read as a store: nothing in force, nothing may change (the lock is
+    `none`), nothing may be written over it (`broken`), so the rate counters and the lock are never reset by a fault."""
+    return {**_clean(None), "self_change": "none", "broken": True}
+
+
+def _writable(store: dict[str, Any]) -> None:
+    if store.get("broken"):
+        raise ValueError("the agent's settings record (self.json) cannot be read: nothing is changed until it is repaired "
+                         "or removed")
 
 
 _cache: dict[str, Any] = {}
@@ -71,13 +90,18 @@ def read(folder: Path | None = None) -> dict[str, Any]:
     try:
         st = path.stat()
         stamp = (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
-    except OSError:
+    except FileNotFoundError:
         return _clean(None)
+    except OSError:
+        return _broken()
     if _cache.get("stamp") != stamp or time.time() - st.st_mtime < 2:   # a file changed a moment ago is read again
         try:
-            _cache.update(stamp=stamp, data=_clean(json.loads(path.read_text())))
+            parsed = json.loads(path.read_text())
         except (OSError, ValueError):
-            return _clean(None)
+            return _broken()
+        if not isinstance(parsed, dict):
+            return _broken()
+        _cache.update(stamp=stamp, data=_clean(parsed))
     return _cache["data"]
 
 
@@ -150,6 +174,12 @@ def effective(key: str, person: Any, folder: Path | None = None) -> Any:
     when the agent chose nothing, when the person's value changed since (their word wins), or when the stored choice is
     not a valid one for the key's bound. (`settings_registry.effective` is the name callers use.)"""
     entry = read(folder)["values"].get(key)
+    if entry is not None and not _same(entry.get("base"), person):
+        _forget(key, person, folder)       # their word wins, and it stays won: the choice is not kept to come back
+    return _in_force(entry, key, person)
+
+
+def _in_force(entry: Any, key: str, person: Any) -> Any:
     rule = _APPLY.get(key)
     if rule is None or entry is None or not _same(entry.get("base"), person):
         return person
@@ -157,6 +187,25 @@ def effective(key: str, person: Any, folder: Path | None = None) -> Any:
         return rule(entry["value"], person)
     except (TypeError, ValueError):
         return person
+
+
+def _forget(key: str, person: Any, folder: Path | None) -> None:
+    """Delete the agent's choice for `key` once the person's value is no longer the one it was made against, so that the
+    person's value going back to what it was does not bring the choice back (A to B to A). Best effort; never raises."""
+    if _a()._lock.locked():                       # a writer of this process is mid-change: the next read does it
+        return
+
+    def apply(where: Path) -> None:
+        store = read(where)
+        entry = store["values"].get(key)
+        if store.get("broken") or entry is None or _same(entry.get("base"), person):
+            return
+        _write(where, {"values": {k: v for k, v in store["values"].items() if k != key}, "changes": store["changes"],
+                       "self_change": store["self_change"]})
+    try:
+        _a()._locked(apply, folder)
+    except Exception:  # noqa: BLE001 — an unwritable record leaves the choice unapplied, which is the safe side
+        pass
 
 
 # ── the person's values, as the running process holds them (the other side of `effective`) ─────────────────────
@@ -300,6 +349,8 @@ def change(key: str, raw: Any, agent_id: str = "", turn: Any = None, gate: bool 
 
     def apply(folder: Path) -> dict[str, Any]:
         store = read(folder)
+        if store.get("broken"):
+            return no("your settings record cannot be read, so nothing is changed: tell your person (`emporia doctor`)")
         if _locked_out(key, store):
             return no("your person keeps this one: `emporia agent access NAME --self-change` says which you may change")
         now = time.time()
@@ -309,7 +360,7 @@ def change(key: str, raw: Any, agent_id: str = "", turn: Any = None, gate: bool 
         value, why = _clean_value(key, raw, person, agent_id)
         if why:
             return no(why)
-        was = effective(key, person, folder)
+        was = _in_force(store["values"].get(key), key, person)
         undo = {"entry": store["values"].get(key), "changes": list(store["changes"])}
         values = {**store["values"], key: {"value": value, "base": json.loads(json.dumps(person, default=list)), "at": now}}
         changes = [*store["changes"], {"key": key, "at": now}][-KEPT:]
@@ -330,6 +381,8 @@ def restore(key: str, undo: dict[str, Any]) -> None:
     """Put the store back as `change` found it (a later step, the relay's answer to a new name, turned the change down)."""
     def apply(folder: Path) -> None:
         store = read(folder)
+        if store.get("broken"):
+            return
         values = {k: v for k, v in store["values"].items() if k != key}
         if undo.get("entry"):
             values[key] = undo["entry"]
@@ -344,13 +397,13 @@ def revert(what: str, folder: Path) -> list[str]:
     no new changes). Returns the keys put back."""
     def apply(where: Path) -> list[str]:
         store = read(where)
+        _writable(store)
         gone = list(store["values"]) if what == "all" else [what] if what in store["values"] else []
         if gone:
             _write(where, {"values": {k: v for k, v in store["values"].items() if k not in gone},
                            "changes": store["changes"], "self_change": store["self_change"]})
         return gone
-    folder.mkdir(parents=True, exist_ok=True)
-    return apply(folder)
+    return _a()._locked(apply, folder) or []
 
 
 def set_lock(value: str, folder: Path) -> str:
@@ -363,9 +416,11 @@ def set_lock(value: str, folder: Path) -> str:
     lock: Any = word if word in ("all", "none") else keys
     if not lock or (isinstance(lock, list) and any(k not in mine for k in lock)):
         raise ValueError(f"--self-change is all, none, or a list of: {', '.join(mine)}")
-    folder.mkdir(parents=True, exist_ok=True)
-    store = read(folder)
-    _write(folder, {**store, "self_change": lock})
+    def apply(where: Path) -> None:
+        store = read(where)
+        _writable(store)
+        _write(where, {**store, "self_change": lock})
+    _a()._locked(apply, folder)
     return lock if isinstance(lock, str) else ",".join(lock)
 
 

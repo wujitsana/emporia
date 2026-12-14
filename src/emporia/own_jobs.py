@@ -123,11 +123,9 @@ def _write(folder: Path, data: dict[str, Any]) -> None:
 
 
 def _change(fn, folder: Path | None = None) -> Any:
-    """Run `fn(folder)` holding the state lock (the person's own command passes its profile's folder)."""
-    if folder is not None:
-        folder.mkdir(parents=True, exist_ok=True)
-        return fn(folder)
-    return _a()._locked(fn)
+    """Run `fn(folder)` holding the state lock (the person's own command passes its profile's folder: the same lock file
+    the agent's writes and the plugin's hook hold)."""
+    return _a()._locked(fn, folder)
 
 
 def jobs(folder: Path | None = None) -> list[dict[str, Any]]:
