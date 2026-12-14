@@ -135,7 +135,17 @@ def test_rows_whose_hermes_job_is_gone_are_pruned_when_listed(fake, monkeypatch)
 
 def test_the_job_prompt_is_fixed_and_carries_no_note():
     assert NOTE not in hermes_cron.PROMPT and "{label}" in hermes_cron.PROMPT
-    assert hermes_cron.PROMPT.startswith("[emporia-own-job v1]") and "whats_next" in hermes_cron.PROMPT
+    assert hermes_cron.PROMPT.startswith("[emporia-own-job v1]") and 'my_jobs(action="list")' in hermes_cron.PROMPT
+    assert "whats_next" not in hermes_cron.PROMPT, "the note is shown by my_jobs(list); whats_next showed an own turn nothing"
+
+
+def test_a_timed_jobs_own_turn_is_shown_its_note_marked_as_data(fake):
+    # Red before: the prompt sent the turn to whats_next, which shows reminders only, so it never saw its note.
+    timed("digest")
+    own = autonomy.Turn(True, "rounds", "own:000000000001", "k", "own")
+    listed = own_jobs.view()
+    assert listed["note"] == own_jobs.NOTE_IS_DATA and listed["jobs"][0]["label"] == "digest" and listed["jobs"][0]["note"] == NOTE
+    assert own_jobs.tool("list")["jobs"][0]["note"] == NOTE and own.kind == "own"
 
 
 def test_live_ids_reads_ids_only(tmp_path):
