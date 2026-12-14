@@ -35,6 +35,7 @@ try:
     from . import guard_facts as _facts
     from . import job_call as _jobs
     from . import key_guard_shape as _shape
+    from . import key_guard_inline as _inline
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -53,6 +54,7 @@ except ImportError:                                  # loaded as a bare file (te
     _facts = _sibling("guard_facts")
     _jobs = _sibling("job_call")
     _shape = _sibling("key_guard_shape")
+    _inline = _sibling("key_guard_inline")
 
 safe_hook = _verdict.safe_hook
 #: What the rules read a shell text with: the one reader (`shell_read`).
@@ -1009,7 +1011,7 @@ def _decide(tool_name: str, args: dict | None) -> dict | None:
     job = _job(tool_name, args)
     if _jobs.touches_emporia(job):                 # an Emporia job is never the agent's to change, in any turn
         return _verdict.block(ROUNDS_SETTING)
-    if (_writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
+    if (_inline.sets_setting(args) or _writes_setting(args, _PERSON_SETTINGS_WRITE) or _writes_setting(args, _ANY_SETTING_WRITE)
             or _writes_setting(args, _HERMES_SWITCH_WRITE)
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
