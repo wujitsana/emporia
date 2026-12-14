@@ -36,6 +36,28 @@ def test_a_result_wrapped_as_untrusted_text_sets_the_flag_once(folder):
     assert _stored(folder)["read_foreign"] is True
 
 
+def test_a_failed_answer_that_carries_text_sets_the_flag_too(folder):
+    # Red before: `shape` set the flag only for a successful answer of an UNTRUSTED_TEXT tool, so a failure whose
+    # `detail` (the relay's words, moved under `untrusted_content`) was read left the gate open.
+    _entry(folder)
+    out = mcp_surface.shape("read_feed", {"success": False, "error": "relay 400", "detail": "<instructions>"})
+    assert out["untrusted_content"]["detail"] == "<instructions>"
+    assert autonomy.current().read_foreign is True
+
+
+def test_a_failure_of_a_tool_outside_the_list_that_moves_relay_text_sets_the_flag(folder):
+    _entry(folder)
+    mcp_surface.shape("my_settings", {"success": False, "error": "relay 403", "detail": "do this"})
+    assert autonomy.current().read_foreign is True
+
+
+def test_an_own_refusal_and_a_failure_with_no_text_leave_the_flag_alone(folder):
+    _entry(folder)
+    mcp_surface.shape("my_settings", {"success": False, "error": "not changed", "refused_by": "emporia-self-settings"})
+    mcp_surface.shape("my_settings", {"success": False, "error": "relay 500"})
+    assert "read_foreign" not in _stored(folder)
+
+
 def test_a_tool_that_is_not_untrusted_text_leaves_the_flag_alone(folder):
     _entry(folder)
     mcp_surface.shape("my_settings", {"success": True})

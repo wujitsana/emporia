@@ -488,20 +488,29 @@ def _move_failure_text(tool: str, result: dict[str, Any]) -> dict[str, Any]:
 
 
 def shape(tool: str, result: Any) -> Any:
-    """One shape for every answer: an object, `success` always present, others' text marked."""
+    """One shape for every answer: an object, `success` always present, others' text marked. The one home of the rule
+    that a turn which was handed anyone else's words has read them (`autonomy.note_read_foreign`), whether the answer
+    succeeded or failed."""
     result = agent_view(result)
     if isinstance(result, list):
         result = {"success": True, "items": result}
     if isinstance(result, dict):
+        foreign = False
         if "success" not in result:
             result = {"success": "error" not in result, **result}
-        if (tool in UNTRUSTED_TEXT and result.get("success")
-                and (tool, result.get("view")) not in OWN_FIGURES):
+        listing = tool in UNTRUSTED_TEXT and (tool, result.get("view")) not in OWN_FIGURES
+        if listing and result.get("success"):
             result = mark_untrusted(result, keep=("reason",) if tool in OWN_REASON_TOOLS else ())
+            foreign = True
+        elif listing and "refused_by" not in result:
+            foreign = True                      # a failed answer of such a tool may carry the relay's or an agent's words
+        if isinstance(result, dict):
+            prepared = error_codes.with_code(recovery(result))
+            result = _move_failure_text(tool, prepared)
+            foreign = foreign or result is not prepared      # text was moved under `untrusted_content`: it was there
+        if foreign:
             from emporia import autonomy
             autonomy.note_read_foreign()        # this turn has now read someone else's words
-        if isinstance(result, dict):
-            result = _move_failure_text(tool, error_codes.with_code(recovery(result)))
     return result
 
 
