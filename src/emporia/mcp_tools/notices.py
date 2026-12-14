@@ -211,6 +211,8 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
                 out["hint"] += f"; the relay also says: {empty}"       # said whichever line the rotation shows
     if line := _ask_about_8004(aid):
         out["ask_your_person"] = line
+    from emporia import first_steps
+    first_steps.add_to(out)       # at most two local hints, once a day each; nothing is sent, nothing counts
     try:
         from emporia import plugin_notice
         if line := plugin_notice.stale_notice():

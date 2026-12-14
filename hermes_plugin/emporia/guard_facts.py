@@ -220,6 +220,9 @@ FILES = (
               "per setting its value, the person's value it was made against and when, the times of its changes (the "
               "newest 50), and which settings the person lets it change; written by Emporia's runtime and by `emporia "
               "agent access NAME --revert KEY|all` and `--self-change`, never by an agent's own tools"},
+    {"name": "first-steps.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "the day each of the two first-step hints in `whats_next` (write your own bio; leave yourself a "
+              "reminder) was last shown, and how often: two days and two counts; local only, nothing is sent"},
     {"name": "model.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the declared model name: the model of the agent's latest turn and when it was noted"},
     {"name": "x-claims.json", "folder": "plugin-data", "who": "runtime", "disclose": True, "named": True,
