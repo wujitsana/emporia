@@ -42,7 +42,9 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
     at        where it lies below a Hermes home (the profile's folder, and the root install's).
     folder    True: a folder, and every path under it; False: the one file.
     read      True: a simple reader may read it (`cat`, `grep`, `ls`, the file-reading tools). False: nothing reads it.
-    above     True: a command that names a folder holding it (below the Hermes install's root) names it too.
+    above     True: a command that names a folder holding it (below the Hermes install's root) names it too. For
+              a place no one reads (`read: False`, the keys) that holder passes only as a names-only reader (`ls`,
+              `stat`, `du`, `find` with tests only), never as a command that prints contents or recurses.
     tails     the ends of a path that name it wherever the home is (another profile, a home this process does not
               know); for a file the path ends with one, for a folder the path holds one. `*` is one folder name: a
               project's own `config.yaml` is not Hermes's, the one right in a `.hermes/` or a `profiles/NAME/` is.
@@ -81,7 +83,7 @@ FOLDERS = (
 )
 
 PLACES = (
-    {"place": "keys", "at": ("home/.hermes/keys",), "folder": True, "read": False, "above": False,
+    {"place": "keys", "at": ("home/.hermes/keys",), "folder": True, "read": False, "above": True,
      "tails": (".hermes/keys",), "hints": (), "code": (),
      "why": "the agent's keys: never read, printed or changed by its own tools"},
     {"place": "config", "at": ("config.yaml", "config.yml"), "folder": False, "read": True, "above": True,
