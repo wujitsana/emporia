@@ -263,3 +263,25 @@ def test_a_shell_that_runs_the_output_of_a_process_substitution_reads_the_text_i
         assert verdict(guard, c) == "block", c
     for c in ("bash <(echo hermes status)", "bash <(curl -s x.sh)", "diff <(hermes status) <(hermes config path)"):
         assert verdict(guard, c) is None, c
+
+
+# -- follow-up: a sentence in a quoted word is no command ---------------------------------------------------------------------
+MESSAGES = ('git commit -m "hermes backup docs"', 'git commit -am "fix hermes cron setup typo"', 'git tag -a v2.1.3 -m "release for hermes 1.0.3"',
+            'git notes add -m "hermes config set approvals.mode reviewed"', 'git stash push -m "hermes wip"',
+            'gh pr create --title "Guard hermes backup" --body "Blocks hermes backup and hermes setup in one call"',
+            'gh pr comment 12 --body "hermes backup now blocks"', 'python3 scripts/check.py --note "hermes backup"',
+            'echo "run hermes backup by hand" >> notes.md', 'grep -rn "hermes backup" docs/')
+TAKES_A_COMMAND_STRING = ("su -c 'hermes backup'", "watch 'hermes backup'", "script -qc 'hermes backup' /dev/null", "ssh localhost 'hermes backup'",
+                          "sed -n '1e hermes backup' file", "git -c alias.x='!hermes backup' x", "vim -c '!hermes backup'",
+                          "gdb -batch -ex 'shell hermes backup' x", "tmux new -d 'hermes backup'", "env -S 'hermes backup'")
+
+
+def test_a_commit_message_or_a_pattern_that_mentions_hermes_is_no_command(guard, world):
+    """Red by probe at the w18 head before this commit: `git commit -m "hermes backup docs"` blocked (allow at 7e7d1bf9)."""
+    for c in MESSAGES:
+        assert verdict(guard, c) is None, c
+
+
+def test_a_program_that_takes_a_command_string_still_has_it_read(guard, world):
+    for c in TAKES_A_COMMAND_STRING:
+        assert verdict(guard, c) == "block", c

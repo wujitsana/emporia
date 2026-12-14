@@ -331,8 +331,12 @@ def _piped_text(statements, split, depth: int, aliases, dynamic: bool):
 #: word `hermes` (or a path ending in it) later may be that program running it (`strace -f hermes backup`, `flock l hermes ...`,
 #: `su -c 'hermes ...'`), so it is read from that word as a Hermes call: one rule for every launcher, none of them listed.
 _NEVER_RUNS = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "ls", "which", "type", "man", "head", "tail",
-                         "wc", "file", "stat", "test", "[", "cd", "pwd", "true", "false", "pgrep", "pkill", "killall", "whereis"})
-_GIT_READS = frozenset({"log", "show", "diff", "grep"})
+                         "wc", "file", "stat", "test", "[", "cd", "pwd", "true", "false", "pgrep", "pkill", "killall", "whereis", "gh"})
+_GIT_READS = frozenset({"log", "show", "diff", "grep", "commit", "tag", "notes", "blame", "status"})
+#: Programs that take a command string as one word and run it: a quoted word with blanks in it is shell text only after one of these (or
+#: after a wrapper, `watch 'hermes status'`). Anywhere else (a commit message, a search pattern) it is a sentence.
+_TAKES_COMMAND = frozenset({"su", "script", "ssh", "sed", "vim", "vi", "nvim", "gdb", "parallel", "tmux", "screen", "at", "xargs",
+                            "watch", "runuser", "doas", "busybox", "flock", "env", "timeout", "nohup", "setsid", "unbuffer", "git"})
 #: The value of these options is a user or group name (`journalctl -u hermes`, `runuser -u hermes -- ...`), not a command. A `hermes` with
 #: nothing after it is a name too (`systemctl restart hermes`, `docker compose up hermes`): a program that had a tty could start a chat
 #: with it, and a tool call has none.
@@ -365,8 +369,11 @@ def _launched(stmt: str, words: list[str], i: int, split, depth: int, aliases, d
         return
     for k in places:
         yield from _with_unknown(stmt, words[k + 1:])
+    head = words[i].rsplit("/", 1)[-1] if i < len(words) else ""
+    if i < len(words) and head not in _TAKES_COMMAND and " " not in words[i]:
+        return                                   # a sentence after an ordinary program (a commit message, a pattern) is no command
     for w in words[0 if i >= len(words) else i:][:64]:
-        if " " in w and "hermes" in w and len(w) <= 20000:
+        if " " in w and "hermes" in w and len(w) <= 20000 and not (head == "git" and "!" not in w):
             for m in itertools.islice(_HERMES_WORD.finditer(w), _WORDS_IN_WORD):
                 if w[m.end():].strip():
                     yield from _hermes_calls(_statements(w[m.start():], split), split, depth + 1, aliases, dynamic, False)
