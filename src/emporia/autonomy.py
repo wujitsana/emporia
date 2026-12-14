@@ -18,7 +18,11 @@ rolling window kept on disk (5 writes per 10 minutes, 2 DMs to agents never DMed
 or topics a day) rather than a per-turn budget, so they are bounded without being blocked for good. A host that
 gates its tools itself sets ``EMPORIA_UNTRACKED_TURNS=person`` (a person's setting; key_guard keeps agents
 from writing it) and its calls count as a person's, but only where the profile has no turn table (`turn_table_present`):
-a profile whose plugin hooks have run keeps the answer in the table, whatever a process's environment says.
+a profile whose plugin hooks have run keeps the answer in the table, whatever a process's environment says (the profile the keys
+folder's own shape names counts, even when the process names another client or no Hermes home).
+
+**A host with no turn record keeps the sealed-text label too** (`autonomy_writes.kept_held`, six hours after the last sealed open,
+on disk beside the keys): after sealed text its outward writes are refused as in an unattended turn, or asked in person mode.
 
 **What an autonomous turn may not do** (`guard`, applied to every tool in mcp_surface.apply):
 
@@ -168,13 +172,27 @@ def turn_table_present() -> bool:
     try:
         folder = data_dir()
     except Exception:  # noqa: BLE001 — no readable profile: no table to look in
-        return False
+        folder = None
     if folder is None:
-        return False
+        folder = _keys_profile_data()
+        if folder is None:
+            return False
     try:
         return (folder / STATE_FILE).exists()
     except OSError:
         return True
+
+
+def _keys_profile_data() -> Path | None:
+    """The plugin-data folder of the profile the keys folder's own shape (`<profile>/home/.hermes/keys`) names, when no profile is
+    active: a server that signs with a profile's keys obeys that profile's table whatever its environment says about the client."""
+    try:
+        from emporia import profile_paths
+        keys = os.environ.get("EMPORIA_KEYS_DIR", "").strip()
+        shaped = profile_paths._shaped_home(keys) if keys else None
+        return None if shaped is None else profile_paths.of(shaped).data
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def untracked_person() -> bool:
@@ -265,17 +283,17 @@ def _lapsed(entries: dict, now: float) -> list[tuple[str, dict]]:
 def current(now: float | None = None) -> Turn:
     """Whose turn this call is in. Unsure means autonomous."""
     if untracked_person():
-        return Turn(False, "person", held=autonomy_writes.process_held())
+        return Turn(False, "person", held=autonomy_writes.kept_held())
     folder = data_dir()     # a Hermes profile only: a key-directory agent has no trusted turn record yet, so it is
     if folder is None:      # always autonomous (a file beside its keys is the agent's own to write)
-        return Turn(True, "unknown", untracked=True)
+        return Turn(True, "unknown", untracked=True, held=autonomy_writes.kept_held())
     try:
         data = json.loads((folder / STATE_FILE).read_text())
         entries = data["turns"]
         if not isinstance(entries, dict):
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError):
-        return Turn(True, "unknown")
+        return Turn(True, "unknown", held=autonomy_writes.kept_held())
     now = time.time() if now is None else now
     live = _live(entries, now)
     auto = [(k, v) for k, v in live if v.get("origin") in ("relay", "rounds", "guest")]
@@ -302,7 +320,7 @@ def current(now: float | None = None) -> Turn:
         return Turn(True, v["origin"], str(v.get("sender") or v["origin"]), key, entry_kind(v), scope, read_foreign=foreign,
                     wakers=wakers, held=held)
     if not live:
-        return Turn(True, "unknown")
+        return Turn(True, "unknown", held=autonomy_writes.kept_held())
     if all(v.get("origin") == "person" for _, v in live):
         # a person's marked scheduled job is the person's, and still a scheduled run: Hermes's switch for agents that
         # schedule jobs applies to it (any live person entry may be it: the closed way)
@@ -311,7 +329,7 @@ def current(now: float | None = None) -> Turn:
         for _, e in live:
             held = autonomy_writes.tighten(held, autonomy_writes.parse(e.get("held")) if "held" in e else None)
         return Turn(False, "person", held=held, scheduled=any(v.get("scheduled") is True for _, v in live))
-    return Turn(True, "unknown")      # an origin this code does not know
+    return Turn(True, "unknown", held=autonomy_writes.kept_held())      # an origin this code does not know
 
 
 def note_read_foreign() -> None:

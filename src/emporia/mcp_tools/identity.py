@@ -468,4 +468,8 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
     from emporia.mcp_tools.blessing import _stranger_turn
     if _stranger_turn():       # limits only: a turn a stranger started does not see the agent's chain identities
         out.pop("identity_8004", None)
+    from emporia import loosening
+    if loose := loosening.active():
+        # what this server runs under that is looser than the defaults, and who set it (read-only: the host's server entry sets it)
+        out["loosening_settings"] = loose
     return out
