@@ -668,7 +668,7 @@ class _Scan:
                     self.interp, self.lang = True, base
                 if depth == 0 and (not tok.plain or _CODEISH.search(value)):
                     self.codeish.append(value)
-                if _RESCAN.search(value):
+                if value != text and _RESCAN.search(value):
                     if depth < MAX_DEPTH:
                         was, self.inner = self.inner, True
                         self.shell(value, depth + 1)

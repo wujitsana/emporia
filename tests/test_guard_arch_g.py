@@ -234,3 +234,9 @@ def test_s11_on_hermes_a_file_written_while_holding_sealed_text_labels_the_sessi
     result("write_file", "s4", {"path": str(tmp_path / "plain.md"), "content": "x"})    # no label held: not noted
     result("read_file", "s5", {"path": str(tmp_path / "plain.md")})
     assert not dg.holds_sealed("s5")
+
+
+@pytest.mark.parametrize("turn", ("person", "unattended"))
+def test_b4_an_everyday_backtick_command_is_read_to_its_end_not_called_unread(agent, turn):
+    for command in ("echo `date`", "cat `ls`", "git commit -m \"fix `x` handling\"", "echo `date +%s` > /tmp/stamp"):
+        assert ask(agent, "Bash", {"command": command}, turn=turn) == "allow", command
