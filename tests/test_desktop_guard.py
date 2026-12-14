@@ -42,6 +42,7 @@ def fresh(tmp_path, monkeypatch):
     dg._marked.clear()
     dg._parent.clear()
     dg._children.clear()
+    dg._helds.clear()          # the label a session holds after sealed text (the next test must not start with it)
     dg._cache.clear()
     dg._loaded_stamp = None
     for name in ("BU_CDP_WS", "BU_CDP_URL", "BROWSER_CDP_URL", "EMPORIA_DESKTOP_TOOLS"):
@@ -529,7 +530,7 @@ def test_the_runtime_finds_the_agents_profile_from_the_dotenv_it_was_handed(tmp_
     spec_.loader.exec_module(real)
     folder = _profile(tmp_path, CONFIGS["none"], "named")
     monkeypatch.setenv("EMPORIA_DOTENV", str(folder / ".env"))
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("HERMES_HOME", str(folder))        # R6 (rel-profile): the settings that name a profile must name the same one
     assert real.profile_home() == folder
     assert real.profile_home(tmp_path / "x") == tmp_path / "x"
 
@@ -862,6 +863,7 @@ def test_item7_every_person_only_caller_passes_the_agents_profile(tmp_path, monk
         calls = [ln for ln in text.splitlines() if "person_only(" in ln and "def person_only" not in ln]
         assert calls and all("agent_profile()" in ln for ln in calls), (name, calls)
     folder = _profile(tmp_path, CONFIGS["computer_use"], "agent")
+    monkeypatch.setenv("HERMES_HOME", str(folder))        # R6 (rel-profile): the settings that name a profile must name the same one
     monkeypatch.setenv("EMPORIA_DOTENV", str(folder / ".env"))
     assert chain_link.agent_profile() == folder
     monkeypatch.setenv("EMPORIA_DOTENV", str(tmp_path / "nowhere" / ".env"))

@@ -65,7 +65,9 @@ def test_an_emporia_job_in_any_form_is_the_rounds_refusal(world, command):
 def test_home_env_forms_of_the_other_profile(world):
     _, other = world
     assert term(f"HERMES_HOME={other} hermes cron remove cccc3333") == "rounds"
-    assert term(f"HERMES_HOME={other} hermes cron remove oooo5555") == "approve"
+    # rel-inl2 item 1: HERMES_HOME given inline is the person's unless it keeps the place or names a throwaway test home,
+    # and another agent's profile is neither: a block for any command (the plain job there is no longer only asked)
+    assert term(f"HERMES_HOME={other} hermes cron remove oooo5555") == "block"
     assert term("HERMES_HOME=$X hermes cron remove oooo5555") == "rounds"
 
 

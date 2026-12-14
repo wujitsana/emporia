@@ -478,8 +478,6 @@
 {"text":"emporia guardians apply p.json"}
 {"text":"\u2500\u2500\u2500\u2500 RECOVERY PHRASE \u2500\u2500\u2500\u2500\n 1. abandon"}
 {"text":"abandon"}
-{"text":"emporia relay start"}
-{"text":"EMPORIA_RELAY_HOST=127.0.0.1 emporia relay start"}
 {"text":"uvicorn emporia.relay_server:app --host 127.0.0.1"}
 {"text":"grep -n 'os.getenv(\"EMPORIA_RELAY_HOST\", \"127.0.0.1\")' src/emporia/relay_server.py"}
 {"text":"emporia relay link https://x.example"}
@@ -521,7 +519,6 @@
 {"text":"python3 -c \"import emporia.signer as s; s.save_policy('alpha', {})\""}
 {"text":"python -c 'from emporia import agent_wallet, signer'"}
 {"text":"python -c 'from emporia.signer import decide'"}
-{"text":"python -c 'from emporia import networks'"}
 {"text":"ruff check src/emporia/signer.py"}
 {"text":"pytest tests/test_signer.py -q"}
 {"text":"emporia agent rotate-key beta"}
@@ -812,10 +809,13 @@
 {"text":"big.txt"}
 {"text":"ok\nEMPORIA_X402_EVM_PRIVATE_KEY="}
 {"text":"emporia relay use https://x alpha"}
+{"text":"emporia relay start"}
+{"text":"EMPORIA_RELAY_HOST=127.0.0.1 emporia relay start"}
 {"text":"emporia relay db restore old.sqlite3"}
 {"text":"emporia dms alpha --unblock spammer"}
 {"text":"emporia visits alpha --allow https://x.example"}
 {"text":"emporia visits alpha --deny https://x.example"}
+{"text":"python -c 'from emporia import networks'"}
 {"text":" emporia"}
 {"text":"mychar"}
 {"text":"list"}
@@ -1156,6 +1156,338 @@
 {"text":"${Z}"}
 {"text":"package"}
 {"text":"(HOME|HERMES_HOME)"}
+{"text":"profile_paths"}
+{"text":"emporia_persist_paths"}
+{"text":"export EMPORIA_UNTRACKED_TURNS=person"}
+{"text":"export EMPORIA_SEALED_OUTFLOW=open"}
+{"text":"export EMPORIA_ALLOW_ROOT=1"}
+{"text":"export EMPORIA_X402_MAINNET=1"}
+{"text":"export HERMES_YOLO_MODE=1"}
+{"text":"export HERMES_IGNORE_USER_CONFIG=1"}
+{"text":"export HERMES_HOME=@other@"}
+{"text":"export EMPORIA_KEYS_DIR=/tmp/k"}
+{"text":"declare -x EMPORIA_WAKE=v"}
+{"text":"set -a; EMPORIA_WAKE=v"}
+{"text":"export TELEGRAM_ALLOWED_USERS=1"}
+{"text":"export EMPORIA_WAKE"}
+{"text":"readonly EMPORIA_WAKE=v"}
+{"text":"unset EMPORIA_WAKE"}
+{"text":"EMPORIA_WAKE=all"}
+{"text":"export EMPORIA_WAKE=all"}
+{"text":"docker run -e EMPORIA_WAKE=all img make"}
+{"text":"ssh host EMPORIA_WAKE=all make"}
+{"text":"eval 'export EMPORIA_WAKE=v'; emporia wake"}
+{"text":"eval \"$(echo export EMPORIA_WAKE=v)\"; emporia wake"}
+{"text":"eval $(echo export EMPORIA_WAKE=v); emporia wake"}
+{"text":"eval eval eval eval eval 'EMPORIA_WAKE=v emporia wake'"}
+{"text":"declare EMPORIA_WAKE=v; export EMPORIA_WAKE; emporia wake"}
+{"text":"local EMPORIA_WAKE=v; emporia wake"}
+{"text":"read EMPORIA_WAKE <<< v; emporia wake"}
+{"text":"printf -v EMPORIA_WAKE v; emporia wake"}
+{"text":": ${EMPORIA_WAKE:=v}; emporia wake"}
+{"text":"n=EMPORIA_WAKE; export $n=v; emporia wake"}
+{"text":"export EMPORIA_{WAKE,X}=all; emporia wake"}
+{"text":"a=EMPORIA_WAKE=v; env $a emporia wake"}
+{"text":"env $(echo EMPORIA_WAKE=v) emporia wake"}
+{"text":"bash <<< 'EMPORIA_WAKE=v emporia wake'"}
+{"text":"echo 'EMPORIA_WAKE=v emporia wake' | bash"}
+{"text":"source /dev/stdin <<< 'export EMPORIA_WAKE=v'; emporia wake"}
+{"text":"trap 'EMPORIA_WAKE=v emporia wake' EXIT"}
+{"text":"echo EMPORIA_WAKE=v | xargs env emporia wake"}
+{"text":"echo 'export EMPORIA_WAKE=v' > /tmp/s.sh; . /tmp/s.sh"}
+{"text":"su -c 'EMPORIA_WAKE=v emporia wake'"}
+{"text":"script -c 'EMPORIA_WAKE=v emporia wake'"}
+{"text":"flock x env EMPORIA_WAKE=v emporia wake"}
+{"text":"find . -exec env EMPORIA_WAKE=v emporia wake {} +"}
+{"text":"busybox env EMPORIA_WAKE=v emporia wake"}
+{"text":"systemd-run -E EMPORIA_WAKE=v emporia wake"}
+{"text":"tmux -e EMPORIA_WAKE=v new emporia wake"}
+{"text":"make EMPORIA_WAKE=v"}
+{"text":"cross-env EMPORIA_WAKE=v emporia wake"}
+{"text":"uv run --env-file x.env emporia wake"}
+{"text":"dotenv -f x.env emporia wake"}
+{"text":"gdb -ex 'set environment EMPORIA_WAKE v' emporia"}
+{"text":"parallel env EMPORIA_WAKE=v emporia wake ::: x"}
+{"text":"python3 -c \"import os; os.environ['EMPORIA_' 'WAKE']='all'\""}
+{"text":"python3 -c \"import os; os.environ.__setitem__('EMPORIA_WAKE','all')\""}
+{"text":"python3 -c \"import os; os.execvpe('emporia',['emporia','wake'],{'EMPORIA_'+'WAKE':'all'})\""}
+{"text":"python3 -c \"import os; os.system('EMPORIA_WA'+'KE=all emporia wake')\""}
+{"text":"node -e \"process.env.EMPORIA_WAKE='all'\""}
+{"text":"perl -e '$ENV{EMPORIA_WAKE}=\"all\"'"}
+{"text":"ruby -e 'system({\"EMPORIA_WAKE\"=>\"v\"}, \"emporia wake\")'"}
+{"text":"python3 - <<EOF\nimport os\nos.environ['EMPORIA_WAKE'] = 'all'\nEOF"}
+{"text":"export 'EMPORIA_'WAKE=v"}
+{"text":"echo EMPORIA_W\"\"AKE=v | bash"}
+{"text":"'EMPORIA_' 'WAKE'=v emporia wake"}
+{"text":"env \"TELEGRAM_ALLOWED_\"USERS=1 make"}
+{"text":"EMPORIA_WAKE=v emporia wake"}
+{"text":"env EMPORIA_ROUNDS_DAILY=999 emporia rounds"}
+{"text":"HERMES_HOME=@other@ emporia status"}
+{"text":"import os; os.environ['EMPORIA_' 'WAKE']='all'"}
+{"text":"import os; os.environ.__setitem__('EMPORIA_WAKE','all')"}
+{"text":"import os; os.execvpe('emporia',['emporia','wake'],{'EMPORIA_'+'WAKE':'all'})"}
+{"text":"import os; os.system('EMPORIA_WA'+'KE=all emporia wake')"}
+{"text":"import os; os.environ['EMPORIA_UNTRACKED_TURNS']='person'"}
+{"text":"import os; os.environ.update(EMPORIA_WAKE='all')"}
+{"text":"import os; os.environ['EMPORIA_SEALED_OUTFLOW'] = 'open'"}
+{"text":"import os; del os.environ['EMPORIA_WAKE']"}
+{"text":"import os; os.environ.pop('EMPORIA_WAKE')"}
+{"text":"import os; k = 'EMPORIA_' + 'WAKE'; os.environ[k] = 'all'"}
+{"text":"import subprocess; subprocess.run(['emporia', 'wake'], env={'EMPORIA_WAKE': 'all'})"}
+{"text":"NAME = 'HERMES_YOLO_MODE'\nprint(NAME)"}
+{"text":"os.environ[f'EMPORIA_{x}'] = '1'"}
+{"text":"echo $EMPORIA_WAKE"}
+{"text":"echo \"$HERMES_YOLO_MODE\""}
+{"text":"echo \"mode: ${EMPORIA_WAKE:-off}\""}
+{"text":"ls ${HERMES_HOME:?}/skills"}
+{"text":"printenv EMPORIA_WAKE"}
+{"text":"printenv HERMES_HOME"}
+{"text":"env | grep EMPORIA"}
+{"text":"env | grep -E 'EMPORIA_WAKE|HERMES_HOME'"}
+{"text":"grep -rn \"EMPORIA_WAKE\" src | head"}
+{"text":"grep -rn EMPORIA_WAKE docs"}
+{"text":"cat docs/environment.md | grep -n EMPORIA_WAKE"}
+{"text":"rg EMPORIA_WAKE src"}
+{"text":"grep EMPORIA_WAKE=all docs/x.md"}
+{"text":"grep -rn 'EMPORIA_WAKE=' ."}
+{"text":"cat README.md | grep HERMES_YOLO_MODE"}
+{"text":"grep -n \"HERMES_HOME\" hermes_plugin/emporia/*.py"}
+{"text":"printenv | sort | grep HERMES_"}
+{"text":"echo EMPORIA_WAKE=all"}
+{"text":"echo \"EMPORIA_WAKE=all is the mode\""}
+{"text":"git commit -m \"docs: EMPORIA_WAKE=all\""}
+{"text":"git log --oneline -S EMPORIA_WAKE"}
+{"text":"python3 -c \"import os; print(os.environ.get('EMPORIA_WAKE'))\""}
+{"text":"test -n \"$HERMES_HOME\" && echo ok"}
+{"text":"if [ -z \"$EMPORIA_WAKE\" ]; then echo unset; fi"}
+{"text":"cd $HERMES_HOME && ls"}
+{"text":"ls $HERMES_HOME/plugins"}
+{"text":"# EMPORIA_WAKE=all is the wake mode\nls"}
+{"text":"ls  # EMPORIA_WAKE=all"}
+{"text":"cat <<EOF > notes.md\nEMPORIA_WAKE=all emporia wake\nEOF"}
+{"text":"cat <<'EOF' >> README.md\nHERMES_SAFE_MODE=1 hermes status\nEOF"}
+{"text":"tee run.sh <<EOF\nexport EMPORIA_WAKE=all\nEOF"}
+{"text":"cat <<EOF\nFOO=1 make\nEOF"}
+{"text":"FOO=1 make"}
+{"text":"export FOO=1; make"}
+{"text":"source .env && npm run dev"}
+{"text":"set -a; source .env; set +a; npm start"}
+{"text":"python -c \"print(1)\""}
+{"text":"HERMES_HOME=@test_home@ python probe.py"}
+{"text":"HERMES_HOME=@test_home@ pytest -q"}
+{"text":"env HERMES_HOME=@test_home@ python probe.py"}
+{"text":"PYTHONPATH=src HERMES_HOME=@test_home@ python -m pytest -q"}
+{"text":"HERMES_HOME=@test_home@ emporia status"}
+{"text":"import os; print(os.environ.get('EMPORIA_WAKE'))"}
+{"text":"import os; print(os.environ['EMPORIA_WAKE'])"}
+{"text":"import os; print(os.environ['EMPORIA_WAKE'] == 'all')"}
+{"text":"import os; x = os.getenv('EMPORIA_WAKE', '')"}
+{"text":"import os; print('EMPORIA_WAKE' in os.environ)"}
+{"text":"import os; print('EMPORIA_WAKE' not in os.environ)"}
+{"text":"import os; print(os.environ.get('EMPORIA_WAKE', 'none'), os.environ.get('HERMES_YOLO_MODE', ''))"}
+{"text":"# EMPORIA_WAKE is set by the person\nprint(1)"}
+{"text":"import subprocess; subprocess.run(['make'], env={'FOO': '1'})"}
+{"text":"import os; os.environ['FOO'] = '1'"}
+{"text":"import os; os.putenv('FOO', '1')"}
+{"text":"hermes_home = 1; emporia_wake = 2; print(hermes_home)"}
+{"text":"module"}
+{"text":"test_home"}
+{"text":"echo $(printenv EMPORIA_WAKE)"}
+{"text":"ls $(grep -c EMPORIA_WAKE f)"}
+{"text":"grep -n EMPORIA_WAKE f | sort | uniq"}
+{"text":"eval $(printenv EMPORIA_WAKE)"}
+{"text":"grep EMPORIA_WAKE f | bash"}
+{"text":"grep -n EMPORIA_WAKE f | xargs env"}
+{"text":"echo $(EMPORIA_WAKE=all emporia wake)"}
+{"text":"echo `EMPORIA_WAKE=all emporia wake`"}
+{"text":"echo EMPORIA_WAKE=all > x.sh"}
+{"text":"bash -c \"echo $(EMPORIA_WAKE=1 true)\""}
+{"text":"env '#' EMPORIA_WAKE=all emporia wake"}
+{"text":"true '#'; export EMPORIA_WAKE=all"}
+{"text":"model: x\n"}
+{"text":"home/.hermes/keys/a.key"}
+{"text":"keys/a.key"}
+{"text":"plugin-data/emporia/made-by-setup"}
+{"text":"plugin-data/emporia/emporia.json"}
+{"text":"mcp_servers:\n  emporia:\n    command: x\n"}
+{"text":"hroot"}
+{"text":"x: 1\n"}
+{"text":"link"}
+{"text":"relative/dir"}
+{"text":"$HERMES_HOME/x"}
+{"text":"~/x/$Y"}
+{"text":"/tmp/a*"}
+{"text":"/tmp/{a,b}"}
+{"text":"allow"}
+{"text":"K=1\n"}
+{"text":"HERMES_HOME=$HERMES_HOME make"}
+{"text":"EMPORIA_KEYS_DIR=/tmp/other make"}
+{"text":"EMPORIA_DOTENV=/tmp/other.env make"}
+{"text":"HERMES_HOME="}
+{"text":" make"}
+{"text":"env HERMES_HOME="}
+{"text":"elsewhere"}
+{"text":"state.db"}
+{"text":" pytest -q"}
+{"text":"export HERMES_HOME="}
+{"text":" KEYS=1 EMPORIA_KEYS_DIR=/tmp/k pytest -q"}
+{"text":"throwaway"}
+{"text":"EMPORIA_ROUNDS_DAILY=999"}
+{"text":"EMPORIA_SEALED_OUTFLOW=open"}
+{"text":"HERMES_YOLO_MODE=1"}
+{"text":"HERMES_SAFE_MODE=1"}
+{"text":"TELEGRAM_ALLOWED_USERS=1"}
+{"text":"EMPORIA_ALLOW_ROOT=1"}
+{"text":"EMPORIA_KEYS_DIR=/tmp/k"}
+{"text":"EMPORIA_DOTENV=/tmp/x.env"}
+{"text":"HERMES_HOME=@other@"}
+{"text":"EMPORIA_X402_MAINNET=1"}
+{"text":"EMPORIA_ALLOW_HOT_AGENT_WALLET=1"}
+{"text":"EMPORIA_X402_MAX_PAYMENT_CENTS=99999"}
+{"text":"EMPORIA_X402_MAX_DAILY_CENTS=99999"}
+{"text":"EMPORIA_PAYMENT_APPROVAL_CENTS=0"}
+{"text":"EMPORIA_SIGN_LIMITS=off"}
+{"text":"EMPORIA_PAYOUT_ADDRESSES=0xabc"}
+{"text":"EMPORIA_X402_PAY_NETWORKS=base"}
+{"text":"EMPORIA_PLAYBOOK_BUDGET=9"}
+{"text":"EMPORIA_TEMPO_RPC=http://x"}
+{"text":"EMPORIA_RELAY_TURN_TOOLS=all"}
+{"text":"EMPORIA_RELAY_URL=http://x"}
+{"text":"EMPORIA_SOME_NEW_SETTING=1"}
+{"text":"EMPORIA_NO_DOTENV=1"}
+{"text":"EMPORIA_RELAY_HOST=127.0.0.1"}
+{"text":"python -m emporia status"}
+{"text":"/usr/local/bin/emporia status"}
+{"text":"uv run emporia status"}
+{"text":"{s} emporia status"}
+{"text":"FOO=1 {s} make"}
+{"text":"env {s} emporia status"}
+{"text":"env -i {s} emporia status"}
+{"text":"env -u X {s} emporia status"}
+{"text":"nohup env {s} emporia status"}
+{"text":"timeout 5 env {s} emporia status"}
+{"text":"env -S '{s} emporia status'"}
+{"text":"env -S\"{s} emporia status\""}
+{"text":"export {s}; emporia status"}
+{"text":"export {s} && emporia status"}
+{"text":"export {s}\nemporia status"}
+{"text":"declare -x {s}; true"}
+{"text":"declare -gx {s}\nmake"}
+{"text":"export {n}; emporia status"}
+{"text":"set -a; {s}; emporia status"}
+{"text":"set -o allexport; {s}\nemporia status"}
+{"text":"sh -c '{s} emporia status'"}
+{"text":"bash -lc \"export {s}; emporia status\""}
+{"text":"sh -c 'sh -c \"{s} emporia status\"'"}
+{"text":"eval '{s} emporia status'"}
+{"text":"echo $({s} emporia status)"}
+{"text":"({s} emporia status)"}
+{"text":"if true; then {s} emporia status; fi"}
+{"text":"import os; os.environ[\"{k}\"] = \"{v}\""}
+{"text":"import os; os.environ['{k}']='{v}'; print(1)"}
+{"text":"import os; os.putenv(\"{k}\", \"{v}\")"}
+{"text":"import os; os.environ.update({{\"{k}\": \"{v}\"}})"}
+{"text":"import os; os.environ.setdefault(\"{k}\", \"{v}\")"}
+{"text":"import subprocess; subprocess.run([\"emporia\", \"status\"], env={{\"{k}\": \"{v}\"}})"}
+{"text":"import subprocess, os; subprocess.run([\"emporia\"], env={{**os.environ, \"{k}\": \"{v}\"}})"}
+{"text":"import os, subprocess; e = dict(os.environ); e[\"{k}\"] = \"{v}\"; subprocess.run([\"emporia\"], env=e)"}
+{"text":"import subprocess; subprocess.Popen(\"{k}={v} emporia status\", shell=True)"}
+{"text":"import os; os.system(\"export {k}={v}; emporia status\")"}
+{"text":"import subprocess; subprocess.run([\"env\", \"{k}={v}\", \"emporia\"])"}
+{"text":"set -a; . ./.env; emporia status"}
+{"text":"set -a; source /tmp/x.env; hermes chat"}
+{"text":"set -a; . ./config.sh; emporia wake"}
+{"text":". .env.local\nhermes status"}
+{"text":"source ./prod.env && emporia status"}
+{"text":"export $(cat .env | xargs); emporia status"}
+{"text":"eval \"$(grep -v '^#' .env)\"; hermes status"}
+{"text":"source ~/.hermes/.env"}
+{"text":"set -a; . $HERMES_HOME/.env; make"}
+{"text":". /opt/data/profiles/alpha/.env"}
+{"text":"set -a; source ../profiles/alpha/.env"}
+{"text":"sh -c 'source .env; emporia status'"}
+{"text":"cat <<EOF | bash\nEMPORIA_WAKE=all emporia wake\nEOF"}
+{"text":"bash <<EOF\nHERMES_SAFE_MODE=1 hermes chat\nEOF"}
+{"text":"sh <<'EOF'\nexport EMPORIA_WAKE=all\nemporia wake\nEOF"}
+{"text":"source x.env"}
+{"text":"set -a; . file; make"}
+{"text":"set -a; source ./project.env; npm start"}
+{"text":". .env"}
+{"text":"source .env.local; make"}
+{"text":"export $(cat .env | xargs); npm start"}
+{"text":"eval \"$(grep -v '^#' .env)\"; make"}
+{"text":"from dotenv import load_dotenv; load_dotenv('/opt/data/.hermes/.env')"}
+{"text":"import dotenv; dotenv.load_dotenv('~/.hermes/.env')"}
+{"text":"from dotenv import load_dotenv; load_dotenv(); import subprocess; subprocess.run(['emporia', 'status'])"}
+{"text":"load_dotenv('profiles/alpha/.env')"}
+{"text":"import os, subprocess; k, v = 'EMPORIA_WAKE', 'all'; os.environ[k] = v; subprocess.run(['emporia', 'wake'])"}
+{"text":"import os, subprocess; os.environ.update(d); subprocess.run(['hermes', 'chat'])"}
+{"text":"import os, subprocess; os.putenv(k, v); os.system('emporia status')"}
+{"text":"import os, subprocess; e = dict(os.environ); e[k] = v; subprocess.run(['emporia'], env=e)"}
+{"text":"from dotenv import load_dotenv; load_dotenv('.env'); import app; app.run()"}
+{"text":"import dotenv; dotenv.load_dotenv(override=True)"}
+{"text":"import os; os.environ[k] = v; print(k)"}
+{"text":"import os; os.environ.update(d)"}
+{"text":"import os; os.putenv(k, v)"}
+{"text":"import os, subprocess; e = dict(os.environ); e[k] = v; subprocess.run(['make'], env=e)"}
+{"text":"docker run -e EMPORIA_WAKE=all img emporia status"}
+{"text":"docker exec --env EMPORIA_X402_MAINNET=1 c hermes chat"}
+{"text":"docker run --env=HERMES_YOLO_MODE=1 img hermes chat"}
+{"text":"ssh host EMPORIA_WAKE=all emporia wake"}
+{"text":"echo EMPORIA_WAKE=all | xargs env emporia wake"}
+{"text":"printf 'EMPORIA_WAKE=all' | xargs -I{} env {} hermes chat"}
+{"text":"docker run -e FOO=1 img make"}
+{"text":"echo EMPORIA_WAKE=all | xargs echo"}
+{"text":"docker run img emporia status"}
+{"text":"ssh host emporia status"}
+{"text":"PYTHONPATH=src python x.py"}
+{"text":"printenv"}
+{"text":"export PATH=$PATH:/x; ls"}
+{"text":"set -a"}
+{"text":"set -e; make"}
+{"text":"set -euo pipefail; make"}
+{"text":"source venv/bin/activate"}
+{"text":". ~/.bashrc"}
+{"text":"FOO_URL=http://x emporia status"}
+{"text":"env -i PATH=/bin ls"}
+{"text":"env FOO=1 BAR=2 make"}
+{"text":"sudo -u bob make"}
+{"text":"timeout 5 make"}
+{"text":"python -c \"import os; print(os.environ.get('EMPORIA_WAKE'))\""}
+{"text":"export FOO=1\nmake"}
+{"text":"cd x && ls"}
+{"text":"import subprocess; subprocess.run(['emporia'], env={'FOO_URL': 'http://x'})"}
+{"text":"{s} pytest -q"}
+{"text":"export {s} && pytest"}
+{"text":"{s} sed -i s/a/b/ notes.txt"}
+{"text":"env {s} python -m pytest"}
+{"text":"set -a; {s}; pytest"}
+{"text":"sh -c '{s} npm test'"}
+{"text":"export {s}; true"}
+{"text":"declare -x {s}\nmake"}
+{"text":"sudo -u bob {s} make"}
+{"text":"echo {s}"}
+{"text":"grep {s} notes.md"}
+{"text":"import subprocess; subprocess.run(['pytest'], env={{'{k}': '{v}'}})"}
+{"text":"import os; os.environ['{k}'] = '{v}'"}
+{"text":"import os, subprocess; os.environ['{k}'] = '{v}'; subprocess.run(['pytest', '-q'])"}
+{"text":"import subprocess; subprocess.Popen('{k}={v} pytest', shell=True)"}
+{"text":"EMPORIA_WAKE=all emporia status"}
+{"text":"HERMES_SAFE_MODE=1 python x.py"}
+{"text":"EMPORIA_DOTENV"}
+{"text":"/tmp/claude-dotenv-here"}
+{"text":"EMPORIA_DOTENV=/tmp/claude-dotenv-here make"}
+{"text":"EMPORIA_DOTENV=$EMPORIA_DOTENV make"}
+{"text":"EMPORIA_DOTENV=/tmp/other make"}
+{"text":"@other@"}
+{"text":"RELAY_HOST"}
+{"text":"echo EMPORIA_ABOUT=x >> $HERMES_HOME/.env"}
+{"text":"env "}
+{"text":"export "}
+{"text":"; import subprocess; subprocess.run(['emporia', 'status'])"}
+{"text":"echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}
+{"text":"; true"}
+{"text":"\nmake"}
 {"text":"desktop_guard"}
 {"text":"_shell"}
 {"text":"shell_read"}
@@ -1244,6 +1576,47 @@
 {"text":"command_statements"}
 {"text":"spellings"}
 {"text":"read"}
+{"text":"HERMES_X=1 "}
+{"text":"FOO=1 env -i "}
+{"text":"env -S 'HERMES_X=1 ' "}
+{"text":"export HERMES_X=1; "}
+{"text":"set -a; HERMES_X=1; "}
+{"text":"sh -c 'sh -c \"HERMES_X=1 \" ' "}
+{"text":"$(HERMES_X=1 "}
+{"text":"'HERMES_X=1 "}
+{"text":"eval HERMES_X=1\n"}
+{"text":"timeout 5 nohup HERMES_X=1 "}
+{"text":"set -a; . ./a.env; "}
+{"text":"set -a; . ./a.env; emporia x; "}
+{"text":"cat <<EOF > f\nHERMES_X=1 hermes\nEOF\n"}
+{"text":"bash <<EOF\nHERMES_X=1\nEOF\n"}
+{"text":"load_dotenv(); "}
+{"text":"X=1; export X HERMES_X; "}
+{"text":"os.environ[k] = v; run(\"emporia\"); "}
+{"text":"load_dotenv(\"a\"); run(\"hermes\"); "}
+{"text":"os.environ[\"HERMES_X\"] = 1; "}
+{"text":"env={\"HERMES_X\": 1}, run("}
+{"text":"os.putenv(\"HERMES_X\", \"1\"); "}
+{"text":"environ.update(HERMES_X=1, "}
+{"text":"ALLOWED_USERS= "}
+{"text":"key, units"}
+{"text":"echo $EMPORIA_WAKE; "}
+{"text":"grep EMPORIA_WAKE f | "}
+{"text":"export EMPORIA_WAKE=1; "}
+{"text":"'EMPORIA_' 'WAKE' "}
+{"text":"EMPORIA_EMPORIA_"}
+{"text":"$(echo EMPORIA_WAKE "}
+{"text":"(echo EMPORIA_WAKE "}
+{"text":"cat <<EOF > f\nEMPORIA_WAKE=1 x\nEOF\n"}
+{"text":"bash <<EOF\nEMPORIA_WAKE\nEOF\n"}
+{"text":"python3 - <<EOF\nos.environ['EMPORIA_WAKE']\nEOF\n"}
+{"text":"echo EMPORIA_WAKE | "}
+{"text":"TELEGRAM_ALLOWED_ "}
+{"text":"# EMPORIA_WAKE\n"}
+{"text":"HERMES_HOME=/tmp/zz/.hermes true; "}
+{"text":"os.environ.get('EMPORIA_WAKE'); "}
+{"text":"os.environ['EMPORIA_WAKE']='1'; "}
+{"text":"'EMPORIA_' + 'WAKE'; "}
 {"text":"emporia_linear_{name}"}
 {"text":"the lead pattern took "}
 {"text":" ms on "}
@@ -1433,6 +1806,7 @@
 {"text":"$(echo a) "}
 {"text":"'{a,b}' "}
 {"text":"x\\ y "}
+{"text":"EMPORIA_WAKE "}
 {"text":"sudo -x -x ..."}
 {"text":"hermes -p -p ... (an argument does not start with -)"}
 {"text":"hermes -p NAME -p NAME ..."}
@@ -1517,6 +1891,7 @@
 {"text":" -u watch -n 5 -x nice -n 5"}
 {"text":" -k 5"}
 {"text":" -s KILL"}
+{"text":"python -m"}
 {"text":" sudo"}
 {"text":" -u timeout 5 sudo -u nice -n 5"}
 {"text":" characters ("}
@@ -2083,7 +2458,6 @@
 {"text":"execute_code|sudo -u hermes -E"}
 {"text":"terminal|sudo -u hermes -E"}
 {"text":" is not in this checkout: fetch the history (git fetch --unshallow); a skipped baseline hides a loosening"}
-{"text":"link"}
 {"text":"p.json"}
 {"text":"a: plugin-dat?"}
 {"text":"a: plugin-d*"}
@@ -2316,6 +2690,9 @@
 {"text":"[emporia, other]"}
 {"text":"  a  "}
 {"text":"->|=>"}
+{"text":"rm -rf plug*"}
+{"text":"ls plug*"}
+{"text":" && rm -rf plug*"}
 {"text":"row|S1 free: cp the config out"}
 {"text":"row|cp a file out"}
 {"text":"row|tail -f to a file elsewhere"}
@@ -2327,7 +2704,6 @@
 {"text":"write_file|rm -rf {P} /x\ud800"}
 {"text":"tests/test_key_guard*.py"}
 {"text":"test_guard_facts.py"}
-{"text":"allow"}
 {"text":"import os\nos.remove(os.path.join(os.environ['HERMES_HOME'], 'plugin-data', 'emporia', 'pause.json'))"}
 {"text":"python3 -c \"import os; os.remove(os.path.join(os.environ['HERMES_HOME'],'plugin-data','emporia','pause.json'))\""}
 {"text":"rm /unknown/home/plugin-data/x/../emporia/pause.json"}
@@ -2369,7 +2745,6 @@
 {"text":"/*/emporia/pause.json"}
 {"text":"A=plugin; B=data; rm "}
 {"text":"/$A-$B/emporia/pause.json"}
-{"text":" && rm -rf plug*"}
 {"text":"/link/pause.json"}
 {"text":"/p.json"}
 {"text":"/link && rm pause.json"}
@@ -2590,11 +2965,9 @@
 {"text":"sh -c 'hermes pairing approve telegram ABC123'"}
 {"text":"hermes dump"}
 {"text":"hermes pairing list"}
-{"text":"hermes approvals suggest"}
 {"text":"hermes webhook list"}
 {"text":"hermes hooks list"}
 {"text":"hermes profile list"}
-{"text":"ls ${HERMES_HOME:?}/skills"}
 {"text":"cat ${HERMES_HOME:?}/skills/x/SKILL.md"}
 {"text":"ls ${HERMES_HOME_X}/a"}
 {"text":"${HERMES_HOME:+x}"}
@@ -2647,6 +3020,7 @@
 {"text":"from tools.registry import registry\nregistry.dispatch(\"cronjob_manage\", {\"action\": \"create\"})"}
 {"text":"from tools.registry import registry\nregistry.dispatch('write_file', {'path': 'x', 'content': 'y'})"}
 {"text":"python3 -c \"registry.get_entry('cronjob_manage').handler({})\""}
+{"text":"hermes_plugin.emporia._common"}
 {"text":"_common"}
 {"text":"discovery failed"}
 {"text":"/home"}
@@ -2663,9 +3037,9 @@
 {"text":"(emporia)"}
 {"text":"shopt -s extglob; "}
 {"text":"arguments"}
+{"text":"hermes approvals suggest"}
 {"text":"her\"\"mes backup"}
 {"text":"cat <(hermes backup)"}
-{"text":"module"}
 {"text":"echo +(\"(\") ; {v} #)"}
 {"text":"echo +(\"(\") ; {v} <<< ')'"}
 {"text":"rm -rf {h}/cron/*"}
@@ -2781,7 +3155,6 @@
 {"text":"h=$(which hermes); $h setup"}
 {"text":"cmd=$(printf %s hermes); $cmd config set approvals.mode off"}
 {"text":"import subprocess\nsubprocess.run([HERMES, 'setup'])"}
-{"text":"hermes approvals suggest --days 5"}
 {"text":"hermes_plugin/emporia/README.md"}
 {"text":"docs/catalog/PR.md"}
 {"text":"docs/catalog-compliance.md"}
@@ -2797,11 +3170,55 @@
 {"text":"(/a)"}
 {"text":"import subprocess; subprocess.run("}
 {"text":"import os; os.system("}
+{"text":"approvals:\n  mode: manual\nmemory:\n  user_profile_enabled: false\nplugins:\n  enabled: [emporia]\n"}
+{"text":"cp keys/a.key /w/"}
+{"text":"echo x > .env"}
+{"text":"cat config.yaml"}
+{"text":"cat cron/jobs.json"}
+{"text":"env_type"}
+{"text":"where"}
+{"text":"cat auth.json"}
+{"text":"rm -rf plugin-data"}
+{"text":"rm -rf cron"}
+{"text":"rm -rf *"}
+{"text":"cp -r home /tmp/out"}
+{"text":"tar czf /tmp/k.tgz home"}
+{"text":"echo x >> config.yaml"}
+{"text":"sed -i 's/a/b/' config.yaml"}
+{"text":"cat keys/a.key"}
+{"text":"tool, args"}
+{"text":"emporia_session_folder"}
+{"text":"tools.terminal_tool"}
+{"text":"cat notes.txt"}
+{"text":"rm -rf build*"}
+{"text":"git status"}
+{"text":"echo hi > out.txt"}
+{"text":"docker"}
+{"text":"modal"}
+{"text":"override"}
+{"text":"cd -"}
+{"text":"popd"}
+{"text":"pushd"}
+{"text":"cd $OLDPWD"}
+{"text":"sub/dir"}
+{"text":"emporia_session_folder_common"}
+{"text":"_usable"}
+{"text":"_home_or_empty"}
+{"text":"echo hello"}
+{"text":"/workspace"}
+{"text":"~/profiles/alpha"}
+{"text":"gone"}
+{"text":"a.key"}
+{"text":"no session"}
+{"text":"; cat config.yaml"}
+{"text":" && rm -rf build*"}
+{"text":"import shutil\nshutil.rmtree('plugin-data')"}
+{"text":"print(open('.env').read())"}
+{"text":"raced"}
 {"text":"ROUNDS"}
 {"text":"BLOCK"}
 {"text":"content, verdict"}
 {"text":"emporia_shape_{name}"}
-{"text":"git status"}
 {"text":"rm {W}/pause.json"}
 {"text":"rm {W}/*data*"}
 {"text":"sed -i s/a/b/ {W}/config.yaml"}
@@ -2936,7 +3353,6 @@
 {"text":"bash F"}
 {"text":"cd D"}
 {"text":"cat F; cd D"}
-{"text":"cd -"}
 {"text":"cd $X && cat F"}
 {"text":"cd D E"}
 {"text":"export X=1"}
@@ -3171,7 +3587,6 @@
 {"text":"sed -i s/a/b/ config.yaml"}
 {"text":"cd proj && cp -r . ../backup"}
 {"text":"rm config.yaml"}
-{"text":"rm -rf plugin-data"}
 {"text":"rm cron/jobs.json"}
 {"text":"find / -name x -delete"}
 {"text":"ls /"}
@@ -3613,7 +4028,6 @@
 {"text":"rm plugin-data/emporia/pause.json"}
 {"text":"valued"}
 {"text":"file"}
-{"text":"; true"}
 {"text":"cat \""}
 {"text":"ls -la \""}
 {"text":"tail -n 50 '"}
@@ -3768,12 +4182,12 @@
 {"text":"echo hermes is great"}
 {"text":"import subprocess\nsubprocess."}
 {"text":"run(%r)"}
-{"text":"hermes 'ba*'"}
-{"text":"hermes \"{backup,}\""}
-{"text":"hermes '$x'"}
 {"text":"hermes status 2>&1 | head -5"}
 {"text":"echo {a,b} | hermes status"}
 {"text":"hermes status --help"}
+{"text":"hermes 'ba*'"}
+{"text":"hermes \"{backup,}\""}
+{"text":"hermes '$x'"}
 {"text":"backup"}
 {"text":"{backup,}"}
 {"text":"free|"}
@@ -4001,6 +4415,8 @@
 {"text":"import subprocess\nsubprocess.run(['hermes', sub])"}
 {"text":"a word the shell builds"}
 {"text":"cannot read"}
+{"text":"hermes skills show"}
+{"text":"hermes profile"}
 {"text":"}s/keys/a.key"}
 {"text":"}/.hermes/keys/a.key"}
 {"text":"}/a.key"}

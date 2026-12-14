@@ -205,8 +205,9 @@ def test_an_agent_cannot_open_the_relay_to_other_machines(tool, args):
 
 def test_starting_a_relay_on_this_machine_asks_the_person():
     """2.1.3: `relay start` is in the ask list with `stop` and `restart`; opening it to other machines is refused above."""
-    for command in ("emporia relay start", "EMPORIA_RELAY_HOST=127.0.0.1 emporia relay start"):
-        assert guard.pre_tool_call("terminal", {"command": command})["action"] == "approve", command
+    assert guard.pre_tool_call("terminal", {"command": "emporia relay start"})["action"] == "approve"
+    # rel-inline (changes-pol.jsonl): a setting given inline in front of the CLI is the person's, so it is a block now
+    assert guard.pre_tool_call("terminal", {"command": "EMPORIA_RELAY_HOST=127.0.0.1 emporia relay start"})["action"] == "block"
 
 
 @pytest.mark.parametrize("command", [
@@ -460,9 +461,10 @@ def test_the_signers_code_called_directly_is_blocked_too():
                 "python -c 'from emporia.signer import decide'"):
         r = guard.pre_tool_call("terminal", {"command": cmd})
         assert r and r["action"] == "block", cmd
-    for fine in ("python -c 'from emporia import networks'", "ruff check src/emporia/signer.py",
-                 "pytest tests/test_signer.py -q"):
+    for fine in ("ruff check src/emporia/signer.py", "pytest tests/test_signer.py -q"):
         assert guard.pre_tool_call("terminal", {"command": fine}) is None, fine   # its source is no secret
+    # rel-inl2 runtime-in-turn: code that loads any of Emporia's runtime asks the person; the signer's alone blocks (above)
+    assert guard.pre_tool_call("terminal", {"command": "python -c 'from emporia import networks'"})["action"] == "approve"
 
 
 def test_changing_an_agents_identity_key_is_a_persons():

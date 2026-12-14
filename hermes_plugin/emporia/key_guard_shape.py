@@ -28,10 +28,12 @@ Self-contained: imports nothing from Emporia or the rest of the plugin (loaded a
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import posixpath
 import re
+import threading
 import unicodedata
 from fnmatch import fnmatchcase
 from typing import Any
@@ -434,6 +436,35 @@ _OPERATOR_FORM = re.compile(r"\$\{(?:!|(?:HOME|HERMES_HOME|EMPORIA_KEYS_DIR)(?![
 _SIMPLE_HOME = re.compile(r"\$\{(?:HOME|HERMES_HOME)\}")
 
 
+#: The profile home, asked once for a whole judgement (`named`, `simple_reader`, `judge`): a text of thousands of home variables
+#: asked `_common.home()` for each of them, and where Hermes is not importable each ask is two failed imports (1 s for 2,500).
+_ONCE = threading.local()
+
+
+def _home_text() -> str:
+    cell = getattr(_ONCE, "cell", None)
+    if cell:
+        return cell[0]
+    value = str(_common.home())
+    if cell is not None:
+        cell.append(value)
+    return value
+
+
+def _one_home(fn):
+    """`fn` with the home read once (an inner call of the judgement shares the outer one's)."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        if getattr(_ONCE, "cell", None) is not None:
+            return fn(*args, **kwargs)
+        _ONCE.cell = []
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _ONCE.cell = None
+    return run
+
+
 def _fill(piece: str) -> str:
     """A word with the home forms filled in, and every other variable as `_ANY` (before the word is cut into pieces:
     a `${A:-x}` holds a `:` of its own)."""
@@ -443,12 +474,12 @@ def _fill(piece: str) -> str:
     def operator(m: re.Match) -> str:
         if _SIMPLE_HOME.match(m.group()):
             return m.group()
-        return os.path.expanduser("~") if m.group().startswith("${HOME") else str(_common.home()) or os.path.expanduser("~")
+        return os.path.expanduser("~") if m.group().startswith("${HOME") else _home_text() or os.path.expanduser("~")
     piece = _OPERATOR_FORM.sub(operator, piece)
 
     def home(m: re.Match) -> str:
         name = m.group(1) or m.group(2)
-        value = os.path.expanduser("~") if name == "HOME" else str(_common.home())
+        value = os.path.expanduser("~") if name == "HOME" else _home_text()
         return value or _ANY
     return _UNKNOWN.sub(_ANY, _HOME_FORM.sub(home, piece))
 
@@ -648,6 +679,7 @@ class _Scan:
 
     def go_home(self) -> None:
         self.bases = [self.hint, *self.bases[1:][-2:], os.path.expanduser("~")]      # a `cd` with no folder goes home
+        self.unknown_cwd = True      # ... which is no folder this reads (the terminal's HOME may be the profile's): as `popd`, any place
 
     def move(self, target: str) -> None:
         filled = os.path.expanduser(_fill(target))
@@ -736,6 +768,7 @@ def _variants(text: str):
             yield each
 
 
+@_one_home
 def named(text: str, table: Places, cwd_hint: str = "", code: bool = False) -> frozenset[str]:
     """The places a terminal text (or, `code`, a text of code) names."""
     if not isinstance(text, str) or not text.strip():
@@ -1140,6 +1173,7 @@ def _cp_ok(words: list[_Word], table, here: str) -> bool:
     return len(ops) == 2 and "a" not in flags and table.far_only(dest) and base not in table.name_words()
 
 
+@_one_home
 def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
     """True only when the WHOLE call is a sequence (`;`, `&&`, `||`, a line end) or a pipe of statements that each
     start with a command of `READERS`, written plainly, with only the flags of its row and plain words after it.
@@ -1352,6 +1386,7 @@ def _prose_names(scan: _Scan, value: str, prose: _Scan) -> None:
         prose.hits |= _coarse(value, prose.table, "")
 
 
+@_one_home
 def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=frozenset(), readers=READ_TOOLS,
           extra_paths=()) -> frozenset[str]:
     """The places this call is refused for (empty: the rule has nothing to say).

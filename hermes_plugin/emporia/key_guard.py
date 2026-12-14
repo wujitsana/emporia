@@ -844,7 +844,9 @@ _RT_ENTRY = re.compile(r"(?<![\w.-])emporia-mcp\b")
 _RT_DYNAMIC = re.compile(r"\b(?:import_module|__import__|run_module|run_path|spec_from_file_location|SourceFileLoader|find_spec|load_module|exec_module)\b")
 _RT_SPELLED = re.compile(r"emporia|['\"]\s*\+?\s*['\"]|\b(?:chr|b64decode|fromhex|join|format|decode)\s*\(", re.I)
 _RT_PATH = re.compile(r"plugin-data/emporia/runtime|site-packages/emporia\b")
-_RT_SCRIPT = re.compile(r"(?:^|/)emporia/[\w/]*\.py\Z")
+#: A script of the package, bar the CLI's own entry files (`emporia/cli.py`, `emporia/cli/__main__.py`): started by path
+#: they are the CLI, held to its rules as `-m emporia.cli` is.
+_RT_SCRIPT = re.compile(r"(?:^|/)emporia/(?!cli(?:\.py|/__main__\.py)\Z)[\w/]*\.py\Z")
 _RT_MENTION = _named._MENTIONS
 
 

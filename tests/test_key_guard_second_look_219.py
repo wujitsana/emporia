@@ -144,7 +144,8 @@ def test_s1_every_spelling_argparse_reads_is_the_door(guard, world, text):
 
 
 def test_s1_the_reading_forms_next_to_the_doors_stay_free(guard, world):
-    for text in ("hermes dump", "hermes approvals suggest", "hermes approvals suggest --days 5", "hermes webhook list",
+    # rel-pol (changes-allow.jsonl): every `hermes approvals ...` is person-only now, so it left this list
+    for text in ("hermes dump", "hermes webhook list",
                  "hermes hooks list", "hermes profile list", "hermes pairing list"):
         assert not refused(guard, "terminal", {"command": text}), text
 

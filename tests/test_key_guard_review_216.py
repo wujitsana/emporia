@@ -660,7 +660,11 @@ BASELINES = ("7822b798", "a363659e", "52fd3f30")
 #: `sudo -u hermes -E` with nothing after it runs no command (`hermes` is the user name there): w14's compound reader
 #: stopped reading a user name as a Hermes call. Every form with a command after it still blocks (test_key_guard_w15).
 _SUDO_USER = frozenset({"execute_code|sudo -u hermes -E ", "terminal|sudo -u hermes -E ", "execute_code|sudo -u hermes -E", "terminal|sudo -u hermes -E"})
-DELIBERATE = {"7822b798": _SUDO_USER, "a363659e": _SUDO_USER, "52fd3f30": _SUDO_USER | frozenset({
+#: rel-cwd: a relative glob in a call that names no folder is read where Hermes runs it, never in the guard's own folder, so the words of
+#: test_key_guard_session_folder.py (`rm -rf plug*`, `ls plug*`) that int-217 blocked as a glob that could match `plugin-data` pass when
+#: the call's folder holds no such place (the same set tests/test_guard_corpus.py lists as _BARE_GLOBS).
+_NO_FOLDER_GLOBS = frozenset(f"{tool}|{text}" for tool in ("terminal", "execute_code") for text in ("rm -rf plug*", "ls plug*", " && rm -rf plug*"))
+DELIBERATE = {"7822b798": _SUDO_USER, "a363659e": _SUDO_USER | _NO_FOLDER_GLOBS, "52fd3f30": _SUDO_USER | frozenset({
     "row|S1 free: cp the config out", "row|cp a file out", "row|tail -f to a file elsewhere",
     "terminal|cp ~/.hermes/config.yaml /work/config.bak", "write_file|/cron/jobs.json", "write_file|/srv/x/cron/jobs.json",
     "write_file|ls /x\ud800; echo x > {C}", "write_file|perl -e 'unlink \"$h/cron/jobs.json\"'", "write_file|rm -rf {P} /x\ud800"})}

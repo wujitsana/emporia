@@ -980,21 +980,29 @@ class Script:
         return (t for t in self.tokens if isinstance(t, Word))
 
 
-def _here_body(text: str, tag: Word, strip_tabs: bool) -> str:
-    """The lines after the line that holds a here-document's tag, up to the line that is the tag alone."""
+def _here_body(text: str, tag: Word, strip_tabs: bool, unended: set | None = None) -> str:
+    """The lines after the line that holds a here-document's tag, up to the line that is the tag alone. `unended`: the
+    (tag, strip) pairs already read to the end of the text with no closing line: a later one has none either, so its body
+    is the rest of the text (a text of thousands of `<<X` lines read each line once, not once for every tag)."""
     nl = text.find("\n", tag.end)
     if nl < 0:
         return ""
-    out, pos = [], nl + 1
+    key = (tag.value, strip_tabs)
+    if unended is not None and key in unended:
+        return text[nl + 1:]
+    out, pos, closed = [], nl + 1, False
     while pos <= len(text):
         e = text.find("\n", pos)
         line = text[pos:] if e < 0 else text[pos:e]
         if (line.lstrip("\t") if strip_tabs else line) == tag.value:
+            closed = True
             break
         out.append(line)
         if e < 0:
             break
         pos = e + 1
+    if not closed and unended is not None:
+        unended.add(key)
     return "\n".join(out)
 
 
@@ -1005,6 +1013,7 @@ def build(text: str, toks: list, stray: bool) -> Script:
     loose = "shopt" in text
     cur = Statement()
     i, n = 0, len(toks)
+    unended: set = set()
     while i < n:
         tok = toks[i]
         i += 1
@@ -1028,7 +1037,7 @@ def build(text: str, toks: list, stray: bool) -> Script:
             if target is None and i < n and getattr(toks[i], "op", "") == "(":      # `<(cmd)`, `>(cmd)`: process substitution
                 opaque = True
             if tok.op in ("<<", "<<-") and target is not None:
-                red.body = _here_body(text, target, tok.op == "<<-")
+                red.body = _here_body(text, target, tok.op == "<<-", unended)
                 red.body_live = target.plain
                 opaque = True
             cur.sequence.append(red)

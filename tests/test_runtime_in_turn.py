@@ -91,9 +91,9 @@ def test_the_command_and_a_reading_of_the_code_stay_free(guard, person):
 
 
 def test_the_question_is_per_command_so_one_yes_does_not_cover_another(guard):
+    guard._no_person = lambda session_id, task_id: False       # the person's turn (the module's guard keeps what an earlier test set)
     keys = {(guard.pre_tool_call("terminal", {"command": t}) or {}).get("rule_key") for t in LOADS[:3]}
     assert len(keys) == 3 and all(k.startswith("emporia-runtime-") for k in keys)
-    guard._no_person = lambda session_id, task_id: False
     first = guard.pre_tool_call("terminal", {"command": LOADS[0]})["rule_key"]
     assert first == guard.pre_tool_call("terminal", {"command": LOADS[0]})["rule_key"]
 
