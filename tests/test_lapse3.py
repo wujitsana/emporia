@@ -46,7 +46,7 @@ def _head(i: int) -> str:
 
 
 def _move(who: str, step: int, action: str = "bid", **payload) -> dict[str, Any]:
-    return {"sender": who, "stable_id": {v: k for k, v in SEATS.items()}[who], "action": action, "step_number": step,
+    return {"sender": who, "stable_id": "s" + who.lower(), "action": action, "step_number": step,
             "payload": payload, "block_hash": _head(step + 1)}
 
 
@@ -340,7 +340,13 @@ def test_tesseract_subtracts_a_cleared_miss_from_the_relays_word():
     assert "sealed nothing" in mod.relay_word_problem(data, {})
     one = mod.relay_word_problem(data, {}, frozenset({("b", TV.D_SEAL)}))
     assert "c in round 1" in one and "b in round 1" not in one
-    assert mod.relay_word_problem(data, {}, frozenset({("b", TV.D_SEAL), ("c", TV.D_SEAL)})) == ""
+    both = frozenset({("b", TV.D_SEAL), ("c", TV.D_SEAL)})
+    assert " in round 1" not in mod.relay_word_problem(data, {}, both), "round 1 is cleared"
+    # (the fixture is read at INF: rounds 2 to 5 closed with nobody sealing, which no seat's lapse covers: the relay's word stays)
+    assert "round 2" in mod.relay_word_problem(data, {}, both)
+    every = frozenset((p, e["seal_round"]) for e in T.flow(data, T.INF)["epochs"] for p in e["silent"]) | frozenset(
+        (p, e["open_round"]) for e in T.flow(data, T.INF)["epochs"] for p in e["late"])
+    assert mod.relay_word_problem(data, {}, every) == ""
     assert "sealed nothing" in mod.relay_word_problem(data, {}, frozenset({("b", TV.D_SEAL + 1)})), "another round clears nothing"
 
 
@@ -348,7 +354,7 @@ def test_tesseract_subtracts_a_cleared_miss_from_the_relays_word():
 
 #: Every beacon game that seats three or more, and whether it reads a lapse. A new game must take a stance HERE.
 READS = {"emporia:liars-dice:v1": True, "emporia:tesseract:v1": True, "emporia:tesseract:v2": True,
-         "emporia:cv-auction:v1": False, "emporia:two-thirds:v1": False}
+         "emporia:cv-auction:v1": False}      # (Two Thirds is a pick game with no draw: not seated here, it declares nothing)
 
 
 def test_every_game_with_three_or_more_seats_takes_a_stance():
@@ -373,7 +379,9 @@ def test_tesseract_v2_names_each_missed_seal_and_open_with_its_step_and_place():
     log = _log(_move("a", 0, "seal", epoch=1), _move("b", 1, "seal", epoch=1), _move("a", 2, "open", epoch=1))
     assert [(m.seat, m.kind, m.round, m.step, m.after, m.draw) for m in mod.lapse_marks(data, ["a", "b", "c"], log)] == [
         ("c", lapse.PHASE, TV.D_SEAL, 2, 2, TV.DRAW), ("b", lapse.PHASE, TV.D_OPEN, 3, 3, TV.DRAW)]
-    assert [(m.seat, m.step, m.after) for m in mod.lapse_marks(data, ["a", "b", "c"], None)] == [("c", -1, -1), ("b", -1, -1)]
+    # (without a log every round the fixture shows closed is named, rounds 2 to 5 included: nobody acted in them)
+    assert [(m.seat, m.step, m.after) for m in mod.lapse_marks(data, ["a", "b", "c"], None) if m.epoch == 1] == [
+        ("c", -1, -1), ("b", -1, -1)]
     assert mod.lapse_marks(data, ["a", "b", "c"], _log()) == [], "nobody acted in the phase: nothing could cover it"
     assert mod.lapse_marks(data, ["a", "b"], log) == [], "two seats are not read"
     v1 = TV._table(TV.V1, who=("a",), opened=("a",))
