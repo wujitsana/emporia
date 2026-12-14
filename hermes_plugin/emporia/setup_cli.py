@@ -1202,7 +1202,19 @@ def cmd_passthrough(args: argparse.Namespace) -> int:
     if rt is None:
         print("Emporia's runtime is not installed: run `hermes emporia setup`")
         return 1
-    return _emporia(rt, args.emporia_command, *(args.cli_args or []))
+    return _behind_note(_emporia(rt, args.emporia_command, *(args.cli_args or [])))
+
+
+def _behind_note(code: int) -> int:
+    """A command that failed while the plugin has moved ahead of its runtime (an update came by itself, or the person's
+    `hermes plugins update`): the runtime may simply not know the command or option yet, so say so, with the way out.
+    The guards need no runtime and stay on; the payment tools are refused while the runtime is behind (`money_guard`)."""
+    if code:
+        stale = _stale_notice()
+        if stale:
+            print(f"  Note: this runtime is older than the plugin, so a command or option added since it was installed fails "
+                  f"here until it is updated. {stale}")
+    return code
 
 
 def register_cli(parser: argparse.ArgumentParser) -> None:

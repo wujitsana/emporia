@@ -180,7 +180,12 @@ def _cli(*args: str) -> tuple[int, str]:
     finally:
         if record is not None:
             record.unlink(missing_ok=True)      # spent already, or never used: either way it is gone
-    return done.returncode, (done.stdout or "") + (done.stderr if done.returncode else "")
+    out = (done.stdout or "") + (done.stderr if done.returncode else "")
+    if done.returncode:
+        note = setup_cli._stale_notice()
+        if note:
+            out = f"{out.rstrip()}\nThis runtime is older than the plugin, so a command it does not know yet fails here. {note}"
+    return done.returncode, out
 
 
 def _peek(what: str) -> dict | str:

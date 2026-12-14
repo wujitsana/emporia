@@ -67,6 +67,14 @@ logger = logging.getLogger(__name__)
 LINE_PROTOCOL_VERSION = 1
 BRIDGE_MODULE = "emporia.plugins.platforms.emporia.bridge"
 _MAX_BACKOFF = 60.0
+#: Notices a stopping adapter was still holding for a live turn (`turn_flight.Hold`): the bridge had already marked them read, so
+#: the relay will not send them again. The adapter that replaces it (Hermes rebuilds it when this plugin is updated, and a
+#: gateway restart starts a new one) takes them from this file and offers them again, with the time they had already waited
+#: taken off a clock notice's bound. A notice older than `HELD_KEEP_S`, or whose clock ran out, is dropped.
+HELD_FILE = "held-notices.json"
+HELD_KEEP_S = 600
+#: How long a stopping adapter reads the lines its bridge had already written before it stopped.
+DRAIN_S = 5.0
 def _utc_day(now: datetime.datetime | None = None) -> str:
     """The UTC date a non-game conversation is keyed by."""
     return (now or datetime.datetime.now(datetime.UTC)).astimezone(datetime.UTC).strftime("%Y-%m-%d")
@@ -398,6 +406,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._stopping = False
         self._run_task = asyncio.create_task(self._run(), name=f"emporia-bridge-{self.agent_id}")
         self._mark_connected()
+        with contextlib.suppress(Exception):       # what the adapter before this one held: offered again, never a stopped start
+            await self._restore_held()
         logger.info("Emporia: bridge started for %s at %s", self.agent_id, self.relay_url)
         with contextlib.suppress(Exception):   # a mark that cannot be set leaves session_facts concluding less, never more
             from . import session_facts
@@ -414,10 +424,18 @@ class EmporiaAdapter(BasePlatformAdapter):
     async def disconnect(self) -> None:
         self._stopping = True
         await self._stop_process()
+        # The bridge marked each line it wrote as read at the relay: the ones still in the pipe are read and handed on before
+        # the task is cancelled (the process is gone, so the pipe ends), and the notices held for a live turn are kept for the
+        # adapter that replaces this one. Hermes rebuilds the adapter when this plugin is updated, mid-game or not.
+        run = self._run_task
+        if run is not None and not run.done():
+            with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                await asyncio.wait_for(asyncio.shield(run), timeout=DRAIN_S)
         await cancel_task(self._run_task)
         self._run_task = None
         await cancel_task(self._hold_task)
         self._hold_task = None
+        self._save_held()
         with contextlib.suppress(Exception):
             self._release_platform_lock()
         self._mark_disconnected()
@@ -440,7 +458,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         backoff = 1.0
         while not self._stopping:
             try:
-                self._proc = await asyncio.create_subprocess_exec(
+                proc = self._proc = await asyncio.create_subprocess_exec(
                     *self._bridge_argv(),
                     env=self._bridge_env(),
                     stdin=asyncio.subprocess.DEVNULL,
@@ -450,15 +468,15 @@ class EmporiaAdapter(BasePlatformAdapter):
             except OSError as e:
                 logger.error("Emporia: could not start the bridge: %s", e)
             else:
-                stderr_task = asyncio.create_task(self._drain_stderr(self._proc))
-                got_line = await self._pump(self._proc)
-                await self._proc.wait()
+                stderr_task = asyncio.create_task(self._drain_stderr(proc))
+                got_line = await self._pump(proc)
+                await proc.wait()
                 await cancel_task(stderr_task)
                 if got_line:
                     backoff = 1.0
                 if not self._stopping:
                     logger.warning("Emporia: bridge exited with %s; restarting in %.0fs",
-                                   self._proc.returncode, backoff)
+                                   proc.returncode, backoff)
             if self._stopping:
                 return
             await asyncio.sleep(backoff)
@@ -526,7 +544,7 @@ class EmporiaAdapter(BasePlatformAdapter):
             # on x` (or `/new`, `/stop`) must not reach the gateway's command dispatch.
             allow_gateway_control=False)
         item = {"id": message_id, "frame_type": str(notice.get("frame_type") or ""),
-                "topic": str(notice.get("topic") or ""), "event": event}
+                "topic": str(notice.get("topic") or ""), "event": event, "notice": notice}
         left = notice.get("clock_left_s")
         if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0:
             item["clock_left_s"] = left       # the bridge's own read of the deadline: the hold's bound (turn_flight)
@@ -535,6 +553,67 @@ class EmporiaAdapter(BasePlatformAdapter):
         else:
             logger.info("Emporia: a %s notice waits for the turn that is running", item["frame_type"])
             self._start_release()
+
+    def _held_path(self) -> Path | None:
+        return _common.data_of(self.profile_home) / HELD_FILE if self.profile_home else None
+
+    def _save_held(self) -> None:
+        """Keep the notices still held for a live turn (`HELD_FILE`), for the adapter that replaces this one. Nothing held: the
+        file is removed (a stale one is never offered twice). A file that cannot be written loses what it would have kept."""
+        path = self._held_path()
+        if path is None:
+            return
+        waiting = [{"notice": item["notice"], "waited_s": round(waited, 1)} for waited, item in self._hold.waiting()
+                   if isinstance(item.get("notice"), dict)]
+        try:
+            if not waiting:
+                path.unlink(missing_ok=True)
+                return
+            _common.make_folder(path.parent)
+            tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps({"saved_at": time.time(), "items": waiting}), encoding="utf-8")
+            os.replace(tmp, path)
+            logger.info("Emporia: %d notice(s) held for a live turn are kept for the next adapter", len(waiting))
+        except (OSError, TypeError, ValueError):
+            logger.warning("Emporia: held notices could not be kept", exc_info=True)
+
+    def _take_held(self, now: float | None = None) -> list[dict[str, Any]]:
+        """The notices the adapter before this one kept, taken once (the file is removed first), each with the time it had
+        waited and the time the file sat taken off a clock notice's `clock_left_s`; the ones that cannot still be acted on go."""
+        path = self._held_path()
+        if path is None or not path.is_file():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            path.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            return []
+        now = time.time() if now is None else now
+        try:
+            away = max(0.0, now - float(data["saved_at"]))
+        except (KeyError, TypeError, ValueError):
+            return []
+        out = []
+        for row in data.get("items") or []:
+            notice = row.get("notice") if isinstance(row, dict) else None
+            if not isinstance(notice, dict):
+                continue
+            waited = row.get("waited_s")
+            gone = away + (waited if isinstance(waited, (int, float)) and not isinstance(waited, bool) else 0.0)
+            left = notice.get("clock_left_s")
+            if isinstance(left, (int, float)) and not isinstance(left, bool) and left >= 0:
+                if left - away <= 0:
+                    continue                  # the clock ran out while no adapter ran: a held move is no move
+                notice = {**notice, "clock_left_s": left - away}
+            elif gone >= HELD_KEEP_S:
+                continue
+            out.append(notice)
+        return out
+
+    async def _restore_held(self) -> None:
+        """Offer the notices the adapter before this one kept, through the usual gates (wake mode, limits, the hold)."""
+        for notice in self._take_held():
+            await self._dispatch(notice)
 
     def _unattended_live(self) -> bool:
         """A relay or rounds turn of this profile is live (the record `relay_turn` keeps). Unreadable: none."""

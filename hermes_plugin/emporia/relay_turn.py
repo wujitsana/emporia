@@ -564,9 +564,48 @@ def post_llm_call(session_id: str = "", task_id: str = "", **_ignored: Any) -> N
     return None
 
 
+_looked: OrderedDict[str, float] = OrderedDict()      # session id -> when the table was last asked about it (a miss)
+RECOVER_RETRY_S = 15
+
+
+def _recover(session_id: str = "", task_id: str = "") -> None:
+    """A turn that runs while Hermes reloads this plugin (an update lands: the modules are imported again and this
+    module's memory is empty) is still in the turn table file. A session with no label here is looked up there once
+    in a while: a live unattended entry (relay, rounds, a guest, a scheduled job's own turn) becomes its label again, so the
+    turn keeps the limits it began with. Never a person's entry: nothing here can prove one, and an unknown turn is
+    already the closed way (no question is put, no payment is made)."""
+    if not session_id:
+        return
+    now = time.time()
+    with _lock:
+        if session_id in _kind or session_id in _ended or session_id in _unknown_children:
+            return
+        if now - _looked.get(session_id, 0.0) < RECOVER_RETRY_S:
+            return
+        _remember_bounded(_looked, session_id, now)
+    try:
+        entry = turn_table.read(data_dir()).get("turns", {}).get(session_id)
+    except (OSError, ValueError, AttributeError):
+        return
+    if not isinstance(entry, dict) or not turn_table.is_live(entry, now):
+        return
+    origin, narrow = entry.get("origin"), entry.get("kind") or ""
+    label = narrow if origin == "rounds" and narrow in NARROWED else origin if origin in ("relay", "rounds", "guest") else ""
+    if not label:
+        return
+    with _lock:
+        if session_id in _kind:
+            return
+        _put_locked(session_id, "", label)
+        if task_id:
+            _put_locked(task_id, "", label, owner=session_id)
+    journal({"ev": "recovered", "turn": session_id[:64], "origin": origin})
+
+
 def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False) -> str:
     """"relay", "rounds", or "" (a person's turn, or none seen); with `guest`, "guest": a sender who is not the person.
     A job the agent made for itself (`own`) is held as a rounds turn: Emporia's tools only."""
+    _recover(session_id, task_id)
     with _lock:
         kinds = [_kind.get(k) for k in (session_id, task_id) if k]
     if "relay" in kinds:
@@ -1177,6 +1216,7 @@ def _verdict(tool_name: str = "", session_id: str = "", task_id: str = "", args:
     """Refuse a side-effecting tool during an autonomous turn (unless a person allowed all); and, in rounds and
     relay-started turns (never a person's own), any X command but the one verification post."""
     name = (tool_name or "").lower()
+    _recover(session_id, task_id)
     with _lock:
         halted = any(k in _halted for k in (session_id, task_id) if k)
         own = next((_kind.get(k) for k in (session_id, task_id) if k and _kind.get(k)), "")

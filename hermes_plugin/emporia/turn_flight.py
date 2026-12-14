@@ -170,6 +170,11 @@ class Hold:
     def pending(self) -> int:
         return len(self._queue)
 
+    def waiting(self) -> list[tuple[float, dict]]:
+        """(seconds waited so far, notice) of each held notice, oldest first: what a stopping adapter keeps for its successor."""
+        now = self._clock()
+        return [(max(0.0, now - at), n) for at, n in self._queue]
+
     def _settle(self, now: float) -> None:
         if self._inflight is None:
             return
