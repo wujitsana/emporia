@@ -8,6 +8,10 @@ import pytest
 from tests.helpers.plugin import load_plugin_module
 
 common = load_plugin_module("_common")
+# The test loader (tests/helpers/plugin.py) answers every loaded `_common.is_own_tool` by the prefix alone; these tests are
+# about the shipped check, which reads the profile's config and fails closed on a collision.
+SHIPPED = common._is_own_tool_shipped
+common.is_own_tool = SHIPPED
 hermes = load_plugin_module("key_guard_hermes")
 kconfig = load_plugin_module("key_guard_config")
 guard = load_plugin_module("key_guard")
@@ -75,6 +79,7 @@ def test_the_pinned_copies_agree_with_the_common_one():
 
 def test_relay_turn_exempts_only_the_real_server(tmp_path, monkeypatch):
     rt = load_plugin_module("relay_turn")
+    monkeypatch.setattr(rt, "is_own_tool", SHIPPED)
     home_with(tmp_path, monkeypatch, "mcp_servers:\n  emporia: {}\n  'emporia-': {}\n")
     monkeypatch.setattr(rt, "_setting", lambda name: "")
     rt._origin.clear()
@@ -115,6 +120,7 @@ def test_a_config_write_adding_a_colliding_server_is_refused(tmp_path, monkeypat
 
 def test_the_key_guard_treats_a_lookalike_tool_as_a_path_tool(tmp_path, monkeypatch):
     """With a colliding server configured the real tool name is no longer exempt from the folder rule."""
+    monkeypatch.setattr(guard, "is_own_tool", SHIPPED)
     home = home_with(tmp_path, monkeypatch, "mcp_servers:\n  emporia: {}\n  'emporia-': {}\n")
     data = home / "plugin-data" / "emporia"
     data.mkdir(parents=True)

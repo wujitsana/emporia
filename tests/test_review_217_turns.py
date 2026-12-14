@@ -137,10 +137,11 @@ def test_the_w9_rules_stay(plugin):
     ("display:\n  busy_input_mode: steer\n", "telegram", False),
     ("display:\n  busy_input_mode: steer\n", "cli", True),
     ("display:\n  busy_input_mode: queue\n", "telegram", True),
-    ("display:\n  busy_input_mode: interrupt\n", "telegram", True),
+    # int-218 S-10: only an explicit `queue` keeps a second sender out; Hermes's default (interrupt) is not queue-only
+    ("display:\n  busy_input_mode: interrupt\n", "telegram", False),
     ("display:\n  platforms:\n    telegram:\n      busy_input_mode: steer\n", "telegram", False),
-    ("approvals:\n  mode: manual\n", "telegram", True),
-    (": : [\n", "telegram", True),        # unreadable: the key is the person's, and a profile's config is always readable
+    ("approvals:\n  mode: manual\n", "telegram", False),     # no busy mode named: Hermes's default (interrupt), not queue
+    (": : [\n", "telegram", False),        # unreadable: not shown to be queue-only
 ])
 def test_steer_on_a_shared_platform_is_never_the_persons(plugin, tmp_path, text, platform, expected):
     pkg, turns, _ = plugin

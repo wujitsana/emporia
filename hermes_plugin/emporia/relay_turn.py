@@ -570,7 +570,8 @@ def person_turn(session_id: str = "", task_id: str = "") -> bool:
             return False
         known = kinds.get(session_id) == "person" if session_id else kinds.get(task_id) == "person"
         platform = _origin.get(session_id or task_id, "")
-    return known and not (platform not in LOCAL_PLATFORMS and steer_possible())
+    # a scheduled run takes no second sender's text (nothing is steered into it); only a job the person marked gets here
+    return known and not (platform not in LOCAL_PLATFORMS and platform != turn_kinds.CRON_PLATFORM and steer_possible())
 
 
 #: Platforms with one sender: the person's own surfaces. One set, `turn_kinds`'s (int-218 S-10). Any other (a

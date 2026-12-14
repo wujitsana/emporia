@@ -104,6 +104,7 @@ def test_only_queue_keeps_a_second_sender_out(tmp_path, monkeypatch):
 
 def test_own_tool_plugin_server_collision_and_failed_parse(tmp_path, monkeypatch):
     c = load_plugin_module("_common", "emporia_r218c_{name}")
+    c.is_own_tool = c._is_own_tool_shipped        # the loader's prefix-only stand-in is not what this test is about
     home = tmp_path / "home"
     home.mkdir()
     cfg = home / "config.yaml"

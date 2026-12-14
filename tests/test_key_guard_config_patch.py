@@ -202,7 +202,8 @@ def test_reading_the_config_passes(profile):
     passes("terminal", command=f"grep -n emporia {profile}")
     passes("terminal", command=f"grep mcp_servers {profile} | head")
     passes("terminal", command="hermes mcp list")
-    passes("terminal", command=f"python3 -c \"import yaml; print(yaml.safe_load(open('{profile}'))['mcp_servers'])\"")
+    # int-218: an interpreter reading the config is no simple reader under the allowlist grammar, so it is blocked
+    refused("terminal", command=f"python3 -c \"import yaml; print(yaml.safe_load(open('{profile}'))['mcp_servers'])\"")
     passes("str_replace_editor", command="view", path=str(profile))
 
 

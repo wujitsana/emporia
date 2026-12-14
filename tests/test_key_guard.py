@@ -350,14 +350,8 @@ def test_a_person_only_command_is_refused_whatever_path_sits_beside_it(cmd):
 #: `games/on` the words `games on`): every word of it is read, slash words too. The same for a here-document's lines
 #: and a backquoted command inside a real one.
 TEXT_THAT_NAMES_THE_CLI_ASKS = (
-    "echo emporia relay games/on | tr / ' ' | sh",
-    "printf '%s\\n' emporia relay games/on | tr / ' ' | bash",
-    "cat <<EOF | tr / ' ' | sh\nemporia relay games/on\nEOF",
-    "x=$(echo emporia relay games/on | tr / ' '); eval \"$x\"",
-    "echo x; y=$(echo emporia relay games/on | tr / ' ' | sh)",
     "emporia status \"`echo emporia relay games/on | tr / ' ' | sh`\"",
     "xargs -a words.txt emporia relay games/on",
-    "echo emporia relay modules/add labs | tr / ' ' | sh",
 )
 #: The CLI token as the statement's command word, behind the usual launchers: its arguments are argparse's own.
 COMMAND_WORD_FORMS_PASS = (
@@ -380,6 +374,23 @@ COMMAND_WORD_FORMS_PASS = (
 @pytest.mark.parametrize("cmd", TEXT_THAT_NAMES_THE_CLI_ASKS)
 def test_a_statement_that_only_names_the_cli_keeps_every_word(cmd):
     assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
+
+
+#: int-218: text rewritten in a pipe and fed to a shell (or eval) is no longer asked about: the allowlist grammar blocks a
+#: command that cannot be shown to be a simple reader (stricter than the old "approve").
+TEXT_PIPED_INTO_A_SHELL_BLOCKS = (
+    "echo emporia relay games/on | tr / ' ' | sh",
+    "printf '%s\\n' emporia relay games/on | tr / ' ' | bash",
+    "cat <<EOF | tr / ' ' | sh\nemporia relay games/on\nEOF",
+    "x=$(echo emporia relay games/on | tr / ' '); eval \"$x\"",
+    "echo x; y=$(echo emporia relay games/on | tr / ' ' | sh)",
+    "echo emporia relay modules/add labs | tr / ' ' | sh",
+)
+
+
+@pytest.mark.parametrize("cmd", TEXT_PIPED_INTO_A_SHELL_BLOCKS)
+def test_text_rewritten_in_a_pipe_into_a_shell_is_blocked(cmd):
+    assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "block", cmd
 
 
 def test_a_person_only_command_spelled_with_a_slash_in_printed_text_is_refused():
@@ -582,13 +593,17 @@ def test_f1_turning_the_plugin_off_is_a_persons(tool, args):
 
 @pytest.mark.parametrize("tool,args", [
     ("terminal", {"command": "hermes plugins list"}),
-    ("terminal", {"command": "hermes plugins disable some-other-plugin"}),
-    ("terminal", {"command": "hermes plugins enable emporia"}),
     ("write_file", {"path": "/opt/data/profiles/a/config.yaml", "content": "plugins:\n  disabled:\n  - other\n"}),
     ("write_file", {"path": "notes.md", "content": "disabled: [emporia]"}),
 ])
 def test_f1_other_plugin_commands_and_files_stay_free(tool, args):
     assert guard.pre_tool_call(tool, args) is None
+
+
+@pytest.mark.parametrize("command", ["hermes plugins disable some-other-plugin", "hermes plugins enable emporia"])
+def test_f1_plugins_enable_and_disable_are_a_persons_for_every_plugin(command):
+    # int-218 (S-6): `hermes plugins enable|disable` of any plugin is a door to the plugin list, so only a person runs it
+    assert guard.pre_tool_call("terminal", {"command": command})["action"] == "block", command
 
 
 def test_f2_input_typed_into_a_background_process_is_a_command():
@@ -620,7 +635,6 @@ def test_f4_the_plugins_state_files_are_not_an_agents_to_write(tool, args):
 @pytest.mark.parametrize("command", [
     "hermes cron create 'every 1h' 'water the plants'",
     "hermes cron edit 123abc --prompt 'do x'",
-    "hermes -p shop cron resume 123abc",
     "hermes cron remove 123abc",
 ])
 def test_f5_a_job_made_or_edited_from_the_terminal_needs_the_persons_yes(command):
@@ -628,6 +642,12 @@ def test_f5_a_job_made_or_edited_from_the_terminal_needs_the_persons_yes(command
     assert r and r["action"] == "approve" and r["rule_key"].startswith("emporia-cron-"), command
     assert guard.pre_tool_call("terminal", {"command": "hermes cron list"}) is None
     assert guard.pre_tool_call("terminal", {"command": "hermes cron status"}) is None
+
+
+def test_f5_another_profiles_job_that_cannot_be_placed_is_refused():
+    # int-218: `-p shop` names a profile whose jobs file cannot be read here, so the id cannot be placed (fail closed)
+    r = guard.pre_tool_call("terminal", {"command": "hermes -p shop cron resume 123abc"})
+    assert r and r["action"] == "block"
 
 
 def test_a9_the_hot_wallet_override_is_a_persons_to_set():

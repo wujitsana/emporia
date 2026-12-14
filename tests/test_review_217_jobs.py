@@ -142,16 +142,16 @@ def test_interpreter_is_a_risky_argument():
 def test_a_file_tool_aimed_at_the_jobs_file_is_refused(world, tool, key):
     home, _ = world
     out = guard._decide(tool, {key: str(home / "cron" / "jobs.json"), "content": "{}"})
-    assert kind(out) == "file", (tool, out)
+    assert kind(out) == "rounds", (tool, out)       # int-218: the place rule's one message (ROUNDS_SETTING) answers every write to the jobs file
 
 
 def test_a_patch_header_and_a_link_to_the_jobs_file_are_refused(world, tmp_path):
     home, _ = world
     header = "*** Begin Patch\n*** Update File: " + str(home / "cron" / "jobs.json") + "\n"
-    assert kind(guard._decide("patch", {"patch": header})) == "file"
+    assert kind(guard._decide("patch", {"patch": header})) == "rounds"        # the place rule's message, as above
     link = tmp_path / "j.json"
     os.symlink(home / "cron" / "jobs.json", link)
-    assert kind(guard._decide("write_file", {"path": str(link), "content": "{}"})) == "file"
+    assert kind(guard._decide("write_file", {"path": str(link), "content": "{}"})) == "rounds"
 
 
 def test_reading_the_jobs_file_and_writing_beside_it_is_not_refused(world):
