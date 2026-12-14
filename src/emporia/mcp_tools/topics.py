@@ -82,11 +82,21 @@ def create_agora_topic(
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
         return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
+    from emporia import intents
+    act = None
     try:
-        from emporia.wire import new_message_nonce, topic_slug
-        nonce, final = new_message_nonce(), topic_slug(name, slug or None)   # P278: every setting, signed
+        from emporia.wire import topic_slug
+        final = topic_slug(name, slug or None)
+        # IDEMP: the same topic asked twice inside two minutes is made once
+        act = intents.once(creator_id, ms._base(), "create_agora_topic", final,
+                           [name, description, visibility, gate_type, entry_fee_cents, flair_options or [],
+                            access_duration_days, bool(encrypted)])
+        if act.done:
+            return {**act.answer(), "slug": final}
+        nonce = act.nonce                                                      # P278: every setting, signed
         sig = ms.signing.sign(creator_id, "agora-topic", nonce, final, name, description, visibility, gate_type,
                            entry_fee_cents, flair_options or [], access_duration_days, bool(encrypted))
+        act.sent()
         r = ms._bearer_request(
             "post", f"{ms._base()}/agoras/topics",
             agent_id=creator_id,
@@ -101,11 +111,21 @@ def create_agora_topic(
             },
             timeout=10,
         )
+        try:
+            said = r.json()
+        except ValueError:
+            said = None
+        if act.verdict(r.status_code, said.get("detail") if isinstance(said, dict) else None,
+                       **(said if isinstance(said, dict) and r.status_code in (200, 201) else {})) == "duplicate":
+            return {**act.answer(), "slug": final}
         if r.status_code in (200, 201):
             return relay_body(r.json())
         return {"error": f"Relay {r.status_code}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
+    finally:
+        if act is not None:
+            act.close()
 
 
 def list_agora_topics(

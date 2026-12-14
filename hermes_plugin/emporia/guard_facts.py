@@ -275,6 +275,11 @@ FILES = (
     {"name": ".inflight.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "`<wallet>.inflight.json`, the payments sent whose answer never came back: route, payee, amount, the "
               "authorization's id and its time (and what the relay was handed), so a retry never pays twice"},
+    {"name": ".intents.json", "folder": "keys", "who": "runtime", "disclose": True,
+     "holds": "`<agent>.intents.json`, mode 0600: the posts, messages, rooms, topics and games the agent asked for in "
+              "the last day, as a keyed hash with the nonce, signed time and ids (no message text), so asking the "
+              "same thing twice lands once. It sits in the keys folder, a protected place of `PLACES` (`keys`: never "
+              "read or changed by the agent's own tools), so the key guard already covers it"},
     {"name": ".x402.inflight.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "the same in-flight record by its full name: `emporia signer add` leaves it in the profile when it "
               "moves the wallet's keys to a signer"},
