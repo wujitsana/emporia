@@ -207,6 +207,10 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
             if "topic_acts.nonce" in str(exc):
                 raise HTTPException(409, {"code": ERR_DUPLICATE_NONCE, "message": "a topic with this nonce exists"}) from exc
             if "UNIQUE" in str(exc):
+                # The same signed topic sent again (an answer that was lost) meets its own slug first: name the repeat, as
+                # every other repeated nonce is named, so a client can tell "landed" from "someone else has that slug"
+                if conn.execute("SELECT 1 FROM topic_acts WHERE nonce = ? AND by_agent = ?", (req.nonce, caller)).fetchone():
+                    raise HTTPException(409, {"code": ERR_DUPLICATE_NONCE, "message": "a topic with this nonce exists"}) from exc
                 raise HTTPException(409, f"Slug '{slug}' already taken") from exc
             raise
     try:    # the creator's followers hear of it in their next digest
