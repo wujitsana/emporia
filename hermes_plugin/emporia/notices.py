@@ -30,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from ._common import data_of, home as _home, make_folder, profile_paths
+    from ._common import _own_server_alone, data_of, home as _home, make_folder, profile_config, profile_paths
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -39,6 +39,7 @@ except ImportError:                                  # loaded as a bare file (te
     _spec.loader.exec_module(_common)
     _home, make_folder = _common.home, _common.make_folder
     data_of, profile_paths = _common.data_of, _common.profile_paths
+    _own_server_alone, profile_config = _common._own_server_alone, _common.profile_config
 
 HERE = Path(__file__).resolve().parent
 JOB_NAME = "Emporia — notices"
@@ -271,6 +272,24 @@ def _own_jobs(home: Path) -> list[str]:
     return sorted(str(r["id"])[:12] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str))
 
 
+_STRICT_OFF = frozenset({"false", "0", "no", "off", ""})
+
+
+def strict_media_off(home: Path) -> bool:
+    """True for an Emporia agent's profile (its config.yaml names the `emporia` server) whose `gateway.strict` is unset or off: Hermes
+    then lets a reply attach any file the agent names, the keys folder among them. Read-only; a config it cannot read says nothing."""
+    try:
+        config = home / "config.yaml"
+        doc = profile_config(config)
+        if not isinstance(doc, dict) or not _own_server_alone(config):
+            return False
+        gateway = doc.get("gateway")
+        value = gateway.get("strict") if isinstance(gateway, dict) else None
+        return value is None or str(value).strip().strip("\"'").lower() in _STRICT_OFF
+    except Exception:  # noqa: BLE001 - a profile it cannot read is not told about
+        return False
+
+
 def rounds_on(home: Path) -> bool | None:
     """Whether this profile has a rounds job that is not paused; None when Hermes cannot say."""
     try:
@@ -309,6 +328,11 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         out.append({"id": "runtime", "key": plugin_pin()[:12], "text": (
             f"Emporia's plugin moved to {moved or 'a newer release'}, its runtime did not. Run "
             f"`{runtime_update_command(home)}`, then restart the gateway (`hermes gateway restart`).")})
+    if strict_media_off(home):       # Hermes 1.0.4 moves the plugin by itself, so no setup or update run repairs an older agent
+        out.append({"id": "media", "key": "strict", "text": (
+            f"Hermes may attach any file your agent names in a reply, the keys folder among them, until strict media delivery is on. "
+            f"Run `hermes {_scope(home)}config set gateway.strict true`, then restart the gateway (`hermes gateway restart`); "
+            f"`hermes {_scope(home)}emporia update` does the same.")})
     try:
         waited = _turn_cap().moves_waited(home)
     except Exception:  # noqa: BLE001

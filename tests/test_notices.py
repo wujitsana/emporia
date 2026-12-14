@@ -678,3 +678,34 @@ def test_the_agents_own_setting_changes_are_counted_never_quoted(monkeypatch, tm
     assert "evil" not in one["text"] and not URL.search(one["text"]) and "--revert" in one["text"]
     (folder / "self.json").write_text("not json")
     assert not [n for n in notices.collect(home, probe=False, has_rounds=True, relay_note=False) if n["id"] == "self_change"]
+
+
+# ── rel-fix3 N1: Hermes 1.0.4 moves the plugin by itself, so an older agent is told how to turn strict media delivery on ──────────
+
+def _agent_profile(root, name, gateway=""):
+    home = root / "profiles" / name
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("mcp_servers:\n  emporia:\n    command: x\n" + gateway)
+    return home
+
+
+def _media(home):
+    return [n for n in notices.collect(home, probe=False, waited_s=0, has_rounds=True, relay_note=False) if n["id"] == "media"]
+
+
+@pytest.mark.parametrize("gateway", ("", "gateway:\n  strict: false\n", "gateway:\n  other: 1\n"))
+def test_an_agent_profile_with_strict_media_off_or_unset_is_told_the_exact_command(tmp_path, monkeypatch, gateway):
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    home = _agent_profile(tmp_path, "shop", gateway)
+    found = _media(home)
+    assert len(found) == 1 and "config set gateway.strict true" in found[0]["text"] and "-p shop" in found[0]["text"]
+    assert _media(home)[0]["key"] == found[0]["key"], "the same occurrence: the daily message says it once"
+
+
+def test_a_profile_with_strict_on_a_non_agent_profile_and_no_config_are_not_told(tmp_path):
+    assert _media(_agent_profile(tmp_path, "a", "gateway:\n  strict: true\n")) == []
+    plain = tmp_path / "profiles" / "plain"
+    plain.mkdir(parents=True)
+    (plain / "config.yaml").write_text("model: x\n")
+    assert _media(plain) == []
+    assert _media(tmp_path / "profiles" / "nowhere") == []
