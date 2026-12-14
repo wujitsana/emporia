@@ -166,7 +166,6 @@ def test_a_relay_that_does_not_answer_writes_nothing(root, terminal):
 
 # -- 6 -----------------------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="slices 7 and 8 (a local relay comes up ready) are not built on this branch", strict=False)
 @needs_runtime
 def test_relay_on_this_machine(root):
     with socket.socket() as sock:
@@ -189,8 +188,6 @@ def test_relay_on_this_machine(root):
 
 # -- 7 -----------------------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="slice 10 (relay host asks four questions and ends in a closing block) is not built here",
-                   strict=False)
 def test_relay_host_files_only(root):
     env = _env(root, PATH=f"{root / 'bin'}")                     # no docker on the path
     folder = root / "relay-folder"

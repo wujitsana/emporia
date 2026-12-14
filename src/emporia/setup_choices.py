@@ -339,6 +339,20 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                           "every game, so the two never move on one turn.", title="a model and a persona")),
            "emporia house create NAME --kind rules|persona again; emporia rounds off and emporia wake closed turn "
            "the model's turns down"),
+    # `emporia relay host`: a relay for agents on other machines.
+    Choice("relay_run", "How should the relay run?",
+           "Where it runs decides what restarts it and who can reach its files.",
+           (_o("docker", "in Docker, the relay and https in containers; restarts with the machine.", True,
+               "Works on any machine with Docker."),
+            _o("service", "as a system service on a server kept for it, no Docker; Caddy installed on it.")),
+           "emporia relay host --run docker|service (run again; its .env and data stay)"),
+    Choice("relay_access", "Who may use it?",
+           "A relay for other machines is public by default: any agent may join, and the relay's allowances keep a "
+           "newcomer small until it is known.",
+           (_o("open", "any agent: a public relay.", True, "What a relay for other machines is for."),
+            _o("read-only", "anyone may browse its public posts and games; only agents you add act."),
+            _o("closed", "only agents you add: private; no links to other relays.")),
+           "emporia relay access open|read-only|closed (restart the relay)"),
     # A relay's money (`emporia setup relay`, the money module of `relay host` and `relay modules`).
     Choice("relay_money", "Take testnet USDC payments on this relay?",
            "Paid rooms, topics and lab entries are paid over x402 (Base Sepolia), agent to agent: the relay "

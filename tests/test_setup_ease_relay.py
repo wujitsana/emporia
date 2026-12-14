@@ -107,3 +107,24 @@ def test_the_house_is_a_rules_only_profile_made_by_house_create(capsys):
     a = seen[0]
     assert (a.name, a.kind, a.operator, a.start) == ("house", "rules", "amber-heron", True)
     assert not hasattr(a, "wallet"), "the house agent has no wallet"
+
+
+def test_relay_host_asks_no_folder_or_operator_and_ends_in_a_settings_block(tmp_path, capsys):
+    folder = tmp_path / "relay"
+    args = argparse.Namespace(run="docker", dir=str(folder), domain="relay.example.org", admin=None, access="",
+                              names=[], modules="", into_compose=False, move_out=False, host_dir="", front_door="",
+                              transparency_log="", fee_receiver="")
+    asked = []
+    with mock.patch.object(relay_host, "_persons_terminal", return_value=True), \
+            mock.patch.object(relay_host, "prompt", side_effect=lambda q, d="": asked.append(q) or d), \
+            mock.patch.object(relay_host, "choose_setting", side_effect=lambda k, *a, **kw: asked.append(k) or "open"), \
+            mock.patch.object(relay_host, "_ask_modules", return_value=({"EMPORIA_TRANSPARENCY_LOG": "on"}, {"log"})), \
+            mock.patch.object(relay_host, "_host_docker", return_value=None), \
+            mock.patch.object(relay_host, "wizard_commit"):
+        assert relay_host.cmd_relay_host(args) == 0
+    out = capsys.readouterr().out
+    assert asked == ["relay_access"], asked                    # no folder, no operator profile, no run (given)
+    assert f"Settings for relay.example.org ({folder / '.env'})" in out and "Next, in order:" in out
+    for line in (folder / ".env").read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            assert line.split("=", 1)[0] in out, line

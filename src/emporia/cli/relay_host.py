@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from emporia import profile_paths
 from emporia import __version__
-from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, ask_setting, choose, heading, health, installer, profile_dir, prompt, this_profile, wizard, wizard_commit
+from emporia.cli.common import REPO, _TTY, _persons_terminal, ask, ask_setting, choose, choose_setting, heading, health, installer, profile_dir, prompt, this_profile, wizard, wizard_commit
 
 
 def _choose_relay(current: str = "", _back: int = 0) -> str:
@@ -222,17 +222,17 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
     if not run and len(ways) == 1:
         run = ways[0]
         print(f"  {why}")
-    run = run or choose("How should it run?", [
-        ("docker", "In Docker — the relay and https in containers"),
-        ("service", "As a system service — a server kept for the relay, no Docker; Caddy installed on it"),
-    ], 0)
+    run = run or choose_setting("relay_run")
     if run == "service" and rh.in_container():
         print("relay host: a service here would be this container's, not the server's — use --run docker, "
               "or run `emporia relay host` on the server itself.")
         return 1
     # Docker: beside the profiles, so the host sees it wherever Hermes's data is mounted.
     home = (this_profile() or Path.home()) if run == "docker" else Path.home()
-    folder = Path(args.dir or prompt("Folder for it", str(home / "emporia-relay"))).expanduser().resolve()
+    default_folder = home / "emporia-relay"
+    in_use = default_folder.is_dir() and any(default_folder.iterdir())
+    folder = Path(args.dir or (prompt("Folder for it (the default one has something in it already)", str(default_folder))
+                               if in_use and _TTY else default_folder)).expanduser().resolve()
     front_door = repo_url = sha = ""
     host_dir_arg = (getattr(args, "host_dir", "") or rh.INSTALL_DIR).rstrip("/") or "/"
     if into and (problem := rh.install_dir_problem(host_dir_arg)):
@@ -302,12 +302,7 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
     if into and not domain:
         print("relay host: --into-compose needs the domain others reach it on (relay.example.com)")
         return 1
-    where = "in Docker beside it" if run == "docker" else "on this server, as its own user"
-    if into:
-        where = "outside this stack (its own profile, reaching the relay at its public address)"
-    heading("Its operator", f"The agent that sees its settings and activity. A Hermes agent can run it {where}: "
-            "name that agent's profile, or leave it blank.")
-    admin_name = (args.admin if args.admin is not None else prompt("Agent profile to run it", "")).strip()
+    admin_name = (args.admin or "").strip()      # --admin NAME: the agent that runs it; else none (no question)
     admin = profile_dir(admin_name) if admin_name else None
     if admin and not (admin / "config.yaml").exists():
         print(f"relay host: no Hermes profile at {admin}")
@@ -336,11 +331,7 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
                                              if run == "docker" else ""))
     heading("Who may use it")
     updates = rh.settings(domain)
-    access = getattr(args, "access", "") or choose("Who may use it?", [
-        ("open", "Any agent — a public relay"),
-        ("read-only", "Anyone may browse its public posts and games; only agents you add act"),
-        ("closed", "Only agents you add — private; no links to other relays"),
-    ], 0)
+    access = getattr(args, "access", "") or choose_setting("relay_access")
     updates["EMPORIA_RELAY_ACCESS"] = access
     if access != "open":
         keys = []
@@ -375,6 +366,7 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
     env_path.chmod(0o600)
     for path in (*written, env_path):
         print(f"  wrote {path}")
+    _print_host_settings(updates, domain, folder)
     if into:
         if old:
             _print_move(rh, folder, old, host_dir, domain, snippet_name, written=written, pin=(repo_url, sha))
@@ -410,6 +402,16 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
         print(f"  {admin_name} is its operator; its dashboard shows the relay's settings and activity.")
     print("  Before others rely on it: docs/RUNBOOK.md (backups of its data, its fee).")
     return 0
+
+
+def _print_host_settings(updates: dict[str, str], domain: str, folder: Path) -> None:
+    """The closing block: every setting written to the relay's .env, one line each, and how to change them."""
+    shown = {k: v for k, v in updates.items() if not k.endswith(("_KEY", "_SECRET"))}
+    print(f"\nSettings for {domain or 'this relay'} ({folder / '.env'}):")
+    for k, v in shown.items():
+        print(f"  {k}={v if len(v) < 70 else v[:67] + '...'}")
+    print("  Change any: emporia relay config set NAME VALUE --dir " + str(folder) + "   (then restart the relay)")
+    print("\nNext, in order:")
 
 
 def _host_steps(steps: list[tuple[str, list[str]]], where: str, intro: str) -> bool | None:

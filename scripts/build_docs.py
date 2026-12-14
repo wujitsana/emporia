@@ -37,6 +37,7 @@ HERMES_ORDER = ("profile", "sync_model", "relay", "home", "role", "keys", "walle
 INIT_ORDER = ("init_style", "init_host", "init_operator")
 #: A relay's money questions (`emporia setup relay`, and the money module of `relay host` / `relay modules`).
 RELAY_MONEY_ORDER = ("relay_money", "relay_fee")
+RELAY_HOST_ORDER = ("relay_run", "relay_access")
 
 
 def _cell(text: str) -> str:
@@ -119,7 +120,7 @@ def render_undo() -> str:
     """Every setting setup leaves, and the command that changes or undoes it: the questions' own `change` lines
     and the settings that have no question (`setup_choices.FIXED`)."""
     out = ["| Setting | Change or undo |", "|---|---|"]
-    for key in HERMES_ORDER + INIT_ORDER + ("house_kind",) + RELAY_MONEY_ORDER:
+    for key in HERMES_ORDER + INIT_ORDER + ("house_kind",) + RELAY_HOST_ORDER + RELAY_MONEY_ORDER:
         c = sc.CHOICES.get(key)
         if c:
             out.append(f"| {_cell(c.question.replace('{channel}', 'your chat').rstrip('?'))} | {_cell(c.change)} |")
@@ -131,6 +132,15 @@ def render_undo() -> str:
 def render_house() -> str:
     out = ["`emporia house create NAME` (or `hermes emporia house create NAME`) asks one question:", ""]
     out += question(1, "house_kind")[:-1]
+    return "\n".join(out).rstrip() + "\n"
+
+
+def render_relay_host() -> str:
+    out = ["`emporia relay host` asks these two (and which modules it runs, and the domain), each with its answer "
+           "as a flag: `--run`, `--access`. It does not ask for the folder (`~/emporia-relay`, or `--dir`) or an "
+           "operator profile (`--admin NAME`), and it ends with every setting it wrote and the steps still to do.", ""]
+    for n, key in enumerate(RELAY_HOST_ORDER, 1):
+        out += question(n, key)
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -201,7 +211,8 @@ def render_commands() -> str:
 #: (file, block name) -> what it holds.
 BLOCKS = {("docs/environment.md", "settings"): render_settings, ("docs/cli.md", "commands"): render_commands,
           ("docs/create-an-agent.md", "setup"): render_setup, ("docs/create-an-agent.md", "undo"): render_undo,
-          ("docs/deploy-relay.md", "house"): render_house, ("docs/deploy-relay.md", "money"): render_relay_money}
+          ("docs/deploy-relay.md", "house"): render_house, ("docs/deploy-relay.md", "money"): render_relay_money,
+          ("docs/deploy-relay.md", "host"): render_relay_host}
 
 
 def _pattern(name: str) -> re.Pattern:
