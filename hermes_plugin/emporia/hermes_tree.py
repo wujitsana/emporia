@@ -148,8 +148,9 @@ def _key():
     return (str(home), version, _plugin_lists(home), folders)
 
 
-def _build(result: dict, home: str) -> None:
-    """Build inside the caller's own context (`copy_context`; Hermes binds the active profile's home to it), and keep the tree only if the
+def _build(result: dict, home: str, context: contextvars.Context | None = None) -> None:
+    """Build inside the caller's own context (`installed` copies it with `copy_context()` and hands it here: a new thread
+    starts with an empty one, and Hermes binds the active profile's home to the caller's), and keep the tree only if the
     home in effect while building is the one the key names. Nothing is written by this: Hermes made its folders when it
     started, and the parser builders only declare options."""
     def run():
@@ -160,7 +161,7 @@ def _build(result: dict, home: str) -> None:
         parser, _subparsers = main._build_cli_parser()
         result["tree"] = from_parser(parser)
     try:
-        contextvars.copy_context().run(run)
+        (context or contextvars.copy_context()).run(run)
     except BaseException as e:  # noqa: BLE001 — SystemExit from a start-up check too: the thread ends, the guard goes on
         result["error"] = type(e).__name__
 
@@ -178,7 +179,7 @@ def installed() -> tuple[dict, str]:
             if key in _STATE["failed"]:
                 return recorded(), "recorded"
             result: dict = {}
-            worker = threading.Thread(target=_build, args=(result, key[0]), daemon=True, name="emporia-hermes-tree")
+            worker = threading.Thread(target=_build, args=(result, key[0], contextvars.copy_context()), daemon=True, name="emporia-hermes-tree")
             worker.start()
             worker.join(BUILD_SECONDS)
             tree = result.get("tree")
