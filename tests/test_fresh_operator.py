@@ -168,6 +168,8 @@ def test_a_relay_that_does_not_answer_writes_nothing(root, terminal):
 
 @needs_runtime
 def test_relay_on_this_machine(root):
+    if os.environ.get("EMPORIA_TEST_FIXED_PORT") != "1":        # `setup`'s "a relay on this machine" is the fixed `LOCAL_RELAY` (no port override): it would start a relay on 8088 of a machine that may host the live one
+        pytest.skip("starts a relay on the fixed 127.0.0.1:8088; set EMPORIA_TEST_FIXED_PORT=1 on a machine where that port is free")
     with socket.socket() as sock:
         if sock.connect_ex(("127.0.0.1", LOCAL_PORT)) == 0:
             pytest.skip(f"something already answers on {LOCAL_PORT}, the fixed address of a relay on this machine")

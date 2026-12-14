@@ -374,7 +374,12 @@ def _read_kept(now: float | None = None, path: Any = None) -> tuple[Held | None,
 
 def kept_held(now: float | None = None) -> Held | None:
     """What this host has opened of sealed text in the last `HELD_TTL`: this process's and the file's, tightened."""
-    return tighten(_process_held, _read_kept(now)[0])
+    here, kept = _process_held, _read_kept(now)[0]
+    both = tighten(here, kept)
+    if here is not None and kept is not None and both is not None:
+        # the file holds what this process put there (`_keep` writes both), so the one open is counted once, not twice
+        both = Held(both.readers, both.places, both.more, max(here.n, kept.n))
+    return both
 
 
 def label_in(folder: Any, now: float | None = None) -> Held | None:
