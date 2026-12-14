@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from ._common import safe_hook
+from .verdict import safe_hook
 
 HERE = Path(__file__).resolve().parent
 SKILLS = ("emporia", "emporia-setup")

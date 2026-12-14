@@ -30,6 +30,7 @@ def _load(name):
 guard = _load("key_guard")
 desktop_guard = _load("desktop_guard")
 shell = _load("_shell")
+reader = _load("shell_read")
 
 RUN = 40                                    # the review's size: about 40 repeated tokens
 FAST = 0.05                                 # seconds; measured: under 0.2 ms for the pattern, under 15 ms for the hook
@@ -117,7 +118,7 @@ def _plain_lead():
     return (r"""\s*(?:(?:[({!]|\$\(|\w+=\$\()\s*"""
             r"""|(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*(?:\s+-m)?"""
             r"""|sudo(?:\s+-\w+(?:\s+""" + arg + r""")?)*|hermes(?:\s+(?:-p|--profile)(?:=|\s+)""" + arg + r""")*|"""
-            + timed + "|" + shell.ASSIGNED + r""")\s+)*""")
+            + timed + "|" + reader.ASSIGNED + r""")\s+)*""")
 
 
 def test_the_lead_accepts_exactly_what_the_plain_pattern_accepts():
@@ -424,6 +425,31 @@ def test_the_prose_of_a_text_tool_is_read_in_bounded_time(unit, tmp_path, monkey
         start = time.perf_counter()
         guard.pre_tool_call("send_message", {"message": text})
         assert time.perf_counter() - start < 4.0, f"{time.perf_counter() - start:.2f} s on {n} x {unit!r}"
+
+
+SHELL_UNITS = ["echo hi; ", "cat a b | grep x && ls ", "cat <<EOF\nbody $(x) `y`\nEOF\n", 'echo "a $(b) ${c:-d}" \'e\' $\'f\\n\' ', "ls *.{a,b} [x]* @(p|q) ",
+               "x=1 y=$(z) cmd > o 2>&1 ", "cat <(ls) >(wc) ", "a\\\nb ", "(a; (b; c)) ", "'unclosed "]
+SHELL_READS = {
+    "parse": lambda text: reader.parse(text),
+    "scripts": lambda text: reader.scripts(text),
+    "lex": lambda text: reader.lex(text),
+    "split_statements": lambda text: reader.split_statements(text),
+    "command_statements": lambda text: reader.command_statements(text),
+    "spellings": lambda text: reader.spellings([text]),
+}
+
+
+@pytest.mark.parametrize("read", sorted(SHELL_READS))
+@pytest.mark.parametrize("unit", SHELL_UNITS)
+def test_the_shell_reader_costs_what_the_text_holds(read, unit):
+    """Slice S2: every reader of `shell_read` takes a long text of repeated units in time that grows with its length
+    (ten times the text, well under thirty times the time) and stays within a fixed bound at 40 000 characters."""
+    fn = SHELL_READS[read]
+    small, large = unit * 200, unit * 2000
+    small_took = best(lambda: fn(small), times=3)
+    large_took = best(lambda: fn(large), times=3)
+    assert large_took < 6.0, f"{read}: {large_took:.2f} s on {len(large)} characters of {unit!r}"
+    assert large_took < max(small_took, 0.002) * 30, f"{read}: {small_took * 1000:.1f} ms -> {large_took * 1000:.1f} ms on {unit!r}"
 
 
 @pytest.mark.parametrize("unit", ["{a,b} ", "ba* ", "$x ", "${x:-a} ", '"$x" ', "@(a|b) ", "[a]b ", "$(echo a) ", "'{a,b}' ", "x\\ y "])

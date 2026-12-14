@@ -32,15 +32,24 @@ import json
 import os
 import posixpath
 import re
-import shlex
 import unicodedata
 from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import unquote
 
-MAX_TEXT = 65536        # characters of one text read word by word
+try:
+    from . import shell_read as _sr
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _ilu
+    from pathlib import Path as _Path
+    _spec = _ilu.spec_from_file_location("emporia_shell_read", _Path(__file__).with_name("shell_read.py"))
+    _sr = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_sr)
+#: The shell reader's names, as this file has always used them (the one reader is `shell_read`).
+MAX_TEXT, MAX_DEPTH, _TICK = _sr.MAX_TEXT, _sr.MAX_DEPTH, _sr.TICK
+_Word, command_statements, _KEEPS_START = _sr.Word, _sr.command_statements, _sr.KEEPS_START
+
 MAX_WORDS = 4096        # words of one call read one by one
-MAX_DEPTH = 3           # a quoted word that is itself a command line or code is read again, this deep
 MAX_RESOLVE = 128       # paths followed through links for one call
 MAX_PATTERN = 512       # characters of a glob word matched part by part
 MAX_READER = 8192       # characters of a call that may be a simple reader
@@ -50,7 +59,6 @@ DEEP = "\x00deep"       # the argument name of that text
 _EVERY = "\x00every"    # a text that stands for every place (a rest that could not be dumped)
 _ANY = "\x01"           # in a path: a part nobody can know (a variable, a substitution, a long brace list)
 HELD = "-held"           # added to a place's name: the call names a folder that HOLDS a place nothing reads (the keys)
-_TICK = "\x60"          # a backquote (spelled so: Hermes's install scan reads one in a source file as a subshell)
 
 #: Hermes's own file-reading tools (tools/file_tools.py: `read_file`, `search_files`) and the reading tools of the
 #: reference filesystem MCP server under the name Hermes gives them (`mcp__filesystem__NAME`). A tool is a reader
@@ -355,334 +363,32 @@ def _lead_glob(rel: str, place: _Place) -> bool:
     return False
 
 
-# -- the shell's words --------------------------------------------------------------------------------------------------
-class _Word:
-    """One shell word: `value` as the shell reads it; `live`, the text of its unquoted and double-quoted parts (where
-    the shell still expands) and `bare`, of its unquoted parts only, each with `\\x1f` for what the quotes hid;
-    `plain`: no quote or backslash at all; `esc`: a backslash or an ANSI-C quote was used."""
-    __slots__ = ("value", "live", "bare", "plain", "esc", "start")
-
-    def __init__(self, value: str, live: str, bare: str, plain: bool, esc: bool, start: int) -> None:
-        self.value, self.live, self.bare, self.plain, self.esc, self.start = value, live, bare, plain, esc, start
 
 
-class _Op:
-    """An operator: a separator (`;`, `&&`, `||`, `|`, a line end), a bracket, or a redirect with its `fd`."""
-    __slots__ = ("op", "fd")
-
-    def __init__(self, op: str, fd: str = "") -> None:
-        self.op, self.fd = op, fd
 
 
-_RUN = re.compile(r"""[^ \t\r\n'"\\;&|()<>]+""")
-_DQ_RUN = re.compile(r'[^"\\]+')
-_ANSI_BODY = re.compile(r"(?:[^'\\]|\\.)*", re.S)
-_ANSI_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|(.))", re.S)
-_HID = "\x1f"
 
 
-def _ansi(body: str) -> str:
-    def char(m: re.Match) -> str:
-        for k, base in ((1, 16), (2, 16), (3, 16), (4, 8)):
-            if m.group(k):
-                code = int(m.group(k), base)
-                return chr(code) if 0 < code < 0x110000 else " "
-        return {"n": "\n", "t": "\t", "r": "\r", "e": " ", "E": " ", "a": " ", "b": " ", "f": " ", "v": " "}.get(m.group(5), m.group(5))
-    return _ANSI_ESCAPE.sub(char, body)
 
 
-_EXTGLOB_SIGNS = "+@?!*"
 
 
-def _extglob_start(last: str, loose: bool) -> bool:
-    """Whether a `(` glued to a word that ends in `last` opens an extended glob group (`?(x)`, `*(x)`, `+(x)`, `@(x)`,
-    `!(x)`). Always read so: bash needs `shopt -s extglob` on an earlier line, a state this reading cannot see, so a
-    glued group is a glob either way (fail closed). `loose` (a `shopt` stands in the call): any parenthesis glued to a
-    word, except a command substitution's `$(`."""
-    end = last[-1:]
-    return end in _EXTGLOB_SIGNS or (loose and end != "$")
 
 
-def _group_end(text: str, i: int) -> int:
-    """Where the extended glob group whose `(` stands at `text[i - 1]` ends: past its closing `)`, reading `'...'`,
-    `"..."` and `\\x` as the shell does (a parenthesis inside a quote or after a backslash closes nothing)."""
-    depth, j, n = 1, i, len(text)
-    while j < n and depth:
-        c = text[j]
-        if c == "\\":
-            j += 2
-            continue
-        if c in "'\"":
-            k = j + 1
-            while k < n and text[k] != c:
-                k += 2 if (c == '"' and text[k] == "\\") else 1
-            j = k + 1
-            continue
-        depth += (c == "(") - (c == ")")
-        j += 1
-    return min(j, n)
 
 
-def _lex(text: str, groups: bool = True) -> tuple[list, bool]:
-    """(the words and operators of a shell text, whether a backslash stood outside a word). Lenient: a quote left open
-    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction). With
-    `groups` a glued extended glob group is one `*` of the word; without, its parentheses are operators (see `_readings`)."""
-    loose = "shopt" in text
-    toks: list = []
-    val: list[str] = []
-    live: list[str] = []
-    bare: list[str] = []
-    state = {"in": False, "plain": True, "esc": False, "start": 0, "stray": False}
-
-    def end() -> None:
-        if state["in"]:
-            toks.append(_Word("".join(val), "".join(live), "".join(bare), state["plain"], state["esc"], state["start"]))
-            val.clear()
-            live.clear()
-            bare.clear()
-            state.update({"in": False, "plain": True, "esc": False})
-
-    def begin(i: int) -> None:
-        if not state["in"]:
-            state["in"], state["start"] = True, i
-
-    i, n = 0, len(text)
-    while i < n:
-        m = _RUN.match(text, i)
-        if m:
-            begin(i)
-            s = m.group()
-            val.append(s)
-            live.append(s)
-            bare.append(s)
-            i = m.end()
-            continue
-        c = text[i]
-        if c in " \t\r":
-            end()
-            i += 1
-        elif c == "\n":
-            end()
-            toks.append(_Op("\n"))
-            i += 1
-        elif c == "'":
-            ansi = state["in"] and bool(bare) and bare[-1].endswith("$")
-            begin(i)
-            state["plain"] = False
-            if ansi:                                         # $'...': the shell decodes its escapes
-                for part in (val, live, bare):
-                    part[-1] = part[-1][:-1]
-                body = _ANSI_BODY.match(text, i + 1)
-                val.append(_ansi(body.group()))
-                state["esc"] = True
-                i = body.end() + 1
-            else:
-                j = text.find("'", i + 1)
-                j = n if j < 0 else j
-                val.append(text[i + 1:j])
-                i = j + 1
-            live.append(_HID)
-            bare.append(_HID)
-        elif c == '"':
-            begin(i)
-            state["plain"] = False
-            bare.append(_HID)
-            i += 1
-            while i < n and text[i] != '"':
-                run = _DQ_RUN.match(text, i)
-                if run:
-                    val.append(run.group())
-                    live.append(run.group())
-                    i = run.end()
-                    continue
-                state["esc"] = True                          # a backslash inside double quotes
-                nxt = text[i + 1:i + 2]
-                if nxt != "\n":
-                    val.append(nxt if nxt in ('"', "\\", "$", _TICK) else "\\" + nxt)
-                live.append(_HID)
-                i += 2
-            i += 1
-        elif c == "\\":
-            nxt = text[i + 1:i + 2]
-            if nxt and nxt != "\n":
-                begin(i)
-                val.append(nxt)
-                live.append(_HID)
-                bare.append(_HID)
-                state["plain"], state["esc"] = False, True
-            else:
-                state["stray"] = True                        # a line joined to the next, or a backslash at the end
-            i += 2
-        elif c in ";&|":
-            end()
-            two = text[i:i + 2]
-            if two in ("&&", "||", ";;", "|&", "&>"):
-                if two == "&>" and text[i + 2:i + 3] == ">":
-                    two = "&>>"
-                toks.append(_Op(two))
-                i += len(two)
-            else:
-                toks.append(_Op(c))
-                i += 1
-        elif groups and c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
-            j = _group_end(text, i + 1)                      # `+(a|b)`: the group is one glob sign, as the bracket class is
-            sign = bare[-1][-1:] in _EXTGLOB_SIGNS
-            for part in (val, live, bare):
-                if sign:                                     # the group's own sign is part of it (`+(x)` is `*`, not `+*`)
-                    part[-1] = part[-1][:-1]
-                part.append("*")
-            state["plain"] = False
-            i = j
-        elif c in "()":
-            glued = state["in"]                              # `print(` or `$(`: the parenthesis is glued to the word before it
-            end()
-            toks.append(_Op(c, "g" if glued else ""))
-            i += 1
-        else:                                                # < or >, with the digits glued before it as its fd
-            fd = ""
-            if state["in"] and state["plain"] and len(val) == 1 and val[0].isdigit():
-                fd = val[0]
-                val.clear()
-                live.clear()
-                bare.clear()
-                state["in"] = False
-            else:
-                end()
-            j = i + 1
-            while j < n and j < i + 3 and text[j] in "<>&|":
-                j += 1
-            toks.append(_Op(text[i:j], fd))
-            i = j
-    end()
-    return toks, bool(state["stray"])
 
 
-def _readings(text: str) -> list[tuple[list, bool]]:
-    """Every reading of a text's words that a shell with and without `extglob` could make of it: the glued glob groups as
-    one `*` word each, and (when the text has a `(` at all) their parentheses as operators. A verdict that must hold for
-    both is the union of what each names, or the first that is not a reader (a quoted parenthesis hides nothing)."""
-    first = _lex(text)
-    if "(" not in text:
-        return [first]
-    return [first, _lex(text, False)]
 
 
-#: What `command_statements` holds at most: a text of many thousands of commands is read to this many.
-MAX_COMMANDS = 2048
-_SUBST = re.compile(r"\$\(|\x60")
 
 
-def _bodies(live: str) -> list[str]:
-    """The texts a word's expanding parts run: each command substitution (to its matching parenthesis) and each backquote pair."""
-    out: list[str] = []
-    n = len(live)
-    for m in _SUBST.finditer(live):
-        if len(out) >= 64:
-            break
-        if m.group() == _TICK:
-            end = live.find(_TICK, m.end())
-            if end > 0:
-                out.append(live[m.end():end])
-            continue
-        depth, j = 1, m.end()
-        while j < n and depth:
-            depth += (live[j] == "(") - (live[j] == ")")
-            j += 1
-        out.append(live[m.end():j - 1 if depth == 0 else j])
-    return out
 
 
-class _Raw(str):
-    """A word of a statement that is written out as the shell would read it (its expanding parts bare), not quoted."""
 
 
-_UNSAFE_RAW = re.compile(r"""([\s'"\\;&|()<>#])""")
-_BRACE_LIST = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 
 
-def _opaque(tok: _Word) -> bool:
-    """Whether a word is no plain literal: what the shell makes of it is not what it spells (an expansion in its unquoted or
-    double-quoted parts, a glob sign, a brace list or range outside quotes). `bare` holds a glued extended glob group as `*`."""
-    return ("$" in tok.live or _TICK in tok.live or any(c in tok.bare for c in "*?[") or bool(_BRACE_LIST.search(tok.bare)))
-
-
-def _commands(toks: list, out: list[str], depth: int) -> None:
-    cur: list[str] = []
-    state = {"start": True, "skip": False, "array": False}
-    last = ""                                                # the last word read (what a glued parenthesis follows)
-    outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
-
-    def flush() -> None:
-        if cur:
-            out.append(" ".join(w if isinstance(w, _Raw) else shlex.quote(w) for w in cur))
-            cur.clear()
-        state["start"] = True
-
-    for tok in toks:
-        if len(out) > MAX_COMMANDS:
-            return
-        if isinstance(tok, _Op):
-            if tok.op == "(" and tok.fd and last.endswith("="):
-                cur.clear()                                  # `x=(a b)`: an array's words are no command
-                state["array"] = True
-            elif tok.op == "(" and tok.fd and last not in _KEEPS_START and not last.endswith(("$", "<", ">")):
-                last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
-            elif tok.op in _SEPARATORS:
-                state["array"] = False
-                flush()
-            else:
-                state["skip"] = True                         # a redirect's target is no argument
-            continue
-        if depth < MAX_DEPTH and ("$(" in tok.live or _TICK in tok.live):
-            for body in _bodies(tok.live):
-                out.extend(command_statements(body, depth + 1))
-        if state["skip"] or state["array"]:
-            state["skip"] = False
-            continue
-        value = tok.value
-        last = value
-        if state["start"] and value in _KEEPS_START:
-            continue
-        opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
-        closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
-        if opens:                                            # `echo \x60hermes ...\x60`: a command starts inside the word
-            outer.append(cur[:])                             # the command around it goes on after the closing one
-            cur.clear()
-            state["start"] = True
-            value = value[1:]
-        if closes:
-            value = value[:-1]
-        if value:
-            # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
-            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value)) if not (opens or closes) and _opaque(tok) else value)
-            state["start"] = False
-        if closes and outer:
-            flush()
-            cur[:] = outer.pop()
-            state["start"] = False
-    flush()
-    while outer:                                             # a backquote left open
-        cur[:] = outer.pop()
-        flush()
-
-
-def command_statements(text: str, depth: int = 0) -> list[str]:
-    """Every command of a shell text, one text each, wherever the shell starts one: after a separator or a line end, a
-    parenthesis or brace, a negation, a control word (then, else, do, if, while, time), a case arm, and inside a command
-    substitution or a backquote pair (also inside double quotes). The words are as the shell reads them, re-quoted, so the
-    text splits to the same words."""
-    out: list[str] = []
-    if not isinstance(text, str):
-        return out
-    for toks, _ in _readings(text[:MAX_TEXT]):
-        _commands(toks, out, depth)
-    return out
-
-
-# -- names_protected ----------------------------------------------------------------------------------------------------
-_SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
-#: Words after which a statement's command word still follows: the shell's control words and an assignment.
-_KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 #: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `$HERMES_HOME` and `${...}` with the name
 #: of either at its start, in every parameter-expansion form (`:-d`, `:=d`, `:?`, `:?msg`, `:+x`, `#x`, `%x`, `/a/b`,
@@ -869,52 +575,51 @@ class _Scan:
     def shell(self, text: str, depth: int = 0) -> None:
         """Read `text` as shell words. A `cd` moves the folder later relative words are judged in (the last three are
         kept, with the call's own); a word that holds a space or a separator is read again as a text of its own."""
-        for toks, _ in _readings(text):
+        for script in _sr.scripts(text):
             if self.words > MAX_WORDS:
                 return
-            self._shell_words(text, toks, depth)
+            self._shell_words(text, script, depth)
 
-    def _shell_words(self, text: str, toks: list, depth: int) -> None:
+    def _shell_words(self, text: str, script, depth: int) -> None:
         start, cd = True, False
-        for tok in toks:
-            if isinstance(tok, _Op):
-                if tok.op in _SEPARATORS:
-                    if cd:
-                        self.go_home()
-                    start, cd = True, False
-                continue
-            self.words += 1
-            if self.words > MAX_WORDS:
-                self.hits |= _coarse(text[tok.start:], self.table, self.hint)
-                return
-            value = tok.value
-            if cd:
-                if value.startswith("-") and value != "-":
-                    continue                                 # `cd -P DIR`, `cd -- DIR`
-                self.word(value, cd=True)
-                self.move(value)
-                cd = False
-                continue
-            if start and tok.plain and value in ("cd", "pushd"):
-                cd, start = True, False
-                continue
-            if start and tok.plain and value == "popd":
-                self.unknown_cwd = True
-            if not (start and (value in _KEEPS_START or _ASSIGNMENT.match(value))):
-                start = False
-            self.word(value)
-            base = _VERSIONED.sub("", value.rsplit("/", 1)[-1].lower())
-            if base in _INTERPRETERS:
-                self.interp, self.lang = True, base
-            if depth == 0 and (not tok.plain or _CODEISH.search(value)):
-                self.codeish.append(value)
-            if _RESCAN.search(value):
-                if depth < MAX_DEPTH:
-                    was, self.inner = self.inner, True
-                    self.shell(value, depth + 1)
-                    self.inner = was
-                else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
-                    self.hits |= _coarse(value, self.table, self.hint)
+        for stmt in script.statements:
+            for tok in stmt.each_word():
+                self.words += 1
+                if self.words > MAX_WORDS:
+                    self.hits |= _coarse(text[tok.start:], self.table, self.hint)
+                    return
+                value = tok.value
+                if cd:
+                    if value.startswith("-") and value != "-":
+                        continue                                 # `cd -P DIR`, `cd -- DIR`
+                    self.word(value, cd=True)
+                    self.move(value)
+                    cd = False
+                    continue
+                if start and tok.plain and value in ("cd", "pushd"):
+                    cd, start = True, False
+                    continue
+                if start and tok.plain and value == "popd":
+                    self.unknown_cwd = True
+                if not (start and (value in _KEEPS_START or _ASSIGNMENT.match(value))):
+                    start = False
+                self.word(value)
+                base = _VERSIONED.sub("", value.rsplit("/", 1)[-1].lower())
+                if base in _INTERPRETERS:
+                    self.interp, self.lang = True, base
+                if depth == 0 and (not tok.plain or _CODEISH.search(value)):
+                    self.codeish.append(value)
+                if _RESCAN.search(value):
+                    if depth < MAX_DEPTH:
+                        was, self.inner = self.inner, True
+                        self.shell(value, depth + 1)
+                        self.inner = was
+                    else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
+                        self.hits |= _coarse(value, self.table, self.hint)
+            if stmt.end:                                         # a separator ended the statement
+                if cd:
+                    self.go_home()
+                start, cd = True, False
         if cd:
             self.go_home()
 
@@ -1353,7 +1058,7 @@ def _cd_target(statement: list[_Word], here: str):
     return posixpath.normpath(posixpath.join(here, target)) if here else target
 
 
-def _redirect_ok(tok: _Op, target: str, table, here: str) -> bool:
+def _redirect_ok(tok: _sr.Redirect, target: str, table, here: str) -> bool:
     """The redirects a reader may carry: output or errors to /dev/null, errors onto the output and the output onto the
     errors, a file read as input, and its output written to a new file that names no place (an absolute path)."""
     if target == _NULL and ((tok.op in (">", ">>") and tok.fd in ("", "1", "2")) or tok.op in ("&>", "&>>")):
@@ -1421,50 +1126,49 @@ def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
         return False
     if _CONTROL.search(text) or _ENV_HAZARD.search(text):
         return False
-    return all(_reader_reading(toks, stray, table, cwd_hint, only) for toks, stray in _readings(text))
+    return all(_reader_reading(script, table, cwd_hint, only) for script in _sr.scripts(text))
 
 
-def _reader_reading(toks: list, stray: bool, table, cwd_hint: str, only) -> bool:
-    if stray or len(toks) > 1024:
+def _reader_reading(script, table, cwd_hint: str, only) -> bool:
+    if script.stray or len(script.tokens) > 1024:
         return False
-    statement: list[_Word] = []
-    count, i, need, ifs, ended_cd = 0, 0, False, 0, False      # need: a `|`, `&&` or `||` waits for its next statement
+    count, need, ifs, ended_cd = 0, False, 0, False         # need: a `|`, `&&` or `||` waits for its next statement
     here = cwd_hint                                          # the folder the next statement runs in (a `cd` moves it)
-    toks.append(_Op("\n"))
-    while i < len(toks):
-        tok = toks[i]
-        i += 1
-        if isinstance(tok, _Word):
-            statement.append(tok)
-        elif tok.op in (";", "&&", "||", "|", "\n"):
-            if statement:
-                stripped = _strip_control(statement, ifs)
-                if stripped is None:
-                    return False
-                statement, ifs = stripped
-            if statement:
-                count += 1
-                ended_cd = False
-                if count > 64:
-                    return False
-                if statement[0].plain and statement[0].value == "cd":
-                    here = _cd_target(statement, here)       # `cd PLAINWORD`: the folder later statements run in
-                    if here is None:
-                        return False
-                    ended_cd = True
-                elif not _reader_statement(statement, table, here, only):
-                    return False
-                statement, need = [], tok.op in ("&&", "||", "|")
-            elif tok.op != "\n":
-                if not (tok.op == ";" and ifs):
-                    return False                             # `| cat`, `;;`, a `;` with nothing before it
-        else:
-            target = toks[i] if i < len(toks) else None
-            i += 1
-            if not statement or not isinstance(target, _Word) or not target.plain:
+    for stmt in script.statements:
+        statement: list[_Word] = []
+        for item in stmt.sequence:
+            if isinstance(item, _Word):
+                statement.append(item)
+                continue
+            target = item.target                             # a redirect: only the ones `_redirect_ok` lists, onto a plain word
+            if not statement or target is None or not target.plain:
                 return False
-            if not _redirect_ok(tok, target.value, table, here):
+            if not _redirect_ok(item, target.value, table, here):
                 return False
+        op = stmt.end or "\n"
+        if op not in (";", "&&", "||", "|", "\n"):          # a bracket, `&`, `|&`, `;;`: not a plain reading
+            return False
+        if statement:
+            stripped = _strip_control(statement, ifs)
+            if stripped is None:
+                return False
+            statement, ifs = stripped
+        if statement:
+            count += 1
+            ended_cd = False
+            if count > 64:
+                return False
+            if statement[0].plain and statement[0].value == "cd":
+                here = _cd_target(statement, here)           # `cd PLAINWORD`: the folder later statements run in
+                if here is None:
+                    return False
+                ended_cd = True
+            elif not _reader_statement(statement, table, here, only):
+                return False
+            need = op in ("&&", "||", "|")
+        elif op != "\n":
+            if not (op == ";" and ifs):
+                return False                                 # `| cat`, `;;`, a `;` with nothing before it
     if ifs:
         return False
     return count > 0 and not need and not ended_cd           # a call that ends in a `cd` leaves the shell in a new folder
@@ -1513,7 +1217,7 @@ def paths_of(args: dict, extra=()) -> list[str]:
 def _command_texts(value: Any):
     """A command argument's texts: a string, or a list of words (`cmd: ["rm", "x"]`) as the one line it runs as."""
     if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
-        yield " ".join(shlex.quote(v) for v in value)
+        yield " ".join(_sr.quote(v) for v in value)
     else:
         for _, text in path_values(value):
             yield text
@@ -1553,10 +1257,7 @@ def looks_shell(value: str) -> bool:
     text = value.strip()
     if not text or len(text) > MAX_TEXT or not _RESCAN.search(text):
         return False
-    toks, _ = _lex(text[:4096])
-    for tok in toks:
-        if isinstance(tok, _Op):
-            continue
+    for tok in _sr.parse(text[:4096]).words():
         if _ASSIGNMENT.match(tok.value) or tok.value in _KEEPS_START:
             continue
         base = _VERSIONED.sub("", tok.value.rsplit("/", 1)[-1].lower())

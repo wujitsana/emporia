@@ -26,6 +26,15 @@ import re
 from pathlib import Path
 
 try:
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
+
+try:
     from . import guard_facts as _facts
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
@@ -33,9 +42,7 @@ except ImportError:                                  # loaded as a bare file (te
     _facts = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_facts)
 
-CONFIG_UNCHECKED = ("Blocked by Emporia: this edit to a Hermes profile's config.yaml cannot be checked against "
-                    "Emporia's own settings (the file would not parse afterward, or the change could not be worked "
-                    "out). Make it with `hermes config set` in a terminal, or have your operator edit the file.")
+CONFIG_UNCHECKED = (_verdict.text("config.unchecked"))
 
 _MAX_BYTES = 1_000_000          # a config larger than this is not parsed here (a profile's is a few KB)
 _NAME = re.compile(r"(?:^|/)config\.ya?ml$", re.I)
@@ -416,7 +423,7 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
     person = person or blocked
     if tool_name not in file_tools:
         return None
-    unchecked = {"action": "block", "message": CONFIG_UNCHECKED}
+    unchecked = _verdict.block(CONFIG_UNCHECKED)
     paths = _own_paths(args) if paths is None else list(paths)
     try:
         effects = []

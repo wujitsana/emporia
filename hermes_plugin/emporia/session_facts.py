@@ -41,6 +41,15 @@ from collections import OrderedDict
 from typing import Any
 
 try:
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
+
+try:
     from . import money_guard
 except ImportError:                                  # loaded as a bare file (tests, tools)
     import importlib.util as _ilu
@@ -208,10 +217,10 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     """Refuse a payment tool in a turn Hermes started, and memory or skill writes in a review of an unattended session."""
     name = tool_name.lower() if isinstance(tool_name, str) else ""
     if name in REVIEW_WRITES and fork_origin() == REVIEW_FORK and relay_turn.autonomous_kind(session_id, task_id):
-        return {"action": "block", "message": REVIEW_REFUSED.format(tool=name)}
+        return _verdict.block(REVIEW_REFUSED.format(tool=name))
     prefix = money_guard.TOOL_PREFIX
     if name.startswith(prefix) and name[len(prefix):] in money_guard.MONEY_TOOLS:
         origin = started_by(session_id, task_id)
         if origin:
-            return {"action": "block", "message": DELIVERED_TURN if origin == DELIVERY else HERMES_TURN}
+            return _verdict.block(DELIVERED_TURN if origin == DELIVERY else HERMES_TURN)
     return None

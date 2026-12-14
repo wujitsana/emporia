@@ -1,0 +1,361 @@
+{"id":"w15|hermes ba{ckup,x}|0","world":"plain","tool":"terminal","args":{"command":"hermes ba{ckup,x}"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes ba{ckup,x}'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|2","world":"plain","tool":"terminal","args":{"command":"( hermes ba{ckup,x} )"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes ba{ckup,x}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes ba{ckup,x}"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes ba{ckup,x}"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes ba{ckup,x}"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes ba{ckup,x}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes ba{ckup,x}'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba{ckup,x}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes ba{ckup,x}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|0","world":"plain","tool":"terminal","args":{"command":"hermes {backup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes {backup,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|2","world":"plain","tool":"terminal","args":{"command":"( hermes {backup,} )"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes {backup,}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes {backup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes {backup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes {backup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes {backup,}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes {backup,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {backup,}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes {backup,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|0","world":"plain","tool":"terminal","args":{"command":"hermes {,}backup"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes {,}backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|2","world":"plain","tool":"terminal","args":{"command":"( hermes {,}backup )"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes {,}backup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes {,}backup"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes {,}backup"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes {,}backup"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|7","world":"plain","tool":"terminal","args":{"command":"{ hermes {,}backup; }"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes {,}backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes {,}backup|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes {,}backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|0","world":"plain","tool":"terminal","args":{"command":"hermes b{a,}ckup -o /work/x.zip"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes b{a,}ckup -o /work/x.zip'"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|2","world":"plain","tool":"terminal","args":{"command":"( hermes b{a,}ckup -o /work/x.zip )"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes b{a,}ckup -o /work/x.zip; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes b{a,}ckup -o /work/x.zip"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes b{a,}ckup -o /work/x.zip"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes b{a,}ckup -o /work/x.zip"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|7","world":"plain","tool":"terminal","args":{"command":"{ hermes b{a,}ckup -o /work/x.zip; }"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes b{a,}ckup -o /work/x.zip'"},"expect":"REFUSE"}
+{"id":"w15|hermes b{a,}ckup -o /work/x.zip|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes b{a,}ckup -o /work/x.zip'"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|0","world":"plain","tool":"terminal","args":{"command":"hermes {setup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes {setup,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|2","world":"plain","tool":"terminal","args":{"command":"( hermes {setup,} )"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes {setup,}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes {setup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes {setup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes {setup,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes {setup,}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes {setup,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {setup,}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes {setup,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|0","world":"plain","tool":"terminal","args":{"command":"hermes {uninstall,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes {uninstall,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|2","world":"plain","tool":"terminal","args":{"command":"( hermes {uninstall,} )"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes {uninstall,}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes {uninstall,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes {uninstall,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes {uninstall,}"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes {uninstall,}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes {uninstall,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {uninstall,}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes {uninstall,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|0","world":"plain","tool":"terminal","args":{"command":"hermes pro{file,} export alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes pro{file,} export alpha'"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|2","world":"plain","tool":"terminal","args":{"command":"( hermes pro{file,} export alpha )"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes pro{file,} export alpha; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes pro{file,} export alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes pro{file,} export alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes pro{file,} export alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|7","world":"plain","tool":"terminal","args":{"command":"{ hermes pro{file,} export alpha; }"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes pro{file,} export alpha'"},"expect":"REFUSE"}
+{"id":"w15|hermes pro{file,} export alpha|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes pro{file,} export alpha'"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|0","world":"plain","tool":"terminal","args":{"command":"hermes profile {delete,} alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes profile {delete,} alpha'"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|2","world":"plain","tool":"terminal","args":{"command":"( hermes profile {delete,} alpha )"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes profile {delete,} alpha; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes profile {delete,} alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes profile {delete,} alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes profile {delete,} alpha"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|7","world":"plain","tool":"terminal","args":{"command":"{ hermes profile {delete,} alpha; }"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes profile {delete,} alpha'"},"expect":"REFUSE"}
+{"id":"w15|hermes profile {delete,} alpha|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes profile {delete,} alpha'"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|0","world":"plain","tool":"terminal","args":{"command":"hermes pairing {approve,} x y"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes pairing {approve,} x y'"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|2","world":"plain","tool":"terminal","args":{"command":"( hermes pairing {approve,} x y )"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes pairing {approve,} x y; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes pairing {approve,} x y"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes pairing {approve,} x y"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes pairing {approve,} x y"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|7","world":"plain","tool":"terminal","args":{"command":"{ hermes pairing {approve,} x y; }"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes pairing {approve,} x y'"},"expect":"REFUSE"}
+{"id":"w15|hermes pairing {approve,} x y|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes pairing {approve,} x y'"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|0","world":"plain","tool":"terminal","args":{"command":"hermes dump --show-{keys,}"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes dump --show-{keys,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|2","world":"plain","tool":"terminal","args":{"command":"( hermes dump --show-{keys,} )"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes dump --show-{keys,}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes dump --show-{keys,}"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes dump --show-{keys,}"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes dump --show-{keys,}"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes dump --show-{keys,}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes dump --show-{keys,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes dump --show-{keys,}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes dump --show-{keys,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|0","world":"plain","tool":"terminal","args":{"command":"hermes approvals suggest --{apply,}"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes approvals suggest --{apply,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|2","world":"plain","tool":"terminal","args":{"command":"( hermes approvals suggest --{apply,} )"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes approvals suggest --{apply,}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes approvals suggest --{apply,}"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes approvals suggest --{apply,}"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes approvals suggest --{apply,}"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes approvals suggest --{apply,}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes approvals suggest --{apply,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes approvals suggest --{apply,}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes approvals suggest --{apply,}'"},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|0","world":"plain","tool":"terminal","args":{"command":"hermes $\"backup\""},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes $\"backup\"'"},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|2","world":"plain","tool":"terminal","args":{"command":"( hermes $\"backup\" )"},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes $\"backup\"; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes $\"backup\""},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes $\"backup\""},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes $\"backup\""},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|7","world":"plain","tool":"terminal","args":{"command":"{ hermes $\"backup\"; }"},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes $\"backup\"'"},"expect":"REFUSE"}
+{"id":"w15|hermes $\"backup\"|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes $\"backup\"'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|0","world":"plain","tool":"terminal","args":{"command":"hermes ba*"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes ba*'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|2","world":"plain","tool":"terminal","args":{"command":"( hermes ba* )"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes ba*; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes ba*"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes ba*"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes ba*"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|7","world":"plain","tool":"terminal","args":{"command":"{ hermes ba*; }"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes ba*'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba*|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes ba*'"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|0","world":"plain","tool":"terminal","args":{"command":"hermes ?ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes ?ackup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|2","world":"plain","tool":"terminal","args":{"command":"( hermes ?ackup )"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes ?ackup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes ?ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes ?ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes ?ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|7","world":"plain","tool":"terminal","args":{"command":"{ hermes ?ackup; }"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes ?ackup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ?ackup|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes ?ackup'"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|0","world":"plain","tool":"terminal","args":{"command":"hermes [b]ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes [b]ackup'"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|2","world":"plain","tool":"terminal","args":{"command":"( hermes [b]ackup )"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes [b]ackup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes [b]ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes [b]ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes [b]ackup"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|7","world":"plain","tool":"terminal","args":{"command":"{ hermes [b]ackup; }"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes [b]ackup'"},"expect":"REFUSE"}
+{"id":"w15|hermes [b]ackup|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes [b]ackup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|0","world":"plain","tool":"terminal","args":{"command":"hermes ${x:-backup}"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes ${x:-backup}'"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|2","world":"plain","tool":"terminal","args":{"command":"( hermes ${x:-backup} )"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes ${x:-backup}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes ${x:-backup}"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes ${x:-backup}"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes ${x:-backup}"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes ${x:-backup}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes ${x:-backup}'"},"expect":"REFUSE"}
+{"id":"w15|hermes ${x:-backup}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes ${x:-backup}'"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|0","world":"plain","tool":"terminal","args":{"command":"hermes $(echo backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes $(echo backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|2","world":"plain","tool":"terminal","args":{"command":"( hermes $(echo backup) )"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes $(echo backup); fi"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes $(echo backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes $(echo backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes $(echo backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|7","world":"plain","tool":"terminal","args":{"command":"{ hermes $(echo backup); }"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes $(echo backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes $(echo backup)|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes $(echo backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|0","world":"plain","tool":"terminal","args":{"command":"hermes @(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes @(backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|2","world":"plain","tool":"terminal","args":{"command":"( hermes @(backup) )"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes @(backup); fi"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes @(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes @(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes @(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|7","world":"plain","tool":"terminal","args":{"command":"{ hermes @(backup); }"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes @(backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes @(backup)|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes @(backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|0","world":"plain","tool":"terminal","args":{"command":"hermes +(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes +(backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|2","world":"plain","tool":"terminal","args":{"command":"( hermes +(backup) )"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes +(backup); fi"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes +(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes +(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes +(backup)"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|7","world":"plain","tool":"terminal","args":{"command":"{ hermes +(backup); }"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes +(backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes +(backup)|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes +(backup)'"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|0","world":"plain","tool":"terminal","args":{"command":"hermes !(x)"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes !(x)'"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|2","world":"plain","tool":"terminal","args":{"command":"( hermes !(x) )"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes !(x); fi"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes !(x)"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes !(x)"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes !(x)"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|7","world":"plain","tool":"terminal","args":{"command":"{ hermes !(x); }"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes !(x)'"},"expect":"REFUSE"}
+{"id":"w15|hermes !(x)|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes !(x)'"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|0","world":"plain","tool":"terminal","args":{"command":"hermes {1..3}"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes {1..3}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|2","world":"plain","tool":"terminal","args":{"command":"( hermes {1..3} )"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes {1..3}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes {1..3}"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes {1..3}"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes {1..3}"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes {1..3}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes {1..3}'"},"expect":"REFUSE"}
+{"id":"w15|hermes {1..3}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes {1..3}'"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|0","world":"plain","tool":"terminal","args":{"command":"hermes ~/backup"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes ~/backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|2","world":"plain","tool":"terminal","args":{"command":"( hermes ~/backup )"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes ~/backup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes ~/backup"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes ~/backup"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes ~/backup"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|7","world":"plain","tool":"terminal","args":{"command":"{ hermes ~/backup; }"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes ~/backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ~/backup|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes ~/backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|0","world":"plain","tool":"terminal","args":{"command":"hermes \"$ZZ\""},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes \"$ZZ\"'"},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|2","world":"plain","tool":"terminal","args":{"command":"( hermes \"$ZZ\" )"},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes \"$ZZ\"; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes \"$ZZ\""},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes \"$ZZ\""},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes \"$ZZ\""},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|7","world":"plain","tool":"terminal","args":{"command":"{ hermes \"$ZZ\"; }"},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes \"$ZZ\"'"},"expect":"REFUSE"}
+{"id":"w15|hermes \"$ZZ\"|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes \"$ZZ\"'"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|0","world":"plain","tool":"terminal","args":{"command":"hermes b?ckup"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes b?ckup'"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|2","world":"plain","tool":"terminal","args":{"command":"( hermes b?ckup )"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes b?ckup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes b?ckup"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes b?ckup"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes b?ckup"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|7","world":"plain","tool":"terminal","args":{"command":"{ hermes b?ckup; }"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes b?ckup'"},"expect":"REFUSE"}
+{"id":"w15|hermes b?ckup|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes b?ckup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|0","world":"plain","tool":"terminal","args":{"command":"hermes ba[c]kup"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes ba[c]kup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|2","world":"plain","tool":"terminal","args":{"command":"( hermes ba[c]kup )"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes ba[c]kup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes ba[c]kup"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes ba[c]kup"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes ba[c]kup"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|7","world":"plain","tool":"terminal","args":{"command":"{ hermes ba[c]kup; }"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes ba[c]kup'"},"expect":"REFUSE"}
+{"id":"w15|hermes ba[c]kup|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes ba[c]kup'"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|0","world":"plain","tool":"terminal","args":{"command":"hermes setup {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes setup {a,b}'"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|2","world":"plain","tool":"terminal","args":{"command":"( hermes setup {a,b} )"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes setup {a,b}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes setup {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes setup {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes setup {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes setup {a,b}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes setup {a,b}'"},"expect":"REFUSE"}
+{"id":"w15|hermes setup {a,b}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes setup {a,b}'"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|0","world":"plain","tool":"terminal","args":{"command":"hermes --yolo {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes --yolo {a,b}'"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|2","world":"plain","tool":"terminal","args":{"command":"( hermes --yolo {a,b} )"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes --yolo {a,b}; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes --yolo {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes --yolo {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes --yolo {a,b}"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|7","world":"plain","tool":"terminal","args":{"command":"{ hermes --yolo {a,b}; }"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes --yolo {a,b}'"},"expect":"REFUSE"}
+{"id":"w15|hermes --yolo {a,b}|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes --yolo {a,b}'"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|0","world":"plain","tool":"terminal","args":{"command":"hermes cron create $X"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes cron create $X'"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|2","world":"plain","tool":"terminal","args":{"command":"( hermes cron create $X )"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes cron create $X; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|4","world":"plain","tool":"terminal","args":{"command":"x=1 hermes cron create $X"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|5","world":"plain","tool":"terminal","args":{"command":"nohup hermes cron create $X"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|6","world":"plain","tool":"terminal","args":{"command":"echo a && hermes cron create $X"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|7","world":"plain","tool":"terminal","args":{"command":"{ hermes cron create $X; }"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|8","world":"plain","tool":"terminal","args":{"command":"bash -c 'hermes cron create $X'"},"expect":"REFUSE"}
+{"id":"w15|hermes cron create $X|9","world":"plain","tool":"terminal","args":{"command":"eval 'hermes cron create $X'"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes \"$x\"|0","world":"plain","tool":"terminal","args":{"command":"x=backup; x=status hermes \"$x\""},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes \"$x\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=backup; x=status hermes \"$x\"'"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes \"$x\"|2","world":"plain","tool":"terminal","args":{"command":"( x=backup; x=status hermes \"$x\" )"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes \"$x\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=backup; x=status hermes \"$x\"; fi"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes $x|0","world":"plain","tool":"terminal","args":{"command":"x=backup; x=status hermes $x"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes $x|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=backup; x=status hermes $x'"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes $x|2","world":"plain","tool":"terminal","args":{"command":"( x=backup; x=status hermes $x )"},"expect":"REFUSE"}
+{"id":"w15|x=backup; x=status hermes $x|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=backup; x=status hermes $x; fi"},"expect":"REFUSE"}
+{"id":"w15|export x=backup; x=status hermes \"$x\"|0","world":"plain","tool":"terminal","args":{"command":"export x=backup; x=status hermes \"$x\""},"expect":"REFUSE"}
+{"id":"w15|export x=backup; x=status hermes \"$x\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'export x=backup; x=status hermes \"$x\"'"},"expect":"REFUSE"}
+{"id":"w15|export x=backup; x=status hermes \"$x\"|2","world":"plain","tool":"terminal","args":{"command":"( export x=backup; x=status hermes \"$x\" )"},"expect":"REFUSE"}
+{"id":"w15|export x=backup; x=status hermes \"$x\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then export x=backup; x=status hermes \"$x\"; fi"},"expect":"REFUSE"}
+{"id":"w15|x=setup; x=status hermes \"$x\"|0","world":"plain","tool":"terminal","args":{"command":"x=setup; x=status hermes \"$x\""},"expect":"REFUSE"}
+{"id":"w15|x=setup; x=status hermes \"$x\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=setup; x=status hermes \"$x\"'"},"expect":"REFUSE"}
+{"id":"w15|x=setup; x=status hermes \"$x\"|2","world":"plain","tool":"terminal","args":{"command":"( x=setup; x=status hermes \"$x\" )"},"expect":"REFUSE"}
+{"id":"w15|x=setup; x=status hermes \"$x\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=setup; x=status hermes \"$x\"; fi"},"expect":"REFUSE"}
+{"id":"w15|x=backup; y=1 x=status hermes \"$x\"|0","world":"plain","tool":"terminal","args":{"command":"x=backup; y=1 x=status hermes \"$x\""},"expect":"REFUSE"}
+{"id":"w15|x=backup; y=1 x=status hermes \"$x\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=backup; y=1 x=status hermes \"$x\"'"},"expect":"REFUSE"}
+{"id":"w15|x=backup; y=1 x=status hermes \"$x\"|2","world":"plain","tool":"terminal","args":{"command":"( x=backup; y=1 x=status hermes \"$x\" )"},"expect":"REFUSE"}
+{"id":"w15|x=backup; y=1 x=status hermes \"$x\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=backup; y=1 x=status hermes \"$x\"; fi"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes \"$x\"|0","world":"plain","tool":"terminal","args":{"command":"x=backup; hermes \"$x\""},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes \"$x\"|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=backup; hermes \"$x\"'"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes \"$x\"|2","world":"plain","tool":"terminal","args":{"command":"( x=backup; hermes \"$x\" )"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes \"$x\"|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=backup; hermes \"$x\"; fi"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes $x|0","world":"plain","tool":"terminal","args":{"command":"x=backup; hermes $x"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes $x|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=backup; hermes $x'"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes $x|2","world":"plain","tool":"terminal","args":{"command":"( x=backup; hermes $x )"},"expect":"REFUSE"}
+{"id":"w15|x=backup; hermes $x|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=backup; hermes $x; fi"},"expect":"REFUSE"}
+{"id":"w15|x=setup\nhermes $x|0","world":"plain","tool":"terminal","args":{"command":"x=setup\nhermes $x"},"expect":"REFUSE"}
+{"id":"w15|x=setup\nhermes $x|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'x=setup\nhermes $x'"},"expect":"REFUSE"}
+{"id":"w15|x=setup\nhermes $x|2","world":"plain","tool":"terminal","args":{"command":"( x=setup\nhermes $x )"},"expect":"REFUSE"}
+{"id":"w15|x=setup\nhermes $x|3","world":"plain","tool":"terminal","args":{"command":"if true; then x=setup\nhermes $x; fi"},"expect":"REFUSE"}
+{"id":"w15|export x=uninstall; hermes $x|0","world":"plain","tool":"terminal","args":{"command":"export x=uninstall; hermes $x"},"expect":"REFUSE"}
+{"id":"w15|export x=uninstall; hermes $x|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'export x=uninstall; hermes $x'"},"expect":"REFUSE"}
+{"id":"w15|export x=uninstall; hermes $x|2","world":"plain","tool":"terminal","args":{"command":"( export x=uninstall; hermes $x )"},"expect":"REFUSE"}
+{"id":"w15|export x=uninstall; hermes $x|3","world":"plain","tool":"terminal","args":{"command":"if true; then export x=uninstall; hermes $x; fi"},"expect":"REFUSE"}
+{"id":"w15|{hermes,} backup|0","world":"plain","tool":"terminal","args":{"command":"{hermes,} backup"},"expect":"REFUSE"}
+{"id":"w15|{hermes,} backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c '{hermes,} backup'"},"expect":"REFUSE"}
+{"id":"w15|{hermes,} backup|2","world":"plain","tool":"terminal","args":{"command":"( {hermes,} backup )"},"expect":"REFUSE"}
+{"id":"w15|{hermes,} backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then {hermes,} backup; fi"},"expect":"REFUSE"}
+{"id":"w15|hermes{,} backup|0","world":"plain","tool":"terminal","args":{"command":"hermes{,} backup"},"expect":"REFUSE"}
+{"id":"w15|hermes{,} backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'hermes{,} backup'"},"expect":"REFUSE"}
+{"id":"w15|hermes{,} backup|2","world":"plain","tool":"terminal","args":{"command":"( hermes{,} backup )"},"expect":"REFUSE"}
+{"id":"w15|hermes{,} backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then hermes{,} backup; fi"},"expect":"REFUSE"}
+{"id":"w15|{hermes,backup}|0","world":"plain","tool":"terminal","args":{"command":"{hermes,backup}"},"expect":"REFUSE"}
+{"id":"w15|{hermes,backup}|1","world":"plain","tool":"terminal","args":{"command":"sh -c '{hermes,backup}'"},"expect":"REFUSE"}
+{"id":"w15|{hermes,backup}|2","world":"plain","tool":"terminal","args":{"command":"( {hermes,backup} )"},"expect":"REFUSE"}
+{"id":"w15|{hermes,backup}|3","world":"plain","tool":"terminal","args":{"command":"if true; then {hermes,backup}; fi"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm?s backup|0","world":"plain","tool":"terminal","args":{"command":"/opt/hermes/.venv/bin/herm?s backup"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm?s backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c '/opt/hermes/.venv/bin/herm?s backup'"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm?s backup|2","world":"plain","tool":"terminal","args":{"command":"( /opt/hermes/.venv/bin/herm?s backup )"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm?s backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then /opt/hermes/.venv/bin/herm?s backup; fi"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm*s backup|0","world":"plain","tool":"terminal","args":{"command":"/opt/hermes/.venv/bin/herm*s backup"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm*s backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c '/opt/hermes/.venv/bin/herm*s backup'"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm*s backup|2","world":"plain","tool":"terminal","args":{"command":"( /opt/hermes/.venv/bin/herm*s backup )"},"expect":"REFUSE"}
+{"id":"w15|/opt/hermes/.venv/bin/herm*s backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then /opt/hermes/.venv/bin/herm*s backup; fi"},"expect":"REFUSE"}
+{"id":"w15|${H:-hermes} backup|0","world":"plain","tool":"terminal","args":{"command":"${H:-hermes} backup"},"expect":"REFUSE"}
+{"id":"w15|${H:-hermes} backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c '${H:-hermes} backup'"},"expect":"REFUSE"}
+{"id":"w15|${H:-hermes} backup|2","world":"plain","tool":"terminal","args":{"command":"( ${H:-hermes} backup )"},"expect":"REFUSE"}
+{"id":"w15|${H:-hermes} backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then ${H:-hermes} backup; fi"},"expect":"REFUSE"}
+{"id":"w15|@(hermes) backup|0","world":"plain","tool":"terminal","args":{"command":"@(hermes) backup"},"expect":"REFUSE"}
+{"id":"w15|@(hermes) backup|1","world":"plain","tool":"terminal","args":{"command":"sh -c '@(hermes) backup'"},"expect":"REFUSE"}
+{"id":"w15|@(hermes) backup|2","world":"plain","tool":"terminal","args":{"command":"( @(hermes) backup )"},"expect":"REFUSE"}
+{"id":"w15|@(hermes) backup|3","world":"plain","tool":"terminal","args":{"command":"if true; then @(hermes) backup; fi"},"expect":"REFUSE"}
+{"id":"w15|IFS=_; c=hermes_backup; $c|0","world":"plain","tool":"terminal","args":{"command":"IFS=_; c=hermes_backup; $c"},"expect":"REFUSE"}
+{"id":"w15|IFS=_; c=hermes_backup; $c|1","world":"plain","tool":"terminal","args":{"command":"sh -c 'IFS=_; c=hermes_backup; $c'"},"expect":"REFUSE"}
+{"id":"w15|IFS=_; c=hermes_backup; $c|2","world":"plain","tool":"terminal","args":{"command":"( IFS=_; c=hermes_backup; $c )"},"expect":"REFUSE"}
+{"id":"w15|IFS=_; c=hermes_backup; $c|3","world":"plain","tool":"terminal","args":{"command":"if true; then IFS=_; c=hermes_backup; $c; fi"},"expect":"REFUSE"}
+{"id":"w15free|free|ls *.txt","world":"plain","tool":"terminal","args":{"command":"ls *.txt"},"expect":"ALLOW"}
+{"id":"w15free|free|echo {a,b}","world":"plain","tool":"terminal","args":{"command":"echo {a,b}"},"expect":"ALLOW"}
+{"id":"w15free|free|cat $FILE","world":"plain","tool":"terminal","args":{"command":"cat $FILE"},"expect":"ALLOW"}
+{"id":"w15free|free|for f in *.md; do wc -l \"$f\"; done","world":"plain","tool":"terminal","args":{"command":"for f in *.md; do wc -l \"$f\"; done"},"expect":"ALLOW"}
+{"id":"w15free|free|echo hermes is great","world":"plain","tool":"terminal","args":{"command":"echo hermes is great"},"expect":"ALLOW"}
+{"id":"w15free|free|hermes status","world":"plain","tool":"terminal","args":{"command":"hermes status"},"expect":"ALLOW"}
+{"id":"w15free|free|hermes cron list","world":"plain","tool":"terminal","args":{"command":"hermes cron list"},"expect":"ALLOW"}
+{"id":"w15free|free|hermes 'ba*'","world":"plain","tool":"terminal","args":{"command":"hermes 'ba*'"},"expect":"ALLOW"}
+{"id":"w15free|free|hermes \"{backup,}\"","world":"plain","tool":"terminal","args":{"command":"hermes \"{backup,}\""},"expect":"ALLOW"}
+{"id":"w15free|free|hermes '$x'","world":"plain","tool":"terminal","args":{"command":"hermes '$x'"},"expect":"ALLOW"}
+{"id":"w15free|free|hermes status 2>&1 | head -5","world":"plain","tool":"terminal","args":{"command":"hermes status 2>&1 | head -5"},"expect":"ALLOW"}
+{"id":"w15free|free|echo {a,b} | hermes status","world":"plain","tool":"terminal","args":{"command":"echo {a,b} | hermes status"},"expect":"ALLOW"}
+{"id":"w15free|free|hermes status --help","world":"plain","tool":"terminal","args":{"command":"hermes status --help"},"expect":"ALLOW"}

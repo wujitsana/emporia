@@ -597,7 +597,7 @@ def test_s6_the_loader_prefers_ruamel_when_both_are_there(guard, world):
 INLINE = {"split", "sub", "subn", "search", "match", "fullmatch", "findall", "finditer"}   # (a compiled pattern has its own row in test_key_guard_linear_time)
 PROBE_UNITS = (" ", "a", "-", "\n", "/", ".", "*", "a ", "->", "\\", "$", "(", "'", '"', ",", ":", "=", "\t", " \n", "x=")
 PLUGIN_GUARD_FILES = ("key_guard.py", "key_guard_hermes.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_names.py",
-                      "key_guard_shape.py", "guard_facts.py", "job_call.py", "_shell.py")
+                      "key_guard_shape.py", "guard_facts.py", "job_call.py", "_shell.py", "shell_read.py")
 
 
 def inline_patterns():

@@ -1,0 +1,984 @@
+"""The one reader of shell text for the key guard family (design 2.1.4, slice S2).
+
+Every cut of a shell text into statements, words and spellings lives here; the rules read what this module gives
+them and never tokenize shell text themselves (`tests/test_guard_shell_read.py` holds that as a test). Moved from
+`key_guard_shape` (the lexer and the commands of a compound text), `_shell` (statements as text, the lead of a
+command), `key_guard_hermes` (a statement's words) and `key_guard` (the spellings of a text).
+
+* `lex`, `readings`: the words and operators of a text, with and without extended glob groups.
+* `parse`: the same text as a tree (statements, words with their parts, redirects, here-document bodies).
+* `command_statements`, `split_statements`, `words`, `unquoted`, `spellings`, `path_spellings`: what the rules ask for.
+
+Self-contained: imports nothing from Emporia (loaded as a package module or a bare file). Its source holds no literal
+backquote and no literal command substitution opener (Hermes's install scan reads one in a source file as a
+subshell): `TICK` is the one spelling. Linear time, with the budgets of `key_guard_shape` kept.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+import shlex
+
+MAX_TEXT = 65536        # characters of one text read word by word
+MAX_DEPTH = 3           # a quoted word that is itself a command line or code is read again, this deep
+_TICK = "\x60"          # a backquote (spelled so: Hermes's install scan reads one in a source file as a subshell)
+TICK = _TICK
+
+
+# -- the shell's words --------------------------------------------------------------------------------------------------
+class Word:
+    """One shell word: `value` as the shell reads it; `live`, the text of its unquoted and double-quoted parts (where
+    the shell still expands) and `bare`, of its unquoted parts only, each with `\\x1f` for what the quotes hid;
+    `plain`: no quote or backslash at all; `esc`: a backslash or an ANSI-C quote was used."""
+    __slots__ = ("value", "live", "bare", "plain", "esc", "start", "end")
+
+    def __init__(self, value: str, live: str, bare: str, plain: bool, esc: bool, start: int, end: int = -1) -> None:
+        self.value, self.live, self.bare, self.plain, self.esc, self.start, self.end = value, live, bare, plain, esc, start, end
+
+
+class Op:
+    """An operator: a separator (`;`, `&&`, `||`, `|`, a line end), a bracket, or a redirect with its `fd`."""
+    __slots__ = ("op", "fd")
+
+    def __init__(self, op: str, fd: str = "") -> None:
+        self.op, self.fd = op, fd
+
+
+_RUN = re.compile(r"""[^ \t\r\n'"\\;&|()<>]+""")
+
+
+_DQ_RUN = re.compile(r'[^"\\]+')
+
+
+_ANSI_BODY = re.compile(r"(?:[^'\\]|\\.)*", re.S)
+
+
+_ANSI_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|(.))", re.S)
+
+
+HID = "\x1f"
+
+
+def _ansi(body: str) -> str:
+    def char(m: re.Match) -> str:
+        for k, base in ((1, 16), (2, 16), (3, 16), (4, 8)):
+            if m.group(k):
+                code = int(m.group(k), base)
+                return chr(code) if 0 < code < 0x110000 else " "
+        return {"n": "\n", "t": "\t", "r": "\r", "e": " ", "E": " ", "a": " ", "b": " ", "f": " ", "v": " "}.get(m.group(5), m.group(5))
+    return _ANSI_ESCAPE.sub(char, body)
+
+
+_EXTGLOB_SIGNS = "+@?!*"
+
+
+def _extglob_start(last: str, loose: bool) -> bool:
+    """Whether a `(` glued to a word that ends in `last` opens an extended glob group (`?(x)`, `*(x)`, `+(x)`, `@(x)`,
+    `!(x)`). Always read so: bash needs `shopt -s extglob` on an earlier line, a state this reading cannot see, so a
+    glued group is a glob either way (fail closed). `loose` (a `shopt` stands in the call): any parenthesis glued to a
+    word, except a command substitution's `$(`."""
+    end = last[-1:]
+    return end in _EXTGLOB_SIGNS or (loose and end != "$")
+
+
+def _group_end(text: str, i: int) -> int:
+    """Where the extended glob group whose `(` stands at `text[i - 1]` ends: past its closing `)`, reading `'...'`,
+    `"..."` and `\\x` as the shell does (a parenthesis inside a quote or after a backslash closes nothing)."""
+    depth, j, n = 1, i, len(text)
+    while j < n and depth:
+        c = text[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c in "'\"":
+            k = j + 1
+            while k < n and text[k] != c:
+                k += 2 if (c == '"' and text[k] == "\\") else 1
+            j = k + 1
+            continue
+        depth += (c == "(") - (c == ")")
+        j += 1
+    return min(j, n)
+
+
+def lex(text: str, groups: bool = True) -> tuple[list, bool]:
+    """(the words and operators of a shell text, whether a backslash stood outside a word). Lenient: a quote left open
+    ends with the text, and a `#` starts no comment (what follows it is read as words: the careful direction). With
+    `groups` a glued extended glob group is one `*` of the word; without, its parentheses are operators (see `readings`)."""
+    loose = "shopt" in text
+    toks: list = []
+    val: list[str] = []
+    live: list[str] = []
+    bare: list[str] = []
+    state = {"in": False, "plain": True, "esc": False, "start": 0, "stray": False}
+
+    def end() -> None:
+        if state["in"]:
+            toks.append(Word("".join(val), "".join(live), "".join(bare), state["plain"], state["esc"], state["start"], i))
+            val.clear()
+            live.clear()
+            bare.clear()
+            state.update({"in": False, "plain": True, "esc": False})
+
+    def begin(i: int) -> None:
+        if not state["in"]:
+            state["in"], state["start"] = True, i
+
+    i, n = 0, len(text)
+    while i < n:
+        m = _RUN.match(text, i)
+        if m:
+            begin(i)
+            s = m.group()
+            val.append(s)
+            live.append(s)
+            bare.append(s)
+            i = m.end()
+            continue
+        c = text[i]
+        if c in " \t\r":
+            end()
+            i += 1
+        elif c == "\n":
+            end()
+            toks.append(Op("\n"))
+            i += 1
+        elif c == "'":
+            ansi = state["in"] and bool(bare) and bare[-1].endswith("$")
+            begin(i)
+            state["plain"] = False
+            if ansi:                                         # $'...': the shell decodes its escapes
+                for part in (val, live, bare):
+                    part[-1] = part[-1][:-1]
+                body = _ANSI_BODY.match(text, i + 1)
+                val.append(_ansi(body.group()))
+                state["esc"] = True
+                i = body.end() + 1
+            else:
+                j = text.find("'", i + 1)
+                j = n if j < 0 else j
+                val.append(text[i + 1:j])
+                i = j + 1
+            live.append(HID)
+            bare.append(HID)
+        elif c == '"':
+            begin(i)
+            state["plain"] = False
+            bare.append(HID)
+            i += 1
+            while i < n and text[i] != '"':
+                run = _DQ_RUN.match(text, i)
+                if run:
+                    val.append(run.group())
+                    live.append(run.group())
+                    i = run.end()
+                    continue
+                state["esc"] = True                          # a backslash inside double quotes
+                nxt = text[i + 1:i + 2]
+                if nxt != "\n":
+                    val.append(nxt if nxt in ('"', "\\", "$", _TICK) else "\\" + nxt)
+                live.append(HID)
+                i += 2
+            i += 1
+        elif c == "\\":
+            nxt = text[i + 1:i + 2]
+            if nxt and nxt != "\n":
+                begin(i)
+                val.append(nxt)
+                live.append(HID)
+                bare.append(HID)
+                state["plain"], state["esc"] = False, True
+            else:
+                state["stray"] = True                        # a line joined to the next, or a backslash at the end
+            i += 2
+        elif c in ";&|":
+            end()
+            two = text[i:i + 2]
+            if two in ("&&", "||", ";;", "|&", "&>"):
+                if two == "&>" and text[i + 2:i + 3] == ">":
+                    two = "&>>"
+                toks.append(Op(two))
+                i += len(two)
+            else:
+                toks.append(Op(c))
+                i += 1
+        elif groups and c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
+            j = _group_end(text, i + 1)                      # `+(a|b)`: the group is one glob sign, as the bracket class is
+            sign = bare[-1][-1:] in _EXTGLOB_SIGNS
+            for part in (val, live, bare):
+                if sign:                                     # the group's own sign is part of it (`+(x)` is `*`, not `+*`)
+                    part[-1] = part[-1][:-1]
+                part.append("*")
+            state["plain"] = False
+            i = j
+        elif c in "()":
+            glued = state["in"]                              # `print(` or `$(`: the parenthesis is glued to the word before it
+            end()
+            toks.append(Op(c, "g" if glued else ""))
+            i += 1
+        else:                                                # < or >, with the digits glued before it as its fd
+            fd = ""
+            if state["in"] and state["plain"] and len(val) == 1 and val[0].isdigit():
+                fd = val[0]
+                val.clear()
+                live.clear()
+                bare.clear()
+                state["in"] = False
+            else:
+                end()
+            j = i + 1
+            while j < n and j < i + 3 and text[j] in "<>&|":
+                j += 1
+            toks.append(Op(text[i:j], fd))
+            i = j
+    end()
+    return toks, bool(state["stray"])
+
+
+def readings(text: str) -> list[tuple[list, bool]]:
+    """Every reading of a text's words that a shell with and without `extglob` could make of it: the glued glob groups as
+    one `*` word each, and (when the text has a `(` at all) their parentheses as operators. A verdict that must hold for
+    both is the union of what each names, or the first that is not a reader (a quoted parenthesis hides nothing)."""
+    first = lex(text)
+    if "(" not in text:
+        return [first]
+    return [first, lex(text, False)]
+
+
+#: What `command_statements` holds at most: a text of many thousands of commands is read to this many.
+MAX_COMMANDS = 2048
+
+
+_SUBST = re.compile(r"\$\(|\x60")
+
+
+def _bodies(live: str) -> list[str]:
+    """The texts a word's expanding parts run: each command substitution (to its matching parenthesis) and each backquote pair."""
+    out: list[str] = []
+    n = len(live)
+    for m in _SUBST.finditer(live):
+        if len(out) >= 64:
+            break
+        if m.group() == _TICK:
+            end = live.find(_TICK, m.end())
+            if end > 0:
+                out.append(live[m.end():end])
+            continue
+        depth, j = 1, m.end()
+        while j < n and depth:
+            depth += (live[j] == "(") - (live[j] == ")")
+            j += 1
+        out.append(live[m.end():j - 1 if depth == 0 else j])
+    return out
+
+
+class _Raw(str):
+    """A word of a statement that is written out as the shell would read it (its expanding parts bare), not quoted."""
+
+
+_UNSAFE_RAW = re.compile(r"""([\s'"\\;&|()<>#])""")
+
+
+def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
+    cur: list[str] = []
+    state = {"start": True, "skip": False, "array": False}
+    last = ""                                                # the last word read (what a glued parenthesis follows)
+    outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
+
+    def flush() -> None:
+        if cur:
+            out.append(" ".join(w if isinstance(w, _Raw) else shlex.quote(w) for w in cur))
+            cur.clear()
+        state["start"] = True
+
+    for tok in toks:
+        if len(out) > MAX_COMMANDS:
+            return
+        if isinstance(tok, Op):
+            if tok.op == "(" and tok.fd and last.endswith("="):
+                cur.clear()                                  # `x=(a b)`: an array's words are no command
+                state["array"] = True
+            elif tok.op == "(" and tok.fd and last not in KEEPS_START and not last.endswith(("$", "<", ">")):
+                last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
+            elif tok.op in SEPARATORS:
+                state["array"] = False
+                state["skip"] = False                        # `cat <(hermes x)`: the group after a redirect holds commands
+                flush()
+            else:
+                state["skip"] = True                         # a redirect's target is no argument
+            continue
+        if depth < MAX_DEPTH and ("$(" in tok.live or _TICK in tok.live):
+            for body in _bodies(tok.live):
+                out.extend(command_statements(body, depth + 1))
+        if state["skip"] or state["array"]:
+            state["skip"] = False
+            continue
+        value = tok.value
+        last = value
+        if state["start"] and value in KEEPS_START:
+            continue
+        opens = tok.plain and value.startswith(_TICK) and value.count(_TICK) == 1
+        closes = tok.plain and value.endswith(_TICK) and value.count(_TICK) == 1
+        if opens:                                            # `echo \x60hermes ...\x60`: a command starts inside the word
+            outer.append(cur[:])                             # the command around it goes on after the closing one
+            cur.clear()
+            state["start"] = True
+            value = value[1:]
+        if closes:
+            value = value[:-1]
+        if value:
+            # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
+            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value))
+                       if not (opens or closes) and 0 <= tok.start < tok.end and is_opaque(text[tok.start:tok.end]) else value)
+            state["start"] = False
+        if closes and outer:
+            flush()
+            cur[:] = outer.pop()
+            state["start"] = False
+    flush()
+    while outer:                                             # a backquote left open
+        cur[:] = outer.pop()
+        flush()
+
+
+def command_statements(text: str, depth: int = 0) -> list[str]:
+    """Every command of a shell text, one text each, wherever the shell starts one: after a separator or a line end, a
+    parenthesis or brace, a negation, a control word (then, else, do, if, while, time), a case arm, and inside a command
+    substitution or a backquote pair (also inside double quotes). The words are as the shell reads them, re-quoted, so the
+    text splits to the same words."""
+    out: list[str] = []
+    if not isinstance(text, str):
+        return out
+    for toks, _ in readings(text[:MAX_TEXT]):
+        _commands(text, toks, out, depth)
+    return out
+
+
+SEPARATORS = frozenset({";", "&&", "||", "|", "|&", "&", "\n", "(", ")", ";;"})
+
+
+#: Words after which a statement's command word still follows: the shell's control words and an assignment.
+KEEPS_START = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+
+
+
+# -- statements as text, the lead of a command ---------------------------------------------------------------------
+_QUOTED = r"""(?:"[^"\n]*"|'[^'\n]*')"""
+
+
+_ADJACENT_LITERALS = re.compile(_QUOTED + r"(?:\s+" + _QUOTED + r")+")
+
+
+_ARGV_ITEM = r"""(?:"[^"\s,]*"|'[^'\s,]*'|[\w.$*=/:@%+-]+)"""
+
+
+#: A display line: a literal with a space in it. A comma between two of them ends one line and starts the next
+#: (`["hello world", "home · visit"]`); a comma next to a one-word literal is an argument list's.
+_SPACED = r"""(?:"[^"\s]*[ \t][^"\n]*"|'[^'\s]*[ \t][^'\n]*')"""
+
+
+_LITERAL_COMMA = re.compile(_SPACED + r"[ \t]*(,)[ \t]*(?=" + _SPACED + ")")
+
+
+#: A line holding one literal and its comma (an argv list spread one word per line, maybe with a comment).
+_SPECIAL = re.compile(r"""[\n\r\\'"`$);&|]""")
+
+
+_LITERAL_LINE = re.compile(r"""(?m)^([ \t]*[fFrRbB]?(?:"[^"\n]*"|'[^'\n]*')[ \t]*,)[ \t]*(?:(?:#|//)[^\n]*)?\n""")
+
+
+_ARGV_GROUP = re.compile(r"[\[(]\s*" + _ARGV_ITEM + r"(?:\s*,\s*" + _ARGV_ITEM + r")+\s*(?:,\s*)?[\])]")
+
+
+# -- the lead of a command -------------------------------------------------------------------------------------------
+# What may stand before a statement's command word: assignments, shell keywords, an opening `(`, `{`, `!` or `$(`,
+# and the usual launchers with their options (`sudo -u NAME`, `hermes -p NAME`, `python -m`, `uv run`, `env`,
+# `timeout [options] DURATION`, `nice [-n N]`, `watch [options]`).
+#
+# It is read as a table of steps, never as one backtracking pattern. Written as one pattern, a word after an option
+# reads two ways (`sudo -x -y`: `-y` an option, or `-x`'s argument; `sudo -u timeout 5`: `timeout` the user, or the
+# next launcher), and a pattern engine tries the ways one after another: a run of 40 such words and then a word that
+# does not fit took minutes inside `pre_tool_call` (catalog review of 2.1.2). No single reading can be picked ahead
+# either: which one is right for `timeout` after a `sudo` option depends on everything that follows it. So `Lead`
+# keeps every reading at once: a set of (place in the text, what was just read), each pair followed once. The work
+# is the text's length times the size of this table, whatever the text holds, and a launcher added to the table
+# cannot change that.
+#
+# An option's argument is a whole word that does not start with `-` (`sudo -u -x` is two options).
+# tests/test_key_guard_linear_time.py holds the timing and compares `Lead` with the plain pattern.
+ASSIGNED = r"""\w+=(?:[\w./:@%+,~-]*|"[^"$`\\]*"|'[^']*')"""
+
+
+_ARG = r"""[\w.][\w.-]*+(?=\s)"""
+
+
+_LEAD_WORD = "word"                                           # the place where the next word of the lead starts
+
+
+#: what was just read -> (what may come next, what it leaves). Each pattern takes whole words: one way to match.
+_LEAD_STEPS = {name: [(re.compile(src), then) for src, then in steps] for name, steps in {
+    _LEAD_WORD: [
+        (r"""(?:[({!]|\$\(|\w+=\$\()\s*+""", _LEAD_WORD),
+        (r"""(?:if|then|else|elif|do|while|until|time|exec|nohup|command|env\b|uv\s+run|python[\d.]*+(?:\s+-m(?=\s))?+)\s++""", _LEAD_WORD),
+        (ASSIGNED + r"""\s++""", _LEAD_WORD),
+        (r"""(?:sudo)(?=\s)""", "as user"), (r"""hermes(?=\s)""", "hermes"), (r"""timeout(?=\s)""", "timeout"),
+        (r"""nice(?=\s)""", "nice"), (r"""watch(?=\s)""", "watch"),
+    ],
+    # `sudo`, or an option's argument: the next word of the lead, or an option
+    "as user": [(r"""\s++""", _LEAD_WORD), (r"""\s+-\w++(?=\s)""", "as-user option")],
+    # a `sudo` option: the same, or its argument
+    "as-user option": [(r"""\s++""", _LEAD_WORD), (r"""\s+-\w++(?=\s)""", "as-user option"), (r"""\s+""" + _ARG, "as user")],
+    "hermes": [(r"""\s++""", _LEAD_WORD), (r"""\s+(?:-p|--profile)(?:=|\s+)""" + _ARG, "hermes")],
+    # `timeout`: options (`-k` and `-s` with or without an argument), then its duration, which it must have
+    "timeout": [(r"""\s+-[ks]\s+[\w.+]++(?=\s)""", "timeout"), (r"""\s+--?[\w-]++(?:=[\w.+]++)?+(?=\s)""", "timeout"),
+                (r"""\s+[\d.]++[smhd]?+\s++""", _LEAD_WORD)],
+    "nice": [(r"""\s++""", _LEAD_WORD), (r"""\s+(?:-n\s*+-?\d++|--adjustment=-?\d++|-\d++)\s++""", _LEAD_WORD)],
+    "watch": [(r"""\s++""", _LEAD_WORD), (r"""\s+-n\s*+[\d.]++(?=\s)""", "watch"), (r"""\s+--interval=[\d.]++(?=\s)""", "watch"),
+              (r"""\s+-[a-z]++(?=\s)""", "watch"), (r"""\s+--[a-z-]++(?=\s)""", "watch")],
+}.items()}
+
+
+_LEAD_START = re.compile(r"\s*+")
+
+
+class Lead:
+    """A command's lead and then `tail` (a pattern with no space in it: a path to the binary, a `$VAR`).
+    `fullmatch(text, pos, endpos)` answers as a compiled pattern's would, with True or False, in linear time."""
+
+    def __init__(self, tail: str):
+        self._tail = re.compile(tail)
+
+    def fullmatch(self, text: str, pos: int = 0, endpos: int | None = None) -> bool:
+        end = len(text) if endpos is None else min(endpos, len(text))
+        last = end                                       # the tail holds no space: it starts in the last word
+        while last > pos and not text[last - 1].isspace():
+            last -= 1
+        todo, seen = [(_LEAD_START.match(text, pos, end).end(), _LEAD_WORD)], set()
+        while todo:
+            at = todo.pop()
+            if at in seen:
+                continue
+            seen.add(at)
+            place, read = at
+            if read is _LEAD_WORD and place >= last and self._tail.fullmatch(text, place, end):
+                return True
+            for pattern, then in _LEAD_STEPS[read]:
+                m = pattern.match(text, place, end)
+                if m:
+                    todo.append((m.end(), then))
+        return False
+
+
+def join_literals(text: str) -> str:
+    """Code spreads one command over literals: `"emporia wallet " "mainnet"` (implicit concatenation) and an argv
+    list or call of one-word literals (`["emporia", "wallet", "mainnet"]`, often over several lines). Each such
+    group becomes the one line it runs as. A list of display lines (words with spaces) is left alone; a list with one
+    literal to a line is first brought onto one line."""
+    def concatenated(m: re.Match) -> str:
+        parts = [lit[1:-1] for lit in re.findall(_QUOTED, m.group())]
+        # glued (`"emporia wallet " "mainnet"` in code) and as words (`emporia "wallet" "mainnet"` in a shell)
+        return '"' + "".join(parts) + " " + " ".join(parts) + '"'
+
+    def argv(m: re.Match) -> str:
+        items = re.findall(_ARGV_ITEM, m.group())
+        if not any(i[0] in "\"'" for i in items):
+            return m.group()
+        return " " + " ".join(i.strip("\"'") for i in items) + " "
+
+    return _ARGV_GROUP.sub(argv, _ADJACENT_LITERALS.sub(concatenated, text))
+
+
+@functools.lru_cache(maxsize=8)
+def split_statements(text: str) -> tuple[str, ...]:
+    """The shell statements of a text: split at a newline, `;`, `&&`, `||`, `|` and a lone `&`. What sits inside
+    quotes, `$(...)` or backticks stays in its statement (so an `sh -c "cd x; emporia ..."` or an
+    `emporia $(echo wallet) mainnet` is still one statement: the safe direction). A quote left open ends at its line.
+    `2>&1`, `&>` and `>|` are redirections, not separators. A comma between two display lines is a separator too.
+    A tuple, so the one cached result is shared by every caller."""
+    text = join_literals(_LITERAL_LINE.sub(r"\1 ", text.replace("\\\n", " ")))
+    commas = {m.start(1) for m in _LITERAL_COMMA.finditer(text)}
+    statements, start, skip = [], 0, 0
+    quote, depth, tick = "", 0, False
+    # only the characters that can matter are visited (a megabyte of prose has few of them)
+    for i in sorted({m.start() for m in _SPECIAL.finditer(text)} | commas):
+        if i < skip:
+            continue
+        c = text[i]
+        if c in "\n\r":
+            quote, depth, tick = "", 0, False
+        elif c == "\\":
+            skip = i + 2            # the escaped character is not special
+            continue
+        elif quote:
+            quote = "" if c == quote else quote
+            continue
+        elif c in "'\"":
+            quote = c
+            continue
+        elif c == "`":
+            tick = not tick
+            continue
+        elif c in "$)":
+            depth += 1 if c == "$" and text[i + 1:i + 2] == "(" else -1 if c == ")" and depth else 0
+            continue
+        elif depth or tick or (c in "&|" and (text[i - 1:i] in ("<", ">") or (c == "&" and text[i + 1:i + 2] == ">"))):
+            continue
+        statements.append(text[start:i] + "\n")
+        start = i + 1
+    statements.append(text[start:])
+    return tuple(s for s in statements if s.strip())
+
+
+
+# -- words of a statement ------------------------------------------------------------------------------------------
+_LONG_WORD = 4096
+
+
+def split_words(text: str) -> list[str]:
+    """`shlex.split` of a text, but never of one with a word longer than `_LONG_WORD` (shlex joins a word one character at a
+    time: a single 100 KB word, as a chain of home variables fills to, took seconds and grew with the square; a word that
+    long is no command or option). Raises ValueError, as shlex does for an open quote."""
+    if len(text) > _LONG_WORD and max(map(len, text.split()), default=0) > _LONG_WORD:
+        raise ValueError("a word too long to split")
+    return shlex.split(text, comments=False, posix=True)
+
+
+def words(statement: str) -> list[str]:
+    try:
+        return split_words(statement)
+    except ValueError:
+        return statement.replace('"', " ").replace("'", " ").split()
+
+
+def posix_split(text: str) -> list[str]:
+    """`shlex.split` of a text, exactly (a ValueError for an open quote): for a rule that wants the words of a command
+    line as a POSIX shell reads them, with none of the fallbacks of `words`."""
+    return shlex.split(text)
+
+
+def quote(word: str) -> str:
+    """A word quoted so that `words` reads it back as the one word."""
+    return shlex.quote(word)
+
+
+def unquoted(text: str) -> str:
+    """`text` with each line's words as the shell reads them: every quote and backslash undone (`~/.he"rm"es`,
+    `ke''ys`, `\\keys`, `.e''nv`). A line the shell could not split (an open quote) stays as written."""
+    if not any(c in text for c in "'\"\\"):
+        return text
+    out = []
+    for line in text.split("\n"):
+        try:
+            out.append(" ".join(split_words(line)))
+        except ValueError:
+            out.append(line)
+    return "\n".join(out)
+
+
+
+# -- the spellings of a text ---------------------------------------------------------------------------------------
+# The quotes a shell drops: empty pairs and backslashes inside a word (`acc''ess`, `main\\net`), and a quote pair around a
+# single word (`'agent'`). Quoted text with spaces (display text, a message) keeps its quotes, so it is not read as a command.
+_INSIDE_WORD = re.compile(r"""(?<=\w)(?:''|""|\\)(?=\w)""")
+
+
+_ONE_WORD = re.compile(r"""(['"])([\w./-]+)\1""")
+
+
+# ANSI-C quotes: `$'...'` is a quoted word whose escapes the shell decodes (`$'\x62ackup'` is `backup`); `$"..."` is a
+# plain double-quoted word.
+_ANSI_C = re.compile(r"""\$'((?:[^'\\\n]|\\.)*)'""")
+
+
+_SPELL_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|c.|(.))", re.S)
+
+
+_PLAIN_WORD = re.compile(r"[\w./-]*")
+
+
+# A brace list in a word: `b{ackup,ob}`, `{b,x}ackup`, `emp{oria,}`, `b{ac{kup,x},y}`. The shell writes each word
+# out; a list with a space in it is not a list to the shell. Only a short word is written out (a command word is
+# short; minified JSON is one long word), and at most 64 words of it.
+_BRACE_WORD = re.compile(r"(?:(?<=\s)|^)[^\s{}]{0,80}\{[^\s]{1,200}?\}[^\s{}]{0,80}(?=\s|$)")
+
+
+_BRACE_LIST = re.compile(r"\{([^{}]*,[^{}]*)\}")
+
+
+def ansi_c(m: re.Match) -> str:
+    """The word an ANSI-C quoted string is, its escapes decoded; kept in quotes when it is more than one plain word."""
+    def char(e: re.Match) -> str:
+        code = next((int(g, 8 if i == 3 else 16) for i, g in enumerate(e.groups()[:4]) if g), None)
+        if code is not None:
+            return chr(code) if 0 < code < 0x110000 else " "
+        named = e.group(5) or ""
+        return " " if named in "ntrabeEfv" else named
+    word = _SPELL_ESCAPE.sub(char, m.group(1))
+    return word if _PLAIN_WORD.fullmatch(word) else "'" + word.replace("'", " ") + "'"
+
+
+def brace_lists(text: str) -> str:
+    """`text` with each word that holds a brace list written out as the words the shell makes of it."""
+    def words(m: re.Match) -> str:
+        done, todo = [], [m.group()]
+        while todo and len(done) + len(todo) <= 64:
+            word = todo.pop()
+            inner = _BRACE_LIST.search(word)            # no brace inside it: the innermost list first
+            if inner is None:
+                done.append(word)
+            else:
+                todo += [word[:inner.start()] + item + word[inner.end():] for item in inner.group(1).split(",")]
+        return " ".join(done + todo)
+    return _BRACE_WORD.sub(words, text)
+
+
+def spellings(texts):
+    """Each text as written and as the shell reads it: quotes and backslashes removed (`acc''ess` and `main\net` are
+    the words the shell reads; a word bag over the raw text is split by them), a backslash-newline joined, ANSI-C
+    quotes decoded (`b$'a'ckup`), and, where Emporia may be named, a glued brace list written out (`b{ackup,ob}`)."""
+    for text in texts:
+        yield text
+        plain = text.replace("\\\r\n", "").replace("\\\n", "")
+        if "$" in plain:
+            plain = _ANSI_C.sub(ansi_c, plain).replace('$"', '"')
+        plain = _ONE_WORD.sub(r"\2", _INSIDE_WORD.sub("", plain))
+        if plain != text:
+            yield plain
+        if "{" in plain and "emp" in plain.lower():
+            written = brace_lists(plain)
+            if written != plain:
+                yield written
+
+
+#: Paths may hold a brace list anywhere (`~/.hermes/{k,}eys`): written out where a path to the keys or a home's
+#: secrets could be in it.
+_PATH_BRACES = re.compile(r"\.h|key|\.e|auth", re.I)
+
+
+def path_spellings(texts) -> list[str]:
+    """Each text as written, as `spellings` reads it (and with a brace list written out where a path may hold one),
+    and with every quote and backslash undone (`key_guard_hermes.unquoted`: `~/.he"rm"es/\\keys`): what a path to the
+    keys, a secrets file or a home is matched in."""
+    seen: list[str] = []
+    for text in spellings(texts):
+        for t in (text, unquoted(text)):
+            for each in (t, brace_lists(t) if "{" in t and _PATH_BRACES.search(t) else t):
+                if each not in seen:
+                    seen.append(each)
+    return seen
+
+
+
+# -- the tree ----------------------------------------------------------------------------------------------------------
+# What the rules read: a text as statements of words, each word as parts that say where its text comes from. The
+# lexer above stays the scanner; the tree is built on its tokens, so a rule that reads the tree reads what the
+# lexer's flat stream gave (the proof is the corpus, `tests/test_guard_corpus.py`).
+#
+# Provenance is the point: a rule asks "is this path word literal, or does a variable hide its start" by looking at
+# a word's parts, never by a second pattern over its text. A part nobody can know has `value` None.
+LIT, SQ, DQ, ANSI, ESC, TILDE, GLOB, EXTGLOB, BRACE, VAR, PARAM, BACKTICK = (
+    "LIT", "SQ", "DQ", "ANSI", "ESC", "TILDE", "GLOB", "EXTGLOB", "BRACE", "VAR", "PARAM", "BACKTICK")
+#: The parts whose text is what the shell reads (no expansion, no glob, no brace list, no home).
+KNOWN = frozenset({LIT, SQ, DQ, ANSI, ESC})
+
+
+class Part:
+    """One piece of a word: `kind`, its source `text`, and `value` (what it becomes, None when nobody can know). `open`:
+    a quote that the text ended inside."""
+    __slots__ = ("kind", "text", "value", "open")
+
+    def __init__(self, kind: str, text: str, value: str | None, open: bool = False) -> None:
+        self.kind, self.text, self.value, self.open = kind, text, value, open
+
+
+_LIT_RUN = re.compile(r"[^'\"\\$*?\[{~+@!(" + _TICK + r"]+")
+_VAR_PART = re.compile(r"\$(?:\{[^}]*\}?|[A-Za-z_]\w*|[0-9@*#?$!-])?")
+_CLASS_PART = re.compile(r"\[[!^]?\]?[^\]]*\]?")
+_BRACE_PART = re.compile(r"\{[^{}]*\}")
+
+
+def _dq_value(body: str) -> str | None:
+    """What a double-quoted body reads as when nothing in it expands, else None."""
+    if "$" in body or _TICK in body:
+        return None
+    out: list[str] = []
+    i, n = 0, len(body)
+    while i < n:
+        if body[i] == "\\" and i + 1 < n:
+            nxt = body[i + 1]
+            if nxt != "\n":
+                out.append(nxt if nxt in ('"', "\\", "$", _TICK) else "\\" + nxt)
+            i += 2
+        else:
+            out.append(body[i])
+            i += 1
+    return "".join(out)
+
+
+def word_parts(src: str, loose: bool = False) -> list[Part]:
+    """The parts of one word's source text, in order; their texts add up to `src`. Linear: each character is read once.
+    `loose`: a `shopt` stands in the text, so any parenthesis glued to the word opens an extended glob group."""
+    parts: list[Part] = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == "'":
+            if parts and parts[-1].kind == VAR and parts[-1].text == "$":          # `$'...'`: the shell decodes it
+                parts.pop()
+                m = _ANSI_BODY.match(src, i + 1)
+                end = min(n, m.end() + 1)
+                parts.append(Part(ANSI, "$" + src[i:end], _ansi(m.group()), open=m.end() >= n))
+                i = end
+                continue
+            j = src.find("'", i + 1)
+            end = n if j < 0 else j + 1
+            parts.append(Part(SQ, src[i:end], src[i + 1:j if j >= 0 else n], open=j < 0))
+            i = end
+        elif c == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            closed = j < n
+            end = min(j + 1, n)
+            parts.append(Part(DQ, src[i:end], _dq_value(src[i + 1:j if closed else n]), open=not closed))
+            i = end
+        elif c == "\\":
+            parts.append(Part(ESC, src[i:i + 2], "" if src[i + 1:i + 2] == "\n" else src[i + 1:i + 2]))   # a backslash-newline joins lines
+            i += 2
+        elif c == "$":
+            m = _VAR_PART.match(src, i)
+            text = m.group()
+            parts.append(Part(PARAM if text.startswith("${") else VAR, text, None))
+            i = m.end()
+        elif c == _TICK:
+            j = src.find(_TICK, i + 1)
+            end = n if j < 0 else j + 1
+            parts.append(Part(BACKTICK, src[i:end], None, open=j < 0))
+            i = end
+        elif c in "*?+@!" and src[i + 1:i + 2] == "(":
+            end = _group_end(src, i + 2)
+            parts.append(Part(EXTGLOB, src[i:end], None))
+            i = end
+        elif c == "(" and loose and i and src[i - 1] != "$":
+            end = _group_end(src, i + 1)
+            parts.append(Part(EXTGLOB, src[i:end], None))
+            i = end
+        elif c in "*?":
+            parts.append(Part(GLOB, c, None))
+            i += 1
+        elif c == "[":
+            m = _CLASS_PART.match(src, i)
+            parts.append(Part(GLOB, m.group(), None))
+            i = m.end()
+        elif c == "{" and (m := _BRACE_PART.match(src, i)):
+            parts.append(Part(BRACE, m.group(), None))
+            i = m.end()
+        elif c == "~" and i == 0:
+            j = src.find("/", 1)
+            end = n if j < 0 else j
+            parts.append(Part(TILDE, src[:end], None))
+            i = end
+        else:
+            m = _LIT_RUN.match(src, i)
+            text = m.group() if m else c
+            parts.append(Part(LIT, text, text))
+            i += len(text)
+    return parts
+
+
+def is_opaque(src: str) -> bool:
+    """Whether a word's source text is no plain literal: what the shell makes of it is not what it spells. Read from the
+    word's parts (`word_parts`): an expansion, a substitution or a backquote pair (also inside double quotes), a glob sign
+    (`*`, `?`, a `[...]` class), an extended glob group, or an unquoted brace group with a comma or `..` in it. A quoted
+    character is a literal one."""
+    unquoted = []
+    for p in word_parts(src):
+        k = p.kind
+        if k in (VAR, PARAM, BACKTICK, EXTGLOB) or (k == DQ and p.value is None):
+            return True
+        if k == GLOB:
+            if p.text[:1] != "[" or "]" in p.text or any(c in p.text for c in "$*?" + _TICK):
+                return True
+        elif k in (LIT, BRACE, TILDE):
+            unquoted.append(p.text)
+    text = "".join(unquoted)
+    i = text.find("{")
+    return i >= 0 and ("," in text[i:] or ".." in text[i:])
+
+
+_GAP = re.compile(r"\s+|\S+")
+
+
+def opaque_words(text: str) -> list[bool]:
+    """One flag per word of `text`, whether it is no plain literal (`is_opaque`). Words are cut at blanks outside quotes, as
+    `shlex.split` cuts them (an operator sign glued to a word belongs to it; one on its own is a word with no flag), so the
+    list lines up with `words` when that read the same text."""
+    toks, _ = lex(text)
+    out: list[bool] = []
+    state = {"open": False, "flag": False}
+
+    def close() -> None:
+        if state["open"]:
+            out.append(state["flag"])
+            state["open"] = state["flag"] = False
+
+    def gap(piece: str) -> None:
+        for m in _GAP.finditer(piece):
+            if m.group()[0].isspace():
+                close()
+            else:
+                state["open"] = True
+
+    pos = 0
+    for t in toks:
+        if not isinstance(t, Word):
+            continue
+        gap(text[pos:t.start])
+        state["open"] = True
+        state["flag"] = state["flag"] or is_opaque(text[t.start:t.end])
+        pos = t.end
+    gap(text[pos:])
+    close()
+    return out
+
+
+_ASSIGN_WORD = re.compile(r"[A-Za-z_]\w*\+?=")
+
+
+def prefix_assignments(text: str, depth: int = 0, base: int = 0, out: set[int] | None = None) -> set[int]:
+    """The start offsets (in `text`) of each assignment word that has another word after it in its command: `x=1 cmd`,
+    `x=1 y=2`. Such an assignment is a prefix of that command (the shell expands the command's words before it takes
+    effect), where a bare `x=1` or `export x=1` sets a variable for what follows. A word that is one quoted text
+    (`sh -c 'x=1 cmd'`) is read the same way, `MAX_DEPTH` deep."""
+    out = set() if out is None else out
+    for stmt in parse(text).statements:
+        words = stmt.words
+        for i, w in enumerate(words):
+            if w.start < 0:
+                continue
+            src = text[w.start:w.end]
+            if i < len(words) - 1 and _ASSIGN_WORD.match(src):
+                out.add(base + w.start)
+            elif depth < MAX_DEPTH and len(src) > 2 and src[0] in "'\"" and src[-1] == src[0] and any(c in src for c in " ;\n"):
+                prefix_assignments(src[1:-1], depth + 1, base + w.start + 1, out)
+    return out
+
+
+class Redirect:
+    """A redirect: `op`, the digits glued before it (`fd`), its `target` word (None when no word follows), and for a
+    here-document the text of its `body` (and whether the shell still expands it: an unquoted tag). The words of the
+    body stay among the statements' words, as the lexer reads them (the careful reading)."""
+    __slots__ = ("op", "fd", "target", "body", "body_live")
+
+    def __init__(self, op: str, fd: str, target: Word | None) -> None:
+        self.op, self.fd, self.target, self.body, self.body_live = op, fd, target, None, False
+
+
+class Statement:
+    """The words of one command, in source order (`sequence` holds the redirects among them), and `end`: the operator
+    that ends it (`;`, `&&`, `||`, `|`, `|&`, `&`, a line end, a bracket) or "" at the end of the text. A redirect's
+    target is its own, and is not among `words`."""
+    __slots__ = ("sequence", "end")
+
+    def __init__(self) -> None:
+        self.sequence: list = []
+        self.end = ""
+
+    @property
+    def words(self) -> list:
+        return [x for x in self.sequence if isinstance(x, Word)]
+
+    @property
+    def redirects(self) -> list:
+        return [x for x in self.sequence if isinstance(x, Redirect)]
+
+    def each_word(self):
+        """Every word in source order, a redirect's target in its place."""
+        for x in self.sequence:
+            if isinstance(x, Word):
+                yield x
+            elif x.target is not None:
+                yield x.target
+
+
+class Script:
+    """A text as the lexer reads it: `tokens` (the flat stream), `statements`, `stray` (a backslash outside a word) and
+    `opaque`: a construct this reader does not model, which a rule reads as the worst case (a command substitution, a
+    backquote pair, a here-document, a quote left open, a text past `MAX_TEXT`)."""
+    __slots__ = ("text", "tokens", "statements", "stray", "opaque")
+
+    def __init__(self, text: str, tokens: list, stray: bool) -> None:
+        self.text, self.tokens, self.stray, self.statements, self.opaque = text, tokens, stray, [], False
+
+    def words(self):
+        return (t for t in self.tokens if isinstance(t, Word))
+
+
+def _here_body(text: str, tag: Word, strip_tabs: bool) -> str:
+    """The lines after the line that holds a here-document's tag, up to the line that is the tag alone."""
+    nl = text.find("\n", tag.end)
+    if nl < 0:
+        return ""
+    out, pos = [], nl + 1
+    while pos <= len(text):
+        e = text.find("\n", pos)
+        line = text[pos:] if e < 0 else text[pos:e]
+        if (line.lstrip("\t") if strip_tabs else line) == tag.value:
+            break
+        out.append(line)
+        if e < 0:
+            break
+        pos = e + 1
+    return "\n".join(out)
+
+
+def build(text: str, toks: list, stray: bool) -> Script:
+    """The tree of a lexer reading (`lex`, or one of `readings`)."""
+    script = Script(text, toks, stray)
+    opaque = stray or len(text) > MAX_TEXT
+    loose = "shopt" in text
+    cur = Statement()
+    i, n = 0, len(toks)
+    while i < n:
+        tok = toks[i]
+        i += 1
+        if isinstance(tok, Word):
+            cur.sequence.append(tok)
+            if not opaque and tok.end > tok.start >= 0 and (_TICK in tok.live or "'" in tok.live or '"' in tok.live
+                                                            or "'" in text[tok.start:tok.end] or '"' in text[tok.start:tok.end]):
+                opaque = any(p.kind == BACKTICK or p.open for p in word_parts(text[tok.start:tok.end], loose))
+        elif tok.op in SEPARATORS:
+            if tok.op == "(" and tok.fd:                         # a parenthesis glued to a word: `$(`, `<(`, `print(`
+                before = cur.sequence[-1] if cur.sequence else None
+                opaque = opaque or not isinstance(before, Word) or text[:before.end].endswith("$")
+            cur.end = tok.op
+            script.statements.append(cur)
+            cur = Statement()
+        else:
+            target = toks[i] if i < n and isinstance(toks[i], Word) else None
+            if target is not None:
+                i += 1
+            red = Redirect(tok.op, tok.fd, target)
+            if target is None and i < n and getattr(toks[i], "op", "") == "(":      # `<(cmd)`, `>(cmd)`: process substitution
+                opaque = True
+            if tok.op in ("<<", "<<-") and target is not None:
+                red.body = _here_body(text, target, tok.op == "<<-")
+                red.body_live = target.plain
+                opaque = True
+            cur.sequence.append(red)
+    if cur.sequence:
+        script.statements.append(cur)
+    script.opaque = opaque
+    return script
+
+
+def scripts(text: str) -> list[Script]:
+    """Every reading of a text (`readings`) as a tree."""
+    return [build(text, toks, stray) for toks, stray in readings(text)]
+
+
+def parse(text: str) -> Script:
+    """The tree of a text (its first reading: glued extended glob groups are one `*` word each)."""
+    toks, stray = lex(text)
+    return build(text, toks, stray)

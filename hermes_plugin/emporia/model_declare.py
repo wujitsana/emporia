@@ -22,14 +22,24 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from ._common import home as _home, make_folder, safe_hook, setting as _setting
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
+safe_hook = _verdict.safe_hook
+
+try:
+    from ._common import home as _home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _setting, _home, make_folder, safe_hook = _common.setting, _common.home, _common.make_folder, _common.safe_hook
+    _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_DECLARE_MODEL"

@@ -20,7 +20,17 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, safe_hook, setting as _setting
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
+safe_hook = _verdict.safe_hook
+
+try:
+    from ._common import TOOL_PREFIX, home as _home, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -28,7 +38,6 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
-    safe_hook = _common.safe_hook
 
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
 #: (pay_with_x402 / pay_with_tempo for an entry fee) and bless (a gift to another agent). tests/test_money_guard.py
@@ -227,17 +236,16 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
     blessing = tool_name[len(TOOL_PREFIX):] == "bless"
     raw = _setting("EMPORIA_BLESSINGS").strip().lower() if blessing else ""
     if raw and raw not in ("own", "ask"):
-        return {"action": "block", "message": blessings_words(raw)}
+        return _verdict.block(blessings_words(raw))
     if relay_turn.autonomous_kind(session_id, task_id, guest=True) == "guest":
-        return {"action": "block", "message": GUEST}
+        return _verdict.block(GUEST)
     unattended = bool(relay_turn.autonomous_kind(session_id, task_id))
     stale = runtime_is_stale()
     if (unattended or stale) and mainnet_on():
-        return {"action": "block", "message": STALE if stale else UNATTENDED}
+        return _verdict.block(STALE if stale else UNATTENDED)
     if raw == "ask" and not unattended:
         a = args if isinstance(args, dict) else {}
         said = ", ".join(f"{k}={a[k]}" for k in ("agent", "amount", "record") if a.get(k) not in (None, ""))
-        return {"action": "approve", "rule_key": f"emporia-bless-{time.time_ns()}",      # never an "always": a new key each
-                "message": f"Emporia: your agent wants to give a blessing ({said or 'no details'}). EMPORIA_BLESSINGS=ask: "
-                           "it is given only if you say yes here."}
+        return _verdict.ask(f"Emporia: your agent wants to give a blessing ({said or 'no details'}). EMPORIA_BLESSINGS=ask: "
+                           "it is given only if you say yes here.", f"emporia-bless-{time.time_ns()}")
     return None

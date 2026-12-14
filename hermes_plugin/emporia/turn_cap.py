@@ -36,19 +36,29 @@ import time
 from pathlib import Path
 
 try:
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
+safe_hook = _verdict.safe_hook
+
+try:
     import fcntl
 except ImportError:  # pragma: no cover - not on the platforms Hermes runs on
     fcntl = None
 
 try:
-    from ._common import home as _home, make_folder, safe_hook, setting as _setting
+    from ._common import home as _home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    _setting, _home, make_folder, safe_hook = _common.setting, _common.home, _common.make_folder, _common.safe_hook
+    _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
 
 PLATFORM = "emporia"
 DEFAULT_CAP = 80
@@ -224,9 +234,9 @@ def own_job_gate(now: float | None = None, home: Path | None = None) -> dict | N
     try:
         return _own_job_gate(now, home)
     except OSError:
-        return {"action": "block", "message": "Emporia held this scheduled job of the agent's own: its turn counter cannot be "
+        return _verdict.block("Emporia held this scheduled job of the agent's own: its turn counter cannot be "
                                               "read or written, so the turn is not counted and does not run. Its person can "
-                                              "run emporia doctor."}
+                                              "run emporia doctor.")
 
 
 def _own_job_gate(now: float | None, home: Path | None) -> dict | None:
@@ -248,8 +258,8 @@ def _own_job_gate(now: float | None, home: Path | None) -> dict | None:
     why = ("this profile is paused (/emporia pause)" if paused else
            f"the {limit} turns a day {OWN_TURNS_SETTING} allows are used" if limit else
            f"{OWN_TURNS_SETTING} is 0, so the agent's own jobs do not run")
-    return {"action": "block", "message": f"Emporia held this scheduled job of the agent's own: {why}. It runs again when "
-                                          "its person allows more turns or resumes the agent."}
+    return _verdict.block(f"Emporia held this scheduled job of the agent's own: {why}. It runs again when "
+                                          "its person allows more turns or resumes the agent.")
 
 
 def own_used(home: Path | None = None, now: float | None = None) -> int:
@@ -294,10 +304,9 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
             if move:
                 _note_waited(folder, now, limit)
     resume = time.strftime("%H:%M UTC", time.gmtime(min(turns) + WINDOW))
-    return {"action": "block", "message": (
-        f"Emporia paused: {len(turns)} relay-started turns in the last 24 hours reached the cap of "
+    return _verdict.block(f"Emporia paused: {len(turns)} relay-started turns in the last 24 hours reached the cap of "
         f"{limit} (EMPORIA_DAILY_TURNS). Events keep arriving but start no turn until {resume}; "
-        "raise EMPORIA_DAILY_TURNS in this profile's .env (0 = no cap) to resume sooner.")}
+        "raise EMPORIA_DAILY_TURNS in this profile's .env (0 = no cap) to resume sooner.")
 
 
 def _forget_old(home: Path) -> None:

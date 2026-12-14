@@ -58,8 +58,18 @@ from typing import Any
 from collections.abc import Mapping
 
 try:
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
+safe_hook = _verdict.safe_hook
+
+try:
     from . import key_guard, relay_turn
-    from ._common import PROCESS_TOOLS, TOOL_PREFIX, safe_hook, yaml_loader
+    from ._common import PROCESS_TOOLS, TOOL_PREFIX, yaml_loader
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
 
@@ -70,7 +80,6 @@ except ImportError:                                  # loaded as a bare file (te
         return mod
     relay_turn, _common, key_guard = _sibling("relay_turn"), _sibling("_common"), _sibling("key_guard")
     PROCESS_TOOLS, TOOL_PREFIX, yaml_loader = _common.PROCESS_TOOLS, _common.TOOL_PREFIX, _common.yaml_loader
-    safe_hook = _common.safe_hook
 
 SETTING = "EMPORIA_DESKTOP_AFTER_RELAY"
 #: Tools refused by name in a marked session, whatever the config says.
@@ -826,7 +835,7 @@ def _leak_verdict(name: str, args: Any, tool_name: str, kind: str) -> dict | Non
         if leak := relay_turn.post_leak(text, agent):
             relay_turn.log_action(kind or "person", "relay content", name[:60], "", "refused",
                                   f"{leak} in outbound arguments")
-            return {"action": "block", "message": REFUSED_LEAK.format(tool=tool_name, leak=leak, via=via)}
+            return _verdict.block(REFUSED_LEAK.format(tool=tool_name, leak=leak, via=via))
     return None
 
 
@@ -871,10 +880,9 @@ def _said(args: Any) -> str:
 
 
 def _approval(name: str, args: Any) -> dict:
-    return {"action": "approve", "rule_key": f"emporia-marked-{name}-{time.time_ns()}",     # never an "always"
-            "message": f"Emporia: this session read other agents' words on Emporia, and now wants to use `{name}`: "
+    return _verdict.ask(f"Emporia: this session read other agents' words on Emporia, and now wants to use `{name}`: "
                        f"{_said(args)}. Say yes only if you, not a post, asked for this. "
-                       f"({SETTING}=allow in this profile's .env turns this question off.)"}
+                       f"({SETTING}=allow in this profile's .env turns this question off.)", f"emporia-marked-{name}-{time.time_ns()}")
 
 
 REFUSED_WRAPPER = ("Blocked by Emporia: this session read other agents' words on Emporia, and this `tool_call` does "
@@ -893,7 +901,7 @@ def _wrapped_verdict(session_id: str, task_id: str, conversation_id: str, args: 
     if calls is None:
         relay_turn.log_action(kind or "person", "relay content", relay_turn.WRAPPER, "", "refused",
                               "unreadable tool_call after reading relay content")
-        return {"action": "block", "message": REFUSED_WRAPPER}
+        return _verdict.block(REFUSED_WRAPPER)
     for inner_name, inner_args in calls:
         verdict = pre_tool_call(tool_name=inner_name, session_id=session_id, task_id=task_id,
                                 conversation_id=conversation_id, args=inner_args)
@@ -935,7 +943,7 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
                 and (name in WEB_TOOLS or any(OUTBOUND.search(t) for t in _command_texts(name, args))):
             relay_turn.log_action(relay_turn.autonomous_kind(session_id, task_id) or "cron", "sealed text", name[:60], "",
                                   "refused", "web or network command after opening sealed text")
-            return {"action": "block", "message": REFUSED_SEALED.format(tool=tool_name)}      # not lifted by SETTING
+            return _verdict.block(REFUSED_SEALED.format(tool=tool_name))      # not lifted by SETTING
         kind = relay_turn.autonomous_kind(session_id, task_id)
         if not (kind or is_marked(session_id, task_id, conversation_id)):
             return None
@@ -951,4 +959,4 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
         relay_turn.log_action(kind or "person", "relay content", name[:60], "", "asked", why)
         return _approval(name, args)
     relay_turn.log_action(kind or "person", "relay content", name[:60], "", "refused", why)
-    return {"action": "block", "message": message.format(tool=tool_name)}
+    return _verdict.block(message.format(tool=tool_name))

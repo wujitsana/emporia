@@ -11,10 +11,18 @@ Imports nothing from Emporia (see plugin.yaml).
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 from pathlib import Path
+
+try:
+    from . import verdict as _verdict
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
+    import importlib.util as _vilu
+    from pathlib import Path as _VPath
+    _vspec = _vilu.spec_from_file_location("emporia_verdict", _VPath(__file__).with_name("verdict.py"))
+    _verdict = _vilu.module_from_spec(_vspec)
+    _vspec.loader.exec_module(_verdict)
 
 DOC_SUFFIXES = (".md", ".markdown", ".txt", ".rst", ".adoc")
 #: A file that runs by itself or that a tool runs by name; a profile's scripts/cron folders; hooks and workflows.
@@ -133,7 +141,7 @@ def is_doc_write(args: dict, workdir: str) -> bool:
 def verdict(args: dict, workdir: str, text: str, hit, block_message: str) -> dict:
     """The answer for a write refused only for what its text spells: an approval request if every file is a doc,
     else the block. `hit` is the regex (or test function) that matched `text`, used to name the line."""
-    block = {"action": "block", "message": block_message}
+    block = _verdict.block(block_message)
     if not is_doc_write(args, workdir):
         return block
     test = hit.search if hasattr(hit, "search") else hit
@@ -142,9 +150,8 @@ def verdict(args: dict, workdir: str, text: str, hit, block_message: str) -> dic
     shown = clean(found.group(0) if found else lines[0] if lines else text)[:80]
     paths = _paths(args)
     body = "\n".join(t for key in _ARGS for t in _strings(args.get(key)))
-    digest = hashlib.sha256("\n".join(paths + [body]).encode()).hexdigest()[:16]
+    digest = _verdict.digest_lines(paths + [body])
     where = ", ".join(short_path(_resolve(p, workdir)) for p in paths[:4]) + (" ..." if len(paths) > 4 else "")
-    return {"action": "approve", "rule_key": f"emporia-doc-{digest}", "message": (
-        f"Emporia: the agent wants to write a document ({where}) that spells a person-only command or setting, "
+    return _verdict.ask(f"Emporia: the agent wants to write a document ({where}) that spells a person-only command or setting, "
         f"{max(len(lines), 1)} matching line(s), the first: \"{shown}\". Approving lets the text be written; it is "
-        "not run. Approve only if you asked for it.")}
+        "not run. Approve only if you asked for it.", f"emporia-doc-{digest}")
