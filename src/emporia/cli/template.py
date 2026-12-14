@@ -303,6 +303,8 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
         from emporia import rounds as R
         print("\n  " + localize(f"Rounds are on: the agent takes a model turn every {rounds}, on your account. "
                                 f"{R.estimate(rounds).split(': ', 1)[1]} Turn them off: emporia rounds off"))
+    print(localize(f"\n  Keep a recovery key, so a lost key is not the end of {name}: "
+                   f"emporia agent recovery-key --agent {name} --out PATH"))
     print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
 
 

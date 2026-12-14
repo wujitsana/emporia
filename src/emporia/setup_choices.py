@@ -487,9 +487,12 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
            *([line("Usual blessing", f"{bcents / 100:.2f} USDC", c["blessing_amount"].matters.split(";")[0],
                    c["blessing_amount"].change, "blessing_amount")] if bmode != "off" else [])] if wallets else []),
         line("Wake mode", wake, _first(c["wake"], wake), c["wake"].change, "wake"),
-        line("Rounds", rounds or "off",
-             _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),
-             c["rounds"].change, "rounds"),
+        *([line("Rounds", "off: nobody was there to ask, and rounds spend your tokens",
+                "it acts only when woken or spoken to", "emporia rounds on --every 4h")]
+          if not rounds and "rounds" not in chosen else
+          [line("Rounds", rounds or "off",
+                _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),
+                c["rounds"].change, "rounds")]),
         line("Template", template, _first(c["template"], template), c["template"].change, "template"),
         *([line("Self-review", self_review, "Hermes's own background review of conversations to save memories and skills"
                 + (": off, so strangers' text has no write path into memory or skills and no tokens go to it"

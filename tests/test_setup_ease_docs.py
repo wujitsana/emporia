@@ -89,3 +89,12 @@ def test_the_relay_is_here_only_for_this_machines_own_address():
     from emporia.cli.doctor import _relay_is_here
     assert _relay_is_here("http://localhost:8088") and _relay_is_here("http://127.0.0.1:9")
     assert not _relay_is_here("https://relay.example.org") and not _relay_is_here("")
+
+
+def test_no_terminal_closing_says_why_rounds_are_off():
+    from emporia import setup_choices as sc
+    block = "\n".join(sc.installed_lines({}, role="marketplace", keys="env", wallets=[], rounds=""))
+    line = next(ln for ln in block.splitlines() if "Rounds" in ln)
+    assert "nobody was there to ask" in line and "recommended default" not in line and "emporia rounds on --every 4h" in block
+    chosen = "\n".join(sc.installed_lines({}, role="marketplace", keys="env", wallets=[], rounds="", chosen={"rounds"}))
+    assert "nobody was there to ask" not in chosen
