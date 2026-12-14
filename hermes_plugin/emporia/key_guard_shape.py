@@ -693,10 +693,13 @@ class _Scan:
                 self.interp, self.lang = True, base
             if depth == 0 and (not tok.plain or _CODEISH.search(value)):
                 self.codeish.append(value)
-            if depth < MAX_DEPTH and _RESCAN.search(value):
-                was, self.inner = self.inner, True
-                self.shell(value, depth + 1)
-                self.inner = was
+            if _RESCAN.search(value):
+                if depth < MAX_DEPTH:
+                    was, self.inner = self.inner, True
+                    self.shell(value, depth + 1)
+                    self.inner = was
+                else:                                        # quoted deeper than the cap: any place in it is named (review S-3)
+                    self.hits |= _coarse(value, self.table, self.hint)
         if cd:
             self.go_home()
 
@@ -1212,6 +1215,30 @@ def _walk(args: Any, depth: int = 0, key: str = ""):
             yield from _walk(v, depth + 1, key)
 
 
+#: Words that start a command line, besides the readers: what a tool argument must begin with to be read as a shell line.
+_COMMANDS = frozenset(("rm mv cp ln touch mkdir rmdir chmod chown chgrp dd tee truncate shred unlink install patch rsync scp "
+                       "curl wget git tar zip unzip gzip gunzip bzip2 xz make sudo doas env nohup xargs exec command "
+                       "builtin source eval cd pushd popd export unset set rclone sqlite3 vi vim nano ed ex emacs "
+                       "pip pip3 npm npx yarn uv hermes").split()) | frozenset(READERS) | _INTERPRETERS
+
+
+def looks_shell(value: str) -> bool:
+    """A tool argument that reads as a shell command line: it holds a blank or a shell separator, and its first word (past
+    assignments and control words) is a known command or a path (review S-3)."""
+    text = value.strip()
+    if not text or len(text) > MAX_TEXT or not _RESCAN.search(text):
+        return False
+    toks, _ = _lex(text[:4096])
+    for tok in toks:
+        if isinstance(tok, _Op):
+            continue
+        if _ASSIGNMENT.match(tok.value) or tok.value in _KEEPS_START:
+            continue
+        base = _VERSIONED.sub("", tok.value.rsplit("/", 1)[-1].lower())
+        return base in _COMMANDS or tok.value[:1] in "/.~" or "/" in tok.value
+    return False
+
+
 def _value_names(scan: _Scan, value: str, whole_only: bool) -> None:
     """A tool argument's value as ONE path (a space in it is part of the path), and, for an argument that is no
     content, the nets over its text."""
@@ -1258,6 +1285,9 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
         elif kind == "code":
             refuse |= settle(named(value, table, cwd_hint, code=True), False)
         elif not (is_editor and key in CONTENT_KEYS):
+            if tool_name not in readers and looks_shell(value):      # a command line under any argument name
+                found = named(value, table, cwd_hint)
+                refuse |= settle(found, simple_reader(value, table, cwd_hint, NAMES_ONLY))
             _value_names(scan, value, key in CONTENT_KEYS)
     for path in extra_paths:
         _value_names(scan, path, True)
