@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from emporia import autonomy, cli, own_jobs
+from emporia import autonomy, cli, hermes_cron, own_jobs
 
 NOTE = "Look at the lab thread about spillway and say what changed."
 PERSON = autonomy.Turn(False, "person")
@@ -132,7 +132,9 @@ def test_remove_by_the_person_or_a_clean_round_but_not_by_a_stranger_started_tur
     assert own_jobs.remove(row["id"], turn=turn(home, "rounds"))["success"] is True and own_jobs.jobs() == []
 
 
-def test_a_scheduled_turn_of_the_agent_may_remove_only_itself(home):
+def test_a_scheduled_turn_of_the_agent_may_remove_only_itself(home, monkeypatch):
+    # a timed row also asks Hermes to drop its job: stand in for Hermes, so the test reads the turn's gate, not the machine
+    monkeypatch.setattr(hermes_cron, "remove", lambda home_, job_id: True)
     # the plugin labels an own job's turn `own:<hermes job id>`: it may drop that job's row, no other
     own_jobs._write(home, {"jobs": [timed_row("ja", "aaaaaaaaaaaa"), timed_row("jb", "bbbbbbbbbbbb")], "adds": []})
     t = turn(home, "rounds", "own", "own:aaaaaaaaaaaa")
