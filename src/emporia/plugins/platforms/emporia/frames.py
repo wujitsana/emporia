@@ -790,7 +790,7 @@ def clock_left_s(frame: dict[str, Any], now: float | None = None) -> int | None:
     machine's clock as the rest of the client reads it (`beacon_clock.now`: this clock, or the time the beacon proves when that is
     later, so a machine whose clock is behind does not overstate the time left, B-CLOCK-2): never negative, never more than the
     relay's own bound for that clock. None when the frame
-    has no `due_at` (a 2.1.2 relay) or it does not parse: the plugin then assumes the shortest clock."""
+    has no `due_at` (an older relay) or it does not parse: the plugin then assumes the shortest clock."""
     cap = _CLOCK_CAP_S.get(str(frame.get("type") or ""))
     due = frame.get("due_at")
     if cap is None or not isinstance(due, str) or not due:
