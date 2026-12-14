@@ -422,6 +422,13 @@ def test_tesseract_v2_a_lapse_for_a_round_nobody_sealed_in_is_unchecked_and_the_
     assert lapse.refusal(sess, log, wrong, seats)
 
 
+def test_no_agent_id_can_be_the_reserved_quorum_key():
+    """B-DUE-5 (review gap): `credited["*"]` is the quorum; an agent id must never be able to equal it (the id charset excludes it)."""
+    from emporia import agent_registry
+    assert lapse.QUORUM == "*" and not agent_registry._AGENT_ID_RE.match(lapse.QUORUM)
+    assert not agent_registry._AGENT_ID_RE.match("a*b")
+
+
 # ── the contract of each game with three or more seats ───────────────────────────────────────────────────────────
 
 #: Every beacon game that seats three or more, and whether it reads a lapse. A new game must take a stance HERE.

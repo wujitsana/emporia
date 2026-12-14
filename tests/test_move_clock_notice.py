@@ -113,7 +113,7 @@ def test_clock_left_is_read_on_the_beacon_corrected_clock(monkeypatch):
     import time
 
     from emporia import beacon_clock
-    true_now = time.time()
+    true_now = float(int(time.time()))                       # whole seconds: no rounding in the sums below
     local = true_now - 300                                    # this machine's clock, five minutes behind
     due = datetime.fromtimestamp(true_now + 120, UTC).isoformat()
     frame = {"type": "your_turn", "due_at": due}
@@ -123,3 +123,15 @@ def test_clock_left_is_read_on_the_beacon_corrected_clock(monkeypatch):
     monkeypatch.setattr(beacon_clock, "floor", lambda: true_now)
     assert clock_left_s(frame) == 120, "the beacon proves the true time: 120 s left"
     assert clock_left_s(frame, now=true_now) == 120, "an explicit now is still taken as given"
+
+
+def test_a_clock_left_a_relay_claims_never_holds_a_notice_past_the_hold_bound():
+    """Review gap: `due_at` from any relay (a visited one included) only bounds the hold: a notice that says days are left is held
+    at most `HOLD_MAX_S`, and one whose clock is out is not held at all (a lie can lengthen no wait past the bound)."""
+    t = [0.0]
+    h = tf.Hold(lambda: True, clock=lambda: t[0])
+    assert h.offer({"id": "a", "frame_type": "your_turn", "topic": "session:x", "clock_left_s": 10 ** 7}) is False
+    t[0] = tf.HOLD_MAX_S - 1
+    assert h.due() == []
+    t[0] = tf.HOLD_MAX_S + 1
+    assert [n["id"] for n in h.due()] == ["a"]
