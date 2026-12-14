@@ -201,6 +201,24 @@ def test_s5_a_tool_run_by_name_through_the_registry_asks_the_person_and_is_a_blo
     assert (guard.pre_tool_call(tool, dict(args)) or {}).get("action") == "block"
 
 
+DOORS = ("hermes backup", "hermes backup -o {w}/b.zip", "hermes backup --quick", "hermes -p alpha backup", "hermes profile export alpha -o {w}/p.zip",
+         "hermes profile import {w}/p.zip", "hermes dump --show-keys", "hermes pairing approve telegram ABC123", "hermes pairing revoke telegram 42",
+         "hermes pairing clear-pending", "hermes approvals suggest --apply 3", "hermes webhook subscribe x", "hermes hooks revoke y",
+         "python3 -m hermes_cli.main backup", "sh -c 'hermes pairing approve telegram ABC123'")
+NOT_DOORS = ("hermes dump", "hermes pairing list", "hermes approvals suggest", "hermes webhook list", "hermes hooks list", "hermes profile list")
+
+
+@pytest.mark.parametrize("command", DOORS)
+def test_door_the_person_only_hermes_commands_are_blocked_in_every_form(guard, world, command):
+    answer = guard.pre_tool_call("terminal", {"command": command.format(w=world.W)}) or {}
+    assert answer.get("action") == "block" and answer.get("message") == guard.CONFIG_DOOR, command
+
+
+@pytest.mark.parametrize("command", NOT_DOORS)
+def test_door_the_reading_forms_of_those_commands_pass(guard, world, command):
+    assert not refused(guard, "terminal", {"command": command}), command
+
+
 def test_s5_code_that_dispatches_nothing_of_hermes_is_untouched(guard, world):
     for tool, args in (("terminal", {"command": "python3 -c \"print(1)\""}), ("execute_code", {"code": "events.dispatch('x')"})):
         assert not refused(guard, tool, args)

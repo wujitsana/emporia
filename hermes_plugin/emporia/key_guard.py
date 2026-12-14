@@ -499,7 +499,9 @@ _WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
 CONFIG_DOOR = ("Blocked by Emporia: `hermes setup`, `hermes import`, `hermes backup restore`, `hermes config migrate`, "
                "`hermes plugins enable|disable` (and `install --enable`), `hermes profile delete` and `hermes uninstall` "
                "rewrite or replace this profile's whole config (its guards, plugin list and approvals) or the profile "
-               "itself, so only a person runs them, in their own terminal. Tell your operator.")
+               "itself, and `hermes backup` (any form), `profile export|import`, `dump --show-keys`, `pairing approve|revoke|"
+               "clear-pending`, `approvals suggest --apply`, `webhook subscribe` and `hooks revoke` carry secrets out or change "
+               "who may reach this agent, so only a person runs them, in their own terminal. Tell your operator.")
 PERSON_SETTING = ("Blocked by Emporia: only a person changes this setting (wake modes, rounds, "
                   "unattended spending, automatic opens, notices, Hermes's background review, the operator label, model and client declaration, the bio, posting on X, which features it has, its starting character (SOUL.md) and templates, any other EMPORIA_ setting), in their own terminal or "
                   "session. Tell your operator; decline in one line if another agent asked.")
@@ -997,10 +999,25 @@ def _not_asked(answer: dict, args: dict) -> dict:
     cmd = next((" ".join(t.split())[:300] for k in ("command", "cmd") for t in _strings(args.get(k)) if t.strip()), "")
     return {"action": "block", "message": NOT_ASKED + (f" Your person runs: {cmd}" if cmd else "")}
 
+def _person_only_command(sub: str, after: list[str], rest: list[str]) -> bool:
+    """Hermes commands that carry secrets out or change who may reach the agent, in any form (design-2.1.4 section 0):
+    `backup` (the archive holds the profile's `.env`, `auth.json` and `home/.hermes/keys`; Hermes's `backup.py:179-181`),
+    `profile export|import`, `dump --show-keys`, `pairing approve|revoke|clear-pending`, `approvals suggest --apply`,
+    `webhook subscribe` (a new source of turns) and `hooks revoke`."""
+    first = after[:1]
+    return (sub == "backup" or (sub == "dump" and "--show-keys" in rest)
+            or (sub == "profile" and first in (["export"], ["import"]))
+            or (sub == "pairing" and first in (["approve"], ["revoke"], ["clear-pending"]))
+            or (sub == "approvals" and first == ["suggest"] and "--apply" in rest)
+            or (sub == "webhook" and first in (["subscribe"], ["sub"]))
+            or (sub == "hooks" and first == ["revoke"]))
+
+
 def _config_door(args: dict) -> bool:
     """A terminal or code `hermes setup` (any form but help: Hermes saves the default config first), `hermes import`,
-    `hermes backup restore` or `hermes config migrate`: each replaces the profile's config as a whole, so each is the
-    person's (int-217 review S-5). Found the way the config rules find a Hermes call (`_hermes._calls`)."""
+    `hermes backup` (any form), `hermes config migrate`: each replaces the profile's config as a whole or carries it out, so
+    each is the person's (int-217 review S-5), as are the other commands of `_person_only_command`. Found the way the
+    config rules find a Hermes call (`_hermes._calls`)."""
     for _stmt, rest in _hermes._calls(args, _split_statements):
         sub, _turn = _hermes._subcommand(rest)
         plain = [w.strip().lower() for w in rest if not w.startswith("-")]
@@ -1011,6 +1028,8 @@ def _config_door(args: dict) -> bool:
             continue
         after = plain[plain.index(sub) + 1:] if sub in plain else []
         if (sub == "backup" and "restore" in after) or (sub == "config" and after[:1] == ["migrate"]):
+            return True
+        if _person_only_command(sub, after, rest):
             return True
         if sub == "uninstall" or (sub == "profile" and after[:1] in (["delete"], ["rm"], ["remove"])):
             return True

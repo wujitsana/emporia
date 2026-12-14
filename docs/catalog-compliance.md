@@ -431,6 +431,11 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   questions all go through `ask`/`prompt`, which return their defaults with no terminal and (since the plugin gives
   the CLI `/dev/null` as stdin) end at once rather than wait.
 - Every child has a timeout.
+- **Person-only doors.** The key guard refuses an agent's terminal or code these Hermes commands (they replace a config or carry
+  secrets out, or change who may reach the agent), in any spelling it can read (`-p`, `python -m hermes_cli.main`, aliases): `hermes setup`,
+  `import`, `backup` (any form: the archive holds `.env`, `auth.json` and the keys folder), `config migrate`, `plugins enable|disable`,
+  `profile delete|export|import`, `uninstall`, `dump --show-keys`, `pairing approve|revoke|clear-pending`, `approvals suggest --apply`,
+  `webhook subscribe` and `hooks revoke`. They are the person's, in their own terminal.
 - **No child inherits an approval bypass.** A delegated sub-agent takes its parent turn's standing in the key guard
   (`relay_turn.inherit`: exactly the parent's known kind, nothing for an unknown parent), which grants no bypass: the
   child of a person's turn still gets Hermes's approval question, and the child of any other turn is still refused.
