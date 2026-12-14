@@ -47,7 +47,7 @@ with the seconds it took. The answers you give to the setup questions are the re
 ## 2. Setup, step by step
 
 Two interactive setups, one for each kind of agent. Both end with a closing block that lists what was
-installed and how to undo each part, and both can be run with flags and no terminal.
+installed and how to undo each part, and the Hermes setup can be run with flags and no terminal. `emporia agent init` and `emporia agent connect … --apply` are typed by a person in their own terminal; flags answer their questions but do not replace the terminal.
 
 ```bash
 hermes plugins install emporia --enable
