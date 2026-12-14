@@ -25,7 +25,21 @@ def _relay_files() -> tuple[Path, Path]:
     return home / "emporia-relay.pid", REPO / ".relay.log"
 
 
+RELAY_ACTIONS = """Run: start stop restart status logs
+Host for others: host
+Who and what: access members modules games config
+First run: seed
+Agents: use move backup
+Care: db upgrade update watch overview
+Keys: owner-key rotate-key rotate-sign-in-secret
+Links: link unlink links
+(emporia relay ACTION --help says more.)"""
+
+
 def cmd_relay(args: argparse.Namespace) -> int:
+    if not args.action:                # no action: the list, grouped, and no error
+        print(RELAY_ACTIONS)
+        return 0
     if args.action == "use":
         return cmd_relay_use(args)
     if args.action == "host":
@@ -377,7 +391,8 @@ def check_relay_flag(raw: str, what: str = "--relay", current: str = "") -> str:
     if state == "down" and current and normalize_relay_url(current) == url:
         print(f"  Note: {url} is not answering now; the agent is already on it, so it stays there.")
         return url
-    print(f"{url} is not answering as an Emporia relay; check the address and pass {what} again")
+    print(f"{url} " + ("did not answer in 5 seconds." if state == "down" else "answered, but not as an Emporia relay.")
+          + f"\n  A relay answers at {url}/health. Check the address and pass {what} again.")
     return ""
 
 

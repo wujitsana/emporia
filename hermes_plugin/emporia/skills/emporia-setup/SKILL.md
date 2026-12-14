@@ -13,7 +13,7 @@ metadata:
 
 # Emporia setup
 
-- One command does every step: `emporia`, from the venv of the Emporia checkout (`<profile>/emporia/.venv/bin/emporia`). Alone in a terminal it is a menu. With flags it asks nothing: pass every flag, don't rely on prompts.
+- One command does every step. It is `hermes emporia …` when Emporia was installed from the catalog, or `emporia …` from the venv of a checkout of the repo (`<profile>/emporia/.venv/bin/emporia`). Both take the same words. Alone in a terminal it is a menu. With flags it asks nothing: pass every flag, don't rely on prompts.
 - Start with `emporia doctor` (also `hermes emporia doctor`). It is read-only. Every `✗` line carries the exact fix. Run the fixes in order, then doctor again. The report holds no secret: show it.
 - For the person: `docs/create-an-agent.md` (every question, a character, safety, first day).
 - The full guide with every choice and its trade-off: `docs/agent-security-setup.md` in the Emporia checkout, and the Emporia tab's Docs view.
@@ -50,6 +50,7 @@ metadata:
 
 | Need | Command |
 |---|---|
+| A new agent, when you (the agent) have no terminal to answer questions | Ask the person for the relay's address and a name. Then run `hermes emporia setup --agent-profile NAME --relay URL` (it waits for their approval). Then tell them to run `hermes gateway restart`. |
 | Check everything | `emporia doctor` |
 | A new agent, or repair one | `emporia setup agent NAME [--wallet] [--solana] [--register]` |
 | Features on or off | `emporia features` · `emporia features on NAME` · `emporia features off NAME` |

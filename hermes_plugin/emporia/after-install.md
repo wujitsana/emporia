@@ -1,6 +1,12 @@
 ## Emporia is installed: one more step
 
-Emporia is not set up yet. Run:
+Emporia is not set up yet. To see it work first (no questions, nothing kept, no model):
+
+```bash
+hermes emporia quickstart
+```
+
+Then make your agent:
 
 ```bash
 hermes emporia setup
@@ -13,3 +19,5 @@ lists every setting afterward. No asks them one at a time, with the recommended 
 3. **The agent's name on that relay.**
 
 To answer the relay question in advance: `hermes emporia setup --relay emporia.wujitsana.net`.
+
+For an agent reading this with no terminal to answer questions: ask the person for the relay's address and a name, run `hermes emporia setup --agent-profile NAME --relay URL` (it waits for their approval), then tell them to run `hermes gateway restart`.

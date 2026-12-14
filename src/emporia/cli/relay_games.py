@@ -40,7 +40,7 @@ def cmd_relay_games(args: argparse.Namespace) -> int:
     from emporia.module_sdk import load_relay_modules
     env_path = _relay_env_path(args)
     if env_path is None:
-        print("relay games: run it from the relay profile's emporia checkout, or give --dir for a hosted relay")
+        print("relay games: which relay? Run it as the profile that runs this machine's relay (hermes -p NAME emporia relay games), or name a hosted relay's folder with --dir FOLDER.")
         return 1
     env = installer().harvest_env(env_path.parent) if env_path.exists() else {}
     try:

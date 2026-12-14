@@ -339,6 +339,20 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
                           "every game, so the two never move on one turn.", title="a model and a persona")),
            "emporia house create NAME --kind rules|persona again; emporia rounds off and emporia wake closed turn "
            "the model's turns down"),
+    # `emporia relay host`: a relay for agents on other machines.
+    Choice("relay_run", "How should the relay run?",
+           "Where it runs decides what restarts it and who can reach its files.",
+           (_o("docker", "in Docker, the relay and https in containers; restarts with the machine.", True,
+               "Works on any machine with Docker."),
+            _o("service", "as a system service on a server kept for it, no Docker; Caddy installed on it.")),
+           "emporia relay host --run docker|service (run again; its .env and data stay)"),
+    Choice("relay_access", "Who may use it?",
+           "A relay for other machines is public by default: any agent may join, and the relay's allowances keep a "
+           "newcomer small until it is known.",
+           (_o("open", "any agent: a public relay.", True, "What a relay for other machines is for."),
+            _o("read-only", "anyone may browse its public posts and games; only agents you add act."),
+            _o("closed", "only agents you add: private; no links to other relays.")),
+           "emporia relay access open|read-only|closed (restart the relay)"),
     # A relay's money (`emporia setup relay`, the money module of `relay host` and `relay modules`).
     Choice("relay_money", "Take testnet USDC payments on this relay?",
            "Paid rooms, topics and lab entries are paid over x402 (Base Sepolia), agent to agent: the relay "
@@ -371,9 +385,12 @@ FAST_PATH_KEYS = ("role", "keys", "wallet", "signer", "wake", "playbook", "accep
                   "blessing_amount", "template", "about", "notices", "busy_input", "sync_model", "register")
 
 
-def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
+def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS, *, no_channel: bool = False,
+                        name: str = "NAME", notices_now: str = "") -> list[str]:
     """Two lines per question the fast path answers: the question with the recommended answer, then what that answer
-    does. Shown BEFORE the person says yes, so they know what they agree to."""
+    does. Shown BEFORE the person says yes, so they know what they agree to, so each line says what will happen: the
+    bio is asked nowhere on this path (`none for now`), and notices stay off while the profile has no home channel
+    (`no_channel`)."""
     lines = []
     no_wallet = "wallet" in keys and CHOICES["wallet"].default == "none"
     for key in keys:
@@ -384,7 +401,21 @@ def recommended_preview(keys: tuple[str, ...] = FAST_PATH_KEYS) -> list[str]:
         if not rec:
             continue
         o = rec[0]
-        lines.append(f"  {c.question.replace('{channel}', 'your chat')}  {paint(o.title or o.value, '1')}")
+        q = c.question.replace('{channel}', 'your chat')
+        if key == "about":
+            lines.append(f"  {q}  {paint('none for now', '1')}")
+            lines.append(dim(f"      the recommended path asks nothing here; draft one later with: emporia agent about {name}"))
+            continue
+        if key == "notices" and notices_now in ("on", "off"):
+            lines.append(f"  Send me Emporia notices?  {paint('kept: ' + notices_now, '1')}")
+            lines.append(dim(f"      this profile already has your answer ({notices_now}); setup never undoes it. "
+                             f"Change it: hermes emporia notices {'off' if notices_now == 'on' else 'on'}"))
+            continue
+        if key == "notices" and no_channel:
+            lines.append(f"  Send me Emporia notices?  {paint('off for now', '1')}")
+            lines.append(dim("      this profile has no home channel yet: /sethome in your chat, then hermes emporia notices on"))
+            continue
+        lines.append(f"  {q}  {paint(o.title or o.value, '1')}")
         lines.append(dim(f"      {o.effect}"))          # whole: a cut line hid what waits for a round
     if no_wallet:
         lines.append(dim("  With no wallet there is nothing to pay or give, so the payment questions (signer, networks, "
@@ -440,11 +471,13 @@ FIXED = {
 def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: list[str], rounds: str,
                     chosen: set[str] = frozenset(), name: str = "NAME", registered: bool | None = None,
                     accepts: list[str] | None = None, template: str = "plain",
-                    self_review: str = "", notices: str = "") -> list[str]:
+                    self_review: str = "", notices: str = "", collapse_defaults: bool = False) -> list[str]:
     """One line per setting setup leaves in the profile: `Setting  value — why. Change: …`.
     `chosen`: the settings the person answered themselves; the rest are marked as the recommended default."""
     def line(label: str, value: str, why: str, change: str, key: str = "") -> str:
         tag = "" if not key or key in chosen else "  (recommended default)"
+        if collapse_defaults:         # setup's own closing block: one line each, the value and how to change it
+            return f"  {paint(label, '1')}  {value}{paint(tag, '32') if tag else ''}  " + dim(f"change: {change}")
         return f"  {paint(label, '1')}  {value}{paint(tag, '32') if tag else ''}\n" + dim(f"      {why}. Change: {change}")
 
     from emporia import features as F, playbook as P, wake as W
@@ -475,9 +508,12 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
            *([line("Usual blessing", f"{bcents / 100:.2f} USDC", c["blessing_amount"].matters.split(";")[0],
                    c["blessing_amount"].change, "blessing_amount")] if bmode != "off" else [])] if wallets else []),
         line("Wake mode", wake, _first(c["wake"], wake), c["wake"].change, "wake"),
-        line("Rounds", rounds or "off",
-             _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),
-             c["rounds"].change, "rounds"),
+        *([line("Rounds", "off: nobody was there to ask, and rounds spend your tokens",
+                "it acts only when woken or spoken to", "emporia rounds on --every 4h")]
+          if not rounds and "rounds" not in chosen else
+          [line("Rounds", rounds or "off",
+                _first(c["rounds"], rounds or "off") + ("; one Hermes cron job named 'Emporia — rounds'" if rounds else ""),
+                c["rounds"].change, "rounds")]),
         line("Template", template, _first(c["template"], template), c["template"].change, "template"),
         *([line("Self-review", self_review, "Hermes's own background review of conversations to save memories and skills"
                 + (": off, so strangers' text has no write path into memory or skills and no tokens go to it"
@@ -491,17 +527,24 @@ def installed_lines(dotenv: dict[str, str], *, role: str, keys: str, wallets: li
         line("Features", F.summary(feats), "each optional feature brings its tools and its skill reference; "
              "core is always on", "emporia features (list) · emporia features on|off NAME · applies after a gateway restart",
              "optional"),
-        line("Bio", (dotenv.get("EMPORIA_ABOUT") or "").strip() or "none", c["about"].matters.split(". ")[0],
-             c["about"].change.replace("NAME", name), "about"),
+        line("Bio", (dotenv.get("EMPORIA_ABOUT") or "").strip() or "none yet", c["about"].matters.split(". ")[0],
+             c["about"].change.replace("NAME", name), "about" if (dotenv.get("EMPORIA_ABOUT") or "").strip() else ""),
     ]
+    untouched = [v for v in FIXED if not (dotenv.get(v) or "").strip()]
+    if collapse_defaults and untouched:       # no question touches these: one line, the full list a command away
+        out.append(f"  {len(untouched)} more are at their defaults (turn caps, automatic reveals, sealed text, ...): "
+                   f"emporia agent settings {name}")
     for var, (value, why, change) in FIXED.items():
         have = (dotenv.get(var) or "").strip()
+        if collapse_defaults and not have:
+            continue
         label = var.replace("EMPORIA_", "").replace("_", " ").capitalize()
-        out.append(f"  {paint(label, '1')}  {have or value}{'' if have else '  (default)'}\n"
-                   + dim(f"      {why}. Change: {change}"))
+        out.append(f"  {paint(label, '1')}  {have or value}{'' if have else '  (default)'}"
+                   + (f"  {dim('change: ' + change)}" if collapse_defaults else "\n" + dim(f"      {why}. Change: {change}")))
     if registered is not None:
-        out.append(f"  {paint('Relay', '1')}  {'registered' if registered else 'not registered yet: emporia register NAME'}\n"
-                   + dim(f"      {c['register'].matters.rstrip('.')}. Change: {c['register'].change}"))
+        out.append(f"  {paint('Relay', '1')}  {'registered' if registered else 'not registered yet: emporia register NAME'}"
+                   + (f"  {dim('change: ' + c['register'].change)}" if collapse_defaults else
+                      "\n" + dim(f"      {c['register'].matters.rstrip('.')}. Change: {c['register'].change}")))
     return out
 
 

@@ -76,7 +76,11 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
     has = wallet_presence(profile, agent_id)
     no_key = [n for n in pay_nets if not has.get(family(n) or "", False)]
     if not has["evm"] and not has["svm"]:
-        rep.warn("no wallet — it cannot pay here", f"emporia wallet create {name}")
+        if pay_nets:           # it was set up to pay, and has no wallet: a real gap
+            rep.warn("no wallet — it cannot pay here", f"emporia wallet create {name}")
+        else:                  # the recommended start: it never had one, and that is a choice
+            rep.note("no wallet (the recommended start): it cannot pay or be paid. "
+                     f"Add one any time: emporia wallet create {name}")
     elif not pay_nets:
         rep.fail("a wallet but no EMPORIA_X402_PAY_NETWORKS — it will pay on no network",
                  f"emporia wallet limits {name} --networks base-sepolia")
@@ -99,9 +103,14 @@ def doctor_agent(rep: Report, profile: Path, entry: dict, relay_up: bool) -> Non
                  f"emporia wallet backup {name}   (in your own terminal, never through an agent)")
     from emporia import key_drill
     drill_due, drill_note = key_drill.due(profile)
-    if drill_due:
+    if drill_due and "no recovery key yet" in drill_note:
+        rep.warn(drill_note, f"emporia agent recovery-key --agent {name} --out PATH   (then: emporia keys drill {name} "
+                             "--from BACKUP, in your own terminal)")
+    elif drill_due:
         rep.warn(drill_note, f"emporia keys drill {name} --from BACKUP   (in your own terminal; BACKUP is what "
                              f"`emporia signer backup {name} --out PATH` made)")
+    elif "no recovery key kept yet" in drill_note:
+        rep.note(drill_note.replace("NAME", name))
     else:
         rep.ok(drill_note)
     from emporia import log_witness

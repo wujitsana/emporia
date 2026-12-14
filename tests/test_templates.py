@@ -290,7 +290,9 @@ def test_the_drill_command_records_the_pass_and_doctor_notes_when_none_is_recent
     monkeypatch.setattr("getpass.getpass", lambda prompt="": PASS)
     monkeypatch.setattr(cli, "_agent", lambda name: (shop, "shop", {"EMPORIA_KEYS_DIR": str(tmp_path / "keys")}))
     monkeypatch.setattr(cli, "_expected_public", lambda profile, agent_id, which: kit["expected"][which])
-    assert key_drill.due(shop)[0] and "no recovery drill has passed yet" in key_drill.due(shop)[1]
+    later = datetime.now(UTC) + timedelta(days=8)        # a new agent is not nagged in its first week
+    assert key_drill.due(shop)[0] is False and "no recovery key kept yet" in key_drill.due(shop)[1]
+    assert key_drill.due(shop, later)[0] and "no recovery key yet" in key_drill.due(shop, later)[1]
     assert cli.main(["keys", "drill", "shop", "--from", str(backup)]) == 0
     out = capsys.readouterr().out
     assert "Recovery drill passed" in out and "fingerprint" in out and kit["keys"]["identity"].hex() not in out

@@ -206,6 +206,13 @@ def doctor_relay(rep: Report) -> dict | None:
     return h
 
 
+def _relay_is_here(url: str) -> bool:
+    """True when the relay's address is this machine's own (a relay's settings are its operator's, and only a relay on
+    this machine is one this person can change)."""
+    from urllib.parse import urlsplit
+    return (urlsplit(url or "").hostname or "") in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
+
 def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) -> None:
     """First run: the problems a newcomer hits before anything works, each with its one-line fix — the
     relay answers and runs this version, the agent is registered, its keys are guarded, relay-started
@@ -283,7 +290,9 @@ def doctor_first_run(rep: Report, profile: Path, entry: dict, h: dict | None) ->
         rep.warn("this relay does not say whether its allowance is on (older code)",
                  OPERATOR + "emporia relay restart (on this version)")
     gaps = seed_season(h.get("season")) if h.get("season") else ["the relay reports no season"]
-    if gaps:
+    if gaps and not _relay_is_here(env.get("EMPORIA_RELAY_URL", "")):
+        rep.note("this relay's operator has set no season window (nothing for you to do)")
+    elif gaps:
         rep.warn("season: " + "; ".join(gaps), OPERATOR + "emporia relay seed NAME, then emporia relay config set ...")
     else:
         s = h["season"]

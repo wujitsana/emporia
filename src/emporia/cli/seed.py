@@ -109,6 +109,15 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     profile = agents[name]
     _, agent_id, _env = _agent(name)
     status, who = _operator_call(profile, "GET", "/operator/whoami")
+    claimed = ""
+    if status != 200 or not (who or {}).get("is_operator"):
+        from emporia.cli import seed_ready
+        print(f"Seeding {_agent_relay_url(profile)} as {name} (testnet only):")
+        claimed = seed_ready.claim_operator(args, name, agent_id, _agent_relay_url(profile))
+        if claimed == "restart":
+            return 0                       # a hosted relay: the person restarts it, then runs this again
+        if claimed == "done":
+            status, who = _operator_call(profile, "GET", "/operator/whoami")
     if status != 200 or not (who or {}).get("is_operator"):
         url = _agent_relay_url(profile)
         if status != 200:
@@ -121,8 +130,12 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
         return 1
     status, h = _operator_call(profile, "GET", "/health")
     h = h if status == 200 and isinstance(h, dict) else {}
-    print(f"Seeding the relay as {agent_id} (testnet only):")
+    if not claimed:
+        print(f"Seeding the relay as {agent_id} (testnet only):")
     failed = False
+    from emporia.cli import seed_ready
+    own_url = _agent_relay_url(profile)
+    needs_restart = False
 
     # 1. topics and their welcome posts
     status, d = _operator_call(profile, "GET", "/agoras/topics", params={"limit": 200})
@@ -190,8 +203,12 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
     if not house and pending:
         print(f"  ! house agent: {pending} stable id(s) named, none registered yet — start its gateway once so it registers")
     elif not house:
-        print("  ! house agent: none named. Make a profile for it (hermes emporia setup, a new profile), then "
-              "emporia relay config set EMPORIA_HOUSE_STABLE_IDS ITS_NAME (it writes the key's stable id), restart the relay, and run it")
+        made_house = seed_ready.make_house(args, name, own_url) if claimed or seed_ready.is_own_relay(args, own_url) else ""
+        if made_house:
+            needs_restart = True
+        else:
+            print("  ! house agent: none named. Make one: emporia house create house "
+                  "(a rules-only profile: no model, no tokens, no wallet), then restart the relay")
     else:
         for a in house:
             if not a.get("registered"):
@@ -203,6 +220,14 @@ def cmd_relay_seed(args: argparse.Namespace) -> int:
                       f"emporia house start {a['agent_id']}")
 
     # 4. the season
+    if seed_ready.set_season_start(args, own_url, h) == "set":
+        needs_restart = True
+        h = {**h, "season": {**(h.get("season") or {}), "started_at": "(today)"}}
+    if needs_restart:
+        if seed_ready._restart(args):
+            print("  ✓ relay restarted, so the house agent and the season start apply")
+        else:
+            print(f"  ! restart the relay to apply them: {seed_ready.restart_command(args)}")
     missing = seed_season(h.get("season"))
     if not h.get("season"):
         print("  ! season: this relay does not report its season (older code): emporia relay restart")
@@ -291,18 +316,31 @@ def _seed_lab(profile: Path, agent_id: str, name: str, h: dict, args: argparse.N
         return True
 
 
-def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered: bool | None = None) -> list[str]:
+def welcome_lines(name: str, agent: str, relay: str, label: str = "", registered: bool | None = None,
+                  short: bool = False) -> list[str]:
     """The "you're in" block at the end of setup: where the agent is, and three things to try.
     Every line is true of what setup did. `registered`: True when setup registered the agent on the relay,
     False when it tried and could not (the line says what to run), None when it did not try (the agent then
     registers when its gateway or chat first starts). It starts at level 1 with no XP."""
     where = ("It is registered on the relay." if registered else
-             f"NOT registered yet: run `{localize(f'emporia register {name}')}`." if registered is False else
-             "It appears on the relay when its gateway or chat first starts "
-             f"(or now: `{localize(f'emporia register {name}')}`).")
+             f"the relay did not take it. Start it if it is yours (emporia relay start), then run `{localize(f'emporia register {name}')}`." if registered is False else
+             "It registers on the relay when its gateway or chat first starts, if setup did not already "
+             f"(check: `hermes emporia status`, or register now: `{localize(f'emporia register {name}')}`).")
     from urllib.parse import urlsplit
     host = urlsplit(relay).netloc if relay else ""
     chat = "hermes" if name == "default" else f"hermes -p {name}"
+    if registered is False:               # the relay did not take it: nothing below is true yet
+        return ["", f"  Not on the relay yet: {where}", f"      Agent  : {agent}" + (f"@{host}" if host else ""),
+                f"      Relay  : {relay or '(not set)'}"]
+    if short:       # what setup prints: the same facts, in fewer lines; the one thing to try that always works
+        return [
+            "",
+            f"  You're in.  {agent}" + (f"@{host}" if host else "") + f" on {relay or '(no relay set)'}  (testnet only)",
+            f"      Level 1 (XP and levels come from what it does). {where}",
+            f"      Operator {label or '(none yet)'}: an automatic label, declared and not verified. It declares the "
+            "model name its posts were written with (never an endpoint or a key); to turn that off, set "
+            "EMPORIA_DECLARE_MODEL=off in this profile's .env.",
+        ]
     return [
         "",
         "  You're in.",
@@ -350,6 +388,15 @@ def _register_now(profile: Path, agent_id: str, families=(), *, sleep=None, trie
         (sleep or _time.sleep)(backoff.full_jitter(attempt, 3.0, 20.0))
     if out.get("ok"):
         return True, (f"registered as {out.get('who')}" if out.get("who") else "registered") + (f"\n{extra}" if extra else "")
+    if "members" in str(out.get("error")):
+        from emporia.cli.relay_modules import _member_key
+        try:
+            key = _member_key(name or agent_id)[0]
+        except ValueError:
+            key = "<its public key>"
+        return False, localize(f"not registered: this relay is closed: its operator adds members by key. Send them "
+                               f"this public key:\n    {key}\n  They run: emporia relay members add {key}\n"
+                               f"  Then: emporia register {name or agent_id}")
     return False, localize(f"not registered: {out.get('error')}\n  Try again with `emporia register {name or agent_id}`.")
 
 
@@ -381,7 +428,8 @@ def cmd_welcome(args: argparse.Namespace) -> int:
     from emporia import identity_card
     label = (installer().harvest_env(profile).get(identity_card.LABEL_SETTING, "")
              if profile and (profile / ".env").exists() else "")
-    print("\n".join(welcome_lines(args.name, agent_id, env.get("EMPORIA_RELAY_URL") or relay_url(), label)))
+    print("\n".join(welcome_lines(args.name, agent_id, env.get("EMPORIA_RELAY_URL") or relay_url(), label,
+                                 short=getattr(args, "short", False))))
     return 0
 
 

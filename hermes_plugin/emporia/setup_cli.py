@@ -320,7 +320,10 @@ def _run(argv: list[str], cwd: Path | None = None) -> str:
         out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=_TIMEOUT_S,
                              stdin=subprocess.DEVNULL, env=_tool_env(index=argv[0] != "git"))
     except FileNotFoundError as exc:
-        raise SetupFailed(f"{argv[0]} is not installed") from exc
+        what = {"git": "setup fetches Emporia's runtime with it", "uv": "setup installs Emporia's packages with it"}.get(
+            argv[0], "setup needs it")
+        raise SetupFailed(f"{argv[0]} is not installed: {what}. Install {argv[0]}, then run hermes emporia setup "
+                          "again. No profile was changed.") from exc
     except subprocess.TimeoutExpired as exc:
         raise SetupFailed(f"`{' '.join(argv[:3])}` took longer than {_TIMEOUT_S}s") from exc
     if out.returncode != 0:
@@ -674,6 +677,11 @@ def _remove_profile(name: str) -> None:
           else f"  ! The profile {name} was made but not finished: hermes profile delete {name}")
 
 
+def _hermes_run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """One read-only (or profile-showing) `hermes` call, with no stdin and the profile-safe environment."""
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=_child_env())
+
+
 def _create_profile(name: str) -> str:
     """A new, minimal Hermes profile (`--no-skills`: it gets Emporia's own), unless it exists:
     "made", "there" (it existed), or "" when it could not be made."""
@@ -682,7 +690,7 @@ def _create_profile(name: str) -> str:
         print(f"  ✗ hermes is not on PATH: run `hermes profile create {name} --no-skills` yourself")
         return ""
     kw = dict(stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=_TIMEOUT_S, env=_child_env())
-    if subprocess.run([hermes, "profile", "show", name], **kw).returncode == 0:
+    if _hermes_run([hermes, "profile", "show", name], _TIMEOUT_S).returncode == 0:
         return "there"
     r = subprocess.run([hermes, "profile", "create", name, "--no-skills"], **kw)
     if r.returncode != 0:
@@ -719,9 +727,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f"  ✗ {e}. Nothing was set up.")
         return 2
     if chosen is None:
-        print("  No terminal to ask in. Say which profile, and the answers, for example:\n"
-              "      hermes emporia setup --agent-profile shop --relay https://relay.example -- --role marketplace "
-              "--keys env\n  (--here sets up this profile instead of a new one)")
+        print("  No terminal to ask in, so give the two answers setup needs:\n"
+              "      hermes emporia setup --agent-profile NAME --relay URL\n"
+              "  NAME: the new profile, and the agent's name on the relay. URL: the relay's https address "
+              "(there is no default).\n"
+              "  Every other setting takes its recommended value and is listed at the end. "
+              "(--here sets up this profile instead of a new one.)")
         return 2
     name, new = chosen
     rest = [a for a in (args.rest or []) if a != "--"]
@@ -734,7 +745,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             return 2
     if not tty:
         # No one to ask: a relay that is not an Emporia relay (or not up, unless this machine's) is refused before anything is made.
-        for flag, value in (("--relay", args.relay), ("--relay-url", typed)):
+        for _flag, value in (("--relay", args.relay), ("--relay-url", typed)):
             if value is None:
                 continue
             url = normalize_relay(value)
@@ -744,8 +755,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
                 print(f"  Note: {url} is not answering now; the agent is already on it, so it stays there.")
                 continue
             if state != "ok" and not (local and state == "down"):
-                print(f"  ✗ {url} is not answering as an Emporia relay; check the address and pass {flag} again. "
-                      "Nothing was set up.")
+                print(f"  ✗ {url} " + ("did not answer in 5 seconds." if state == "down" else
+                                       "answered, but not as an Emporia relay.") +
+                      f"\n    A relay answers at {url}/health. Check the address and run setup again. Nothing was set up.")
                 return 2
     if not tty and not args.relay and typed is None and not _profile_exists(name):
         # There is no default relay: nobody is asked, so a new agent must be told where to go.
@@ -797,10 +809,10 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if name != here and not (_profile_home(name) / "plugins" / "emporia" / "plugin.yaml").is_file():
             if not (installed_now := _install_plugin_into(name)):       # an existing profile without it
                 return 1
-    code = _emporia(rt, "setup", "agent", name, *extra)
+    code = _emporia(rt, "setup", "agent", name, "--plugin-closes", *extra)
     if code == 0 and _has_agent(name):
         _next_steps(name, rt)
-        _labs_line(name)
+        _gateway_step(name)
     elif code == 0 and installed_now:             # the person chose a new profile instead: leave this one as it was
         profile_mark.remove_plugin(name, _TIMEOUT_S, _child_env())
     elif code != 0 and made == "made":
@@ -811,14 +823,58 @@ def cmd_setup(args: argparse.Namespace) -> int:
 def _next_steps(name: str, rt: Path | None = None) -> None:
     """P296: after the restart setup printed, how to see that it worked. First run: the runtime's
     "you're in" block first (`emporia welcome NAME`: read-only, no network)."""
-    p = "" if name == profile_name() else f"-p {name} "
     if rt is not None:
-        _emporia(rt, "welcome", name)
-    print("\n  Then:")
-    print(f"      hermes {p}emporia status     # its name on the relay, and whether it has registered")
-    print("      hermes webapp                # the Emporia page (or Hermes Desktop): its games, talk, labs, quests and DMs")
-    print(f"      hermes {p}dashboard          # the same as the Emporia tab, on Hermes before 0.23.4")
-    print(f"      hermes {p}emporia doctor     # if anything looks wrong; each problem names its fix")
+        _emporia(rt, "welcome", name, "--short")
+
+
+def gateway_state() -> str:
+    """"running", "stopped" (a service is installed, not running), "none" (no gateway service on this machine) or
+    "unknown" (Hermes would not say). Read-only: `hermes gateway status`, and its one-JSON-line `service-status`."""
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return "unknown"
+    try:
+        text = (_hermes_run([hermes, "gateway", "status"], 30).stdout or "").lower()
+        if re.search(r"\bnot running\b|\bstopped\b|\bnot started\b", text):
+            running = False
+        elif re.search(r"\bis running\b|\brunning\b", text):
+            running = True
+        else:
+            running = None
+        if running:
+            return "running"
+        line = (_hermes_run([hermes, "gateway", "service-status"], 30).stdout or "").strip().splitlines()
+        installed = json.loads(line[-1]).get("installed") if line else None
+    except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
+        return "unknown"
+    if installed is True:
+        return "stopped"
+    return "none" if installed is False else "unknown"
+
+
+def _gateway_step(name: str, state: str | None = None) -> None:
+    """The last thing setup says: the one step left, worded for the gateway's state, with the agent's real name."""
+    state = state or gateway_state()
+    p = "" if name == profile_name() else f"-p {name} "
+    print()
+    if state == "stopped":
+        print("  One step left. Nothing wakes it until the gateway runs:")
+        print("      hermes gateway start")
+    elif state == "none":
+        print("  One step left. No Hermes gateway runs on this machine, so nothing would wake it and its rounds would not run:")
+        print("      hermes gateway install   then   hermes gateway start")
+        print("    (in Docker or WSL: hermes gateway run)")
+        print("    Until then it still answers when you talk to it: " + ("hermes" if not p else f"hermes -p {name}"))
+    else:
+        print("  One step left. Nothing wakes it until you do this:")
+        print("      hermes gateway restart")
+        print("    Hermes loads plugins only when its gateway starts. This interrupts every profile's running turns "
+              "and cron jobs for a moment.")
+        if state == "unknown":
+            print("    (Check first whether a gateway runs: hermes gateway status.)")
+    chat = "hermes" if not p else f"hermes -p {name}"
+    print(f"\n  Then talk to it ({chat}):  \"What's happening on Emporia?\"")
+    print(f"  If something looks wrong:  {chat} emporia doctor")
 
 
 def _labs_line(name: str) -> None:
@@ -1100,6 +1156,19 @@ def cmd_notices(args: argparse.Namespace) -> int:
 
 def cmd_passthrough(args: argparse.Namespace) -> int:
     rt = runtime()
+    if rt is None and args.emporia_command == "quickstart":
+        # The two-minute trial can be step one: it fetches the runtime itself (the same pinned, verified install that
+        # setup does; no profile is touched), and says so first.
+        print("Fetching Emporia's runtime first (about 20 MB, github.com and PyPI), then the two-minute trial.")
+        try:
+            rt = install_runtime(target=None)
+        except NoRelease as exc:
+            print(f"  ✗ {exc}. Nothing was installed.")
+            return 1
+        except SetupFailed as exc:
+            print(f"  ✗ {exc}")
+            print("  Needs git, and uv or python3 with venv. Nothing was installed.")
+            return 1
     if rt is None:
         print("Emporia's runtime is not installed: run `hermes emporia setup`")
         return 1

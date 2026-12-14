@@ -106,5 +106,5 @@ def test_setups_closing_block_and_summary_say_whether_it_registered():
     no = "\n".join(cli.welcome_lines("shop", "shop", "https://r.example", registered=False))
     untried = "\n".join(cli.welcome_lines("shop", "shop", "https://r.example"))
     assert "registered on the relay" in yes and "NOT registered" not in yes
-    assert "NOT registered yet" in no and "emporia register shop" in no
+    assert "Not on the relay yet" in no and "emporia register shop" in no and "You're in" not in no and "Three things" not in no
     assert "emporia register shop" in untried

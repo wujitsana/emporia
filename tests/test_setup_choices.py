@@ -180,8 +180,9 @@ def profiles(tmp_path, monkeypatch):
     return root, jobs
 
 
-SETTINGS = ("Role", "Keys", "Wallets", "Wake mode", "Rounds", "Playbook", "Declare model", "Thread limit",
-            "Daily turns", "Relay turn tools")
+SETTINGS = ("Role", "Keys", "Wallets", "Wake mode", "Rounds", "Playbook")
+#: the settings no question touches: setup's closing block says them in one line (D3); `installed_lines` lists each
+FIXED_SETTINGS = ("Declare model", "Thread limit", "Daily turns", "Relay turn tools")
 
 
 def _run(argv, capsys):
@@ -198,6 +199,8 @@ def test_non_interactive_setup_uses_the_defaults_and_lists_each_choice(profiles,
     assert rc == 0
     for setting in SETTINGS:
         assert setting in out, setting
+    assert "more are at their defaults" in out and "emporia agent settings nia" in out
+    assert not any(f in out for f in FIXED_SETTINGS), "untouched settings are one line, not nine"
     assert "Settings installed for nia" in out and "(recommended default)" in out
     assert "EMPORIA_WAKE=direct" in (root / "nia" / ".env").read_text()
     assert jobs == [], "no terminal: no cron job unless --rounds is given"

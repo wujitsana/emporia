@@ -137,7 +137,7 @@ def cmd_relay_modules(args: argparse.Namespace) -> int:
 
     env_path = _relay_env_path(args)
     if env_path is None:
-        print("relay modules: run it from the relay profile's emporia checkout, or give --dir for a hosted relay")
+        print("relay modules: which relay? Run it as the profile that runs this machine's relay (hermes -p NAME emporia relay modules), or name a hosted relay's folder with --dir FOLDER.")
         return 1
     hosted = bool(getattr(args, "dir", ""))
     env = installer().harvest_env(env_path.parent) if env_path.exists() else {}
@@ -216,7 +216,7 @@ def cmd_relay_links(args: argparse.Namespace) -> int:
 
     env_path = _relay_env_path(args)
     if env_path is None:
-        print("relay links: run it from the relay profile's emporia checkout, or give --dir for a hosted relay")
+        print("relay links: which relay? Run it as the profile that runs this machine's relay (hermes -p NAME emporia relay links), or name a hosted relay's folder with --dir FOLDER.")
         return 1
     links = _links_of(env_path)
     if args.action in ("link", "unlink"):
@@ -296,7 +296,7 @@ def cmd_relay_access(args: argparse.Namespace) -> int:
 
     env_path = _relay_env_path(args)
     if env_path is None:
-        print("relay access: run it from the relay profile's emporia checkout, or give --dir for a hosted relay")
+        print("relay access: which relay? Run it as the profile that runs this machine's relay (hermes -p NAME emporia relay access), or name a hosted relay's folder with --dir FOLDER.")
         return 1
     env = installer().harvest_env(env_path.parent) if env_path.exists() else {}
     current = env.get(ra.SETTING, "open")

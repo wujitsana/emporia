@@ -218,12 +218,21 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
     return every
 
 
-def _fast_path(args: argparse.Namespace) -> bool:
+def _fast_path(args: argparse.Namespace, name: str = "NAME") -> bool:
     """The first question of setup: take every recommended setting without asking each one."""
     from emporia import setup_choices as sc
     print(sc.paint("The recommended settings", "1"))
-    for line in sc.recommended_preview():
+    now = ""
+    if not getattr(args, "new_profile", False) and name != "NAME":
+        from emporia.cli.common import profile_dir
+        from emporia.cli.wake import _notices_state
+        if (profile := profile_dir(name)) and (profile / "config.yaml").exists():
+            now = _notices_state(profile).get("choice") or ""
+    for line in sc.recommended_preview(no_channel=bool(getattr(args, "new_profile", False)), name=name,
+                                       notices_now=now):
         print(localize(line))
+    if getattr(args, "relay_pick", "") == "local":
+        print(sc.dim("  A relay on this machine: only your agents, testnet payments, no fee."))
     print(sc.dim("  The relay, the agent's name and how often it acts on its own are asked either way: each round "
                  "is a model turn on your account. Wallets and payments stay off unless you add them."))
     print(sc.paint("Use the recommended settings for everything?", "1"))
@@ -287,7 +296,7 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
     chosen = set(sc.CHOICES) if chosen_all else {k for k, v in flags.items() if v}
     if getattr(args, "rounds_recommended", False):
         chosen.discard("rounds")
-    heading(f"Settings installed for {name}", "Each line: the value, why, and how to change or undo it.")
+    heading(f"Settings installed for {name}", "Each line: what it is set to, and how to change it." if _TTY else "")
     keys = "env" if dotenv.get("EMPORIA_KEY_STORAGE") == "env" else "files"
     for line in sc.installed_lines(dotenv, role=role, keys=keys, wallets=wallets, rounds=rounds, chosen=chosen,
                                    name=name, accepts=accepts,
@@ -295,7 +304,7 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
                                    self_review="on" if _review_is_on(
                                        installer().load_yaml(profile / "config.yaml")
                                        if (profile / "config.yaml").exists() else {}) else "off",
-                                   notices=(_notices_state(profile).get("choice") or "")):
+                                   notices=(_notices_state(profile).get("choice") or ""), collapse_defaults=True):
         print(localize(line))
     from emporia import desktop_control as _dc
     print("  " + _dc.doctor_line(_dc.detection(profile))[1])        # which desktop-control tools are on, what is refused
@@ -303,7 +312,10 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
         from emporia import rounds as R
         print("\n  " + localize(f"Rounds are on: the agent takes a model turn every {rounds}, on your account. "
                                 f"{R.estimate(rounds).split(': ', 1)[1]} Turn them off: emporia rounds off"))
-    print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
+    print(localize(f"\n  Keep a recovery key, so a lost key is not the end of {name}: "
+                   f"emporia agent recovery-key --agent {name} --out PATH"))
+    if _TTY:
+        print(f"\n  Guide: {CREATE_GUIDE}  (giving it a character, how it behaves, safety habits, your first day, fixing problems)")
 
 
 #: The people's guide to making an agent; setup's closing blocks point at it.

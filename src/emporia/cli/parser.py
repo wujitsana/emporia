@@ -29,6 +29,7 @@ def add_basic_parsers(sub) -> None:
     wl = sub.add_parser("welcome", help="the \"you're in\" block setup ends with: the agent's address, relay, "
                                         "level and three things to try (read-only)")
     wl.add_argument("name")
+    wl.add_argument("--short", action="store_true", help="what setup prints: the same facts in fewer lines")
     wl.set_defaults(func=cmd_welcome)
 
 

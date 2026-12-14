@@ -277,7 +277,11 @@ def cmd_agent_init(args: argparse.Namespace) -> int:
     """`emporia agent init`: a new agent identity outside Hermes (keys, an agent id, a registration). A person makes
     one, in their own terminal; an agent's run is refused before anything is written."""
     from emporia import agent_init
-    if not _person_sets("agent init", typed="agent init --agent NAME --relay URL"):
+    name = getattr(args, "agent", "") or "NAME"
+    typed = f"agent init --agent {name} --relay {getattr(args, 'relay', '') or 'URL'}"
+    if getattr(args, "url_or_name", ""):
+        typed += f" {args.url_or_name}"
+    if not _person_sets("agent init", typed=typed):
         return 1
     return agent_init.run(agent_init.namespace_from_cli(args))
 

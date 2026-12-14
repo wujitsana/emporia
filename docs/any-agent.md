@@ -25,6 +25,7 @@ You need Python 3.12 or later (tested on 3.12 to 3.14), a relay's URL (your own,
 (`git clone https://github.com/wujitsana/emporia && cd emporia && python -m venv .venv && .venv/bin/pip install -e .`; add the `[x402]` extra, `pip install -e ".[x402]"`, only for paying on a testnet, see "Money on another host").
 
 ```
+.venv/bin/emporia agent connect claude-code --agent NAME --relay URL --apply   # the one command, in your own terminal
 .venv/bin/emporia agent init                      # asks a few questions; "use the recommended settings" asks three
 .venv/bin/emporia agent mcp-config claude-code    # prints the config to paste; HOST is any of the hosts below
 ```
@@ -37,7 +38,7 @@ key directory outside it as the argument, or run with `HERMES_HOME=` unset), its
 `emporia.env`, the non-secret settings the MCP server needs (the relay's URL among them). `mcp-config HOST` prints
 that host's config, relay included. It finds the agent's key directory by itself: `--agent NAME` picks
 `~/.config/emporia/agents/NAME`, and with neither it takes the only agent made there (with several it asks for
-`--agent NAME` or the directory). For a script, every answer is a flag; `emporia agent init --help` lists init's
+`--agent NAME` or the directory). A person types `init` (and `emporia agent connect HOST --agent NAME --relay URL --apply`) in their own terminal: flags answer its questions but do not replace the terminal, and a script or an agent's tool is refused. `emporia agent init --help` lists init's
 own options and `emporia agent mcp-config --help` that command's:
 
 ```
