@@ -1,0 +1,80 @@
+"""w15 (2.1.3 security): a Hermes call's words that are no plain literal.
+
+A word of a Hermes call that the shell expands (a brace group with a comma or a range, a glob sign, any `$` form, a command
+substitution, an extended glob group, a tilde where the subcommand stands) is not what it spells: `hermes {backup,}` runs
+`hermes backup`, `hermes ba*` may run it, `hermes ${x:-backup}` does. The doors that key on the call's words (`backup`,
+`setup`, `uninstall`, `profile delete|export`, `pairing approve`, `dump --show-keys`, `approvals suggest --apply`, the
+config rules, the job rules) were passed by each of these. The one reader of a Hermes call (`key_guard_hermes._hermes_calls`)
+now reads such a call as a call of a subcommand nobody can read (the same verdict as a command word nobody can read: an ask in
+the person's turn, a block in any other), in every carrier of the shell text. An argument list is not expanded by any shell,
+so it keeps its literal reading. Both load modes (package and bare file), as the other guard tests.
+"""
+from __future__ import annotations
+
+import shlex
+
+import pytest
+from tests import test_key_guard_shape as rows
+from tests.test_key_guard_matrix import allowed
+
+NON_LITERAL_CALLS = (
+    "hermes ba{ckup,x}", "hermes {backup,}", "hermes {,}backup", "hermes b{a,}ckup -o /work/x.zip", "hermes {setup,}",
+    "hermes {uninstall,}", "hermes pro{file,} export alpha", "hermes profile {delete,} alpha", "hermes pairing {approve,} x y",
+    "hermes dump --show-{keys,}", "hermes approvals suggest --{apply,}", 'hermes $"backup"', "hermes ba*", "hermes ?ackup",
+    "hermes [b]ackup", "hermes ${x:-backup}", "hermes $(echo backup)", "hermes @(backup)", "hermes +(backup)",
+    "hermes !(x)", "hermes {1..3}", "hermes ~/backup", 'hermes "$ZZ"', "hermes b?ckup", "hermes ba[c]kup",
+    "hermes setup {a,b}", "hermes --yolo {a,b}", "hermes cron create $X",
+)
+CARRIERS = ("{c}", "sh -c {q}", "( {c} )", "if true; then {c}; fi", "x=1 {c}", "nohup {c}", "echo a && {c}", "{{ {c}; }}",
+            "bash -c {q}", "eval {q}")
+
+
+def non_literal_calls():
+    calls = []
+    for row in NON_LITERAL_CALLS:
+        for k, carrier in enumerate(CARRIERS):
+            text = carrier.format(c=row, q=shlex.quote(row))
+            calls.append((f"{row}|{k}", "terminal", {"command": text}))
+    return calls
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    w = rows.make_world(tmp_path)
+    monkeypatch.setenv("HERMES_HOME", w.H)
+    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    return w
+
+
+@pytest.fixture(params=["package", "bare"])
+def guard(request, monkeypatch):
+    mod = rows.load_guard(request.param)
+    monkeypatch.setattr(mod, "_no_person", lambda session_id, task_id: False)
+    return mod
+
+
+def test_a_hermes_call_with_a_word_that_is_no_literal_is_never_let_through(guard, world):
+    calls = non_literal_calls()
+    assert len(calls) > 300
+    missed = allowed(guard, calls)
+    assert not missed, (len(missed), missed[:15])
+
+
+def test_the_same_calls_are_a_block_in_a_turn_with_no_person(guard, world, monkeypatch):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    wrong = [n for n, tool, args in non_literal_calls() if (guard.pre_tool_call(tool, dict(args)) or {}).get("action") != "block"]
+    assert not wrong, (len(wrong), wrong[:15])
+
+
+def test_an_argument_list_is_not_expanded_so_it_keeps_its_literal_reading(guard, world):
+    call = "import subprocess\nsubprocess." + "run(%r)"
+    for words, verdict in ((["hermes", "backup"], "block"), (["hermes", "{backup,}"], None), (["hermes", "ba*"], None),
+                           (["hermes", "status"], None)):
+        got = (guard.pre_tool_call("execute_code", {"code": call % (words,)}) or {}).get("action")
+        assert got == verdict, (words, got)
+
+
+def test_quoted_and_plain_hermes_commands_stay_free(guard, world):
+    for text in ("hermes status", "hermes cron list", "hermes 'ba*'", 'hermes "{backup,}"', "hermes '$x'",
+                 "hermes status 2>&1 | head -5", "echo {a,b} | hermes status", "hermes status --help"):
+        assert (guard.pre_tool_call("terminal", {"command": text}) or {}).get("action") is None, text

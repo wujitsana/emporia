@@ -116,6 +116,84 @@ def _past_wrappers(words: list[str]) -> int:
     return i
 
 
+#: A call with an unreadable word and more words than this is read as the unknown call alone (a 100 KB call is not read twice).
+_READ_TOO = 2000
+
+
+def _scan_words(text: str) -> list[bool]:
+    """One flag per shell word of `text`, in one pass: whether the word is no plain literal, i.e. what the shell makes of it
+    is not what it spells. Opaque: an unquoted brace group with a comma or `..`, an unquoted glob character (`*`, `?`, `[`
+    with its `]`), an extglob group (`@(`, `+(`, `!(`), any dollar sign outside single quotes (a variable, a
+    substitution, a `$"..."` or `$'..'` quote), a backquote outside single quotes. A quoted character is a literal one. Words come out as `shlex.split` cuts
+    them (blanks outside quotes), so the list lines up with `_tokens` when that read the same text."""
+    out, opaque, started, quote, i, n = [], False, False, "", 0, len(text)
+    brace = comma = bracket = False
+    while i < n:
+        c = text[i]
+        if quote == "'":
+            quote = "" if c == "'" else quote
+        elif quote == '"':
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quote = ""
+            elif c in "$" + _TICK:
+                opaque = True
+        elif c in " \t\n\r":
+            if started:
+                out.append(opaque or (brace and comma))
+            opaque = started = brace = comma = bracket = False
+            i += 1
+            continue
+        else:
+            started = True
+            if c == "\\":
+                i += 1
+            elif c in "'\"":
+                quote = c
+            elif c in "$" + _TICK or c in "*?":
+                opaque = True
+            elif c == "{":
+                brace = True
+            elif c == "[":
+                bracket = True
+            elif c == "]" and bracket:
+                opaque = True
+            elif brace and (c == "," or text.startswith("..", i)):
+                comma = True
+            elif c == "(" and i and text[i - 1] in "@+!":
+                opaque = True
+        started = True if quote else started
+        i += 1
+    if started:
+        out.append(opaque or (brace and comma))
+    return out
+
+
+def _unreadable(stmt: str, rest: list[str]) -> bool:
+    """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`_scan_words`), or a tilde in the
+    subcommand's place: what the shell passes to Hermes is then unknown, so the call is read as one of an unknown
+    subcommand (`hermes {backup,}`, `hermes ba*`, a hermes call with a substitution all come out as `hermes` and a word nobody can
+    read; the guards ask in the person's turn, block elsewhere)."""
+    if not rest:
+        return False
+    flags = _scan_words(stmt)
+    if len(flags) != len(_tokens(stmt)):
+        return any(flags)
+    tail = flags[len(flags) - len(rest):]
+    plain = [w for w in rest if not w.startswith("-")]
+    return any(tail) or (bool(plain) and plain[0].startswith("~"))
+
+
+def _with_unknown(stmt: str, rest: list[str]):
+    """The call as read, and first, when it holds a word nobody can read, as a call of an unknown subcommand."""
+    unknown = _unreadable(stmt, rest)
+    if unknown:
+        yield stmt, []
+    if not unknown or len(rest) <= _READ_TOO:
+        yield stmt, rest
+
+
 def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynamic: bool = False):
     """The words after `hermes` of each statement that runs it (behind env vars and wrappers; inside `sh -c "..."`, `eval`,
     `find -exec`; as `python -m hermes_cli.main`, as a command substitution that finds it, and by an alias set in the same
@@ -129,13 +207,13 @@ def _hermes_calls(statements, split, depth: int = 0, aliases=frozenset(), dynami
         if words[i][:2] == _OPENS_SUBST or words[i][:1] == _TICK:      # the command is built by a substitution
             j = next((k for k in range(i, len(words)) if words[k][-1:] in (")", _TICK)), None)
             if j is not None and words[j].rstrip(")" + _TICK).rsplit("/", 1)[-1].lower() == "hermes":
-                yield stmt, words[j + 1:]
+                yield from _with_unknown(stmt, words[j + 1:])
             elif dynamic and words[i].lstrip(_OPENS_SUBST + _TICK).rsplit("/", 1)[-1].lower() != "hermes":
                 yield stmt, []                              # (a substitution that runs hermes itself is read as its own command)
             continue
         head = words[i].rsplit("/", 1)[-1]
         if head == "hermes" or head in aliases:
-            yield stmt, words[i + 1:]
+            yield from _with_unknown(stmt, words[i + 1:])
         elif head in _SHELLS and depth < 3:
             for j, w in enumerate(words[i + 1:-1], i + 1):
                 if w.startswith("-") and "c" in w[1:] and not w.startswith("--"):
