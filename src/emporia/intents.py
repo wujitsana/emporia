@@ -33,6 +33,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -49,6 +50,10 @@ MAX_ENTRIES = 200
 MAX_BYTES = 128 * 1024
 _ID_KEEP = 8              # at most this many ids are kept per entry
 _ID_MAX_LEN = 120
+#: The names of the ids an entry keeps, and the characters a value may have (the relay's own id shapes): nothing else is
+#: ever said back in the tool's voice.
+_ID_NAMES = frozenset({"id", "post_id", "session_id", "thread_id", "room_id", "message_id"})
+_ID_CHARS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@#-]*")
 
 _LOCK = threading.Lock()
 _now = time.time          # a test replaces it
@@ -145,11 +150,11 @@ def key_for(secret_hex: str, agent: str, relay: str, tool: str, target: Any, mea
 
 
 def _ids(ids: dict[str, Any]) -> dict[str, str]:
-    """Only short string ids are kept: never text."""
+    """Only short ids of a known name, in the id character set: never text, never a name the relay made up."""
     out: dict[str, str] = {}
     for k, v in ids.items():
-        if len(out) < _ID_KEEP and isinstance(k, str) and isinstance(v, str) and v and len(v) <= _ID_MAX_LEN \
-                and (k == "id" or k.endswith("_id")):
+        if len(out) < _ID_KEEP and k in _ID_NAMES and isinstance(v, str) and len(v) <= _ID_MAX_LEN \
+                and _ID_CHARS.fullmatch(v):
             out[k] = v
     return out
 
@@ -209,7 +214,9 @@ class Act:
         self._write("sent", ids)
 
     def landed(self, **ids: Any) -> None:
-        self._write("landed", ids)
+        """The relay stored it. `ids` is what its answer carried: not kept, so a repeat answer never says an id the relay
+        chose (the ids this client computed before sending are the ones that stand)."""
+        self._write("landed")
 
     def unknown(self) -> None:
         self._write("unknown")
