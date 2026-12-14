@@ -1,0 +1,174 @@
+"""One unattended turn at a time: is a relay-started or rounds turn of this profile live, and the queue that waits for it.
+
+The answer comes from the record that already exists, the `turns` entries of `plugin-data/emporia/autonomy.json`
+(`relay_turn` writes one at a turn's start, stamps it again while the turn calls tools, removes it at the end). No new
+state and no lock: a turn that dies holding nothing stops nothing, and every wait here has a bound. Stdlib only; it
+imports nothing from Emporia, so the hook, the adapter and a test load it the same way.
+
+`LIVE_S` is a liveness bound, not a safety bound: an entry not stamped for this long is read as ended (a model that
+thinks longer than that with no tool call looks ended; the overlap that follows is what a profile had before this file).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from collections.abc import Callable
+
+STATE_FILE = "autonomy.json"
+#: The origins the record keeps for an unattended turn (a person's and a stranger's guest turn hold nothing and are never held).
+UNATTENDED = ("relay", "rounds")
+#: A live entry is one stamped within this many seconds: two `RESTAMP_S` of `relay_turn` (a test keeps the two equal),
+#: never its 20-minute TURN_TTL, so one entry that never ended costs one bounded delay.
+LIVE_S = 120
+#: How long a held notice waits behind a live turn before it is delivered anyway (agents need time to respond: the
+#: model keeps its full turn on every default clock; a test holds this under a third of `DEFAULT_MOVE_S`). The shortest
+#: clock a table may set is 30 s (`MOVE_BOUNDS`), which no hold fits inside: such a table's notice carries its own wait.
+HOLD_MAX_S = 180
+#: How many notices the hold keeps; the relay's inbox keeps anything it drops.
+QUEUE_MAX = 32
+#: After a notice is released its turn has this long to show in the record before the next one is let through.
+START_GRACE_S = 20
+#: How long the rounds gate waits for a live relay turn, in steps. To confirm against the time Hermes gives a pre-run script
+#: (open question 3 of the live observation): 60 s is the conservative figure.
+GATE_WAIT_S = 60
+GATE_STEP_S = 5
+#: Frames that carry a move clock or a window: they go first.
+CLOCK_FRAMES = ("your_turn", "lore_due")
+
+
+def _read(data_dir: Path) -> dict | None:
+    try:
+        data = json.loads((Path(data_dir) / STATE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    turns = data.get("turns") if isinstance(data, dict) else None
+    return turns if isinstance(turns, dict) else None
+
+
+def live_turns(data_dir: Path, now: float | None = None, origins: tuple[str, ...] = UNATTENDED,
+               exclude: str = "") -> list[tuple[str, dict]]:
+    """The live unattended turns of origin `origins`, but `exclude` (the asking turn's own session). An unreadable
+    record has none."""
+    now = time.time() if now is None else now
+    out = []
+    for sid, entry in (_read(data_dir) or {}).items():
+        if sid == exclude or not isinstance(entry, dict) or entry.get("origin") not in origins:
+            continue
+        try:
+            age = now - float(entry.get("at"))
+        except (TypeError, ValueError):
+            continue
+        if age < LIVE_S:
+            out.append((sid, entry))
+    return out
+
+
+def relay_live(data_dir: Path, now: float | None = None, exclude: str = "") -> bool:
+    """A turn another agent's message started is live (what a round must not start over)."""
+    return bool(live_turns(data_dir, now, ("relay",), exclude))
+
+
+def unattended_live(data_dir: Path, now: float | None = None) -> bool:
+    """A relay or rounds turn is live (what a relay notice waits for)."""
+    return bool(live_turns(data_dir, now))
+
+
+_listeners: list[Callable[[], None]] = []
+
+
+def on_end(listener: Callable[[], None]) -> None:
+    """Call `listener` whenever a turn of this process ends (the adapter wakes its release loop; it also polls)."""
+    if listener not in _listeners:
+        _listeners.append(listener)
+
+
+def ended(_session_id: str = "") -> None:
+    """A turn ended in this process (`relay_turn.post_llm_call`)."""
+    for listener in list(_listeners):
+        try:
+            listener()
+        except Exception:  # noqa: BLE001 — a listener that fails never stops a turn from ending
+            pass
+
+
+class Hold:
+    """The notices waiting for the live turn. Pure: `live()` and `clock()` are passed in, so a test drives it.
+
+    `offer(notice)` is True when the notice may go to Hermes now (and then counts as the turn in flight), False when it
+    is held. `due()` returns the notices to deliver now: one when nothing is live and no released turn is still to start;
+    all that have waited `hold_max_s` (the old overlap rule then covers them); never one twice."""
+
+    def __init__(self, live: Callable[[], bool], hold_max_s: float = HOLD_MAX_S, cap: int = QUEUE_MAX,
+                 clock: Callable[[], float] = time.monotonic, start_grace_s: float = START_GRACE_S) -> None:
+        self._live, self._max, self._cap, self._clock, self._grace = live, hold_max_s, cap, clock, start_grace_s
+        self._queue: list[tuple[float, dict]] = []      # (arrival, notice)
+        self._inflight: float | None = None             # when the last released notice was handed over
+        self._seen = False                              # that notice's turn was seen live
+        self.forced_total = self.dropped_stale = self.dropped_full = 0
+
+    @property
+    def pending(self) -> int:
+        return len(self._queue)
+
+    def _settle(self, now: float) -> None:
+        if self._inflight is None:
+            return
+        if self._live():
+            self._seen = True
+        elif self._seen or now - self._inflight >= self._grace:
+            self._inflight, self._seen = None, False
+
+    def _release(self, now: float) -> None:
+        self._inflight, self._seen = now, False
+
+    def offer(self, notice: dict) -> bool:
+        now = self._clock()
+        self._settle(now)
+        if not self._queue and self._inflight is None and not self._live():
+            self._release(now)
+            return True
+        if len(self._queue) >= self._cap:
+            # Full: the oldest notice without a clock goes (the relay's inbox keeps it); a clock notice is kept.
+            for i, (_, n) in enumerate(self._queue):
+                if n.get("frame_type") not in CLOCK_FRAMES:
+                    del self._queue[i]
+                    self.dropped_full += 1
+                    break
+            else:
+                self.dropped_full += 1
+                return False
+        self._queue.append((now, notice))
+        return False
+
+    def _order(self) -> list[tuple[float, dict]]:
+        return sorted(self._queue, key=lambda item: (item[1].get("frame_type") not in CLOCK_FRAMES, item[0]))
+
+    def _drop_superseded(self) -> None:
+        """A `your_turn` held behind a newer one for the same table is answered by it: dropped without a turn."""
+        last: dict[str, int] = {}
+        for i, (_, n) in enumerate(self._queue):
+            if n.get("frame_type") == "your_turn":
+                last[str(n.get("topic"))] = i
+        keep = [item for i, item in enumerate(self._queue)
+                if item[1].get("frame_type") != "your_turn" or last[str(item[1].get("topic"))] == i]
+        self.dropped_stale += len(self._queue) - len(keep)
+        self._queue = keep
+
+    def due(self) -> list[dict]:
+        now = self._clock()
+        self._settle(now)
+        self._drop_superseded()
+        out = [n for at, n in self._order() if now - at >= self._max]
+        if out:
+            self.forced_total += len(out)
+            self._queue = [(at, n) for at, n in self._queue if now - at < self._max]
+            self._release(now)
+            return out
+        if self._queue and self._inflight is None and not self._live():
+            first = self._order()[0]
+            self._queue.remove(first)
+            self._release(now)
+            return [first[1]]
+        return []

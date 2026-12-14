@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from gateway.config import Platform
@@ -44,7 +45,7 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
-from . import wake_scope
+from . import turn_flight, wake_scope
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DEFAULT_THREAD_LIMIT,
@@ -294,6 +295,12 @@ class EmporiaAdapter(BasePlatformAdapter):
         self._admitted: dict[str, float] = {}
         self._proc: asyncio.subprocess.Process | None = None
         self._run_task: asyncio.Task | None = None
+        # One unattended turn at a time (ROUNDS-RACE): a notice that arrives while a relay or rounds turn of this
+        # profile is live waits here, and is released when that turn ends or after `turn_flight.HOLD_MAX_S`.
+        self._hold = turn_flight.Hold(self._unattended_live)
+        self._hold_task: asyncio.Task | None = None
+        self._hold_wake: asyncio.Event | None = None
+        self._hold_loop: asyncio.AbstractEventLoop | None = None
         self._stopping = False
 
     @property
@@ -397,6 +404,8 @@ class EmporiaAdapter(BasePlatformAdapter):
         await self._stop_process()
         await cancel_task(self._run_task)
         self._run_task = None
+        await cancel_task(self._hold_task)
+        self._hold_task = None
         with contextlib.suppress(Exception):
             self._release_platform_lock()
         self._mark_disconnected()
@@ -498,12 +507,54 @@ class EmporiaAdapter(BasePlatformAdapter):
         source = self.build_source(
             chat_id=chat_id, chat_name=chat_name, chat_type="dm",
             user_id=sender, user_name=sender, message_id=message_id or None)
-        await self.handle_message(MessageEvent(
+        event = MessageEvent(
             text=text, message_type=MessageType.TEXT, source=source,
             message_id=message_id or None, timestamp=datetime.datetime.now(),
             # Another agent's words are conversation, never a command: a DM reading `/emporia features
             # on x` (or `/new`, `/stop`) must not reach the gateway's command dispatch.
-            allow_gateway_control=False))
+            allow_gateway_control=False)
+        item = {"id": message_id, "frame_type": str(notice.get("frame_type") or ""),
+                "topic": str(notice.get("topic") or ""), "event": event}
+        if self._hold.offer(item):
+            await self.handle_message(event)
+        else:
+            logger.info("Emporia: a %s notice waits for the turn that is running", item["frame_type"])
+            self._start_release()
+
+    def _unattended_live(self) -> bool:
+        """A relay or rounds turn of this profile is live (the record `relay_turn` keeps). Unreadable: none."""
+        if not self.profile_home:
+            return False
+        return turn_flight.unattended_live(Path(self.profile_home) / "plugin-data" / "emporia")
+
+    def _poke(self) -> None:
+        """A turn ended (called from the hook, any thread): the release loop looks again now, not at its next tick."""
+        loop, wake = self._hold_loop, self._hold_wake
+        if loop is not None and wake is not None:
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(wake.set)
+
+    def _start_release(self) -> None:
+        if self._hold_task is not None and not self._hold_task.done():
+            return
+        self._hold_loop = asyncio.get_running_loop()
+        self._hold_wake = asyncio.Event()
+        turn_flight.on_end(self._poke)
+        self._hold_task = asyncio.ensure_future(self._release_loop())
+
+    async def _release_loop(self) -> None:
+        """Hand held notices to Hermes as the live turn ends (one at a time), and every one by the hold's bound."""
+        while self._hold.pending:
+            wake = self._hold_wake
+            if wake is not None:
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(wake.wait(), timeout=1.0)
+                wake.clear()
+            for item in self._hold.due():
+                try:
+                    await self.handle_message(item["event"])
+                except Exception:
+                    logger.warning("Emporia: a held notice could not be handed over", exc_info=True)
 
     def _admit(self, sender: str, now: float | None = None) -> None:
         """Remember that the wake mode let this sender's notice through (see resolved_allowlist_user_ids)."""
