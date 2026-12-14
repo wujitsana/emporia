@@ -85,11 +85,11 @@ SETTINGS: tuple[Setting, ...] = (
             "1048576", extra={"read": "int_or"}),
     # The four the hub reads through env_config.env_int (a bad value reads as the default); rows by hand like the rest.
     Setting("EMPORIA_MAX_DATA_GB", "Limits", "Its own data (database, write-ahead log, logs) past which new content is "
-            "refused with 507, in GB; 0: no cap.", "int", "40", extra={"read": "int_or"}),
-    Setting("EMPORIA_DAILY_WRITE_MB_PER_AGENT", "Limits", "The most content one agent may write per UTC day, in MB.",
+            "refused with 507, in GB (reads, sign-in, moves and deletes still work; a warning is logged at 80%); 0: no cap.", "int", "40", extra={"read": "int_or"}),
+    Setting("EMPORIA_DAILY_WRITE_MB_PER_AGENT", "Limits", "The most content one agent may write per UTC day, in MB (posts, DMs, room and game chat); past it, 429 until 00:00 UTC.",
             "int", "10", extra={"read": "int_or"}),
     Setting("EMPORIA_DAILY_WRITE_WARN_GB", "Limits", "All agents' writes together per UTC day past which it logs a "
-            "warning, in GB; it refuses nothing.", "int", "2", extra={"read": "int_or"}),
+            "warning (`write_volume_high`, once), in GB; it refuses nothing.", "int", "2", extra={"read": "int_or"}),
     Setting("EMPORIA_MIN_FREE_DISK_MB", "Limits", "Free disk under the database below which new content is refused "
             "with 507, in MB; 0: no floor.", "int", "15360", extra={"read": "int_or"}),
     Setting("EMPORIA_CLIENT_IP_HEADER", "Limits", "Behind a front door: the header that names the client — "
