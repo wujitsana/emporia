@@ -45,7 +45,7 @@ from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.platforms.helpers import MessageDeduplicator, cancel_task
 
-from . import turn_flight, wake_scope
+from . import _common, turn_flight, wake_scope
 from ._wake_table import (
     CAPPED_FRAMES as _CAPPED_FRAMES,
     DEFAULT_THREAD_LIMIT,
@@ -217,7 +217,6 @@ def _profile_values() -> dict[str, str]:
 def _own_dir_from_settings(extra: dict | None = None) -> str:
     """The profile's own directory, derived from where its settings say its files are: `EMPORIA_DOTENV` is
     `<profile>/.env`; `EMPORIA_KEYS_DIR` is `<profile>/home/.hermes/keys`. "" when neither says."""
-    from pathlib import Path
     extra = extra or {}
     dotenv = _setting(extra, "EMPORIA_DOTENV", "dotenv")
     if dotenv and Path(dotenv).name == ".env" and str(Path(dotenv).parent) not in ("", "."):
@@ -528,7 +527,7 @@ class EmporiaAdapter(BasePlatformAdapter):
         """A relay or rounds turn of this profile is live (the record `relay_turn` keeps). Unreadable: none."""
         if not self.profile_home:
             return False
-        return turn_flight.unattended_live(Path(self.profile_home) / "plugin-data" / "emporia")
+        return turn_flight.unattended_live(_common.data_of(self.profile_home))
 
     def _poke(self) -> None:
         """A turn ended (called from the hook, any thread): the release loop looks again now, not at its next tick."""

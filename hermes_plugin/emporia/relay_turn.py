@@ -61,7 +61,7 @@ except ImportError:                                  # loaded as a bare file (te
 safe_hook = _vdt.safe_hook
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, is_own_tool, make_folder, profile_config, setting as _setting
+    from ._common import TOOL_PREFIX, data_of, home as _home, is_own_tool, make_folder, profile_config, setting as _setting
     from . import turn_flight
 except ImportError:                                # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
@@ -70,6 +70,7 @@ except ImportError:                                # loaded as a bare file (test
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     TOOL_PREFIX, _home, _setting, make_folder = _common.TOOL_PREFIX, _common.home, _common.setting, _common.make_folder
+    data_of = _common.data_of
     is_own_tool, profile_config = _common.is_own_tool, _common.profile_config
     _spec = _ilu.spec_from_file_location("emporia_turn_flight", _Path(__file__).with_name("turn_flight.py"))
     turn_flight = _ilu.module_from_spec(_spec)
@@ -217,7 +218,7 @@ def x_link_on() -> bool:
 
 
 def data_dir(home: Path | None = None) -> Path:
-    return (home or _home()) / "plugin-data" / PLATFORM
+    return data_of(home)
 
 
 # The turn table. One lock (`_lock`), one set of rules, every writer through the functions below:

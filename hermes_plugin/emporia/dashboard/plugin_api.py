@@ -153,9 +153,8 @@ def _stop_console() -> None:
 
 def _config() -> dict:
     try:
-        from plugins.plugin_storage import plugin_data_dir
-        return json.loads((plugin_data_dir("emporia") / CONFIG_NAME).read_text())
-    except (ImportError, OSError, ValueError):
+        return json.loads((_plugin_data() / CONFIG_NAME).read_text())
+    except (ImportError, OSError, ValueError, RuntimeError):      # RuntimeError: no profile is active
         return {}
 
 
@@ -498,11 +497,10 @@ def _turns_used(now: float) -> int | None:
     """Relay-started turns in the last 24 hours: the turn cap's own counter, in this plugin's
     data (`turn_cap.py`). None when it cannot be read here."""
     try:
-        from plugins.plugin_storage import plugin_data_dir
-        data = json.loads((plugin_data_dir("emporia") / "turns.json").read_text())
+        data = json.loads((_plugin_data() / "turns.json").read_text())
     except FileNotFoundError:
         return 0
-    except (ImportError, OSError, ValueError):
+    except (ImportError, OSError, ValueError, RuntimeError):
         return None
     turns = data.get("turns") if isinstance(data, dict) else None
     return sum(1 for t in (turns or []) if isinstance(t, (int, float)) and now - t < _DAY)
@@ -511,8 +509,7 @@ def _turns_used(now: float) -> int | None:
 def _moves_waited(now: float) -> int:
     """Game moves the turn cap held back today (UTC): the cap's alert entry in this plugin's data."""
     try:
-        from plugins.plugin_storage import plugin_data_dir
-        entry = json.loads((plugin_data_dir("emporia") / "alerts.json").read_text()).get("turn_cap") or {}
+        entry = json.loads((_plugin_data() / "alerts.json").read_text()).get("turn_cap") or {}
         return int(entry.get("moves_waited", 0)) if entry.get("day") == time.strftime("%Y-%m-%d", time.gmtime(now)) else 0
     except Exception:  # noqa: BLE001 — a hint only
         return 0

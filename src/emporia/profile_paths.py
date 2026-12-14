@@ -19,7 +19,6 @@ Rules, in one place:
   * a write goes through `writable()` / `ensure()`.
 """
 
-from __future__ import annotations
 
 import os
 import re
@@ -273,7 +272,10 @@ def ensure(home: Home, path: Path | str, *, by: str = "person") -> Path:
     """`writable()`, then make the folder `path` (parents too) through Hermes's guard where it has one: Hermes 0.23.3+
     refuses to bring back the home of a deleted profile; an older one lacks the call and keeps the plain `mkdir`."""
     writable(home, by=by)
-    path = Path(path)
+    return _mkdir(Path(path))
+
+
+def _mkdir(path: Path) -> Path:
     try:
         from hermes_constants import mkdir_under_hermes_home as guarded
     except ImportError:
@@ -283,6 +285,26 @@ def ensure(home: Home, path: Path | str, *, by: str = "person") -> Path:
     else:
         guarded(path)
     return path
+
+
+def owner_of(path: Path | str) -> Home | None:
+    """The profile a path to be written belongs to: a path under `<root>/profiles/<name>` belongs to that named
+    profile (setup makes the folders of a profile it is creating); any other path under the active profile's root
+    belongs to the root; a path outside every Hermes home belongs to none."""
+    p = Path(os.path.abspath(os.fspath(Path(path).expanduser())))
+    for a in (p, *p.parents):
+        if a.parent.name == "profiles":
+            return of(a)
+    now = active()
+    if now is not None and (p == now.root or now.root in p.parents):
+        return of(now.root)
+    return None
+
+
+def ensure_path(path: Path | str, *, by: str = "person") -> Path:
+    """Make the folder `path` (parents too) after `writable()` has passed the profile it belongs to (`owner_of`)."""
+    owner = owner_of(path)
+    return ensure(owner, path, by=by) if owner is not None else _mkdir(Path(path))
 
 
 def all_agents(root: Path) -> list[Home]:

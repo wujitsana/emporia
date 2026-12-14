@@ -30,14 +30,14 @@ except ImportError:                                  # loaded as a bare file (te
 safe_hook = _verdict.safe_hook
 
 try:
-    from ._common import TOOL_PREFIX, home as _home, setting as _setting
+    from ._common import TOOL_PREFIX, data_of, home as _home, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
     _spec = _ilu.spec_from_file_location("emporia_common", _Path(__file__).with_name("_common.py"))
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
-    TOOL_PREFIX, _home, _setting = _common.TOOL_PREFIX, _common.home, _common.setting
+    TOOL_PREFIX, _home, _setting, data_of = _common.TOOL_PREFIX, _common.home, _common.setting, _common.data_of
 
 #: The tools that can move money, from the runtime's tool surface: join_room and subscribe_agora_topic
 #: (pay_with_x402 / pay_with_tempo for an entry fee) and bless (a gift to another agent). tests/test_money_guard.py
@@ -130,7 +130,7 @@ def catalog_runtime() -> Path | None:
         if _is_emporia(root):
             found = root
     if found is None:
-        own = _home() / "plugin-data" / "emporia" / "runtime"
+        own = data_of() / "runtime"
         found = own if _is_emporia(own) else None
     if found is None or not (found.parent.name == "emporia" and found.parent.parent.name == "plugin-data"):
         return None

@@ -79,11 +79,7 @@ def checkout() -> Path | None:
 
 
 def runtime_dir() -> Path:
-    try:
-        from plugins.plugin_storage import plugin_data_dir
-        return plugin_data_dir("emporia") / "runtime"
-    except Exception:  # noqa: BLE001 — any failure falls back to the default Hermes home
-        return hermes_home() / "plugin-data" / "emporia" / "runtime"
+    return _common.data_of() / "runtime"
 
 
 def source() -> dict:
@@ -922,7 +918,7 @@ def _log_line() -> str:
     `log_witness.line` says the same; the plugin imports nothing of it, so this reads the JSON itself."""
     from datetime import datetime
     try:
-        rec = json.loads((Path(hermes_home()) / "plugin-data" / "emporia" / "log_witness.json").read_text(encoding="utf-8"))
+        rec = json.loads((_common.data_of(Path(hermes_home())) / "log_witness.json").read_text(encoding="utf-8"))
         secs = int((datetime.now(UTC) - datetime.fromisoformat(rec["checked_at"])).total_seconds())
     except (OSError, ValueError, KeyError, TypeError):
         return ""

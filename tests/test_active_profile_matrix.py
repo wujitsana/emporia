@@ -135,3 +135,54 @@ def test_every_optional_name_command_goes_through_command_name():
 def common_dir():
     from emporia.cli import common
     return common.__file__.rsplit("/", 1)[0]
+
+
+# ── R5: the plugin's hooks never write the root, never ~/.hermes ──
+
+def _common():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "_common.py"
+    spec = importlib.util.spec_from_file_location("emporia_common_matrix", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_hook_in_its_own_gateway_writes_only_its_profile(world, monkeypatch):
+    c = _common()
+    a = world / "profiles" / "a"
+    monkeypatch.setenv("HERMES_HOME", str(a))
+    before_b, before_root = _snapshot(world / "profiles" / "b"), [p for p in _snapshot(world) if not p.startswith("profiles")]
+    c.make_folder(c.data_of() / "logs")
+    assert (a / "plugin-data" / "emporia" / "logs").is_dir()
+    assert _snapshot(world / "profiles" / "b") == before_b
+    assert [p for p in _snapshot(world) if not p.startswith("profiles")] == before_root
+
+
+def test_hook_on_the_root_is_refused_and_creates_nothing(world, monkeypatch):
+    c = _common()
+    monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(world))
+    with pytest.raises(pp.WrongProfile):
+        c.make_folder(c.data_of() / "logs")
+    assert not (world / "plugin-data").exists()
+
+
+def test_hook_with_no_hermes_home_writes_nothing_under_dot_hermes(world, monkeypatch, tmp_path):
+    c = _common()
+    monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    try:
+        c.make_folder(c.data_of() / "logs")
+    except pp.WrongProfile:
+        pass
+    assert not (tmp_path / "home" / ".hermes").exists()
+
+
+def test_a_setup_made_in_the_root_may_still_make_the_folders_of_a_new_profile(world, monkeypatch):
+    c = _common()
+    monkeypatch.delenv("EMPORIA_ALLOW_ROOT", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(world))
+    assert c.make_folder(world / "profiles" / "c" / "plugin-data" / "emporia").is_dir()
+    assert not (world / "plugin-data").exists()

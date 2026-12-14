@@ -32,7 +32,7 @@ except ImportError:                                  # loaded as a bare file (te
 safe_hook = _verdict.safe_hook
 
 try:
-    from ._common import home as _home, make_folder, setting as _setting
+    from ._common import data_of, home as _home, make_folder, setting as _setting
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -40,6 +40,7 @@ except ImportError:                                  # loaded as a bare file (te
     _common = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_common)
     _setting, _home, make_folder = _common.setting, _common.home, _common.make_folder
+    data_of = _common.data_of
 
 PLATFORM = "emporia"
 SETTING = "EMPORIA_DECLARE_MODEL"
@@ -52,7 +53,7 @@ def enabled() -> bool:
 
 
 def data_dir(home: Path | None = None) -> Path:
-    return (home or _home()) / "plugin-data" / PLATFORM
+    return data_of(home)
 
 
 @safe_hook()
