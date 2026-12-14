@@ -763,6 +763,9 @@ round covers nothing) reads "unverified" too.
 - **Code:** `lapse.py` (`read`, `owns_timeout`, `timed_out_seat`, `awaited_step`), `verify.py` (`_verify_game`, `_rand_check`,
   `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`, `kept_refusal`),
   `wire.py` (`signed_lapse_payload`), `signing.py` (kind `lapse`), `verdict_words.py` (`lapse`).
+- **Known limit:** a relay that stores a game whose type it does not run (a removed game) has no module to read the due round with,
+  so it reads it as 0 and refuses a late lapse that names the due round, which a reader that has the module would credit: the
+  timeout then reads "unverified" (only a late lapse for an old game of a removed type).
 - **Status:** holds (for a table on the relay's clock, which is every table until B-DUE-1 is wired: the lapse names round 0. A
   marked table's lapse names the round `clock_rounds` fixes and `lapse.read(due=)` reads it (`due_rounds.record_end_due`). A timeout
   whose seat signed none reads "unverified", as before)
@@ -784,9 +787,10 @@ round covers nothing) reads "unverified" too.
   are missing or cannot be read (`turn_witness.attempt_problem`): a relay that dropped, refused or never answered the seat's act must
   not be turned into "the miss was its own" (receipts exist to catch exactly that). The list starts at the first read of the table
   (`note_head`). A confirmation and a round proof are kept but are never the awaited act. The client sends the lapse only to a relay
-  whose `/health` says `lapses`.
+  whose `/health` says `lapses`. A limit of 6 s or less (`k` of 1 or 2 rounds) leaves no lead for a late frame (the wait is `k`, so
+  a turn handed one round late signs nothing): the timeout reads "unverified". An honest degrade, not a failure.
 - **Enforced by:** client.
-- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`, `TURN_DELIVERED`), `rand.py` (`client_lapse_wait`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`, `_note_head`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
+- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`, `TURN_DELIVERED`), `rand.py` (`client_lapse_wait`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`, `_note_head`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`note_end`, `sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
 - **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified"; nor does a seat whose model was never handed its turn. A turn notice from a visited relay is not noted, so its lapse is not signed)
 
 ## Withholding and forfeits

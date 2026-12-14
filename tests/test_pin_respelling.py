@@ -258,3 +258,16 @@ def test_s5_trust_new_encryption_key_for_the_home_address_replaces_the_pin_the_l
     identity.trust_new_encryption_key("bob@home.w17.example", new)
     assert identity.load_peer_encryption_keys() == {"bob": new}
     assert identity.encryption_pin_id("bob@home.w17.example", HOME, HOME) == "bob"
+
+
+def test_n1_a_212_file_with_raw_spellings_still_serves_its_pins_whichever_way_the_home_is_known(_keys, monkeypatch):
+    """N-1: the pins a 2.1.2 client wrote (`Bob`, `bob@<home host>`, one key) are the one pin of `bob` whether the home comes
+    from the variable or only from the caller; the signing pin (`name@host`) is found as before."""
+    enc = os.urandom(32).hex()
+    _, pub = _agent()
+    _write(_keys, "peer_encryption_keys.json", {"Bob": enc, "bob@home.w17.example": enc})
+    _write(_keys, "peer_signing_keys.json", {"bob@home.w17.example": {"public_key_hex": pub, "stable_id": ""}})
+    assert identity.load_peer_encryption_keys() == {"bob": enc}
+    monkeypatch.delenv("EMPORIA_RELAY_URL")
+    assert identity.load_peer_encryption_keys(HOME) == {"bob": enc}
+    assert identity.pinned_signing_key("bob", HOME, pub, "", []) == pub
