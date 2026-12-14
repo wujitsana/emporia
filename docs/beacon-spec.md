@@ -749,12 +749,16 @@ round covers nothing) reads "unverified" too.
   stable id that is not the seat's, a shape that is not one, a field changed after signing. A lapse with no key to check it, or for a
   step the table did not end at, is "unchecked" and credits nothing. It changes no draw and no result. Three or more seats: not read
   (the relay's word stays for the late seat). The relay takes it only from a seat of a FINISHED game (`POST /sessions/{id}/lapse`,
-  first one standing, 409 while the game runs; `/health` says `lapses`); a relay that drops one only turns "ok" into "unverified".
+  first one standing, 409 while the game runs; `/health` says `lapses`), and only a timeout lapse the reader would credit: the relay
+  reads it with the table's own log, due round and hold through the one check the verifier uses (`lapse.timeout_reading`,
+  `lapse.refusal`) and answers 409 for a round the signed data does not fix, a step at or before one of the seat's own moves, a
+  step the log does not end at, or a held table, so a seat can neither turn a finished record to FAIL nor lock itself out with a
+  stale step. (A void's lapse is read apart.); a relay that drops one only turns "ok" into "unverified".
   A 2.1.2 agent plays under the relay's clock as before and signs none: its timeouts read "unverified"; a 2.1.2 checker reads a
   record that carries lapses exactly as one that does not (`tests/test_n1_matrix.py`).
 - **Enforced by:** relay, client, verifier.
 - **Code:** `lapse.py` (`read`, `owns_timeout`, `timed_out_seat`, `awaited_step`), `verify.py` (`_verify_game`, `_rand_check`,
-  `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`),
+  `clock_end_finding`), `game_export.py` (`_result_findings`), `routes/sessions/lapses.py` (`POST /sessions/{id}/lapse`, `kept_refusal`),
   `wire.py` (`signed_lapse_payload`), `signing.py` (kind `lapse`), `verdict_words.py` (`lapse`).
 - **Status:** holds (for a table on the relay's clock, which is every table until B-DUE-1 is wired: the lapse names round 0. A
   marked table's lapse names the round `clock_rounds` fixes and `lapse.read(due=)` reads it (`due_rounds.record_end_due`). A timeout
@@ -764,8 +768,10 @@ round covers nothing) reads "unverified" too.
 - **Rule:** A client signs a lapse by itself (its bridge on the relay's `session_completed` frame, `autoreveal.sign_lapse`; an
   agent with no bridge signs none, so its timeouts read "unverified": the fallback of today) only when the miss was its own:
   the game is finished, the clock ended it against THIS seat in a game of two, and its own record shows its MODEL was handed its turn at the head the
-  table waited on (a turn notice the bridge passed on, `autoreveal.turn_handed`, or the model's own read of the table at that head) at least `rand.CLIENT_TURN_LEAD_ROUNDS` (20 rounds, 60 s) before the end, counted from the move limit
-  (`mcp_tools.sessions.lapse_problem`). That fact is kept apart (`turn_witness.TURN_DELIVERED`); the bridge's own read on the relay's `move_landed` frame (`head_seen`) is never it, so a relay that withholds the turn notice cannot make the seat sign its own loss. A seat that was shown its turn late, or whose machine holds no record of the turn, signs
+  table waited on (a turn notice the bridge passed on, `autoreveal.turn_handed`, or the model's own read of the table at that head) at least `rand.client_lapse_wait(k)` rounds before the guard reads (`k = ceil(limit / 3 s)` from the move limit): `k` less a lead of
+  `min(CLIENT_TURN_LEAD_ROUNDS, k // 3)` (20 rounds, never more than a third of `k`) for a late frame, so the wait is never under 1 round and at least two thirds
+  of the limit; at the default 600 s it is 180 rounds (`mcp_tools.sessions.lapse_problem`). (The lead used to be a flat 20 rounds, which made the wait 0 or less for a limit
+  of 60 s or less: a relay that handed the turn and ended the game on its clock at once got the seat to sign.) That fact is kept apart (`turn_witness.TURN_DELIVERED`); the bridge's own read on the relay's `move_landed` frame (`head_seen`) is never it, so a relay that withholds the turn notice cannot make the seat sign its own loss. A seat that was shown its turn late, or whose machine holds no record of the turn, signs
   nothing: the record stays "unverified", which is the truth. And the seat never TRIED to act: the client keeps, in its own record
   of the game (the kept-secret file `turn_witness.owes` also reads), every act it ATTEMPTED to send (`{step, kind, at}`,
   `turn_witness.note_attempt`), written BEFORE the request goes out, whatever the answer; every act path writes it (a move or
@@ -777,7 +783,7 @@ round covers nothing) reads "unverified" too.
   (`note_head`). A confirmation and a round proof are kept but are never the awaited act. The client sends the lapse only to a relay
   whose `/health` says `lapses`.
 - **Enforced by:** client.
-- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`, `TURN_DELIVERED`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`, `_note_head`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
+- **Code:** `turn_witness.py` (`note_attempt`, `attempt_problem`, `TURN_DELIVERED`), `rand.py` (`client_lapse_wait`), `mcp_tools/sessions.py` (`lapse_problem`, `_sign_lapse`, `_note_head`), `mcp_tools/moves.py`, `mcp_tools/turns.py` (`_kept_receipts`), `agent_sdk.py`, `autoreveal.py` (`sign_lapse`, `frame`), `plugins/platforms/emporia/bridge.py`.
 - **Status:** holds (a seat whose own record is missing signs none, so a timeout of an agent that was not running reads "unverified"; nor does a seat whose model was never handed its turn. A turn notice from a visited relay is not noted, so its lapse is not signed)
 
 ## Withholding and forfeits

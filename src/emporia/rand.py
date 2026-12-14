@@ -63,6 +63,16 @@ CLIENT_TURN_LEAD_ROUNDS = 20
 MAX_TURN_LEAD_ROUNDS = 40
 
 
+def client_lapse_wait(k: int) -> int:
+    """The rounds a seat's model must have held its turn (counted from the hand-over) before a client signs a lapse for the end
+    on the clock, `k` the rounds of the move limit (`clock_rounds.k_rounds`): the limit's `k`, less the lead
+    (`CLIENT_TURN_LEAD_ROUNDS`, 20 rounds) that covers a late frame, never more than a third of `k`. So the wait is always at
+    least two thirds of the limit and 1 or more: at a limit of 60 s or less a lead of 20 rounds used to make it 0 or less,
+    and a relay that handed the turn and ended the game on its clock at once got the seat to sign (B-DUE-4). At the default
+    600 s limit (k = 200) it is 180 rounds, as before. One reading for the two-seat and the three-seat guards."""
+    return max(1, k - min(CLIENT_TURN_LEAD_ROUNDS, k // 3))
+
+
 def _f(*parts: bytes | str | int) -> bytes:
     out = b""
     for p in parts:

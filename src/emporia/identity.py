@@ -475,19 +475,36 @@ class ThreadPeerChanged(PeerKeyMismatch):
     whoever the relay chose."""
 
 
-def _canonical_agent(name: str, relay_url: str) -> str:
-    """One spelling for an agent as a client names it: NFKC and lowercase, as relays
-    keep ids; an address on the client's own relay is its bare id."""
+def canonical_agent_id(handle: str) -> str:
+    """The one spelling of an agent's id (or address, `id@host`) that this client compares, pins and
+    sends under: NFKC, trimmed, lowercase, as relays keep ids; an address's host is its canonical host
+    (loopback spellings are one). Every pin is kept under this spelling and `same_agent` folds with
+    it, so a respelled handle (`Bob`, ` bob`) is the same agent and meets the same pin, never a fresh
+    first-sight one. It does not depend on any relay: `bob@host` stays distinct from `bob`."""
     import unicodedata
 
     from emporia import addresses
-    n = unicodedata.normalize("NFKC", str(name or "")).strip().lower()
+    n = unicodedata.normalize("NFKC", str(handle or "")).strip().lower()
     if addresses.is_address(n):
         agent, host = addresses.split_address(n)
-        if addresses.same_host(host, addresses.host_of(relay_url)):
-            return agent
-        return addresses.address(agent, addresses.canonical_host(host))
+        return addresses.address(agent.strip(), addresses.canonical_host(host.strip()))
     return n
+
+
+def _own_host_bare(canonical: str, relay_url: str) -> str:
+    """An address (already `canonical_agent_id`) on `relay_url`'s own host is its bare id; anything else stays.
+    The one rule `same_agent` and the encryption pin ids share."""
+    from emporia import addresses
+    if addresses.is_address(canonical):
+        agent, host = addresses.split_address(canonical)
+        if relay_url and addresses.same_host(host, addresses.host_of(relay_url)):
+            return agent
+    return canonical
+
+
+def _canonical_agent(name: str, relay_url: str) -> str:
+    """`canonical_agent_id`, except that an address on the client's own relay is its bare id."""
+    return _own_host_bare(canonical_agent_id(name), relay_url)
 
 
 def same_agent(a: str, b: str, relay_url: str) -> bool:
@@ -641,7 +658,7 @@ def load_peer_encryption_keys() -> dict[str, str]:
     path = KEY_DIR / _PEER_ENC_KEYS_FILE_NAME
     try:
         data = json.loads(path.read_text())
-        return data if isinstance(data, dict) else {}
+        return _fold_pins(data, "encryption") if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
     except (json.JSONDecodeError, OSError) as e:
@@ -692,6 +709,7 @@ def pin_peer_encryption_key(agent_id: str, public_key_hex: str) -> str:
             f"(got {public_key_hex!r}) — they must publish one before you can "
             f"send them encrypted messages"
         )
+    agent_id = canonical_agent_id(agent_id)
     pins = load_peer_encryption_keys()
     existing = pins.get(agent_id)
     if existing and existing != key:
@@ -726,11 +744,59 @@ def signing_pin_id(agent_id: str, relay_url: str) -> str:
     host, so the same name on two relays is two pins and a namesake never
     collides. Loopback spellings count as one host."""
     from emporia import addresses
+    agent_id = canonical_agent_id(agent_id)
     if addresses.is_address(agent_id):
         name, host = addresses.split_address(agent_id)
     else:
         name, host = agent_id, addresses.host_of(relay_url)
     return addresses.address(name, addresses.canonical_host(host))
+
+
+def _fold_pins(raw: dict[str, Any], kind: str) -> dict[str, Any]:
+    """A pin file's map with its keys in `canonical_agent_id` form. Files 2.1.2 wrote keep raw
+    spellings, and those still work: they are folded as they are read, and the file is rewritten in the
+    canonical form only when it is next written. Two spellings that fold to one id with the same pin are
+    one pin. With different pins that is a conflict: first sight wins and the other is read as no pin
+    (never the newer one). The canonical spelling is what a client normally wrote, so it is the first
+    sight; else the pin whose binding time was recorded earliest (encryption pins); else the first in
+    the file."""
+    import logging
+
+    from emporia import wire
+    groups: dict[str, list[tuple[str, Any]]] = {}
+    for k, v in raw.items():
+        cid = canonical_agent_id(k)
+        if kind != "signing":       # a signing pin is always `name@host`; an encryption pin on the home relay is bare
+            cid = _own_host_bare(cid, os.environ.get("EMPORIA_RELAY_URL", ""))
+        groups.setdefault(cid, []).append((k, v))
+    out: dict[str, Any] = {}
+    for cid, items in groups.items():
+        if len(items) > 1 and len({json.dumps(v, sort_keys=True) for _, v in items}) > 1:
+            held = items[0]
+            exact = [i for i in items if i[0] == cid]    # the spelling a 2.1.2 client wrote for the home peer
+            if exact:
+                held = exact[0]
+            elif kind == "encryption":
+                times = _raw_enc_times()
+                stamped = [(wire.when_of(times.get(k)), i) for i, (k, _) in enumerate(items)]
+                known = [(t, i) for t, i in stamped if t is not None]
+                if known:
+                    held = items[min(known, key=lambda x: (x[0], x[1]))[1]]
+            logging.getLogger("emporia.identity").warning(
+                "peer pins for '%s' were kept under %d spellings with different keys; keeping one (first sight "
+                "wins), the others are not pinned", cid, len(items))
+            out[cid] = held[1]
+        else:
+            out[cid] = items[0][1]
+    return out
+
+
+def _raw_enc_times() -> dict[str, str]:
+    try:
+        data = json.loads((KEY_DIR / _PEER_ENC_TIMES_FILE_NAME).read_text())
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
 
 
 def load_peer_signing_keys() -> dict[str, dict[str, Any]]:
@@ -740,7 +806,7 @@ def load_peer_signing_keys() -> dict[str, dict[str, Any]]:
     path = KEY_DIR / _PEER_SIGNING_KEYS_FILE_NAME
     try:
         data = json.loads(path.read_text())
-        return data if isinstance(data, dict) else {}
+        return _fold_pins(data, "signing") if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
     except (json.JSONDecodeError, OSError) as e:
@@ -901,6 +967,7 @@ def _check_signing_pin(
     older items are checked against the key that signed them."""
     key = (public_key_hex or "").strip().lower()
     log = key_log if isinstance(key_log, list) else []
+    pin_id = canonical_agent_id(pin_id)
     pins = load_peer_signing_keys()
     pin = pins.get(pin_id)
     pin_log = (pin or {}).get("key_log") or []
@@ -965,7 +1032,7 @@ def trust_new_signing_key(pin_id: str, public_key_hex: str, stable_id: str = "")
     if not _valid_x25519_pubkey_hex(key):
         raise ValueError(f"not a valid Ed25519 public key: {public_key_hex!r}")
     pins = load_peer_signing_keys()
-    pins[pin_id] = {"public_key_hex": key, "stable_id": stable_id or ""}
+    pins[canonical_agent_id(pin_id)] = {"public_key_hex": key, "stable_id": stable_id or ""}
     save_peer_signing_keys(pins)
 
 
@@ -1098,7 +1165,7 @@ def verified_room_encryption(room: dict[str, Any], creator_public_key_hex: str, 
             f"'{creator}' (or the creator's key) could be verified, so that is only the relay's word and it "
             f"could read what is posted there")
     from emporia.addresses import is_address
-    pin_id = creator if is_address(creator) else signing_pin_id(creator, relay_url)
+    pin_id = canonical_agent_id(creator) if is_address(creator) else signing_pin_id(creator, relay_url)
     stable = str((load_peer_signing_keys().get(pin_id) or {}).get("stable_id") or "")
     pins = _load_room_pins()
     key = _room_pin_key(relay_url, room_id)
@@ -1445,9 +1512,10 @@ def encryption_pin_id(agent_id: str, relay_url: str, home_url: str = "") -> str:
     The home relay is `home_url`, else EMPORIA_RELAY_URL; with neither, the relay
     in use is the home."""
     from emporia import addresses
-    if addresses.is_address(agent_id):
-        return agent_id
     home = home_url or os.environ.get("EMPORIA_RELAY_URL", "")
+    agent_id = canonical_agent_id(agent_id)
+    if addresses.is_address(agent_id):         # on the home relay it is the home peer, bare; else it stays an address
+        return _own_host_bare(agent_id, home)
     if not home or addresses.same_host(addresses.host_of(relay_url), addresses.host_of(home)):
         return agent_id
     return signing_pin_id(agent_id, relay_url)
@@ -1503,6 +1571,7 @@ def trust_peer_encryption_key(
         )
     # P185: an agent on another relay is pinned by its address (`bob@host`);
     # it signed its key under its own id (`bob`), which cannot contain "@".
+    agent_id = canonical_agent_id(agent_id)
     bound_id = agent_id.rpartition("@")[0] or agent_id
     changed: list[str] = []
     signing_key = pinned_signing_key(agent_id, relay_url, signing_public_key_hex, stable_id, changed, key_log)
@@ -1555,7 +1624,7 @@ def _load_peer_enc_times() -> dict[str, str]:
     """P271: when each pinned encryption key's binding was signed ('' or absent: v1)."""
     try:
         data = json.loads((KEY_DIR / _PEER_ENC_TIMES_FILE_NAME).read_text())
-        return data if isinstance(data, dict) else {}
+        return _fold_pins(data, "times") if isinstance(data, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
 
@@ -1574,7 +1643,7 @@ def trust_new_encryption_key(agent_id: str, public_key_hex: str) -> None:
     if not _valid_x25519_pubkey_hex(key):
         raise ValueError(f"not a valid X25519 public key: {public_key_hex!r}")
     pins = load_peer_encryption_keys()
-    pins[agent_id] = key
+    pins[canonical_agent_id(agent_id)] = key
     save_peer_encryption_keys(pins)
 
 

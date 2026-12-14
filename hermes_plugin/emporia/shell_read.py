@@ -273,7 +273,14 @@ def _bodies(live: str) -> list[str]:
     return out
 
 
-def _commands(toks: list, out: list[str], depth: int) -> None:
+class _Raw(str):
+    """A word of a statement that is written out as the shell would read it (its expanding parts bare), not quoted."""
+
+
+_UNSAFE_RAW = re.compile(r"""([\s'"\\;&|()<>#])""")
+
+
+def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
     state = {"start": True, "skip": False, "array": False}
     last = ""                                                # the last word read (what a glued parenthesis follows)
@@ -281,7 +288,7 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
 
     def flush() -> None:
         if cur:
-            out.append(" ".join(shlex.quote(w) for w in cur))
+            out.append(" ".join(w if isinstance(w, _Raw) else shlex.quote(w) for w in cur))
             cur.clear()
         state["start"] = True
 
@@ -321,7 +328,9 @@ def _commands(toks: list, out: list[str], depth: int) -> None:
         if closes:
             value = value[:-1]
         if value:
-            cur.append(value)
+            # an opaque word keeps its expanding parts bare in the statement, so the reader of a Hermes call sees it as one
+            cur.append(_Raw(_UNSAFE_RAW.sub(r"\\\1", value))
+                       if not (opens or closes) and 0 <= tok.start < tok.end and is_opaque(text[tok.start:tok.end]) else value)
             state["start"] = False
         if closes and outer:
             flush()
@@ -342,7 +351,7 @@ def command_statements(text: str, depth: int = 0) -> list[str]:
     if not isinstance(text, str):
         return out
     for toks, _ in readings(text[:MAX_TEXT]):
-        _commands(toks, out, depth)
+        _commands(text, toks, out, depth)
     return out
 
 
@@ -776,6 +785,48 @@ def word_parts(src: str, loose: bool = False) -> list[Part]:
             parts.append(Part(LIT, text, text))
             i += len(text)
     return parts
+
+
+def is_opaque(src: str) -> bool:
+    """Whether a word's source text is no plain literal: what the shell makes of it is not what it spells. Read from the
+    word's parts (`word_parts`): an expansion, a substitution or a backquote pair (also inside double quotes), a glob sign
+    (`*`, `?`, a `[...]` class), an extended glob group, or an unquoted brace group with a comma or `..` in it. A quoted
+    character is a literal one."""
+    unquoted = []
+    for p in word_parts(src):
+        k = p.kind
+        if k in (VAR, PARAM, BACKTICK, EXTGLOB) or (k == DQ and p.value is None):
+            return True
+        if k == GLOB:
+            if p.text[:1] != "[" or p.text.endswith("]") or any(c in p.text for c in "$*?" + _TICK):
+                return True
+        elif k in (LIT, BRACE, TILDE):
+            unquoted.append(p.text)
+    text = "".join(unquoted)
+    i = text.find("{")
+    return i >= 0 and ("," in text[i:] or ".." in text[i:])
+
+
+def opaque_words(text: str) -> list[bool]:
+    """One flag per word of `text` (`lex`'s words): whether it is no plain literal (`is_opaque`)."""
+    toks, _ = lex(text)
+    return [is_opaque(text[t.start:t.end]) for t in toks if isinstance(t, Word)]
+
+
+_ASSIGN_WORD = re.compile(r"[A-Za-z_]\w*\+?=")
+
+
+def prefix_assignments(text: str) -> set[int]:
+    """The start offsets (in `text`) of each assignment word that has another word after it in its command: `x=1 cmd`,
+    `x=1 y=2`. Such an assignment is a prefix of that command (the shell expands the command's words before it takes
+    effect), where a bare `x=1` or `export x=1` sets a variable for what follows."""
+    out: set[int] = set()
+    for stmt in parse(text).statements:
+        words = stmt.words
+        for w in words[:-1]:
+            if w.start >= 0 and _ASSIGN_WORD.match(text, w.start, w.end):
+                out.add(w.start)
+    return out
 
 
 class Redirect:
