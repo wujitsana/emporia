@@ -419,17 +419,35 @@ def _model_key_held(profile: Path, model: dict, key_name: str | None) -> bool:
 
 
 def doctor_own_jobs(rep: Report, profile: Path) -> None:
-    """Warn about a timed job of the agent's own whose Hermes job is gone: ids only, read-only."""
+    """Compare the agent's own-jobs record with Hermes's job list, both ways (ids and names only, read-only): a record whose
+    Hermes job is gone, a job Hermes holds under the own name that no record names, a record Hermes has not confirmed, and a
+    note withheld by the checks."""
     from emporia import hermes_cron, own_jobs
-    timed = [r for r in own_jobs.jobs(profile / "plugin-data" / "emporia") if r.get("hermes_id")]
-    live = hermes_cron.live_ids(profile)
-    if not timed or live is None:
+    folder = profile / "plugin-data" / "emporia"
+    rows = own_jobs.jobs(folder)
+    live = hermes_cron.live_jobs(profile)
+    if live is None:
         return
-    orphans = [r["label"] for r in timed if r["hermes_id"] not in live]
-    if orphans:
-        rep.warn(f"{len(orphans)} timed job(s) the agent scheduled for itself no longer exist in Hermes ({', '.join(orphans)})",
-                 f"emporia agent access {profile.name} --drop-job all   (clears the record; the agent can schedule again)")
-    else:
+    timed = [r for r in rows if r.get("hermes_id")]
+    gone = [r["label"] for r in timed if r["hermes_id"] not in live]
+    lost = own_jobs.orphans(folder, rows)
+    unsure = [r["label"] for r in rows if r.get("state")]
+    held_back = [r["label"] for r in rows if r.get("withheld")]
+    drop = f"emporia agent access {profile.name} --drop-job all"
+    if gone:
+        rep.warn(f"{len(gone)} timed job(s) the agent scheduled for itself no longer exist in Hermes ({', '.join(gone)})",
+                 f"{drop}   (clears the record; the agent can schedule again)")
+    if lost:
+        rep.warn(f"{len(lost)} job(s) in Hermes carry the agent's own-job name but are not in its record "
+                 f"({', '.join(o['label'] for o in lost)}); they still run as the agent's own and count against its turns",
+                 f"{drop}   (removes them from Hermes too), or hermes cron remove ID")
+    if unsure:
+        rep.warn(f"{len(unsure)} timed job(s) the agent scheduled were not confirmed by Hermes ({', '.join(unsure)})",
+                 "they settle themselves the next time the agent lists its jobs or you open emporia agent access")
+    if held_back:
+        rep.warn(f"{len(held_back)} note(s) of the agent's own jobs no longer pass the checks and are withheld "
+                 f"({', '.join(held_back)})", f"read them in emporia agent access {profile.name}; {drop} removes them")
+    if timed and not (gone or lost or unsure or held_back):
         rep.ok(f"{len(timed)} timed job(s) the agent scheduled for itself, all in Hermes")
 
 

@@ -100,6 +100,7 @@ def render(name: str, dotenv: dict[str, str], profile: Path, role: str, detail: 
 def own_jobs_block(folder: Path, name: str) -> list[str]:
     """What the agent scheduled for itself, with the commands to drop it: every note in full, and the turns the budget counts."""
     from emporia import own_jobs
+    own_jobs.prune(folder)          # settle the record against Hermes's job list first
     rows = own_jobs.lines(folder)
     if not rows:
         return []

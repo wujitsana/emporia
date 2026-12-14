@@ -37,7 +37,12 @@ else:
 
 
 class CronUnavailable(Exception):
-    """Hermes cannot make or remove the job; the message says why in words for the agent."""
+    """Hermes cannot make or remove the job; the message says why in words for the agent. `maybe_made` is True when a
+    job may exist all the same (the child timed out, died or answered nothing readable after it may have saved it)."""
+
+    def __init__(self, message: str = "", maybe_made: bool = False):
+        super().__init__(message)
+        self.maybe_made = maybe_made
 
 
 def _last_json(out: str) -> dict:
@@ -48,7 +53,7 @@ def _last_json(out: str) -> dict:
             continue
         if isinstance(data, dict):
             return data
-    raise CronUnavailable("Hermes answered nothing readable")
+    raise CronUnavailable("Hermes answered nothing readable", maybe_made=True)
 
 
 def plugin_knows_own(home: Path) -> bool:
@@ -73,7 +78,7 @@ def create(home: Path, label: str, schedule: str, repeat: int, from_scheduled_ru
         out = hs._run(_CREATE, home, prefix + label, PROMPT.format(label=label), schedule, str(max(1, repeat)),
                       "1" if from_scheduled_run else "0")
     except hs.SettingsUnavailable as e:
-        raise CronUnavailable(f"Hermes would not make the job ({e})") from e
+        raise CronUnavailable(f"Hermes would not make the job ({e})", maybe_made=True) from e
     data = _last_json(out)
     if data.get("error") == "scheduling":
         raise CronUnavailable("this Hermes profile does not let a scheduled run schedule jobs "
@@ -109,8 +114,8 @@ def remove(home: Path, job_id: str) -> bool:
         return job_id not in live
 
 
-def live_ids(home: Path) -> set[str] | None:
-    """The ids of the jobs Hermes holds (`cron/jobs.json`, ids only, read-only); None when it cannot be read."""
+def live_jobs(home: Path) -> dict[str, str] | None:
+    """The jobs Hermes holds (`cron/jobs.json`, read-only): id -> name. None when the file cannot be read."""
     try:
         data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -118,4 +123,10 @@ def live_ids(home: Path) -> set[str] | None:
     rows = data.get("jobs") if isinstance(data, dict) else data
     if not isinstance(rows, list):
         return None
-    return {str(r["id"]) for r in rows if isinstance(r, dict) and r.get("id")}
+    return {str(r["id"]): str(r.get("name") or "") for r in rows if isinstance(r, dict) and r.get("id")}
+
+
+def live_ids(home: Path) -> set[str] | None:
+    """The ids of the jobs Hermes holds; None when `cron/jobs.json` cannot be read."""
+    jobs = live_jobs(home)
+    return None if jobs is None else set(jobs)

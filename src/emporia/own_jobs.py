@@ -85,20 +85,37 @@ def note_problem(text: str, agent_id: str = "") -> str:
     return ""
 
 
-def _row_ok(row: Any) -> bool:
+PENDING, UNKNOWN = "pending", "unknown"     # a timed row made before Hermes answered / after it may or may not have made the job
+GRACE = 120                                 # seconds a pending or unknown row waits for its Hermes job to appear
+
+
+def _row_shape_ok(row: Any) -> bool:
     return (isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("label"), str)
             and _LABEL.fullmatch(row["label"]) is not None and isinstance(row.get("note"), str)
-            and not note_problem(row["note"]) and row.get("carrier") in (ROUND, TIMED)
-            and isinstance(row.get("hermes_id", ""), str) and (row["carrier"] == ROUND or bool(row.get("hermes_id"))))
+            and row.get("carrier") in (ROUND, TIMED) and isinstance(row.get("hermes_id", ""), str)
+            and (row["carrier"] == ROUND or bool(row.get("hermes_id")) or row.get("state") in (PENDING, UNKNOWN)))
+
+
+def _row_ok(row: Any) -> bool:
+    """A row that is well formed and whose note passes the scan (one a new add would write)."""
+    return _row_shape_ok(row) and not note_problem(row["note"])
 
 
 def _read(folder: Path | None = None) -> dict[str, Any]:
     """The kept rows and the add times, from `folder` (default: this process's autonomy folder). A row edited by hand is
-    judged as a new one is."""
+    judged as a new one is: one whose note no longer passes the scan is kept, marked `withheld` (its note is never shown
+    to the model or delivered), so a later write cannot erase a job that is still running."""
     folder = folder or _a().store_dir()
     data = _a()._read_json(folder / FILE, {}) if folder else {}
-    return {"jobs": [r for r in data.get("jobs", []) if _row_ok(r)],
-            "adds": [t for t in data.get("adds", []) if isinstance(t, (int, float))]}
+    rows = []
+    for r in data.get("jobs", []):
+        if not _row_shape_ok(r):
+            continue
+        r = {k: v for k, v in r.items() if k != "withheld"}
+        if why := note_problem(r["note"]):
+            r["withheld"] = why
+        rows.append(r)
+    return {"jobs": rows, "adds": [t for t in data.get("adds", []) if isinstance(t, (int, float))]}
 
 
 def _write(folder: Path, data: dict[str, Any]) -> None:
@@ -123,8 +140,10 @@ def ids(folder: Path | None = None) -> set[str]:
 
 
 def holds(job_id: str, folder: Path | None = None) -> bool:
-    """Whether `job_id` (a ledger id or a Hermes job id) is an own job: never a person's."""
-    return bool(job_id) and any(job_id in (r["id"], r.get("hermes_id")) for r in jobs(folder))
+    """Whether `job_id` (a ledger id or a Hermes job id) is an own job: never a person's. A job Hermes holds under the own
+    name counts, row or not."""
+    return bool(job_id) and (any(job_id in (r["id"], r.get("hermes_id")) for r in jobs(folder))
+                             or any(o["id"] == job_id for o in orphans(folder)))
 
 
 # ── who may, and what a call may carry ───────────────────────────────────────────────────────────────────────
@@ -178,9 +197,17 @@ def when(every: str, at: str, after: str, now: float) -> tuple[int | None, float
     return None, now + seconds, ""
 
 
+WITHHELD_NOTE = "(withheld: this note no longer passes the checks; your person can read it and drop the job)"
+UNTRACKED_NOTE = "(Hermes holds this job and your record does not: your person's `emporia agent access NAME` shows it)"
+
+
 def row_view(row: dict[str, Any]) -> dict[str, Any]:
     out = {k: row.get(k) for k in ("id", "label", "note", "carrier", "made_in", "fires", "due_at", "lease")}
     out["every_s"] = row.get("every_s")
+    if row.get("withheld"):
+        out["note"], out["withheld"] = WITHHELD_NOTE, True
+    if row.get("state"):
+        out["state"] = row["state"]            # pending / unknown: Hermes has not confirmed this job; the next listing settles it
     return out
 
 
@@ -204,7 +231,7 @@ def add(label: str, note: str, every: str = "", at: str = "", after: str = "", e
     if why:
         return _fail(why)
     home = _home_of(folder)
-    if exact and (why := _timed_problem(every_s, home)):
+    if exact and (why := _timed_problem(home)):
         return _fail(why)
 
     def apply(where: Path) -> dict[str, Any]:
@@ -213,15 +240,29 @@ def add(label: str, note: str, every: str = "", at: str = "", after: str = "", e
         if why := _count_problem(data["jobs"], adds, label):
             return _fail(why)
         hermes_id = ""
-        if exact:                       # Hermes makes the job first; a row is kept only for a job that exists
+        if exact:
+            if why := _budget_problem(data["jobs"], len(orphans(folder, data["jobs"])), every_s):
+                return _fail(why)
+            # The row is written first, marked pending: a job Hermes saves and then fails to report (a timeout, a crash
+            # between the two steps) is found again by its name, never lost.
+            pending = _row(label, note, TIMED, every_s, due, now, turn, state=PENDING)
+            _write(where, {"jobs": [*data["jobs"], pending], "adds": [*adds, now]})
             try:
                 hermes_id = hermes_cron.create(home, label, _schedule(every_s, due), _repeat(every_s),
                                                bool(getattr(turn, "autonomous", False)), JOB_PREFIX)
             except hermes_cron.CronUnavailable as e:
+                if getattr(e, "maybe_made", False):      # Hermes may have saved it: kept as unconfirmed, settled by the next listing
+                    _write(where, {"jobs": [*data["jobs"], {**pending, "state": UNKNOWN}], "adds": [*adds, now]})
+                    return _fail(f"not confirmed: {e}. Hermes may still have made it: it shows in my_jobs(action=\"list\") as "
+                                 "unconfirmed, and goes by itself if it does not exist")
+                _write(where, {"jobs": data["jobs"], "adds": data["adds"]})     # nothing was made: the record as it was
                 return _fail(f"not scheduled: {e}")
-        row = _row(label, note, TIMED if exact else ROUND, every_s, due, now, turn, hermes_id)
+            row = {k: v for k, v in pending.items() if k != "state"} | {"hermes_id": hermes_id}
+        else:
+            row = _row(label, note, ROUND, every_s, due, now, turn)
+        rows = [*data["jobs"], row]
         try:
-            _write(where, {"jobs": [*data["jobs"], row], "adds": [*adds, now]})
+            _write(where, {"jobs": rows, "adds": [*adds, now]})
         except OSError:
             if hermes_id:
                 _undo(home, hermes_id)
@@ -252,19 +293,28 @@ def _budget() -> int:
         return DEFAULT_TURNS
 
 
-def _timed_problem(every_s: int | None, home: Path | None) -> str:
-    """Why a timed job cannot be made now ("" when it can): each fire is a model turn the person pays for."""
-    budget = _budget()
-    if budget == 0:
+def _timed_problem(home: Path | None) -> str:
+    """Why a timed job cannot be made on this machine now ("" when it can)."""
+    if _budget() == 0:
         return "your person allows no turns for your own jobs (own_job_turns is 0): a reminder (exact=false) works"
-    if _fires_a_day(every_s) > budget:
-        return (f"that would fire {_fires_a_day(every_s):.0f} times a day and your person allows {budget} turns a day for your "
-                f"own jobs: ask for a longer interval, or a reminder (exact=false)")
     if home is None or not hermes_cron.available():
         return "timed jobs need Hermes on this machine: a reminder (exact=false) works anywhere"
     if not hermes_cron.plugin_knows_own(home):
         return ("this profile's Emporia plugin is older than the runtime and would run a timed job without its limits: "
                 "its person updates the plugin first. A reminder (exact=false) works")
+    return ""
+
+
+def _budget_problem(rows: list[dict[str, Any]], untracked: int, every_s: int | None) -> str:
+    """Why this job does not fit the person's daily turns ("" when it does): each fire is a model turn the person pays for,
+    and the budget is shared by every timed job (a job Hermes holds with no row counts one fire a day)."""
+    budget = _budget()
+    held = sum(_fires_a_day(r.get("every_s")) for r in rows if r["carrier"] == TIMED) + untracked
+    total = held + _fires_a_day(every_s)
+    if total > budget:
+        return (f"your timed jobs would fire {total:.0f} times a day ({held:.0f} already, {_fires_a_day(every_s):.0f} for this "
+                f"one) and your person allows {budget} turns a day for your own jobs: ask for a longer interval, remove "
+                f"one, or use a reminder (exact=false)")
     return ""
 
 
@@ -302,11 +352,11 @@ def _count_problem(rows: list[dict[str, Any]], adds: list[float], label: str) ->
 
 
 def _row(label: str, note: str, carrier: str, every_s: int | None, due: float, now: float, turn: Any,
-         hermes_id: str = "") -> dict[str, Any]:
+         hermes_id: str = "", state: str = "") -> dict[str, Any]:
     from emporia.autonomy_origins import turn_class
     return {"id": "j" + secrets.token_hex(3), "label": label, "note": note, "carrier": carrier, "every_s": every_s,
             "hermes_id": hermes_id, "made_at": now, "made_in": turn_class(turn), "fires": 0, "last_at": 0,
-            "due_at": due, "lease": LEASE}
+            "due_at": due, "lease": LEASE, **({"state": state} if state else {})}
 
 
 def _log(turn: Any, outcome: str, text: str) -> None:
@@ -329,9 +379,10 @@ def remove(job_id: str, turn: Any = None, gate: bool = True, folder: Path | None
     mine = own_job_of(turn)
     if gate and turn_class(turn) == "own":
         row = next((r for r in jobs(folder) if mine and r.get("hermes_id") == mine), None)
-        if row is None or job_id not in ("", row["id"], mine):
+        lost = row is None and bool(mine) and any(o["id"] == mine for o in orphans(folder))     # its record is gone
+        if (row is None and not lost) or job_id not in ("", mine, *([row["id"]] if row else [])):
             return _fail("a job's own turn may remove only itself: my_jobs(action=\"remove\") with no id, or its own id")
-        job_id = row["id"]
+        job_id = row["id"] if row else mine
     elif gate and (why := refusal(turn)):
         return _fail(why)
     if not job_id:
@@ -340,13 +391,16 @@ def remove(job_id: str, turn: Any = None, gate: bool = True, folder: Path | None
     def apply(where: Path) -> dict[str, Any]:
         data = _read(where)
         row = next((r for r in data["jobs"] if job_id in (r["id"], r.get("hermes_id"))), None)
-        if row is None:
-            return _fail(f"no job or reminder {job_id}: my_jobs(action=\"list\") shows what you hold")
-        if row.get("hermes_id"):
-            try:
-                hermes_cron.remove(_home_of(folder), row["hermes_id"])
-            except hermes_cron.CronUnavailable as e:
-                return _fail(f"not removed: {e}")
+        if row is None:         # a job Hermes holds under the own name with no record: still the agent's own to remove
+            lost = next((o for o in orphans(folder, data["jobs"]) if o["id"] == job_id), None)
+            if lost is None:
+                return _fail(f"no job or reminder {job_id}: my_jobs(action=\"list\") shows what you hold")
+            if why := _remove_from_hermes(_home_of(folder), lost["id"]):
+                return _fail(why)
+            _log(turn, "removed", lost["label"])
+            return {"success": True, "removed": lost["label"]}
+        if row["carrier"] == TIMED and (why := _remove_from_hermes(_home_of(folder), _hermes_id_of(row, _home_of(folder)))):
+            return _fail(why)       # the row stays: Hermes still holds the job
         _write(where, {**data, "jobs": [r for r in data["jobs"] if r is not row]})
         _log(turn, "removed", row["label"])
         return {"success": True, "removed": row["label"]}
@@ -356,11 +410,48 @@ def remove(job_id: str, turn: Any = None, gate: bool = True, folder: Path | None
         return _fail("not removed: the record could not be written")
 
 
+def _hermes_id_of(row: dict[str, Any], home: Path | None) -> str:
+    """The Hermes id of a timed row: its own, or (a pending or unconfirmed row) the job Hermes holds under its name."""
+    if row.get("hermes_id") or home is None:
+        return row.get("hermes_id", "")
+    live = hermes_cron.live_jobs(home) or {}
+    return next((i for i, n in live.items() if n == JOB_PREFIX + row["label"]), "")
+
+
+def _remove_from_hermes(home: Path | None, hermes_id: str) -> str:
+    """"" when the Hermes job is gone (or never was); else why it is not, in words for the caller."""
+    if not hermes_id:
+        return ""
+    try:
+        if home is not None and hermes_cron.remove(home, hermes_id):
+            return ""
+    except hermes_cron.CronUnavailable as e:
+        return f"not removed: {e}"
+    return ("not removed: Hermes would not remove the job (it is still there; your person can run "
+            f"`hermes cron remove {hermes_id}`)")
+
+
+def orphans(folder: Path | None = None, rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Jobs Hermes holds under the own name that the ledger holds no row for: still the agent's own (the scheduler's name
+    classes their runs as `own`), listed, counted and dropped like any other. Nothing without a readable job list."""
+    home = _home_of(folder)
+    live = hermes_cron.live_jobs(home) if home is not None else None
+    if not live:
+        return []
+    rows = jobs(folder) if rows is None else rows
+    held = {r["hermes_id"] for r in rows if r.get("hermes_id")}
+    waiting = {JOB_PREFIX + r["label"] for r in rows if not r.get("hermes_id") and r.get("state")}   # `prune` adopts these
+    return [{"id": i, "hermes_id": i, "label": n[len(JOB_PREFIX):], "carrier": TIMED, "orphan": True}
+            for i, n in live.items() if n.startswith(JOB_PREFIX) and i not in held and n not in waiting]
+
+
 def view(folder: Path | None = None) -> dict[str, Any]:
     prune(folder)
     rows = jobs(folder)
-    return {"success": True, "note": NOTE_IS_DATA, "open": len(rows), "limit": MAX_OWN_JOBS,
-            "jobs": [row_view(r) for r in rows]}
+    lost = [{"id": o["id"], "label": o["label"], "note": UNTRACKED_NOTE, "carrier": TIMED, "state": "untracked"}
+            for o in orphans(folder, rows)]
+    return {"success": True, "note": NOTE_IS_DATA, "open": len(rows) + len(lost), "limit": MAX_OWN_JOBS,
+            "jobs": [*(row_view(r) for r in rows), *lost]}
 
 
 def tool(action: str = "list", label: str = "", note: str = "", every: str = "", at: str = "", after: str = "",
@@ -381,7 +472,7 @@ def tool(action: str = "list", label: str = "", note: str = "", every: str = "",
 def due(now: float | None = None, folder: Path | None = None) -> list[dict[str, Any]]:
     """The reminders due now, as the rows are (a look only: nothing is changed)."""
     now = time.time() if now is None else now
-    return [r for r in jobs(folder) if r["carrier"] == ROUND and float(r.get("due_at") or 0) <= now]
+    return [r for r in jobs(folder) if r["carrier"] == ROUND and not r.get("withheld") and float(r.get("due_at") or 0) <= now]
 
 
 def deliver(now: float | None = None, folder: Path | None = None) -> list[dict[str, Any]]:
@@ -393,7 +484,7 @@ def deliver(now: float | None = None, folder: Path | None = None) -> list[dict[s
         data = _read(where)
         shown, kept = [], []
         for r in data["jobs"]:
-            if r["carrier"] != ROUND or float(r.get("due_at") or 0) > now:
+            if r["carrier"] != ROUND or r.get("withheld") or float(r.get("due_at") or 0) > now:
                 kept.append(r)
                 continue
             shown.append(r)
@@ -425,10 +516,15 @@ def items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def lines(folder: Path | None = None) -> list[str]:
     """One line a job for `emporia agent access`: the person reads every note in full."""
     out = []
-    for r in jobs(folder):
+    rows = jobs(folder)
+    for r in rows:
         every = f"every {r['every_s'] // 60} min" if r.get("every_s") else "once"
+        mark = (f", {r['state']}: Hermes has not confirmed it" if r.get("state") else "") + \
+               (", WITHHELD: the note no longer passes the checks (read it in own-jobs.json)" if r.get("withheld") else "")
         out.append(f"{r['id']}  {r['carrier']:<5} {r['label']} ({every}, next {_time(r.get('due_at'))}, made in "
-                   f"{r.get('made_in') or '?'}, {r.get('fires', 0)} fires of {r.get('lease', LEASE)}): {r['note']}")
+                   f"{r.get('made_in') or '?'}, {r.get('fires', 0)} fires of {r.get('lease', LEASE)}{mark}): {r['note']}")
+    out += [f"{o['id']}  timed {o['label']} (Hermes holds it, the agent's record does not; its runs count as the agent's "
+            f"own): remove it with --drop-job {o['id']}" for o in orphans(folder, rows)]
     return out
 
 
@@ -448,28 +544,56 @@ def _gone_from_hermes(home: Path | None, hermes_id: str) -> bool:
 
 
 def prune(folder: Path | None = None) -> int:
-    """Drop the rows of timed jobs Hermes no longer holds (a one-shot that ran, a job the person removed in Hermes)."""
+    """Settle the ledger against Hermes's job list: drop the rows of timed jobs Hermes no longer holds (a one-shot that ran, a
+    job the person removed in Hermes); give a pending or unconfirmed row the id of the job Hermes made under its name, or drop
+    it once no such job appeared in `GRACE` seconds. A row is never dropped for anything else."""
     home = _home_of(folder)
-    live = hermes_cron.live_ids(home) if home is not None else None
+    live = hermes_cron.live_jobs(home) if home is not None else None
     if live is None:
         return 0
 
     def apply(where: Path) -> int:
         data = _read(where)
-        gone = [r for r in data["jobs"] if r.get("hermes_id") and r["hermes_id"] not in live]
-        if gone:
-            _write(where, {**data, "jobs": [r for r in data["jobs"] if r not in gone]})
-        return len(gone)
+        now = time.time()
+        taken = {r["hermes_id"] for r in data["jobs"] if r.get("hermes_id")}
+        kept, changed = [], 0
+        for r in data["jobs"]:
+            if r.get("hermes_id"):
+                if r["hermes_id"] in live:
+                    kept.append(r)
+                else:
+                    changed += 1
+                continue
+            if r["carrier"] == TIMED and r.get("state") in (PENDING, UNKNOWN):
+                found = next((i for i, n in live.items() if n == JOB_PREFIX + r["label"] and i not in taken), "")
+                if found:
+                    taken.add(found)
+                    kept.append({**{k: v for k, v in r.items() if k != "state"}, "hermes_id": found})
+                    changed += 1
+                elif now - float(r.get("made_at") or 0) < GRACE:
+                    kept.append(r)
+                else:
+                    changed += 1
+                continue
+            kept.append(r)
+        if changed:
+            _write(where, {**data, "jobs": kept})
+        return changed
     return _change(apply, folder) or 0
 
 
 def drop(which: str, folder: Path) -> list[dict[str, Any]]:
-    """The person's act: drop one job by id (a ledger or a Hermes id), or `all`. Returns the rows dropped."""
+    """The person's act: drop one job by id (a ledger or a Hermes id), or `all`: the rows, and the jobs Hermes holds under the
+    own name that no row names. Returns what was dropped; a job Hermes would not remove stays."""
+    home = _home_of(folder)
+
     def apply(where: Path) -> list[dict[str, Any]]:
         data = _read(where)
-        gone = data["jobs"] if which == "all" else [r for r in data["jobs"] if which in (r["id"], r.get("hermes_id"))]
-        kept = [r for r in gone if r.get("hermes_id") and not _gone_from_hermes(_home_of(folder), r["hermes_id"])]
-        gone = [r for r in gone if r not in kept]
+        wanted = data["jobs"] if which == "all" else [r for r in data["jobs"] if which in (r["id"], r.get("hermes_id"))]
+        lost = [o for o in orphans(folder, data["jobs"]) if which in ("all", o["id"])]
+        kept = [r for r in wanted if r["carrier"] == TIMED and _remove_from_hermes(home, _hermes_id_of(r, home))]
+        gone = [r for r in wanted if r not in kept]
+        gone += [o for o in lost if not _remove_from_hermes(home, o["id"])]
         if gone:
             _write(where, {**data, "jobs": [r for r in data["jobs"] if r not in gone]})
         return gone

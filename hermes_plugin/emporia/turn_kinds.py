@@ -15,7 +15,8 @@ server (`emporia.autonomy`) and kept in memory for the Hermes tool hook. Self-co
 * ``own`` narrows `rounds` for a scheduled job the agent made for itself (`my_jobs`, `own-jobs.json`): a run whose job id
   the own ledger holds. It has Emporia's tools only and the rounds limits, never a person's standing: the ledger is asked
   before the rounds marker and before `person-jobs.json`, so a note that spells the marker, or an id someone marked, changes
-  nothing. Its sender label is `own:<job id>` (the runtime lets such a turn remove that job and no other).
+  nothing. A run whose job the scheduler names `Emporia — own: <label>` is `own` too, ledger row or not (a row lost
+  or withheld leaves the job running under the same limits and budget). Its sender label is `own:<job id>` (the runtime lets such a turn remove that job and no other).
 * A person marks one of their own jobs in ``plugin-data/emporia/person-jobs.json`` (a list of job ids, written by
   `emporia agent access NAME --mark-job ID`; the key guard keeps the agent's tools from writing it).
 * Where Hermes says which scheduled run a turn is (``ctx.current_cron_execution()``, passed in as `cron`), that
@@ -40,6 +41,9 @@ CRON_PLATFORM = "cron"
 RELAY_SENDER = "emporia:relay"
 PERSON_JOBS = "person-jobs.json"
 OWN_JOBS = "own-jobs.json"
+#: The name Hermes holds an own job under (`emporia.own_jobs.JOB_PREFIX`): the scheduler's own word for the run, so a job
+#: whose ledger row was lost still runs as `own`, never as a plain cron job with no budget.
+OWN_JOB_PREFIX = "Emporia — own: "
 #: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform
 #: is unknown, not local (Hermes's CLI and TUI pass "cli"; `hermes -z` and library calls pass none): fail closed.
 LOCAL_PLATFORMS = frozenset({"cli", "tui", "local", "desktop", "webapp", "web", "dashboard", "acp"})
@@ -155,8 +159,9 @@ def classify(platform: str, session_id: str, user_message: Any, sender_id: str, 
         marker, job = False, ""
     if not scheduled and not is_person(platform, sender_id, setting):
         return "guest", "", str(sender_id or "")[:80]     # first: a guest who types the rounds marker stays a guest
-    if scheduled and job and job in own_jobs(data_dir):      # before the marker and the person's marks: the ledger decides
-        return "rounds", "own", f"own:{job}"
+    named = str(getattr(cron, "job_name", "") or "") if cron is not NO_FACT and cron is not None else ""
+    if scheduled and job and (job in own_jobs(data_dir) or named.startswith(OWN_JOB_PREFIX)):
+        return "rounds", "own", f"own:{job}"      # before the marker and the person's marks: the ledger and the name decide
     if marker and is_rounds_prompt(user_message):
         return "rounds", "", "rounds"
     if scheduled:                       # a scheduled job: its person's when they marked it, else the rounds' limits

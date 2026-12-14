@@ -37,7 +37,7 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(autonomy, "data_dir", lambda: folder)
     monkeypatch.setattr(autonomy, "home", lambda: tmp_path)
     monkeypatch.delenv("EMPORIA_UNTRACKED_TURNS", raising=False)
-    monkeypatch.delenv("EMPORIA_OWN_JOB_TURNS", raising=False)
+    monkeypatch.setenv("EMPORIA_OWN_JOB_TURNS", "24")       # room for several timed jobs: the daily budget is their sum
     monkeypatch.setattr(hermes_cron, "available", lambda: True)
     monkeypatch.setattr(hermes_cron, "plugin_knows_own", lambda home: True)
     monkeypatch.setattr(hermes_cron, "create", f.create)
@@ -127,9 +127,9 @@ def test_a_drop_that_hermes_refuses_keeps_the_row_so_the_job_is_not_orphaned(fak
 def test_rows_whose_hermes_job_is_gone_are_pruned_when_listed(fake, monkeypatch):
     timed("kept")
     timed("ended", every="12h")
-    monkeypatch.setattr(hermes_cron, "live_ids", lambda home: {"000000000001"})
+    monkeypatch.setattr(hermes_cron, "live_jobs", lambda home: {"000000000001": own_jobs.JOB_PREFIX + "kept"})
     assert [r["label"] for r in own_jobs.view()["jobs"]] == ["kept"]
-    monkeypatch.setattr(hermes_cron, "live_ids", lambda home: None)           # unreadable: nothing is pruned
+    monkeypatch.setattr(hermes_cron, "live_jobs", lambda home: None)           # unreadable: nothing is pruned
     assert own_jobs.prune() == 0
 
 
