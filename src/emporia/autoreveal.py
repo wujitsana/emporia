@@ -176,6 +176,7 @@ class AutoReveal:
                  landed: Callable[[str], str] | None = None,
                  turn: Callable[[str], str] | None = None,
                  reveal: Callable[[str], str] | None = None,
+                 ended: Callable[[str], str] | None = None,
                  lapse: Callable[[str], str] | None = None,
                  held: Callable[[], int] | None = None):
         self.agent_id = agent_id
@@ -185,6 +186,7 @@ class AutoReveal:
         self._landed = landed          # `landed(session_id)`: the agent's own tool, `mcp_tools.sessions._note_head`
         self._turn = turn              # `turn(session_id)`: `mcp_tools.sessions._note_head(..., turn=True)`: the model's turn notice
         self._reveal = reveal          # `reveal(session_id)`: the agent's own tool, `mcp_tools.sessions._reveal_secret`
+        self._ended = ended            # `ended(session_id)`: the agent's own tool, `mcp_tools.sessions._note_end`
         self._lapse = lapse            # `lapse(session_id)`: the agent's own tool, `mcp_tools.sessions._sign_lapse`
         self._held = held              # `held()`: the agent's own tool, `mcp_tools.sessions._hand_over_held`
         self._held_rest = 0.0          # no look at held tables before this time
@@ -415,6 +417,20 @@ class AutoReveal:
                 return "done"
             return "failed" if done == "failed" else "nothing"
 
+    def note_end(self, frame: dict[str, Any], relay: str = "") -> str:
+        """B-DUE-4: the relay says a game is over (`session_completed`): keep, once per game, the round this machine first heard
+        it (`turn_witness.note_end`), before anything else reads the frame, so the lapse's wait is measured to the first sight and
+        a frame sent again later never moves it. "noted", "nothing" or "failed"."""
+        sid = str(frame.get("session_id") or "") if isinstance(frame, dict) else ""
+        if not self._on() or self._ended is None or not _ID.fullmatch(sid):
+            return "nothing"
+        with self._lock(f"{relay}#{sid}" if relay else sid), self._in(relay):
+            try:
+                return self._ended(sid)
+            except Exception as e:  # noqa: BLE001 - never let a helper break the bridge: with no note no lapse is signed
+                self._log("note-end: table %s could not be noted (%s)", sid, type(e).__name__)
+                return "failed"
+
     def sign_lapse(self, frame: dict[str, Any], relay: str = "") -> str:
         """B-DUE-3: a game ended on the clock against this agent (the relay's `session_completed`, `clock_loss.lost_on_time`):
         the agent's own tool signs its lapse when the miss was its own and hands it to the relay, with no model turn. "sent",
@@ -474,6 +490,7 @@ class AutoReveal:
             self.landed(str(frame.get("session_id") or ""), relay)      # a read for the witness; never a model turn
             return True
         if isinstance(frame, dict) and frame.get("type") == "session_completed":
+            self.note_end(frame, relay)         # the first sight of the end, kept once (B-DUE-4)
             self.sign_lapse(frame, relay)       # a word kept with the table when the clock ended it against this agent; the frame goes on
             return False
         if isinstance(frame, dict) and frame.get("type") == "session_started":

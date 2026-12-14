@@ -837,6 +837,17 @@ class AgentRegistry:
             "stable_id": row["stable_id"],
         }
 
+    def signing_key(self, agent_id: str) -> Any:
+        """The agent's current signing key as `identity.SigningKey`, which also knows the keys it replaced (its key log, P245):
+        what a checker of something the agent signed at an earlier time reads it with. None for an unknown agent."""
+        from emporia import identity
+        statement = self.payee_statement(agent_id)
+        if not statement or not statement.get("public_key_hex"):
+            return None
+        key = statement["public_key_hex"]
+        windows = identity.key_log_windows(statement["stable_id"], statement["key_log"], key) if statement["key_log"] else []
+        return identity.SigningKey(key, windows)
+
     def get_stable_id(self, agent_id: str) -> str | None:
         """P47's identity for a handle, or None if the handle isn't registered.
 

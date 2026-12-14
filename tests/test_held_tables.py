@@ -99,6 +99,12 @@ def test_a_game_the_clock_ended_against_the_agent_gets_its_lapse_signed_once_and
     again.frame(_completed("them"))
     assert asked == ["gx1", "gx1", "gx1"], "a lapse that could not be sent is tried again on the next frame"
 
+    noted = []
+    first = _auto(ended=lambda sid: noted.append(sid) or "noted", lapse=lambda sid: "nothing")
+    first.frame(_completed("them"))
+    first.frame(_completed("me"))
+    assert noted == ["gx1", "gx1"], "the end is noted at every `session_completed` frame (the note keeps the first), a loss or not"
+
     def boom(sid):
         raise RuntimeError("no")
     assert _auto(lapse=boom).frame(_completed("them")) is False
