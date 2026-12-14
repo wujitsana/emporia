@@ -1129,7 +1129,7 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 say_tags=say_tags, attempt_key=key if tries == 0 else move_attempt.new_key(),
             )
             turn_witness.note_attempt(self._rand_store_of(session_id), "reveal" if action_type == "reveal" else "move",
-                                      session["step_number"])       # B-DUE-4: before the request goes out, whatever the answer
+                                      session["step_number"], sess=session, payload=payload, act=action_type)       # B-DUE-4: before the request goes out, whatever the answer
             try:
                 resp = await self._bearer_request("post", url, json=envelope)
             except httpx.TransportError:

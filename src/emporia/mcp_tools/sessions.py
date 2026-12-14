@@ -429,6 +429,8 @@ _LAPSES_SENT: set[tuple[str, str]] = set()
 _TAKES_LAPSES: dict[str, bool] = {}
 #: Whether a relay keeps the timeout lapse of a table of three or more seats (`/health` says `lapse3`, B-DUE-5): once each.
 _TAKES_LAPSE3: dict[str, bool] = {}
+#: Phase lapses this process sent a relay (relay, session, due round), once each (B-DUE-5).
+_PHASE_SENT: set[tuple[str, str, int]] = set()
 
 
 def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec: Any = None, step: int = 0,
@@ -450,8 +452,7 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
         return "the game is not a finished one of this seat's"
     if len(sess.get("participants") or []) >= lapse.MIN_SEATS3:
         # three or more seats (B-DUE-5): the rules name the seat the table waited on (`lapse.marks_of`); only that seat signs, and
-        # only for the act the clock ended the game on. A phase miss of a game that went on is not signed here: this client's
-        # record of what it tried to send has no round of play to tell an act of that phase from a later one
+        # only for the act the clock ended the game on. A phase miss of a game that went on is `phase_lapse_marks`'s
         if not isinstance(declared, dict) or declared.get("termination") != "timeout" or log is None or not any(
                 m.seat == aid and m.kind == lapse.END for m in lapse.marks_of(sess, log)):
             return "the clock did not end this game waiting on this seat's act"
@@ -471,6 +472,41 @@ def lapse_problem(sess: dict[str, Any], aid: str, seen: Any, now_round: int, rec
     if receipts is None:
         return "this machine's receipts for this game cannot be read"
     return turn_witness.attempt_problem(rec, step, receipts)
+
+
+def phase_lapse_marks(sess: dict[str, Any], aid: str, rec: Any, receipts: list[dict] | None,
+                      log: list[dict[str, Any]] | None) -> list[Any]:
+    """The phase misses (`lapse.PHASE` marks) this seat may sign a lapse for in a finished game of three or more seats (B-DUE-5):
+    each one the rules name as this seat's own (`lapse.marks_of`, from the signed log), the seat has no act of that phase in
+    the log, and its own record shows its model was handed that very phase with time to act and that it tried to send nothing
+    that could have been for it (`turn_witness.phase_problem`). A table held by the relay, a game that is not finished, a log that
+    cannot be read, or a round named by more than one of this seat's marks signs nothing: when unsure, the miss stays the relay's
+    word ("unverified"). Never a mark of another seat."""
+    from emporia import clock_rounds, due_rounds, lapse, rand
+    if sess.get("status") != "completed" or aid not in (sess.get("participants") or []) or log is None \
+            or len(sess.get("participants") or []) < lapse.MIN_SEATS3 or due_rounds.record_held(sess):
+        return []
+    try:
+        k = clock_rounds.k_rounds(((sess.get("state") or {}).get("data") or {}).get("move_time_limit_s") or 0)
+    except ValueError:
+        return []
+    mine = [m for m in lapse.marks_of(sess, log) if m.seat == aid and m.kind == lapse.PHASE]
+    if len({m.round for m in mine}) != len(mine):
+        return []
+    own = set()
+    for e in log:
+        if isinstance(e, dict) and not e.get("genesis") and str(e.get("sender") or "") == aid \
+                and isinstance(e.get("step_number"), int) and not isinstance(e.get("step_number"), bool):
+            own.add(e["step_number"])
+    out = []
+    for m in mine:
+        acted = any(isinstance(e, dict) and e.get("sender") == aid and e.get("action") == m.act
+                    and isinstance(e.get("payload"), dict) and e["payload"].get("epoch") == m.epoch for e in log)
+        if m.step < 0 or not m.act or m.epoch < 1 or acted:
+            continue
+        if not turn_witness.phase_problem(rec, aid, m, own, receipts, max(k - rand.CLIENT_TURN_LEAD_ROUNDS, 1)):
+            out.append(m)
+    return out
 
 
 #: How many rounds back a "can this machine reach drand at all" read looks (a round surely published and served).
@@ -563,8 +599,6 @@ def _sign_lapse(aid: str, session_id: str) -> str:
     from emporia import due_rounds, lapse
     try:
         base = ms._base()
-        if (base, session_id) in _LAPSES_SENT:
-            return "nothing"
         if base not in _TAKES_LAPSES:
             health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
             _TAKES_LAPSES[base] = health.get("lapses") is True
@@ -575,8 +609,11 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         if r.status_code != 200:
             return "failed"
         sess = r.json()
-        if len(sess.get("participants") or []) >= lapse.MIN_SEATS3 and not _TAKES_LAPSE3.get(base):
+        many = len(sess.get("participants") or []) >= lapse.MIN_SEATS3
+        if many and not _TAKES_LAPSE3.get(base):
             return "nothing"          # a relay before 2.1.4 would keep it as a two-seat lapse and read it wrongly
+        if (base, session_id) in _LAPSES_SENT and not many:
+            return "nothing"
         chain = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}/audit", agent_id=aid, timeout=10).json()
         log = (chain or {}).get("chain") if isinstance(chain, dict) else None
         if void_round(sess):         # a lost-round void (B-LOST-7): the seat's agreement, never a timeout's lapse
@@ -590,18 +627,39 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         # (a finished table serves no `log_head`: the head is the one of the signed log just fetched, as the relay reads it)
         # (blocks that are no move, appended after the turn was handed over, move the head: `kept_delivery` looks past them)
         seen = turn_witness.kept_delivery(log, sess, kept)
-        if lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, _kept_receipts(aid, session_id),
-                         log if isinstance(log, list) else None):
+        receipts = _kept_receipts(aid, session_id)
+        log = log if isinstance(log, list) else None
+        end_why = lapse_problem(sess, aid, seen, turn_witness.newest(), rec, step, receipts, log)
+        if end_why and not many:
             return "nothing"
-        at = datetime.now(UTC).isoformat()
-        due = due_rounds.record_end_due(sess)       # B-DUE-3: a marked table's lapse names its due round (0: the relay's clock)
-        signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, step, due, at)
-        done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
-                                  json={"ending": lapse.TIMEOUT, "step": step, "round": due, "at": at, "signature": signature})
-        if done.status_code == 200:
-            _LAPSES_SENT.add((base, session_id))
-            return "sent"
-        return "nothing" if done.status_code == 404 else "failed"
+        sent, failed = False, False
+        if not end_why and (base, session_id) not in _LAPSES_SENT:
+            at = datetime.now(UTC).isoformat()
+            due = due_rounds.record_end_due(sess)       # B-DUE-3: a marked table's lapse names its due round (0: the relay's clock)
+            signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, step, due, at)
+            done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
+                                      json={"ending": lapse.TIMEOUT, "step": step, "round": due, "at": at, "signature": signature})
+            if done.status_code == 200:
+                _LAPSES_SENT.add((base, session_id))
+                sent = True
+            elif done.status_code != 404:
+                failed = True
+        if many:
+            # B-DUE-5: each phase this seat's own record shows it missed, once each, never another seat's
+            for m in phase_lapse_marks(sess, aid, rec, receipts, log):
+                if (base, session_id, m.round) in _PHASE_SENT:
+                    continue
+                at = datetime.now(UTC).isoformat()
+                signature = ms.signing.sign(aid, "lapse", session_id, aid, lapse.TIMEOUT, m.step, m.round, at)
+                done = ms._bearer_request("post", f"{base}/sessions/{_seg(session_id)}/lapse", agent_id=aid, timeout=10,
+                                          json={"ending": lapse.TIMEOUT, "step": m.step, "round": m.round, "at": at,
+                                                "signature": signature})
+                if done.status_code == 200:
+                    _PHASE_SENT.add((base, session_id, m.round))
+                    sent = True
+                elif done.status_code != 404:
+                    failed = True
+        return "failed" if failed else "sent" if sent else "nothing"
     except Exception as e:  # noqa: BLE001 - a step done for the agent: its failure is tried again on the next frame
         logger.warning("sign_lapse: %s", e)
         return "failed"

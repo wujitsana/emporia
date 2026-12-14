@@ -965,8 +965,22 @@ Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out
                 if log is not None and after < 0:
                     continue
                 step = -1 if log is None else lapse.awaited_step(log[:after + 1])
-                out += [lapse.Mark(p, lapse.PHASE, due, step, after, ep["round"]) for p in who]
+                out += [lapse.Mark(p, lapse.PHASE, due, step, after, ep["round"], ep["epoch"], kind) for p in who]
         return out
+
+    def play_of(self, data: dict[str, Any]) -> tuple[int, str, list[str]] | None:
+        """B-DUE-5, v2 only: `(epoch, act, pending)`, the round of play and phase (`seal` or `open`) the table is in by the beacon
+        clock and the seats it waits on, which a client tags what it was handed and what it sent with. None for a v1 table, a
+        table that is over or not started, or a phase that is not a seal or an open."""
+        if not is_v2(data) or data.get("voided") or data.get("ended") or not data.get("seats"):
+            return None
+        try:
+            fl = flow(data, _ref(data, clock.now().timestamp()))
+        except (KeyError, ValueError, TypeError, IndexError):
+            return None
+        if fl["phase"] not in ("seal", "open") or not isinstance(fl["epoch"], int):
+            return None
+        return fl["epoch"], fl["phase"], [str(p) for p in fl["pending"]]
 
     def relay_word_problem(self, data: dict[str, Any], metadata: dict[str, Any],
                            cleared: frozenset[tuple[str, int]] = frozenset()) -> str:

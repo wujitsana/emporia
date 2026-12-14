@@ -424,7 +424,13 @@ class AutoReveal:
             return "nothing"
         lost = clock_loss.lost_on_time(frame, self.agent_id) or clock_loss.lost_round_void(frame)
         if lost is None:
-            return "nothing"
+            # B-DUE-5: a finished game whose rules name misses of a round of play (Tesseract v2) may hold a phase this seat
+            # missed, whoever won and however it ended: the agent's tool decides from its own record and signs nothing it
+            # cannot show
+            made = frame.get("session_id") if isinstance(frame, dict) and frame.get("type") == "session_completed" else None
+            if not isinstance(made, str) or not _ID.fullmatch(made) or frame.get("module_type") != "emporia:tesseract:v2":
+                return "nothing"
+            lost = {"session_id": made, "module": ""}
         sid = lost["session_id"]
         tag = f"{relay}#{sid}" if relay else sid
         with self._lock(tag), self._in(relay):

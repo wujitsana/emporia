@@ -776,15 +776,28 @@ round covers nothing) reads "unverified" too.
   its misses, by another key, for another game or step-field-changed, a seat with an act in the awaited slot, two for one miss,
   a void among the timeouts, more than 16 for a seat. "unchecked", credits nothing: a stale step, no key, a hold the relay
   states, no cover, no log. The relay (`POST /sessions/{id}/lapse`, `/health` `lapse3`) takes one only after the game ended,
-  only for a mark of that seat's (409 otherwise), once per round. A client signs only an `END` lapse, only for the seat the rules
-  name, and only to a relay that says `lapse3`.
+  only for a mark of that seat's (409 otherwise), once per round. A client signs only for its own seat, only after the game
+  ended, and only to a relay that says `lapse3`. An `END` lapse: for the awaited seat, by B-DUE-4's guard. A `PHASE` lapse
+  (`mcp_tools.sessions.phase_lapse_marks`, called by the same bridge step on a finished Tesseract v2 game, whoever won): for each
+  `PHASE` mark of its own seat from `marks_of(session, log)` (the mark carries its round of play `epoch` and phase `act`), when the
+  signed log holds no act of that seat for that phase and its own record says (a) its model was handed that very phase (a turn
+  notice, or its own read, at which the game's `play_of` showed the table waiting on this seat: `turn_witness.PLAYS_HANDED`,
+  `{"<epoch>:<act>": {round, pending}}`, first sight wins) at least `k - CLIENT_TURN_LEAD_ROUNDS` rounds before the act was due, and
+  (b) every act it attempted (`attempts`, each now tagged `play: [[epoch, act], ...]` with the phase the table showed and the phase
+  the act named) is tagged and none carries this phase. An attempt with no tag (an older client, a leave, a table `play_of` could
+  not read), a receipt of an act the log does not hold, a held table, a log that cannot be read, no limit stated, or two marks
+  for one due round: no lapse (`turn_witness.phase_problem`). The tags are additive fields of the client's own record; an old
+  record simply cannot produce a `PHASE` lapse.
 - **Enforced by:** relay, client, verifier.
 - **Code:** `lapse.py` (`Mark`, `marks_of`, `read3`, `cover_problem`, `cleared_marks`, `owns_timeout`), `beacon_game.py`
-  (`lapse_marks`, `LAPSE_3`, `relay_word_problem(cleared)`, `check_record`), `modules/liars_dice.py`, `modules/tesseract.py`,
-  `routes/sessions/lapses.py`, `mcp_tools/sessions.py` (`lapse_problem`).
-- **Status:** holds for Liar's dice (end) and Tesseract v2 (phase, read; the bridge does not sign phase lapses yet: its record of
-  attempts has no round of play). The auction and Two Thirds read none (the relay's word stays). A 2.1.2 or 2.1.3 relay answers
-  404 or keeps it as a two-seat lapse: the client never sends one there (`lapse3`).
+  (`lapse_marks`, `LAPSE_3`, `relay_word_problem(cleared)`, `check_record`), `modules/liars_dice.py`, `modules/tesseract.py`
+  (`lapse_marks`, `play_of`), `routes/sessions/lapses.py`, `mcp_tools/sessions.py` (`lapse_problem`, `phase_lapse_marks`),
+  `turn_witness.py` (`play_of`, `note_play`, `note_attempt` tags, `phase_problem`), `autoreveal.py` (`sign_lapse`).
+- **Status:** holds for Liar's dice (end) and Tesseract v2 (phase: read and, from 2.1.4, signed by the bridge). The auction and Two
+  Thirds read none and stay "unverified" by design: their clocks are the relay's wall clock (no drand round fixes a due round, so a
+  lapse could not be tied to a deadline signed data fixes), the set the table waited on is per phase and includes seats that left
+  (metadata a mark hook is not given), and a commit-phase timeout of Two Thirds is a draw nobody loses by. A 2.1.2 or 2.1.3 relay
+  answers 404 or keeps it as a two-seat lapse: the client never sends one there (`lapse3`).
 
 ### B-DUE-4
 - **Rule:** A client signs a lapse by itself (its bridge on the relay's `session_completed` frame, `autoreveal.sign_lapse`; an
@@ -1370,7 +1383,7 @@ covers the part that holds today. No existing test carries its id yet: the secon
 | B-DUE-1 | `tests/test_clock_rounds.py::test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_limit` | the marker: `tests/test_clock_rounds.py::test_the_clock_rounds_guard_binds_only_when_every_seat_signed_it`; the games: `tests/test_due_rounds.py`; played: `tests/test_due_rounds_contract.py` |
 | B-DUE-2 | `tests/test_clock_rounds.py::test_an_end_on_time_is_a_fail_unless_it_names_the_due_round_with_its_signature` | the record: `tests/test_due_rounds.py::test_an_end_on_time_that_cannot_be_shown_to_come_after_its_due_round_fails`; played: `tests/test_due_rounds_contract.py::test_the_end_on_time_of_a_marked_table_stores_its_due_round_and_signature_and_verifies` |
 | B-DUE-3 | `tests/test_lapse.py::test_a_timeout_reads_ok_only_when_the_timed_out_seat_of_two_signed_its_own_lapse` | the real table: `tests/test_lapse.py::test_an_honest_timeout_reads_ok_with_the_lapse_of_the_seat_that_ran_out_and_unverified_without_it`; forged: `tests/test_lapse.py::test_a_forged_lapse_fails_in_the_reader`; the route: `tests/test_lapse.py::test_the_lapse_route_takes_a_seats_own_signed_word_once_the_game_has_ended_and_keeps_the_first`; the previous checker: `tests/test_n1_matrix.py::test_a_timeout_whose_seat_signed_its_lapse_reads_the_same_under_the_previous_release` |
-| B-DUE-5 | `tests/test_lapse3.py::test_no_change_to_any_signed_field_is_credited` | rules table: `tests/test_lapse3.py` (forged rows, quorum, cover rule, stances per game, route, previous release) |
+| B-DUE-5 | `tests/test_lapse3.py::test_no_change_to_any_signed_field_is_credited` | rules table: `tests/test_lapse3.py` (forged rows, quorum, cover rule, stances per game, route, previous release); the client's phase lapse: `tests/test_lapse3_client.py::test_it_signs_nothing_otherwise` |
 | B-DUE-4 | `tests/test_lapse.py::test_a_client_signs_a_lapse_only_when_the_miss_was_its_own` | a turn the model was never handed: `tests/test_lapse.py::test_a_seat_never_handed_its_turn_signs_no_lapse_and_the_timeout_reads_unverified` |
 | B-WITHHOLD-1 | `tests/test_bargain.py::test_a_refused_reveal_forfeits_and_the_other_scores_by_its_own_hand` | |
 | B-WITHHOLD-2 | `tests/test_beacon_refusals_seats.py::test_b_withhold_2_a_third_seat_that_withholds_never_improves_the_challenger_or_the_bidder` | |

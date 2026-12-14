@@ -117,13 +117,17 @@ class Mark(NamedTuple):
     `step` -1: the step the log ends at). `kind` `PHASE`: a seal or open a round of play closed without while the game went on:
     `round` the drand round it was due before, `step` the number of moves the signed log held once the phase's last act was in
     (-1 when no log was given), `after` that act's place in the log (a cover must come after it), `draw` the drand round the
-    phase's draw is read from (the cover must show the log head was read before it)."""
+    phase's draw is read from (the cover must show the log head was read before it), `epoch` the round of play and `act` the
+    phase (`seal` or `open`) a client tags what it was handed and what it tried to send with (B-DUE-5: a seat's own client
+    signs a phase lapse only against its own record of exactly that round of play and phase)."""
     seat: str
     kind: str
     round: int = 0
     step: int = -1
     after: int = -1
     draw: int = 0
+    epoch: int = 0
+    act: str = ""
 
 
 def stored3(metadata: Mapping[str, Any] | None) -> dict[str, list[Any]]:
