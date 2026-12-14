@@ -1111,10 +1111,12 @@ def _statement_bases(text: str, workdir: str, split):
 
 def _words_at(stmt: str, bases: list[str]):
     """Each path-like word of a statement with the path it names: (word, None) for a relative word with no known base."""
+    done: set[str] = set()                           # a word repeated in a statement names the same path: resolved once
     for m in _PATHLIKE.finditer(stmt):
         word = m.group().rstrip(":")
-        if not word or word.startswith("-") and "/" not in word:
+        if not word or word.startswith("-") and "/" not in word or word in done:
             continue
+        done.add(word)
         if word.startswith(("/", "~")):
             yield word, _real(word)
         elif bases:
