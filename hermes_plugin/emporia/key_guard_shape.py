@@ -163,6 +163,18 @@ class Places:
                 hits.add(place.name)
         return hits
 
+    def behind_variable(self, tail: str) -> set[str]:
+        """The places an absolute-looking path names behind a variable nobody can fill (`$Z/abs/home/cron`): the tail as
+        a path of its own, and as the end of any place's path or any folder holding one, as if the variable could be any
+        start of it (review B-4a)."""
+        hits = self.plain(tail)
+        if len(tail) > 1:
+            for path, held in self.exact.items():
+                if path.endswith(tail):
+                    for place, kind in held:
+                        hits.add(place.name if place.read or kind == "at" else place.name + HELD)
+        return hits
+
     def pattern(self, pat: str) -> set[str]:
         """The places a word with a glob or an unknown part can name: one it can match, a path under one, or (a
         place with `above`) a folder that holds one. An unknown start is judged by the names left in the word."""
@@ -470,6 +482,7 @@ _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 #: The home forms filled from the environment the hook sees: `$HOME`, `${HOME}`, `${HOME:-x}` and the same of
 #: HERMES_HOME. Any other variable, substitution or `${...}` is a part nobody can know.
 _HOME_FORM = re.compile(r"\$(?:(HOME|HERMES_HOME)(?![A-Za-z0-9_])|\{(HOME|HERMES_HOME)(?::?[-=][^}]*)?\})")
+_PROC = re.compile(r"/proc/(?:self|thread-self|\d+|\*)/(?:cwd|root)(?:/(.*))?$", re.S)
 _UNKNOWN = re.compile(r"\$\{[^}]*\}?|\$[A-Za-z_]\w*|\$[0-9@*#?$!-]|\$")
 _BRACE = re.compile(r"\{([^{}]*)\}")
 _GLOB_CHARS = re.compile(r"[\x01*?\[]")
@@ -608,6 +621,10 @@ class _Scan:
         wild = bool(_GLOB_CHARS.search(p))
         if p.startswith(_ANY):
             self.hits |= table.pattern(_normal_pattern(p).lower())
+            tail = p.lstrip(_ANY)
+            tail = os.path.expanduser(tail) if tail.startswith("~") else tail
+            if tail.startswith("/") and _ANY not in tail and len(tail) <= 1024:
+                self.hits |= table.behind_variable(_normal_pattern(tail).lower())
             return
         cands = [p] if p.startswith("/") else [posixpath.join(b, p) for b in self.bases]
         if not p.startswith("/") and self.unknown_cwd:
@@ -616,8 +633,14 @@ class _Scan:
             if wild:
                 self.hits |= table.pattern(_normal_pattern(cand).lower())
                 continue
+            if ".." in cand and cand.startswith("/") and len(cand) <= 1024 and "\n" not in cand and self._may_resolve(True):
+                self.hits |= table.plain(os.path.realpath(cand).lower(), cd)    # a link, then `..`: the kernel's reading (B-4b)
             path = posixpath.normpath(cand)
             path = "/" + path.lstrip("/") if path.startswith("//") else path
+            m = _PROC.match(path)
+            if m and m.group(1):                             # /proc/self/cwd/x, /proc/N/root/x: where it leads is not known here
+                rest = _normal_pattern(m.group(1))
+                self.hits |= table.pattern((_ANY + "/" + rest).lower()) | table.behind_variable("/" + rest.lower())
             found = table.plain(path.lower(), cd)
             if not found and path.startswith("/") and len(path) <= 1024 and "\n" not in path and self._may_resolve("/" in p):
                 real = os.path.realpath(path)                               # where a link leads (never a walk)
