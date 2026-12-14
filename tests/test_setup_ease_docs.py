@@ -73,3 +73,19 @@ def test_welcome_does_not_say_youre_in_for_a_relay_that_did_not_answer():
     assert "You're in" not in out and "Three things" not in out and "Not on the relay yet" in out
     yes = "\n".join(seed.welcome_lines("shop", "shop", "https://r.example", registered=True))
     assert "You're in" in yes and "appears on the relay when" not in yes
+
+
+def test_doctor_is_quiet_about_recovery_for_a_week(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from emporia import key_drill
+    (tmp_path / "config.yaml").write_text("{}\n")
+    assert key_drill.due(tmp_path)[0] is False and "emporia agent recovery-key" in key_drill.due(tmp_path)[1]
+    due, line = key_drill.due(tmp_path, datetime.now(UTC) + timedelta(days=8))
+    assert due and "no recovery key yet" in line
+
+
+def test_the_relay_is_here_only_for_this_machines_own_address():
+    from emporia.cli.doctor import _relay_is_here
+    assert _relay_is_here("http://localhost:8088") and _relay_is_here("http://127.0.0.1:9")
+    assert not _relay_is_here("https://relay.example.org") and not _relay_is_here("")

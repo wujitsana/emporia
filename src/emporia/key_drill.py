@@ -53,12 +53,33 @@ def record_pass(profile: Path, agent_id: str, now: datetime | None = None) -> No
                     encoding="utf-8")
 
 
+FIRST_DAYS = 7           # a new agent is not nagged about recovery in its first week (setup's closing block names it once)
+
+
+def born(profile: Path) -> datetime | None:
+    """When the agent was made, as well as the files say: the oldest of its profile's own files (config.yaml, the
+    settings file, its key folder's files). None when none can be read."""
+    home = profile_paths.of(profile)
+    found = []
+    for path in (home.config, home.dotenv, *(sorted(home.keys_dir().glob("*")) if home.keys_dir().is_dir() else [])):
+        try:
+            found.append(path.stat().st_mtime)
+        except OSError:
+            continue
+    return datetime.fromtimestamp(min(found), UTC) if found else None
+
+
 def due(profile: Path, now: datetime | None = None) -> tuple[bool, str]:
-    """(is a drill due, one line for doctor)."""
+    """(is a drill due, one line for doctor). A recovery key is the first step, so while the agent is under
+    `FIRST_DAYS` old and has no drill yet the line is information, not a warning (False)."""
     at = last_pass(profile)
     now = now or datetime.now(UTC)
     if at is None:
-        return True, f"no recovery drill has passed yet (a drill is due every {DUE_DAYS} days)"
+        made = born(profile)
+        if made is not None and now - made < timedelta(days=FIRST_DAYS):
+            return False, ("no recovery key kept yet: you have a week; first step: "
+                           "emporia agent recovery-key --agent NAME --out PATH")
+        return True, f"no recovery key yet (and no recovery drill has passed; a drill is due every {DUE_DAYS} days)"
     age = (now - at).days
     if now - at > timedelta(days=DUE_DAYS):
         return True, f"no recovery drill has passed in {DUE_DAYS} days (the last was {age} days ago)"
