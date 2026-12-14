@@ -1,8 +1,11 @@
 """The int-219 guard review (Fable, 12-14), blocker by blocker: each row is a call the review found past the guard.
 
-B-1: the operator forms of the home variable. Each section below states its own fix.
+B-1 the operator forms of the home variable, B-2 extended globs, B-3 a MEDIA tag and path words in a text tool's prose, B-4 no hook
+raises, S-5 a tool run through the registry, S-2 the plugin-server call that raises. Each section states its own fix.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 from tests import test_key_guard_shape as rows
@@ -201,3 +204,40 @@ def test_s5_a_tool_run_by_name_through_the_registry_asks_the_person_and_is_a_blo
 def test_s5_code_that_dispatches_nothing_of_hermes_is_untouched(guard, world):
     for tool, args in (("terminal", {"command": "python3 -c \"print(1)\""}), ("execute_code", {"code": "events.dispatch('x')"})):
         assert not refused(guard, tool, args)
+
+
+# -- S-2: Hermes's plugin-server call raising is a collision ------------------------------------------------------------------
+@pytest.fixture(params=["package", "bare"])
+def common(request, world, monkeypatch):
+    import importlib
+    from tests.helpers.plugin import load_plugin_module
+    (Path(world.H) / "config.yaml").write_text("mcp_servers:\n  emporia:\n    command: emporia\n")
+    mod = importlib.import_module("hermes_plugin.emporia._common") if request.param == "package" else load_plugin_module("_common")
+    monkeypatch.setattr(mod, "is_own_tool", mod._is_own_tool_shipped)      # the test loader's prefix-only stand-in is not what is tested
+    return mod
+
+
+def _hermes_plugins(monkeypatch, call):
+    import sys
+    import types
+    mod = types.ModuleType("hermes_cli.plugins")
+    if call is not None:
+        mod.get_portable_mcp_server_names_nowait = call
+    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
+    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", mod)
+
+
+def test_s2_a_plugin_server_call_that_raises_leaves_no_tool_emporias(common, monkeypatch):
+    def boom():
+        raise RuntimeError("discovery failed")
+    _hermes_plugins(monkeypatch, boom)
+    assert not common.is_own_tool("mcp__emporia__whats_next")
+
+
+def test_s2_a_normal_install_keeps_emporias_tools_with_the_call_answering_or_absent(common, monkeypatch):
+    _hermes_plugins(monkeypatch, lambda: set())
+    assert common.is_own_tool("mcp__emporia__whats_next")
+    _hermes_plugins(monkeypatch, None)                           # a Hermes before the call: its absence is no failure
+    assert common.is_own_tool("mcp__emporia__whats_next")
+    _hermes_plugins(monkeypatch, lambda: {"emporia-"})           # a plugin's own server with the prefix: a collision
+    assert not common.is_own_tool("mcp__emporia__whats_next")

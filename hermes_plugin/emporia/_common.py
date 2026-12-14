@@ -130,7 +130,8 @@ def is_own_tool(name) -> bool:
     profile's config.yaml configures exactly one server with that prefix and it is the one named `emporia`; any
     collision, no config, or no YAML parser means no tool is Emporia's (fail closed). MCP servers that plugins ship
     (not in config.yaml; `hermes_cli.plugins.get_portable_mcp_server_names_nowait`, read, never written) count in
-    the collision check too. A Hermes without that call (or a failed read of it) leaves the config check alone."""
+    the collision check too. A Hermes without that call leaves the config check alone; a call that raises is a collision (no
+    tool is Emporia's until it answers)."""
     return (isinstance(name, str) and name.startswith(TOOL_PREFIX) and _own_server_alone(home() / "config.yaml")
             and not _plugin_server_collides())
 
@@ -140,10 +141,13 @@ def _plugin_server_collides() -> bool:
     (`hermes emporia setup`), so a plugin-shipped one with that prefix is somebody else's."""
     try:
         from hermes_cli.plugins import get_portable_mcp_server_names_nowait
+    except ImportError:                # no Hermes module, or one without this call (before 0.23): the config check stands alone
+        return False
+    try:
         names = get_portable_mcp_server_names_nowait()
         return any(takes_own_prefix(n) for n in names)
-    except Exception:  # noqa: BLE001 — no such call, or it failed: the config check stands alone
-        return False
+    except Exception:  # noqa: BLE001 — the call exists and failed: nobody can say who ships a server, so none is Emporia's
+        return True
 
 
 def home() -> Path:
