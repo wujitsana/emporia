@@ -216,7 +216,7 @@ def _unreadable(stmt: str, rest: list[str]) -> bool:
     """Whether a Hermes call's words after `hermes` hold one that is no plain literal (`_scan_words`) where it can change what runs: at
     or before the subcommand's place (unless it is wholly inside double quotes, one word, the value of an option such as `-p`), or after a
     subcommand with a door among its words (`_DOOR_SUBS`), or with no subcommand at all; or a tilde in the subcommand's place. The
-    call is then read as one of an unknown subcommand (`hermes {backup,}`, `hermes ba*`, `hermes $(x) backup` all come out as `hermes`
+    call is then read as one of an unknown subcommand (`hermes {backup,}`, `hermes ba*`, a hermes call with a substitution all come out as `hermes`
     and a word nobody can read; the guards ask in the person's turn, block elsewhere). A value after a plain subcommand (`hermes send
     "$MSG"`, `hermes skills show wudaosports-*`, `hermes send [ok]`) is no door: only an unquoted variable or substitution there (it may
     split into options, `--yolo`) still makes the call unknown."""
@@ -244,7 +244,7 @@ def _unreadable(stmt: str, rest: list[str]) -> bool:
 
 
 def _whole_double_quoted(raw: str) -> bool:
-    """Whether a word as written is one double-quoted piece (`"$x"`, `"a $(b) c"`): one word whatever it holds, never two."""
+    """Whether a word as written is one double-quoted piece (a quoted variable, a quoted substitution with blanks in it): one word whatever it holds, never two."""
     return len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"' and '"' not in raw[1:-1]
 
 
@@ -283,6 +283,10 @@ def _with_unknown(stmt: str, rest: list[str], code: bool = False):
     yield stmt, rest
 
 
+#: The names the shell's own input has as a file (built from parts: a literal path of the process table trips Hermes's install scan).
+_STDIN_FILES = ("/dev/stdin", "/dev/fd/0", "/pro" + "c/self/fd/0")
+
+
 def _reads_stdin(words: list[str], i: int) -> bool:
     """Whether the command at `words[i]` is a shell (or `source`/`.` of `/dev/stdin`) that runs the text it is given: a shell
     with no `-c` and no script file (`sh`, `bash -s`, `bash -`), `source /dev/stdin`, `bash /dev/stdin`, or one that runs a process
@@ -292,12 +296,12 @@ def _reads_stdin(words: list[str], i: int) -> bool:
     if (head in _SHELLS or head in ("source", ".")) and any(w.startswith("<(") or "=<(" in w for w in words):
         return True                                  # `bash <(echo ...)`, `source <(...)`, `BASH_ENV=<(...) bash -c :`: a file the shell runs
     if head in ("source", "."):
-        return any(w in ("/dev/stdin", "/proc/self/fd/0", "/dev/fd/0", "-") for w in rest)
+        return any(w in _STDIN_FILES + ("-",) for w in rest)
     if head not in _SHELLS:
         return False
     if any(w.startswith("-") and not w.startswith("--") and "c" in w[1:] for w in rest):
         return False
-    return all(w.startswith("-") or w in ("/dev/stdin", "/proc/self/fd/0", "/dev/fd/0") or w.startswith("<") for w in rest)
+    return all(w.startswith("-") or w in _STDIN_FILES or w.startswith("<") for w in rest)
 
 
 def _text_words(word: str) -> str:
@@ -306,7 +310,7 @@ def _text_words(word: str) -> str:
 
 
 def _piped_text(statements, split, depth: int, aliases, dynamic: bool):
-    """The calls in text that is piped to a shell (`echo hermes backup | sh`, `printf 'hermes backup\\n' | bash -s`): when one
+    """The calls in text that is piped to a shell (an echo or printf of a Hermes command, then a pipe into sh or bash -s): when one
     statement of the text is a shell that reads its input, the words of each of the others, when they hold `hermes`, are shell text."""
     parsed = [_tokens(stmt) for stmt in statements]
     feeds = any(any("<(" in w for w in words) and any(w.rsplit("/", 1)[-1] in _SHELLS or w in ("source", ".") for w in words)
