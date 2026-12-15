@@ -1,8 +1,10 @@
-"""`emporia relay update` for a service relay: the order of steps, the refusals and what --check leaves alone.
-Every command goes through a fake runner; nothing here touches a service, git or the network."""
+"""`emporia relay update`, both layouts, one order of steps: the refusals, the compat dry run, the check on a side port,
+and the automatic rollback. Every command goes through a fake runner that plays a relay; nothing here touches a
+service, Docker, git or the network, and no real port is used."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -12,73 +14,147 @@ from emporia import relay_update as ru
 OLD = "a" * 40
 NEW = "b" * 40
 IDENT = {"relay_id": "rid", "relay_public_key": "pub", "build": OLD[:8], "schema_version": 52}
+COMPAT_OK = {"oldest_supported": "2.1.2", "total": 3, "unknown": 0, "older": 0, "by_version": {"2.1.2": 3},
+             "older_versions": {}}
+COMPAT_OLD = {"oldest_supported": "2.1.2", "total": 5, "unknown": 0, "older": 2, "by_version": {"2.1.2": 3, "2.0.1": 2},
+              "older_versions": {"2.0.1": 2}}
 
 
-class Fake:
-    """Records every command; answers from a table keyed by the command's first useful words."""
+class Sim:
+    """Plays a relay and its host. It records every command and answers from a table keyed by the command's words.
+    Which relay answers /health is worked out from the commands run so far (the new one only after the new code was put
+    in place and a start came after it; the old one again after the old code was put back)."""
 
-    def __init__(self, tmp: Path, *, need_upgrade=False, answer=True, github=True, head=OLD,
-                 dirty="", after=None, same_data=True, upgrade_rc=0, dry_rc=0, backup_rc=0, sync_rc=0):
+    def __init__(self, tmp: Path, *, layout="service", need_upgrade=False, answer=True, github=True, main=True,
+                 head=OLD, dirty="", after=None, same_data=True, upgrade_rc=0, dry_rc=0, backup_rc=0, sync_fail_first=False,
+                 compat=None, compat_rc=0, preflight_rc=0, preflight_out="", build_rc=0, image_present=True,
+                 old_start_fails=False):
+        self.layout = layout
         self.tmp = tmp
         self.calls: list[list[str]] = []
         self.said: list[str] = []
-        self.need, self.answer, self.github, self.head, self.dirty = need_upgrade, answer, github, head, dirty
-        self.same_data, self.upgrade_rc, self.dry_rc, self.backup_rc, self.sync_rc = (
-            same_data, upgrade_rc, dry_rc, backup_rc, sync_rc)
+        self.need, self.answer, self.github, self.main = need_upgrade, answer, github, main
+        self.head, self.dirty = head, dirty
+        self.same_data, self.upgrade_rc, self.dry_rc, self.backup_rc = same_data, upgrade_rc, dry_rc, backup_rc
+        self.sync_fail_first, self.syncs = sync_fail_first, 0
+        self.compat = COMPAT_OK if compat is None else compat
+        self.compat_rc, self.preflight_rc, self.preflight_out = compat_rc, preflight_rc, preflight_out
+        self.build_rc, self.image_present = build_rc, image_present
         self.after = IDENT | {"build": NEW[:8]} if after is None else after
         self.asked = 0
-        self.up = True
+        self.pin0 = OLD
         self.folder = tmp / "relay"
         self.repo = tmp / "code"
-        (self.folder / "data").mkdir(parents=True)
-        (self.folder / "data" / "emporia.sqlite3").write_text("")
-        (self.repo / ".git").mkdir(parents=True)
-        (self.folder / ru.UNIT).write_text(
-            f"[Service]\nUser=emporia-relay\nWorkingDirectory={self.repo}\nEnvironmentFile={self.folder}/.env\n")
+        self.folder.mkdir()
+        if layout == "service":
+            (self.folder / "data").mkdir()
+            (self.folder / "data" / "emporia.sqlite3").write_text("")
+            (self.repo / ".git").mkdir(parents=True)
+            (self.folder / ru.UNIT).write_text(
+                f"[Service]\nUser=emporia-relay\nWorkingDirectory={self.repo}\nEnvironmentFile={self.folder}/.env\n")
+        else:
+            (self.folder / "compose.snippet.yaml").write_text(
+                f"x: https://github.com/wujitsana/emporia.git#{OLD}\n    image: emporia-relay:{OLD[:12]}\n")
+            (self.folder / ".env").write_text("EMPORIA_BUILD_COMMIT=" + OLD + "\n")
+
+    # --- what is running now, from the commands so far
+    def running_new(self) -> bool:
+        pending, running = False, False
+        for c in self.calls:
+            t = " ".join(c)
+            if f"checkout --quiet --detach {NEW}" in t or (f"s/emporia.git#{OLD}/emporia.git#{NEW}/" in t):
+                pending = True
+            if f"checkout --quiet --detach {OLD}" in t or self._restore(c):
+                pending = False
+            if "systemctl start" in t or "up -d --force-recreate" in t:
+                running = pending
+        return running
+
+    def _restore(self, c: list[str]) -> bool:
+        """`cp -a <snippet>.bak-STAMP <snippet>`: the pin put back."""
+        snippet = str(self.folder / "compose.snippet.yaml")
+        return "cp" in c and len(c) >= 2 and c[-1] == snippet and c[-2] == snippet + ".bak-STAMP"
 
     def cmds(self) -> list[str]:
         return [" ".join(c) for c in self.calls]
 
+    def _compose(self, t: str) -> bool:
+        return "docker compose" in t
+
     def run(self, argv, cwd=None):
         self.calls.append(list(argv))
-        text = " ".join(argv)
+        t = " ".join(argv)
         if argv[:2] == ["systemctl", "show"]:
             data = self.folder / "data" if self.same_data else self.tmp / "elsewhere"
             return 0, f"User=emporia-relay\nWorkingDirectory={self.repo}\nReadWritePaths={data}\n"
-        if "status --porcelain" in text:
+        if "status --porcelain" in t:
             return 0, self.dirty
-        if "rev-parse HEAD" in text:
+        if "rev-parse HEAD" in t:
             return 0, self.head + "\n"
-        if "--dry-run" in text:
-            return (self.dry_rc, "schema 52 -> 53: add table x\n" if self.need
-                    else f"database: x\n{ru.NOTHING_TO_DO}\n")
-        if "relay upgrade" in text or ("upgrade" in argv and "--yes" in argv):
+        if "relay compat" in t:
+            return self.compat_rc, "words\n" + ru.COMPAT_MARK + json.dumps(self.compat) + "\n"
+        if "relay preflight" in t:
+            return self.preflight_rc, self.preflight_out + "\nPREFLIGHT-JSON {}\n"
+        if "--dry-run" in t:
+            return (self.dry_rc, "schema 52 -> 53: add table x\n" if self.need else f"database: x\n{ru.NOTHING_TO_DO}\n")
+        if "relay upgrade" in t and "--yes" in t:
             return self.upgrade_rc, "upgraded\n"
-        if "cp -a" in text:
+        if "uv sync" in t:
+            self.syncs += 1
+            return (1, "") if self.sync_fail_first and self.syncs == 1 else (0, "")
+        if t.startswith("sudo cp -a") and "emporia-data-" in t:
             return self.backup_rc, ""
-        if argv[0] == "uv":
-            return self.sync_rc, ""
+        if "docker run --rm --network none" in t:
+            return self.backup_rc, ""
+        if "docker image inspect" in t:
+            return (0 if self.image_present else 1), ""
+        if "compose" in t and " build " in f" {t} ":
+            return self.build_rc, ""
+        if argv[-1:] == [str(self.folder / "compose.snippet.yaml")] and argv[:2] == ["sudo", "cat"] or \
+                (argv[:1] == ["cat"] and argv[-1:] == [str(self.folder / "compose.snippet.yaml")]):
+            pin = NEW if any(f"s/emporia.git#{OLD}/emporia.git#{NEW}/" in c for c in self.cmds()) and not any(
+                self._restore(c) for c in self.calls) else self.pin0
+            return 0, f"x: emporia.git#{pin}\n"
+        if argv[-1:] == [str(self.folder / ".env")] and "cat" in argv:
+            return 0, f"EMPORIA_BUILD_COMMIT={OLD}\n"
+        if "docker exec" in t and "os.stat" in t:
+            return 0, "42 43\n"
+        if "docker exec" in t and "/log/state" in t:
+            return 0, "null\n"
+        if "docker exec" in t:
+            return 0, json.dumps(self.state()) + "\n"
+        if "docker inspect" in t:
+            return 0, "emporia-data\n"
+        if "compose run" in t and "os.stat" in t:
+            return 0, ("42 43\n" if self.same_data else "7 8\n")
         return 0, ""
 
-    def io(self) -> ru.IO:
-        def health(_url):
-            return dict(IDENT) if self.calls_before_start() else (dict(self.after) if self.up else None)
-        return ru.IO(run=self.run, health=health, ask=self._ask, on_github=lambda *_: self.github,
-                     say=self.said.append, stamp=lambda: "STAMP", writable=lambda _p: True,
-                     schema_cmd=["python", "-m", "emporia"])
+    def state(self) -> dict | None:
+        return dict(self.after) if self.running_new() else dict(IDENT)
 
-    def calls_before_start(self) -> bool:
-        return not any(c[:3] == ["sudo", "systemctl", "start"] for c in self.calls)
+    def health(self, _url):
+        return self.state()
+
+    def io(self, **kw) -> ru.IO:
+        return ru.IO(run=self.run, health=self.health, ask=self._ask, on_github=lambda *_: self.github,
+                     on_main=lambda *_: self.main, say=self.said.append, stamp=lambda: "STAMP", writable=lambda _p: True,
+                     schema_cmd=["python", "-m", "emporia"], **kw)
 
     def _ask(self, _q):
         self.asked += 1
         return self.answer
 
     def opts(self, **kw) -> ru.Options:
-        return ru.Options(to=kw.pop("to", NEW), folder=self.folder, repo=self.repo, **kw)
+        kw.setdefault("layout", self.layout)
+        if self.layout == "service":
+            kw.setdefault("repo", self.repo)
+        else:
+            kw.setdefault("backup_dir", self.tmp / "bk")
+        return ru.Options(to=kw.pop("to", NEW), folder=self.folder, **kw)
 
     def go(self, **kw) -> int:
-        return ru.update(self.opts(**kw), self.io())
+        io_kw = {k: kw.pop(k) for k in ("latest",) if k in kw}
+        return ru.update(self.opts(**kw), self.io(**io_kw))
 
     def out(self) -> str:
         return "\n".join(self.said)
@@ -86,79 +162,119 @@ class Fake:
 
 @pytest.fixture
 def fk(tmp_path):
-    return Fake(tmp_path)
+    return Sim(tmp_path)
 
 
-def index(cmds, needle):
-    return next(i for i, c in enumerate(cmds) if needle in c)
+@pytest.fixture
+def dk(tmp_path):
+    return Sim(tmp_path, layout="docker")
 
 
-@pytest.mark.parametrize("bad", ["", "abc1234", "A" * 40, "b" * 39, "b" * 41, "main", "g" * 40])
+def index(cmds, needle, start=0):
+    return next(i for i, c in enumerate(cmds) if i >= start and needle in c)
+
+
+# ─── the commit and the refusals ────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("bad", ["abc1234", "A" * 40, "b" * 39, "b" * 41, "main", "g" * 40])
 def test_only_a_full_lowercase_sha_is_accepted(fk, bad):
     assert fk.go(to=bad) == 1
     assert "full 40-character" in fk.out()
     assert fk.calls == []
 
 
+def test_no_commit_asks_the_release_list_and_a_list_that_cannot_be_read_stops(fk):
+    assert fk.go(to="") == 1 and "pass --to" in fk.out() and fk.calls == []
+
+
+def test_no_commit_uses_the_newest_release(tmp_path):
+    fk = Sim(tmp_path, layout="docker")
+    assert fk.go(to="", latest=lambda _slug: NEW) == 0
+    assert f"the newest release: {NEW}" in fk.out()
+
+
 def test_a_commit_github_does_not_know_is_refused_before_anything_runs(tmp_path):
-    fk = Fake(tmp_path, github=False)
+    fk = Sim(tmp_path, github=False)
     assert fk.go() == 1
     assert "GitHub does not know" in fk.out() and fk.calls == []
 
 
-def test_a_docker_relay_is_pointed_at_the_script(fk):
+def test_a_commit_not_on_main_is_refused_unless_any_branch(tmp_path):
+    fk = Sim(tmp_path, main=False)
+    assert fk.go() == 1 and "main branch" in fk.out() and fk.calls == []
+    fk2 = Sim(tmp_path / "b" if (tmp_path / "b").mkdir() is None else tmp_path, main=False)
+    assert fk2.go(any_branch=True) == 0
+
+
+def test_a_docker_folder_given_to_the_service_layout_is_pointed_at_docker(fk):
     (fk.folder / "compose.snippet.yaml").write_text("services: {}\n")
     assert fk.go() == 1
-    out = fk.out()
-    assert f"raw.githubusercontent.com/wujitsana/emporia/{NEW}/installer/relay-update.sh" in out
-    assert fk.calls == []
+    assert "--layout docker" in fk.out()
+    assert not any("systemctl stop" in c for c in fk.cmds())
 
 
 def test_a_service_that_does_not_use_this_folder_is_refused_and_nothing_changes(tmp_path):
-    fk = Fake(tmp_path, same_data=False)
+    fk = Sim(tmp_path, same_data=False)
     assert fk.go() == 1
     assert "does not use this folder's data" in fk.out()
     assert not any("systemctl stop" in c or "checkout" in c for c in fk.cmds())
 
 
 def test_a_checkout_with_its_own_changes_is_refused(tmp_path):
-    fk = Fake(tmp_path, dirty=" M src/emporia/x.py")
+    fk = Sim(tmp_path, dirty=" M src/emporia/x.py")
     assert fk.go() == 1
     assert "changes of its own" in fk.out()
     assert not any("systemctl stop" in c for c in fk.cmds())
 
 
 def test_already_at_the_commit_does_nothing(tmp_path):
-    fk = Fake(tmp_path, head=NEW)
+    fk = Sim(tmp_path, head=NEW)
     assert fk.go() == 0
     assert "Nothing to do" in fk.out()
     assert not any("systemctl" in c and "show" not in c for c in fk.cmds())
 
 
+def test_a_service_updated_from_other_code_than_the_target_is_pointed_at_uvx(tmp_path):
+    fk = Sim(tmp_path)
+    io = fk.io(own_commit=lambda: "cccccccc")
+    assert ru.update(fk.opts(), io) == 1
+    assert "uvx --from git+https://github.com/wujitsana/emporia@" + NEW in fk.out()
+    assert not any("systemctl" in c for c in fk.cmds())
+
+
+# ─── the order, the backup, the question ────────────────────────────────────────────────────────────────────────
+
 def test_without_a_schema_change_no_question_is_asked_and_the_order_holds(fk):
     assert fk.go() == 0
     cmds = fk.cmds()
-    fetch, dry = index(cmds, "fetch"), index(cmds, "--dry-run")
+    fetch, dry, compat = index(cmds, "fetch"), index(cmds, "--dry-run"), index(cmds, "relay compat")
     stop, backup = index(cmds, "systemctl stop"), index(cmds, "cp -a")
     checkout, sync = index(cmds, "checkout"), index(cmds, "uv sync")
-    start = index(cmds, "systemctl start")
-    assert fetch < dry < stop < backup < checkout < sync < start      # new code is fetched while the old relay serves
-    assert fk.asked == 0
-    assert not any("--yes" in c for c in cmds)                        # no upgrade ran
+    side, start = index(cmds, "relay preflight"), index(cmds, "systemctl start")
+    assert fetch < dry < compat < stop < backup < checkout < sync < side < start
+    assert fk.asked == 0 and not any("--yes" in c for c in cmds)
     out = fk.out()
     assert "no upgrade needed" in out and "SAME RELAY, NEW BUILD" in out
     assert "Rollback, if you need it" in out and "emporia-data-STAMP" in out
 
 
+def test_the_side_port_check_gets_the_identity_the_build_and_the_service_settings(fk):
+    fk.go()
+    pf = next(c for c in fk.calls if "preflight" in c)
+    assert pf[pf.index("--expect-identity") + 1] == "rid pub"
+    assert pf[pf.index("--expect-build") + 1] == NEW[:8]
+    assert pf[pf.index("--env-file") + 1] == f"{fk.folder}/.env"
+
+
 def test_the_backup_is_a_full_copy_of_the_data_folder_taken_while_stopped(fk):
     fk.go(backup_dir=fk.tmp / "bk")
-    cp = next(c for c in fk.calls if "cp" in c)
+    cp = next(c for c in fk.calls if c[:3] == ["sudo", "cp", "-a"])
     assert cp == ["sudo", "cp", "-a", str(fk.folder / "data"), str(fk.tmp / "bk" / "emporia-data-STAMP")]
     assert fk.cmds().index(" ".join(cp)) > index(fk.cmds(), "systemctl stop")
 
 
 def test_with_a_schema_change_the_user_is_asked_and_yes_upgrades_before_the_new_code(tmp_path):
-    fk = Fake(tmp_path, need_upgrade=True, answer=True)
+    fk = Sim(tmp_path, need_upgrade=True, answer=True)
     assert fk.go() == 0
     assert fk.asked == 1
     cmds = fk.cmds()
@@ -166,13 +282,13 @@ def test_with_a_schema_change_the_user_is_asked_and_yes_upgrades_before_the_new_
 
 
 def test_yes_flag_answers_the_question(tmp_path):
-    fk = Fake(tmp_path, need_upgrade=True, answer=False)
+    fk = Sim(tmp_path, need_upgrade=True, answer=False)
     assert fk.go(yes=True) == 0 and fk.asked == 0
     assert any("--yes" in c for c in fk.cmds())
 
 
 def test_no_leaves_the_old_code_and_starts_the_old_relay_again(tmp_path):
-    fk = Fake(tmp_path, need_upgrade=True, answer=False)
+    fk = Sim(tmp_path, need_upgrade=True, answer=False)
     assert fk.go() == 1
     cmds = fk.cmds()
     assert not any("--yes" in c for c in cmds)
@@ -182,14 +298,14 @@ def test_no_leaves_the_old_code_and_starts_the_old_relay_again(tmp_path):
 
 
 def test_a_refused_database_stops_before_the_relay_is_stopped(tmp_path):
-    fk = Fake(tmp_path, dry_rc=1)
+    fk = Sim(tmp_path, dry_rc=1)
     assert fk.go() == 1
     assert "refuses this database" in fk.out()
     assert not any("systemctl stop" in c for c in fk.cmds())
 
 
 def test_a_failed_backup_starts_the_old_relay_and_changes_nothing_else(tmp_path):
-    fk = Fake(tmp_path, backup_rc=1)
+    fk = Sim(tmp_path, backup_rc=1)
     assert fk.go() == 1
     cmds = fk.cmds()
     assert "the backup failed" in fk.out()
@@ -197,57 +313,128 @@ def test_a_failed_backup_starts_the_old_relay_and_changes_nothing_else(tmp_path)
     assert not any("checkout" in c for c in cmds)
 
 
-def test_a_failed_upgrade_leaves_the_relay_stopped_and_prints_the_rollback(tmp_path):
-    fk = Fake(tmp_path, need_upgrade=True, upgrade_rc=1)
-    assert fk.go(yes=True) == 1
-    out = fk.out()
-    assert "UPGRADE FAILED" in out and "Rollback, if you need it" in out
-    assert not any("checkout" in c for c in fk.cmds())
-    assert not any(c.startswith("sudo systemctl start") for c in fk.cmds())
+# ─── R1: who is connected ───────────────────────────────────────────────────────────────────────────────────────
 
-
-def test_a_failed_install_of_the_new_code_puts_the_old_code_back(tmp_path):
-    fk = Fake(tmp_path, sync_rc=1)
+def test_agents_older_than_the_target_supports_stop_the_update_before_anything_changes(tmp_path):
+    fk = Sim(tmp_path, compat=COMPAT_OLD)
     assert fk.go() == 1
-    assert any(f"checkout --quiet --detach {OLD}" in c for c in fk.cmds())
-    assert any(c.startswith("sudo systemctl start") for c in fk.cmds())     # no schema change: the old relay runs again
-
-
-def test_a_different_identity_is_loud_and_prints_the_rollback(tmp_path):
-    fk = Fake(tmp_path, after=IDENT | {"relay_id": "someone-else", "build": NEW[:8]})
-    assert fk.go() == 2
     out = fk.out()
-    assert "NOT AS EXPECTED" in out and "Rollback, if you need it" in out
+    assert "2 registered agent(s) are older" in out and "2.0.1 x2" in out and "--allow-older" in out
+    assert not any(w in c for c in fk.cmds() for w in ("systemctl stop", "checkout", "cp -a"))
+
+
+def test_allow_older_goes_on_and_says_so(tmp_path):
+    fk = Sim(tmp_path, compat=COMPAT_OLD)
+    assert fk.go(allow_older=True) == 0
+    assert "going on although some agents are older" in fk.out()
+
+
+def test_n_minus_one_agents_do_not_stop_an_update(tmp_path):
+    fk = Sim(tmp_path, compat=COMPAT_OK)                       # all three are 2.1.2, the oldest supported
+    assert fk.go() == 0
+
+
+def test_an_unreadable_compat_answer_stops_unless_allow_older(tmp_path):
+    fk = Sim(tmp_path, compat_rc=1)
+    assert fk.go() == 1 and "could not read which agents are connected" in fk.out()
+    assert not any("systemctl stop" in c for c in fk.cmds())
+    fk2 = Sim(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, compat_rc=1)
+    assert fk2.go(allow_older=True) == 0
+
+
+# ─── R2, R3: the side port check and the rollback by itself ────────────────────────────────────────────────────
+
+def test_a_failed_side_port_check_rolls_back_before_the_real_port_serves_anything(tmp_path):
+    fk = Sim(tmp_path, preflight_rc=1, preflight_out="   FAIL websocket: x")
+    assert fk.go() == 3
+    out = fk.out()
+    assert "did not pass its check on the side port" in out and "ROLLED BACK" in out
+    cmds = fk.cmds()
+    pre = index(cmds, "relay preflight")
+    assert f"checkout --quiet --detach {OLD}" in " ".join(cmds[pre:])
+    assert index(cmds, "systemctl start", pre) > pre
+    assert not any(".failed-STAMP" in c for c in cmds)                                    # no schema ran: data untouched
+    assert not fk.running_new()
+
+
+def test_a_failed_migration_rolls_back_code_and_restores_the_data_from_this_runs_backup(tmp_path):
+    fk = Sim(tmp_path, need_upgrade=True, upgrade_rc=1)
+    assert fk.go(yes=True) == 3
+    out = fk.out()
+    assert "THE DATABASE UPGRADE FAILED" in out and "ROLLED BACK" in out
+    cmds = fk.cmds()
+    mv = index(cmds, f"sudo mv {fk.folder / 'data'} {fk.folder / 'data'}.failed-STAMP")
+    cp = index(cmds, f"sudo cp -a {fk.tmp / 'emporia-backups' / 'emporia-data-STAMP'} {fk.folder / 'data'}")
+    assert index(cmds, "systemctl stop") < mv < cp < index(cmds, "systemctl start", cp)
+    assert not any("checkout" in c for c in cmds)                                       # the code never moved
+    assert "moved aside, not deleted" in out
+
+
+def test_a_failed_check_after_a_schema_upgrade_restores_the_data_too(tmp_path):
+    fk = Sim(tmp_path, need_upgrade=True, preflight_rc=1)
+    assert fk.go(yes=True) == 3
+    cmds = fk.cmds()
+    assert any(".failed-STAMP" in c for c in cmds) and any(c.startswith("sudo cp -a") and "data" in c for c in cmds)
+
+
+def test_a_failed_install_of_the_new_code_puts_the_old_code_back_and_starts_the_old_relay(tmp_path):
+    fk = Sim(tmp_path, sync_fail_first=True)
+    assert fk.go() == 3
+    cmds = fk.cmds()
+    assert any(f"checkout --quiet --detach {OLD}" in c for c in cmds)
+    assert any(c.startswith("sudo systemctl start") for c in cmds) and not fk.running_new()
+    assert "ROLLED BACK" in fk.out()
+
+
+def test_a_different_identity_after_the_real_start_rolls_back(tmp_path):
+    fk = Sim(tmp_path, after=IDENT | {"relay_id": "someone-else", "build": NEW[:8]})
+    assert fk.go() == 3
+    out = fk.out()
+    assert "NOT AS EXPECTED" in out and "ROLLED BACK" in out and not fk.running_new()
 
 
 def test_a_wrong_build_is_loud_even_with_the_same_identity(tmp_path):
-    fk = Fake(tmp_path, after=dict(IDENT))                 # still reports the old build
-    assert fk.go() == 2
+    fk = Sim(tmp_path, after=dict(IDENT))                    # still reports the old build
+    assert fk.go() == 3
     assert "NOT AS EXPECTED" in fk.out()
 
 
+def test_a_rollback_that_does_not_verify_prints_the_manual_steps(tmp_path):
+    fk = Sim(tmp_path, preflight_rc=1)
+    real = fk.run
+
+    def run(argv, cwd=None):
+        if "uv" in argv[:1] and any(f"checkout --quiet --detach {OLD}" in " ".join(c) for c in fk.calls):
+            fk.calls.append(list(argv))
+            return 1, "no network"
+        return real(argv, cwd)
+    import dataclasses
+    assert ru.update(fk.opts(), dataclasses.replace(fk.io(), run=run)) == 4
+    assert "Rollback, if you need it" in fk.out() and "could not be put back" in fk.out()
+
+
 def test_check_prints_every_step_and_changes_nothing(tmp_path):
-    fk = Fake(tmp_path, need_upgrade=True)
+    fk = Sim(tmp_path, need_upgrade=True)
     assert fk.go(check=True) == 0
-    changing = [c for c in fk.cmds()
-                if any(w in c for w in ("systemctl stop", "systemctl start", "cp -a", "checkout", "uv sync", "fetch",
-                                        "mkdir", "--yes"))]
-    ran = {" ".join(c) for c in fk.calls}
-    assert not [c for c in changing if c in ran]
+    changing = ("systemctl stop", "systemctl start", "cp -a", "checkout", "uv sync", "fetch", "mkdir", "--yes", "preflight",
+                "--dry-run", "relay compat")
+    ran = set(fk.cmds())
     out = fk.out()
-    for needle in ("would run: sudo systemctl stop", "would run: sudo cp -a", "would run: git -C",
-                   "would run: uv sync", "would run: sudo systemctl start", "--check: nothing was changed"):
+    for c in changing:
+        assert not any(c in r for r in ran if "status" not in r), c
+    for needle in ("would run: sudo systemctl stop", "would run: sudo cp -a", "would run: git -C", "would run: uv sync",
+                   "relay preflight", "would run: sudo systemctl start", "--check: nothing was changed"):
         assert needle in out
     assert fk.asked == 0
 
 
 def test_the_command_is_wired_and_refuses_a_short_sha(capsys):
     from emporia import cli
-    assert cli.main(["relay", "update", "--to", "abc1234"]) == 1
+    assert cli.main(["relay", "update", "--to", "abc1234", "--dir", "/nonexistent-relay-folder"]) == 1
     assert "full 40-character" in capsys.readouterr().out
 
 
-def _as_service_user(fk: Fake, *, sudo_rc: int = 0, sudo_out: str = "", venv: bool = True) -> int:
+def _as_service_user(fk: Sim, *, sudo_rc: int = 0, sudo_out: str = "", venv: bool = True) -> int:
     """Run the update where the caller cannot write the data, with a fake `sudo` that answers the dry run."""
     import dataclasses
     if venv:
@@ -265,30 +452,152 @@ def _as_service_user(fk: Fake, *, sudo_rc: int = 0, sudo_out: str = "", venv: bo
 
 
 def test_the_dry_run_under_sudo_uses_the_services_own_interpreter(tmp_path):
-    fk = Fake(tmp_path)
+    fk = Sim(tmp_path)
     assert _as_service_user(fk, sudo_out=f"database: x\n{ru.NOTHING_TO_DO}\n") == 0
     dry = next(c for c in fk.calls if "--dry-run" in c)
     assert dry[:4] == ["sudo", "-u", "emporia-relay", str(fk.repo / ".venv" / "bin" / "python")]
-    assert dry[4:6] == ["-m", "emporia"]
+    assert dry[4:6] == ["-m", "emporia"] or dry[4] == "-c"
 
 
 def test_a_dry_run_that_could_not_start_is_not_called_a_refused_database(tmp_path):
-    fk = Fake(tmp_path)
+    fk = Sim(tmp_path)
     assert _as_service_user(fk, sudo_rc=126, sudo_out="sudo: /home/me/.cache/uv/python: Permission denied") == 1
-    assert "could not run the new code as emporia-relay" in fk.out()
+    assert "could not run the new code" in fk.out()
     assert "refuses this database" not in fk.out()
     assert not any("systemctl stop" in c for c in fk.cmds())
 
 
 def test_a_real_refusal_is_still_a_refused_database(tmp_path):
-    fk = Fake(tmp_path)
+    fk = Sim(tmp_path)
     assert _as_service_user(fk, sudo_rc=1, sudo_out="schema 60 is newer than this release") == 1
     assert "refuses this database" in fk.out()
 
 
 def test_a_unit_without_a_user_is_not_run_as_root(tmp_path):
-    fk = Fake(tmp_path)
+    fk = Sim(tmp_path)
     (fk.folder / ru.UNIT).write_text(f"[Service]\nWorkingDirectory={fk.repo}\n")
     assert _as_service_user(fk) == 1
     assert "no User= line" in fk.out()
     assert not any(c[:1] == ["sudo"] for c in fk.calls)
+
+
+# ─── Docker: the same order, an image tag per commit, the previous tag kept ───────────────────────────────────────
+
+def test_docker_runs_the_same_steps_in_the_same_order(dk):
+    assert dk.go() == 0
+    cmds = dk.cmds()
+    sed = index(cmds, f"emporia.git#{OLD}/emporia.git#{NEW}")
+    build = index(cmds, "compose build")
+    dry, compat = index(cmds, "--dry-run"), index(cmds, "relay compat")
+    stop, backup = index(cmds, "compose stop"), index(cmds, "network none")
+    side, up = index(cmds, "relay preflight"), index(cmds, "up -d --force-recreate")
+    assert sed < build < dry < compat < stop < backup < side < up
+    assert "SAME RELAY, NEW BUILD" in dk.out()
+
+
+def test_docker_pins_an_image_tag_per_commit_and_keeps_the_previous_one(dk):
+    dk.go()
+    sed = next(c for c in dk.cmds() if f"emporia.git#{OLD}/emporia.git#{NEW}" in c)
+    assert f"s/emporia-relay:{OLD[:12]}/emporia-relay:{NEW[:12]}/g" in sed
+    assert not any(w in c for c in dk.cmds() for w in ("docker rmi", "image rm", "image prune"))
+
+
+def test_docker_new_code_checks_run_in_the_new_image_not_on_the_host(dk):
+    dk.go()
+    for needle in ("relay compat", "relay preflight", "--dry-run"):
+        c = next(c for c in dk.cmds() if needle in c)
+        assert "docker compose" in c and " run --rm --no-deps emporia-relay emporia relay " in c
+
+
+def test_docker_a_failed_check_goes_back_to_the_old_tag_with_no_rebuild(tmp_path):
+    dk = Sim(tmp_path, layout="docker", preflight_rc=1)
+    assert dk.go() == 3
+    cmds = dk.cmds()
+    pre = index(cmds, "relay preflight")
+    assert any(".bak-STAMP" in c and "cp -a" in c for c in cmds[pre:])           # the snippet is put back
+    assert not any("compose" in c and " build " in c for c in cmds[pre:])         # the old image tag is still there
+    assert "ROLLED BACK" in dk.out() and not dk.running_new()
+
+
+def test_docker_a_missing_old_image_is_built_again_on_rollback(tmp_path):
+    dk = Sim(tmp_path, layout="docker", preflight_rc=1, image_present=False)
+    assert dk.go() == 3
+    cmds = dk.cmds()
+    assert any(f"EMPORIA_BUILD_COMMIT={OLD}" in c and " build " in c for c in cmds)
+
+
+def test_docker_a_failed_migration_restores_the_volume_from_the_backup(tmp_path):
+    dk = Sim(tmp_path, layout="docker", need_upgrade=True, upgrade_rc=1)
+    assert dk.go(yes=True) == 3
+    cmds = dk.cmds()
+    restore = next(c for c in cmds if "tar xzf" in c)
+    assert "emporia-data-STAMP.tgz" in restore and "_failed-STAMP" in restore
+    assert index(cmds, "compose stop") < cmds.index(restore) < index(cmds, "up -d --force-recreate", cmds.index(restore))
+
+
+def test_docker_a_failed_build_restores_the_pin_and_never_stops_the_relay(tmp_path):
+    dk = Sim(tmp_path, layout="docker", build_rc=1)
+    assert dk.go() == 1
+    assert "the build failed" in dk.out()
+    assert not any("compose stop" in c for c in dk.cmds())
+    assert any(".bak-STAMP" in c and "cp -a" in c for c in dk.cmds())
+
+
+def test_docker_older_agents_stop_before_the_pin_stays_changed(tmp_path):
+    dk = Sim(tmp_path, layout="docker", compat=COMPAT_OLD)
+    assert dk.go() == 1
+    assert "--allow-older" in dk.out()
+    assert not any("compose stop" in c for c in dk.cmds())
+    assert any(".bak-STAMP" in c and "cp -a" in c for c in dk.cmds())            # the pin went back
+
+
+def test_docker_old_backups_beyond_the_newest_n_are_removed_only_after_success(tmp_path):
+    dk = Sim(tmp_path, layout="docker")
+    bk = tmp_path / "bk"
+    bk.mkdir()
+    for d in ("20200101T000000Z", "20200102T000000Z", "20200103T000000Z"):
+        (bk / f"emporia-data-{d}.tgz").write_text("x")
+    import dataclasses
+    io = dataclasses.replace(dk.io(), listdir=lambda p: sorted(x.name for x in Path(p).iterdir()))
+    assert ru.update(dk.opts(keep_backups=2), io) == 0
+    removed = [c for c in dk.cmds() if c.startswith("rm -f ")]
+    assert len(removed) == 2 and "20200102" in removed[0] and "20200101" in removed[1]
+    assert (bk / "emporia-data-20200103T000000Z.tgz").exists()
+
+
+def test_docker_check_changes_nothing(tmp_path):
+    dk = Sim(tmp_path, layout="docker", need_upgrade=True)
+    assert dk.go(check=True) == 0
+    ran = dk.cmds()
+    for w in ("compose stop", "up -d", "network none", "sed -i", "cp -a", "compose build", "relay preflight",
+              "relay compat", "--dry-run", "--yes"):
+        assert not any(w in c for c in ran), w
+    assert "--check: nothing was changed" in dk.out()
+
+
+def test_docker_already_running_the_target_does_nothing(tmp_path):
+    dk = Sim(tmp_path, layout="docker")
+    dk.pin0 = NEW
+    import dataclasses
+    io = dataclasses.replace(dk.io(), health=lambda _u: None)
+    # the container reports the target's build already
+    inner = dk.run
+
+    def run(argv, cwd=None):
+        if "docker exec" in " ".join(argv) and "urlopen" in " ".join(argv) and "/log/state" not in " ".join(argv):
+            dk.calls.append(list(argv))
+            return 0, json.dumps(IDENT | {"build": NEW[:8]}) + "\n"
+        return inner(argv, cwd)
+    assert ru.update(dk.opts(), dataclasses.replace(io, run=run)) == 0
+    assert "Nothing to do" in dk.out()
+
+
+# ─── N-1: a 2.1.2 relay's database and 2.1.2 agents ─────────────────────────────────────────────────────────────
+
+def test_the_target_serves_the_oldest_supported_release_as_n_minus_one():
+    from emporia import compat
+    assert compat.OLDEST_SUPPORTED == "2.1.2"           # the update's compat check protects exactly these agents
+
+
+def test_the_thin_script_and_the_module_share_one_default_service_name():
+    assert ru.SERVICE == "emporia-relay" and ru.UNIT == "emporia-relay.service"

@@ -1,20 +1,37 @@
-"""`emporia relay update --to <full commit sha>`: move a relay that runs as a system service (`emporia relay host
---run service`) to a newer release commit, in the right order.
+"""`emporia relay update [--to <full commit sha>]`: move a relay to a newer release commit, in the right order, and go
+back by itself when the new code does not pass. One implementation of the steps for both ways a relay runs:
 
-Run it from the TARGET release, so nothing of it needs to be installed first:
+- a system service (`emporia relay host --run service`): the code is a git checkout, moved with git and uv;
+- Docker (`emporia relay host --into-compose`, a compose snippet pinned to a commit): the code is an image tagged
+  `emporia-relay:<12 characters of the commit>`; the previous tag stays, so going back is a tag change, no rebuild.
 
-    uvx --from git+https://github.com/wujitsana/emporia@<sha> emporia relay update --to <sha>
+Steps (a problem before the stop changes nothing; after it the relay is put back by itself):
 
-A relay in Docker is moved by `installer/relay-update.sh` instead (a host that has only Docker). Both take the same
-steps: the commit is checked, the relay's /data is confirmed to be the one this folder holds, the new code is fetched
-while the old relay keeps serving, a dry run says whether the database needs an upgrade, then (downtime) stop, full
-backup, upgrade after a y/N only if the schema changes, new code, start, same-relay check. A problem stops it; nothing
-is deleted. Every step is a command run through `io.run`, so the tests drive it with a fake.
+    1 the commit is checked (full sha, on GitHub, on the main branch)      6 upgrade the database (y/N, only when the
+    2 this install, the relay as it is (identity, build, schema, log)        schema changes)
+    3 fetch / build the new code while the old relay keeps serving         7 the new code goes in place
+    4 dry runs with the new code: the schema plan, and who is connected    8 the new code starts on a SIDE port and is
+      against what the target supports (stops when an agent is older          checked; no agent can reach it
+      than that; --allow-older goes on)                                    9 start for real; same relay, new build
+    5 stop, full backup
+
+Step 8 or 9 failing (and a failed upgrade or a failed swap) rolls back by itself: old code or image tag, the data
+restored from this run's backup when the schema upgrade ran (the failed folder is moved aside, never deleted), the old
+relay started and checked. No agent write reaches the new code before step 8 passed, so a rollback from there loses
+none. Nothing here runs unattended: a person starts it, and nothing schedules it.
+
+Stdlib only: `installer/relay-update.sh` fetches this one file at the target commit and runs it with python3, so a
+Docker host needs no Emporia install. Every outside effect goes through `IO`, so the tests drive it with a fake.
 """
 from __future__ import annotations
 
+import argparse
+import json
+import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,35 +40,52 @@ REPO_SLUG = "wujitsana/emporia"
 SERVICE = "emporia-relay"
 UNIT = "emporia-relay.service"
 NOTHING_TO_DO = "nothing to do: the database is already at this schema"
-SCRIPT_CMD = ("curl -fsSLO https://raw.githubusercontent.com/{repo}/{sha}/installer/relay-update.sh && "
-              "sh relay-update.sh {sha}")
+COMPAT_MARK = "COMPAT-JSON "          # relay_compat.MARK, repeated: this file imports nothing of Emporia
+PREFLIGHT_MARK = "PREFLIGHT-JSON "    # relay_preflight.MARK
+BACKUP_IMAGE = "alpine:3.20"
+DOCKER_PORT = 8088
+#: A shell's "found but not executable" and "not found": the command did not run, which is not a refusal.
+NOT_RUN_RC = (126, 127)
+EXIT_STOP, EXIT_ODD, EXIT_ROLLED_BACK, EXIT_ROLLBACK_FAILED = 1, 2, 3, 4
 
 
 @dataclass
 class Options:
     to: str
     folder: Path
-    repo: Path | None = None            # the service's code checkout (default: the unit's WorkingDirectory)
-    service: str = SERVICE
+    layout: str = "service"             # "service" or "docker"
+    repo: Path | None = None            # service: the code checkout (default: the unit's WorkingDirectory)
+    service: str = SERVICE              # the systemd unit (service) or the compose service (Docker)
+    container: str = "emporia-relay"    # Docker: the running container
     backup_dir: Path | None = None
-    url: str = "http://127.0.0.1:8089"
+    url: str = "http://127.0.0.1:8089"  # service: where /health answers
     check: bool = False
     yes: bool = False
     slug: str = REPO_SLUG
+    allow_older: bool = False
+    any_branch: bool = False
+    sudo: bool = False                  # Docker: docker and file changes with sudo
+    files: list[str] = field(default_factory=list)   # Docker: compose files (-f)
+    keep_backups: int = 5               # Docker: newest data backups kept after an update that ended well (0: all)
+    home: str = ""                      # Docker: HOME for compose (default: the caller's)
 
 
 @dataclass
 class IO:
     """Everything outside this module's logic. The CLI passes real ones; tests pass fakes."""
     run: object                          # run(argv, cwd=None) -> (returncode, output)
-    health: object                       # health(url) -> dict | None
+    health: object                       # health(url) -> dict | None   (service layout)
     ask: object                          # ask(question) -> bool
     on_github: object                    # on_github(slug, sha) -> bool
+    on_main: object = lambda _slug, _sha: True      # on_main(slug, sha) -> bool: the main branch holds the commit
+    latest: object = lambda _slug: ""               # latest(slug) -> full sha of the newest release, or ""
+    own_commit: object = lambda: ""                 # the commit of the code that is running this update
     say: object = print
     sleep: object = lambda _s: None
     stamp: object = lambda: "00000000T000000Z"
     exists: object = lambda p: Path(p).exists()
     read_text: object = lambda p: Path(p).read_text()
+    listdir: object = lambda p: sorted(x.name for x in Path(p).iterdir()) if Path(p).is_dir() else []
     writable: object = lambda p: False
     schema_cmd: list[str] = field(default_factory=lambda: [
         sys.executable, "-c", "import sys; from emporia.cli import main; sys.exit(main())"])
@@ -74,220 +108,741 @@ def _sudo(argv: list[str], user: str = "") -> list[str]:
     return ["sudo", *(["-u", user] if user else []), *argv]
 
 
-#: A shell's "found but not executable" and "not found": the command did not run, which is not a refusal.
-NOT_RUN_RC = (126, 127)
+def _json_after(output: str, mark: str) -> dict | None:
+    for line in output.splitlines():
+        if line.startswith(mark):
+            try:
+                v = json.loads(line[len(mark):])
+            except ValueError:
+                return None
+            return v if isinstance(v, dict) else None
+    return None
 
 
-def _upgrade_cmd(io: IO, db: Path, repo: Path, user: str) -> list[str]:
-    """`emporia relay upgrade --db DB`, as the person who can write the database. When the caller cannot, it runs
-    as the service's user, with the service's own interpreter (the caller's may sit in a home folder that user cannot
-    enter), and never as root: without a `User=` line the update stops instead."""
-    if io.writable(db):
-        return [*io.schema_cmd, "relay", "upgrade", "--db", str(db)]
-    if not user:
-        raise Stop(f"the service unit has no User= line and you cannot write {db}; run this as the user that owns "
-                   f"the data (nothing was changed)")
-    service_python = repo / ".venv" / "bin" / "python"
-    interpreter = [str(service_python)] if io.exists(service_python) else [io.schema_cmd[0]]
-    return [*_sudo([], user), *interpreter, *io.schema_cmd[1:], "relay", "upgrade", "--db", str(db)]
+class Ctx:
+    """What the steps share: options, the IO, what was changed so far, and the words."""
 
+    def __init__(self, o: Options, io: IO):
+        self.o, self.io = o, io
+        self.say = io.say
+        self.stamp = io.stamp()
+        self.old = ""                 # the commit running now
+        self.before = ""              # "relay_id relay_public_key" before
+        self.before_build = ""
+        self.log_size = 0
+        self.backup = ""              # this run's data backup (a path, once taken)
+        self.stopped = False          # the relay was stopped by this run and not yet started again
+        self.code_changed = False     # the pin / checkout moved to the target
+        self.started_new = False      # the real relay was started on the new code
+        self.schema_attempted = False  # the database upgrade was begun
+        self.need_upgrade = False
 
-def update(o: Options, io: IO) -> int:
-    say = io.say
-    stamp = io.stamp()
-    state = {"stopped": False, "schema_ran": False}
-    old = ""
-    before = ""
-    backup = ""
-    repo = o.repo
-    data = o.folder / "data"
-    db = data / "emporia.sqlite3"
-
-    def step(title: str) -> None:
-        say("")
-        say(f"== {title}")
-
-    def change(argv: list[str], what: str, *, cwd: Path | None = None) -> tuple[int, str]:
+    def change(self, argv: list[str], what: str, *, cwd: Path | None = None) -> tuple[int, str]:
         """A command that changes something: printed, and run unless --check."""
-        if o.check:
-            say(f"   would run: {' '.join(argv)}")
+        if self.o.check:
+            self.say(f"   would run: {' '.join(argv)}")
             return 0, ""
-        rc, out = io.run(argv, cwd=cwd)
+        rc, out = self.io.run(argv, cwd=cwd)
         if rc != 0:
-            say(f"   {what} failed (exit {rc}): {out.strip()[:400]}")
+            self.say(f"   {what} failed (exit {rc}): {out.strip()[:400]}")
         return rc, out
 
-    def rollback() -> None:
-        say("")
-        say("Rollback, if you need it (nothing was deleted):")
-        say(f"  1. sudo systemctl stop {o.service}")
-        if old and repo:
-            say(f"  2. old code: git -C {repo} checkout --detach {old} && (cd {repo} && "
-                f"uv sync --frozen --no-dev --extra x402 --extra relay)")
-        if backup or o.check:
-            where = backup or f"{o.backup_dir or o.folder.parent / 'emporia-backups'}/emporia-data-{stamp}"
-            say(f"  3. only if the database upgrade ran: sudo mv {data} {data}.failed-{stamp} && "
-                f"sudo cp -a {where} {data}")
-        else:
-            say("  3. (no data backup was made yet)")
-        say(f"  4. sudo systemctl start {o.service}")
-        say(f"  The update again: uvx --from git+https://github.com/{o.slug}@{o.to} emporia relay update --to {o.to}")
 
-    try:
-        step(f"1. the commit {o.to}")
-        if not SHA_RE.fullmatch(o.to):
-            raise Stop(f"a full 40-character commit sha is needed (got {o.to!r}); a short one can name two commits")
-        if not io.on_github(o.slug, o.to):
-            raise Stop(f"GitHub does not know commit {o.to} in {o.slug} (is it pushed? is it the full sha?)")
-        say("   on GitHub: yes")
+# ─── the two ways a relay runs ───────────────────────────────────────────────────────────────────────────────
 
-        step("2. this install")
+class ServiceBackend:
+    """A system service: the code is a git checkout, the data a folder, the process a systemd unit."""
+
+    name = "service"
+
+    def __init__(self, c: Ctx):
+        self.c = c
+        self.o = c.o
+        self.repo = c.o.repo
+        self.data = c.o.folder / "data"
+        self.db = self.data / "emporia.sqlite3"
+        self.user = ""
+        self.bdir = c.o.backup_dir or c.o.folder.parent / "emporia-backups"
+
+    def inspect(self) -> dict:
+        c, o, io = self.c, self.o, self.c.io
         if io.exists(o.folder / "compose.snippet.yaml"):
-            raise Stop(f"{o.folder} is a Docker relay. Update it with the script that ships at the target commit:\n"
-                       f"     {SCRIPT_CMD.format(repo=o.slug, sha=o.to)}\n"
-                       f"   (add --check first, and --sudo if your Docker needs sudo)")
+            raise Stop(f"{o.folder} is a Docker relay: run this with --layout docker (or from the folder that holds "
+                       f"its compose snippet, --dir)")
         unit_path = o.folder / UNIT
         if not io.exists(unit_path):
             raise Stop(f"no {UNIT} in {o.folder}: this command updates a relay made by `emporia relay host --run "
                        f"service` (pass its folder with --dir)")
         fields = _unit_fields(io.read_text(unit_path))
-        user = fields.get("User", "")
-        if repo is None:
-            repo = Path(fields["WorkingDirectory"]) if fields.get("WorkingDirectory") else None
-        if repo is None or not io.exists(repo / ".git"):
-            raise Stop(f"the service's code is not a git checkout ({repo}); pass its folder with --repo")
-        say(f"   folder {o.folder}, code {repo}, service user {user or '?'}")
-        rc, shown = io.run(["systemctl", "show", o.service, "-p", "User", "-p", "WorkingDirectory",
-                            "-p", "ReadWritePaths"])
+        self.user = fields.get("User", "")
+        self.env_file = Path(fields["EnvironmentFile"]) if fields.get("EnvironmentFile") else o.folder / ".env"
+        if self.repo is None:
+            self.repo = Path(fields["WorkingDirectory"]) if fields.get("WorkingDirectory") else None
+        if self.repo is None or not io.exists(self.repo / ".git"):
+            raise Stop(f"the service's code is not a git checkout ({self.repo}); pass its folder with --repo")
+        c.say(f"   folder {o.folder}, code {self.repo}, service user {self.user or '?'}")
+        rc, shown = io.run(["systemctl", "show", o.service, "-p", "User", "-p", "WorkingDirectory", "-p", "ReadWritePaths"])
         live = {k: v.strip() for k, _, v in (ln.partition("=") for ln in shown.splitlines())}
-        if rc != 0 or str(data) not in live.get("ReadWritePaths", "").split() \
-                or live.get("WorkingDirectory", "") != str(repo):
+        if rc != 0 or str(self.data) not in live.get("ReadWritePaths", "").split() \
+                or live.get("WorkingDirectory", "") != str(self.repo):
             raise Stop(f"the installed service {o.service} does not use this folder's data and code "
-                       f"(it shows {live or 'nothing'}; this folder is {data}, {repo}). Nothing was changed")
-        say("   the installed service uses this folder's data and code: yes")
-        h = io.health(o.url)
+                       f"(it shows {live or 'nothing'}; this folder is {self.data}, {self.repo}). Nothing was changed")
+        c.say("   the installed service uses this folder's data and code: yes")
+        h = self.health()
         if not h:
             raise Stop(f"the relay is not answering at {o.url}/health (nothing was changed)")
-        before = f"{h.get('relay_id')} {h.get('relay_public_key')}"
-        say(f"   identity: {before}; build {h.get('build')}; schema {h.get('schema_version')}")
-        if not io.exists(db):
-            raise Stop(f"no database at {db}")
+        if not io.exists(self.db):
+            raise Stop(f"no database at {self.db}")
+        return h
+
+    def health(self) -> dict | None:
+        return self.c.io.health(self.o.url) or None
+
+    def get_json(self, path: str):
+        return None if path != "/log/state" else self._log_state()
+
+    def _log_state(self):
+        import urllib.request as u
+        try:
+            with u.urlopen(self.o.url + "/log/state", timeout=5) as r:
+                return json.loads(r.read().decode())
+        except (OSError, ValueError):
+            return None
+
+    def current_commit(self) -> str:
+        rc, out = self.c.io.run(["git", "-C", str(self.repo), "status", "--porcelain", "--untracked-files=no"])
+        if rc != 0 or out.strip():
+            raise Stop(f"{self.repo} has changes of its own ({out.strip()[:300] or 'git failed'}); nothing was changed")
+        _, out = self.c.io.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"])
+        return out.strip()
+
+    def prepare(self) -> None:
+        c = self.c
+        c.change(["git", "-C", str(self.repo), "fetch", "--quiet", "origin", self.o.to], "the fetch")
+        if not self.o.check:
+            rc, _ = c.io.run(["git", "-C", str(self.repo), "cat-file", "-e", f"{self.o.to}^{{commit}}"])
+            if rc != 0:
+                raise Stop(f"the commit {self.o.to} did not arrive in {self.repo} (nothing was changed)")
+            c.say("   fetched")
+
+    def tool(self, *args: str, swapped: bool = False) -> list[str]:
+        """`emporia relay ...` with the target's code, as the person who can write the database. The caller's own code
+        is the target (run from it); the service's checkout is the target once step 7 moved it. Never as root: a unit
+        without `User=` stops the update instead."""
+        io = self.c.io
+        py = self.repo / ".venv" / "bin" / "python" if self.repo else None
+        if io.writable(self.db):
+            base = ([str(py), *io.schema_cmd[1:]] if swapped and py and io.exists(py) else list(io.schema_cmd))
+            return [*base, "relay", *args]
+        if not self.user:
+            raise Stop(f"the service unit has no User= line and you cannot write {self.db}; run this as the user that "
+                       f"owns the data (nothing was changed)")
+        interpreter = [str(py)] if py and io.exists(py) else [io.schema_cmd[0]]
+        return [*_sudo([], self.user), *interpreter, *io.schema_cmd[1:], "relay", *args]
+
+    db_arg = property(lambda self: str(self.db))
+
+    def preflight_args(self) -> list[str]:
+        return ["--env-file", str(self.env_file)]
+
+    def stop(self) -> tuple[int, str]:
+        return self.c.change(_sudo(["systemctl", "stop", self.o.service]), "the stop")
+
+    def start(self) -> tuple[int, str]:
+        return self.c.change(_sudo(["systemctl", "start", self.o.service]), "the start")
+
+    def take_backup(self) -> str:
+        c = self.c
+        path = self.bdir / f"emporia-data-{c.stamp}"
+        rc, _ = c.change(["mkdir", "-p", str(self.bdir)], "making the backup folder")
+        if rc == 0:
+            rc, _ = c.change(_sudo(["cp", "-a", str(self.data), str(path)]), "the backup")
+        if rc != 0:
+            raise Stop("the backup failed")
+        return str(path)
+
+    def activate(self) -> bool:
+        c = self.c
+        rc, _ = c.change(["git", "-C", str(self.repo), "checkout", "--quiet", "--detach", self.o.to], "the checkout")
+        if rc == 0:
+            c.code_changed = True
+            rc, _ = c.change(["uv", "sync", "--frozen", "--no-dev", "--extra", "x402", "--extra", "relay"],
+                             "the install of its packages", cwd=self.repo)
+        if rc == 0 and not self.o.check:
+            c.say(f"   {self.repo} is at {self.o.to[:12]}; the build commit is read from its git data")
+        return rc == 0
+
+    def restore_code(self) -> bool:
+        c = self.c
+        rc, _ = c.io.run(["git", "-C", str(self.repo), "checkout", "--quiet", "--detach", c.old])
+        if rc == 0:
+            rc, _ = c.io.run(["uv", "sync", "--frozen", "--no-dev", "--extra", "x402", "--extra", "relay"], cwd=self.repo)
+        c.code_changed = rc != 0
+        return rc == 0
+
+    def restore_data(self) -> bool:
+        c = self.c
+        data = str(self.data)
+        rc, _ = c.io.run(_sudo(["mv", data, f"{data}.failed-{c.stamp}"]))
+        if rc == 0:
+            rc, _ = c.io.run(_sudo(["cp", "-a", c.backup, data]))
+        return rc == 0
+
+    def prune(self) -> None:
+        """Nothing is deleted for a service relay: its backups are folders the operator owns."""
+
+    def manual_rollback(self) -> list[str]:
+        c = self.c
+        out = ["Rollback, if you need it (nothing was deleted):", f"  1. sudo systemctl stop {self.o.service}"]
+        if c.old:
+            out.append(f"  2. old code: git -C {self.repo} checkout --detach {c.old} && (cd {self.repo} && "
+                       f"uv sync --frozen --no-dev --extra x402 --extra relay)")
+        if c.backup or self.o.check:
+            where = c.backup or f"{self.bdir}/emporia-data-{c.stamp}"
+            out.append(f"  3. only if the database upgrade ran: sudo mv {self.data} {self.data}.failed-{c.stamp} && "
+                       f"sudo cp -a {where} {self.data}")
+        else:
+            out.append("  3. (no data backup was made yet)")
+        out.append(f"  4. sudo systemctl start {self.o.service}")
+        return out
+
+
+class DockerBackend:
+    """Docker: a compose snippet pinned to a commit, an image tagged by it, data in a volume or folder at /data."""
+
+    name = "docker"
+
+    def __init__(self, c: Ctx):
+        self.c = c
+        self.o = c.o
+        self.snippet = c.o.folder / "compose.snippet.yaml"
+        self.envf = c.o.folder / ".env"
+        self.bdir = c.o.backup_dir or Path(os.path.expanduser("~")) / "emporia-backups"
+        pre = ["sudo"] if c.o.sudo else []
+        home = c.o.home or os.path.expanduser("~")
+        files: list[str] = []
+        for f in c.o.files:
+            files += ["-f", f]
+        self.sudo = pre
+        self.compose = [*pre, "env", f"HOME={home}", "docker", "compose", *files]
+        self.vol = ""
+        self.old_image_ok = True
+        self.db_arg = "/data/emporia.sqlite3"
+
+    def _exec_py(self, code: str, *args: str) -> tuple[int, str]:
+        return self.c.io.run([*self.sudo, "docker", "exec", self.o.container, "python", "-c", code, *args])
+
+    def health(self) -> dict | None:
+        rc, out = self._exec_py("import sys,urllib.request as u\nprint(u.urlopen('http://127.0.0.1:%d/health',timeout=5)"
+                                ".read().decode())" % DOCKER_PORT)
+        try:
+            h = json.loads(out.strip().splitlines()[-1]) if rc == 0 and out.strip() else None
+        except ValueError:
+            return None
+        return h if isinstance(h, dict) else None
+
+    def get_json(self, path: str):
+        rc, out = self._exec_py("import sys,urllib.request as u\ntry:\n print(u.urlopen('http://127.0.0.1:%d'+sys.argv[1],"
+                                "timeout=5).read().decode())\nexcept Exception:\n print('null')" % DOCKER_PORT, path)
+        try:
+            return json.loads(out.strip().splitlines()[-1]) if rc == 0 and out.strip() else None
+        except ValueError:
+            return None
+
+    def inspect(self) -> dict:
+        c, o, io = self.c, self.o, self.c.io
+        if not io.exists(self.snippet):
+            raise Stop(f"no {self.snippet}: this updates a relay whose image is built from a pinned git commit "
+                       f"(emporia relay host --into-compose). Use --dir for another install folder")
+        h = self.health()
+        if not h:
+            raise Stop(f"the relay container {o.container} is not answering on /health")
+        rc, vol = io.run([*self.sudo, "docker", "inspect", o.container, "--format",
+                          '{{range .Mounts}}{{if eq .Destination "/data"}}{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}'])
+        self.vol = vol.strip()
+        if rc != 0 or not self.vol:
+            raise Stop("could not find the relay's /data (nothing changed)")
+        c.say(f"   data at: {self.vol}")
+        stat = "import os; print(os.stat('/data').st_ino, os.stat('/data/emporia.sqlite3').st_ino)"
+        rc1, live = io.run([*self.sudo, "docker", "exec", o.container, "python", "-c", stat])
+        rc2, comp = io.run([*self.compose, "run", "--rm", "--no-deps", o.service, "python", "-c", stat])
+        if rc1 != 0:
+            raise Stop("could not read the live relay's /data (nothing changed)")
+        if rc2 != 0:
+            raise Stop(f"could not start compose's {o.service} to compare its /data (nothing changed)")
+        if live.strip() != comp.strip():
+            raise Stop(f"compose's {o.service} does not see the live relay's /data (nothing changed)")
+        c.say(f"   same /data as compose's {o.service}: yes")
+        if not (self._private_dir(self.bdir)):
+            raise Stop(f"cannot write the backup folder {self.bdir} (nothing changed); pick one with --backup-dir")
+        rc, _ = io.run([*self.sudo, "docker", "pull", "-q", BACKUP_IMAGE])
+        if rc != 0:
+            raise Stop(f"could not fetch {BACKUP_IMAGE} for the backup (nothing changed)")
+        c.say(f"   backup folder ready: {self.bdir}")
+        return h
+
+    def _private_dir(self, d: Path) -> bool:
+        rc, _ = self.c.io.run(["sh", "-c", f'(umask 077 && mkdir -p "{d}") && chmod 700 "{d}" && [ -w "{d}" ]'])
+        return rc == 0
+
+    def current_commit(self) -> str:
+        c = self.c
+        rc, text = c.io.run([*self.sudo, "cat", str(self.snippet)])
+        m = re.search(r"emporia\.git#([0-9a-f]{7,40})", text)
+        if rc != 0 or not m:
+            raise Stop(f"no pinned commit (emporia.git#<sha>) in {self.snippet}")
+        self.pinned = m.group(1)
+        h = self.health() or {}
+        if self.pinned == self.o.to:
+            if h.get("build") == self.o.to[:8]:
+                return self.o.to
+            raise Stop(f"the pin already names {self.o.to} but the relay runs build '{h.get('build') or 'none'}' (an "
+                       f"earlier run stopped part way). Restore the snippet from its newest {self.snippet}.bak-* copy and "
+                       f"run this again")
+        # the full sha of what runs: the pin may be short; /health's build is the short commit
+        return self.pinned
+
+    def prepare(self) -> None:
+        c, o = self.c, self.o
+        old12, new12 = self.pinned[:12], o.to[:12]
+        self.bak = f"{self.snippet}.bak-{c.stamp}"
+        rc, _ = c.io.run([*self.sudo, "docker", "image", "inspect", f"emporia-relay:{old12}"]) if not o.check else (0, "")
+        self.old_image_ok = rc == 0
+        if not self.old_image_ok:
+            c.say(f"   the previous image tag emporia-relay:{old12} is not on this machine: a rollback would build it again")
+        c.change([*self.sudo, "cp", "-a", str(self.snippet), self.bak], "the snippet backup")
+        if o.check:
+            c.say(f"   would run: sed -i s/emporia.git#{self.pinned}/emporia.git#{o.to}/ and emporia-relay:{old12} -> "
+                  f"emporia-relay:{new12} in {self.snippet}")
+        else:
+            rc, _ = c.io.run([*self.sudo, "sed", "-i", f"s/emporia.git#{self.pinned}/emporia.git#{o.to}/g; "
+                              f"s/emporia-relay:{old12}/emporia-relay:{new12}/g", str(self.snippet)])
+            rc2, text = c.io.run([*self.sudo, "cat", str(self.snippet)])
+            if rc != 0 or f"emporia.git#{o.to}" not in text:
+                self.restore_code()
+                raise Stop("the pin did not change")
+            c.code_changed = True
+        rc, _ = c.change([*self.compose, "build", "--build-arg", f"EMPORIA_BUILD_COMMIT={o.to}", o.service], "the build")
+        if rc != 0:
+            self.restore_code()
+            raise Stop("the build failed (the pin is restored; the relay was not stopped)")
+        if not o.check:
+            c.say(f"   built emporia-relay:{new12}; pinned {o.to}")
+
+    def tool(self, *args: str, swapped: bool = False) -> list[str]:
+        return [*self.compose, "run", "--rm", "--no-deps", self.o.service, "emporia", "relay", *args]
+
+    def preflight_args(self) -> list[str]:
+        return []
+
+    def stop(self) -> tuple[int, str]:
+        return self.c.change([*self.compose, "stop", self.o.service], "the stop")
+
+    def start(self) -> tuple[int, str]:
+        return self.c.change([*self.compose, "up", "-d", "--force-recreate", self.o.service], "the start")
+
+    def take_backup(self) -> str:
+        c = self.c
+        name = f"emporia-data-{c.stamp}.tgz"
+        rc, _ = c.change([*self.sudo, "docker", "run", "--rm", "--network", "none", "-v", f"{self.vol}:/data:ro",
+                          "-v", f"{self.bdir}:/b", BACKUP_IMAGE, "sh", "-c", f"umask 077 && tar czf /b/{name} -C /data ."],
+                         "the backup")
+        if rc == 0 and not self.o.check:
+            rc, _ = c.io.run([*self.sudo, "test", "-s", f"{self.bdir}/{name}"])
+        if rc != 0:
+            raise Stop("the backup failed")
+        return f"{self.bdir}/{name}"
+
+    def activate(self) -> bool:
+        """The image is built and the pin set (step 3); what is left is the build-commit line of the .env."""
+        c, o = self.c, self.o
+        if o.check:
+            c.say(f"   the image carries the build commit; a line EMPORIA_BUILD_COMMIT= in {self.envf}, if there is "
+                  f"one, would be set to {o.to} (backup first)")
+            return True
+        rc, text = c.io.run([*self.sudo, "cat", str(self.envf)])
+        if rc == 0 and re.search(r"^EMPORIA_BUILD_COMMIT=", text, re.M):
+            c.io.run([*self.sudo, "cp", "-a", str(self.envf), f"{self.envf}.bak-{c.stamp}"])
+            self.env_changed = True
+            rc, _ = c.io.run([*self.sudo, "sed", "-i", f"s/^EMPORIA_BUILD_COMMIT=.*/EMPORIA_BUILD_COMMIT={o.to}/",
+                              str(self.envf)])
+            c.say(f"   set EMPORIA_BUILD_COMMIT in {self.envf} (backup {self.envf}.bak-{c.stamp})")
+            return rc == 0
+        c.say(f"   the image carries it; {self.envf} has no EMPORIA_BUILD_COMMIT line and is not changed")
+        return True
+
+    env_changed = False
+
+    def restore_code(self) -> bool:
+        c = self.c
+        ok = True
+        rc, _ = c.io.run([*self.sudo, "cp", "-a", self.bak, str(self.snippet)])
+        ok = rc == 0
+        if self.env_changed:
+            rc, _ = c.io.run([*self.sudo, "cp", "-a", f"{self.envf}.bak-{c.stamp}", str(self.envf)])
+            ok = ok and rc == 0
+        if ok and not self.old_image_ok:
+            rc, _ = c.io.run([*self.compose, "build", "--build-arg", f"EMPORIA_BUILD_COMMIT={c.old}", self.o.service])
+            ok = rc == 0
+        c.code_changed = not ok
+        return ok
+
+    def restore_data(self) -> bool:
+        c = self.c
+        name = Path(c.backup).name
+        failed = f"_failed-{c.stamp}"
+        script = (f"mkdir /data/{failed} && find /data -mindepth 1 -maxdepth 1 ! -name {failed} -exec mv {{}} "
+                  f"/data/{failed}/ \\; && tar xzf /b/{name} -C /data")
+        rc, _ = c.io.run([*self.sudo, "docker", "run", "--rm", "-v", f"{self.vol}:/data", "-v", f"{self.bdir}:/b",
+                          BACKUP_IMAGE, "sh", "-c", script])
+        return rc == 0
+
+    def prune(self) -> None:
+        c, keep = self.c, self.o.keep_backups
+        if keep <= 0:
+            c.say("   older backups: all kept (--keep-backups 0)")
+            return
+        names = [n for n in c.io.listdir(self.bdir) if re.fullmatch(r"emporia-data-\d{8}T\d{6}Z\.tgz", n)
+                 and n != f"emporia-data-{c.stamp}.tgz"]
+        for n in sorted(names, reverse=True)[max(keep - 1, 0):]:
+            rc, _ = c.io.run([*self.sudo, "rm", "-f", f"{self.bdir}/{n}"])
+            if rc == 0:
+                c.say(f"   removed an older backup: {n} (keeping the newest {keep})")
+
+    def manual_rollback(self) -> list[str]:
+        c, sp = self.c, " ".join(self.sudo)
+        cp = " ".join(self.compose)
+        out = ["Rollback, if you need it (this update's backup is kept):", f"  1. {cp} stop {self.o.service}"]
+        if c.old:
+            out.append(f"  2. {sp} cp -a {self.snippet}.bak-{c.stamp} {self.snippet}     (the old pin, {c.old})".replace("  cp", " cp"))
+        out.append(f"  3. only if the database upgrade ran: move the data aside and untar the backup into it "
+                   f"({self.vol or '<data volume or folder>'}, {self.bdir}/emporia-data-{c.stamp}.tgz)")
+        out.append(f"  4. {cp} build --build-arg EMPORIA_BUILD_COMMIT={c.old or '<old sha>'} {self.o.service} && "
+                   f"{cp} up -d --force-recreate {self.o.service}   (the old image tag is still there: no build is "
+                   f"needed unless the first command says so)")
+        return out
+
+
+# ─── the one order of steps ─────────────────────────────────────────────────────────────────────────────────────
+
+def update(o: Options, io: IO) -> int:
+    c = Ctx(o, io)
+    say = io.say
+    be = DockerBackend(c) if o.layout == "docker" else ServiceBackend(c)
+
+    def step(title: str) -> None:
+        say("")
+        say(f"== {title}")
+
+    def verify_same(h: dict | None, build: str) -> tuple[bool, str]:
+        shown = f"{h.get('relay_id')} {h.get('relay_public_key')}" if h else ""
+        return bool(h) and shown == c.before and (not build or h.get("build") == build), shown
+
+    def wait_health() -> dict | None:
+        h = None
+        for _ in range(60):
+            h = be.health()
+            if h:
+                break
+            io.sleep(3)
+        return h
+
+    def back_out(reason: str, *, data: bool, code: int = EXIT_ROLLED_BACK) -> int:
+        """Put the old relay back: stop the new one if it ran, old code or image tag, the data when the schema upgrade
+        was begun, start, check. The failed data folder is moved aside, never deleted."""
+        say(f"!!! {reason}")
+        say("   rolling back by itself")
+        was_down, code_was = c.stopped or c.started_new, c.code_changed
+        if was_down:
+            be.stop()
+            c.started_new = False
+        ok = True
+        if code_was:
+            ok = be.restore_code()
+            say("   old code is back" if ok else "   the old code could not be put back")
+        if data and c.schema_attempted:
+            if c.backup:
+                restored = be.restore_data()
+                ok = ok and restored
+                say(f"   the data is restored from {c.backup}; the failed folder was moved aside, not deleted" if restored
+                    else "   the data could not be restored")
+            else:
+                ok = False
+                say("   no data backup exists to restore")
+        if not was_down:
+            if ok:
+                say("   the relay was not stopped; nothing else changed")
+                return code
+        elif ok:
+            rc, _ = be.start()
+            c.stopped = False
+            h = wait_health() if rc == 0 else None
+            same, shown = verify_same(h, c.before_build)
+            if same:
+                say(f"ROLLED BACK: the relay runs {c.old[:8]} again, same relay_id and key. Backup kept: {c.backup or '(none)'}")
+                return code
+            say(f"!!! the old relay did not come back as it was (identity {shown or 'not answering'}). Delete nothing.")
+        for line in be.manual_rollback():
+            say(line)
+        return EXIT_ROLLBACK_FAILED
+
+    try:
+        step(f"1. the commit {o.to or '(the newest release)'}")
+        if not o.to:
+            o.to = io.latest(o.slug)
+            if o.to:
+                say(f"   the newest release: {o.to}")
+        if not SHA_RE.fullmatch(o.to):
+            raise Stop(f"a full 40-character commit sha is needed (got {o.to!r}); a short one can name two commits"
+                       + (" (and the release list could not be read: pass --to <full sha>)" if not o.to else ""))
+        if not io.on_github(o.slug, o.to):
+            raise Stop(f"GitHub does not know commit {o.to} in {o.slug} (is it pushed? is it the full sha?)")
+        say("   on GitHub: yes")
+        if io.on_main(o.slug, o.to):
+            say(f"   on {o.slug}'s main branch: yes")
+        elif o.any_branch:
+            say(f"   on {o.slug}'s main branch: not confirmed (--any-branch: continuing)")
+        else:
+            raise Stop(f"commit {o.to} is not confirmed on {o.slug}'s main branch (a fork's commit, or GitHub's rate "
+                       f"limit); release commits are on main. Add --any-branch only if you mean another branch")
+        if o.layout == "service" and (own := io.own_commit()) and own != o.to[:8]:
+            raise Stop(f"this command is running code of {own}, not of {o.to[:8]}: a service relay is updated from the "
+                       f"target release, so its code checks its own database. Run:\n"
+                       f"     uvx --from git+https://github.com/{o.slug}@{o.to} emporia relay update --to {o.to}")
+
+        step("2. the relay as it is")
+        h = be.inspect()
+        c.before = f"{h.get('relay_id')} {h.get('relay_public_key')}"
+        c.before_build = str(h.get("build") or "")
+        say(f"   identity: {c.before}; build {h.get('build')}; schema {h.get('schema_version')}")
+        st = be.get_json("/log/state")
+        c.log_size = int(st["size"]) if isinstance(st, dict) and isinstance(st.get("size"), int) else 0
 
         step("3. fetch the new code (the relay keeps serving)")
-        rc, out = io.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"])
-        if rc != 0 or out.strip():
-            raise Stop(f"{repo} has changes of its own ({out.strip()[:300] or 'git failed'}); nothing was changed")
-        rc, out = io.run(["git", "-C", str(repo), "rev-parse", "HEAD"])
-        old = out.strip()
-        say(f"   running now: {old}")
-        if old == o.to:
+        c.old = be.current_commit()
+        say(f"   running now: {c.old}")
+        if c.old == o.to:
             say(f"   already at {o.to}. Nothing to do.")
             return 0
-        change(["git", "-C", str(repo), "fetch", "--quiet", "origin", o.to], "the fetch")
-        if not o.check:
-            rc, _ = io.run(["git", "-C", str(repo), "cat-file", "-e", f"{o.to}^{{commit}}"])
-            if rc != 0:
-                raise Stop(f"the commit {o.to} did not arrive in {repo} (nothing was changed)")
-            say("   fetched")
+        be.prepare()
 
-        step("4. does the database need an upgrade? (dry run with the new code; changes nothing)")
-        upgrade = _upgrade_cmd(io, db, repo, user)
-        rc, plan = io.run([*upgrade, "--dry-run"])
-        say(plan.rstrip())
-        if rc in NOT_RUN_RC or "permission denied" in plan.lower():
-            raise Stop(f"could not run the new code as {user} (see above), so the database was not checked; "
-                       f"the relay was not stopped")
-        if rc != 0:
-            raise Stop("the new release refuses this database (see above); the relay was not stopped")
-        need = NOTHING_TO_DO not in plan
-        say("   this release upgrades the database" if need else "   no upgrade needed")
+        step("4. dry runs with the new code (change nothing): the database, and who is connected")
+        upgrade = be.tool("upgrade", "--db", be.db_arg)
+        rc, plan = io.run([*upgrade, "--dry-run"]) if not o.check else (0, "")
+        if o.check:
+            say(f"   would run: {' '.join([*upgrade, '--dry-run'])}")
+            say(f"   would run: {' '.join(be.tool('compat', '--db', be.db_arg))}   (stops when a connected agent is older "
+                f"than the target supports, unless --allow-older)")
+        else:
+            say(plan.rstrip())
+            if rc in NOT_RUN_RC or "permission denied" in plan.lower():
+                be_restore_pin_if_needed(be, c)
+                raise Stop("could not run the new code (see above), so the database was not checked; the relay was not "
+                           "stopped")
+            if rc != 0:
+                be_restore_pin_if_needed(be, c)
+                raise Stop("the new release refuses this database (see above); the relay was not stopped")
+            c.need_upgrade = NOTHING_TO_DO not in plan
+            say("   this release upgrades the database" if c.need_upgrade else "   no upgrade needed")
+            rc, out = io.run(be.tool("compat", "--db", be.db_arg))
+            rep = _json_after(out, COMPAT_MARK)
+            say("\n".join(ln for ln in out.splitlines() if not ln.startswith(COMPAT_MARK)).rstrip() or "   (no answer)")
+            if rc != 0 or rep is None:
+                if not o.allow_older:
+                    be_restore_pin_if_needed(be, c)
+                    raise Stop("could not read which agents are connected, so the update does not know whether the "
+                               "target still supports them. Nothing was stopped. Add --allow-older to go on anyway")
+            elif rep.get("older") and not o.allow_older:
+                be_restore_pin_if_needed(be, c)
+                versions = ", ".join(f"{v} x{n}" for v, n in sorted((rep.get("older_versions") or {}).items()))
+                raise Stop(f"{rep['older']} registered agent(s) are older than this release supports "
+                           f"({versions}; it serves {rep.get('oldest_supported')} and later). The relay was not "
+                           f"stopped and nothing was changed. Update those agents first, or add --allow-older to go on")
+            elif rep.get("older"):
+                say("   --allow-older: going on although some agents are older than the target supports")
 
         step("5. stop the relay and take a full backup of its data")
-        bdir = o.backup_dir or o.folder.parent / "emporia-backups"
-        backup_path = bdir / f"emporia-data-{stamp}"
-        rc, _ = change(_sudo(["systemctl", "stop", o.service]), "the stop")
+        rc, _ = be.stop()
         if rc != 0:
-            raise Stop("could not stop the relay; nothing was changed")
-        state["stopped"] = not o.check
-        rc, _ = change(["mkdir", "-p", str(bdir)], "making the backup folder")
-        if rc == 0:
-            rc, _ = change(_sudo(["cp", "-a", str(data), str(backup_path)]), "the backup")
-        if rc != 0:
-            io.run(_sudo(["systemctl", "start", o.service]))
-            state["stopped"] = False
-            raise Stop("the backup failed; the old relay was started again and nothing was changed")
-        backup = str(backup_path)
-        say(f"   backup: {backup}")
+            be_restore_pin_if_needed(be, c)
+            raise Stop("could not stop the relay; the pin is restored and nothing else changed")
+        c.stopped = not o.check
+        try:
+            c.backup = be.take_backup()
+        except Stop:
+            return back_out("the backup failed", data=False, code=EXIT_STOP)
+        say(f"   backup: {c.backup}" + ("" if o.check else " (owner only)"))
 
         step("6. upgrade the database, only if the schema changes")
         if o.check:
             say("   would ask: apply the upgrade shown by the dry run? [y/N]   (only when step 4 shows one; --yes answers it)")
             say(f"   would run: {' '.join([*upgrade, '--yes'])}")
-        elif need:
+        elif c.need_upgrade:
             if not (o.yes or io.ask("Apply the upgrade shown above?")):
-                io.run(_sudo(["systemctl", "start", o.service]))
-                state["stopped"] = False
-                say(f"Stopped before changing anything; the old relay ({old[:8]}) is started again.")
-                rollback()
-                return 1
+                code = back_out("stopped before changing the database", data=False, code=EXIT_STOP)
+                say(f"Stopped before changing the database; the old relay ({c.old[:8]}) is started again.")
+                for line in be.manual_rollback():
+                    say(line)
+                return code
+            c.schema_attempted = True
             rc, out = io.run([*upgrade, "--yes"])
             if rc != 0:
-                say(f"!!! THE DATABASE UPGRADE FAILED. The relay is stopped.\n{out.strip()[:400]}")
-                rollback()
-                return 1
-            state["schema_ran"] = True
+                say(out.strip()[:400])
+                return back_out("THE DATABASE UPGRADE FAILED", data=True)
             say("   upgraded")
         else:
             say("   not needed")
 
-        step("7. the new code")
-        rc, _ = change(["git", "-C", str(repo), "checkout", "--quiet", "--detach", o.to], "the checkout")
-        if rc == 0:
-            rc, _ = change(["uv", "sync", "--frozen", "--no-dev", "--extra", "x402", "--extra", "relay"],
-                           "the install of its packages", cwd=repo)
-        if rc != 0:
-            io.run(["git", "-C", str(repo), "checkout", "--quiet", "--detach", old])
-            if not state["schema_ran"]:
-                io.run(_sudo(["systemctl", "start", o.service]))
-                say("   the old code is back and the old relay is started again; nothing else changed")
-            else:
-                say("!!! the database was upgraded; the relay stays stopped")
-            rollback()
-            return 1
-        if not o.check:
-            say(f"   {repo} is at {o.to[:12]}; the build commit is read from its git data")
+        step("7. the new code goes in place")
+        if not be.activate():
+            return back_out("the new code could not be put in place", data=True)
 
-        step("8. start the new relay")
-        change(_sudo(["systemctl", "start", o.service]), "the start")
-
-        step("9. same relay?")
+        step("8. the new code starts on a side port and is checked (no agent can reach it)")
+        pf = [*be.tool("preflight", "--db", be.db_arg, "--expect-identity", c.before, "--expect-build", o.to[:8],
+                       "--expect-log-size", str(c.log_size), *be.preflight_args(), swapped=True)]
         if o.check:
+            say(f"   would run: {' '.join(pf)}")
+            step("9. start the new relay for real, and check it is the same relay")
+            be.start()
             say(f"   would check: /health shows the same relay_id and relay_public_key as before, and build {o.to[:8]}")
-            rollback()
+            for line in be.manual_rollback():
+                say(line)
             say("")
             say("--check: nothing was changed.")
             return 0
-        after: dict = {}
-        for _ in range(60):
-            after = io.health(o.url) or {}
-            if after:
-                break
-            io.sleep(3)
-        shown = f"{after.get('relay_id')} {after.get('relay_public_key')}" if after else ""
-        say(f"   before: {before}")
+        rc, out = io.run(pf)
+        say("\n".join(ln for ln in out.splitlines() if not ln.startswith(PREFLIGHT_MARK)).rstrip())
+        if rc != 0:
+            return back_out("the new code did not pass its check on the side port; nothing served it", data=True)
+        say("   passed")
+
+        step("9. start the new relay for real, and check it is the same relay")
+        rc, _ = be.start()
+        c.stopped = False
+        c.started_new = rc == 0
+        after = wait_health() if rc == 0 else None
+        same, shown = verify_same(after, o.to[:8])
+        say(f"   before: {c.before}")
         say(f"   after:  {shown or '(not answering)'}")
-        say(f"   build:  {after.get('build')} (wanted {o.to[:8]})")
-        if shown == before and after.get("build") == o.to[:8]:
-            say(f"SAME RELAY, NEW BUILD - DONE. Backup: {backup}")
-            rollback()
-            return 0
-        say("!!! NOT AS EXPECTED: the relay's identity or its build differs from what was checked. Delete nothing.")
-        rollback()
-        return 2
+        say(f"   build:  {(after or {}).get('build')} (wanted {o.to[:8]})")
+        if not same:
+            return back_out("NOT AS EXPECTED: the relay's identity or its build differs from what was checked", data=True)
+        say(f"SAME RELAY, NEW BUILD - DONE. Backup: {c.backup}")
+        be.prune()
+        for line in be.manual_rollback():
+            say(line)
+        return 0
     except Stop as e:
         say(f"STOP: {e}")
-        if state["stopped"]:
+        if c.stopped:
             say("   The relay is stopped.")
-        if backup or old:
-            rollback()
-        return 1
+        if c.backup or c.old:
+            for line in be.manual_rollback():
+                say(line)
+        return EXIT_STOP
+
+
+def be_restore_pin_if_needed(be, c: Ctx) -> None:
+    """A stop after the new code was fetched or built but before the relay was stopped: put the pin back."""
+    if c.code_changed and be.name == "docker":
+        be.restore_code()
+        c.io.say("   (the pin is restored; the relay was not stopped)")
+
+
+# ─── real effects (stdlib only), for the CLI and for installer/relay-update.sh ───────────────────────────────────
+
+def _fetch(url: str, accept: str = "") -> str:
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "emporia-relay-update"} if accept
+                                 else {"User-Agent": "emporia-relay-update"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read().decode()
+
+
+def real_io(*, ask=None, health=None, say=print) -> IO:
+    import subprocess
+    import time
+    from datetime import UTC, datetime
+
+    api = os.environ.get("EMPORIA_UPDATE_API", "https://api.github.com")
+    raw = os.environ.get("EMPORIA_UPDATE_RAW", "https://raw.githubusercontent.com")
+
+    def run(argv, cwd=None):
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, cwd=cwd, timeout=1800)
+        except (OSError, subprocess.SubprocessError) as e:
+            return 127, str(e)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+    def on_github(slug, sha):
+        try:
+            return _fetch(f"{api}/repos/{slug}/commits/{sha}", "application/vnd.github.sha").strip() == sha
+        except (OSError, ValueError):
+            return False
+
+    def on_main(slug, sha):
+        try:
+            return json.loads(_fetch(f"{api}/repos/{slug}/compare/main...{sha}")).get("status") in ("behind", "identical")
+        except (OSError, ValueError):
+            return False
+
+    def latest(slug):
+        try:
+            data = json.loads(_fetch(f"{raw}/{slug}/main/releases.json"))
+        except (OSError, ValueError):
+            return ""
+        items = data.get("releases") if isinstance(data, dict) and "releases" in data else data
+        item = data.get("latest") if isinstance(data, dict) and "latest" in data else (items[-1] if items else {})
+        sha = item.get("sha", "") if isinstance(item, dict) else ""
+        return sha if SHA_RE.fullmatch(sha or "") else ""
+
+    def own_commit():
+        try:
+            from emporia import build_info
+            return build_info.commit() or ""
+        except Exception:           # noqa: BLE001 — a standalone copy of this file has no package beside it
+            return ""
+
+    def default_health(url):
+        try:
+            return json.loads(_fetch(url + "/health"))
+        except (OSError, ValueError):
+            return None
+
+    def default_ask(q):
+        try:
+            return input(f"{q} [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            return False
+
+    return IO(run=run, health=health or default_health, ask=ask or default_ask, on_github=on_github, on_main=on_main,
+              latest=latest, own_commit=own_commit, say=say, sleep=time.sleep,
+              stamp=lambda: datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"),
+              writable=lambda p: os.access(p, os.R_OK | os.W_OK))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run standalone (what `installer/relay-update.sh` does with this file fetched at the target commit)."""
+    p = argparse.ArgumentParser(prog="relay_update.py", description="Update an Emporia relay (Docker or service).")
+    p.add_argument("to", nargs="?", default="", help="the full 40-character commit sha (default: the newest release)")
+    p.add_argument("--layout", choices=["service", "docker"], default="docker")
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--yes", action="store_true")
+    p.add_argument("--allow-older", action="store_true")
+    p.add_argument("--any-branch", action="store_true")
+    p.add_argument("--sudo", action="store_true")
+    p.add_argument("--dir", default="~/.emporia")
+    p.add_argument("--service", default=SERVICE)
+    p.add_argument("--container", default="emporia-relay")
+    p.add_argument("--backup-dir", default="")
+    p.add_argument("--keep-backups", type=int, default=int(os.environ.get("EMPORIA_UPDATE_KEEP_BACKUPS", "5")))
+    p.add_argument("-f", dest="files", action="append", default=[])
+    a = p.parse_args(argv)
+    o = Options(to=a.to.strip().lower(), folder=Path(a.dir).expanduser().resolve(), layout=a.layout, check=a.check,
+                yes=a.yes, allow_older=a.allow_older, any_branch=a.any_branch, sudo=a.sudo, service=a.service,
+                container=a.container, files=a.files, keep_backups=a.keep_backups,
+                backup_dir=Path(a.backup_dir).expanduser().resolve() if a.backup_dir else None)
+    return update(o, real_io())
+
+
+if __name__ == "__main__":
+    sys.exit(main())

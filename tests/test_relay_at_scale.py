@@ -8,7 +8,7 @@
    stalled), and a fan-out's inbox rows are written in one transaction.
 4. Schema 69: the two indexes, on a new database and by `emporia relay upgrade` from 2.1.2's 68.
 5. `relay watch` counts the service events the request lines do not show.
-6. installer/relay-update.sh keeps the newest N data backups after an update that ended well.
+(The relay update's backup pruning is tested with the rest of the update, in test_relay_update.py.)
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ from emporia.plugins.platforms.emporia import tunnel
 from emporia.routes import standing as ST
 from emporia import relay_state
 from tests.emporia_helpers import _register
-from tests.test_relay_update_script import env, run  # noqa: F401  (the fake docker and curl, as a fixture)
 from tests.helpers.http import agent_header as _hdr
 
 
@@ -658,47 +657,3 @@ def test_relay_watch_shows_what_the_operator_could_not_see():
     quiet = relay_watch.summarize([_line(1, "request", status_code=200, path="/x", method="GET",
                                          client_ip="1.1.1.1", request_id="q")], since=timedelta(hours=1), now=NOW)
     assert relay_watch.verdict(quiet, {"ok": True}) == ("all normal", False)
-
-
-# ── 6. relay-update.sh keeps the newest backups ─────────────────────────────────────────────────────────────────
-
-def _old_backups(env) -> Path:  # noqa: F811
-    backups = Path(env[2]["HOME"]) / "emporia-backups"
-    backups.mkdir(mode=0o700)
-    for i in range(7):
-        (backups / f"emporia-data-2026010{i}T000000Z.tgz").write_text("old")
-    (backups / "notes.txt").write_text("not a backup")
-    return backups
-
-
-def test_an_update_that_ended_well_keeps_the_newest_five_backups(env):  # noqa: F811
-    backups = _old_backups(env)
-    p, _ = run(env, NEW_SHA)
-    assert p.returncode == 0, p.stdout + p.stderr
-    names = sorted(x.name for x in backups.iterdir())
-    tgz = [n for n in names if n.endswith(".tgz")]
-    assert len(tgz) == 5 and tgz[:4] == [f"emporia-data-2026010{i}T000000Z.tgz" for i in (3, 4, 5, 6)]
-    assert "notes.txt" in names, "nothing but the data backups is touched"
-    assert backups.stat().st_mode & 0o777 == 0o700
-    assert "removed an older backup" in p.stdout
-
-
-def test_keep_backups_zero_keeps_them_all_and_check_removes_nothing(env):  # noqa: F811
-    backups = _old_backups(env)
-    # the check first: once the relay runs NEW_SHA, the script stops at "already running" before it shows a plan
-    p, _ = run(env, "--check", "--keep-backups", "2", NEW_SHA)
-    assert p.returncode == 0 and len(list(backups.glob("*.tgz"))) == 7 and "keep the newest 2" in p.stdout
-    p, _ = run(env, "--keep-backups", "0", NEW_SHA)
-    assert p.returncode == 0 and len(list(backups.glob("*.tgz"))) == 8
-    before = len(run(env, "--check", NEW_SHA)[1])             # the log holds every run's commands so far
-    p, log = run(env, "--keep-backups", "many", NEW_SHA)
-    assert p.returncode == 1 and "--keep-backups" in p.stderr and len(log) == before, "refused before any command"
-
-
-def test_a_failed_update_removes_no_backup(env):  # noqa: F811
-    backups = _old_backups(env)
-    p, _ = run(env, NEW_SHA, extra={"FAKE_BUILD_RC": "1"})
-    assert p.returncode == 1 and len(list(backups.glob("*.tgz"))) == 7
-
-
-NEW_SHA = "b" * 40
