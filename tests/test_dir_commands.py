@@ -236,7 +236,9 @@ def test_the_docs_program_runs_against_a_relay(tmp_path, monkeypatch, capsys):
     key_dir = made_registered(tmp_path, transport)
     # the process's key reading and the SDK's class-level folder are put back after the run
     monkeypatch.setenv("EMPORIA_KEYS_DIR", os.environ.get("EMPORIA_KEYS_DIR", ""))
-    monkeypatch.setattr(identity, "KEY_DIR", identity.KEY_DIR)
+    # since R1 (dea920e8) `from_dir` no longer assigns `identity.KEY_DIR`: it sets EMPORIA_KEYS_DIR, and a `KEY_DIR` assigned on the module (the
+    # suite's own keys folder) is honored first, so it is taken away for the run and put back by monkeypatch
+    monkeypatch.delattr(identity, "KEY_DIR", raising=False)
     monkeypatch.setattr(EmporiaAgent, "_key_dir", None)
     real = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=Recording(), **{k: v for k, v in kw.items()
