@@ -34,6 +34,8 @@ def home(tmp_path, monkeypatch):
     def no_run(*a, **kw):
         raise AssertionError(f"a host command was run: {a}")
     monkeypatch.setattr(subprocess, "run", no_run)
+    from emporia.cli import common
+    monkeypatch.setattr(common, "_persons_terminal", lambda: True)   # these tests stand in for the person's terminal
     return h
 
 
@@ -171,3 +173,13 @@ def test_the_agent_parser_knows_connect_and_apply():
     args = build_parser().parse_args(["agent", "connect", "cursor", "--apply"])
     assert args.action == "connect" and args.url_or_name == "cursor" and args.apply is True
     assert build_parser().parse_args(["agent", "connect", "cursor"]).apply is False
+
+
+def test_apply_is_the_persons_change(tmp_path, monkeypatch, capsys):
+    """`--apply` outside a person's own terminal (an agent's tool, a script) changes nothing, as `agent init` does."""
+    from emporia.cli import common
+    monkeypatch.setattr(common, "_persons_terminal", lambda: False)
+    before = tree(tmp_path)
+    assert run("claude-code", "--agent", "cn-nobody", "--relay", RELAY, "--apply") == 1
+    assert "a person sets this" in capsys.readouterr().out
+    assert tree(tmp_path) == before

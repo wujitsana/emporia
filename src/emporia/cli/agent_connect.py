@@ -106,6 +106,11 @@ def run(a: argparse.Namespace) -> int:
 
 
 def _apply(a: argparse.Namespace, host: str, folder: Path, needs_init: bool, skill: Path | None) -> int:
+    # `--apply` makes an identity and writes the host's config: a person's change, checked as `agent init` checks it
+    # (it used to call agent_init.run directly, past that check, so only a loaded guard stood in the way).
+    from emporia.cli.common import _person_sets
+    if not _person_sets("agent connect --apply", typed=f"agent connect {host} --agent NAME --relay URL --apply"):
+        return 1
     if needs_init:
         rc = agent_init.run(_init_args(a, host, folder))
         if rc != 0:
