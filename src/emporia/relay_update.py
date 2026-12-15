@@ -108,6 +108,24 @@ def _sudo(argv: list[str], user: str = "") -> list[str]:
     return ["sudo", *(["-u", user] if user else []), *argv]
 
 
+def own_files_fix(folder: Path) -> str:
+    """The one line for a relay whose settings files an earlier setup left root-owned: the operator takes the
+    folder, the `.env` and the snippet, and the `.env` keeps group read for the relay (its group is 10001)."""
+    return (f'sudo chown "$USER" {folder} {folder}/.env {folder}/compose.snippet.yaml '
+            f'&& sudo chmod 640 {folder}/.env')
+
+
+def env_rewrite_cmd(path: str, sed_expr: str, sudo: list[str] | None = None) -> list[str]:
+    """argv that applies a sed expression to `path` and writes the result back INTO the same file (same inode),
+    so its owner, its group (the relay's, 10001) and its mode stay exactly as they were. The new text is made in
+    a temp file beside it first (a failed sed never leaves a half-written file) and the temp is always removed.
+    A rename would not do: an operator who is not in group 10001 cannot give a new file that group, and the
+    relay would stop reading it."""
+    script = ('t=$(mktemp "$1.XXXXXX") || exit 1; sed "$2" "$1" > "$t" && cat "$t" > "$1"; rc=$?; '
+              'rm -f "$t"; exit $rc')
+    return [*(sudo or []), "sh", "-c", script, "sh", path, sed_expr]
+
+
 def _json_after(output: str, mark: str) -> dict | None:
     for line in output.splitlines():
         if line.startswith(mark):
@@ -372,6 +390,12 @@ class DockerBackend:
         if not io.exists(self.snippet):
             raise Stop(f"no {self.snippet}: this updates a relay whose image is built from a pinned git commit "
                        f"(emporia relay host --into-compose). Use --dir for another install folder")
+        if not o.sudo:
+            bad = [str(p) for p in (o.folder, self.snippet, self.envf) if io.exists(p) and not io.writable(p)]
+            if bad:
+                raise Stop(f"you cannot read and write {', '.join(bad)} (an earlier setup left them owned by root). "
+                           f"Take them once, then run this again (nothing was changed):\n     "
+                           f"{own_files_fix(o.folder)}")
         h = self.health()
         if not h:
             raise Stop(f"the relay container {o.container} is not answering on /health")
@@ -482,8 +506,8 @@ class DockerBackend:
         if rc == 0 and re.search(r"^EMPORIA_BUILD_COMMIT=", text, re.M):
             c.io.run([*self.sudo, "cp", "-a", str(self.envf), f"{self.envf}.bak-{c.stamp}"])
             self.env_changed = True
-            rc, _ = c.io.run([*self.sudo, "sed", "-i", f"s/^EMPORIA_BUILD_COMMIT=.*/EMPORIA_BUILD_COMMIT={o.to}/",
-                              str(self.envf)])
+            rc, _ = c.io.run(env_rewrite_cmd(str(self.envf), f"s/^EMPORIA_BUILD_COMMIT=.*/EMPORIA_BUILD_COMMIT={o.to}/",
+                                             self.sudo))
             c.say(f"   set EMPORIA_BUILD_COMMIT in {self.envf} (backup {self.envf}.bak-{c.stamp})")
             return rc == 0
         c.say(f"   the image carries it; {self.envf} has no EMPORIA_BUILD_COMMIT line and is not changed")
@@ -497,7 +521,7 @@ class DockerBackend:
         rc, _ = c.io.run([*self.sudo, "cp", "-a", self.bak, str(self.snippet)])
         ok = rc == 0
         if self.env_changed:
-            rc, _ = c.io.run([*self.sudo, "cp", "-a", f"{self.envf}.bak-{c.stamp}", str(self.envf)])
+            rc, _ = c.io.run([*self.sudo, "cp", f"{self.envf}.bak-{c.stamp}", str(self.envf)])   # in place: keeps group 10001
             ok = ok and rc == 0
         if ok and not self.old_image_ok:
             rc, _ = c.io.run([*self.compose, "build", "--build-arg", f"EMPORIA_BUILD_COMMIT={c.old}", self.o.service])

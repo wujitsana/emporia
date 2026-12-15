@@ -611,3 +611,49 @@ def test_the_service_compat_dry_run_is_stdlib_python3_as_the_service_user_not_th
     assert c[:4] == ["sudo", "-u", "emporia-relay", "python3"] and c[4] == "-c"
     assert c[c.index("--oldest") + 1] == "2.1.2"                 # the target's own floor, from its compat.py
     assert str(fk.repo) not in " ".join(c[:4])                   # never the service's venv
+
+
+# ─── a relay whose settings the operator owns: no sudo, and the .env keeps its group and mode ────────────────────
+
+def test_docker_update_runs_no_sudo_at_all_by_default(tmp_path):
+    dk = Sim(tmp_path, layout="docker")
+    assert dk.go() == 0
+    assert dk.calls and not any("sudo" in c for c in dk.cmds())
+    assert any(c[:1] == ["env"] or "docker compose" in " ".join(c) for c in dk.calls)
+
+
+def test_docker_update_on_root_owned_files_prints_the_chown_line_and_changes_nothing(tmp_path):
+    dk = Sim(tmp_path, layout="docker")
+    io = dk.io()
+    io.writable = lambda p: Path(p).name != ".env"           # the .env is root:10001 640 and this user is not in 10001
+    assert ru.update(dk.opts(), io) == 1
+    out = dk.out()
+    assert f'sudo chown "$USER" {dk.folder} {dk.folder}/.env {dk.folder}/compose.snippet.yaml' in out
+    assert f"sudo chmod 640 {dk.folder}/.env" in out and "you cannot read and write" in out
+    assert not any(w in c for c in dk.cmds() for w in ("sed -i", "compose stop", "up -d", "network none"))
+
+
+def test_the_env_rewrite_keeps_the_same_file_mode_and_group_and_leaves_no_temp(tmp_path):
+    import os
+    import subprocess
+    env = tmp_path / ".env"
+    env.write_text("A=1\nEMPORIA_BUILD_COMMIT=old\nB=2\n")
+    env.chmod(0o640)
+    before = env.stat()
+    argv = ru.env_rewrite_cmd(str(env), "s/^EMPORIA_BUILD_COMMIT=.*/EMPORIA_BUILD_COMMIT=new/")
+    assert "sudo" not in argv and "-i" not in argv
+    assert subprocess.run(argv, capture_output=True, text=True).returncode == 0
+    after = env.stat()
+    assert env.read_text() == "A=1\nEMPORIA_BUILD_COMMIT=new\nB=2\n"
+    assert (after.st_ino, after.st_uid, after.st_gid, after.st_mode) == \
+        (before.st_ino, before.st_uid, before.st_gid, before.st_mode)
+    assert os.stat(env).st_mode & 0o777 == 0o640
+    assert [p.name for p in tmp_path.iterdir()] == [".env"]
+
+
+def test_a_failed_env_rewrite_leaves_the_file_untouched_and_no_temp(tmp_path):
+    import subprocess
+    env = tmp_path / ".env"
+    env.write_text("A=1\n")
+    r = subprocess.run(ru.env_rewrite_cmd(str(env), "this is not sed"), capture_output=True, text=True)
+    assert r.returncode != 0 and env.read_text() == "A=1\n" and [p.name for p in tmp_path.iterdir()] == [".env"]

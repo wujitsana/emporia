@@ -7,7 +7,7 @@
 #   SHA=<full 40-character commit>
 #   curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/$SHA/installer/relay-update.sh
 #   sh relay-update.sh --check $SHA        # prints every step and command; changes nothing
-#   sh relay-update.sh $SHA                # does it (add --sudo if your Docker needs sudo, --yes to skip the schema question)
+#   sh relay-update.sh $SHA                # does it (add --sudo only if your user cannot run docker, --yes to skip the schema question)
 #
 # Run it in the folder of the compose file the relay runs from (add -f FILE once per extra compose file). With no commit it
 # moves to the newest release named in releases.json on main. It stops before changing anything if registered agents are

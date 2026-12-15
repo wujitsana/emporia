@@ -360,10 +360,13 @@ def old_layout(text: str) -> dict | None:
 STAGING_DEFAULT = "$HOME/.hermes/emporia-relay"
 SESSION_NOTE = ("Keep this one terminal for all the steps: D and S stay set in it. In a new terminal, run the "
                 "folder lines again before anything else.")
-COMPOSE_HOME_NOTE = ("If your own Hermes compose file uses ${HOME} in its paths, run compose as sudo HOME=\"$HOME\" "
-                     "docker compose (and the rest of the command) or put absolute paths in that file. This snippet "
-                     "never needs it. Compose needs sudo here: the relay's .env is readable by root and the relay "
-                     "only.")
+COMPOSE_HOME_NOTE = ("No sudo, now or later: the relay's .env is yours (group 10001, mode 640), so your own docker "
+                     "compose reads it, and your own HOME stays in place for any ${HOME} in your Hermes compose "
+                     "file. This snippet never needs HOME.")
+# What makes the operator the owner: the files of the install folder are theirs, the relay's group (read) and
+# the relay's uid (data) keep what only the relay may read. `$USER` and `$(id -g)` expand in the operator's shell.
+OWN = '-o "$USER" -g "$(id -g)"'
+RELAY_GROUP = f'-o "$USER" -g {RELAY_UID}'
 _PROSE = "     "      # prose sits at 5 spaces; commands at 8, so pasting a block never runs prose
 _CMD = "        "
 _DIR_CHECK = ('case "$D$S" in *[!A-Za-z0-9/._-]*) echo "STOP: D or S has a character outside A-Z a-z 0-9 / . _ -";; '
@@ -389,7 +392,7 @@ def _vars_step(host_dir: str, staging: str) -> str:
 
 
 def _subshell(body: list[str], extra: str = "") -> list[str]:
-    return ["(", "set -euo pipefail", ': "${D:?}" "${S:?}"' + extra, *body, ")"]
+    return ["(", "set -euo pipefail", ': "${D:?}" "${S:?}" "${USER:?}"' + extra, *body, ")"]
 
 
 def into_compose_steps(front_door: str, host_dir: str, domain: str,
@@ -419,7 +422,7 @@ def into_compose_steps(front_door: str, host_dir: str, domain: str,
     steps.append(_include_step())
     steps.append("Start it, from the folder of your Hermes compose file (the first build pulls the pinned commit "
                  "from GitHub):\n"
-                 f"        sudo docker compose up -d --build emporia-relay {door}\n"
+                 f"        docker compose up -d --build emporia-relay {door}\n"
                  f"{_PROSE}{COMPOSE_HOME_NOTE}")
     steps.append(f"Check: curl -s https://{domain}/health   (status ok). Then move your agents to it: "
                  f"emporia relay use https://{domain} NAME ...")
@@ -444,35 +447,39 @@ def _include_step() -> str:
 
 
 def _settings_step() -> str:
-    return ("Change a setting later, only this way: edit the relay's .env in the install folder, on the host, with "
-            "sudo, then restart the relay from the folder of your Hermes compose file. (In a new terminal, run the "
-            "folder lines from step 1 first.) The staged copies are gone by then, so there is nothing else to "
-            "re-install:\n" + _cmds(['sudo nano "${D:?}/.env"', "sudo docker compose up -d emporia-relay"]))
+    return ("Change a setting later, only this way: edit the relay's .env in the install folder, on the host, as "
+            "yourself (no sudo: you own it), then restart the relay from the folder of your Hermes compose file. "
+            "(In a new terminal, run the folder lines from step 1 first.) The staged copies are gone by then, so "
+            "there is nothing else to re-install. Use an editor that saves in place, like nano; one that replaces "
+            "the file drops its group 10001, and then sudo chgrp 10001 \"$D/.env\" puts it back:\n"
+            + _cmds(['nano "${D:?}/.env"', "docker compose up -d emporia-relay"]))
 
 
 def _install_step(front_door: str, snippet_name: str) -> str:
     """Copy what the wizard staged into the install folder with owners and modes, check each file
     arrived, and only then remove the staged copies. One subshell: it stops at the first failure."""
     body = [
-        'sudo install -d -o root -g root -m 755 "$D"',
-        f'sudo sed "s#{DIR_PLACEHOLDER}#$D#g" "$S/{snippet_name}" | sudo tee "$D/{SNIPPET}" >/dev/null',
-        f'sudo chmod 644 "$D/{SNIPPET}"',
-        'sudo grep -qF -- "- $D/data:/data" "$D/' + SNIPPET + '" || { echo "STOP: the snippet did not install"; exit 1; }',
-        f'sudo install -o root -g {RELAY_UID} -m 640 "$S/.env" "$D/.env"',
+        f"sudo install -d {OWN} -m 755 \"$D\"",
+        f'sudo sed "s#{DIR_PLACEHOLDER}#$D#g" "$S/{snippet_name}" | sudo install {OWN} -m 644 /dev/stdin "$D/{SNIPPET}"',
+        'grep -qF -- "- $D/data:/data" "$D/' + SNIPPET + '" || { echo "STOP: the snippet did not install"; exit 1; }',
+        f'sudo install {RELAY_GROUP} -m 640 "$S/.env" "$D/.env"',
         f'sudo install -d -o {RELAY_UID} -g {RELAY_UID} -m 700 "$D/data"',
     ]
     staged = ['"$S/.env"', f'"$S/{snippet_name}"']
     if front_door != "tunnel":
-        body.append('sudo install -o root -g root -m 644 "$S/Caddyfile" "$D/Caddyfile"')
-        body.append('sudo test -s "$D/Caddyfile" || { echo "STOP: the Caddyfile did not install"; exit 1; }')
+        body.append(f'sudo install {OWN} -m 644 "$S/Caddyfile" "$D/Caddyfile"')
+        body.append('test -s "$D/Caddyfile" || { echo "STOP: the Caddyfile did not install"; exit 1; }')
         staged.append('"$S/Caddyfile"')
-    body.append('sudo test -s "$D/.env" || { echo "STOP: .env did not install"; exit 1; }')
+    body.append('test -s "$D/.env" || { echo "STOP: .env did not install"; exit 1; }')
     body.append('echo "installed and checked; removing the staged copies"')
     body.append(f"sudo rm -rf -- {' '.join(staged)}")
     body.append('echo "STEP DONE"')
-    return ("Install what the wizard staged into the install folder, outside the Hermes folder, with the right "
-            "owners and modes. It stops at the first failure, and removes the staged copies only after every file "
-            "is checked (Hermes can read and edit its own folder, so it must not hold the relay's files):\n"
+    return ("The one copy-out step. The wizard's files are a staging copy inside the Hermes folder, which only root "
+            "can read, so this needs sudo once. It installs them into the install folder, outside the Hermes folder, "
+            "owned by you: .env is you:10001 mode 640 (you edit it, the relay's group reads it) and the snippet is "
+            "you, 644, so every later docker compose runs as you, with no sudo. It stops at the first failure, and "
+            "removes the staged copies only after every file is checked (Hermes can read and edit its own folder, "
+            "so it must not hold the relay's files):\n"
             + _cmds(_subshell(body)))
 
 
@@ -518,21 +525,20 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
                        f'BEFORE="$(sudo docker exec {relay} python -c "$ID_CMD")"',
                        'echo "before: ${BEFORE:?STOP: could not read the relay id}"']))
     keep = [
-        'sudo install -d -o root -g root -m 755 "$D"',
+        f"sudo install -d {OWN} -m 755 \"$D\"",
         f'sudo install -d -o {RELAY_UID} -g {RELAY_UID} -m 700 "$D/data"',
         '[ -z "$(sudo ls -A "$D/data")" ] || { echo "STOP: $D/data is not empty"; exit 1; }',
-        f'sudo sed "s#{DIR_PLACEHOLDER}#$D#g" "$S/{snippet_name}" | sudo tee "$D/{SNIPPET}" >/dev/null',
-        f'sudo chmod 644 "$D/{SNIPPET}"',
-        'sudo grep -qF -- "- $D/data:/data" "$D/' + SNIPPET + '" || { echo "STOP: the snippet did not install"; exit 1; }',
-        "if sudo grep -qF -e '" + DIR_PLACEHOLDER + "' -e '${HOME}' \"$D/" + SNIPPET + "\"; then "
+        f'sudo sed "s#{DIR_PLACEHOLDER}#$D#g" "$S/{snippet_name}" | sudo install {OWN} -m 644 /dev/stdin "$D/{SNIPPET}"',
+        'grep -qF -- "- $D/data:/data" "$D/' + SNIPPET + '" || { echo "STOP: the snippet did not install"; exit 1; }',
+        "if grep -qF -e '" + DIR_PLACEHOLDER + "' -e '${HOME}' \"$D/" + SNIPPET + "\"; then "
         "echo \"STOP: placeholder left in the snippet\"; exit 1; fi",
-        f'sudo install -o root -g {RELAY_UID} -m 640 "$S/.env" "$D/.env"',
+        f'sudo install {RELAY_GROUP} -m 640 "$S/.env" "$D/.env"',
     ]
     if tunnel:
         keep += [f'sudo install -d -o {CLOUDFLARED_UID} -g {CLOUDFLARED_UID} -m 700 "$D/cloudflared"',
                  f'sudo install -o {CLOUDFLARED_UID} -g {CLOUDFLARED_UID} -m 400 "$S/cloudflared/token" "$D/cloudflared/token"']
     else:
-        keep += ['sudo install -o root -g root -m 644 "$S/Caddyfile" "$D/Caddyfile"']
+        keep += [f'sudo install {OWN} -m 644 "$S/Caddyfile" "$D/Caddyfile"']
     keep += [
         "sudo docker run --rm -v \"$V\":/from:ro -v \"$D\":/to alpine sh -c "
         "'umask 077; tar czf /to/emporia-data-before-move.tgz -C /from .'",
@@ -565,7 +571,7 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
     stage4 = ("Stage 4: start and compare. Run it from the Hermes compose folder (dir= from stage 1), in the same "
               "terminal as stage 1 (BEFORE and ID_CMD must still be set).\n"
               + _cmds(["# ---- Stage 4 ----",
-                       f"sudo HOME=\"$HOME\" docker compose up -d emporia-relay {door}",
+                       f"docker compose up -d emporia-relay {door}",
                        f'AFTER="$(sudo docker exec {relay} python -c "$ID_CMD")"',
                        'echo "before: $BEFORE"; echo "after:  $AFTER"',
                        '[ -n "$BEFORE" ] && [ "$BEFORE" = "$AFTER" ] && echo "SAME RELAY" || echo "NOT THE SAME '
@@ -575,7 +581,7 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
               + f"\n{_PROSE}Expect SAME RELAY, mounts that all start with the install folder, and \"status\":\"ok\" "
                 f"from the public address. Both the relay_id and the public key are compared; a matching "
                 f"relay_url alone proves nothing, so it is not used. To go back before stage 5: undo the compose "
-                f"file edit and run sudo docker compose up -d again; the old volume and the old files are still there.")
+                f"file edit and run docker compose up -d again; the old volume and the old files are still there.")
     gone = (['"${S:?}/.env"', '"${S:?}/cloudflared"'] if tunnel
             else ['"${S:?}/.env"', '"${S:?}/Caddyfile"'])
     gone.append('"${S:?}/' + SNIPPET + '"')
@@ -585,7 +591,7 @@ def move_steps(front_door: str, host_dir: str, domain: str, staging: str, snippe
               + _cmds(["# ---- Stage 5 ----", 'sudo docker volume rm "${V:?}"', "sudo rm -rf -- " + " ".join(gone)])
               + f"\n{_PROSE}In a new terminal V is gone, and stage 1 would now find no named volume: set V by hand to "
                 f"the old volume name that stage 1 printed. After the move, change settings only by editing "
-                f"\"$D/.env\" on the host with sudo, then sudo docker compose up -d emporia-relay (up -d re-reads it; a restart does not).")
+                f"\"$D/.env\" on the host as yourself (nano, no sudo), then docker compose up -d emporia-relay (up -d re-reads it; a restart does not).")
     return [stage0, stage1, stage2, stage3, stage4, stage5]
 
 

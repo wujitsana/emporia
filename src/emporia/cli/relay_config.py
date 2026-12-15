@@ -23,8 +23,8 @@ def cmd_relay_config(args: argparse.Namespace) -> int:
         return 1
     if not env_path.exists() and _is_into_compose_folder(env_path.parent):
         print(f"relay config: {env_path.parent} only stages a relay's files: this relay's settings live on the host, "
-              "in its install folder ($HOME/.emporia unless you chose another). Edit \"$D/.env\" there with sudo, "
-              "then run sudo docker compose up -d emporia-relay. Nothing was written.")
+              "in its install folder ($HOME/.emporia unless you chose another). Edit \"$D/.env\" there as yourself (no sudo), "
+              "then run docker compose up -d emporia-relay. Nothing was written.")
         return 1
     current = installer().harvest_env(env_path.parent) if env_path.exists() else {}
 

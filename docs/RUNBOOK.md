@@ -467,10 +467,12 @@ prints the steps, in order. Pick a front door: a Cloudflare Tunnel (a connector 
 80 and 443. For the tunnel: create or reuse a tunnel, copy only the `eyJ...` token, point the public hostname at
 `http://emporia-relay:8088`, save the token (paste only the token, Enter, then Ctrl-D; never share it).
 For Caddy: an A record, ufw on 22, 80 and 443. Then add the installed snippet to `include:` in your Hermes compose file (absolute path) and run
-`sudo docker compose up -d --build emporia-relay emporia-cloudflared` (or `emporia-caddy`); the snippet needs no
-`HOME`. The relay's files live in `~/.emporia` on the host (settings, secrets, `data/`, the token), outside the Hermes
-folder: the wizard stages them in the profile and the first printed steps install them there and remove the copies.
-Change a setting later by editing `~/.emporia/.env` and `sudo docker compose up -d emporia-relay`. A relay made
+`docker compose up -d --build emporia-relay emporia-cloudflared` (or `emporia-caddy`; no `sudo`, the files are yours);
+the snippet needs no `HOME`. The relay's files live in `~/.emporia` on the host (settings, secrets, `data/`, the token), outside the Hermes
+folder: the wizard stages them in the profile and the first printed step (the one `sudo`) installs them there, owned
+by you (`.env`: you, group 10001, 640), and removes the copies. Change a setting later by editing `~/.emporia/.env`
+and `docker compose up -d emporia-relay`. A relay whose files are root-owned: `sudo chown "$USER" ~/.emporia
+~/.emporia/.env ~/.emporia/compose.snippet.yaml && sudo chmod 640 ~/.emporia/.env`. A relay made
 before this layout: `emporia relay host --move-out --dir <its folder>` prints the move steps
 (deploy-relay.md, "Moving an existing relay out of the Hermes folder"). Behind nginx or Traefik, set `EMPORIA_CLIENT_IP_HEADER` and
 `EMPORIA_TRUSTED_PROXIES`. The relay container gets 1536 MB and 2 CPUs. Full steps, the Cloudflare settings and what is

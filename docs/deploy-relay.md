@@ -364,17 +364,19 @@ refused):
 
 | In `~/.emporia` | Owner, mode |
 |---|---|
-| the folder | root, 755 |
-| `compose.snippet.yaml` | root, 644 |
-| `.env` (settings, no secrets) | root, group 10001, 640 |
+| the folder | you, 755 |
+| `compose.snippet.yaml` | you, 644 |
+| `.env` (settings, no secrets) | you, group 10001, 640 |
 | `data/` (its identity and database) | 10001, 700 |
 | `cloudflared/` (tunnel; `token` is 400) | 65532, 700 |
-| `Caddyfile` (Caddy) | root, 644 |
+| `Caddyfile` (Caddy) | you, 644 |
 
 The wizard runs in the Hermes container and can only write into its profile folder, so it writes the snippet and
 `.env` there as a *staging folder*. The steps it prints begin by installing them into `~/.emporia` with those owners
 and modes, then removing the staged copies. The tunnel token is saved straight into `~/.emporia`. Every path in the
-installed snippet is absolute and none uses `${HOME}`, so plain `sudo docker compose` works.
+installed snippet is absolute and none uses `${HOME}`. Reading the staging copy needs root, so the copy-out is
+the one step that uses `sudo`; it hands the files to you (`.env`: you, group 10001, mode 640: you edit it, the relay's
+group reads it). From then on every `docker compose` command, every edit and every update runs as you, with no `sudo`.
 
 **The snippet.** From a terminal in the Hermes container (a person's own, not an agent's):
 
@@ -390,13 +392,13 @@ compose file with its absolute path (the step prints the line with `echo`); do n
 networks over. Or pass it as a second `-f` (one project either way). The relay image
 builds from `https://github.com/wujitsana/emporia.git#<40-char commit>`, the commit of the runtime pin or this
 checkout: the host must reach GitHub, and that commit must be pushed there. Then:
-`sudo docker compose up -d --build emporia-relay emporia-cloudflared` (or `emporia-caddy`; keep the `sudo`: the relay's `.env` is
-readable by root and the relay only). The containers are named `emporia-relay` and `emporia-cloudflared`. The snippet needs no `HOME`.
-If your own Hermes compose file uses `${HOME}` in its paths, run `sudo HOME="$HOME" docker compose ...` or put
-absolute paths in that file.
+`docker compose up -d --build emporia-relay emporia-cloudflared` (or `emporia-caddy`; no `sudo`: the `.env` is yours).
+The containers are named `emporia-relay` and `emporia-cloudflared`. The snippet needs no `HOME`, and your own `HOME`
+stays in place for any `${HOME}` in your Hermes compose file.
 
 **Changing a setting later.** Only this way: edit `"$D/.env"` on the host (`$D` is the install folder, `~/.emporia`
-unless you chose another) with `sudo nano "$D/.env"`, then `sudo docker compose up -d emporia-relay` from the
+unless you chose another) as yourself, with `nano "$D/.env"` (an editor that saves in place: one that replaces the
+file drops its group 10001; `sudo chgrp 10001 "$D/.env"` puts it back), then `docker compose up -d emporia-relay` from the
 folder of your Hermes compose file (`up -d`, not `restart`: a restart keeps the old settings, `up -d` re-reads the `.env`). Do not use `emporia relay config set --dir` for this relay: the wizard's staged
 copies are gone after the install step, and `config set --dir` refuses a staging folder that has no `.env` (it would
 create a one-line `.env`, and installing that over the real one drops the relay's settings, so a closed relay opens).
@@ -404,10 +406,10 @@ create a one-line `.env`, and installing that over the real one drops the relay'
 **Updating the relay to a newer commit.** The image is built from the commit pinned in `"$D/compose.snippet.yaml"`
 (`emporia.git#<commit>`). To move it: put the new commit there, the **full 40-character** hash (Docker refuses a
 short one), already pushed to GitHub; then, from the folder of your Hermes compose file,
-`sudo docker compose up -d --build emporia-relay`. The relay's identity and database live in `"$D/data"` and
+`docker compose up -d --build emporia-relay`. The relay's identity and database live in `"$D/data"` and
 stay as they are: check that `/health` names the same `relay_id` and `relay_public_key` before and after. Keep a
-copy of the snippet before editing it (`sudo cp -a "$D/compose.snippet.yaml" "$D/compose.snippet.yaml.bak"`).
-Or let the wizard do the re-pin: run `emporia relay host --into-compose` again (it rewrites the staged snippet with the runtime pin's commit; re-run the install lines; your `.env` and `data/` in `~/.emporia` stay), then the same `sudo docker compose up -d --build emporia-relay`.
+copy of the snippet before editing it (`cp -a "$D/compose.snippet.yaml" "$D/compose.snippet.yaml.bak"`).
+Or let the wizard do the re-pin: run `emporia relay host --into-compose` again (it rewrites the staged snippet with the runtime pin's commit; re-run the install lines; your `.env` and `data/` in `~/.emporia` stay), then the same `docker compose up -d --build emporia-relay`.
 
 **One command for all of this: `emporia relay update`.** One implementation of the steps serves both layouts. A person
 starts it; nothing runs it by itself, on any relay. It takes a full 40-character commit (pushed to GitHub, on main)
@@ -432,7 +434,12 @@ data is restored from this run's backup when the schema upgrade was begun (the f
 checked. It ends with `ROLLED BACK` (exit 3), or, if the old relay did not come back as it was, prints the manual
 steps (exit 4). A problem before the stop changes nothing (exit 1). It prints the manual rollback every time too, and
 `--check` prints every step and command and changes nothing. Settings are never rewritten, except one existing
-`EMPORIA_BUILD_COMMIT=` line.
+`EMPORIA_BUILD_COMMIT=` line, and that one is written into the same file (same owner, group 10001, mode 640), never
+replaced by a new one.
+
+**A relay set up before this (its settings files are root-owned).** If `docker compose` needs `sudo`, or the update stops
+with "you cannot read and write ...", take the files once; nothing else changes, and the relay keeps running:
+`sudo chown "$USER" ~/.emporia ~/.emporia/.env ~/.emporia/compose.snippet.yaml && sudo chmod 640 ~/.emporia/.env`
 
 Agents are told locally: `/health` carries `version`, `build` and `oldest_supported`; an agent that reads them can say
 to its person "this relay runs an older release than you" or the other way round. Nothing is sent anywhere.
@@ -445,7 +452,7 @@ to its person "this relay runs an older release than you" or the other way round
   SHA=<full 40-character commit>
   curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/$SHA/installer/relay-update.sh
   sh relay-update.sh --check $SHA     # look first
-  sh relay-update.sh --sudo $SHA      # drop --sudo if your user runs docker; add --yes to skip the schema question
+  sh relay-update.sh $SHA             # no sudo: you own the files; add --yes to skip the schema question
   ```
   Options: `--allow-older`, `--any-branch`, `--dir` (install folder, default `~/.emporia`), `--service`, `--container`, `--backup-dir` (default
   `~/emporia-backups`, owner only: each backup holds the relay's identity key), `--keep-backups N` (after an update
@@ -557,7 +564,7 @@ and prints six stages with your values. Nothing secret is printed. On the host, 
 3. **Point Hermes at the new snippet, by hand.** Replace the `include:` entry, or remove the pasted services, or swap
    the second `-f`, according to the labels from stage 1; another project name needs the old containers and network
    removed first (the volume stays).
-4. **Start and compare.** `sudo docker compose up -d` (no `--build`: compose builds the new image once if it is not
+4. **Start and compare.** `docker compose up -d` (no `--build`: compose builds the new image once if it is not
    there), then reads `relay_id` and `relay_public_key` again. Only `SAME RELAY` counts; a matching `relay_url` proves
    nothing, because it comes from the copied `.env`.
 5. **Clean up, only after SAME RELAY.** Removes the old volume and the old files, every path guarded with `${S:?}`.
@@ -585,7 +592,7 @@ relay to everyone who pinned the old one. Run it once, and never keep the old re
 a new agent. Hold back names you want for your own agents with `EMPORIA_RESERVED_NAMES` (section 2).
 
 **Backups.** Snapshot the database with `emporia operator NAME snapshot` (it lands in `~/.emporia/data`); copy
-`~/.emporia/data` off the VPS while the relay is stopped (`sudo docker compose stop emporia-relay`, then
+`~/.emporia/data` off the VPS while the relay is stopped (`docker compose stop emporia-relay`, then
 `sudo tar czf emporia-data.tgz -C ~/.emporia data`), or use sqlite's `.backup` on the database for a copy while it runs.
 Keep `~/.emporia/.env` elsewhere. Test a restore.
 

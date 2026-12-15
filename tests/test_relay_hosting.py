@@ -157,13 +157,12 @@ def test_the_steps_name_the_commands_the_person_runs():
     steps = steps_of("tunnel")
     assert "Tunnels" in steps and "http://emporia-relay:8088" in steps and "WebSockets" in steps
     assert "starts eyJ" in steps and "Ctrl-D" in steps
-    assert "sudo docker compose up -d --build emporia-relay emporia-cloudflared" in steps and "docker group" not in steps
-    assert "sudo HOME=$HOME docker compose up" not in steps and "sudo HOME=\"$HOME\" docker compose up" not in \
-        [ln.strip() for ln in steps.splitlines() if ln.strip().startswith("sudo")]
+    assert "docker compose up -d --build emporia-relay emporia-cloudflared" in steps and "docker group" not in steps
+    assert "sudo docker compose" not in steps and "sudo HOME" not in steps and "sudo -E docker" not in steps
     caddy = steps_of("caddy")
     assert "ufw allow 22,80,443/tcp" in caddy and "Cloudflare" not in caddy
     assert "EMPORIA_CLIENT_IP_HEADER" in caddy and "EMPORIA_TRUSTED_PROXIES" in caddy
-    assert "sudo install -o root -g root -m 644 \"$S/Caddyfile\" \"$D/Caddyfile\"" in caddy
+    assert 'sudo install -o "$USER" -g "$(id -g)" -m 644 "$S/Caddyfile" "$D/Caddyfile"' in caddy
 
 
 def test_the_first_step_fixes_the_folders_once_and_names_a_one_terminal_rule():
@@ -177,11 +176,11 @@ def test_the_first_step_fixes_the_folders_once_and_names_a_one_terminal_rule():
 
 def test_the_steps_install_with_owners_and_modes_then_remove_the_staged_copies():
     lines = [ln.strip() for ln in steps_of("tunnel").splitlines()]
-    assert 'sudo install -d -o root -g root -m 755 "$D"' in lines
-    assert 'sudo sed "s#__EMPORIA_DIR__#$D#g" "$S/compose.snippet.yaml" | sudo tee "$D/compose.snippet.yaml" >/dev/null' in lines
-    assert 'sudo chmod 644 "$D/compose.snippet.yaml"' in lines
-    assert 'sudo grep -qF -- "- $D/data:/data" "$D/compose.snippet.yaml" || { echo "STOP: the snippet did not install"; exit 1; }' in lines
-    assert 'sudo install -o root -g 10001 -m 640 "$S/.env" "$D/.env"' in lines
+    assert 'sudo install -d -o "$USER" -g "$(id -g)" -m 755 "$D"' in lines
+    assert ('sudo sed "s#__EMPORIA_DIR__#$D#g" "$S/compose.snippet.yaml" | '
+            'sudo install -o "$USER" -g "$(id -g)" -m 644 /dev/stdin "$D/compose.snippet.yaml"') in lines
+    assert 'grep -qF -- "- $D/data:/data" "$D/compose.snippet.yaml" || { echo "STOP: the snippet did not install"; exit 1; }' in lines
+    assert 'sudo install -o "$USER" -g 10001 -m 640 "$S/.env" "$D/.env"' in lines
     assert 'sudo install -d -o 10001 -g 10001 -m 700 "$D/data"' in lines
     assert not any("secrets" in ln for ln in lines)
     assert 'sudo rm -rf -- "$S/.env" "$S/compose.snippet.yaml"' in lines
@@ -189,7 +188,7 @@ def test_the_steps_install_with_owners_and_modes_then_remove_the_staged_copies()
         [ln.strip() for ln in steps_of("caddy").splitlines()]
     # install and verify come before removal
     text = steps_of("tunnel")
-    assert text.index('-m 640 "$S/.env"') < text.index('sudo test -s "$D/.env"') < text.index("sudo rm -rf")
+    assert text.index('-m 640 "$S/.env"') < text.index('test -s "$D/.env"') < text.index("sudo rm -rf")
 
 
 def test_the_token_goes_straight_to_the_install_folder():
@@ -220,7 +219,8 @@ def test_the_include_step_prints_an_absolute_path_command():
 
 def test_the_steps_say_how_to_change_settings_later():
     steps = steps_of("tunnel")
-    assert 'sudo nano "${D:?}/.env"' in steps and "sudo docker compose up -d emporia-relay" in steps
+    assert 'nano "${D:?}/.env"' in steps and "docker compose up -d emporia-relay" in steps
+    assert "sudo nano" not in steps and "sudo docker compose" not in steps
     assert "relay config set" not in steps and "--dir" not in steps and "docker group" not in steps
 
 
@@ -690,7 +690,7 @@ def test_relay_config_set_on_a_staged_folder_points_at_the_host_env_and_has_no_i
     assert cli.main(["relay", "config", "set", "EMPORIA_LABS", "1", "--dir", str(folder)]) == 0
     out = capsys.readouterr().out
     assert "sudo install" not in out and "config set" not in out
-    assert '"$D/.env"' in out and "sudo docker compose up -d emporia-relay" in out
+    assert '"$D/.env"' in out and "docker compose up -d emporia-relay" in out and "sudo docker compose" not in out
 
 
 def test_relay_config_set_refuses_a_staging_folder_with_no_env(tmp_path, capsys, monkeypatch):
@@ -804,3 +804,37 @@ def test_signin_limits_are_settings_with_defaults():
     from emporia import relay_config as rc
     assert rc.BY_NAME["EMPORIA_SIGNIN_PER_AGENT_PER_MINUTE"].default == "20"
     assert rc.BY_NAME["EMPORIA_IP_RATE_SIGNIN_PER_MINUTE"].default == "600"
+
+
+# ─── the operator owns the relay's settings files and runs compose without sudo ─────────────────────────────────
+
+@pytest.mark.parametrize("door", ["tunnel", "caddy"])
+def test_the_generated_snippet_points_at_the_host_folder_never_into_the_hermes_volume(door):
+    spec = snippet(door)
+    relay = spec["services"]["emporia-relay"]
+    assert relay["env_file"] == [f"{INSTALL}/.env"]
+    paths = [str(v) for svc in spec["services"].values() for v in [*svc.get("volumes", []), *svc.get("env_file", [])]]
+    assert paths and not any(".hermes" in p or "${HOME}" in p or "/opt/data" in p for p in paths)
+
+
+@pytest.mark.parametrize("door", ["tunnel", "caddy"])
+def test_the_one_copy_out_step_makes_the_operator_the_owner_with_group_10001_and_mode_640(door):
+    steps = relay_host.into_compose_steps(door, relay_host.INSTALL_DIR, "relay.example.com", STAGING)
+    lines = [ln.strip() for ln in "\n".join(steps).splitlines()]
+    env = [ln for ln in lines if ln.startswith("sudo install") and '"$S/.env"' in ln]
+    assert env == ['sudo install -o "$USER" -g 10001 -m 640 "$S/.env" "$D/.env"']
+    assert not any("-o root" in ln for ln in lines)                      # nothing of the relay's is left root-owned
+    assert any(ln.startswith("sudo install -o \"$USER\"") and "-m 644" in ln and "compose.snippet.yaml" in ln
+               for ln in lines)
+    assert ': "${D:?}" "${S:?}" "${USER:?}"' in lines                      # an empty USER stops the step
+    assert "only root" in steps[1] and "no sudo" in steps[1]
+
+
+def test_no_step_after_the_copy_out_asks_for_sudo_on_compose_or_the_env_file():
+    for name, steps in all_steps():
+        for step in steps:
+            for ln in command_lines(step):
+                if "docker compose" in ln:
+                    assert "sudo" not in ln, f"{name}: {ln}"
+                if ".env" in ln and "$S/.env" not in ln and "rm -rf" not in ln and "test -f" not in ln:
+                    assert not ln.startswith("sudo"), f"{name}: {ln}"
