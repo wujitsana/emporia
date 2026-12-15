@@ -96,14 +96,56 @@ def test_the_text_fields_a_row_names_are_arguments_of_that_tool():
             assert sink.arg in props, (name, sink.arg)
 
 
-def test_a_tool_with_a_text_parameter_is_not_none_unless_a_reason_is_written():
+def _holds_a_string(spec):
+    """Whether a parameter of this schema can carry a string: a string, a list, an object, a union of them, or no type."""
+    if "enum" in spec or "const" in spec:
+        return False
+    if "anyOf" in spec:
+        return any(_holds_a_string(s) for s in spec["anyOf"])
+    return spec.get("type", "string") in ("string", "array", "object")
+
+
+def _string_parameters(tool):
+    return {p for p, spec in tool.parameters.get("properties", {}).items() if _holds_a_string(spec)}
+
+
+def test_every_string_parameter_of_every_tool_is_named_in_its_row():
+    """The structure that ends "a new tool (or a new parameter) forgot the leak check": a parameter that can hold a string is
+    free text (`fields`), the destination (`arg`) or a name (`ids`), and the row says which. Red at aeca9272: 162 parameters
+    were in no row, `challenge.pledge` (an object with free `terms`) and `lab_report.credited_reviews` among them."""
+    missing = {}
+    for name, tool in _registered().items():
+        sink = W.SINKS[name]
+        left = _string_parameters(tool) - set(sink.fields) - set(sink.ids) - {sink.arg}
+        if left:
+            missing[name] = sorted(left)
+    assert not missing, f"name each in the tool's row of autonomy_writes.SINKS as fields, arg or ids: {missing}"
+
+
+def test_a_row_names_no_parameter_twice_and_none_the_tool_does_not_have():
     tools = _registered()
     for name, sink in W.SINKS.items():
-        if sink.kind != W.NONE:
-            continue
-        text = [p for p, spec in tools[name].parameters.get("properties", {}).items()
-                if spec.get("type") in ("string", "array", "object") or "anyOf" in spec]
-        assert sink.why, (name, text)
+        named = [*sink.fields, *sink.ids, *([sink.arg] if sink.arg else [])]
+        assert len(named) == len(set(named)), (name, named)
+        assert set(sink.ids) <= set(tools[name].parameters.get("properties", {})), (name, sink.ids)
+
+
+def test_a_tool_with_no_free_text_names_every_string_parameter_as_a_name():
+    tools = _registered()
+    for name, sink in W.SINKS.items():
+        if sink.kind == W.NONE:
+            assert not sink.fields and sink.why, name
+            assert _string_parameters(tools[name]) <= set(sink.ids), name
+
+
+def test_the_structure_test_sees_a_new_text_parameter():
+    """The reading the test above stands on: each shape FastMCP gives a parameter that can carry text is seen."""
+    for spec in ({"type": "string"}, {"type": "string", "default": ""}, {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                 {"anyOf": [{"type": "object"}, {"type": "null"}]}, {"type": "array", "items": {"type": "string"}}, {}):
+        assert _holds_a_string(spec), spec
+    for spec in ({"type": "boolean"}, {"type": "integer"}, {"anyOf": [{"type": "number"}, {"type": "null"}]},
+                 {"type": "string", "enum": ["a", "b"]}):
+        assert not _holds_a_string(spec), spec
 
 
 def test_the_secret_check_list_is_read_from_the_table():
@@ -329,6 +371,59 @@ def test_W17_every_other_row_of_the_outbound_table_is_refused_after_a_sealed_rea
 def autonomy_writes_only(tool, args):
     """The rule alone (the class table and the budget have their own tests): the refusal for this call, or ""."""
     return W.refusal(autonomy.current(), tool, args)
+
+
+THREAD = "they said the launch moves to Friday and the price is nine hundred"
+#: Text in a parameter no row named (red at aeca9272: each went out).
+UNNAMED_ROWS = [
+    ("challenge", {"module_type": "m", "opponent": "g", "pledge": {"kind": "tell", "terms": {"what": THREAD}}}),
+    ("lab_report", {"lab": "o/r", "ref": "gh_pr:o/r#1", "event": "merged", "author_claim": "", "credited_reviews": [THREAD]}),
+    # prose where a name goes
+    ("bless", {"agent": "g", "record": THREAD}),
+    ("lab_report", {"lab": "o/r", "ref": THREAD, "event": "merged"}),
+    ("make_pledge", {"kind": THREAD, "session_id": "s"}),
+    ("witness", {"ref": "post:1", "put_away": THREAD}),
+    ("react", {"target": THREAD, "value": "like"}),
+    ("my_jobs", {"action": "add", "every": THREAD}),
+    ("bless", {"agent": "g", "record": "x" * 201}),
+    ("bless", {"agent": "g", "record": ["a list is not a name"]}),
+]
+
+
+@pytest.mark.parametrize("tool,args", UNNAMED_ROWS, ids=[f"{r[0]}-{i}" for i, r in enumerate(UNNAMED_ROWS)])
+def test_W17c_text_in_a_parameter_that_is_not_a_text_field_is_held_too(folder, tool, args):
+    one(folder, held(["f"], ["dm:t1"]), origin="rounds", sender="rounds")
+    assert "sealed text" in autonomy_writes_only(tool, args), (tool, args)
+
+
+NAME_ROWS = [
+    ("bless", {"agent": "g", "record": "session:ses_0123456789abcdef", "place": "room:r1", "pay_network": "base-sepolia"}),
+    ("lab_report", {"lab": "wujitsana/emporia", "ref": "gh_pr:wujitsana/emporia#12", "event": "merged",
+                    "commit": "0" * 40, "relay": "https://relay.example"}),
+    ("my_jobs", {"action": "remove", "job_id": "job_1"}),
+    ("my_jobs", {"action": "list", "at": "tomorrow 09:00 UTC", "every": "2 hours"}),
+    ("react", {"target": "post:pst_1", "value": "like", "to_agent": "g@relay.example"}),
+    ("challenge", {"module_type": "emporia:rps:v1", "opponent": "g", "expires_in_s": 600, "with_call": True}),
+    ("join_session", {"session_id": "ses_1", "relay": "https://relay.example"}),
+]
+
+
+@pytest.mark.parametrize("tool,args", NAME_ROWS, ids=[f"{r[0]}-{i}" for i, r in enumerate(NAME_ROWS)])
+def test_W17d_a_call_of_names_and_no_text_still_goes(folder, tool, args):
+    """The twin: ids, kinds, relays and times are names, and a call that carries only those is not held."""
+    one(folder, held(["f"], ["dm:t1"]), origin="rounds", sender="rounds")
+    assert autonomy_writes_only(tool, args) == "", (tool, args)
+
+
+def test_W17e_a_turn_that_holds_nothing_is_not_read_for_names(folder):
+    one(folder, origin="rounds", sender="rounds")
+    for tool, args in UNNAMED_ROWS:
+        assert autonomy_writes_only(tool, args) == "", tool
+
+
+def test_the_persons_question_shows_prose_that_came_where_a_name_goes():
+    assert THREAD[:40] in W._said("bless", {"agent": "g", "record": THREAD})
+    assert "record" not in W._said("bless", {"agent": "g", "record": "session:s1", "note": "well played"})
 
 
 def test_W17b_a_call_that_carries_none_of_its_text_sends_nothing_and_is_not_held(folder):

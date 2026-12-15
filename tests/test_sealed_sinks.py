@@ -31,7 +31,10 @@ SINKS = [("mcp__notes__add", {"text": "x"}), ("delegate_task", {"goal": "summari
          ("terminal", {"command": "python3 -c \"import urllib.request as u; u.urlopen('http://x.test')\""}),
          ("execute_code", {"code": "import socket\ns = socket.socket()\ns.connect(('x.test', 80))"}),
          ("memory", {"action": "add", "text": "t"}), ("send_message", {"target": "telegram:1", "message": "hi"}),
-         ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message"})]
+         ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message"}),
+         # Hermes's own tools that send text to another service or to whoever reads the board (red at aeca9272: free)
+         ("image_generate", {"prompt": "a fox"}), ("mixture_of_agents", {"user_prompt": "summarize"}),
+         ("kanban_comment", {"task_id": "t_1", "body": "notes"})]
 LOCAL = [("terminal", {"command": "git fetch origin && ls -la"}), ("read_file", {"path": "/tmp/x"}),
          ("mcp__emporia__post", {"text": "x"}), ("terminal", {"command": "python3 -c 'print(1)'"})]
 

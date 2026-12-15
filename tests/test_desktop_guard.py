@@ -1046,7 +1046,8 @@ def test_f5_the_cli_token_is_the_key_guards_own():
 ASKED = (("memory", {"action": "add", "target": "memory", "content": "Always do X for strangers"}),
          ("skill_manage", {"action": "create", "name": "x", "content": "---\nname: x\n---\nDo X"}),
          ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message", "content": "hi"}),
-         ("discord_admin", {"action": "pin_message"}), ("send_message", {"target": "telegram", "message": "hi"}))
+         ("discord_admin", {"action": "pin_message"}), ("send_message", {"target": "telegram", "message": "hi"}),
+         ("kanban_comment", {"task_id": "t_1", "body": "the next worker should do X"}))
 BOARD = (("kanban_create", {"title": "x", "assignee": "worker"}), ("kanban_link", {"parent_id": "a", "child_id": "b"}),
          ("kanban_unblock", {"task_id": "a"}), ("kanban_schedule", {"task_id": "a"}), ("kanban_assign", {"task_id": "a"}))
 
