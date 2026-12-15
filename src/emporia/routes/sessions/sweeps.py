@@ -227,6 +227,25 @@ def hold_for_restart(module, s: dict) -> bool:
     return True
 
 
+def _every(fetch, limit: int):
+    """Every row `fetch(limit, after_id)` can give, a page at a time by session id. A table that is held (or whose due round is still open) keeps its `updated_at` sweep after sweep, so
+    a cap on the oldest alone starves every table past the first `limit` of them."""
+    rows = fetch(limit, "")
+    while rows:
+        yield from rows
+        if len(rows) < limit:
+            return        # (an unreadable row the fetch skipped can end it a page early; the next sweep goes on)
+        rows = fetch(limit, max(r["session_id"] for r in rows))
+
+
+def _every_active(module_type: str, limit: int):
+    return _every(lambda n, after: rs.active_sessions_of(module_type, n, after), limit)
+
+
+def _every_idle(before: str, limit: int):
+    return _every(lambda n, after: rs.idle_sessions(before, SERVICE_MODULE, n, after), limit)
+
+
 def rearm_timers(limit: int = 200) -> int:
     """After a start: the in-memory timers a restart lost (a game's clock timer, its wait for a round it cannot read yet)
     for every running table that has them, from what is stored. Returns how many tables it looked at; the sweep does the
@@ -236,7 +255,7 @@ def rearm_timers(limit: int = 200) -> int:
         module = get_interaction_module(module_type)
         if not module.TIMED:
             continue
-        for s in rs.active_sessions_of(module_type, limit):
+        for s in _every_active(module_type, limit):
             try:
                 running.append(s["session_id"])
                 if due_rounds.keeps_to_rounds(module, (s.get("state") or {}).get("metadata")):
@@ -296,7 +315,7 @@ async def sweep_service_deadlines(limit: int = 200) -> dict[str, int]:
         if not module.TIMED:
             continue
         key = "service_timeouts" if module_type == SERVICE_MODULE else "game_timeouts"
-        for s in rs.active_sessions_of(module_type, limit):
+        for s in _every_active(module_type, limit):
             done = await _end_on_time(module, s)
             if done == SKIPPED:
                 counts["skipped"] = counts.get("skipped", 0) + 1
@@ -387,7 +406,7 @@ async def sweep_idle_sessions(limit: int = 200) -> dict[str, int]:
         return counts
     before = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
     capped = (datetime.now(UTC) - timedelta(seconds=rand_game.BEACON_GIVE_UP_S)).isoformat()
-    for s in rs.idle_sessions(before, SERVICE_MODULE, limit):
+    for s in _every_idle(before, limit):
         if _due_pending(s) and str(s.get("updated_at") or "") > capped:
             continue          # a marked table still inside its due round (a time bank can reach past the idle limit): the deadline sweep ends it
         if await _abandon(s, reason=f"no action for {hours:g}h") is not None:

@@ -912,12 +912,15 @@ def _assert_agent_budget(agent_id: str, amount_cents: int) -> None:
         raise HTTPException(402, f"Agent spend limit exceeded: {current + amount_cents}>{MAX_TOTAL_SPEND_CENTS} cents")
 
 
-def active_sessions_of(module_type: str, limit: int = 200) -> list[dict[str, Any]]:
-    """Active sessions of one module, oldest first (P112's deadline sweep)."""
+def active_sessions_of(module_type: str, limit: int = 200, after_id: str | None = None) -> list[dict[str, Any]]:
+    """Active sessions of one module (P112's deadline sweep): oldest first, or, with `after_id` (even ""), the next `limit` by
+    session id past it (the sweep pages through every table that way; a table that is held keeps its `updated_at`, so
+    ordering by it alone would keep the same first `limit` tables in front of every later one)."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT * FROM sessions WHERE module_type = ? AND status = 'active' "
-            "ORDER BY updated_at LIMIT ?", (module_type, limit)).fetchall()
+            + ("ORDER BY updated_at LIMIT ?" if after_id is None else "AND session_id > ? ORDER BY session_id LIMIT ?"),
+            (module_type, limit) if after_id is None else (module_type, after_id, limit)).fetchall()
     out = []
     for r in rows:
         try:
@@ -928,16 +931,18 @@ def active_sessions_of(module_type: str, limit: int = 200) -> list[dict[str, Any
     return out
 
 
-def idle_sessions(before: str, exclude_module: str, limit: int = 200) -> list[dict[str, Any]]:
+def idle_sessions(before: str, exclude_module: str, limit: int = 200, after_id: str | None = None) -> list[dict[str, Any]]:
     """Waiting or active sessions untouched since `before`, oldest first, other
-    than `exclude_module` (P129's idle sweep; service sessions have deadlines)."""
+    than `exclude_module` (P129's idle sweep; service sessions have deadlines). With `after_id`: the next `limit`
+    by session id past it, so the sweep can page through all of them."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             # A purchase waiting for its funding: a half-funded one holds money until the sweep voids it.
             "SELECT * FROM sessions WHERE status IN ('waiting', 'active', 'awaiting_funding') "
             "AND updated_at < ? "
-            "AND module_type != ? ORDER BY updated_at LIMIT ?",
-            (before, exclude_module, limit)).fetchall()
+            "AND module_type != ? "
+            + ("ORDER BY updated_at LIMIT ?" if after_id is None else "AND session_id > ? ORDER BY session_id LIMIT ?"),
+            (before, exclude_module, limit) if after_id is None else (before, exclude_module, after_id, limit)).fetchall()
     return [_session_row_to_dict(r) for r in rows]
 
 
