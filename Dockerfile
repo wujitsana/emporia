@@ -30,6 +30,9 @@ COPY src/ ./src/
 COPY installer/ ./installer/
 # The wheel carries the portable skill (pyproject's force-include): building the package fails without it.
 COPY skills/portable/emporia/ ./skills/portable/emporia/
+# The wheel also carries the neutral guard's files from the plugin (force-include, emporia/guard_files): without them
+# `uv sync` fails and the relay image does not build.
+COPY hermes_plugin/emporia/ ./hermes_plugin/emporia/
 # --extra x402 (P106): eth-account and eth-abi, which the relay's payment checks (x402, Tempo) sign and ABI-encode
 # with. Without them those checks fail at the first paid request. (Escrow is off in this release.)
 # --extra relay: the server-side packages (uvicorn's uvloop/httptools, the
