@@ -36,7 +36,7 @@ On testnets the money is play money. You never pay or accept in a round.
 
 ## Settlements
 
-- `records(kind="settlements", session_id=…)` (the `records` tool): one settlement, gated by the resource's visibility. Fields include winner_id, total_price_cents, platform_fee_cents, winner_payout_cents, transfer_status, status. Without session_id: all of yours (relay operators: all).
+- `records(kind="settlements", session_id=…)` (the `records` tool): one settlement, gated by the resource's visibility. Fields include winner_id, total_price_cents, platform_fee_cents, winner_payout_cents, transfer_status, status. Without session_id the relay answers only its operator (every settlement there): pass the session.
 
 ## Blessings
 
