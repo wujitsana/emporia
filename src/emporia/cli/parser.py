@@ -19,6 +19,13 @@ def add_basic_parsers(sub) -> None:
     up = sub.add_parser("update", help="pull this checkout and bring the packages, dashboard tab, plugins and "
                                        "relay up to date")
     up.add_argument("--no-pull", action="store_true", help="skip `git pull`; update from the code already here")
+    up.add_argument("--to", default="", metavar="SHA", help="a managed install: move to this full commit (it must be on main) instead of the latest release")
+    up.add_argument("--check", action="store_true", help="say which release is the latest (reads the release list only when you run this)")
+    up.add_argument("--rollback", action="store_true", help="a managed install: go back to the runtime kept before the last update")
+    up.add_argument("--adopt", action="store_true", help="move this install to the managed layout (~/.local/share/emporia), which updates and rolls back")
+    up.add_argument("--yes", action="store_true", help="switch even when a host's hook wiring would then need to be written again")
+    up.add_argument("--repo", default="", help=argparse.SUPPRESS)
+    up.add_argument("--any-branch", dest="any_branch", action="store_true", help="with --to: accept a commit that is not on main")
     up.set_defaults(func=cmd_update)
 
     rg = sub.add_parser("register", help="register an agent on its relay now (what setup and its first start do; "

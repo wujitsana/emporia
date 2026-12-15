@@ -29,7 +29,7 @@ def fetch_text(url: str, timeout: float = 20.0) -> str:
         raise NoRelease(f"{url} is not an https address")
     req = urllib.request.Request(url, headers={"User-Agent": "emporia-update", "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:      # noqa: S310 — https only, checked above
+        with urllib.request.urlopen(req, timeout=timeout) as resp:    
             return resp.read(1_000_000).decode("utf-8")
     except (OSError, ValueError) as exc:
         raise NoRelease(f"could not read {url}: {exc}") from exc

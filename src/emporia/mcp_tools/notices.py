@@ -217,6 +217,9 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         from emporia import plugin_notice
         if line := plugin_notice.stale_notice():
             out["notice"] = line          # the plugin moved and this runtime did not: for your person, in one line
+        from emporia import version_line
+        if note := version_line.current():
+            out["version_note"] = note    # this agent against its relay's /health, local only; silent when current
     except Exception:  # noqa: BLE001 — a notice never breaks the look
         pass
     if not out.get("partial"):

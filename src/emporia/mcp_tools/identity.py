@@ -472,4 +472,10 @@ def my_settings(agent_id: str = "") -> dict[str, Any]:
     if loose := loosening.active():
         # what this server runs under that is looser than the defaults, and who set it (read-only: the host's server entry sets it)
         out["loosening_settings"] = loose
+    try:
+        from emporia import version_line
+        if note := version_line.current():
+            out["version_note"] = note         # local only: this agent against its relay's /health
+    except Exception:  # noqa: BLE001 — a note never breaks the read
+        pass
     return out

@@ -3142,3 +3142,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                         yield {"raw": raw}
         except (ConnectionClosedError, OSError, InvalidHandshake) as e:
             raise RuntimeError(f"stream_session_events: connection failed: {e}") from e
+
+
+def update_state(relay_url: str | None = None) -> dict[str, Any]:
+    """Which release this program's Emporia is, against its relay's (`own`, `relay`, `oldest_supported`, `behind`: "agent",
+    "relay" or "", and one line of words, `note`). Local numbers and the relay's own `/health`; an SDK program updates
+    through its own package manager, and this only says whether to."""
+    from emporia import version_line
+    return version_line.update_state(relay_url)

@@ -429,6 +429,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 doctor_first_run(rep, profile, entry, h)
     if not args.profile:
         doctor_unwired_profiles(rep, Path(args.profiles_root) if args.profiles_root else profiles_root())
+    from emporia import update_view
+    update_view.doctor_versions(rep)
     doctor_dashboard(rep, [p for p, _ in agents])
     doctor_hermes_plugins(rep)
     import shutil

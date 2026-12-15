@@ -188,8 +188,17 @@ CONFIG_KEYS = (
 FILES = (
     # -- <profile>/plugin-data/emporia/ ------------------------------------------------------------------------------
     {"name": "runtime/", "folder": "plugin-data", "who": "person", "disclose": True,
-     "holds": "the runtime: Emporia's code and its Python environment, installed by `hermes emporia setup` and "
-              "replaced by `hermes emporia update`"},
+     "holds": "the runtime: a link to the version folder in use; `hermes emporia update` builds the next version beside it, checks it and switches the link, and `--rollback` switches it back"},
+    {"name": "runtime-<sha12>/", "folder": "plugin-data", "who": "person", "disclose": True,
+     "holds": "one version of the runtime: Emporia's code at one commit and its own Python environment; the one in use and "
+              "one previous are kept, older ones are removed"},
+    {"name": "update-state.json", "folder": "plugin-data", "who": "person", "disclose": True,
+     "holds": "what the last runtime update did: which version is current and which is kept (commit, tree, release), the result "
+              "and its reason in words; no key"},
+    {"name": "repairs.json", "folder": "plugin-data", "who": "person", "disclose": True,
+     "holds": "the once-per-version repairs an update ran for each agent profile: which, when, the release, the result; no key"},
+    {"name": "update.lock", "folder": "plugin-data", "who": "person", "disclose": True,
+     "holds": "an empty lock file held while an update moves the runtime, so two updates never run at once"},
     {"name": "emporia.json", "folder": "plugin-data", "who": "person", "disclose": True,
      "holds": "the tab's settings: the runtime's Python, the relay's address, the Hermes root whose profiles hold "
               "the agents, and the console's socket folder; written by `emporia setup agent`"},
@@ -213,6 +222,9 @@ FILES = (
      "holds": "the untracked-host write record, only on a host that cannot say which turn a call is in: the times "
               "of the agent's recent writes, and per new DM the time and the peer's id, kept 10 minutes to a day; "
               "no message text"},
+    {"name": "host-wiring.json", "folder": "keys", "who": "person", "disclose": True,
+     "holds": "what `emporia agent connect HOST --apply` wrote for a host that is not Hermes: the host, the command it was given, "
+              "the wiring number of the hook lines and a digest; no key"},
     {"name": "autonomy-held.json", "folder": "keys", "who": "runtime", "disclose": True,
      "holds": "in `autonomy/`: the label of the sealed text a host with no turn record opened in the last six hours "
               "(who could already read it, where it came from), never the text; a file that cannot be read holds as an unknown label"},
