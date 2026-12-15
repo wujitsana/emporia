@@ -20,9 +20,9 @@ def rows(tmp_path_factory):
     """(home, id, tool, args) for every corpus row that does not walk the disk."""
     worlds = gc.build_worlds(tmp_path_factory.mktemp("conformance"))
     # The whole corpus is 33,048 rows and takes about twelve minutes (run once at release: every row equal in passes 1 and 2); here
-    # every review and everyday row, and every 12th of the generated ones, so the same claim is checked in about a minute.
+    # every review and everyday row, and every 8th of the generated ones (the corpus has about 32,000 of them, so every 12th gave 3,442 calls, under the 4,000 the claim wants).
     templates = [t for i, t in enumerate(x for x in gc.all_templates() if not x["walks"])
-                 if t["kind"] not in ("strings", "matrix") or i % 12 == 0]
+                 if t["kind"] not in ("strings", "matrix") or i % 8 == 0]
     return gc.calls_for(templates, worlds)
 
 
