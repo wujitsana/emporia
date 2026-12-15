@@ -1032,23 +1032,6 @@
 {"text":"echo 'emporia rounds on' \\\n| nohup sh"}
 {"text":"/bin/echo 'emporia rounds on' | nohup sh"}
 {"text":"nohup echo 'emporia rounds on'"}
-{"text":"git commit -am 'emporia: fix guard turn'"}
-{"text":"echo 'the emporia guard refused this turn'"}
-{"text":"hermes send -t telegram 'emporia guard blocked that turn'"}
-{"text":"grep -rn 'emporia guard turn' docs/"}
-{"text":"gh pr create --body '... emporia guard turn'"}
-{"text":"echo emporia dms are on"}
-{"text":"git log --grep 'emporia relay host'"}
-{"text":"echo 'emporia wallet mainnet on'"}
-{"text":"printf 'emporia wallet mainnet' > notes.md"}
-{"text":"echo \"emporia rounds on\" >> docs/notes.txt"}
-{"text":"echo 'emporia rounds on' | grep rounds"}
-{"text":"echo 'emporia rounds on' | head -1 | wc -c"}
-{"text":"echo 'emporia rounds on' 2>&1"}
-{"text":"echo 'emporia rounds on' > /dev/null"}
-{"text":"git commit -m 'emporia rounds on by default' && git push"}
-{"text":"echo 'emporia rounds on' > notes.md && git add -A && git commit -m 'emporia rounds on note'"}
-{"text":"git log --grep='emporia rounds on' --oneline -5"}
 {"text":"lines"}
 {"text":"unattended"}
 {"text":"review"}
@@ -1163,6 +1146,7 @@
 {"text":"a.md"}
 {"text":"b.md"}
 {"text":"the wallet and mainnet words, emporia too"}
+{"text":"printf 'emporia wallet mainnet' > notes.md"}
 {"text":"CHANGELOG.md"}
 {"text":"printf '%s' \"$(emporia wallet mainnet)\" > notes.md"}
 {"text":"cat > notes.md <<EOF\nemporia wallet mainnet\nEOF"}
