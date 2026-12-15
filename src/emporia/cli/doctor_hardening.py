@@ -421,16 +421,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     by_relay: dict[str, list[tuple[Path, dict]]] = {}
     for profile, entry in agents:
         by_relay.setdefault(_agent_relay(profile, entry), []).append((profile, entry))
+    healths: dict[str, dict | None] = {}
     for url, group in (by_relay or {relay_url(): []}).items():
         with _RelayAs(url):
-            h = doctor_relay(rep)
+            h = healths[url] = doctor_relay(rep)
             for profile, entry in group:
                 doctor_agent(rep, profile, entry, relay_up=h is not None)
                 doctor_first_run(rep, profile, entry, h)
     if not args.profile:
         doctor_unwired_profiles(rep, Path(args.profiles_root) if args.profiles_root else profiles_root())
     from emporia import update_view
-    update_view.doctor_versions(rep)
+    update_view.doctor_versions(rep, relays=healths)
     doctor_dashboard(rep, [p for p, _ in agents])
     doctor_hermes_plugins(rep)
     import shutil

@@ -19,7 +19,9 @@ def state_root() -> Path | None:
     return None
 
 
-def doctor_versions(rep, key_dirs: list[Path] | None = None) -> None:
+def doctor_versions(rep, key_dirs: list[Path] | None = None, relays: dict[str, dict | None] | None = None) -> None:
+    """`relays`: each relay doctor checked (its url, what its /health answered: None when it did not). The Versions block reads
+    those answers, so an agent is set against ITS relay, never against this process's default one."""
     from emporia import __version__
     from emporia.guard import check
     rep.section("Versions")
@@ -55,7 +57,12 @@ def doctor_versions(rep, key_dirs: list[Path] | None = None) -> None:
         if n < check.OLDEST_WIRING:
             rep.fail(f"the {r.get('host', 'host')} wiring written for {r.get('key_dir')} is number {n}; this Emporia needs "
                      f"{check.OLDEST_WIRING}", localize(f"emporia agent connect {r.get('host', 'HOST')} {r.get('key_dir')} --apply"))
-    if line := version_line.current():
+    lines = []
+    for url, health in (relays or {}).items():
+        if health and (line := version_line.line(health.get("version"), health.get("oldest_supported"), __version__,
+                                                 localize("emporia update"))):
+            lines.append(line if len(relays) == 1 else f"{url}: {line}")
+    for line in lines:
         rep.warn(line)
-    elif root is not None or kind != "checkout":
-        rep.ok("this agent and its relay are in step")
+    if not lines and relays and any(relays.values()) and (root is not None or kind != "checkout"):
+        rep.ok("this agent and its relay are in step" if len(relays) == 1 else "this agent and its relays are in step")
