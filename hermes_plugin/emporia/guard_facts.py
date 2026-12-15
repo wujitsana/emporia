@@ -222,6 +222,9 @@ FILES = (
      "holds": "the untracked-host write record, only on a host that cannot say which turn a call is in: the times "
               "of the agent's recent writes, and per new DM the time and the peer's id, kept 10 minutes to a day; "
               "no message text"},
+    {"name": "held-notices.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
+     "holds": "the notices still held for a live turn (the notice and how long it has waited), kept so the adapter that replaces "
+              "this one offers them; removed when nothing is held"},
     {"name": "host-wiring.json", "folder": "keys", "who": "person", "disclose": True,
      "holds": "what `emporia agent connect HOST --apply` wrote for a host that is not Hermes: the host, the command it was given, "
               "the wiring number of the hook lines and a digest; no key"},

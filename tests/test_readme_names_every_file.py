@@ -64,6 +64,7 @@ NOT_PLUGIN_FILES = {
     "uv.lock": "the checkout's lock file, read by `emporia update`",
     ".claude.json": "the coding host's own settings file (Claude Code), named by the neutral guard as a place the person alone changes; never written by Emporia",
     ".mcp.json": "a project's own MCP list of the coding host, named by the neutral guard as a place it asks about; never written by Emporia",
+    "direct_url.json": "pip's own file in a virtualenv's dist-info, read to tell a checkout install from a release one",
     "auth.json": "Hermes's own file: a name inside a key-guard pattern, never opened",
 }
 
