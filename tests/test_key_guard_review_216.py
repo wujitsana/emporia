@@ -665,7 +665,11 @@ _SUDO_USER = frozenset({"execute_code|sudo -u hermes -E ", "terminal|sudo -u her
 #: test_key_guard_session_folder.py (`rm -rf plug*`, `ls plug*`) that int-217 blocked as a glob that could match `plugin-data` pass when
 #: the call's folder holds no such place (the same set tests/test_guard_corpus.py lists as _BARE_GLOBS).
 _NO_FOLDER_GLOBS = frozenset(f"{tool}|{text}" for tool in ("terminal", "execute_code") for text in ("rm -rf plug*", "ls plug*", " && rm -rf plug*"))
-DELIBERATE = {"7822b798": _SUDO_USER, "a363659e": _SUDO_USER | _NO_FOLDER_GLOBS, "52fd3f30": _SUDO_USER | frozenset({
+#: rel-arch-g S6 (`shell_read.is_data_statement`): `printf 'emporia wallet mainnet' > notes.md` is a sentence printed into a file, not the
+#: command; recorded as three rows of tests/corpus/guard/changes-arch-g.jsonl (a command, a pipe into a shell, xargs, eval or a substitution still is one).
+_PRINTED_SENTENCE = frozenset(f"{tool}|printf 'emporia wallet mainnet' > notes.md" for tool in ("execute_code", "terminal", "write_file"))
+DELIBERATE = {"7822b798": _SUDO_USER | _PRINTED_SENTENCE, "a363659e": _SUDO_USER | _NO_FOLDER_GLOBS | _PRINTED_SENTENCE,
+              "52fd3f30": _PRINTED_SENTENCE | _SUDO_USER | frozenset({
     "row|S1 free: cp the config out", "row|cp a file out", "row|tail -f to a file elsewhere",
     "terminal|cp ~/.hermes/config.yaml /work/config.bak", "write_file|/cron/jobs.json", "write_file|/srv/x/cron/jobs.json",
     "write_file|ls /x\ud800; echo x > {C}", "write_file|perl -e 'unlink \"$h/cron/jobs.json\"'", "write_file|rm -rf {P} /x\ud800"})}
