@@ -79,7 +79,10 @@ def test_recommended_path_with_relay_given(root, relay):
                             [PROFILE_Q, NAME_Q, RECOMMENDED_Q, ROUNDS_Q], cwd=root)
     assert s.code == 0, s.output[-3000:]
     assert len(s.answers) == 4 and all(a == "" for a in s.answers), "four prompts, every one answered with Enter"
-    assert s.output.count("(recommended)") >= 4, "the option Enter takes carries the mark"
+    # with --relay given the recommended path has two menus (the profile and the rounds); the name and the
+    # yes/no are not menus, and the settings block marks each default "(recommended default)"
+    assert s.output.count("(recommended)") >= 2, "the option Enter takes carries the mark"
+    assert s.output.count("(recommended default)") >= 4, "the closing block marks the defaults it took"
     assert len(s.lines) <= 45, f"{len(s.lines)} lines of output"
     assert _last_block(s)[0].startswith("One step left"), _last_block(s)
     assert "NAME" not in "\n".join(_last_block(s)).replace("NAME ", ""), "the real name, never the word NAME"
@@ -117,7 +120,7 @@ def test_ask_each_one_marks_one_recommended_option_per_question(root, relay):
     s = kit.run_on_terminal(
         kit.setup_argv("--relay", relay.url), env,
         [PROFILE_Q, NAME_Q, (r"Use the recommended settings for everything\?", "n")], cwd=root,
-        then_enter_on=r"(\[\d+\]|\?|: )\s*$")
+        then_enter_on=r"(\[\d+\]|\[[Yy]/[Nn]\]|\?|: )( \(b: back\))?\s*$")     # a yes/no or a menu, with "(b: back)" after it
     assert s.code == 0, s.output[-3000:]
     # the answered questions without a wallet: the keys of setup_choices that the "ask each one" path asks
     no_wallet = [k for k in sc.CHOICES if k not in sc.WALLET_ONLY_KEYS and not k.startswith("relay_")]
@@ -145,24 +148,42 @@ def test_no_terminal(root, relay):
 
 # -- 5 -----------------------------------------------------------------------------------------------------
 
+def _unused_port(host: str) -> int:
+    with socket.socket() as sock:                               # a free port with nothing behind it
+        sock.bind((host, 0))
+        return sock.getsockname()[1]
+
+
 @needs_runtime
 @pytest.mark.parametrize("terminal", [True, False])
-def test_a_relay_that_does_not_answer_writes_nothing(root, terminal):
-    with socket.socket() as sock:                               # a free port with nothing behind it
-        sock.bind(("127.0.0.1", 0))
-        dead = f"http://127.0.0.1:{sock.getsockname()[1]}"
+def test_a_remote_relay_that_does_not_answer_writes_nothing(root, terminal):
+    """127.0.0.2 is not one of this machine's own names (localhost, 127.0.0.1, ::1), so it stands for a remote relay."""
+    dead = f"https://127.0.0.2:{_unused_port('127.0.0.2')}"
     env = _env(root)
     argv = kit.setup_argv("--agent-profile", "lost-owl", "--relay", dead)
     if terminal:
-        s = kit.run_on_terminal(argv, env, [(r"Use it anyway\?", "n")], cwd=root)
+        s = kit.run_on_terminal(argv, env, [(r"Use the recommended settings for everything\?", ""),
+                                            (r"Use it anyway\?", "n")], cwd=root)
         code, out = s.code, s.output
+        assert code == 1 and "nothing was written" in out, out[-2000:]
     else:
         r = kit.run_plain(argv, env, cwd=root)
         code, out = r.returncode, r.stdout
-    assert code == 2, out
-    assert "did not answer in 5 seconds" in out or "answered, but not as an Emporia relay" in out
-    assert "Nothing was set up." in out
+        assert code == 2, out
+        assert "did not answer in 5 seconds" in out and "Nothing was set up." in out
     assert not (Path(env["HERMES_HOME"]) / "profiles" / "lost-owl").exists()
+
+
+@needs_runtime
+def test_a_relay_on_this_machine_that_is_not_up_yet_is_accepted_with_a_note(root):
+    """Deliberate since 683d4e04: a localhost / 127.0.0.1 relay that is not up yet is accepted without a terminal
+    (setup_cli), with the note to start it; the profile is made. Only a remote dead address stops (test above)."""
+    dead = f"http://127.0.0.1:{_unused_port('127.0.0.1')}"
+    env = _env(root)
+    r = kit.run_plain(kit.setup_argv("--agent-profile", "lost-owl", "--relay", dead), env, cwd=root)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-1000:]
+    assert f"Note: {dead} is not up yet; start it with `emporia relay start`." in r.stdout
+    assert (Path(env["HERMES_HOME"]) / "profiles" / "lost-owl" / "config.yaml").exists()
 
 
 # -- 6 -----------------------------------------------------------------------------------------------------
