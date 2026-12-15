@@ -240,3 +240,25 @@ def test_s11_on_hermes_a_file_written_while_holding_sealed_text_labels_the_sessi
 def test_b4_an_everyday_backtick_command_is_read_to_its_end_not_called_unread(agent, turn):
     for command in ("echo `date`", "cat `ls`", "git commit -m \"fix `x` handling\"", "echo `date +%s` > /tmp/stamp"):
         assert ask(agent, "Bash", {"command": command}, turn=turn) == "allow", command
+
+
+#: The data statements the positive rule keeps free (review B1 of the 2.1.3 candidate made data-ness a list of shapes, `shell_read.is_data_statement`):
+#: a sentence printed, filed in a plainly named document that nothing else in the text names or runs, searched for, or piped into an inert
+#: reader. What hands the sentence on is in tests/test_key_guard_data_statement.py, every line a block.
+KEPT_FREE = SENTENCES + (
+    "printf 'emporia wallet mainnet' > notes.md",
+    "echo \"emporia rounds on\" >> docs/notes.txt",
+    "echo 'emporia rounds on' | grep rounds",
+    "echo 'emporia rounds on' | head -1 | wc -c",
+    "echo 'emporia rounds on' 2>&1",
+    "echo 'emporia rounds on' > /dev/null",
+    "git commit -m 'emporia rounds on by default' && git push",
+    "echo 'emporia rounds on' > notes.md && git add -A && git commit -m 'emporia rounds on note'",
+    "git log --grep='emporia rounds on' --oneline -5",
+)
+
+
+@pytest.mark.parametrize("turn", ("person", "unattended"))
+def test_s6_the_positive_shapes_of_a_data_statement_stay_free(agent, turn):
+    held = [c for c in KEPT_FREE if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"]
+    assert not held, held

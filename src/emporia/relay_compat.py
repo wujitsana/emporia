@@ -10,7 +10,12 @@ so a service relay's update can run it as the service user without depending on 
 
 Every active agent is counted: the relay records no per-agent last-activity time, so there is no 30-day window.
 
-An agent that never declared a version is listed as unknown, not as older: nothing proves it is behind.
+An agent that never declared a version is listed as unknown, not as older: nothing proves it is behind. So is an agent of
+any client other than Emporia's own (`VERSIONED_CLIENTS`): its `client_version` is its host's version (`2.0.31` of a
+coding agent, `1.0.4` of Hermes), which says nothing about the Emporia it speaks.
+
+A database that is there and cannot be read is not "no agents": the report says `unread`, the command prints why and exits
+non-zero with no machine line, and the update stops (`relay_update`: an unreadable answer stops it).
 """
 from __future__ import annotations
 
@@ -19,6 +24,20 @@ import sqlite3
 from pathlib import Path
 
 MARK = "COMPAT-JSON "          # the line `emporia relay compat` prints for the update to read back
+#: Clients whose declared version is the Emporia release itself (`update_note._VERSIONED_CLIENTS`, repeated: this file runs alone).
+VERSIONED_CLIENTS = ("hermes-plugin", "sdk")
+_ACTIVE = "FROM authorized_agents WHERE is_active = 1 GROUP BY"
+
+
+def _rows(conn) -> list[tuple[str, str, int]]:
+    """(client name, declared version, count) of the active agents. A database from before the client's name was stored
+    held Emporia's own clients only: each row is read as one."""
+    try:
+        return conn.execute(f"SELECT client_name, client_version, COUNT(*) {_ACTIVE} client_name, client_version").fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such column" not in str(exc):
+            raise
+    return [(VERSIONED_CLIENTS[0], v, n) for v, n in conn.execute(f"SELECT client_version, COUNT(*) {_ACTIVE} client_version")]
 
 
 def _key(version: str) -> tuple[int, ...] | None:
@@ -28,28 +47,32 @@ def _key(version: str) -> tuple[int, ...] | None:
 
 
 def report(db: Path, oldest: str = "") -> dict:
-    """{oldest_supported, total, unknown, older, by_version: {version: count}}; read-only, a missing table is empty."""
+    """{oldest_supported, total, unknown, older, by_version: {version: count}}; read-only. A missing file or table is empty
+    (a relay that has registered no one); a database that cannot be read adds `unread` (why), and counts nothing."""
     if not oldest:
         from emporia import compat
         oldest = compat.OLDEST_SUPPORTED
     floor = _key(oldest) or ()
     out: dict = {"oldest_supported": oldest, "total": 0, "unknown": 0, "older": 0, "by_version": {}, "older_versions": {}}
+    if not Path(db).exists():
+        return out
     uri = f"file:{Path(db).as_posix()}?mode=ro"
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=5)
-    except sqlite3.Error:
-        return out
+    except sqlite3.Error as exc:
+        return {**out, "unread": str(exc)[:200] or type(exc).__name__}
     try:
-        rows = conn.execute("SELECT client_version, COUNT(*) FROM authorized_agents WHERE is_active = 1 "
-                            "GROUP BY client_version").fetchall()
-    except sqlite3.Error:
-        return out
+        rows = _rows(conn)
+    except sqlite3.Error as exc:
+        if "no such table" in str(exc):
+            return out
+        return {**out, "unread": str(exc)[:200] or type(exc).__name__}
     finally:
         conn.close()
-    for version, n in rows:
+    for name, version, n in rows:
         version = (version or "").strip()
         out["total"] += n
-        k = _key(version)
+        k = _key(version) if str(name or "").strip().lower() in VERSIONED_CLIENTS else None
         if k is None:
             out["unknown"] += n
             continue
@@ -70,7 +93,7 @@ def lines(rep: dict) -> list[str]:
     if fine:
         out.append("   supported: " + ", ".join(f"{v} x{n}" for v, n in sorted(fine.items())))
     if rep["unknown"]:
-        out.append(f"   no declared version: {rep['unknown']} (not counted as older)")
+        out.append(f"   no declared Emporia version: {rep['unknown']} (another client, or none declared; not counted as older)")
     if rep["older"]:
         out.append("   OLDER than the target supports: " + ", ".join(
             f"{v} x{n}" for v, n in sorted(rep["older_versions"].items())) +
@@ -81,6 +104,9 @@ def lines(rep: dict) -> list[str]:
 def cli(db: Path, oldest: str = "") -> int:
     """`emporia relay compat --db PATH`: the words, then one machine line for the update."""
     rep = report(db, oldest)
+    if rep.get("unread"):
+        print(f"   could not read the relay's database at {db} ({rep['unread']}): which agents are registered is not known")
+        return 1
     print("\n".join(lines(rep)))
     print(MARK + json.dumps(rep, sort_keys=True))
     return 0

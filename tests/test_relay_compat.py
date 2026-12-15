@@ -106,3 +106,38 @@ def test_its_source_runs_through_python_dash_c(tmp_path):
     p = subprocess.run([sys.executable, "-I", "-c", Path(relay_compat.__file__).read_text(), "--db", str(path),
                         "--oldest", "2.1.2"], capture_output=True, text=True, timeout=60, cwd=tmp_path)
     assert p.returncode == 0 and relay_compat.parse(p.stdout)["total"] == 1
+
+
+# -- review S6, S7 (2.1.3 candidate) -----------------------------------------------------------------------------------
+def _named_db(tmp: Path, agents: list[tuple[str, str]]) -> Path:
+    path = tmp / "named.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE authorized_agents (agent_id TEXT PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1, "
+                 "client_name TEXT NOT NULL DEFAULT '', client_version TEXT NOT NULL DEFAULT '')")
+    for n, (name, version) in enumerate(agents):
+        conn.execute("INSERT INTO authorized_agents (agent_id, client_name, client_version) VALUES (?, ?, ?)", (f"a{n}", name, version))
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_only_emporias_own_clients_are_compared_with_the_floor(tmp_path):
+    """Another client's `client_version` is its host's version: a coding agent at 2.0.31 or a Hermes at 1.0.4 is not an
+    Emporia older than 2.1.2, and a host at 9.9 does not vouch for one either."""
+    path = _named_db(tmp_path, [("hermes-plugin", "2.1.2"), ("sdk", "2.1.1"), ("Hermes-Plugin", "2.0.9"), ("claude-code", "2.0.31"),
+                                ("hermes", "1.0.4"), ("other-host", "9.9"), ("", "2.0.0")])
+    rep = relay_compat.report(path, oldest="2.1.2")
+    assert rep["total"] == 7 and rep["older"] == 2 and rep["older_versions"] == {"2.1.1": 1, "2.0.9": 1}
+    assert rep["unknown"] == 4 and rep["by_version"] == {"2.1.2": 1, "2.1.1": 1, "2.0.9": 1}
+    assert "no declared Emporia version: 4" in "\n".join(relay_compat.lines(rep))
+
+
+def test_a_database_that_cannot_be_read_is_not_no_agents(tmp_path, capsys):
+    path = tmp_path / "broken.sqlite3"
+    path.write_bytes(b"these are words, not a database, and long enough to be read as a header\n" * 8)
+    rep = relay_compat.report(path, oldest="2.1.2")
+    assert rep.get("unread") and rep["total"] == 0
+    assert relay_compat.cli(path, "2.1.2") == 1
+    out = capsys.readouterr().out
+    assert "could not read the relay's database" in out and relay_compat.MARK not in out
+    assert relay_compat.parse(out) is None                       # so the update stops instead of going on

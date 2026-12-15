@@ -142,8 +142,8 @@ def cmd(args: argparse.Namespace, *, fetch: Callable[[str], str] = release_sourc
                 return 1
             rs.swap(root, sha, tree, say)
             result = rs.settle(root, health=lambda: _health(root, run), repairs=lambda: _repairs(root, run), say=say)
-            if result.get("result") == "rolled_back":
-                say("update: " + rs.notice(rs.read_state(root)))
+            if result.get("result") != "updated":                 # put back, or (no earlier runtime) left in place having failed
+                say("update: " + (rs.notice(rs.read_state(root)) or "the new runtime did not pass its check"))
                 rs.ack(root)
                 return 1
             rs.prune(root, say=say)

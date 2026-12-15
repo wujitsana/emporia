@@ -454,8 +454,8 @@ def _install_versioned(say, link: Path, repo: str, sha: str, tree: str) -> Path:
                 swap.migrate_legacy(root, prove=lambda d: _run([str(python_of(d)), "-I", "-c", swap.proof_code(d)]), say=say)
             swap.swap(root, sha, tree, say)
             result = swap.settle(root, health=lambda: _health(link), repairs=lambda: _run_repairs(link), say=say)
-            if result.get("result") == "rolled_back":
-                raise SetupFailed(swap.notice(swap.read_state(root)) or "the new runtime did not pass its check and was put back")
+            if result.get("result") != "updated":                 # put back, or (no earlier runtime) left in place having failed
+                raise SetupFailed(swap.notice(swap.read_state(root)) or "the new runtime did not pass its check")
             gone = swap.prune(root, say=say)
             if gone:
                 say(f"  removed older runtime folder{'s' if len(gone) != 1 else ''}: {', '.join(gone)}")

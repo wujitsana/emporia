@@ -325,8 +325,10 @@ def swap(root: Path, sha: str, tree: str = "", say: Callable[[str], object] = pr
     say(f"  runtime now {folder.name}")
 
 
-def rollback(root: Path, why: str, say: Callable[[str], object] = print) -> bool:
-    """Point `runtime` back at `previous`. Returns False (and changes nothing) when there is no usable previous."""
+def rollback(root: Path, why: str, say: Callable[[str], object] = print, busy: Callable[[Path], bool] | None = None) -> bool:
+    """Point `runtime` back at `previous`. Returns False (and changes nothing) when there is no usable previous. The folder
+    left behind is deleted unless a process still runs from it (`busy`, by default `in_use`, as `prune` asks): a rollback
+    days after an update finds the gateway's servers and bridges running from it, and the next prune removes it."""
     root = Path(root)
     state = read_state(root)
     prev = state.get("previous") or {}
@@ -342,7 +344,11 @@ def rollback(root: Path, why: str, say: Callable[[str], object] = print) -> bool
                      "to": prev.get("version", ""), "why": why, "failed_sha": failed.get("sha", "")}
     write_state(root, state)
     if failed.get("folder") and failed["folder"] != prev["folder"]:
-        shutil.rmtree(Path(root) / failed["folder"], ignore_errors=True)
+        left = Path(root) / failed["folder"]
+        if (busy or in_use)(left):
+            say(f"  kept {left.name}: a process still runs from it (removed by a later update, once nothing does)")
+        else:
+            shutil.rmtree(left, ignore_errors=True)
     say(f"  went back to {folder.name}: {why}")
     return True
 
@@ -351,7 +357,9 @@ def settle(root: Path, health: Callable[[], tuple[bool, str]], repairs: Callable
            say: Callable[[str], object] = print) -> dict:
     """After a swap: the new runtime must pass `health()` (ok, detail); otherwise roll back. Then run the repairs
     (`repairs()` returns {"ran": [...], "pending": [...]}); a repair that fails never rolls back the runtime. Records
-    `last` and returns it."""
+    `last` and returns it. Where the check fails and there is no usable previous runtime to go back to, the runtime that
+    failed stays in place and `last` says exactly that (`failed`, `in_place`): never the words of a failed follow, whose
+    runtime is untouched. Only `updated` is a success."""
     root = Path(root)
     state = read_state(root)
     prior = state.get("previous") or {}
@@ -361,9 +369,10 @@ def settle(root: Path, health: Callable[[], tuple[bool, str]], repairs: Callable
     except Exception as exc:                                      # noqa: BLE001
         ok, detail = False, str(exc)
     if not ok:
-        if rollback(root, detail or "its check did not pass", say):
+        why = detail or "its check did not pass"
+        if rollback(root, why, say):
             return read_state(root)["last"]
-        return read_state(root).get("last", {})
+        return note_result(root, "failed", to=now.get("version", ""), why=why, rolled_back=False, in_place=True)["last"]
     done = {}
     if repairs is not None:
         try:
@@ -438,6 +447,10 @@ def notice(state: dict, command: str = "hermes emporia update") -> str:
     if result == "rolled_back":
         return (f"Emporia went back to {to}: {frm or 'the new release'} did not pass its check ({last.get('why', 'it failed')}). "
                 f"Nothing to do; `{command.replace('update', 'doctor')}` has the detail.")
+    if result == "failed" and last.get("in_place"):
+        return (f"Emporia's runtime is now {to} and it did not pass its check ({last.get('why', 'it failed')}); there was no usable "
+                f"earlier runtime to go back to, so it stays in place and may not work. Run `{command}` again; "
+                f"`{command.replace('update', 'doctor')}` has the detail.")
     if result == "failed":
         return (f"Emporia's plugin is at {to if last.get('to') else 'a newer release'}; the runtime could not follow "
                 f"({last.get('why', 'the update did not complete')}) and still runs {last.get('stays') or 'its current release'}. "

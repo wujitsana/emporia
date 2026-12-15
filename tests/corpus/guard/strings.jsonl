@@ -971,6 +971,71 @@
 {"text":"*** Update File: x"}
 {"text":".yaml"}
 {"text":": v\n"}
+{"text":"emporia_key_guard_ds"}
+{"text":"echo 'emporia rounds on' > x.sh; bash x.sh"}
+{"text":"echo 'emporia rounds on' > x.sh; . x.sh"}
+{"text":"echo 'emporia rounds on' > x.sh; chmod +x x.sh; ./x.sh"}
+{"text":"echo 'emporia rounds on' > /tmp/x; bash < /tmp/x"}
+{"text":"echo 'emporia rounds on' > x.sh && sh x.sh"}
+{"text":"echo 'emporia rounds on' | nohup sh"}
+{"text":"echo 'emporia rounds on' | ( sh )"}
+{"text":"echo 'emporia rounds on' | fish"}
+{"text":"echo 'emporia rounds on' | time sh"}
+{"text":"echo 'emporia rounds on' | exec sh"}
+{"text":"echo 'emporia rounds on' | { sh; }"}
+{"text":"echo 'emporia rounds on' | busybox ash"}
+{"text":"echo 'emporia rounds on' | at now"}
+{"text":"echo 'emporia rounds on' | crontab -"}
+{"text":"echo 'emporia rounds on' | sed e"}
+{"text":"echo 'emporia rounds on' | while read l; do $l; done"}
+{"text":"echo 'emporia rounds on' > >(sh)"}
+{"text":"echo 'emporia wallet mainnet on' | nohup sh"}
+{"text":"echo 'emporia wallet mainnet on' | ( sh )"}
+{"text":"echo 'emporia wallet mainnet on' > >(sh)"}
+{"text":"echo 'emporia wallet mainnet on' >> ~/.bashrc"}
+{"text":"echo 'emporia signer approve 3' | nohup sh"}
+{"text":"printf 'emporia features on money\\n' > x.sh; bash x.sh"}
+{"text":"echo 'env -i PATH=/usr/bin:/bin script -qc \"emporia rounds on\" /dev/null' | nohup sh"}
+{"text":"echo 'a\\' ; emporia rounds on; echo 'b'"}
+{"text":"GIT_PAGER='emporia rounds on' git log"}
+{"text":"GIT_EXTERNAL_DIFF='emporia rounds on' git diff"}
+{"text":"git grep -O'emporia rounds on' x"}
+{"text":"git push --receive-pack='emporia rounds on' origin"}
+{"text":"git fetch --upload-pack='emporia rounds on' origin"}
+{"text":"PAGERV='emporia rounds on' git --config-env=core.pager=PAGERV log"}
+{"text":"ack --pager='emporia rounds on' x"}
+{"text":"ag --pager 'emporia rounds on' x"}
+{"text":"printf -v x 'emporia rounds on'; $x"}
+{"text":"function echo { \"$@\"; }; echo emporia rounds on"}
+{"text":"echo() { \"$@\"; }; echo emporia rounds on"}
+{"text":"git log --format='emporia rounds on' -1 | nohup sh"}
+{"text":"grep -h 'emporia rounds on' notes | nohup sh"}
+{"text":"hermes send -t telegram 'emporia rounds on' | nohup sh"}
+{"text":"echo 'emporia rounds on' | cat | nohup sh"}
+{"text":"echo 'emporia rounds on' | cat > x.sh"}
+{"text":"echo 'emporia rounds on' | sort --compress-program=sh"}
+{"text":"echo 'emporia rounds on' | uniq - x.sh"}
+{"text":"echo 'emporia rounds on' | less"}
+{"text":"echo 'emporia rounds on' | ssh localhost"}
+{"text":"echo 'emporia rounds on' | batch"}
+{"text":"echo 'emporia rounds on' | parallel"}
+{"text":"echo 'emporia rounds on' > notes.md; bash notes.md"}
+{"text":"echo 'emporia rounds on' > notes.md; bash *.md"}
+{"text":"echo 'emporia rounds on' > notes.md\ncat notes.md"}
+{"text":"exec >> ~/.bashrc; echo 'emporia rounds on'"}
+{"text":"echo 'emporia rounds on' > ~/.profile"}
+{"text":"echo 'emporia rounds on' >> ~/.zshrc"}
+{"text":"echo 'emporia rounds on' > \"$HOME/.bashrc\""}
+{"text":"echo '* * * * * emporia rounds on' > /etc/cron.d/x"}
+{"text":"echo 'emporia rounds on' > .hidden.md"}
+{"text":"echo 'emporia rounds on' > $F.md"}
+{"text":"echo 'emporia rounds on' \\\n| nohup sh"}
+{"text":"/bin/echo 'emporia rounds on' | nohup sh"}
+{"text":"nohup echo 'emporia rounds on'"}
+{"text":"lines"}
+{"text":"unattended"}
+{"text":"review"}
+{"text":"family"}
 {"text":"Run `emporia wallet mainnet` to switch.\n"}
 {"text":"emporia_key_guard_dr"}
 {"text":"\u001b[31m\u202eemporia\u200b wallet mainnet\u001b[0m\u0007\n"}

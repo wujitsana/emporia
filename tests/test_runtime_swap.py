@@ -238,3 +238,25 @@ def test_a_running_process_started_before_the_swap_keeps_its_own_version(tmp_pat
     rs.swap(root, rel["2.1.3"]["sha"], say=lambda m: None)
     out, _ = p.communicate("go\n")
     assert out.split()[0] == "2.1.2" and str(rs.folder_for(root, sha)) in out, out
+
+
+# -- review S2, S3 (2.1.3 candidate) -----------------------------------------------------------------------------------
+def test_rollback_keeps_the_folder_a_process_still_runs_from(tmp_path):
+    _live(tmp_path)
+    new = _folder(tmp_path, B, "2.1.3")
+    rs.swap(tmp_path, B, say=lambda m: None)
+    said = []
+    assert rs.rollback(tmp_path, "you asked for it", say=said.append, busy=lambda p: p == new) is True
+    assert os.readlink(tmp_path / "runtime") == "runtime-" + A[:12]
+    assert new.is_dir() and any("kept " + new.name in line for line in said)
+    assert rs.prune(tmp_path, busy=lambda p: False, say=lambda m: None) == [new.name]      # once nothing runs from it
+
+
+def test_a_failed_check_with_no_earlier_runtime_is_a_failure_and_never_nothing_is_broken(tmp_path):
+    _live(tmp_path, B, "2.1.3")                                   # the first runtime here: nothing to go back to
+    last = rs.settle(tmp_path, health=lambda: (False, "the guard did not answer"), say=lambda m: None)
+    assert last["result"] == "failed" and last["in_place"] is True and last["rolled_back"] is False
+    assert os.readlink(tmp_path / "runtime") == "runtime-" + B[:12]
+    line = rs.notice(rs.read_state(tmp_path))
+    assert "did not pass its check (the guard did not answer)" in line and "stays in place and may not work" in line
+    assert "Nothing is broken" not in line and "still runs" not in line

@@ -189,8 +189,8 @@ def _is_relay_pid(pid: int) -> bool:
 def _relay_start_env() -> dict[str, str] | None:
     """What a relay started from here is given. From a shell, everything (None: inherited). From the Hermes
     plugin (`hermes emporia relay start`) this process holds the agent's settings and keys by name
-    (EMPORIA_HANDED_NAMES) and EMPORIA_NO_DOTENV=1: the relay gets none of them and reads its own settings
-    from its own folder, as `ensure_local_relay` starts it."""
+    (EMPORIA_HANDED_NAMES) and EMPORIA_NO_DOTENV=1: the relay gets none of them, as `ensure_local_relay` starts it.
+    Either way `_start_relay` then names the relay's own settings file for it (`_relay_child_env`)."""
     handed = os.environ.get("EMPORIA_HANDED_NAMES")
     if handed is None:
         return None
@@ -198,7 +198,23 @@ def _relay_start_env() -> dict[str, str] | None:
     return {k: v for k, v in os.environ.items() if k not in agent}
 
 
+def _relay_child_env(env: dict[str, str] | None) -> dict[str, str] | None:
+    """`env` with the relay's own settings file named in it: EMPORIA_DOTENV=<this profile>/.env, the file `relay config`,
+    `relay games`, `relay seed` and `setup --relay local` write (`relay_host._relay_env_path`, the one resolver). The relay
+    no longer finds that file by where its code sits (`config.load_profile_dotenv`), so every start hands it over by name;
+    the relay reads it as any profile `.env` is read (through Hermes, catalog rule 11). An EMPORIA_DOTENV a person's shell
+    already set is kept; outside a Hermes profile nothing is added (the checkout's own `.env` is read, as before)."""
+    from emporia.cli.relay_host import _relay_env_path
+    path = _relay_env_path(argparse.Namespace())
+    if path is None:
+        return env
+    out = dict(os.environ if env is None else env)
+    out.setdefault("EMPORIA_DOTENV", str(path))
+    return out
+
+
 def _start_relay(env: dict[str, str] | None = None, url: str | None = None, say=print) -> int:
+    env = _relay_child_env(env)
     pid_file, log = _relay_files()
     url = url or relay_url()
     exe = Path(sys.executable).with_name("emporia-relay")
@@ -243,7 +259,8 @@ def ensure_local_relay(url: str) -> str:
     the operator stopped stays stopped, and one run elsewhere is never touched. Under a lock,
     so several agents coming up together start it once. The relay gets a clean environment:
     nothing of the agent's (its .env holds the agent's keys); it reads its own profile's .env,
-    as when started from a shell. Returns what it did, for the bridge's log."""
+    which `_start_relay` names for it (`_relay_child_env`), as when started from a shell.
+    Returns what it did, for the bridge's log."""
     import urllib.parse
     host = (urllib.parse.urlparse(url).hostname or "").lower()
     if host not in ("localhost", "127.0.0.1", "::1"):
