@@ -31,12 +31,13 @@ def _sig(round_no: int) -> bytes:
     return hashlib.sha256(b"sig%d" % round_no).digest()
 
 
-def _table(secrets: dict[str, bytes] = SECRETS):
+def _table(secrets: dict[str, bytes] = SECRETS, first: int | None = None):
+    first = FIRST if first is None else first
     module = V.SpillwayModuleV2()
-    commits = {p: {"hash": rand.commit_hash(s, NONCE), "beacon_round": FIRST, "seat": i}
+    commits = {p: {"hash": rand.commit_hash(s, NONCE), "beacon_round": first, "seat": i}
                for i, (p, s) in enumerate(secrets.items())}
     state = module.initial_state(list(secrets), {"rand": {"scope": "sess_x", "commits": commits}})
-    return module, module.with_beacon(state, FIRST, _sig(FIRST).hex())
+    return module, module.with_beacon(state, first, _sig(first).hex())
 
 
 def _gate_of(state: SessionState, secrets: dict[str, bytes] = SECRETS) -> tuple[str, int | None, list[int]]:
@@ -226,17 +227,25 @@ def _stalled(state: SessionState, over_by: float = 10.0) -> SessionState:
 
 
 def _midway(lie_at: int | None = None) -> tuple[V.SpillwayModuleV2, SessionState]:
-    module, state = _table()
-    rnd = AHEAD
-    for n in range(1, 4):
-        who, gate, free = _gate_of(state)
-        if lie_at == n and gate is not None:
-            gate = next(c for c in free if c != gate)
-        rnd += 1
-        pl = {"channel": [c for c in free if c != gate][0], "round": rnd, "gate": gate}
-        state = module.with_beacon(module.apply_action(state, SessionAction(
-            agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd).hex())
-    return module, state
+    """Three moves in, the play still on. The opening is dealt from the table's round, so which round the clock gives
+    this run decides the board: on about one in fifty a board the dealer pre-marked is won by the third move. Such a run
+    takes the next round for its table (the lead stays well inside 3 to 40), so the test never depends on the hour."""
+    for shift in range(60):
+        module, state = _table(first=FIRST + shift)
+        rnd = AHEAD + shift
+        for n in range(1, 4):
+            if state.data.get("ended"):
+                break
+            who, gate, free = _gate_of(state)
+            if lie_at == n and gate is not None:
+                gate = next(c for c in free if c != gate)
+            rnd += 1
+            pl = {"channel": [c for c in free if c != gate][0], "round": rnd, "gate": gate}
+            state = module.with_beacon(module.apply_action(state, SessionAction(
+                agent_id=who, action_type="drop", payload=pl)).new_state, rnd, _sig(rnd).hex())
+        if not state.data.get("ended"):
+            return module, state
+    raise AssertionError("no round in sixty gives a board that is still open after three moves")
 
 
 def test_a_move_not_made_in_time_waits_for_the_reveals_and_a_false_gate_beats_the_timeout_win():
