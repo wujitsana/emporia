@@ -26,7 +26,7 @@ guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard)
 
 READ = {
-    ("doctor",), ("welcome",), ("register",), ("archive",), ("stats",), ("sheet",), ("lab",), ("log", "verify"),
+    ("doctor",), ("welcome",), ("card",), ("register",), ("archive",), ("stats",), ("sheet",), ("lab",), ("log", "verify"),
     ("relay",),   # bare `emporia relay` prints the grouped list of actions (rel-setup slice 12): no action, nothing run
     ("relay", "status"), ("relay", "logs"), ("relay", "links"), ("relay", "db"), ("relay", "games"),
     ("relay", "overview"), ("relay", "watch"), ("relay", "compat"),
