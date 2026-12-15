@@ -66,6 +66,7 @@ MAX_WORDS = 32768       # words of one call read one by one (a word is at least 
 MAX_RESOLVE = 128       # paths followed through links for one call
 MAX_PATTERN = 512       # characters of a glob word matched part by part
 MAX_READER = 8192       # characters of a call that may be a simple reader
+MAX_FOLDER = 512        # characters of a working folder that `cd` chains build up (past it the folder is unknown, which names any place)
 MAX_VALUES = 2048       # argument values of one tool call read one by one
 MAX_ARG_DEPTH = 8       # maps and lists of a tool call read one by one; what lies deeper is unread (`UNREAD`)
 DEEP = "\x00deep"       # the argument name of that text
@@ -708,6 +709,9 @@ class _Scan:
             self.unknown_cwd = True
             return
         here = posixpath.normpath(posixpath.join(self.bases[-1], filled))
+        if len(here) > MAX_FOLDER:                           # a chain of `cd x` that long is read as a folder nobody knows (linear work)
+            self.unknown_cwd = True
+            return
         self.bases = [self.hint, *self.bases[1:][-2:], here]
 
     def code(self, text: str) -> None:
