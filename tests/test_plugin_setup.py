@@ -179,7 +179,8 @@ def test_it_runs_setup_agent_for_the_chosen_profile_only(monkeypatch, capsys):
     assert ran == [("setup", "agent", "shop", "--plugin-closes", "--relay-url", "https://r.test", "--role", "marketplace"),
                    ("welcome", "shop", "--short")]                # then the read-only "you're in" block (the plugin's setup closes it: --plugin-closes, --short)
     out = capsys.readouterr().out
-    assert "hermes -p shop emporia status" in out and "hermes webapp" in out and "hermes -p shop dashboard" in out   # P296: what next
+    # P296, then the setup-ease close (12-14): the one step left, then what to say to it, then where to look if wrong
+    assert "hermes gateway restart" in out and "hermes -p shop" in out and "hermes -p shop emporia doctor" in out
 
 
 def test_setup_without_a_terminal_requires_a_relay_and_has_no_default(monkeypatch, capsys):

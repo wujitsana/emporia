@@ -88,13 +88,15 @@ def test_no_pull_updates_packages_agents_plugins_and_relay(calls, monkeypatch, t
             seen["restart"] = True
 
     monkeypatch.setattr(cli, "installer", lambda: Inst())
+    from emporia.cli import wake                    # N1's strict-media step, per agent profile (its own tests: test_media_delivery_strict)
+    monkeypatch.setattr(wake, "_setup_media_delivery", lambda folder: seen.setdefault("media", []).append(folder.name))
     monkeypatch.setattr(cli, "cmd_agent_refresh", lambda name, yes=False: seen.setdefault("refresh", name) and 0)
     monkeypatch.setattr(cli, "cmd_relay", lambda a: seen.setdefault("relay", a.action) and 0)
 
     assert cli.main(["update", "--no-pull"]) == 0
     assert not calls.ran("git") and not calls.ran("npm")
     assert calls.ran("pip", "install", "-e") or calls.ran("uv", "sync")
-    assert seen == {"refresh": "all", "relay": "restart", "restart": True}
+    assert seen == {"refresh": "all", "relay": "restart", "restart": True, "media": ["alpha"]}
     out = capsys.readouterr().out
     assert "gateway restart" in out and "asks first" in out and "-y interrupts running turns" in out
 
