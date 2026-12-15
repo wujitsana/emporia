@@ -70,6 +70,7 @@ packages = ["src/emporia"]
 # The guard's rule files, one copy in git (hermes_plugin/emporia/): `emporia.guard.core.GUARD_FILES` is this list.
 [tool.hatch.build.targets.wheel.force-include]
 "skills/portable/emporia" = "emporia/skill_files/portable"
+"hermes_plugin/emporia/runtime_swap.py" = "emporia/guard_files/runtime_swap.py"
 "hermes_plugin/emporia/_common.py" = "emporia/guard_files/_common.py"
 "hermes_plugin/emporia/_shell.py" = "emporia/guard_files/_shell.py"
 "hermes_plugin/emporia/desktop_guard.py" = "emporia/guard_files/desktop_guard.py"

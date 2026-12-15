@@ -105,7 +105,11 @@ class ConfigError(Exception):
 
 
 def server_command() -> str:
-    """The `emporia-mcp` that sits beside this interpreter (an absolute path), else the bare name."""
+    """The `emporia-mcp` that sits beside this interpreter (an absolute path), else the bare name. In a managed install it is
+    named through the `runtime` link, so an update never changes the path a host holds."""
+    from emporia import managed
+    if stable := managed.stable_bin("emporia-mcp"):
+        return stable
     beside = Path(sys.executable).parent / "emporia-mcp"
     if beside.exists():
         return str(beside)

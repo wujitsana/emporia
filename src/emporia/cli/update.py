@@ -38,6 +38,17 @@ def cmd_update(args: argparse.Namespace) -> int:
         print("update: this Emporia came with the catalog plugin, and moves only with it: "
               "`hermes plugins update emporia`, then `hermes emporia update`. Nothing was changed.")
         return 1
+    # An install that is not a git checkout (managed, pip, uv tool, an SDK's dependency), or one asked to move by `--to`,
+    # `--check`, `--rollback` or `--adopt`: the versioned-runtime path, the same mechanism as the Hermes plugin's update.
+    from emporia import managed
+    asked = any(getattr(args, k, False) for k in ("to", "check", "rollback", "adopt"))
+    if asked or managed.kind() not in ("checkout", "hermes"):
+        if managed.kind() == "checkout" and not getattr(args, "adopt", False) and not getattr(args, "check", False):
+            print("update: this is a git checkout: it follows its branch (`emporia update`), and `git checkout <commit>` goes back. "
+                  "`--adopt` moves to the managed layout instead.")
+            return 1
+        from emporia import update_managed
+        return update_managed.cmd(args)
     if not args.no_pull:
         git = shutil.which("git")
         if not git or not (REPO / ".git").exists():
@@ -56,6 +67,8 @@ def cmd_update(args: argparse.Namespace) -> int:
         after = subprocess.run([git, "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
         if before == after:
             print("  already up to date with its branch")
+        else:
+            print(f"  was at {before[:12]}: `git checkout {before[:12]}` goes back")
         # The rest runs as the code just pulled, not as this process's copy of it.
         return subprocess.run([sys.executable, "-m", "emporia.cli", "update", "--no-pull"]).returncode
 

@@ -16,7 +16,8 @@ _RUNTIME = Path(__file__).resolve().parents[2]          # <runtime>/src/emporia/
 
 def via_plugin(runtime: Path = _RUNTIME) -> bool:
     """This runtime came with the Hermes plugin (it sits in a profile's plugin-data)."""
-    return (runtime.name == "runtime" and runtime.parent.name == "emporia"
+    return ((runtime.name == "runtime" or runtime.name.startswith("runtime-"))      # `runtime-<sha12>`: the folder the link names
+            and runtime.parent.name == "emporia"
             and runtime.parent.parent.name == "plugin-data")
 
 

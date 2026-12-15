@@ -137,5 +137,23 @@ def _apply(a: argparse.Namespace, host: str, folder: Path, needs_init: bool, ski
         if done.returncode != 0:
             print(f"{command[0]} answered {done.returncode}: run it yourself to see why:\n  {shlex.join(command)}")
             return done.returncode
+    _record_wiring(host, folder, command)
     print("Then restart the host (or reload its MCP servers) and ask the agent to call whats_next.")
     return 0
+
+
+def _record_wiring(host: str, folder: Path, command: list[str] | None) -> None:
+    """What this `--apply` wrote, for `emporia update` to compare before it moves the runtime: the host, the command it was
+    given (a managed install names the `runtime` link), the wiring number of the hook lines this release prints, and a digest.
+    Words and numbers only; a record that cannot be written is not an error."""
+    import hashlib
+    import json
+    import time
+
+    from emporia.guard import check
+    entry = {"host": host, "command": command or [], "wiring": check.WIRING, "written_at": int(time.time())}
+    entry["digest"] = hashlib.sha256(json.dumps(entry["command"]).encode()).hexdigest()[:16]
+    try:
+        (folder / "host-wiring.json").write_text(json.dumps(entry, indent=1) + "\n")
+    except OSError:
+        pass

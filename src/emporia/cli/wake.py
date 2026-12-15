@@ -265,6 +265,17 @@ def media_strict_on(dotenv: dict, cfg: dict | None = None, multiplexed: bool = F
     return bool(_gateway_strict(cfg))
 
 
+def media_repair_needed(profile: Path) -> bool:
+    """Whether `gateway.strict` is to be written for this profile: it names no value of its own for it (the setting either way,
+    or the variable set to off, is the person's and is kept; a profile with its own gateway and the variable on is kept)."""
+    inst = installer()
+    path = profile / "config.yaml"
+    cfg = inst.load_yaml(path) if path.exists() else {}
+    held = str(inst.harvest_env(profile).get(MEDIA_STRICT, "")).strip().strip("\"'").lower()
+    multiplexed = bool(inst.is_multiplexed(profile))
+    return not (_gateway_strict(cfg) is not None or (held in _FALSE and held) or (held and not multiplexed))
+
+
 def _setup_media_delivery(profile: Path) -> None:
     """Hermes attaches a file named in the agent's reply text (`MEDIA:<path>`, or a bare path) with no tool call for any
     guard to see, and its own list of refused folders does not hold the keys folder unless strict delivery is on. Setup
@@ -275,12 +286,9 @@ def _setup_media_delivery(profile: Path) -> None:
     says when it is off."""
     from emporia import hermes_settings
     inst = installer()
-    path = profile / "config.yaml"
-    cfg = inst.load_yaml(path) if path.exists() else {}
-    held = str(inst.harvest_env(profile).get(MEDIA_STRICT, "")).strip().strip("\"'").lower()
-    multiplexed = bool(inst.is_multiplexed(profile))
-    if _gateway_strict(cfg) is not None or (held in _FALSE and held) or (held and not multiplexed):
+    if not media_repair_needed(profile):
         return
+    multiplexed = bool(inst.is_multiplexed(profile))
     try:
         hermes_settings.set_config(profile, "gateway.strict", "true")
     except hermes_settings.SettingsUnavailable as e:

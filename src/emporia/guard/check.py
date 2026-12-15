@@ -35,6 +35,14 @@ DEADLINE = 20
 TURNS = ("person", "unattended", "relay")
 NO_AGENT = ("Blocked by Emporia: this guard is wired to no agent, so it cannot tell what to protect and refuses every call. "
             "Your person fixes it: `emporia agent guard-config HOST KEY_DIR` prints the wiring that names the agent's key folder.")
+#: The number of the hook lines this release prints (`--wiring N`), and the oldest a check still accepts. A line printed before there
+#: was a number counts as 0. Raising OLDEST_WIRING is how a release says "lines older than this must be written again": every call
+#: of a stale hook is then blocked with the fix line, never run unchecked (decision D7).
+WIRING = 1
+OLDEST_WIRING = 0
+STALE_WIRING = ("Blocked by Emporia: this hook was written by an older Emporia (wiring {n}; this one needs {oldest} or newer), so nothing "
+                "runs until it is written again. Your person fixes it: `emporia agent guard-config {host} KEY_DIR` prints the "
+                "new lines; merge them into the host's settings and restart the host.")
 UNREADABLE = ("Blocked by Emporia: the guard could not read this call, so nothing runs. If you did not expect this, tell your "
               "person; the guard's own wiring may be broken.")
 
@@ -193,7 +201,7 @@ def unread(rules: Any, unattended: bool) -> Verdict:
 
 def parse_args(argv: list[str]) -> dict[str, Any] | None:
     """The command line as a dict, or None when it is not one this command knows (the caller blocks)."""
-    out: dict[str, Any] = {"host": "generic", "dirs": [], "turn": "unattended", "format": "", "ask_exit": None}
+    out: dict[str, Any] = {"host": "generic", "dirs": [], "turn": "unattended", "format": "", "ask_exit": None, "wiring": 0}
     it = iter(argv)
     try:
         for a in it:
@@ -207,6 +215,8 @@ def parse_args(argv: list[str]) -> dict[str, Any] | None:
                 out["format"] = next(it)
             elif a == "--ask-exit":
                 out["ask_exit"] = int(next(it))
+            elif a == "--wiring":
+                out["wiring"] = int(next(it))
             else:
                 return None
     except (StopIteration, ValueError):
@@ -240,6 +250,8 @@ def run(argv: list[str], stdin_text: str) -> tuple[int, str, str]:
         if opts is None or host is None or opts["turn"] not in TURNS or (opts["format"] and opts["format"] not in hosts.FORMATS):
             return render(block(UNREADABLE, "guard.unreadable"), (opts or {}).get("format") or "exit", None)
         fmt = opts["format"] or host.default_format
+        if opts["wiring"] < OLDEST_WIRING:
+            return render(block(STALE_WIRING.format(n=opts["wiring"], oldest=OLDEST_WIRING, host=opts["host"]), "guard.stale_wiring"), fmt, None)
         if len(stdin_text) > MAX_INPUT:
             return render(unread(core.load(), opts["turn"] != "person"), fmt, opts["ask_exit"])
         try:

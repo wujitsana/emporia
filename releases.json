@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "note": "Read by `emporia update` only when a person runs it (and by `emporia update --check`), never on a schedule. The release procedure adds an entry here with the release commit, that commit's tree and the oldest version it still talks to; tests/test_releases_json.py holds it to the plugin's pin.",
+  "latest": {
+    "version": "2.1.2",
+    "sha": "2ad5b3ec5e3ab168940ca204124e989f1e941946",
+    "tree": "50a44c58a6cc6ca013cb4a2d9fa4b46d4e348ba1",
+    "oldest_supported": "2.1.1"
+  },
+  "releases": [
+    {
+      "version": "2.1.2",
+      "sha": "2ad5b3ec5e3ab168940ca204124e989f1e941946",
+      "tree": "50a44c58a6cc6ca013cb4a2d9fa4b46d4e348ba1",
+      "oldest_supported": "2.1.1"
+    }
+  ]
+}
