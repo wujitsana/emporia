@@ -725,8 +725,22 @@ class _Scan:
         for place in self.table.rows:
             if place.name in self.hits or place.writable:
                 continue
-            if any(at in flat for at in place.paths) or any(t in flat for t in place.tails if "*" not in t):
+            if any(self._spelled(place, at, flat) for at in place.paths) or any(t in flat for t in place.tails if "*" not in t):
                 self.hits.add(place.name)
+
+    @staticmethod
+    def _spelled(place: _Place, at: str, flat: str) -> bool:
+        """A place's path in the text. What lies below a place that is no folder (`~/.claude`, whose files below it are free) is not
+        the place; a dot segment (`..`) still counts, so a path that climbs back to it is read as the place."""
+        if place.folder:
+            return at in flat
+        start = flat.find(at)
+        while start >= 0:
+            after = flat[start + len(at):start + len(at) + 3]
+            if not (after[:1] == "/" and after[1:2] not in ("", ".", " ", "/", "\t", "\n")):
+                return True
+            start = flat.find(at, start + 1)
+        return False
 
 
 def _unescaped(text: str) -> str:
