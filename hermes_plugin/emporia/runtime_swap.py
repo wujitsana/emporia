@@ -455,24 +455,62 @@ def fetch_checkout(folder: Path, repo: str, sha: str, run: Callable[..., str]) -
     run(["git", "-C", str(folder), "checkout", "--quiet", "--force", "--detach", sha])
 
 
+def _not_as_pinned(folder: Path, sha: str, run: Callable[..., str]) -> list[str]:
+    """The commit's files whose bytes here are not that commit's, read from the files themselves: the index can be told to
+    look away (`update-index --assume-unchanged` or `--skip-worktree`), and then `git status` and `checkout --force` both
+    pass a changed file by."""
+    git = ["git", "-C", str(folder)]
+    wanted: dict[str, str] = {}
+    out: list[str] = []
+    for entry in filter(None, run([*git, "ls-tree", "-r", "-z", sha]).split("\0")):
+        meta, _, path = entry.partition("\t")
+        mode, kind, obj = meta.split()
+        if kind != "blob":
+            continue
+        here = folder / path
+        if mode == "120000":                     # a symlink: its target is its content
+            if not here.is_symlink() or os.readlink(here) != run([*git, "cat-file", "blob", obj]):
+                out.append(path)
+        elif here.is_symlink() or not here.is_file():
+            out.append(path)
+        else:
+            wanted[path] = obj
+    paths = list(wanted)
+    for i in range(0, len(paths), 200):
+        chunk = paths[i:i + 200]
+        got = run([*git, "hash-object", "--", *chunk]).split()
+        out += [p for p, h in zip(chunk, got, strict=True) if h != wanted[p]]
+    return out
+
+
 def verify_checkout(folder: Path, sha: str, tree: str, run: Callable[..., str]) -> None:
-    """The folder is exactly the commit asked for: its head, its tree (when one is named), no changed tracked file, no
-    code beside the commit's that Python would import. Raises SwapFailed."""
+    """Catalog rule 3: the folder is exactly the reviewed code. Its HEAD is the pinned commit (a full sha names one commit;
+    no branch, tag or ref is followed), that commit's tree is `tree` when one is named, no tracked file differs from it (by
+    the files' own bytes, not only what the index says), and no code beside it would be imported (an editable install puts
+    `src` on sys.path; the CLI loads `installer/` by path; a cache in `__pycache__` is not code). Raises SwapFailed."""
     folder = Path(folder)
 
     def git(*args: str) -> str:
-        return run(["git", "-C", str(folder), *args]).strip()
+        try:
+            return run(["git", "-C", str(folder), *args]).strip()
+        except Exception:                       # an unreadable repository answers like a wrong one
+            return ""
     head = git("rev-parse", "HEAD")
     if head != sha:
-        raise SwapFailed(f"{folder.name} is at {head[:12] or '?'}, not the commit asked for ({sha[:12]})")
+        raise SwapFailed(f"the runtime at {folder} is at {head[:12] or '?'}, not the pinned {sha[:12]}")
+    if git("cat-file", "-t", sha) != "commit":
+        raise SwapFailed(f"the pinned {sha[:12]} is not a commit in {folder}")
     if tree and git("rev-parse", f"{sha}^{{tree}}") != tree:
-        raise SwapFailed(f"the tree of {sha[:12]} is not the one the release list names ({tree[:12]}): refusing to run it")
-    if git("status", "--porcelain", "--untracked-files=no"):
-        raise SwapFailed(f"{folder.name} has files that differ from commit {sha[:12]}")
-    extra = [p for p in git("ls-files", "--others", "-z", "--", *_IMPORT_ROOTS).split("\0")
-             if p.endswith((".py", ".pth", ".so", ".pyd")) or (p.endswith(".pyc") and "__pycache__/" not in p)]
+        raise SwapFailed(f"the runtime's tree at {sha[:12]} is not the one the pin records ({tree[:12]}): refusing to run it")
+    changed = git("status", "--porcelain", "--untracked-files=no") or "\n".join(_not_as_pinned(folder, sha, run))
+    if changed:
+        raise SwapFailed(f"the runtime at {folder} has files that differ from the pinned commit:\n{changed[:500]}")
+    listed = run(["git", "-C", str(folder), "ls-files", "--others", "-z", "--", *_IMPORT_ROOTS])
+    extra = "\n".join(p for p in listed.split("\0")
+                      if p.endswith((".py", ".pth", ".so", ".pyd")) or (p.endswith(".pyc") and "__pycache__/" not in p))
     if extra:
-        raise SwapFailed(f"{folder.name} has code the commit does not hold: {', '.join(extra[:5])}")
+        raise SwapFailed(f"the runtime at {folder} has code the pinned commit does not hold (remove the files listed, "
+                         f"then run `hermes emporia update` again):\n{extra[:500]}")
 
 
 def build_packages(folder: Path, sha: str, run: Callable[..., str], uv: str | None, python: str) -> None:
