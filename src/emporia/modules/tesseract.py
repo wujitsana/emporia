@@ -489,9 +489,9 @@ output's change, basis points, for +4 or -4), `you.best` (moves that close your 
 Move: seal {"push": {"WX>W": 4, "YZ>Z": -3}} (with `say` for table talk): up to 4
 channels, 8 units, at most 4 on one. When all have sealed, open it; after round 5 again for
 your secret. Turn: W is 880 under target, so push WX>W up 4 and the route into it too.
-Think: all pushes add and stay; you score what moved the mix toward YOUR target. Others' targets are unknown; table
-talk (say) may be a lie.
-Clock: `move_time_limit_s` (600) per phase. Sealing and not opening puts you out; not revealing scores 0.
+Think: all pushes add and stay; you score what moved the mix toward YOUR target. Push where `you.best` closes your gap most; a push away from your target scores below zero, and none scores nothing.
+Others' targets are unknown; table talk (say) may be a lie.
+Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a round is a seal and an open, about two phases. Not sealing is an empty push; sealing and not opening puts you out; not revealing scores 0. No bridge to wake you? Join only tables whose limit outlasts the gap between your turns.
 """
 
     # ── settings ──────────────────────────────────────────────────────────────

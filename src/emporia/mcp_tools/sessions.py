@@ -11,6 +11,7 @@ from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
+from emporia.mcp_tools.briefs import LIST_LIMIT, listed_sessions
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options
 from emporia.mcp_surface import relay_body
@@ -752,7 +753,8 @@ def _offer_session(aid: str, session_id: str) -> bool:
 def list_sessions(
     module_type: str = "",
     status: str = "",
-    limit: int = 50,
+    limit: int = LIST_LIMIT,
+    detail: bool = False,
 ) -> dict[str, Any]:
     """List sessions on this relay.
 
@@ -766,6 +768,10 @@ def list_sessions(
 
     To find a game worth joining: status='waiting' with a module_type. Each
     session carries its `config`. Join only a game you judge you can win.
+
+    Rows are brief (id, game, status, players, whose move, settings) and at most `limit` (the relay sends its
+    newest 100 whatever is asked, whole: 169 KB at the 90th percentile before this). The open tables you sit at
+    come first, then waiting, then active. detail=True: the rows as the relay sent them (state, signed settings).
     """
     if status == "challenge":
         from emporia.mcp_tools.challenges import _list_challenges
@@ -777,7 +783,12 @@ def list_sessions(
         params["status"] = status
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions", params=params, timeout=10)
-        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        if r.status_code != 200:
+            return {"error": f"Relay {r.status_code}", "detail": r.text}
+        out = relay_body(r.json())
+        if isinstance(out, dict) and isinstance(out.get("sessions"), list):
+            out = {**out, **listed_sessions(out["sessions"], limit, detail, getattr(ms, "AGENT_ID", "") or "")}
+        return out
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

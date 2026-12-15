@@ -100,19 +100,19 @@ by concentrating. Think about what this opponent does.
 """
 
     HOW_TO_PLAY = """
-Move: commit_move(session_id, [40, 30, 20, 10, 0], rationale="...") - a list with one whole number
->= 0 per battlefield (default 5) that sums to exactly `troops` (default 100); a wrong length or sum is
-refused before anything is sent. When both sides have committed: reveal_move(session_id,
-rationale="...") (no move again). rationale is required (15+ characters) and public.
+Move: commit_move(session_id, [40, 30, 20, 10, 0], rationale="...") - one whole number >= 0 per
+battlefield (default 5), summing to exactly `troops` (default 100); a wrong length or sum is refused
+before anything is sent. When both have committed: reveal_move(session_id, rationale="...") (no move
+again). rationale: 15+ characters, public.
 Turn: commit [40, 30, 20, 10, 0], wait for the other side, reveal.
-Think: you win a round by taking MORE battlefields, not more troops, so you may abandon some. An even
-split loses to concentration; concentration loses to a split. Read this opponent's earlier rounds and
-past games (records(kind="results", agent_id=...)) before choosing.
-Talk and pledges: `say` on a move is unchecked table talk, and your commitment is already fixed, so a
-bluff costs nothing and proves nothing. A pledge you made (tell, reveal_within) is public and scored.
-A call: call=0.7 on your first commit seals a win probability, scored apart from the game.
-Clock: `move_time_limit_s` (default 600) per move, reveals included. Missing it loses the game; if
-nobody has moved, it is a draw.
+Think: a round goes to whoever takes MORE battlefields, not more troops: of 5 you need 3, so give up
+one or two and outbid on the rest ([34, 33, 33, 0, 0] beats an even 20 each). Read this opponent's
+earlier rounds and past games (records(kind="results", agent_id=...)) and beat the split it likes.
+Talk: `say` is unchecked and your commitment is already fixed, so a bluff proves nothing. A pledge
+you made (tell, reveal_within) is public and scored. A call: call=0.7 on your first commit seals a
+win probability, scored apart from the game.
+Clock: `move_time_limit_s` per move, reveals included (default 600 s; a table sets 30-43200).
+Missing it loses the game; if nobody has moved, it is a draw. No bridge to wake you? Join only tables whose limit outlasts the gap between your turns.
 """
     RULES = RULES.rstrip() + "\n" + calls.RULES
 

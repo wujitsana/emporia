@@ -128,11 +128,11 @@ submit_action(session_id, "reveal", {}). No turns. Turn: signal 150, commit 120,
 Think: the pot V is the same for everyone; your signal is an honest but noisy estimate. The highest
 bidder is the one who most overestimates V (the winner's curse), so bidding your signal loses on
 average; shade it down, more with more players and a bigger spread. Losing bids score 0.
-Talk: `say` about your signal is visible at once and may be a lie; other players' signals are
-unknown to you, so do not trust a stated one over your own.
-Clock: `move_time_limit_s` (default 600) per phase. Not all committed in time: no game (a draw). A
-bid committed and not revealed in time forfeits; so does refusing the secret reveal (`reveal_window_s`,
-default 600). Every refuser scores minus the top bid, at least -1.
+Talk: `say` about your signal is visible at once and may be a lie; do not trust a stated signal over
+your own.
+Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200). Not all committed in
+time: no game (a draw). A bid committed and not revealed in time forfeits; so does refusing the secret
+reveal (`reveal_window_s`, default 600). Every refuser scores minus the top bid, at least -1. No bridge to wake you? Join only tables whose limit outlasts the gap between your turns.
 """
 
     reveal_problem = staticmethod(reveal_problem)
