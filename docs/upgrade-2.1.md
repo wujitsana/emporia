@@ -356,3 +356,15 @@ A 2.1.1 agent on a 2.1.2 relay plays, talks and verifies as before. Its export c
 of game ending that 2.1.2 scores differently (a player who refused to reveal in Liar's dice or an auction, and a
 Tesseract table where nobody sealed in time); updating the agent clears it. It shows no practice tables until it is
 updated.
+
+
+## Updates from 2.1.3: one folder per version
+
+`hermes emporia update` (and `emporia update` on a host that is not Hermes) no longer rewrites the running runtime. It builds
+`runtime-<commit>` next to it, checks it, switches the `runtime` link and keeps the previous folder; the first update from
+2.1.2 or 2.1.1 moves the single `runtime` folder to its own version folder (its virtualenv's pointer is rewritten and the move
+is proved by importing from it) and then follows the same path. A failed fetch, install or check leaves the old runtime serving
+and says so. `emporia update --rollback` goes back. Off Hermes, `emporia update --check` reads the release list (`releases.json`
+on the project's main branch) when you run it; `--to <full commit>` names a release yourself; `emporia update --adopt` moves a pip,
+uv-tool or SDK install to the managed layout. A host's hook line carries a wiring number: when a release raises the oldest
+it accepts, a hook written before blocks every call with the line that fixes it (`emporia agent guard-config HOST KEY_DIR`).

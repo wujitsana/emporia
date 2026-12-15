@@ -1038,6 +1038,20 @@ def _stale_notice() -> str:
         return ""
 
 
+def _update_notice(rt: Path | None, ack: bool = True) -> str:
+    """The one line of what the last runtime update did (`update-state.json`), shown once: status and doctor print it and mark
+    it read. "" when there is nothing to say."""
+    if rt is None or not from_catalog(rt):
+        return ""
+    try:
+        line = runtime_swap.notice(runtime_swap.read_state(rt.parent))
+        if line and ack:
+            runtime_swap.ack(rt.parent)
+        return line
+    except Exception:                                         # noqa: BLE001 — a notice never breaks `status`
+        return ""
+
+
 def cmd_status(_args: argparse.Namespace) -> int:
     src, rt = source(), runtime()
     print(f"Profile : {profile_name()} ({hermes_home()})")
@@ -1050,6 +1064,8 @@ def cmd_status(_args: argparse.Namespace) -> int:
     stale = _stale_notice()
     if stale:
         print(f"Notice  : {stale}")
+    if line := _update_notice(rt):
+        print(f"Notice  : {line}")
     waited = _moves_waited()
     if waited:
         print(f"Notice  : {waited} game move{'s' if waited != 1 else ''} waited today because the daily turn cap was "
@@ -1162,7 +1178,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return 1
     name = profile_name()
     scope = [] if name == "default" else ["--profile", name]
-    for line in (_stale_notice(), _unclassified_notice()):      # first, so a stale runtime is read before the checks that follow from it
+    for line in (_stale_notice(), _update_notice(rt), _unclassified_notice()):      # first, so a stale runtime is read before the checks that follow from it
         if line:
             print(f"Notice: {line}")
     return _emporia(rt, "doctor", *scope, *(["--all"] if getattr(args, "all", False) else []))

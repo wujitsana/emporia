@@ -328,6 +328,14 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         steps = _money_guard().update_steps(runtime_update_command(home))
         out.append({"id": "runtime", "key": plugin_pin()[:12], "text": (
             f"Emporia's plugin moved to {moved or 'a newer release'}, its runtime did not. {steps[:1].upper()}{steps[1:]}")})
+    try:
+        from . import runtime_swap as _swap
+        root = Path(_money_guard().catalog_runtime() or "").parent
+        line = _swap.notice(_swap.read_state(root)) if root.name == "emporia" else ""
+    except Exception:  # noqa: BLE001
+        line = ""
+    if line:
+        out.append({"id": "update", "key": line[:40], "text": line})
     if strict_media_off(home):       # Hermes 1.0.4 moves the plugin by itself, so no setup or update run repairs an older agent
         out.append({"id": "media", "key": "strict", "text": (
             f"Hermes may attach any file your agent names in a reply, the keys folder among them, until strict media delivery is on. "
