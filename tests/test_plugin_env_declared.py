@@ -19,6 +19,8 @@ NOT_DECLARED = {
     "EMPORIA_RELAY_HOST",         # `emporia relay host`: a relay's, person-only in the key guard
     "EMPORIA_CLI",                # the key guard's own pattern for the runtime's command
     "EMPORIA_SIGNER_DIR",         # the signer's own folder, not the agent's
+    "EMPORIA_ALLOW_ROOT",         # development switch: held for the person by the key guard, not offered in Hermes's settings screen
+    "EMPORIA_DEV_DOTENV_WALK",    # development switch: same
     "EMPORIA_ROUNDS",             # rounds are a Hermes cron job (`emporia rounds`), not a setting
 }
 
