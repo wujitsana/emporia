@@ -248,8 +248,7 @@ def proves(folder: Path, printed: str) -> bool:
 
 def migrate_legacy(root: Path, prove: Callable[[Path], str], say: Callable[[str], object] = print) -> bool:
     """Make the single real `runtime` folder one of the versions: rename it to `runtime-<its commit>`, aim its venv's
-    editable pointer at that name, put the link back (all at once, so `runtime` is never missing for more than the
-    two renames), and prove with `prove(folder)` (runs the folder's own Python on `proof_code`, returns what it
+    editable pointer at that name, and prove with `prove(folder)` (runs the folder's own Python on `proof_code`, returns what it
     printed) that it imports its own code. Returns whether it is usable as the previous runtime. The risk the
     design names: a moved venv whose pointer still held the old path would import the NEW code after the swap."""
     root = Path(root)
@@ -261,7 +260,11 @@ def migrate_legacy(root: Path, prove: Callable[[Path], str], say: Callable[[str]
     if folder.exists():
         raise SwapFailed(f"{folder.name} is already there; move or remove it, then run the update again")
     old_names = {str(link), os.path.join(os.path.realpath(root), LINK)}
+    # A directory cannot be replaced by a link in one step (rename(2) refuses a directory over a link, and a link over a
+    # directory), so `runtime` is missing between these two calls: the rename, then the link (made beside it and
+    # renamed over `runtime`), and nothing slow runs in between. The old paths in the venv resolve through the link.
     os.rename(link, folder)
+    _point(root, folder)
     for name in sorted(old_names):
         rewrite_paths(folder / ".venv", name, str(folder))
     try:
