@@ -11,7 +11,7 @@
  * Imports only ownPage.ts (the page's address; nothing behind it inside Hermes, where there is no console link):
  * main.tsx settles the secret before the app's modules load (viewerBootstrap.ts).
  */
-import { pageHash, replacePageHash } from "./ownPage";
+import { OWN_PAGE, pageHash, replacePageHash } from "./ownPage";
 
 export const CONSOLE_SECRET_HEADER = "x-emporia-console-secret";
 export const CONSOLE_SECRET_PROTOCOL = "emporia.console.";
@@ -24,6 +24,7 @@ const PROBE = "/agents";
 let held: string | null = null;
 
 function stored(): string | null {
+  if (!OWN_PAGE) return null; // inside Hermes the origin's storage is the host app's: never read there
   try {
     return window.localStorage.getItem(KEY);
   } catch {
@@ -52,6 +53,7 @@ export async function adoptConsoleSecret(probe: typeof fetch = fetch): Promise<v
   }
   if (!ok) return;
   held = candidate;
+  if (!OWN_PAGE) return;
   try {
     window.localStorage.setItem(KEY, candidate);
   } catch {
