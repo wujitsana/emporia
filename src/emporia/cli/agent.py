@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 from typing import Any
 from emporia import profile_paths
-from emporia.cli.wake import this_profile_name
 from emporia.cli.common import command_name, _TTY, _person_sets, _persons_terminal, ask, choose, choose_setting, heading, installer, profile_dir, profiles_root, prompt, relay_url
 
 
@@ -96,35 +95,9 @@ def cmd_agent_refresh(name: str, yes: bool = False, dry_run: bool = False) -> in
         return 1
     if name == "all" and not _confirm_refresh_all(targets, yes):
         return 1
+    from emporia import repairs
     inst = installer()
-    from emporia import old_skills, rounds
-    would = "would be " if dry_run else ""
-    for profile in targets:
-        if moved := old_skills.move_out(profile, dry_run=dry_run):
-            print(f"  {profile.name}: old Emporia skill copies {would}moved to its backups ({', '.join(moved)})")
-        if new := regroup_features(profile, dry_run=dry_run):
-            print(f"  {profile.name}: its tools {'would follow' if dry_run else 'follow'} the current groups ({new})"
-                  + ("" if dry_run else "; restart the gateway"))
-    # Catalog rule 11: each agent's MCP entry names every setting Hermes hands its server.
-    for profile in targets:
-        if added := inst.refresh_mcp_references(profile, dry_run=dry_run):
-            print(f"  {profile.name}: {len(added)} item(s) in its MCP entry {would}updated for Hermes ({', '.join(added)})"
-                  + ("" if dry_run else " (restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))"))
-        # Relay-started turns never load the host's project files (AGENTS.md, CLAUDE.md, .hermes.md).
-    for profile in targets:
-        if inst.isolate_context(profile, dry_run=dry_run) and not dry_run:
-            print(f"  {profile.name}: restart the gateway so relay turns stop loading project files")
-    for profile in targets:
-        if inst.slim_relay_turns(profile, dry_run=dry_run) and not dry_run:
-            print(f"  {profile.name}: restart the gateway so relay turns carry Emporia's tools only")
-    # An agent that already has a rounds job gets its stored prompt written now (the job stays); none is made.
-    for profile in targets:
-        try:
-            line = rounds.refresh_prompt(this_profile_name(profile), profile, dry_run=dry_run)
-        except rounds.RoundsError as e:
-            line = f"rounds prompt not rewritten: {e}"
-        if line:
-            print(f"  {profile.name}: {line}")
+    repairs.run(targets, dry_run=dry_run, rows=repairs.REFRESH_ROWS)      # the one step list: old skills, tool groups, MCP entry, relay turns, rounds prompt
     if dry_run:
         for profile in targets:
             if not inst.from_catalog():

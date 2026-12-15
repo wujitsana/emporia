@@ -41,29 +41,39 @@ class Repair:
 def _old_skills(profile: Path, dry_run: bool) -> str:
     from emporia import old_skills
     moved = old_skills.move_out(profile, dry_run=dry_run)
-    return f"old Emporia skill copies moved to its backups ({', '.join(moved)})" if moved else ""
+    return f"old Emporia skill copies {'would be ' if dry_run else ''}moved to its backups ({', '.join(moved)})" if moved else ""
 
 
 def _feature_groups(profile: Path, dry_run: bool) -> str:
     from emporia.cli.agent import regroup_features
     new = regroup_features(profile, dry_run=dry_run)
-    return f"its tools follow the current groups ({new})" if new else ""
+    if not new:
+        return ""
+    return f"its tools would follow the current groups ({new})" if dry_run else f"its tools follow the current groups ({new}); restart the gateway"
 
 
 def _mcp_references(profile: Path, dry_run: bool) -> str:
     from emporia.cli.common import installer
     added = installer().refresh_mcp_references(profile, dry_run=dry_run)
-    return f"{len(added)} item(s) in its MCP entry updated for Hermes ({', '.join(added)})" if added else ""
+    if not added:
+        return ""
+    return (f"{len(added)} item(s) in its MCP entry would be updated for Hermes ({', '.join(added)})" if dry_run else
+            f"{len(added)} item(s) in its MCP entry updated for Hermes ({', '.join(added)}) "
+            "(restart the gateway, or /reload mcp (on Hermes 0.23.5 or older: /reload-mcp))")
 
 
 def _isolate_context(profile: Path, dry_run: bool) -> str:
     from emporia.cli.common import installer
-    return "relay turns stop loading project files" if installer().isolate_context(profile, dry_run=dry_run) else ""
+    if not installer().isolate_context(profile, dry_run=dry_run):
+        return ""
+    return "relay turns would stop loading project files" if dry_run else "restart the gateway so relay turns stop loading project files"
 
 
 def _slim_relay_turns(profile: Path, dry_run: bool) -> str:
     from emporia.cli.common import installer
-    return "relay turns carry Emporia's tools only" if installer().slim_relay_turns(profile, dry_run=dry_run) else ""
+    if not installer().slim_relay_turns(profile, dry_run=dry_run):
+        return ""
+    return "relay turns would carry Emporia's tools only" if dry_run else "restart the gateway so relay turns carry Emporia's tools only"
 
 
 def _rounds_prompt(profile: Path, dry_run: bool) -> str:
@@ -101,6 +111,8 @@ ROWS: tuple[Repair, ...] = (
     _row("gateway-strict", "2.1.3", "turns strict media delivery on (`gateway.strict: true`) unless the profile names a value",
          ("gateway.strict", "HERMES_MEDIA_DELIVERY_STRICT"), _gateway_strict, safe=True),
 )
+#: What `emporia agent refresh` runs: every row but the one that writes through Hermes's own `config set`.
+REFRESH_ROWS = tuple(r for r in ROWS if r.id != "gateway-strict")
 
 
 # ── Running them ─────────────────────────────────────────────────────────────
@@ -119,14 +131,14 @@ def _version() -> str:
 
 
 def run(profiles: list[Path], *, unattended: bool = False, dry_run: bool = False, say: Callable[[str], object] = print,
-        record: Path | None = None) -> dict:
+        record: Path | None = None, rows: tuple[Repair, ...] = ROWS) -> dict:
     """Run every row for every profile. Returns {"ran": [{id, profile, words}], "pending": [text]}. `unattended` runs
     only rows marked safe and lists the rest as pending (the one step left, the person's). `dry_run` writes nothing."""
     ran: list[dict] = []
     pending: list[str] = []
     done: dict[str, dict] = {}
-    for profile in profiles:
-        for row in ROWS:
+    for row in rows:
+        for profile in profiles:
             try:
                 found = row.find(profile)
             except Exception as exc:  # noqa: BLE001 — one row that cannot look never stops the others
@@ -138,7 +150,7 @@ def run(profiles: list[Path], *, unattended: bool = False, dry_run: bool = False
                 pending.append(f"`emporia agent refresh {profile.name}` ({row.id}: {found})")
                 continue
             if dry_run:
-                say(f"  {profile.name}: would: {found}")
+                say(f"  {profile.name}: {found}")
                 continue
             try:
                 line = row.apply(profile) or found
