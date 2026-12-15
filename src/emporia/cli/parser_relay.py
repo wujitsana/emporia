@@ -43,6 +43,24 @@ def add_relay_parsers(sub) -> None:
                         "relay's EMPORIA_DB_PATH)")
     r.add_argument("--dry-run", action="store_true", help="upgrade: print the plan and change nothing")
     r.add_argument("--to", default="", help="update: the full 40-character commit sha to move the relay to")
+    r.add_argument("--allow-older", action="store_true",
+                   help="update: go on although registered agents are older than the target release supports "
+                        "(without it the update stops before changing anything)")
+    r.add_argument("--layout", choices=["service", "docker"], default="",
+                   help="update: how this relay runs (default: found from --dir: a compose.snippet.yaml is Docker)")
+    r.add_argument("--sudo", action="store_true", help="update (Docker): run docker and file changes with sudo")
+    r.add_argument("-f", dest="compose_files", action="append", default=[],
+                   help="update (Docker): a compose file to pass to docker compose (repeat for several)")
+    r.add_argument("--container", default="", help="update (Docker): the running container (default emporia-relay)")
+    r.add_argument("--keep-backups", type=int, default=5,
+                   help="update: after an update that ended well keep the newest N data backups (0 keeps all)")
+    r.add_argument("--any-branch", action="store_true",
+                   help="update: accept a commit that is not on the project's main branch")
+    r.add_argument("--env-file", default="", help="preflight: the relay's settings file")
+    r.add_argument("--expect-identity", default="", help="preflight: \"relay_id relay_public_key\" before the update")
+    r.add_argument("--expect-build", default="", help="preflight: the build (8 characters) the code must report")
+    r.add_argument("--expect-log-size", default="", help="preflight: the transparency log's size before the update")
+    r.add_argument("--port", default="", help="preflight: the side port (default: a free one)")
     r.add_argument("--check", action="store_true",
                    help="update: print every step and command and change nothing")
     r.add_argument("--service", default="", help="update: the systemd service (default emporia-relay)")

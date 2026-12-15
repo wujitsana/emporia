@@ -62,6 +62,10 @@ def cmd_relay(args: argparse.Namespace) -> int:
         return cmd_relay_upgrade(args)
     if args.action == "update":
         return cmd_relay_update(args)
+    if args.action == "preflight":    # the update's check of the new code on a side port, before it serves
+        from emporia import relay_preflight
+        args.db = str(_relay_db_path(args))
+        return relay_preflight.cli(args)
     if args.action == "compat":       # the update's compat dry run, run with the target's code
         from emporia import relay_compat
         return relay_compat.cli(_relay_db_path(args))
