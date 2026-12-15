@@ -433,7 +433,7 @@ def log_action(origin: str, trigger: str, tool: str, target: str, outcome: str, 
         if path.stat().st_size > 512_000:
             keep = path.read_text().splitlines()[-300:]
             path.write_text("\n".join(keep) + "\n")
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root), a log line is best effort
         pass
 
 
@@ -453,7 +453,7 @@ def journal(event: dict) -> None:
                 tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
                 tmp.write_text("\n".join(keep) + "\n")
                 os.replace(tmp, path)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile, as in the log above; the journal is best effort
         pass
 
 
