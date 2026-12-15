@@ -704,7 +704,9 @@ def update(o: Options, io: IO) -> int:
                 versions = ", ".join(f"{v} x{n}" for v, n in sorted((rep.get("older_versions") or {}).items()))
                 raise Stop(f"{rep['older']} registered agent(s) are older than this release supports "
                            f"({versions}; it serves {rep.get('oldest_supported')} and later). The relay was not "
-                           f"stopped and nothing was changed. Update those agents first, or add --allow-older to go on")
+                           f"stopped and nothing was changed. Update those agents first, or add --allow-older to go on"
+                           + (f" (only agents active in the last {rep['window_days']} days are counted)"
+                              if rep.get("window_days") else ""))
             elif rep.get("older"):
                 say("   --allow-older: going on although some agents are older than the target supports")
 
