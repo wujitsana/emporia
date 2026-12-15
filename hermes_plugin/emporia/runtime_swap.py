@@ -102,8 +102,19 @@ def read_state(root: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _folder(path: Path) -> None:
+    """Make a folder and its parents. In the Hermes plugin that is `_common.make_folder` (it will not bring back the home of a deleted
+    profile, nor write the root profile); the runtime's own copy, which has no such neighbor, makes it plainly."""
+    try:
+        from ._common import make_folder
+    except ImportError:
+        os.makedirs(path, exist_ok=True)
+    else:
+        make_folder(path)
+
+
 def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _folder(path.parent)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(fd, "w") as fh:
@@ -136,7 +147,7 @@ def note_result(root: Path, result: str, **fields) -> dict:
 @contextlib.contextmanager
 def lock(root: Path):
     """One updater at a time (an advisory lock on `update.lock`). Where the platform has none, no lock is held."""
-    Path(root).mkdir(parents=True, exist_ok=True)
+    _folder(Path(root))
     try:
         import fcntl
     except ImportError:
@@ -451,7 +462,7 @@ _IMPORT_ROOTS = ("src", "installer")
 def fetch_checkout(folder: Path, repo: str, sha: str, run: Callable[..., str]) -> None:
     """The one commit `sha` of `repo` in a new folder: not a clone (no history), asked for by its full sha."""
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
+    _folder(folder)
     run(["git", "init", "--quiet", str(folder)])
     run(["git", "-C", str(folder), "remote", "add", "origin", repo])
     run(["git", "-C", str(folder), "fetch", "--quiet", "--depth=1", repo, sha])
@@ -531,5 +542,5 @@ def build_packages(folder: Path, sha: str, run: Callable[..., str], uv: str | No
         run([*pip, "--require-hashes", "--no-deps", "-r", str(locked)])
         run([*pip, "--no-deps", "-e", str(folder)])
     marker = folder / ".venv" / "emporia-installed"
-    marker.parent.mkdir(parents=True, exist_ok=True)
+    _folder(marker.parent)
     marker.write_text(sha + "\n")

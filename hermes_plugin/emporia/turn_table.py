@@ -77,7 +77,7 @@ def update(folder: Path, fn: Callable[[dict], Any], writer: str = "", create: bo
     folder cannot be written."""
     folder = Path(folder)
     if create:
-        folder.mkdir(parents=True, exist_ok=True)
+        os.makedirs(folder, exist_ok=True)           # the plugin's caller made the folder through `make_folder` first (`relay_turn._locked_update`)
     elif not (folder / STATE_FILE).exists():
         return None
     with _lock, open(folder / f".{STATE_FILE}.lock", "a") as held:
