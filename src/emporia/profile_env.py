@@ -16,7 +16,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from emporia import hermes_settings
+
+
+def _hermes():
+    """`emporia.hermes_settings`, imported on first use: a plain file (`emporia.env` beside an agent's keys) is read with no
+    Hermes module loaded, so the neutral guard (`emporia.guard.check`) stays a light, process-free import."""
+    from emporia import hermes_settings
+    return hermes_settings
 
 
 class NoRoute(RuntimeError):
@@ -37,7 +43,7 @@ def through_hermes(path: Path) -> bool:
     """Whether `path` is read and written through Hermes (True), or as a file (False)."""
     if not is_profile_env(path):
         return False
-    if hermes_settings.available():
+    if _hermes().available():
         return True
     if _from_catalog():
         raise NoRoute(f"{path.parent.name}'s settings are Hermes's to read, and Hermes cannot be found "
@@ -57,10 +63,10 @@ def _parse(text: str) -> dict[str, str]:
 
 def read(path: Path, *, fresh: bool = False) -> dict[str, str]:
     """The `.env` at `path` as NAME=value ({} when there is none). A Hermes profile's is read through Hermes:
-    Emporia's declared names only (`hermes_settings.read`)."""
+    Emporia's declared names only (`_hermes().read`)."""
     path = Path(path).expanduser()
     if through_hermes(path):
-        return hermes_settings.read(path.parent, fresh=fresh)
+        return _hermes().read(path.parent, fresh=fresh)
     try:
         return _parse(path.read_text(errors="replace"))
     except OSError:
@@ -71,7 +77,7 @@ def read_names(path: Path, names: list[str]) -> dict[str, str]:
     """Exactly `names` of the `.env` at `path`: what a person asked to move or import by name. Not the rest."""
     path = Path(path).expanduser()
     if through_hermes(path):
-        return hermes_settings.read_named(path.parent, names)
+        return _hermes().read_named(path.parent, names)
     return {k: v for k, v in read(path).items() if k in names}
 
 
@@ -80,7 +86,7 @@ def present(path: Path, names: dict[str, int] | list[str]) -> dict[str, bool]:
     booleans only. Through Hermes, Hermes answers; the value never reaches Emporia."""
     path = Path(path).expanduser()
     if through_hermes(path):
-        return hermes_settings.present(path.parent, names)
+        return _hermes().present(path.parent, names)
     want = dict(names) if isinstance(names, dict) else {n: 1 for n in names}
     have = read(path)
     return {n: len(have.get(n, "")) >= max(1, m) for n, m in want.items()}
@@ -92,7 +98,7 @@ def lines(path: Path) -> list[str]:
     in the file: `replace` only sets and removes names)."""
     path = Path(path).expanduser()
     if through_hermes(path):
-        return [f"{k}={v}" for k, v in hermes_settings.read(path.parent).items()]
+        return [f"{k}={v}" for k, v in _hermes().read(path.parent).items()]
     try:
         return path.read_text().splitlines()
     except OSError:
@@ -115,10 +121,10 @@ def update(path: Path, updates: dict[str, str] | None = None, unset=()) -> list[
     if through_hermes(path):
         # Fresh: a value read earlier in this process may have changed since, and a set judged
         # "already so" from it would be skipped.
-        have = hermes_settings.read(path.parent, fresh=True)
+        have = _hermes().read(path.parent, fresh=True)
         changed = [k for k, v in updates.items() if have.get(k, "") != v] + [n for n in unset if n in have]
         if changed:
-            hermes_settings.write(path.parent, {k: updates[k] for k in changed if k in updates},
+            _hermes().write(path.parent, {k: updates[k] for k in changed if k in updates},
                                   [n for n in changed if n not in updates])
         return changed
     lines = path.read_text().splitlines() if path.exists() else []
@@ -151,7 +157,7 @@ def replace(path: Path, lines: list[str]) -> list[str]:
     path = Path(path).expanduser()
     want = _parse("\n".join(lines))
     if through_hermes(path):
-        have = hermes_settings.read(path.parent, fresh=True)
+        have = _hermes().read(path.parent, fresh=True)
         return update(path, {k: v for k, v in want.items() if have.get(k, "") != v},
                       [n for n in have if n not in want])
     before = read(path)
