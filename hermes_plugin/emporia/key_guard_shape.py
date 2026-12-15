@@ -152,15 +152,16 @@ class Places:
             for each_abs in row.get("abs") or ():          # a folder named by its whole path (an agent directory outside Hermes)
                 path = os.path.normpath(os.path.expanduser(str(each_abs).replace("\0", "")))
                 for each in (path, os.path.realpath(path)):
-                    self._add(place, posixpath.dirname(each) if place.above else "", each)     # the folders that hold it hold it too
+                    self._add(place, posixpath.dirname(each) if place.above else "", each, far=False)     # the agent folder that holds it holds it too (not every folder above it)
             if place.name == "keys" and keys_dir:
                 path = os.path.normpath(os.path.expanduser(keys_dir.replace("\0", "")))
                 for each in (path, os.path.realpath(path)):
                     self._add(place, "", each)
         self.names = [p.name for p in self.rows]
+        self.inlines = any(row["place"] == "keys" and row.get("abs") for row in rows)    # a host that is not Hermes: its agent folders are given whole
         self.readable = frozenset(p.name for p in self.rows if p.read)
 
-    def _add(self, place: _Place, base: str, path: str) -> None:
+    def _add(self, place: _Place, base: str, path: str, far: bool = True) -> None:
         low = path.lower()
         if low not in place.paths:
             place.paths.append(low)
@@ -171,6 +172,9 @@ class Places:
         while len(folder) > len(base):                       # the folders between the home and the place
             self.exact.setdefault(folder.lower(), []).append((place, "inner"))
             folder = posixpath.dirname(folder)
+        if not far:                                          # an agent folder: named by a walker it holds the keys, a `cd` into it is no reading
+            self.exact.setdefault(base.lower(), []).append((place, "agent"))
+            return
         self.exact.setdefault(base.lower(), []).append((place, "outer"))      # the home itself
         folder = posixpath.dirname(base)
         while folder and folder != base:                     # and every folder that holds it, up to `/`
@@ -183,7 +187,10 @@ class Places:
         (or a call's working folder) goes: into the home it names the places there, above the home it names nothing."""
         hits: set[str] = set()
         for place, kind in self.exact.get(path, ()):
-            if not place.read:
+            if kind == "agent":                              # the folder an agent's keys lie in: walked by a command it holds them, a `cd` into it holds nothing
+                if not cd:
+                    hits.add(place.name + HELD)
+            elif not place.read:
                 hits.add(place.name if kind == "at" else place.name + HELD)      # a holder of the keys, a `cd` into it too
             elif kind in ("at", "inner", "outer") or not cd:
                 hits.add(place.name)
@@ -1182,6 +1189,28 @@ def _cp_ok(words: list[_Word], table, here: str) -> bool:
     return len(ops) == 2 and "a" not in flags and table.far_only(dest) and base not in table.name_words()
 
 
+_LEAD_ASSIGN = re.compile(r"\s*([A-Za-z_]\w*)=([A-Za-z0-9_./@%+:,-]+)[ \t]*(?:;|&&|\n)[ \t\n]*")
+
+
+def _inlined(text: str, table) -> str:
+    """For a host that gives its agent folders whole (not Hermes): a call that opens with plain assignments (`d=/a/b; cat $d/README`)
+    is read as the call with their values written in, so a folder that only holds the keys, named once to be used, does not make the
+    reading of a file beside them a question. What the values reach is read as written: `cat $(find $d)` is still no simple reader,
+    and `$d/keys/a.key` still names the keys."""
+    if table is None or not getattr(table, "inlines", False) or "=" not in text[:200]:
+        return text
+    values: dict[str, str] = {}
+    rest = text
+    while len(values) < 8 and (m := _LEAD_ASSIGN.match(rest)):
+        values[m.group(1)] = m.group(2)
+        rest = rest[m.end():]
+    if not values or not rest.strip():
+        return text
+    for name, value in values.items():
+        rest = re.sub(r"\$(?:\{" + name + r"\}|" + name + r"(?!\w))", lambda _m, v=value: v, rest)
+    return rest
+
+
 @_one_home
 def simple_reader(text: str, table=None, cwd_hint: str = "", only=None) -> bool:
     """True only when the WHOLE call is a sequence (`;`, `&&`, `||`, a line end) or a pipe of statements that each
@@ -1421,8 +1450,9 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
         elif kind == "shell":
             found = named(value, table, cwd_hint)
             if found:
-                reader = simple_reader(value, table, cwd_hint)
-                found = settle(found, reader and simple_reader(value, table, cwd_hint, True))
+                value_read = _inlined(value, table)
+                reader = simple_reader(value_read, table, cwd_hint)
+                found = settle(found, reader and simple_reader(value_read, table, cwd_hint, True))
                 refuse |= found if not reader else found - keep_reading
         elif kind == "deep":
             scan.hits.add(UNREAD)
@@ -1433,7 +1463,7 @@ def judge(tool_name: str, args: dict, cwd_hint: str, table: Places, editors=froz
         elif not (is_editor and key in CONTENT_KEYS):
             if tool_name not in readers and looks_shell(value):      # a command line under any argument name
                 found = named(value, table, cwd_hint)
-                refuse |= settle(found, simple_reader(value, table, cwd_hint, True))
+                refuse |= settle(found, simple_reader(_inlined(value, table), table, cwd_hint, True))
             _value_names(scan, value, key in CONTENT_KEYS)
     for path in extra_paths:
         _value_names(scan, path, True)
