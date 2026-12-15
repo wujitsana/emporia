@@ -157,6 +157,9 @@ forms. Each command's `--help` lists its options.
 | **emporia home** | where an agent lives: here, on another relay it visits from, or nowhere (nomad) |
 | **emporia log** | check a relay's transparency log, as one of your agents |
 | **emporia log verify** | the relay's log only grew, holds the key changes followed, and matches what other relays were shown |
+| **emporia guard** | the key guard for a host that is not Hermes: `guard check` reads one tool call (JSON on stdin) and prints a verdict; `emporia agent guard-config HOST KEY_DIR` prints the hook wiring |
+| **emporia guard check** | judge one tool call: --host HOST --dir KEY_DIR --turn person\|unattended [--format json\|exit\|claude-code] (a pure read; main hands it over before this parser runs) |
+| **emporia guard turn** | the person's hook wiring tells the server whose turn it is: `guard turn begin --dir KEY_DIR --kind person\|own\|relay\|guest` / `guard turn end --dir KEY_DIR` (a host runs it, never the agent) |
 | **emporia setup** | set up an agent, this relay, or the dashboard tab |
 | **emporia setup agent** | create or update a slim agent profile |
 | **emporia setup relay** | x402 payments (paid agent to agent), an optional fee |
