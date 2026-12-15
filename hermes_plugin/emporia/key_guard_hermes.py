@@ -770,7 +770,7 @@ def _texts(value):
 
 
 # -- Hermes homes and the plugin folder ----------------------------------------------------------------------------
-_PATHLIKE = re.compile(r"[^\s'\"<>|;&()=,]+")
+_PATHLIKE = re.compile(r"[^\s'\"<>|;&()=,\x60]+")          # a backquote ends a word as a parenthesis does (one reading with `$(`)
 _CD = re.compile(r"(?:^|[;&|(\n][^\S\n]*)(?:cd|pushd)\s+(['\"]?)([^\s;&|'\")]+)\1\s*(?:&&|;|\n)")   # as key_guard._CD
 # auth.json comes first in these alternations: written the other way round, Hermes's install scan reads the pattern
 # as an environment dump piped to a command (a HIGH finding) and blocks a git-URL install. tests/test_install_scan.py.

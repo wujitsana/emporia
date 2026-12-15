@@ -62,6 +62,8 @@ NOT_PLUGIN_FILES = {
     "runtime-requirements.txt": "a file the plugin ships (the runtime's pinned requirements), read",
     "state.db": "Hermes's own session database, read for the person's local analytics",
     "uv.lock": "the checkout's lock file, read by `emporia update`",
+    ".claude.json": "the coding host's own settings file (Claude Code), named by the neutral guard as a place the person alone changes; never written by Emporia",
+    ".mcp.json": "a project's own MCP list of the coding host, named by the neutral guard as a place it asks about; never written by Emporia",
     "auth.json": "Hermes's own file: a name inside a key-guard pattern, never opened",
 }
 

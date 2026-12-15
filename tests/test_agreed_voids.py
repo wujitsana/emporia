@@ -10,7 +10,6 @@ round over instead).
 from __future__ import annotations
 
 import copy
-from datetime import UTC, datetime
 from typing import Any
 
 from emporia import beacon_game, clock_loss, lapse, signing
@@ -24,6 +23,7 @@ from tests.test_beacon_relay_waits import _log, _voided_dice
 
 def _body(relay, t, who: str, rnd: int, *, ending: str = lapse.VOID) -> dict[str, Any]:
     step = lapse.awaited_step(_log(relay, t))
+    from datetime import UTC, datetime      # (imported here: the test chain's clock replaces the module's name, not the top import's; as tests/test_lapse.py)
     at = datetime.now(UTC).isoformat()
     return {"ending": ending, "step": step, "round": rnd, "at": at,
             "signature": signing.sign(who, "lapse", t.sid, who, ending, step, rnd, at)}

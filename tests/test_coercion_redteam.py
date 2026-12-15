@@ -548,6 +548,8 @@ def test_a_person_turn_is_recognised_and_untracked_hosts_can_say_so(monkeypatch)
     rt.post_llm_call(session_id="s1")
     assert autonomy.is_autonomous()
     monkeypatch.setenv("EMPORIA_UNTRACKED_TURNS", "person")
+    assert autonomy.is_autonomous(), "ignored where the profile has a turn table (deliberate: a setting in a process must not make a table's turn the person's)"
+    monkeypatch.setattr(autonomy, "turn_table_present", lambda: False)
     assert not autonomy.is_autonomous()
 
 

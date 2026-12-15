@@ -1,0 +1,1 @@
+{"id": "terminal|f() { ls; }; echo `echo hi` hermes", "from": "allow", "to": "approve", "reason": "rel-fix3 item 1 (shell_read.lex): a backquote pair is read as `$(` ... `)` (one reading), so the word after it starts a statement as it does after a substitution: here `hermes` is the command word of a call, asked as `echo $(echo hi) hermes` is"}

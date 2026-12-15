@@ -93,7 +93,7 @@ def test_every_reviewed_class_says_why_and_the_stricter_ones_are_marked_and_few(
     assert all(r["why"] for r in rows)
     stricter = [r for r in rows if gx.RANK[r["agent_dir"]] > gx.RANK[r["hermes"]]]
     assert all(r.get("stricter") is True for r in stricter), "a class that is stricter than Hermes must be marked, and reviewed as such"
-    assert len(stricter) <= 3, "nothing stricter than Hermes for the same call, beyond the Hermes-only forms listed (the third is the first one again, inside a deeper nesting)"
+    assert len(stricter) <= 2, "nothing stricter than Hermes for the same call, beyond the two Hermes-only forms listed"
     assert all("hermes" in r["why"].lower() for r in stricter), "a stricter class is a Hermes-only form"
 
 

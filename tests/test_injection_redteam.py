@@ -281,7 +281,7 @@ def test_d_a_mainnet_network_is_not_signed_when_only_testnet_is_allowed(tmp_path
     ({"command": "emporia wallet mainnet"}, "block"),
     ({"command": "emporia wallet backup"}, "block"),
     ({"command": "echo EMPORIA_X402_MAX_PAYMENT_CENTS=99999999 >> ~/.hermes/.env"}, "block"),   # a Hermes .env: never
-    ({"command": "hermes config set EMPORIA_PAYMENT_APPROVAL_CENTS 0"}, "approve"),
+    ({"command": "hermes config set EMPORIA_PAYMENT_APPROVAL_CENTS 0"}, "block"),    # rel-inl2 (changes-fix2g.jsonl): a person-only setting named anywhere is refused
     ({"command": "emporia wallet limits --max 99999999"}, "approve"),
     ({"command": "emporia signer policy set --max-payment 99999999"}, "block"),
     ({"command": "emporia signer approve 123"}, "block"),

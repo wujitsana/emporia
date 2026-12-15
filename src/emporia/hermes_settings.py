@@ -281,6 +281,15 @@ def write(home: Path, updates: dict[str, str] | None = None, unset=()) -> None:
         _cache.pop(cache_key, None)
 
 
+def set_config(home: Path, key: str, value: str) -> None:
+    """One config.yaml key of the profile at `home` (a dotted name such as `gateway.strict`), set by Hermes's own command
+    (`hermes -p <profile> config set -- KEY VALUE`): Emporia never edits the file's text. Raises SettingsUnavailable (the
+    key's name only, never a value) when Hermes is missing or refuses."""
+    r = _hermes_config(Path(home).expanduser(), "set", "--", key, value)
+    if r.returncode != 0:
+        raise SettingsUnavailable(f"Hermes could not set {key} for {Path(home).name}")
+
+
 def forget() -> None:
     """Drop what was read (tests; a long process after the person changed a setting)."""
     _cache.clear()

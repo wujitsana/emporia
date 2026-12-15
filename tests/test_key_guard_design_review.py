@@ -111,9 +111,14 @@ def test_yolo_typed_into_a_process_blocks():
 
 
 @pytest.mark.parametrize("cmd", ["hermes --version", "hermes status", "hermes plugins list", "hermes emporia doctor",
-                                 "hermes cron list", "hermes logs", "hermes -p other status", "echo hello hermes"])
+                                 "hermes cron list", "hermes logs", "echo hello hermes"])
 def test_admin_commands_stay(cmd):
     assert term(cmd) is None
+
+
+def test_another_profile_s_selector_is_asked():
+    # hermes_policy (changes-pol.jsonl): a profile other than the active one is another agent's guards, so `-p other` is asked
+    assert term("hermes -p other status")["action"] == "approve"
 
 
 def test_cron_create_keeps_its_own_ask():

@@ -29,17 +29,21 @@ def doctor_busy_input(rep: Report, cfg: dict, name: str) -> None:
                  f"hermes {scope}config set display.busy_input_mode queue (it also applies to this profile's own chats)")
 
 
-def doctor_media_delivery(rep: Report, cfg: dict, dotenv: dict[str, str], name: str) -> None:
+def doctor_media_delivery(rep: Report, cfg: dict, dotenv: dict[str, str], name: str, multiplexed: bool = False) -> None:
     """Hermes attaches a file named in a reply (`MEDIA:<path>`) with no tool call, and refuses the keys folder only in
-    strict delivery. Setup turns it on; a profile with it off is told the one command."""
+    strict delivery. Setup turns it on (`gateway.strict`); read as Hermes reads it: for a profile the root's gateway serves with
+    others the config.yaml decides and the `.env` variable counts for nothing. Off is a failure (the keys folder is then not
+    among the folders a reply may not attach), with the one command."""
     from emporia.cli.wake import media_strict_on
-    if media_strict_on(dotenv, cfg):
-        rep.ok("a reply attaches only files from Hermes's cache folders or made in the last ten minutes (HERMES_MEDIA_DELIVERY_STRICT)")
+    if media_strict_on(dotenv, cfg, multiplexed):
+        rep.ok("a reply attaches only files from Hermes's cache folders or made in the last ten minutes (gateway.strict)")
     else:
         scope = f"-p {name} " if name != "default" else ""
-        rep.warn("HERMES_MEDIA_DELIVERY_STRICT is off: a reply that names a file path (`MEDIA:<path>`) attaches it with no tool call "
-                 "for any guard to see, and Hermes's own refused folders do not hold this agent's keys folder",
-                 f"hermes {scope}config set HERMES_MEDIA_DELIVERY_STRICT 1 (or emporia setup agent {name} again)")
+        note = (" (the variable HERMES_MEDIA_DELIVERY_STRICT in its .env is not read for a profile the shared gateway serves)"
+                if multiplexed and str(dotenv.get("HERMES_MEDIA_DELIVERY_STRICT", "")).strip() else "")
+        rep.fail("gateway.strict is off: a reply that names a file path (`MEDIA:<path>`) attaches it with no tool call "
+                 "for any guard to see, and Hermes's own refused folders do not hold this agent's keys folder" + note,
+                 f"hermes {scope}config set gateway.strict true (or emporia update, or emporia setup agent {name} again)")
 
 
 def doctor_desktop_control(rep: Report, profile: Path, dotenv: dict[str, str], cfg: dict | None = None) -> None:

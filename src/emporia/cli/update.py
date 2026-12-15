@@ -77,6 +77,11 @@ def cmd_update(args: argparse.Namespace) -> int:
     # else is touched: a profile that is not an Emporia agent is left alone.
     if _agent_profiles(profiles_root()):
         cmd_agent_refresh("all", yes=True)
+        # N1 (Hermes 1.0.4 audit): a profile set up before `gateway.strict` was written to its config.yaml is repaired, through
+        # Hermes's own `config set`; a profile that names a value of its own keeps it. Says so for each it changes.
+        from emporia.cli.wake import _setup_media_delivery
+        for folder, _name in _agent_profiles(profiles_root()):
+            _setup_media_delivery(folder)
 
     pid_file, _ = _relay_files()
     if pid_file.exists():

@@ -236,32 +236,59 @@ def _setup_busy_input(profile: Path, existing: bool, fast: bool) -> None:
 
 
 MEDIA_STRICT = "HERMES_MEDIA_DELIVERY_STRICT"
+_TRUE = ("1", "true", "yes", "on")
+_FALSE = ("0", "false", "no", "off", "")
 
 
-def media_strict_on(dotenv: dict, cfg: dict | None = None) -> bool:
-    """Whether Hermes limits the files a reply may attach to its own cache folders and files made in the last ten
-    minutes (`HERMES_MEDIA_DELIVERY_STRICT`, or `gateway.strict` in config.yaml, which Hermes bridges to it; the variable wins)."""
-    value = str(dotenv.get(MEDIA_STRICT, "")).strip().strip("\"'").lower()
-    if value:
-        return value in ("1", "true", "yes", "on")
-    gateway = (cfg or {}).get("gateway") if isinstance((cfg or {}).get("gateway"), dict) else {}
-    return str(gateway.get("strict", "")).strip().lower() in ("1", "true", "yes", "on")
+def _gateway_strict(cfg: dict | None):
+    """The profile's `gateway.strict` as Hermes reads it (`gateway/media_policy.py` `_config_flag`): None when unset, else on or off;
+    a value it cannot read is on (Hermes takes the restrictive reading of a flag it cannot parse)."""
+    gateway = (cfg or {}).get("gateway")
+    value = gateway.get("strict") if isinstance(gateway, dict) else None
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().strip("\"'").strip().lower()
+    return True if text in _TRUE else False if text in _FALSE else True
+
+
+def media_strict_on(dotenv: dict, cfg: dict | None = None, multiplexed: bool = False) -> bool:
+    """Whether Hermes limits the files a reply may attach to its own cache folders and files made in the last ten minutes, read as
+    Hermes reads it. A profile the root's gateway serves along with others (`multiplexed`) has `gateway.strict` in its
+    config.yaml only: Hermes reads no environment for a served profile, and never loads its .env into the shared process. A profile
+    that runs its own gateway also has `HERMES_MEDIA_DELIVERY_STRICT` (which wins over the config's value, as Hermes bridges it)."""
+    if not multiplexed:
+        value = str(dotenv.get(MEDIA_STRICT, "")).strip().strip("\"'").lower()
+        if value:
+            return value in _TRUE
+    return bool(_gateway_strict(cfg))
 
 
 def _setup_media_delivery(profile: Path) -> None:
     """Hermes attaches a file named in the agent's reply text (`MEDIA:<path>`, or a bare path) with no tool call for any
     guard to see, and its own list of refused folders does not hold the keys folder unless strict delivery is on. Setup
-    turns it on for this agent profile only (`HERMES_MEDIA_DELIVERY_STRICT=1` in its `.env`, written through Hermes like every
-    other setting here), never asked. A profile that names a value, or sets `gateway.strict`, keeps it; `emporia doctor` says
-    when it is off."""
+    turns it on for this agent profile only, never asked: `gateway.strict: true` in its config.yaml, set by Hermes's own `config
+    set` (the one place the root's gateway reads for a profile it serves with others), and, for a profile that runs its own
+    gateway, `HERMES_MEDIA_DELIVERY_STRICT=1` in its `.env` too. A profile that names a value of its own keeps it (`gateway.strict`
+    either way, or the variable set to off); a profile an earlier setup left with only the variable is repaired. `emporia doctor`
+    says when it is off."""
+    from emporia import hermes_settings
     inst = installer()
     path = profile / "config.yaml"
     cfg = inst.load_yaml(path) if path.exists() else {}
-    held = inst.harvest_env(profile)
-    if str(held.get(MEDIA_STRICT, "")).strip() or media_strict_on({}, cfg):
+    held = str(inst.harvest_env(profile).get(MEDIA_STRICT, "")).strip().strip("\"'").lower()
+    multiplexed = bool(inst.is_multiplexed(profile))
+    if _gateway_strict(cfg) is not None or (held in _FALSE and held) or (held and not multiplexed):
         return
-    merge_env_file(profile / ".env", {MEDIA_STRICT: "1"})
-    print(localize(f"  + {MEDIA_STRICT}=1 (a reply attaches only files from Hermes's cache folders or made in the last ten minutes)"))
+    try:
+        hermes_settings.set_config(profile, "gateway.strict", "true")
+    except hermes_settings.SettingsUnavailable as e:
+        print(localize(f"  ! {e}; turn on strict media delivery yourself: hermes -p {profile.name} config set gateway.strict true"))
+        return
+    print(localize("  + gateway.strict: true (a reply attaches only files from Hermes's cache folders or made in the last ten minutes)"))
+    if not multiplexed:
+        merge_env_file(profile / ".env", {MEDIA_STRICT: "1"})
 
 
 def _review_setting(config: dict) -> object:

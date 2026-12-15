@@ -50,6 +50,14 @@ ROWS: dict[str, list[tuple[str, str]]] = {
         ("hermes -V", "ALLOW"),
         ("hermes -p alpha status", "ALLOW"),
     ],
+    "h104": [      # rel-fix3 item 5: commands and options of Hermes 1.0.4 (the recorded tree is older: rows stand without it)
+        ("hermes connector-transfer", "BLOCK"),
+        ("hermes connector-transfer < request.json", "BLOCK"),
+        ("hermes gateway run --listen 0.0.0.0:8080", "BLOCK"),
+        ("hermes gateway run --listen=127.0.0.1:9", "BLOCK"),
+        ("hermes gateway run", "ASK"),
+        ("hermes gateway status", "ALLOW"),
+    ],
     "b3": [
         ("hermes sessions export --format trace --upload --public --no-redact", "BLOCK"),
         ("hermes sessions export --format trace --upload", "BLOCK"),

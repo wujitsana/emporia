@@ -358,7 +358,10 @@ def _read_kept(now: float | None = None, path: Any = None) -> tuple[Held | None,
             at = data["at"]
             if isinstance(at, bool) or not isinstance(at, (int, float)) or at > now + 60:
                 raise ValueError("at")
-            label = parse(data.get("held"))
+            raw = data.get("held")
+            label = parse(raw)
+            if label is None or (label is UNKNOWN and raw != UNKNOWN.to_dict()):
+                raise ValueError("held")                 # a label that is no label (missing, or a shape `parse` could not read) is a file that cannot be read
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             at = path.stat().st_mtime
             return (UNKNOWN, at) if now - at < HELD_TTL else (None, 0.0)
@@ -371,7 +374,12 @@ def _read_kept(now: float | None = None, path: Any = None) -> tuple[Held | None,
 
 def kept_held(now: float | None = None) -> Held | None:
     """What this host has opened of sealed text in the last `HELD_TTL`: this process's and the file's, tightened."""
-    return tighten(_process_held, _read_kept(now)[0])
+    here, kept = _process_held, _read_kept(now)[0]
+    both = tighten(here, kept)
+    if here is not None and kept is not None and both is not None:
+        # the file holds what this process put there (`_keep` writes both), so the one open is counted once, not twice
+        both = Held(both.readers, both.places, both.more, max(here.n, kept.n))
+    return both
 
 
 def label_in(folder: Any, now: float | None = None) -> Held | None:

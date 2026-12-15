@@ -196,7 +196,7 @@ def plugin_moved_to() -> str:
 
 #: Said (never acted on) wherever the person looks: `hermes emporia status` and `doctor`, the gateway log, the
 #: dashboard tab: all for the person, so it names the release and commit. The agent's `whats_next` notice
-#: (`plugin_notice.stale_notice`) says only that a newer plugin is available. The start of the text is fixed.
+#: (`plugin_notice.stale_notice`) says only that the plugin is ahead of the runtime (Hermes 1.0.4 moves the plugin by itself; the runtime moves on the person's command). The start of the text is fixed.
 STALE_RUNTIME_NOTICE = "Emporia's plugin moved to"
 
 

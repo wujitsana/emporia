@@ -415,7 +415,7 @@ def doctor_agent_hardening(rep: Report, profile: Path, dotenv: dict[str, str]) -
     from emporia.cli.doctor_autonomy import doctor_autonomy, doctor_signer_note
     doctor_autonomy(rep, profile, cfg, dotenv)
     doctor_signer_note(rep, profile, dotenv, wake_mode, rounds_state)
-    doctor_media_delivery(rep, cfg, dotenv, name)
+    doctor_media_delivery(rep, cfg, dotenv, name, installer().is_multiplexed(profile))
     doctor_self_review(rep, cfg, name, wake_mode)
     doctor_desktop_control(rep, profile, dotenv, cfg)
     doctor_hermes_version(rep)

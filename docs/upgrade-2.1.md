@@ -169,8 +169,9 @@ setting still in a file.
    hermes -p NAME emporia update
    ```
 
-   Hands-off plugin step: turn on Hermes's auto-update (`/plugins auto-update on`, or `hermes plugins auto-update on`;
-   it is off by default and applies new catalog pins from the gateway). It moves the plugin only: Hermes never
+   Hands-off plugin step: from Hermes 1.0.4 on Hermes's auto-update is on by default (`plugins.auto_apply`; `hermes plugins auto-update`
+   shows it, and `off` turns it off), and applies new catalog pins from the gateway; on an older Hermes turn it on
+   (`/plugins auto-update on`). It moves the plugin only: Hermes never
    installs the runtime, so `hermes emporia update` stays your step, and the Emporia tab, `hermes emporia status`
    and `doctor` say when the runtime is behind the plugin. Optional: `hermes emporia notices on` sends you that
    as one message a day (see `create-an-agent.md`, Setup choices).

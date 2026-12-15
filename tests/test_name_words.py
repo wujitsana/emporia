@@ -148,13 +148,13 @@ def test_the_relay_is_asked_once_before_the_profile_name(monkeypatch):
     monkeypatch.setattr(setup, "_profile_exists", lambda name: False)
     checked = []
     monkeypatch.setattr(setup.name_words, "taken_on", lambda relay, name: checked.append(relay) or False)
-    # profile; relay: 1, an address that is none, Enter (back to the list), 1, a good address; then the name
-    answers = iter(["", "1", "not a relay!", "", "1", "relay.example.net", ""])
+    # profile; relay (rel-setup slice 7: one typed address, no list): an address that is none, Enter (asked again), a good address; then the name
+    answers = iter(["", "not a relay!", "", "relay.example.net", ""])
     args = argparse.Namespace(profile=None, here=False, relay=None, rest=[])
     name, new = setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert new and args.relay == "relay.example.net" and checked == ["https://relay.example.net"]
     assert args.rest == []                                          # the runtime is not asked to ask again
-    answers = iter(["", "2", ""])                                    # a relay on this machine
+    answers = iter(["", "local", ""])                                # a relay on this machine (typed `local`)
     args = argparse.Namespace(profile=None, here=False, relay=None, rest=["--", "--role", "x"])
     setup.choose_profile(args, "default", True, lambda q: next(answers))
     assert args.relay is None and args.rest == ["--", "--role", "x", "--relay-pick", "local"]
