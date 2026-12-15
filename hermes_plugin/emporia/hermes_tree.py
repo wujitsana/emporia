@@ -14,8 +14,8 @@ and which holds every built-in command and option), so the guard follows the Her
   (`_common.home`, Hermes's own per-profile answer), the cache key is (that home, the Hermes version, that profile's
   enabled and disabled plugins and plugin folders), so a plugin turned on or off or a profile switch builds again, and
   another profile's tree is never built (`hermes -p OTHER ...` is read against the active tree). A build that raises,
-  hangs (a time limit: the worker is then stopped, see `_stop`, and no second build starts while one is still alive),
-  or returns a tree that is not plausible is dropped for the recorded one; nothing here raises.
+  hangs (a time limit: the build then finishes on its own in the background, as a daemon thread, and starts nothing
+  new; no second build starts while it lives, and the recorded tree is used meanwhile), or returns a tree that is not plausible is dropped for the recorded one; nothing here raises.
 * `read(words)` walks the words after `hermes` as argparse would (an option takes its value, a long option may be any
   unique prefix, `--opt=value`, an alias is its command) and returns what was typed: the command path, the options,
   the operands, and whether every word of the path is a command of the tree.
@@ -57,7 +57,7 @@ _LOCK = threading.Lock()
 _STATE: dict = {"trees": {}, "failed": {}}
 _KEEP = 8                                  # profiles whose tree (or failure) is remembered
 _RECORDED: dict = {}
-_WORKER: list = []                         # the build thread that outlived its time limit and could not be stopped, if any
+_WORKER: list = []                         # the build thread that outlived its time limit (it ends on its own), if any
 
 
 # -- the tree ---------------------------------------------------------------------------------------------------------
@@ -175,18 +175,6 @@ def _build(result: dict, home: str, context: contextvars.Context | None = None) 
         result["error"] = type(e).__name__
 
 
-def _stop(worker: threading.Thread) -> bool:
-    """Stop a build that ran past its time limit: raise TimeoutError in its thread, which ends Python code at its next step
-    (a thread cannot be killed from outside, and no process is started from here). True when the thread is gone."""
-    try:
-        import ctypes
-        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(worker.ident or 0), ctypes.py_object(TimeoutError))
-    except Exception:  # noqa: BLE001 — no way to stop it: the caller remembers it and starts no other
-        pass
-    worker.join(1.0)
-    return not worker.is_alive()
-
-
 def installed() -> tuple[dict, str]:
     """(tree, "live" | "recorded") of the Hermes this process belongs to, for the active profile. Never raises. A profile
     other than the active one is never built (`hermes -p OTHER ...` is read against this tree: a command it lacks asks)."""
@@ -207,7 +195,7 @@ def installed() -> tuple[dict, str]:
             worker = threading.Thread(target=_build, args=(result, key[0], contextvars.copy_context()), daemon=True, name="emporia-hermes-tree")
             worker.start()
             worker.join(BUILD_SECONDS)
-            if worker.is_alive() and not _stop(worker):
+            if worker.is_alive():
                 _WORKER.append(worker)
             tree = result.get("tree") if not worker.is_alive() else None
             if not plausible(tree):

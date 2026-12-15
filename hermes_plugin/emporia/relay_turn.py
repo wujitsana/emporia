@@ -372,7 +372,7 @@ def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope:
     others: list[str] = []
     try:
         _locked_update(apply)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
         pass            # unwritable: the server finds no live turn and fails closed
     if others:
         journal({"ev": "overlap", "turn": session_id[:64], "origin": kind, "live": others[:6]})
@@ -398,7 +398,7 @@ def _restamp(session_id: str, kind: str) -> None:
         turn_table.stamp(data, session_id, now, _origin_of(kind))
     try:
         _locked_update(apply)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
         pass            # unwritable: the server finds no live turn and fails closed
 
 
@@ -416,7 +416,7 @@ def _end_turn(session_id: str) -> None:
     try:
         if (data_dir() / STATE_FILE).exists():
             _locked_update(apply)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
         pass
 
 
