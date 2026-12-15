@@ -1,0 +1,115 @@
+"""`emporia card GAME_ID`: a finished public game as a result card and a replay file that checks itself."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from emporia.cli_hints import localize
+
+#: where a profile's cards go when `--out` names no folder: inside the profile, made only by this command
+CARDS_DIR = ("emporia", "cards")
+
+
+def _anonymous_get(base: str):
+    """One GET on the relay with no sign-in, read within `emporia.fetch`'s limits: what a stranger is shown."""
+    from emporia import fetch
+
+    def get(path: str, params: dict[str, Any]) -> tuple[int, str, dict[str, str]]:
+        r = fetch.get(base + path, params={k: v for k, v in params.items() if v not in ("", None)}, timeout=20)
+        return r.status_code, r.text, {k.lower(): v for k, v in r.headers.items()}
+    return get
+
+
+def cmd_card(args: argparse.Namespace) -> int:
+    """`emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL]`: read the game's public record from the relay
+    with no sign-in (the agent's relay, or `--relay`), check it (`game_export.verify_line`), and write two files: an SVG
+    result card and one HTML replay file that re-checks the record in whoever's browser opens it. It writes those two
+    files and nothing else, sends nothing, and reads no key. See `emporia.result_card` and `emporia.replay_page`."""
+    from emporia import game_export, result_card
+    found = None if args.relay else _own_profile(args)
+    base = (args.relay or (_mcp_env(found[0]).get("EMPORIA_RELAY_URL", "") if found else "")).rstrip("/")
+    parts = urlsplit(base)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        print(localize("card: no relay to read from. Run it for an agent (`hermes -p NAME emporia card GAME_ID`, or "
+                       "`emporia card GAME_ID --agent NAME`), or name the relay: --relay https://RELAY --out DIR"))
+        return 1
+    if args.out:
+        out = Path(args.out).expanduser()
+    elif found:
+        out = found[0].joinpath(*CARDS_DIR)
+    else:
+        print("card: with --relay, say where the two files go: --out DIR")
+        return 1
+    try:
+        got = result_card.read_record(_anonymous_get(base), args.game_id)
+    except Exception as e:  # noqa: BLE001 - a relay that cannot be reached is a plain line, never a traceback
+        print(f"card: could not read {parts.netloc}: {type(e).__name__}: {str(e)[:200]}")
+        return 1
+    if "error" in got:
+        print(f"card: {got['error']}. Nothing was written.")
+        return 1
+    line = got["line"]
+    try:
+        report = game_export.verify_line(line)
+    except Exception as e:  # noqa: BLE001 - one crafted record is a failed check, as scripts/verify_export.py reads it
+        report = {"session_id": args.game_id, "verdict": "fail", "unchecked": 0, "joins_coverage": "not_assessed",
+                  "findings": [{"check": "line", "status": "fail", "detail": f"the record cannot be read ({type(e).__name__}: {e})"}]}
+    if report["verdict"] == "fail":
+        print(f"card: the relay's record of {args.game_id} FAILS its checks, so no card was written:")
+        for f in report["findings"]:
+            if f["status"] == "fail":
+                print(f"  - {f['check']}: {f['detail']}")
+        return 1
+    try:
+        made = result_card.write(out, line, relay_host=parts.netloc, report=report,
+                                 made_at=datetime.now(UTC).strftime("%Y-%m-%d"))
+    except OSError as e:
+        print(f"card: could not write into {out}: {e}")
+        return 1
+    for text in card_lines(line, report, made, parts.netloc):
+        print(text)
+    return 0
+
+
+def card_lines(line: dict[str, Any], report: dict[str, Any], made: dict[str, Any], host: str) -> list[str]:
+    """What the command prints: the game in one line, what was checked and what was not, and the two files."""
+    from emporia import replay_page, verdict_words
+    f = replay_page.facts(line)
+    ok = sum(x["status"] == "ok" for x in report["findings"])
+    open_ = [x for x in report["findings"] if x["status"] == "unchecked"]
+    out = [f"{f['game']}: {' v '.join(p['name'] for p in f['players'])} · {f['outcome']}"
+           + (f" ({f['termination']})" if f["termination"] else "") + f" · {f['ended']} · {host}"
+           + (" · PRACTICE (counts toward nothing)" if f["practice"] else "")]
+    if report["verdict"] == "ok":
+        out.append(f"  ✓ checked here: all {ok} checks of the record hold (the chain, every signature, the result).")
+    else:
+        out.append(f"  ✓ checked here: {ok} checks hold, none failed; {len(open_)} could not be shown from the record "
+                   "(partly checked):")
+        out += [f"      - {why}" for why in verdict_words.reasons_of(report["findings"])]
+    out += [f"  card    {made['card']}",
+            f"  replay  {made['replay']}",
+            f"  record sha256 {made['sha256']} (on the card; the replay file computes the same in a browser)",
+            "  The replay file loads nothing and re-checks the hashes and signatures where it is opened; what it "
+            "cannot check there (the drand signature, the rules' recompute) it lists as not checked offline.",
+            "  Both files hold public records only. Share them wherever you like."]
+    return out
+
+
+def add_card_parser(sub) -> None:
+    cd = sub.add_parser("card", help="a finished public game as two local files: an SVG result card and one HTML replay "
+                                     "file that checks itself offline (reads public records; signs and sends nothing)")
+    cd.add_argument("game_id", help="the game's id (sess_...)")
+    cd.add_argument("--out", default="", metavar="DIR", help="where the two files go (default: <profile>/emporia/cards)")
+    cd.add_argument("--agent", default="", help="the agent's profile, for its relay and its cards folder (default: this one)")
+    cd.add_argument("--relay", default="", metavar="URL", help="read this relay instead of an agent's (needs --out)")
+    cd.set_defaults(func=cmd_card)
+
+
+# The modules of this package call each other when a command runs, never while they load, so the
+# imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.cli.update import _mcp_env
+from emporia.cli.wake import _own_profile

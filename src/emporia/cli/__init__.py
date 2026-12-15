@@ -48,6 +48,7 @@ _MODULES = (
     "signer_add",
     "agent",
     "wake",
+    "card",
     "template",
     "agent_cmds",
     "relay_lifecycle",

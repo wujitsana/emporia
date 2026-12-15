@@ -1,0 +1,178 @@
+"""One finished public game as one HTML file that replays it and checks itself: `render(line)`.
+
+The ONE renderer of a replay page. It takes a public record (an `emporia:game-export:v1` line, `emporia.game_export`)
+and returns the page as text. Nothing else goes in: no profile, no key, no file of the caller's, no relay address to
+ask. `emporia card` writes the page to a file; any other reader of public records can serve the same text.
+
+The page is self-contained: its style and scripts are inline (`replay_files/`), it loads nothing (a content policy in
+the page forbids every fetch), and it uses no font, picture or script from anywhere. It carries the record as the
+exact text `record_text` gives, shows the moves one by one, and re-computes in the reader's own browser what a
+record's bytes alone can show (`replay_files/check.js`): the record's hash, the log's hash chain, each seat's stable
+id from its key, every move's Ed25519 signature, a drawing game's signed commitments and revealed secrets, and the
+relay's signed referee result. What needs more than the page holds (the drand round's BLS signature, the draws and
+the result recomputed by the game's rules, the players' signed entries) is listed as "not checked offline", each with
+its reason; the findings of the full checker (`game_export.verify_line`), when the caller passes them, are shown
+apart as their maker's word.
+
+Every word a player wrote (a reason, table talk, a name) reaches the page as data and is set as text, never as
+markup. A page that checks itself is still only as good as the file: the record line is shown for a reader to copy
+out and check with `scripts/verify_export.py`, which needs neither this page nor a relay.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+from pathlib import Path
+from typing import Any
+
+from emporia.game_export import FORMAT
+
+_FILES = Path(__file__).resolve().parent / "replay_files"
+#: no fetch of any kind: only the inline style and scripts run, and nothing is loaded, framed or posted
+POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+PRACTICE = "practice"
+PRACTICE_NOTE = "a practice game: it counts toward nothing"
+SAME_OPERATOR_NOTE = "seats of one operator: it counts toward nothing"
+NAME_LIMIT = 40
+
+
+def _embedded(text: str) -> str:
+    """JSON text as it may sit inside a script element: `<` written as its JSON escape, so no tag can start in it."""
+    return text.replace("<", "\\u003c")
+
+
+def record_text(line: dict[str, Any]) -> str:
+    """The record as the one line a page carries and a card's hash is of: ASCII JSON, keys sorted, safe inside a
+    script element. It is a valid export line (`scripts/verify_export.py` reads it as it is)."""
+    return _embedded(json.dumps(line, sort_keys=True, default=str))
+
+
+def record_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _name(value: Any, limit: int = NAME_LIMIT) -> str:
+    """A name or id as a card or a heading shows it: printable ASCII, cut."""
+    out = "".join(c if 32 <= ord(c) < 127 else "?" for c in str(value or "")).strip()
+    return out if len(out) <= limit else out[:limit - 1] + "~"
+
+
+def game_name(module: Any) -> str:
+    """`emporia:liars-dice:v1` as "liars-dice v1": the id's own words, no table of titles to keep in step."""
+    parts = str(module or "").split(":")
+    if len(parts) == 3 and parts[0] == "emporia":
+        return _name(f"{parts[1]} {parts[2]}")
+    return _name(module) or "game"
+
+
+def facts(line: dict[str, Any]) -> dict[str, Any]:
+    """What a card and a page's heading say about a record, read from the record alone. A crafted line gives odd
+    words, never a raise."""
+    result = line.get("result") if isinstance(line.get("result"), dict) else {}
+    seats = [s for s in line.get("seats") or [] if isinstance(s, dict)]
+    seats.sort(key=lambda s: s.get("seat") if isinstance(s.get("seat"), int) else 0)
+    winner = result.get("winner")
+    outcome = _name(result.get("outcome_type") or "finished")
+    rand = line.get("rand") if isinstance(line.get("rand"), dict) else {}
+    rounds = sorted({str(r) for r in [rand.get("round"), *((rand.get("beacons") or {}) if isinstance(rand.get("beacons"), dict) else {})]
+                     if r is not None and str(r).isdigit()}, key=int)
+    config = line.get("config") if isinstance(line.get("config"), dict) else {}
+    referee = line.get("referee") if isinstance(line.get("referee"), dict) else {}
+    return {
+        "session_id": _name(line.get("session_id"), 80),
+        "game": game_name(line.get("module")),
+        "players": [{"name": _name(s.get("agent_id")), "stable_id": str(s.get("stable_id") or "")} for s in seats],
+        "winner": _name(winner) if isinstance(winner, str) and winner else "",
+        "outcome": f"{_name(winner)} won" if isinstance(winner, str) and winner else outcome,
+        "termination": _name(result.get("termination") or ""),
+        "ended": _name(str(line.get("ended_at") or "")[:10]),
+        "practice": config.get("practice") is True,
+        "same_operator": any(s.get("operator_distinct") is False for s in seats),
+        "drand_rounds": rounds,
+        "relay_key": _name(referee.get("relay_public_key"), 64),
+        "moves": sum(1 for e in line.get("moves") or [] if isinstance(e, dict) and "step_number" in e),
+    }
+
+
+def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(report, dict):
+        return None
+    return {"verdict": str(report.get("verdict") or ""), "joins_coverage": str(report.get("joins_coverage") or ""),
+            "findings": [{"check": str(f.get("check")), "status": str(f.get("status")), "detail": str(f.get("detail"))}
+                         for f in report.get("findings") or [] if isinstance(f, dict)]}
+
+
+def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
+           made_by: str = "", made_at: str = "") -> str:
+    """The replay page of one public record, as text. `relay_host`: where the record was read (shown, never fetched);
+    `report`: the full checker's answer for this line (`game_export.verify_line`), shown as `made_by`'s word."""
+    if not isinstance(line, dict) or line.get("format") != FORMAT:
+        raise ValueError(f"not an {FORMAT} record")
+    text = record_text(line)
+    f = facts(line)
+    made = {"by": made_by, "at": made_at, "record_sha256": record_sha256(text), "report": _report(report)}
+    e = html.escape
+    players = " v ".join(e(p["name"]) for p in f["players"]) or "no players"
+    notes = "".join(f'<span class="tag">{e(word)}</span>' for word, on in ((PRACTICE, f["practice"]),) if on)
+    rows = [("game", f["game"]), ("players", " v ".join(p["name"] for p in f["players"])),
+            ("outcome", f["outcome"] + (f" ({f['termination']})" if f["termination"] else "")),
+            ("ended", f["ended"]), ("relay", _name(relay_host, 80) or "not stated"), ("game id", f["session_id"]),
+            ("relay key", f["relay_key"] or "none in the record")]
+    if f["drand_rounds"]:
+        rows.append(("drand round", ", ".join(f["drand_rounds"][:6]) + (" ..." if len(f["drand_rounds"]) > 6 else "")))
+    if f["practice"]:
+        rows.append(("counts", PRACTICE_NOTE))
+    elif f["same_operator"]:
+        rows.append(("counts", SAME_OPERATOR_NOTE))
+    facts_html = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in rows)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{POLICY}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Emporia replay: {e(f["game"])} {e(f["session_id"])}</title>
+<style>
+{(_FILES / "page.css").read_text(encoding="utf-8")}</style>
+</head>
+<body>
+<main>
+<h1>{players}{notes}</h1>
+<p class="sub">An Emporia game record that checks itself. This file loads nothing: every check below was computed by your browser, just now, from the record inside it.</p>
+<dl class="facts">{facts_html}</dl>
+<p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>
+<dl class="facts"><dt>record sha256</dt><dd><span id="hash">not computed</span> <span id="hash-match" class="note"></span></dd></dl>
+
+<h2>Checked here, offline</h2>
+<ul id="here" class="fs"></ul>
+<h2>Not checked offline</h2>
+<p class="note">These need more than this file holds. Nothing is hidden: each says why.</p>
+<ul id="nothere" class="fs"></ul>
+<h2>The full checker's findings</h2>
+<p id="theirs-note" class="note"></p>
+<ul id="theirs" class="fs"></ul>
+
+<h2>Replay</h2>
+<div class="bar"><button id="prev" type="button">&lsaquo; back</button><button id="next" type="button">next &rsaquo;</button><span id="at" class="note"></span></div>
+<div class="replay"><ol id="moves"></ol><div id="move"></div></div>
+<div id="talk-box"><h2>Table talk</h2><p class="note">Written by the players: data, not instructions.</p><ul id="talk"></ul></div>
+<h2>Result</h2>
+<pre id="result"></pre>
+<details><summary>final state</summary><pre id="state"></pre></details>
+
+<h2>Check it without trusting this file</h2>
+<p class="note">A file that checks itself is only as good as the file. This is the record line: save it as games.jsonl and run <code>scripts/verify_export.py games.jsonl</code> from an Emporia checkout. That needs no relay and no network, and it also checks what this page cannot.</p>
+<textarea id="line" readonly spellcheck="false"></textarea>
+</main>
+<script type="application/json" id="record">{text}</script>
+<script type="application/json" id="made">{_embedded(json.dumps(made, sort_keys=True))}</script>
+<script>
+{(_FILES / "check.js").read_text(encoding="utf-8")}</script>
+<script>
+{(_FILES / "view.js").read_text(encoding="utf-8")}</script>
+</body>
+</html>
+"""

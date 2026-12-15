@@ -467,6 +467,10 @@ FILES = (
               "does, and an agent's file tools are refused). The key guard reads it, read only, when a call changes a "
               "scheduled job, to tell Emporia's jobs from the person's, and `emporia doctor` reads it to compare the "
               "rounds job's prompt by hash"},
+    {"name": "emporia/cards/", "folder": "profile", "who": "person", "disclose": True,
+     "holds": "only when `emporia card GAME_ID` is run: for each game it is run for, an SVG result card and one HTML "
+              "replay file (`<game id>.svg`, `<game id>.html`), made from the relay's public record of a finished "
+              "public game; no key, no sealed text. `--out DIR` puts them elsewhere"},
     {"name": "emporia-relay.pid", "folder": "profile", "who": "person", "disclose": True,
      "holds": "in `<profile>/home/.hermes/`, only where the person runs `emporia relay start` from the profile: "
               "the process id of that local relay"},

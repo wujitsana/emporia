@@ -16,6 +16,7 @@ import { ArenaFrame } from "./ArenaFrames";
 import { SpillwayLeft } from "./boards/SpillwayLeft";
 import { AuditBadge } from "./AuditBadge";
 import { VerifyBadge } from "./VerifyBadge";
+import { CardCommand } from "./CardCommand";
 import { AfterTheGame } from "./GameTalk";
 import { TableTalk } from "./TableTalk";
 import { useSaid } from "../useSaid";
@@ -174,6 +175,7 @@ function MatchHeader({ session, book, profiles, onBack, live, children }: {
       <div className="e-arena-head__badges">
         <AuditBadge sessionId={session.session_id} />
         <VerifyBadge sessionId={session.session_id} live={live} />
+        <CardCommand session={session} />
         {children}
       </div>
     </header>

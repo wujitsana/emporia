@@ -143,6 +143,7 @@ class Run:
         self.workers: list[Worker] = []
         self.t0 = time.monotonic()
         self.steps = 0
+        self.game_id = ""         # the practice game, once it is finished
 
     # -- bookkeeping --------------------------------------------------------------------------------
 
@@ -259,6 +260,7 @@ def _play(run: Run, you: Worker, house: Worker) -> str:
             raise QuickstartError(f"your move was refused: {(res or {}).get('error') or res}")
     else:
         raise QuickstartError(f"the game did not finish in 40 s (status {state.get('status')!r})")
+    run.game_id = sid
     return f"blotto against {HOUSE}, finished ({sid[:14]})"
 
 
@@ -347,6 +349,10 @@ def _read_back(you: Worker) -> str:
 def _keep_lines(run: Run, out: Callable[[str], None]) -> None:
     out(f"  Kept for a look: {run.root}")
     out(f"    relay {run.url} (pid {run.relay.pid if run.relay else '?'}); agents' keys are in keys_* there.")
+    if run.game_id:      # the practice game as two files to look at: read from the kept relay's public records
+        from emporia import cli_hints
+        out("    The practice game as a result card and a replay file that checks itself: "
+            + cli_hints.command(f"card {run.game_id} --relay {run.url} --out emporia-cards"))
     out(f"    Stop it and delete the folder: emporia quickstart --stop {run.root}")
 
 

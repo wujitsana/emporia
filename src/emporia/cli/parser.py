@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_menu)
     sub = p.add_subparsers(dest="command")
     add_basic_parsers(sub)
+    add_card_parser(sub)
     add_relay_parsers(sub)
     add_agent_parsers(sub)
     add_operator_parsers(sub)
@@ -104,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
+from emporia.cli.card import add_card_parser
 from emporia.cli.doctor_hardening import cmd_doctor
 from emporia.cli.menu import cmd_menu
 from emporia.cli.seed import cmd_register, cmd_welcome
