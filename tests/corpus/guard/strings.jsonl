@@ -136,6 +136,7 @@
 {"text":"_TTY"}
 {"text":"shop"}
 {"text":"marketplace"}
+{"text":"set_config"}
 {"text":"setup writes config keys the guard has no row for: "}
 {"text":". Add a row to guard_facts.CONFIG_KEYS (setup: True), or name the key in SETUP_KEYS_WITHOUT_A_ROW with why it needs none."}
 {"text":"no longer written by setup: "}
