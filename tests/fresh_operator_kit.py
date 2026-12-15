@@ -30,15 +30,23 @@ def checkout_inside_a_profile() -> bool:
 
 PLUGIN_SETUP = REPO / "hermes_plugin" / "emporia" / "setup_cli.py"
 
-#: the fake `hermes`: records every call (one JSON line) in $FAKE_HERMES_LOG and answers what setup asks of it.
-#: `gateway service-status` answers $FAKE_GATEWAY (running | stopped | none); `profile create NAME` makes
-#: $HERMES_HOME/profiles/NAME/config.yaml; `config get` answers nothing; `cron` and `plugins` succeed.
+#: the fake `hermes`: records every call (one JSON line) in `hermes_calls.jsonl` beside its `bin` folder and answers
+#: what setup asks of it. `gateway service-status` answers the state in `bin/gateway_state` (running | stopped | none);
+#: `profile create NAME` makes $HERMES_HOME/profiles/NAME/config.yaml; `config get` answers nothing; `cron` and
+#: `plugins` succeed. The log and the gateway state are found from the fake's own path, never from the environment:
+#: the plugin hands its runtime an allowlisted environment (`setup_cli._base_env`: PATH, HOME, HERMES_HOME, ...), so a
+#: FAKE_* variable never reaches the `hermes` calls the runtime makes (`hermes --version` is one of them).
 FAKE_HERMES = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 argv = sys.argv[1:]
-with open(os.environ.get("FAKE_HERMES_LOG") or "/dev/null", "a") as f:
+here = Path(__file__).resolve().parent
+with open(here.parent / "hermes_calls.jsonl", "a") as f:
     f.write(json.dumps(argv) + "\n")
+try:
+    gateway = (here / "gateway_state").read_text().strip() or "running"
+except OSError:
+    gateway = "running"
 home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 words = [a for a in argv if a not in ("--profile", "-p")]
 if "--version" in argv:
@@ -49,11 +57,10 @@ if words[:2] == ["profile", "create"]:
     p = home / "profiles" / words[2]; p.mkdir(parents=True, exist_ok=True)
     (p / "config.yaml").write_text("model:\n  default: fake-model\n  provider: fake\n"); print("created"); sys.exit(0)
 if words[:2] == ["gateway", "status"]:
-    print("Gateway is running" if os.environ.get("FAKE_GATEWAY", "running") == "running" else "Gateway is not running")
+    print("Gateway is running" if gateway == "running" else "Gateway is not running")
     sys.exit(0)
 if words[:2] == ["gateway", "service-status"]:
-    state = os.environ.get("FAKE_GATEWAY", "running")
-    print(json.dumps({"installed": state != "none", "running": state == "running"})); sys.exit(0)
+    print(json.dumps({"installed": gateway != "none", "running": gateway == "running"})); sys.exit(0)
 if "emporia" in words and "notices" in words and "channel" in words:
     print(json.dumps({"channels": [], "choice": ""})); sys.exit(0)
 if words[:1] == ["cron"] and "list" in words:
@@ -63,7 +70,8 @@ sys.exit(0)
 
 
 def child_env(root: Path, extra: dict[str, str] | None = None) -> dict[str, str]:
-    """An environment built from nothing: no HERMES_SESSION_*, no host mark, no EMPORIA_* of the caller."""
+    """An environment built from nothing: no HERMES_SESSION_*, no host mark, no EMPORIA_* of the caller. `FAKE_GATEWAY`
+    in `extra` (running | stopped | none) is the gateway state the fake `hermes` answers for this root."""
     home = root / "home"
     (home / ".hermes" / "profiles").mkdir(parents=True, exist_ok=True)
     bin_dir = root / "bin"
@@ -76,8 +84,9 @@ def child_env(root: Path, extra: dict[str, str] | None = None) -> dict[str, str]
            "HERMES_HOME": str(home / ".hermes"), "EMPORIA_NO_DOTENV": "1", "EMPORIA_ALLOW_ROOT": "1",
            "EMPORIA_PLAIN_MENUS": "1", "TMPDIR": str(root), "TERM": "dumb",
            "PYTHONPATH": os.pathsep.join([str(REPO / "src"), str(REPO)]),
-           "FAKE_HERMES_LOG": str(root / "hermes_calls.jsonl"), "FAKE_GATEWAY": "running"}
+           "FAKE_GATEWAY": "running"}
     env.update(extra or {})
+    (bin_dir / "gateway_state").write_text(env["FAKE_GATEWAY"])      # read by the fake from its own folder
     return env
 
 
