@@ -297,9 +297,13 @@ def _setup_writes(tmp_path, monkeypatch) -> set[str]:
     wake._setup_self_review(profile)
     wake._setup_busy_input(profile, existing=False, fast=True)
     roles.apply_role(profile, "marketplace")
+    through_hermes: set[str] = set()        # keys setup sets through Hermes's `config set`, not the YAML writers
+    from emporia import hermes_settings
+    monkeypatch.setattr(hermes_settings, "set_config", lambda _profile, key, _value: through_hermes.add(key))
+    wake._setup_media_delivery(profile)
     before = dict(_leaves(start))
     after = dict(_leaves(yaml.safe_load((profile / "config.yaml").read_text())))
-    return {key for key in {*before, *after} if before.get(key) != after.get(key)}
+    return {key for key in {*before, *after} if before.get(key) != after.get(key)} | through_hermes
 
 
 def test_every_config_key_setup_writes_is_a_row(tmp_path, monkeypatch):
