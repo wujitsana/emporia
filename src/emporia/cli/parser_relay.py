@@ -10,7 +10,7 @@ def add_relay_parsers(sub) -> None:
     r = sub.add_parser("relay", help="start, stop or inspect this machine's relay; `use` moves agents to another; "
                                      "`host` runs one for other machines, in Docker behind https")
     r.add_argument("action", nargs="?", default="", choices=["", "start", "stop", "restart", "status", "logs", "use", "host", "link", "unlink", "links",
-                                      "access", "members", "move", "backup", "db", "upgrade", "update", "rotate-key", "rotate-sign-in-secret",
+                                      "access", "members", "move", "backup", "db", "upgrade", "update", "compat", "preflight", "rotate-key", "rotate-sign-in-secret",
                                       "config", "modules", "games", "overview", "owner-key", "remove", "seed", "watch"])
     r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: list, add or remove; games: on, off or prune; "
                                                       "seed: the operator agent's profile; watch: the relay whose /health "

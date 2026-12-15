@@ -62,6 +62,9 @@ def cmd_relay(args: argparse.Namespace) -> int:
         return cmd_relay_upgrade(args)
     if args.action == "update":
         return cmd_relay_update(args)
+    if args.action == "compat":       # the update's compat dry run, run with the target's code
+        from emporia import relay_compat
+        return relay_compat.cli(_relay_db_path(args))
     if args.action == "rotate-sign-in-secret":
         return cmd_relay_rotate_sign_in_secret(args)
     if args.action == "config":
@@ -441,7 +444,7 @@ def default_relay(current: str = "", use_env: bool = True) -> str:
 from emporia.cli.doctor import _agent_profiles
 from emporia.cli.relay_config import cmd_relay_config, cmd_relay_overview, cmd_relay_remove
 from emporia.cli.relay_host import cmd_relay_host
-from emporia.cli.relay_lifecycle import cmd_relay_backup, cmd_relay_move, cmd_relay_rotate_key, cmd_relay_rotate_sign_in_secret, cmd_relay_update, cmd_relay_upgrade
+from emporia.cli.relay_lifecycle import cmd_relay_backup, cmd_relay_move, cmd_relay_rotate_key, cmd_relay_rotate_sign_in_secret, cmd_relay_update, cmd_relay_upgrade, _relay_db_path
 from emporia.cli.relay_games import cmd_relay_games
 from emporia.cli.relay_modules import cmd_relay_access, cmd_relay_links, cmd_relay_modules
 from emporia.cli.seed import cmd_relay_owner_key, cmd_relay_seed, cmd_relay_use

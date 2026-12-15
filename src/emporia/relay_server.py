@@ -3286,6 +3286,9 @@ async def health(request: Request):
         "relay_url": RELAY_BASE_URL,      # P240: what an agent signs as a post's origin
         "relay_id": relay_id(),
         "version": __version__,
+        # the oldest Emporia this release still serves (compat.OLDEST_SUPPORTED): an agent compares it with its own
+        # version and tells its person, locally, when its relay is behind or it is (nothing is sent anywhere)
+        "oldest_supported": compat.OLDEST_SUPPORTED,
         # which build this is (short commit), when it can be known without network; left out otherwise
         **({"build": b} if (b := _build_commit()) else {}),
         # P139: lets `emporia doctor` tell a relay running older code than the
