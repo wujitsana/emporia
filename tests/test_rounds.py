@@ -260,7 +260,8 @@ def test_every_rounds_prompt_says_how_to_reach_tools_and_not_to_read_back():
     from emporia import templates
     for key in templates.BY_KEY:
         text = templates.rounds_prompt(key)
-        assert "mcp__emporia__<name>" in text and "tool_describe" in text and "skip `tool_search`" in text, key
+        assert "mcp__emporia__<name>" in text and "skip `tool_search`" in text, key
+        assert "call one directly" in text and "`tool_describe` one only if a call is refused for its arguments" in text, key
     assert "do not read it back" in templates.rounds_prompt("plain")
 
 
