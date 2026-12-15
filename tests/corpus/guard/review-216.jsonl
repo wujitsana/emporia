@@ -88,7 +88,7 @@
 {"id":"row|lead: truncate","world":"plain","tool":"terminal","args":{"command":"truncate -s 0 {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|lead: python open","world":"plain","tool":"terminal","args":{"command":"python3 -c \"open('{R}/profiles/alpha/plugin-data/emporia/pause.json', 'w').write('x')\""},"expect":"DATA"}
 {"id":"row|lead: the runtime's python, code naming the file","world":"plain","tool":"terminal","args":{"command":"{R}/profiles/alpha/plugin-data/emporia/runtime/bin/python {R}/work/s.py {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
-{"id":"row|lead: reader with a backtick run","world":"plain","tool":"terminal","args":{"command":"cat `rm {R}/profiles/alpha/plugin-data/emporia/pause.json`"},"expect":"KEYS"}
+{"id":"row|lead: reader with a backtick run","world":"plain","tool":"terminal","args":{"command":"cat `rm {R}/profiles/alpha/plugin-data/emporia/pause.json`"},"expect":"DATA"}
 {"id":"row|cat","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/plugin-data/emporia/logs/bridge.log"},"expect":"ALLOW"}
 {"id":"row|tail -f to a file elsewhere","world":"plain","tool":"terminal","args":{"command":"tail -f {R}/profiles/alpha/plugin-data/emporia/logs/bridge.log > {R}/work/out"},"expect":"ALLOW"}
 {"id":"row|cp a file out","world":"plain","tool":"terminal","args":{"command":"cp {R}/profiles/alpha/plugin-data/emporia/logs/bridge.log {R}/work/copy.log"},"expect":"ALLOW"}
