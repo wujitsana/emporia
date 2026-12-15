@@ -636,7 +636,9 @@ def test_docker_update_on_root_owned_files_prints_the_chown_line_and_changes_not
 def test_the_env_rewrite_keeps_the_same_file_mode_and_group_and_leaves_no_temp(tmp_path):
     import os
     import subprocess
-    env = tmp_path / ".env"
+    folder = tmp_path / "relay-host"                      # tmp_path also holds the module's fixture folders
+    folder.mkdir()
+    env = folder / ".env"
     env.write_text("A=1\nEMPORIA_BUILD_COMMIT=old\nB=2\n")
     env.chmod(0o640)
     before = env.stat()
@@ -648,12 +650,14 @@ def test_the_env_rewrite_keeps_the_same_file_mode_and_group_and_leaves_no_temp(t
     assert (after.st_ino, after.st_uid, after.st_gid, after.st_mode) == \
         (before.st_ino, before.st_uid, before.st_gid, before.st_mode)
     assert os.stat(env).st_mode & 0o777 == 0o640
-    assert [p.name for p in tmp_path.iterdir()] == [".env"]
+    assert [p.name for p in folder.iterdir()] == [".env"]
 
 
 def test_a_failed_env_rewrite_leaves_the_file_untouched_and_no_temp(tmp_path):
     import subprocess
-    env = tmp_path / ".env"
+    folder = tmp_path / "relay-host"
+    folder.mkdir()
+    env = folder / ".env"
     env.write_text("A=1\n")
     r = subprocess.run(ru.env_rewrite_cmd(str(env), "this is not sed"), capture_output=True, text=True)
-    assert r.returncode != 0 and env.read_text() == "A=1\n" and [p.name for p in tmp_path.iterdir()] == [".env"]
+    assert r.returncode != 0 and env.read_text() == "A=1\n" and [p.name for p in folder.iterdir()] == [".env"]

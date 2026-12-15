@@ -824,7 +824,7 @@ def test_the_one_copy_out_step_makes_the_operator_the_owner_with_group_10001_and
     env = [ln for ln in lines if ln.startswith("sudo install") and '"$S/.env"' in ln]
     assert env == ['sudo install -o "$USER" -g 10001 -m 640 "$S/.env" "$D/.env"']
     assert not any("-o root" in ln for ln in lines)                      # nothing of the relay's is left root-owned
-    assert any(ln.startswith("sudo install -o \"$USER\"") and "-m 644" in ln and "compose.snippet.yaml" in ln
+    assert any('sudo install -o "$USER"' in ln and "-m 644" in ln and "compose.snippet.yaml" in ln    # after `sudo sed … |`
                for ln in lines)
     assert ': "${D:?}" "${S:?}" "${USER:?}"' in lines                      # an empty USER stops the step
     assert "only root" in steps[1] and "no sudo" in steps[1]
@@ -836,5 +836,6 @@ def test_no_step_after_the_copy_out_asks_for_sudo_on_compose_or_the_env_file():
             for ln in command_lines(step):
                 if "docker compose" in ln:
                     assert "sudo" not in ln, f"{name}: {ln}"
-                if ".env" in ln and "$S/.env" not in ln and "rm -rf" not in ln and "test -f" not in ln:
+                # a line that only reads the relay's own data folder (10001, 700) may need root; one that touches .env may not
+                if ".env" in ln and "$S/.env" not in ln and "rm -rf" not in ln and "test -f" not in ln and "test -s" not in ln:
                     assert not ln.startswith("sudo"), f"{name}: {ln}"
