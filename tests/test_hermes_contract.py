@@ -325,6 +325,25 @@ def test_the_tools_a_marked_session_is_asked_about_or_refused_are_ones_hermes_re
         "send_message may now be an agent tool: confirm its name and arguments, then pin them here"
 
 
+def test_the_third_party_sinks_are_tools_hermes_registers_under_those_names_and_arguments():
+    """`image_generate` (tools/image_generation_tool.py: `prompt`, and per backend `image_url`, `reference_image_urls`) hands
+    its prompt to an image service; `kanban_comment` (tools/kanban_tools_schemas.py: `task_id`, `body`) writes where the
+    next worker and the board's people read. `mixture_of_agents` is NOT a tool on Hermes 1.0 (a panel of models is a model
+    choice there, `moa:<preset>`): the name stays in the guard for a Hermes that registers it."""
+    dg = _desktop_guard()
+    assert {"image_generate", "mixture_of_agents"} == set(dg.SERVICE_TOOLS) and "kanban_comment" in dg.ASK_TOOLS
+    image = (HERMES / "tools" / "image_generation_tool.py").read_text(errors="replace")
+    assert re.search(r'name="image_generate"', image), "Hermes no longer registers `image_generate`"
+    for arg in ("prompt", "image_url", "reference_image_urls"):
+        assert re.search(rf'"{arg}"', image), f"image_generate no longer names `{arg}`"
+    text = _tools_text()
+    assert re.search(r'\("kanban_comment",\s*\w+,\s*\w+,', text), "Hermes no longer registers `kanban_comment`"
+    schema = re.search(r'KANBAN_COMMENT_SCHEMA = _schema\((.*?)\n\)', text, re.S)
+    assert schema and '"task_id"' in schema.group(1) and '"body"' in schema.group(1)
+    assert not re.search(r'name="mixture_of_agents"|"name":\s*"mixture_of_agents"', text), \
+        "mixture_of_agents is a tool again: confirm its argument names, then pin them here"
+
+
 def test_the_guards_lists_hold_exactly_those_names_and_no_unregistered_kanban_ones():
     dg = _desktop_guard()
     assert {"memory", "skill_manage", "message_agent", "discord", "discord_admin"} <= dg.ASK_TOOLS
