@@ -1193,10 +1193,10 @@ _LEAD_ASSIGN = re.compile(r"\s*([A-Za-z_]\w*)=([A-Za-z0-9_./@%+:,-]+)[ \t]*(?:;|
 
 
 def _inlined(text: str, table) -> str:
-    """For a host that gives its agent folders whole (not Hermes): a call that opens with plain assignments (`d=/a/b; cat $d/README`)
+    """For a host that gives its agent folders whole (not Hermes): a call that opens with plain assignments (d=/a/b; cat $d/README)
     is read as the call with their values written in, so a folder that only holds the keys, named once to be used, does not make the
-    reading of a file beside them a question. What the values reach is read as written: `cat $(find $d)` is still no simple reader,
-    and `$d/keys/a.key` still names the keys."""
+    reading of a file beside them a question. What the values reach is read as written: a substitution that walks the folder is still
+    no simple reader, and a path through it to the keys still names the keys."""
     if table is None or not getattr(table, "inlines", False) or "=" not in text[:200]:
         return text
     values: dict[str, str] = {}
