@@ -603,6 +603,7 @@
     "src/emporia/error_codes.py",
     "src/emporia/mcp_server.py",
     "src/emporia/mcp_surface.py",
+    "src/emporia/mcp_args.py",
     "src/emporia/relay_answer.py",
     "src/emporia/mcp_tools/__init__.py",
     "src/emporia/mcp_tools/core.py",

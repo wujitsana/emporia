@@ -686,9 +686,12 @@ def apply(mcp: Any, tools: list[Any]) -> None:
                 props[arg]["description"] = text
         if tool.name in TARGET_AGENT_ID and "agent_id" in props:
             props["agent_id"]["description"] = TARGET_AGENT_ID[tool.name]
+        from emporia import mcp_args
+        if not getattr(tool.fn, "_emporia_shaped", False):
+            mcp_args.check(tool.name, props)
         own = own_id_params(tool.name, props)
-        for arg in own:
-            del props[arg]
+        for arg in own | (mcp_args.HIDDEN.get(tool.name, frozenset()) & set(props)):
+            del props[arg]                  # not published; the function keeps the argument
         required = (tool.parameters or {}).get("required")
         if own and required:
             required[:] = [a for a in required if a not in own]

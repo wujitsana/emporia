@@ -40,10 +40,20 @@ def _plain_argument_error(tool: str, err: Exception) -> str:
 
 
 class _PlainArgumentErrors(Middleware):
-    """Every tool's argument errors read the same way: one plain line (see `_plain_argument_error`), never the
-    validation library's dump."""
+    """The argument layer of every tool call. A second name for an argument becomes the tool's own
+    (`mcp_args.canonical`; both names with different values is refused in one line), and every argument error reads
+    the same way: one plain line (see `_plain_argument_error`), never the validation library's dump."""
 
     async def on_call_tool(self, context, call_next):
+        from emporia import mcp_args
+        name = getattr(context.message, "name", "tool")
+        try:
+            given = getattr(context.message, "arguments", None)
+            named = mcp_args.canonical(name, given)
+        except mcp_args.Conflict as e:
+            raise ToolError(str(e)) from None
+        if named is not given:      # a second name was used: the call goes on under the tool's own argument names
+            context = context.copy(message=context.message.model_copy(update={"arguments": named}))
         try:
             return await call_next(context)
         except (FastMCPValidationError, ValidationError) as e:
