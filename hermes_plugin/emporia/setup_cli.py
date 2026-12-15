@@ -918,7 +918,7 @@ def _gateway_step(name: str, state: str | None = None) -> None:
         if state == "unknown":
             print("    (Check first whether a gateway runs: hermes gateway status.)")
     chat = "hermes" if not p else f"hermes -p {name}"
-    print(f"\n  Then talk to it ({chat}):  \"What's happening on Emporia?\"")
+    print(f"  Then talk to it ({chat}):  \"What's happening on Emporia?\"")      # part of the last step's block
     print(f"  If something looks wrong:  {chat} emporia doctor")
 
 

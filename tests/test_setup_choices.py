@@ -266,8 +266,8 @@ def test_declining_the_fast_path_asks_each_question_with_the_recommended_first(p
 
 def test_the_all_yes_closing_block_says_what_rounds_cost(monkeypatch, capsys, tmp_path):
     """On "recommended for everything" the person still picks how often it acts alone (it spends their tokens), so
-    rounds carry no "(recommended default)" tag, and the block says they run a model turn every 4h, what that
-    costs, and the off command."""
+    rounds carry no "(recommended default)" tag. What they cost is said once, where the person picks them (the model
+    use step), and the closing block's Rounds row names the off command."""
     import argparse
     monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
 
@@ -286,7 +286,8 @@ def test_the_all_yes_closing_block_says_what_rounds_cost(monkeypatch, capsys, tm
     out = capsys.readouterr().out
     rounds_line = next(l for l in out.splitlines() if l.strip().startswith("Rounds") and "4h" in l)
     assert "(recommended default)" not in rounds_line, "the person chose it"
-    assert "model turn every 4h" in out and "6 rounds a day" in out and "emporia rounds off" in out
+    assert "6 rounds a day" in out and "emporia rounds off" in out
+    assert out.count("6 rounds a day") == 1, "the cost is said once"
     # a person who passed --rounds themselves: no tag
     args2 = argparse.Namespace(**{**vars(args), "rounds": "8h", "rounds_recommended": False})
     cli._closing_block(tmp_path, "shop", "marketplace", args2, False, "8h")
