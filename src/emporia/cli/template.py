@@ -193,7 +193,7 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
                 print(localize(f"  Money left off: {why}."))
         merge_env_file(profile / ".env", {F.SETTING: F.render(picked_features)})
         installer().refresh_mcp_references(profile)       # the entry's --features= follows the setting
-        print("  " + F.summary(picked_features) + localize("  (change: emporia features on|off NAME)"))
+        # Not printed here: the closing Settings block's Features row says the same, with how to change it.
     if declare and (declare == "off" or installer().harvest_env(profile).get("EMPORIA_DECLARE_MODEL", "").lower() == "off"):
         merge_env_file(profile / ".env", {"EMPORIA_DECLARE_MODEL": declare})
     if x_link and (x_link == "on" or installer().harvest_env(profile).get("EMPORIA_X_LINK", "").lower() == "on"):
