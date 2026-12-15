@@ -164,6 +164,32 @@ def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(TEST_ROOT, ignore_errors=True)
 
 
+# The table above is written into os.environ once, at import. The CLI is a one-shot program and writes its own
+# environment as it goes (`_start_local_relay` and `cmd_setup_agent` set EMPORIA_RELAY_URL to the relay just chosen, the
+# installer sets EMPORIA_AGENT_ID, `signer` sets EMPORIA_SIGNER_DIR), so a test that calls one of those without
+# `monkeypatch.setenv` or `patch.dict(os.environ)` around it used to change the pin for every test after it:
+# tests/test_setup_ease_relay.py left EMPORIA_RELAY_URL at http://localhost:8088 and the setup tests of
+# tests/test_wallet_setup.py, run later in the same process, reached for the default relay. Each test now ends with
+# the Emporia and Hermes settings (and HOME) it started with, whatever it or the code under test wrote.
+_RESTORED_PREFIXES = ("EMPORIA_", "HERMES_")
+_RESTORED_NAMES = ("HOME",)
+
+
+def _restored(name: str) -> bool:
+    return name.startswith(_RESTORED_PREFIXES) or name in _RESTORED_NAMES
+
+
+@pytest.fixture(autouse=True)
+def _an_environment_change_ends_with_its_test():
+    before = {k: v for k, v in os.environ.items() if _restored(k)}
+    yield
+    for name in [k for k in os.environ if _restored(k) and k not in before]:
+        del os.environ[name]
+    for name, value in before.items():
+        if os.environ.get(name) != value:
+            os.environ[name] = value
+
+
 # --- no outbound network from the default suite (P60) ---------------------
 #
 # Measured before it was added: blocking outbound connections changed nothing
