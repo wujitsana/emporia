@@ -33,6 +33,9 @@ _SCRIPT = "a script run by a developer on a machine of their own, with its own a
 _INSTALLER = "the installer states the layout it writes (the canonical statement; N-1 runtimes read it)"
 _PERSON = "a person's own terminal proposing a folder; they confirm it"
 ALLOWED = {
+    "src/emporia/managed.py": "the managed install's root for hosts that are not Hermes (XDG data home, ~/.local/share/emporia): a user folder, not a profile",
+    "src/emporia/relay_update.py": "a relay operator's home and backup folder on the relay's machine (stdlib-only, runs standalone): not a profile",
+    "src/emporia/update_view.py": "reads whether this runtime sits at a plugin-data runtime link by its own path's shape, to find its update-state file; resolves no profile",
     "hermes_plugin/emporia/_common.py": "the call's folder: the person's own home directory, where a relative word resolves when a recorded folder is gone (as Hermes's terminal backend does); not a profile",
     "hermes_plugin/emporia/adapter.py": "the gateway's secret-scope / override-aware home resolver (R8): asks Hermes, refuses the root",
     "hermes_plugin/emporia/dashboard/plugin_api.py": "the dashboard asks Hermes for the request's profile (`?profile=`) and the console's launch profile",
