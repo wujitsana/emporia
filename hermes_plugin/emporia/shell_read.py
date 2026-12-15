@@ -335,16 +335,25 @@ def _raw_word(tok: Word, value: str) -> _Raw:
     return _Raw(_UNSAFE_RAW.sub(r"\\\1", value))
 
 
+#: Commands that only show or search: the words after a substitution in their arguments are more arguments, never a command.
+_SHOWS = frozenset({"echo", "printf", "ls", "cat", "grep", "rg", "wc", "head", "tail", "sort", "diff", "basename", "dirname"})
+
+
 def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
     cur: list[str] = []
     state = {"start": True, "skip": False, "array": False, "coproc": False}
     last = ""                                                # the last word read (what a glued parenthesis follows)
     outer: list[list[str]] = []                              # the commands that a backquote pair is inside of
+    held: list[list[str] | None] = []                        # per open parenthesis: the command around a substitution that shows or searches
 
     def flush() -> None:
         if cur:
             out.append(" ".join(w if isinstance(w, _Raw) else shlex.quote(w) for w in cur))
+            tail = state.pop("tail", None)
+            if tail is not None and len(cur) - tail >= 2:    # two words or more after the substitution may still be a command of their own
+                out.append(" ".join(w if isinstance(w, _Raw) else shlex.quote(w) for w in cur[tail:]))
             cur.clear()
+        state.pop("tail", None)
         state["start"] = True
 
     for tok in toks:
@@ -354,12 +363,22 @@ def _commands(text: str, toks: list, out: list[str], depth: int) -> None:
             if tok.op == "(" and tok.fd and last.endswith("="):
                 cur.clear()                                  # `x=(a b)`: an array's words are no command
                 state["array"] = True
+                held.append(None)
             elif tok.op == "(" and tok.fd and last not in KEEPS_START and not last.endswith(("$", "<", ">")):
                 last = ""                                    # `print(`, `f(`: a call's or a definition's parenthesis, no command starts
+                held.append(None)
             elif tok.op in SEPARATORS:
                 state["array"] = False
                 state["skip"] = False                        # `cat <(hermes x)`: the group after a redirect holds commands
+                if tok.op == "(":                            # a backquote pair inside a command that only shows or searches (as before rel-fix3): its words go on after it
+                    held.append(cur[:] if tok.fd == "t" and cur[:1] and cur[0] in _SHOWS else None)
                 flush()
+                if tok.op == ")" and held:
+                    again = held.pop()
+                    if again is not None:
+                        cur[:] = again                       # a lone word after the pair (echo, then the word hermes) is an argument of echo, no command starts
+                        state["start"] = False
+                        state["tail"] = len(again)
             else:
                 state["skip"] = True                         # a redirect's target is no argument
             continue
