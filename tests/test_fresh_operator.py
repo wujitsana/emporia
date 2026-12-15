@@ -88,7 +88,7 @@ def test_recommended_path_with_relay_given(root, relay):
     # 45 was the design target before the recommended-settings preview and the closing Settings list were added; 96 is
     # a measured run (12-15) after every repeated line was cut (rounds cost twice, the tools line, a blank before the end)
     assert len(s.lines) <= 96, f"{len(s.lines)} lines of output"
-    assert _last_block(s)[0].startswith("One step left"), _last_block(s)
+    assert _last_block(s)[0].strip().startswith("One step left"), _last_block(s)
     assert "NAME" not in "\n".join(_last_block(s)).replace("NAME ", ""), "the real name, never the word NAME"
     profiles = Path(env["HERMES_HOME"]) / "profiles"
     made = [p for p in profiles.iterdir() if p.is_dir()]

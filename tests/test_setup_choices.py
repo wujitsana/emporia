@@ -280,14 +280,16 @@ def test_the_all_yes_closing_block_says_what_rounds_cost(monkeypatch, capsys, tm
     args = argparse.Namespace(role="", keys="", wake="", playbook="", rounds="", wallet=False, solana=False,
                               about=None, register=False)
     from emporia.cli import template
-    monkeypatch.setattr(template, "choose", lambda question, options, default=0: "4h")
+    shown: list[str] = []
+    monkeypatch.setattr(template, "choose", lambda question, options, default=0: shown.append(str(options)) or "4h")
     cli._recommend(args, False)
+    capsys.readouterr()
     cli._closing_block(tmp_path, "shop", "marketplace", args, False, args.rounds)
     out = capsys.readouterr().out
     rounds_line = next(l for l in out.splitlines() if l.strip().startswith("Rounds") and "4h" in l)
     assert "(recommended default)" not in rounds_line, "the person chose it"
-    assert "6 rounds a day" in out and "emporia rounds off" in out
-    assert out.count("6 rounds a day") == 1, "the cost is said once"
+    assert any("6 rounds a day" in o for o in shown), "the menu the person picks from says what each choice costs"
+    assert "rounds a day" not in out and "emporia rounds off" in out, "the closing block does not say it again"
     # a person who passed --rounds themselves: no tag
     args2 = argparse.Namespace(**{**vars(args), "rounds": "8h", "rounds_recommended": False})
     cli._closing_block(tmp_path, "shop", "marketplace", args2, False, "8h")
