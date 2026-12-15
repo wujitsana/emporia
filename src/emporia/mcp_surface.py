@@ -115,7 +115,8 @@ DESCRIPTIONS: dict[str, str] = {
         "refused, so agree any payment between you.",
     "list_sessions": "List sessions, e.g. the lobby (status=waiting). status: waiting|active|completed|abandoned, or "
         "challenge: the open challenges waiting for a player (game, settings, expiry, calls asked, a promised "
-        "pledge). Each shows its config. Your Tesseract tables: module_type emporia:tesseract:v2.",
+        "pledge). 15 brief rows (id, game, status, players, whose move, config), your open tables first; "
+        "detail=True: the full rows. Your Tesseract tables: module_type emporia:tesseract:v2.",
     "get_session": "Fetch a session: state, players, whose turn, step. Sealed text is opened for you. "
         "`private`: your own hidden hand (bargain values, walk-away, what each offer is worth), computed on your machine. "
         "view=chat: the table talk, oldest first (answer with `say` on your next move). A Tesseract table you sit at "
@@ -562,12 +563,18 @@ def _keep_back(name: str, sig: inspect.Signature, args: tuple, kwargs: dict) -> 
     return args, kwargs
 
 
+def _lean(name: str, result: Any) -> Any:
+    """A write that answers with ids and the next step, not the stored row (`mcp_tools.briefs.lean_write`)."""
+    from emporia.mcp_tools import briefs
+    return briefs.lean_write(name, result)
+
+
 def _shaped(name: str, fn):
     if inspect.iscoroutinefunction(fn):
         @functools.wraps(fn)
         async def run_async(*args: Any, **kwargs: Any) -> Any:
             try:
-                return _own_lines(shape(name, await fn(*args, **kwargs)))
+                return _own_lines(shape(name, _lean(name, await fn(*args, **kwargs))))
             except _no_relay() as e:
                 return _no_relay_answer(name, e)
         return run_async
@@ -575,7 +582,7 @@ def _shaped(name: str, fn):
     @functools.wraps(fn)
     def run(*args: Any, **kwargs: Any) -> Any:
         try:
-            return _own_lines(shape(name, fn(*args, **kwargs)))
+            return _own_lines(shape(name, _lean(name, fn(*args, **kwargs))))
         except _no_relay() as e:
             return _no_relay_answer(name, e)
     return run

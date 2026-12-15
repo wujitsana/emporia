@@ -377,11 +377,11 @@ class House:
         busy = self.others_active() >= self.step_back_at
         done["stepped_back"] = int(busy)
         for mt in calls.SET_PLAYS if not busy else ():
-            for s in (self.t.list_sessions(module_type=mt, status="waiting").get("sessions") or []):
+            for s in (self.t.list_sessions(module_type=mt, status="waiting", limit=100).get("sessions") or []):
                 if adoptable(s, self.me, now, self.adopt_after):
                     done["joined"] += self.take(s["session_id"])
         for mt in calls.SET_PLAYS:
-            for s in (self.t.list_sessions(module_type=mt, status="active").get("sessions") or []):
+            for s in (self.t.list_sessions(module_type=mt, status="active", limit=100).get("sessions") or []):
                 if self.me in (s.get("participants") or []):
                     full = self.t.get_session(s["session_id"])
                     if full and not full.get("error") and self.play(full):
