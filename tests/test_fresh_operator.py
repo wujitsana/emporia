@@ -145,6 +145,7 @@ def test_no_terminal(root, relay):
 
 # -- 5 -----------------------------------------------------------------------------------------------------
 
+@needs_runtime
 @pytest.mark.parametrize("terminal", [True, False])
 def test_a_relay_that_does_not_answer_writes_nothing(root, terminal):
     with socket.socket() as sock:                               # a free port with nothing behind it
@@ -195,9 +196,10 @@ def test_relay_host_files_only(root):
     folder = root / "relay-folder"
     s = kit.run_on_terminal([sys.executable, "-m", "emporia.cli", "relay", "host", "--run", "docker", "--dir", str(folder)],
                             env, [(r"Domain", "relay.example.org"), (r"Who may use it\?", ""),
-                                  (r"Tick what it runs|modules", ""), (r"Build and start it now\?", "n")], cwd=root)
+                                  (r"Tick what it runs|modules", "")], cwd=root)
     assert s.code == 0, s.output[-3000:]
-    assert len(s.answers) == 4
+    assert len(s.answers) == 3
+    assert "Docker isn't reachable from here" in s.output      # nothing to build here: the commands are shown, never asked
     env_file = folder / ".env"
     assert env_file.exists()
     settings = [ln.split("=", 1)[0] for ln in env_file.read_text().splitlines() if "=" in ln and not ln.startswith("#")]
