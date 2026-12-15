@@ -74,7 +74,9 @@ def test_doctor_fails_with_the_fix_when_not_confined_then_passes(tmp_path, capsy
     assert rep.failed, out
     assert "emporia agent refresh zed" in out and "AGENTS.md" in out and "terminal.cwd" in out
     _inst().isolate_context(prof)
-    (prof / "config.yaml").write_text(json.dumps({**_cfg(prof), "agent": {"disabled_toolsets": list(cli.MARKETPLACE_OFF)}}))
+    now = _cfg(prof)
+    now["gateway"] = {**now.get("gateway", {}), "strict": True}          # doctor fails a profile with gateway.strict off (N1, deliberate)
+    (prof / "config.yaml").write_text(json.dumps({**now, "agent": {"disabled_toolsets": list(cli.MARKETPLACE_OFF)}}))
     rep, out = _doctor(prof, monkeypatch, capsys)
     assert not rep.failed, out
     assert "load no project files" in out and "SOUL.md still applies" in out
@@ -131,6 +133,7 @@ def test_doctor_warns_for_other_platforms_and_open_toolsets(tmp_path, capsys, mo
     _inst().isolate_context(prof)
     cfg = _cfg(prof)
     cfg["gateway"]["platforms"]["telegram"] = {}
+    cfg["gateway"]["strict"] = True                                          # doctor fails a profile with gateway.strict off (N1, deliberate)
     (prof / "config.yaml").write_text(json.dumps(cfg))
     rep, out = _doctor(prof, monkeypatch, capsys)
     assert "telegram still load project files" in out and "toolsets still on" in out

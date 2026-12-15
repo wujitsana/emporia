@@ -56,7 +56,7 @@ def neutral_verdict(rules, home: str, tool: str, args: dict[str, Any], dirs: tup
         v = check.judge(rules, hosts.GENERIC, tool, dict(args), dirs, unattended)
     except Exception:  # noqa: BLE001 - the hook turns an exception into a block
         return "block", "raised"
-    return {"ask": "approve"}.get(v.outcome, v.outcome), gc.message_hash(v.message)
+    return {"ask": "approve"}.get(v.outcome, v.outcome), gc.answer_hash(v.message)
 
 
 def claude_code_payload(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
@@ -76,16 +76,16 @@ def claude_code_verdict(home: str, payload: dict[str, Any], dirs: tuple[str, ...
         argv += ["--dir", d]
     code, out, _err = check.run(argv, json.dumps(payload))
     if not out:
-        return "allow", gc.message_hash(None)
+        return "allow", gc.answer_hash(None)
     body = json.loads(out)["hookSpecificOutput"]
-    return {"deny": "block", "ask": "approve"}[body["permissionDecision"]], gc.message_hash(body["permissionDecisionReason"])
+    return {"deny": "block", "ask": "approve"}[body["permissionDecision"]], gc.answer_hash(body["permissionDecisionReason"])
 
 
 def rule_name(rules: Any, mhash: str, action: str) -> str:
     """The rule id whose message has this hash ("" for an allow; "other" for a message no rule id names)."""
     if action == "allow":
         return ""
-    return next((rid for rid, text in rules.verdict.MESSAGES.items() if gc.message_hash(text) == mhash), "other")
+    return next((rid for rid, text in rules.verdict.MESSAGES.items() if gc.answer_hash(text) == mhash), "other")
 
 
 def differences() -> list[dict[str, Any]]:

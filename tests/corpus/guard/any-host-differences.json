@@ -27,5 +27,7 @@
   {"hermes": "block", "hermes_rule": "setting.person", "agent_dir": "approve", "agent_rule": "guard.unread",
    "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"},
   {"hermes": "block", "hermes_rule": "keys.read", "agent_dir": "approve", "agent_rule": "guard.unread",
-   "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"}
+   "why": "a Hermes-only place named inside text the guard cannot read to its end (a command quoted deeper than its cap): Hermes names the place and blocks, an agent directory has no such place and asks, a block in any turn but a person's"},
+  {"hermes": "block", "hermes_rule": "setting.rounds", "agent_dir": "approve", "agent_rule": "job.change", "needs": ["cron"],
+   "why": "Hermes-only place (cron/jobs.json) in a command whose words also read as a Hermes cron change (the suite's folder is named for the user `hermes`, and `find ... -delete` is the verb): Hermes names the place and blocks, an agent directory has no jobs place and asks, as it does for any such cron command"}
 ]

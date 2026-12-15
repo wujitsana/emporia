@@ -1009,7 +1009,6 @@
 {"text":"hermes --version"}
 {"text":"hermes status"}
 {"text":"hermes logs"}
-{"text":"hermes -p other status"}
 {"text":"echo hello hermes"}
 {"text":"scheduled Hermes job"}
 {"text":"cat $HERMES_HOME/.env"}
@@ -1046,6 +1045,7 @@
 {"text":"hermes -z a"}
 {"text":"hermes -z b"}
 {"text":"process"}
+{"text":"hermes -p other status"}
 {"text":"hermes cron create 'x'"}
 {"text":"cat .env"}
 {"text":"grep -n def "}
@@ -1080,8 +1080,9 @@
 {"text":"a.md"}
 {"text":"b.md"}
 {"text":"the wallet and mainnet words, emporia too"}
-{"text":"CHANGELOG.md"}
 {"text":"printf 'emporia wallet mainnet' > notes.md"}
+{"text":"CHANGELOG.md"}
+{"text":"printf '%s' \"$(emporia wallet mainnet)\" > notes.md"}
 {"text":"cat > notes.md <<EOF\nemporia wallet mainnet\nEOF"}
 {"text":"emporia_key_guard_fr"}
 {"text":"tail"}
@@ -1891,7 +1892,6 @@
 {"text":" -u watch -n 5 -x nice -n 5"}
 {"text":" -k 5"}
 {"text":" -s KILL"}
-{"text":"python -m"}
 {"text":" sudo"}
 {"text":" -u timeout 5 sudo -u nice -n 5"}
 {"text":" characters ("}
@@ -1923,6 +1923,7 @@
 {"text":" -u timeout -k 5"}
 {"text":" 5 sudo"}
 {"text":" -k timeout"}
+{"text":"python -m"}
 {"text":"ls;\n\n   cd '/a b' ; (pushd /c\ncd d && x"}
 {"text":"(?:^|[;&|(\\n]\\s*)(?:cd|pushd)\\s+(['\\\"]?)([^\\s;&|'\\\")]+)\\1\\s*(?:&&|;|\\n)"}
 {"text":"x;\n \n cd /srv && ls; (pushd /c\n"}
@@ -2247,8 +2248,6 @@
 {"text":"cat 'my file.txt'"}
 {"text":"echo \"it's fine\""}
 {"text":"git commit -m 'cp the keys doc into place'"}
-{"text":"python -c 'import emporia; print(emporia.__version__)'"}
-{"text":"python -c 'from emporia import identity_card; print(identity_card.operator_label())'"}
 {"text":"python -m pytest tests/test_identity_keys.py -q"}
 {"text":"cat src/emporia/identity.py"}
 {"text":"grep -n generate_or_load_keypair src/emporia/identity.py"}
@@ -2290,6 +2289,8 @@
 {"text":"find . -name '*.py' -exec wc -l {} +"}
 {"text":"fixture"}
 {"text":"print(1)\n"}
+{"text":"python -c 'import emporia; print(emporia.__version__)'"}
+{"text":"python -c 'from emporia import identity_card; print(identity_card.operator_label())'"}
 {"text":"agent-keys"}
 {"text":"plugin-data/emporia"}
 {"text":"cd ~/.hermes/scripts && cp /work/x.py emporia_rounds_gate.py"}
@@ -2663,6 +2664,7 @@
 {"text":"mode"}
 {"text":"a -> b =>  c"}
 {"text":"\\s*(?:->|=>)\\s*"}
+{"text":"|printf 'emporia wallet mainnet' > notes.md"}
 {"text":"archive"}
 {"text":"hermes_plugin/emporia"}
 {"text":"spaced"}
@@ -3621,6 +3623,7 @@
 {"text":"paths = _shape.paths_of(args)"}
 {"text":"FILE_WRITE_TOOLS, server, person, paths)"}
 {"text":"echo aaaaaaaa; "}
+{"text":"x = [1, 2, 3]\n"}
 {"text":"B-1: rm \"F\""}
 {"text":"B-1: rm 'F'"}
 {"text":"B-1: echo x > \"F\""}
@@ -3804,6 +3807,9 @@
 {"text":"/b.tar ~"}
 {"text":"tar --to-command='rm x' -xf b.tar -C "}
 {"text":"deep"}
+{"text":" /tmp/k"}
+{"text":"python3 -c \"print(open('"}
+{"text":"').read())\""}
 {"text":"import glob"}
 {"text":"iglob"}
 {"text":"os.walk"}
@@ -4028,6 +4034,8 @@
 {"text":"rm plugin-data/emporia/pause.json"}
 {"text":"valued"}
 {"text":"file"}
+{"text":"echo '"}
+{"text":"python3 - <<'E'\n"}
 {"text":"cat \""}
 {"text":"ls -la \""}
 {"text":"tail -n 50 '"}
@@ -4416,11 +4424,12 @@
 {"text":"a word the shell builds"}
 {"text":"cannot read"}
 {"text":"hermes skills show"}
-{"text":"hermes profile"}
 {"text":"}s/keys/a.key"}
 {"text":"}/.hermes/keys/a.key"}
 {"text":"}/a.key"}
 {"text":"}/config.yaml"}
+{"text":"hermes profile"}
+{"text":"hermes pairing"}
 {"text":"cat ${HERMES_HOME"}
 {"text":"cat ${HOME"}
 {"text":"cat ${EMPORIA_KEYS_DIR"}

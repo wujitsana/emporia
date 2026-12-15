@@ -33,8 +33,19 @@ CORPUS_FILES = ("strings", "review-217", "review-216", "everyday", "matrix", "w1
 TEST_GLOB = ("tests/test_key_guard*.py", "tests/test_guard_facts.py")
 
 
+#: An absolute path in a message (the guard shortens a long one with "..."): where the checkout or the worlds sit is no
+#: part of an answer, so each is read as one token before hashing. Without it a row whose message names a path relative
+#: to the working folder (a document asked at `notes.txt`) hashed differently in every checkout.
+_A_PATH = re.compile(r"(?<![\w.~-])/[^\s()\"'`,;]*")
+
+
 def message_hash(text) -> str:
     return hashlib.sha1(str(text).encode("utf-8", "surrogatepass")).hexdigest()[:12] if text else ""
+
+
+def answer_hash(text) -> str:
+    """A guard's answer, its absolute paths read as one token (`_A_PATH`)."""
+    return message_hash(_A_PATH.sub("{PATH}", str(text))) if text else ""
 
 
 # -- the rows ---------------------------------------------------------------------------------------------------------
@@ -135,7 +146,7 @@ def verdict_of(mod, tool: str, args: dict) -> tuple[str, str, str]:
         out = mod.pre_tool_call(tool, dict(args)) or {}
     except Exception:  # noqa: BLE001 — an older guard that raised on an odd path
         return ("block", "raised", "")
-    return (out.get("action", "allow"), message_hash(out.get("message")), str(out.get("rule_key") or ""))
+    return (out.get("action", "allow"), answer_hash(out.get("message")), str(out.get("rule_key") or ""))
 
 
 def verdicts_of(mod, calls) -> dict[str, tuple[str, str, str]]:

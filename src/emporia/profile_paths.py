@@ -22,6 +22,7 @@ Rules, in one place:
 
 import os
 import re
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -151,20 +152,37 @@ def inside_hermes(env: Mapping[str, str] | None = None) -> bool:
     return not ((keys and (Path(keys).expanduser() / "agent.json").is_file()) or (named and named != "hermes-plugin"))
 
 
+#: Hermes modules this interpreter does not have: Python does not cache a failed import, and the guard asks for the
+#: home once per statement it reads (thousands in a long text), so a missing one is tried once per process. A module
+#: put in `sys.modules` later (a test's stand-in) is still tried.
+_MISSING: set[str] = set()
+
+
+def _worth_trying(name: str) -> bool:
+    return name not in _MISSING or name in sys.modules
+
+
 def _from_hermes() -> str:
     """The home Hermes holds for this call (its secret scope, else its override-aware home), "" without Hermes."""
-    try:
-        from agent.secret_scope import current_secret_scope_home
-        held = current_secret_scope_home()
-        if held:
-            return str(held)
-    except Exception:  # noqa: BLE001 — an older Hermes, or none: the next source answers
-        pass
-    try:
-        from hermes_constants import get_hermes_home
-        return str(get_hermes_home())
-    except Exception:  # noqa: BLE001 — no Hermes in this interpreter (the runtime): HERMES_HOME as Hermes handed it
-        return ""
+    if _worth_trying("agent.secret_scope"):
+        try:
+            from agent.secret_scope import current_secret_scope_home
+            held = current_secret_scope_home()
+            if held:
+                return str(held)
+        except ImportError:
+            _MISSING.add("agent.secret_scope")
+        except Exception:  # noqa: BLE001 — an older Hermes: the next source answers
+            pass
+    if _worth_trying("hermes_constants"):
+        try:
+            from hermes_constants import get_hermes_home
+            return str(get_hermes_home())
+        except ImportError:
+            _MISSING.add("hermes_constants")
+        except Exception:  # noqa: BLE001 — no Hermes in this interpreter (the runtime): HERMES_HOME as Hermes handed it
+            pass
+    return ""
 
 
 def _shaped_home(keys: str) -> Path | None:

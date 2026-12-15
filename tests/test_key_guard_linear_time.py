@@ -413,7 +413,12 @@ def test_arguments_nested_far_past_the_cap_are_read_in_bounded_time(tmp_path, mo
         start = time.perf_counter()
         verdict = (guard.pre_tool_call("mcp__x__run", args) or {}).get("action")
         assert time.perf_counter() - start < 2.0, depth
-        assert verdict == "block", depth
+        # past the depth cap the text is unread (B4, 9712f89d; its looser answers are the "B4" rows of changes-arch-g.jsonl): asked of the
+        # person in the person's own turn, which this suite reads every call as, and blocked in every other turn
+        assert verdict in ("block", "approve"), depth
+        with monkeypatch.context() as other:
+            other.setattr(guard, "_no_person", lambda session_id, task_id: True)
+            assert (guard.pre_tool_call("mcp__x__run", args) or {}).get("action") == "block", depth
     wide = {"a": [{"b": ["x y z " * 40] * 40}] * 40}
     start = time.perf_counter()
     assert guard.pre_tool_call("mcp__x__run", wide) is None
