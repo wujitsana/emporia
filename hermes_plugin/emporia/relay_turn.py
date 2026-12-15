@@ -372,7 +372,7 @@ def _note_turn(session_id: str, kind: str, sender: str, narrow: str = "", scope:
     others: list[str] = []
     try:
         _locked_update(apply)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
         pass            # unwritable: the server finds no live turn and fails closed
     if others:
         journal({"ev": "overlap", "turn": session_id[:64], "origin": kind, "live": others[:6]})
@@ -398,7 +398,7 @@ def _restamp(session_id: str, kind: str) -> None:
         turn_table.stamp(data, session_id, now, _origin_of(kind))
     try:
         _locked_update(apply)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
         pass            # unwritable: the server finds no live turn and fails closed
 
 
@@ -416,7 +416,7 @@ def _end_turn(session_id: str) -> None:
     try:
         if (data_dir() / STATE_FILE).exists():
             _locked_update(apply)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root); best effort
         pass
 
 
@@ -433,7 +433,7 @@ def log_action(origin: str, trigger: str, tool: str, target: str, outcome: str, 
         if path.stat().st_size > 512_000:
             keep = path.read_text().splitlines()[-300:]
             path.write_text("\n".join(keep) + "\n")
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile (no profile to write in, or a refused root), a log line is best effort
         pass
 
 
@@ -453,7 +453,7 @@ def journal(event: dict) -> None:
                 tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
                 tmp.write_text("\n".join(keep) + "\n")
                 os.replace(tmp, path)
-    except OSError:
+    except (OSError, RuntimeError):     # RuntimeError: WrongProfile, as in the log above; the journal is best effort
         pass
 
 

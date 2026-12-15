@@ -6,14 +6,16 @@ This module reads that from the real parser (`hermes_cli.main._build_cli_parser(
 and which holds every built-in command and option), so the guard follows the Hermes that is installed.
 
 * `installed()` is the tree and where it came from ("live": built from the running Hermes, "recorded": the copy shipped
-  in this plugin, `hermes_tree.json`, written by `scripts/record_hermes_tree.py`). Building takes about a second and
-  writes folders into HERMES_HOME, so it is never done at import and never per call: once per process, on the first
+  in this plugin, `hermes_tree.json`, written by `scripts/record_hermes_tree.py`). Building takes about a second (it
+  runs Hermes's parser builders, which only declare options and write nothing of ours, and the plugin discovery every
+  `hermes` command runs), so it is never done at import and never per call: once per process, on the first
   Hermes command the guard reads, and only in a process where Hermes's own `hermes_cli.main` is already loaded (the
   gateway, the CLI, a scheduled run). It is the ACTIVE profile's tree: the home is the plugin's one resolver
   (`_common.home`, Hermes's own per-profile answer), the cache key is (that home, the Hermes version, that profile's
   enabled and disabled plugins and plugin folders), so a plugin turned on or off or a profile switch builds again, and
   another profile's tree is never built (`hermes -p OTHER ...` is read against the active tree). A build that raises,
-  hangs (a time limit), or returns a tree that is not plausible is dropped for the recorded one; nothing here raises.
+  hangs (a time limit: the build then finishes on its own in the background, as a daemon thread, and starts nothing
+  new; no second build starts while it lives, and the recorded tree is used meanwhile), or returns a tree that is not plausible is dropped for the recorded one; nothing here raises.
 * `read(words)` walks the words after `hermes` as argparse would (an option takes its value, a long option may be any
   unique prefix, `--opt=value`, an alias is its command) and returns what was typed: the command path, the options,
   the operands, and whether every word of the path is a command of the tree.
@@ -55,6 +57,7 @@ _LOCK = threading.Lock()
 _STATE: dict = {"trees": {}, "failed": {}}
 _KEEP = 8                                  # profiles whose tree (or failure) is remembered
 _RECORDED: dict = {}
+_WORKER: list = []                         # the build thread that outlived its time limit (it ends on its own), if any
 
 
 # -- the tree ---------------------------------------------------------------------------------------------------------
@@ -184,12 +187,18 @@ def installed() -> tuple[dict, str]:
                 return _STATE["trees"][key], "live"
             if key in _STATE["failed"]:
                 return recorded(), "recorded"
+            if _WORKER and _WORKER[0].is_alive():     # an earlier build is still running: start nothing beside it
+                _remember("failed", key, True)
+                return recorded(), "recorded"
+            _WORKER.clear()
             result: dict = {}
             worker = threading.Thread(target=_build, args=(result, key[0], contextvars.copy_context()), daemon=True, name="emporia-hermes-tree")
             worker.start()
             worker.join(BUILD_SECONDS)
-            tree = result.get("tree")
-            if worker.is_alive() or not plausible(tree):
+            if worker.is_alive():
+                _WORKER.append(worker)
+            tree = result.get("tree") if not worker.is_alive() else None
+            if not plausible(tree):
                 _remember("failed", key, True)
                 return recorded(), "recorded"
             _remember("trees", key, tree)

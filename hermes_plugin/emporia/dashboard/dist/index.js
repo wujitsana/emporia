@@ -12365,11 +12365,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/consoleSecret.ts
 	function stored() {
-		try {
-			return window.localStorage.getItem(KEY);
-		} catch {
-			return null;
-		}
+		return null;
 	}
 	/** The secret in use: the one this page adopted, else the one this origin kept, else null. */
 	function consoleSecret() {
@@ -12394,11 +12390,11 @@ var EmporiaHermesPlugin = (function(exports) {
 		const secret = consoleSecret();
 		return secret ? ["emporia.v1", `${CONSOLE_SECRET_PROTOCOL}${secret}`] : void 0;
 	}
-	var CONSOLE_SECRET_HEADER, CONSOLE_SECRET_PROTOCOL, KEY, held;
+	var CONSOLE_SECRET_HEADER, CONSOLE_SECRET_PROTOCOL, held;
 	var init_consoleSecret = __esmMin((() => {
+		init_ownPage_hosted();
 		CONSOLE_SECRET_HEADER = "x-emporia-console-secret";
 		CONSOLE_SECRET_PROTOCOL = "emporia.console.";
-		KEY = "emporia_console_secret";
 		held = null;
 	}));
 	// src/transport.ts
