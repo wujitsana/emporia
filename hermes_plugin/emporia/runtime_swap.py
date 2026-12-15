@@ -437,3 +437,58 @@ def ack(root: Path) -> None:
     if state.get("last") and not state["last"].get("acked"):
         state["last"]["acked"] = True
         write_state(root, state)
+
+
+# ── Building a version folder (commands arrive through `run(argv, cwd=None) -> stdout`, raising on failure) ──────────
+
+LOCKED_REQUIREMENTS = Path("installer") / "runtime-requirements.txt"
+_IMPORT_ROOTS = ("src", "installer")
+
+
+def fetch_checkout(folder: Path, repo: str, sha: str, run: Callable[..., str]) -> None:
+    """The one commit `sha` of `repo` in a new folder: not a clone (no history), asked for by its full sha."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    run(["git", "init", "--quiet", str(folder)])
+    run(["git", "-C", str(folder), "remote", "add", "origin", repo])
+    run(["git", "-C", str(folder), "fetch", "--quiet", "--depth=1", repo, sha])
+    run(["git", "-C", str(folder), "checkout", "--quiet", "--force", "--detach", sha])
+
+
+def verify_checkout(folder: Path, sha: str, tree: str, run: Callable[..., str]) -> None:
+    """The folder is exactly the commit asked for: its head, its tree (when one is named), no changed tracked file, no
+    code beside the commit's that Python would import. Raises SwapFailed."""
+    folder = Path(folder)
+
+    def git(*args: str) -> str:
+        return run(["git", "-C", str(folder), *args]).strip()
+    head = git("rev-parse", "HEAD")
+    if head != sha:
+        raise SwapFailed(f"{folder.name} is at {head[:12] or '?'}, not the commit asked for ({sha[:12]})")
+    if tree and git("rev-parse", f"{sha}^{{tree}}") != tree:
+        raise SwapFailed(f"the tree of {sha[:12]} is not the one the release list names ({tree[:12]}): refusing to run it")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise SwapFailed(f"{folder.name} has files that differ from commit {sha[:12]}")
+    extra = [p for p in git("ls-files", "--others", "-z", "--", *_IMPORT_ROOTS).split("\0")
+             if p.endswith((".py", ".pth", ".so", ".pyd")) or (p.endswith(".pyc") and "__pycache__/" not in p)]
+    if extra:
+        raise SwapFailed(f"{folder.name} has code the commit does not hold: {', '.join(extra[:5])}")
+
+
+def build_packages(folder: Path, sha: str, run: Callable[..., str], uv: str | None, python: str) -> None:
+    """The agent's packages into `folder/.venv`: from the lock with `uv`, else `pip` with every file's hash."""
+    folder = Path(folder)
+    if uv:
+        run([uv, "sync", "--quiet", "--frozen", "--no-dev", "--extra", "x402"], cwd=folder)
+    else:
+        locked = folder / LOCKED_REQUIREMENTS
+        if not locked.is_file():
+            raise SwapFailed(f"this Emporia ({sha[:12]}) has no hash-locked requirements ({LOCKED_REQUIREMENTS}); install uv "
+                             "(https://docs.astral.sh/uv/) and run the update again")
+        run([python, "-m", "venv", str(folder / ".venv")])
+        pip = [str(folder / ".venv" / "bin" / "python"), "-m", "pip", "install", "--quiet"]
+        run([*pip, "--require-hashes", "--no-deps", "-r", str(locked)])
+        run([*pip, "--no-deps", "-e", str(folder)])
+    marker = folder / ".venv" / "emporia-installed"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(sha + "\n")

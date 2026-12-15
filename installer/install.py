@@ -208,7 +208,12 @@ def detect_profiles_base(current_profile_dir: Path) -> Path:
 
 def _venv_python() -> str:
     """Return path to the emporia venv python if it exists, else sys.executable."""
-    p = _EMPORIA_DIR / ".venv" / "bin" / "python"
+    # A versioned runtime (`plugin-data/emporia/runtime-<sha12>`) is named through its `runtime` link, so a host's config
+    # never holds a path an update changes: the link moves, the entry stays.
+    here = _EMPORIA_DIR
+    if here.name.startswith("runtime-") and (here.parent / "runtime").is_symlink():
+        here = here.parent / "runtime"
+    p = here / ".venv" / "bin" / "python"
     if p.exists():
         return str(p)
     return sys.executable

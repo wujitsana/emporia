@@ -14,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from emporia import host_configs
+from emporia import host_configs, managed
 from emporia.guard import hosts
 
 
@@ -27,7 +27,11 @@ class WiringError(ValueError):
 
 
 def command_path() -> str:
-    """The `emporia` command as this install has it, as an absolute path (a hook runs with the host's own PATH)."""
+    """The `emporia` command as this install has it, as an absolute path (a hook runs with the host's own PATH). In a managed
+    install it is named through the `runtime` link, so an update never changes the path a host holds."""
+    stable = managed.stable_bin("emporia")
+    if stable:
+        return stable
     beside = Path(sys.executable).parent / "emporia"
     found = str(beside) if beside.is_file() else (shutil.which("emporia") or "")
     return found or f"{shlex.quote(sys.executable)} -m emporia.cli"
@@ -36,7 +40,12 @@ def command_path() -> str:
 def hook_command() -> str:
     """What a hook runs: this install's Python and the guard's own entry (`python -m emporia.guard`), not `emporia`, which loads every
     command's parser before it reads one argument. `emporia guard check|turn` still answers the same (wirings printed before)."""
-    return f"{shlex.quote(sys.executable)} -m emporia.guard"
+    return f"{shlex.quote(managed.stable_python())} -m emporia.guard"
+
+
+def check_wiring() -> int:
+    from emporia.guard import check
+    return check.WIRING
 
 
 def check_deadline() -> int:
@@ -56,8 +65,10 @@ def build(host: str, key_dir: str, turn: str = "unattended") -> tuple[str, list[
         raise WiringError("--turn is person, unattended or relay")
     folder = os.path.abspath(os.path.expanduser(key_dir))
     command = (f"{hook_command()} check --host {host} --dir {shlex.quote(folder)} --turn {turn} "
-               f"|| {{ echo {shlex.quote(FAIL_LINE)} >&2; exit 2; }}")
+               f"--wiring {check_wiring()} || {{ echo {shlex.quote(FAIL_LINE)} >&2; exit 2; }}")
     deny = [f"{t}(/{folder}/**)" for t in ("Read", "Edit")] + list(host_configs.CLAUDE_CODE_DENY)
+    if root := managed.managed_root():       # the code the guard itself runs from: the agent's file tools may not edit it
+        deny.append(f"Edit(/{root}/**)")
     kind = {"person": "person", "unattended": "own", "relay": "relay"}[turn]
     base = f"{hook_command()} turn"
     record = lambda cmd: [{"hooks": [{"type": "command", "command": f"{cmd} || true", "timeout": 10}]}]
