@@ -85,9 +85,9 @@ def test_recommended_path_with_relay_given(root, relay):
     # yes/no are not menus, and the settings block marks each default "(recommended default)"
     assert s.output.count("(recommended)") >= 2, "the option Enter takes carries the mark"
     assert s.output.count("(recommended default)") >= 4, "the closing block marks the defaults it took"
-    # 45 was the design target before the recommended-settings preview and the closing Settings list were added; 97 is
-    # the 99 lines measured then, less the two cost repeats cut (the rounds estimate after the question, the closing line)
-    assert len(s.lines) <= 97, f"{len(s.lines)} lines of output"
+    # 45 was the design target before the recommended-settings preview and the closing Settings list were added; 96 is
+    # a measured run (12-15) after every repeated line was cut (rounds cost twice, the tools line, a blank before the end)
+    assert len(s.lines) <= 96, f"{len(s.lines)} lines of output"
     assert _last_block(s)[0].startswith("One step left"), _last_block(s)
     assert "NAME" not in "\n".join(_last_block(s)).replace("NAME ", ""), "the real name, never the word NAME"
     profiles = Path(env["HERMES_HOME"]) / "profiles"
