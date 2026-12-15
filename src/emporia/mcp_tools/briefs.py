@@ -117,7 +117,7 @@ def _brief_session(s: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _listed_sessions(rows: list[Any], limit: int, detail: bool, me: str) -> dict[str, Any]:
+def listed_sessions(rows: list[Any], limit: int, detail: bool, me: str) -> dict[str, Any]:
     """The `sessions` of a list answer: the open tables `me` sits at first, then waiting, then active, then the
     rest (the relay's newest-first order inside each group), cut to `limit`, brief unless `detail`. `total` counts
     them all and `more` says how to see the ones left out."""

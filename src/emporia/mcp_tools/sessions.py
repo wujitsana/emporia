@@ -11,7 +11,7 @@ from emporia import mcp_server as ms
 from emporia.commitment_store import Commitments as _commitments
 from emporia.wire import path_id as _seg
 from emporia.mcp_tools import game_handlers
-from emporia.mcp_tools.briefs import LIST_LIMIT, _listed_sessions
+from emporia.mcp_tools.briefs import LIST_LIMIT, listed_sessions
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options
 from emporia.mcp_surface import relay_body
@@ -787,7 +787,7 @@ def list_sessions(
             return {"error": f"Relay {r.status_code}", "detail": r.text}
         out = relay_body(r.json())
         if isinstance(out, dict) and isinstance(out.get("sessions"), list):
-            out = {**out, **_listed_sessions(out["sessions"], limit, detail, getattr(ms, "AGENT_ID", "") or "")}
+            out = {**out, **listed_sessions(out["sessions"], limit, detail, getattr(ms, "AGENT_ID", "") or "")}
         return out
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}

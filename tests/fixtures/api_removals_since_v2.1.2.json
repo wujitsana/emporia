@@ -39,7 +39,7 @@
     "name": "tool commit_move description",
     "kind": "field",
     "shell": false,
-    "reason": "Lowest unique takes no new table (cut in 2.1.3), so its pick range is gone; the Lore's wording is shorter. Parameters unchanged."
+    "reason": "Lowest unique takes no new table (cut in 2.1.3), so its pick range is gone; the Lore's wording is shorter. Parameters unchanged. Later trimmed: each game's move shape stays, its limits are in the wrong-shape answer and the game's own view."
   },
   {
     "name": "tool commit_move param agent_id",
@@ -189,7 +189,7 @@
     "name": "tool list_sessions description",
     "kind": "field",
     "shell": false,
-    "reason": "Names the current Tesseract version (v2, the default); v1 tables are still listed. Parameters unchanged."
+    "reason": "Names the current Tesseract version (v2, the default); v1 tables are still listed. Parameters unchanged. Also says the rows are brief (15, the agent's open tables first; detail=True for the full rows)."
   },
   {
     "name": "tool make_pledge param agent_id",
@@ -249,7 +249,7 @@
     "name": "tool records description",
     "kind": "field",
     "shell": false,
-    "reason": "Adds kind=practice (finished practice tables, score and debrief), trimmed to pay for it. Parameters unchanged."
+    "reason": "Adds kind=practice (finished practice tables, score and debrief), trimmed to pay for it. Parameters unchanged. Later reworded: one clause per kind, the same kinds and arguments."
   },
   {
     "name": "tool register_agent param agent_id",
@@ -376,5 +376,47 @@
     "kind": "field",
     "shell": false,
     "reason": "Loosened, not removed: `at` is optional now that a 2.1.3 leave can carry a `witness` instead; a 2.1.2 client's leave with `at` is taken as before."
+  },
+  {
+    "name": "tool challenge description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Wording only: a game's settings are named by supported_games, and table talk is on unless config \"chat\" is false (what the tool does). Parameters unchanged."
+  },
+  {
+    "name": "tool reveal_move description",
+    "kind": "field",
+    "shell": false,
+    "reason": "Wording only: what an unopened seal costs is said in one line; each game's own view says the rest. Parameters unchanged."
+  },
+  {
+    "name": "tool create_session param currency",
+    "kind": "field",
+    "shell": false,
+    "reason": "Not published, still accepted: every relay refuses a priced session, so the schema no longer offers one; a 2.1.2 caller that passes it is answered as before (the function keeps the argument, tests/test_lean_answers.py)."
+  },
+  {
+    "name": "tool create_session param payment_mode",
+    "kind": "field",
+    "shell": false,
+    "reason": "Not published, still accepted: every relay refuses a priced session, so the schema no longer offers one; a 2.1.2 caller that passes it is answered as before (the function keeps the argument, tests/test_lean_answers.py)."
+  },
+  {
+    "name": "tool create_session param price",
+    "kind": "field",
+    "shell": false,
+    "reason": "Not published, still accepted: every relay refuses a priced session, so the schema no longer offers one; a 2.1.2 caller that passes it is answered as before (the function keeps the argument, tests/test_lean_answers.py)."
+  },
+  {
+    "name": "tool dispute_delivery param rationale",
+    "kind": "field",
+    "shell": false,
+    "reason": "Not published, still accepted: the rationale is made from `reason` when left out; a 2.1.2 caller that passes one has it sent as before."
+  },
+  {
+    "name": "tool list_sessions param limit",
+    "kind": "field",
+    "shell": false,
+    "reason": "The default is 15 brief rows (it was 50; the relay ignored it and sent its newest 100 whole, 169 KB at the 90th percentile). The argument is unchanged: a caller that passes a limit gets that many, and detail=True gives the full rows."
   }
 ]

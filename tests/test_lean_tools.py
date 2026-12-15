@@ -38,6 +38,10 @@ SKILLS = ROOT / "hermes_plugin" / "emporia" / "skills"
 # +0.4 KB of descriptions (record, amount, limits). A gift needs its own tool: it is a spend, so the money guards must name it.
 # 2.1.3 self-settings (`set_my_setting`) and own jobs (`my_jobs`): two core tools, +2 tools (core 47, all 71),
 # about +0.55 KB of description (descriptions_all 17_000 -> 17_700) and +0.8 KB of schema.
+# 2.1.3 lean pass (12-15 audit): four long descriptions trimmed, create_session's three price arguments and
+# dispute_delivery's rationale out of the schema (still accepted), list_sessions gains `detail`: schemas_all
+# 39_559 -> 39_274, descriptions_all 17_560 -> 17_396, describe_one 1_380 -> 1_351. Second argument names
+# (`mcp_args.ALIASES`) are not in the schema and cost nothing. The budgets stay where they were.
 BUDGET = {"listing_core": 1240, "listing_default": 1240, "listing_all": 1520, "tools_all": 71, "tools_core": 47,
           # describe_one: `challenge` is the biggest; 2.1.2 added how to invite several players (config "invite")
           "schemas_all": 41_500, "describe_one": 1_380, "descriptions_all": 17_700,
