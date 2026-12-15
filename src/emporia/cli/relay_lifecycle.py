@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
-import subprocess
-import time
 from pathlib import Path
 from emporia.cli.common import _TTY, _persons_terminal, ask, health, installer, profiles_root, relay_url
 
@@ -366,42 +363,26 @@ def cmd_relay_upgrade(args: argparse.Namespace) -> int:
 
 
 def cmd_relay_update(args: argparse.Namespace) -> int:
-    """`emporia relay update --to SHA [--dir FOLDER] [--check] [--yes]`: move a relay that runs as a system service to
-    a newer release commit (emporia.relay_update). Run it from the target release. A Docker relay uses
-    installer/relay-update.sh."""
-    from datetime import UTC, datetime
-
+    """`emporia relay update [--to SHA] [--dir FOLDER] [--layout service|docker] [--check] [--yes] [--allow-older]`:
+    move a relay to a newer release commit (emporia.relay_update): backup first, a dry run of the database and of
+    who is connected, the new code checked on a side port before it serves, and a rollback by itself when it does
+    not pass. A service relay is updated from the target release (uvx); a Docker relay by the same code, fetched at
+    the target by installer/relay-update.sh. Never unattended: a person starts it."""
     from emporia import relay_host, relay_update
 
-    def run(argv: list[str], cwd: Path | None = None) -> tuple[int, str]:
-        try:
-            r = subprocess.run(argv, capture_output=True, text=True, cwd=cwd, timeout=1800)
-        except (OSError, subprocess.SubprocessError) as e:
-            return 127, str(e)
-        return r.returncode, (r.stdout or "") + (r.stderr or "")
-
-    def on_github(slug: str, sha: str) -> bool:
-        import httpx
-        try:
-            r = httpx.get(f"https://api.github.com/repos/{slug}/commits/{sha}", timeout=15,
-                          headers={"Accept": "application/vnd.github.sha"})
-        except httpx.HTTPError:
-            return False
-        return r.status_code == 200 and r.text.strip() == sha
-
-    def writable(p: Path) -> bool:
-        return os.access(p, os.R_OK | os.W_OK)
-
-    folder = Path(args.dir or "~/emporia-relay").expanduser().resolve()
+    layout = args.layout
+    folder = Path(args.dir or ("~/.emporia" if layout == "docker" else "~/emporia-relay")).expanduser().resolve()
+    if not layout:
+        layout = "docker" if (folder / "compose.snippet.yaml").exists() else "service"
     opts = relay_update.Options(
-        to=(args.to or "").strip().lower(), folder=folder,
+        to=(args.to or "").strip().lower(), folder=folder, layout=layout,
         repo=Path(args.repo).expanduser().resolve() if args.repo else None,
-        service=args.service or relay_update.SERVICE,
+        service=args.service or relay_update.SERVICE, container=args.container or "emporia-relay",
         backup_dir=Path(args.backup_dir).expanduser().resolve() if args.backup_dir else None,
-        url=f"http://127.0.0.1:{relay_host.LOCAL_PORT}", check=bool(args.check), yes=bool(args.yes))
-    io = relay_update.IO(
-        run=run, health=lambda u: health(timeout=5, url=u), ask=lambda q: ask(q, False), on_github=on_github,
-        sleep=time.sleep, stamp=lambda: datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"), writable=writable)
+        url=f"http://127.0.0.1:{relay_host.LOCAL_PORT}", check=bool(args.check), yes=bool(args.yes),
+        allow_older=bool(args.allow_older), any_branch=bool(args.any_branch), sudo=bool(args.sudo),
+        files=list(args.compose_files or []), keep_backups=int(args.keep_backups))
+    io = relay_update.real_io(health=lambda u: health(timeout=5, url=u), ask=lambda q: ask(q, False))
     return relay_update.update(opts, io)
 
 

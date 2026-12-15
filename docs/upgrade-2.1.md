@@ -292,7 +292,7 @@ the check). A maintainer fast-forwards `main` to the release pin before the firs
 
 It builds first while the old relay serves, stops the relay only for the backup, the schema upgrade (asked only when
 the schema changes) and the start, then checks that `/health` shows the same `relay_id` and `relay_public_key` and the
-new commit as `build`. It prints the rollback every time. Details: `docs/deploy-relay.md`.
+new commit as `build`, after the new code passed a check on a side port and the connected agents were compared with what the target supports. A failed check rolls back by itself. Details: `docs/deploy-relay.md`.
 
 ## From 2.1.0 to 2.1.1
 

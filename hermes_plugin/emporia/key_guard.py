@@ -144,6 +144,7 @@ _SENSITIVE = (
     ("wallet", {"create", "import", "store", "register", "limits"}),
     ("relay", {"use", "move", "backup", "link", "unlink", "access", "members", "config",
                "upgrade", "owner-key",                     # the relay's database; a key registered on the relay
+               "preflight",                                # starts a copy of the relay on a side port (the update's check)
                "stop", "restart", "start"}),               # every agent on it loses it until it is back; `start` opens one
     ("games", {"on", "off", "migrate", "prune"}),          # 2.1.2: `relay games` writes the games a relay offers; prune deletes
     ("visits", {"deny"}),                                  # P188: where an agent may go: only the narrowing form; the rest is person-only
