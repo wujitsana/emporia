@@ -331,7 +331,7 @@ def test_the_third_party_sinks_are_tools_hermes_registers_under_those_names_and_
     next worker and the board's people read. `mixture_of_agents` is NOT a tool on Hermes 1.0 (a panel of models is a model
     choice there, `moa:<preset>`): the name stays in the guard for a Hermes that registers it."""
     dg = _desktop_guard()
-    assert {"image_generate", "mixture_of_agents"} == set(dg.SERVICE_TOOLS) and "kanban_comment" in dg.ASK_TOOLS
+    assert {"image_generate", "mixture_of_agents"} <= set(dg.SERVICE_TOOLS) and "kanban_comment" in dg.ASK_TOOLS
     image = (HERMES / "tools" / "image_generation_tool.py").read_text(errors="replace")
     assert re.search(r'name="image_generate"', image), "Hermes no longer registers `image_generate`"
     for arg in ("prompt", "image_url", "reference_image_urls"):
@@ -342,6 +342,71 @@ def test_the_third_party_sinks_are_tools_hermes_registers_under_those_names_and_
     assert schema and '"task_id"' in schema.group(1) and '"body"' in schema.group(1)
     assert not re.search(r'name="mixture_of_agents"|"name":\s*"mixture_of_agents"', text), \
         "mixture_of_agents is a tool again: confirm its argument names, then pin them here"
+
+
+#: Hermes 1.0.4's other tools that carry free text, each with the arguments its schema names (file: the schema's).
+#: To whoever reads the board (asked): the kanban tools. To another service (read for a leak): speech, vision, X search.
+BOARD_TEXT = {"kanban_complete": ("summary", "metadata", "result", "created_cards", "artifacts"),
+              "kanban_block": ("reason", "kind"),
+              "kanban_request_review": ("summary", "reviewer", "metadata", "artifacts"),
+              "kanban_request_changes": ("reason",),
+              "kanban_heartbeat": ("note",),
+              "kanban_attach": ("filename", "content_base64", "content_type"),
+              "kanban_attach_url": ("url", "filename", "content_type")}
+SERVICE_TEXT = {"text_to_speech": ("tools/tts_tool.py", ("text", "output_path", "instructions", "voice_id", "find_voices")),
+                "vision_analyze": ("tools/vision_tools.py", ("image_url", "question", "region")),
+                "x_search": ("plugins/web/xai/x_search.py", ("query", "allowed_x_handles", "excluded_x_handles", "from_date",
+                                                              "to_date"))}
+
+
+@pytest.mark.parametrize("name", sorted(BOARD_TEXT))
+def test_the_boards_free_text_tools_are_registered_under_those_names_and_arguments(name):
+    """tools/kanban_tools_schemas.py (the schemas) and tools/kanban_tools.py (`_TOOLS`): a marked session is asked."""
+    dg = _desktop_guard()
+    assert name in dg.ASK_TOOLS and name not in dg.SERVICE_TOOLS
+    text = _tools_text()
+    assert re.search(rf'\("{name}",\s*\w+,\s*\w+,', text), f"Hermes no longer registers `{name}`"
+    schema = re.search(rf'_SCHEMA = _schema\(\s*"{name}",(.*?)\n\)', text, re.S)
+    assert schema, f"no schema of `{name}`"
+    for arg in BOARD_TEXT[name]:
+        assert f'"{arg}"' in schema.group(1), f"{name} no longer names `{arg}`"
+    declared = set(re.findall(r'^        "(\w+)": ', schema.group(1), re.M)) - {"task_id"}
+    assert declared == set(BOARD_TEXT[name]), f"{name}'s arguments changed: read the new one ({sorted(declared)})"
+
+
+def test_an_attachment_by_address_is_also_read_for_a_leak():
+    dg = _desktop_guard()
+    assert dg.ASK_OUT_TOOLS == {"kanban_attach_url"} and dg.ASK_OUT_TOOLS <= dg.ASK_TOOLS
+    text = _tools_text()
+    handler = re.search(r'def _handle_attach_url\(.*?\n\n\n', text, re.S).group(0)
+    assert "_download_url_with_cap(url" in handler, "kanban_attach_url no longer fetches its address"
+
+
+@pytest.mark.parametrize("name", sorted(SERVICE_TEXT))
+def test_the_other_service_tools_are_registered_under_those_names_and_arguments(name):
+    """`text_to_speech` hands its text to a speech service, `vision_analyze` an image address and a question to a model,
+    `x_search` a query to xAI: every text argument leaves the machine, as with `image_generate`."""
+    dg = _desktop_guard()
+    assert name in dg.SERVICE_TOOLS and name not in dg.ASK_TOOLS
+    path, args = SERVICE_TEXT[name]
+    src = (HERMES / path).read_text(errors="replace")
+    assert re.search(rf'"name":\s*"{name}"', src), f"Hermes no longer names a `{name}` tool in {path}"
+    for arg in args:
+        assert f'"{arg}"' in src, f"{name} no longer names `{arg}`"
+    where = src + (HERMES / "plugins" / "web" / "xai" / "__init__.py").read_text(errors="replace")
+    assert re.search(rf'name="{name}"', where), f"Hermes no longer registers `{name}`"
+
+
+def test_every_kanban_tool_hermes_registers_is_one_the_guard_has_read():
+    """A new or renamed kanban tool lands here: decide whether it is a read, asked, or refused."""
+    dg = _desktop_guard()
+    registered = set(re.findall(r'\("(kanban_\w+)",\s*\w+,\s*\w+,', _tools_text()))
+    reads = {"kanban_show", "kanban_list", "kanban_attachments"}
+    asked = {n for n in registered if n in dg.ASK_TOOLS}
+    refused = {n for n in registered if dg.BOARD_WRITE.match(n)}
+    assert asked == set(BOARD_TEXT) | {"kanban_comment"}
+    assert registered == reads | asked | refused, sorted(registered - reads - asked - refused)
+    assert not (asked & refused)
 
 
 def test_the_guards_lists_hold_exactly_those_names_and_no_unregistered_kanban_ones():

