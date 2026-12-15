@@ -327,10 +327,10 @@ def _tool_env(index: bool = True) -> dict[str, str]:
     return {**_shared_caches(), **env}
 
 
-def _run(argv: list[str], cwd: Path | None = None) -> str:
+def _run(argv: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
     try:
         out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=_TIMEOUT_S,
-                             stdin=subprocess.DEVNULL, env=_tool_env(index=argv[0] != "git"))
+                             stdin=subprocess.DEVNULL, env=env if env is not None else _tool_env(index=argv[0] != "git"))
     except FileNotFoundError as exc:
         what = {"git": "setup fetches Emporia's runtime with it", "uv": "setup installs Emporia's packages with it"}.get(
             argv[0], "setup needs it")
@@ -479,19 +479,13 @@ def _check_runtime(folder: Path) -> None:
         raise SetupFailed(f"its own check did not pass ({answer.get('error') or 'the guard or the MCP server did not answer'})")
 
 
-def _run_in(rt: Path, *args: str) -> subprocess.CompletedProcess:
-    """The runtime's `emporia` CLI for this profile, its answer captured (a person's command, never from a hook)."""
-    return subprocess.run([str(python_of(rt)), "-m", "emporia.cli", *args], env=_child_env(runtime=True), text=True,
-                          capture_output=True, stdin=subprocess.DEVNULL, timeout=_TIMEOUT_S)
-
-
 def _run_repairs(link: Path) -> dict:
-    """The once-per-version repairs (the runtime's `emporia repairs run`): {"ran": [...], "pending": [...]}."""
-    done = _run_in(link, "repairs", "run", "--json")
+    """The once-per-version repairs (the runtime's `emporia repairs run`, as this profile): {"ran": [...], "pending": [...]}."""
     try:
-        return json.loads(done.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        return {"ran": [], "pending": [], "error": (done.stderr or done.stdout).strip()[-200:]}
+        out = _run([str(python_of(link)), "-m", "emporia.cli", "agent", "repairs", "run", "--json"], env=_child_env(runtime=True))
+        return json.loads(out.strip().splitlines()[-1])
+    except (SetupFailed, ValueError, IndexError) as exc:
+        return {"ran": [], "pending": [], "error": str(exc)[-200:]}
 
 
 def _install_versioned(say, link: Path, repo: str, sha: str, tree: str) -> Path:
@@ -499,12 +493,13 @@ def _install_versioned(say, link: Path, repo: str, sha: str, tree: str) -> Path:
     it (rule 3), import it, then switch the `runtime` link, check again and run the repairs. A failure at any point leaves
     the previous runtime serving (staged folder gone, or the link put back). The first move from the single
     real `runtime` folder of 2.1.2 and before renames it to its own version folder and proves it still imports its code.
-    A runtime that is this commit already has only its packages looked at, in place, as before."""
+    A runtime that is this commit already has only its packages looked at, in place, as before; so does one that is not
+    a catalog runtime (a checkout or a hand-made folder)."""
     swap = runtime_swap
     root = link.parent
-    live = swap.current_folder(root)
-    if live is not None and swap.head_of(live) == sha:
+    if not from_catalog(link) or _git_head(link) == sha:
         return _sync_runtime(say, link, repo, sha, tree)
+    live = swap.current_folder(root)
     stays = swap.version_of(live) if live is not None else ""
     try:
         with swap.lock(root):

@@ -10,7 +10,7 @@ def _agent_arguments(ag2) -> None:
     ag2.add_argument("action", choices=["leave", "delete", "secure", "refresh", "inbox-clear", "rotate-key",
                                         "rotate-encryption-key", "recovery-key", "recover", "playbook", "settings", "init",
                                         "mcp-config", "connect", "about", "x-claim", "x-link", "link-8004", "unlink-8004", "register-8004",
-                                        "set-8004-wallet", "update-8004-image", "guard-config"])
+                                        "set-8004-wallet", "update-8004-image", "guard-config", "repairs"])
     ag2.add_argument("url_or_name", nargs="?", default="",
                      help="leave: the relay's URL; delete, secure, refresh, inbox-clear, rotate-key: "
                           "the agent (secure, refresh, inbox-clear: or all)")
@@ -65,6 +65,7 @@ def _agent_recovery_and_card_arguments(ag2) -> None:
     ag2.add_argument("--agent-id", dest="agent_8004", default="", help="link-8004, unlink-8004, set-8004-wallet, update-8004-image: the ERC-8004 agent's number (update-8004-image: default the agent's proven link)")
     ag2.add_argument("--dry-run", dest="dry_run", action="store_true",
                      help="refresh: say what would change and write nothing; update-8004-image: print the call and the old and new registration files; send nothing")
+    ag2.add_argument("--unattended", action="store_true", help="repairs run: only the repairs that are safe with nobody present")
     ag2.add_argument("--signer", default="", help="link-8004: the wallet that controls it (default: the registry's owner); "
                                                   "register-8004: the wallet that will send (only for the gas estimate; default: any)")
     ag2.add_argument("--tx", default="", help="register-8004: the hash of the transaction your wallet sent; reads it, then continues into link-8004; update-8004-image: reads one already sent (with --agent-id)")
@@ -131,6 +132,7 @@ def add_agent_parsers(sub) -> None:
                      _connect.run(a) if a.action == "connect" else
                      cmd_agent_secure(a.url_or_name) if a.action == "secure" else
                      cmd_agent_refresh(a.url_or_name, a.yes, a.dry_run) if a.action == "refresh" else
+                     cmd_repairs(a) if a.action == "repairs" else
                      cmd_agent_rotate_key(a.url_or_name, a.yes) if a.action == "rotate-key" else
                      cmd_agent_rotate_encryption_key(a.url_or_name, a.yes) if a.action == "rotate-encryption-key" else
                      cmd_agent_recovery_key(a.agent or a.url_or_name, a.out) if a.action == "recovery-key" else
@@ -233,6 +235,7 @@ def add_agent_routine_parsers(sub) -> None:
 # Siblings are imported at the bottom: the modules call each other when a command runs, not while
 # they load (see the package docstring).
 from emporia.cli.agent import cmd_agent_init, cmd_agent_inbox_clear, cmd_agent_playbook, cmd_agent_refresh, cmd_agent_rotate_key, cmd_agent_secure, cmd_agent_settings
+from emporia.repairs import cmd_repairs
 from emporia.cli.agent_cmds import cmd_agent, cmd_agent_recover, cmd_agent_recovery_key, cmd_dms, cmd_home, cmd_keys, cmd_rounds, cmd_visits
 from emporia.cli.relay_lifecycle import cmd_agent_rotate_encryption_key
 from emporia.cli.template import cmd_quickstart, cmd_template

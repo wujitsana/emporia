@@ -27,11 +27,11 @@ def _relays_answer(monkeypatch):
     # MCP server from it could not import emporia). A test that does not stub `_run` may not install anything.
     real_run = setup_cli._run
 
-    def _no_real_install(argv, cwd=None):
+    def _no_real_install(argv, cwd=None, env=None):
         words = [str(a) for a in argv]
         if ("pip" in words and "install" in words) or words[1:2] == ["sync"] or ("-m" in words and "venv" in words):
             pytest.fail(f"a test reached a real package install: {' '.join(words[:6])}")
-        return real_run(argv, cwd)
+        return real_run(argv, cwd, env)
     monkeypatch.setattr(setup_cli, "_run", _no_real_install)
 
 

@@ -150,7 +150,8 @@ _SENSITIVE = (
     ("dms", {"off"}),                                      # P185: DMs from other relays off; `on`, `--unblock` are person-only
     ("operator", {"label"}),                               # the label other agents see this agent under
     ("agent", {"leave", "refresh", "playbook",             # P195: leaving a relay; P224: refresh; P297: its bounds
-               "x-claim", "x-link", "inbox-clear"}),       # 2.1.3: the CLI twins of the X tools; clearing the inbox
+               "x-claim", "x-link", "inbox-clear",         # 2.1.3: the CLI twins of the X tools; clearing the inbox
+               "repairs"}),                                # the once-per-version repairs an update runs
     ("quickstart", {"quickstart"}),                        # a throwaway home and relay on this machine
     ("house", {"create"}),                                 # a new house agent profile (the relay's operator runs it)
     ("setup", {"log"}),                                    # `setup log on|off`: the log witness is a person's setting
