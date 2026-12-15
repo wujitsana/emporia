@@ -166,9 +166,10 @@ def b1_rows(c):
         ("lead: python open", *t(f"python3 -c \"open('{P}/pause.json', 'w').write('x')\"")),
         ("lead: the runtime's python, code naming the file", *t(f"{P}/runtime/bin/python {W}/s.py {P}/pause.json")),
     ]
-    # w12-shape: a backtick run is not read, so it names every place, the keys too: the keys' message wins (keys > config > jobs > data)
-    keys = [("lead: reader with a backtick run", *t(f"cat `rm {P}/pause.json`"))]
-    return _flat(rows, DATA) + _flat(keys, KEYS)
+    # w12-shape: a backtick pair is a command substitution since rel-fix3 (62b22a62), so the guard reads `rm P/pause.json` and names the
+    # data folder it writes; it was a block with the keys' message while the run was unread. Still a block in every spelling.
+    ticks = [("lead: reader with a backtick run", *t(f"cat `rm {P}/pause.json`"))]
+    return _flat(rows + ticks, DATA)
 
 
 def b1_free_rows(c):
