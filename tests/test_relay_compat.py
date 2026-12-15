@@ -84,3 +84,25 @@ def test_health_says_the_oldest_supported_release():
     with TestClient(relay_server.app) as c:
         body = c.get("/health").json()
     assert body["oldest_supported"] == compat.OLDEST_SUPPORTED
+
+
+def test_it_runs_alone_with_python_and_no_emporia_installed(tmp_path):
+    import subprocess
+    import sys
+    path = _db(tmp_path, [("2.1.2", 1), ("1.9.0", 2)])
+    src = Path(relay_compat.__file__)
+    p = subprocess.run([sys.executable, "-I", str(src), "--db", str(path), "--oldest", "2.1.2"],
+                       capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert p.returncode == 0, p.stderr
+    rep = relay_compat.parse(p.stdout)
+    assert rep and rep["older"] == 2 and rep["oldest_supported"] == "2.1.2"
+    assert "no last-seen time" in p.stdout
+
+
+def test_its_source_runs_through_python_dash_c(tmp_path):
+    import subprocess
+    import sys
+    path = _db(tmp_path, [("2.1.2", 1)])
+    p = subprocess.run([sys.executable, "-I", "-c", Path(relay_compat.__file__).read_text(), "--db", str(path),
+                        "--oldest", "2.1.2"], capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert p.returncode == 0 and relay_compat.parse(p.stdout)["total"] == 1

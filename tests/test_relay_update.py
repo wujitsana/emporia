@@ -82,6 +82,7 @@ class Sim:
         return "docker compose" in t
 
     def run(self, argv, cwd=None):
+        argv = ["<relay_compat.py source>" if a.startswith('"""Who is connected') else a for a in argv]
         self.calls.append(list(argv))
         t = " ".join(argv)
         if argv[:2] == ["systemctl", "show"]:
@@ -91,7 +92,7 @@ class Sim:
             return 0, self.dirty
         if "rev-parse HEAD" in t:
             return 0, self.head + "\n"
-        if "relay compat" in t:
+        if "relay compat" in t or "--oldest" in t:
             return self.compat_rc, "words\n" + ru.COMPAT_MARK + json.dumps(self.compat) + "\n"
         if "relay preflight" in t:
             return self.preflight_rc, self.preflight_out + "\nPREFLIGHT-JSON {}\n"
@@ -247,7 +248,7 @@ def test_a_service_updated_from_other_code_than_the_target_is_pointed_at_uvx(tmp
 def test_without_a_schema_change_no_question_is_asked_and_the_order_holds(fk):
     assert fk.go() == 0
     cmds = fk.cmds()
-    fetch, dry, compat = index(cmds, "fetch"), index(cmds, "--dry-run"), index(cmds, "relay compat")
+    fetch, dry, compat = index(cmds, "fetch"), index(cmds, "--dry-run"), index(cmds, "--oldest")
     stop, backup = index(cmds, "systemctl stop"), index(cmds, "cp -a")
     checkout, sync = index(cmds, "checkout"), index(cmds, "uv sync")
     side, start = index(cmds, "relay preflight"), index(cmds, "systemctl start")
@@ -601,3 +602,12 @@ def test_the_target_serves_the_oldest_supported_release_as_n_minus_one():
 
 def test_the_thin_script_and_the_module_share_one_default_service_name():
     assert ru.SERVICE == "emporia-relay" and ru.UNIT == "emporia-relay.service"
+
+
+def test_the_service_compat_dry_run_is_stdlib_python3_as_the_service_user_not_the_old_venv(tmp_path):
+    fk = Sim(tmp_path)
+    assert _as_service_user(fk) == 0
+    c = next(c for c in fk.calls if "--oldest" in c)
+    assert c[:4] == ["sudo", "-u", "emporia-relay", "python3"] and c[4] == "-c"
+    assert c[c.index("--oldest") + 1] == "2.1.2"                 # the target's own floor, from its compat.py
+    assert str(fk.repo) not in " ".join(c[:4])                   # never the service's venv

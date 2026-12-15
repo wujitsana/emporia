@@ -242,6 +242,24 @@ class ServiceBackend:
 
     db_arg = property(lambda self: str(self.db))
 
+    def compat_cmd(self) -> list[str]:
+        """The compat dry run: relay_compat.py (stdlib only, read-only) as the person who can read the data, with
+        python3, from its source text, so it never depends on the service's old code. The floor is the TARGET's
+        `OLDEST_SUPPORTED`, read from compat.py beside this file (this code is the target's: see the commit check)."""
+        here = Path(__file__).resolve().parent
+        try:
+            src = (here / "relay_compat.py").read_text()
+            m = re.search(r'^OLDEST_SUPPORTED\s*=\s*"([^"]+)"', (here / "compat.py").read_text(), re.M)
+        except OSError:
+            m, src = None, ""
+        if not m or not src:
+            raise Stop("relay_compat.py or compat.py is not beside this code, so the connected agents cannot be read "
+                       "(nothing was changed). Add --allow-older to go on without the check")
+        argv = ["python3", "-c", src, "--db", str(self.db), "--oldest", m.group(1)]
+        if self.c.io.writable(self.db) or not self.user:
+            return argv
+        return [*_sudo([], self.user), *argv]
+
     def preflight_args(self) -> list[str]:
         return ["--env-file", str(self.env_file)]
 
@@ -631,7 +649,7 @@ def update(o: Options, io: IO) -> int:
         rc, plan = io.run([*upgrade, "--dry-run"]) if not o.check else (0, "")
         if o.check:
             say(f"   would run: {' '.join([*upgrade, '--dry-run'])}")
-            say(f"   would run: {' '.join(be.tool('compat', '--db', be.db_arg))}   (stops when a connected agent is older "
+            say(f"   would run: python3 relay_compat.py --db {be.db_arg} --oldest <the target's>   (stops when a connected agent is older "
                 f"than the target supports, unless --allow-older)")
         else:
             say(plan.rstrip())
@@ -644,7 +662,12 @@ def update(o: Options, io: IO) -> int:
                 raise Stop("the new release refuses this database (see above); the relay was not stopped")
             c.need_upgrade = NOTHING_TO_DO not in plan
             say("   this release upgrades the database" if c.need_upgrade else "   no upgrade needed")
-            rc, out = io.run(be.tool("compat", "--db", be.db_arg))
+            try:
+                rc, out = io.run(be.compat_cmd() if o.layout == "service" else be.tool("compat", "--db", be.db_arg))
+            except Stop:
+                if not o.allow_older:
+                    raise
+                rc, out = 1, ""
             rep = _json_after(out, COMPAT_MARK)
             say("\n".join(ln for ln in out.splitlines() if not ln.startswith(COMPAT_MARK)).rstrip() or "   (no answer)")
             if rc != 0 or rep is None:

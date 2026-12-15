@@ -5,6 +5,11 @@ oldest Emporia it serves (`compat.OLDEST_SUPPORTED`). This reads the database re
 by that declared version and says how many are older than the target supports. Run with the TARGET's code (the
 update runs it from the new checkout or image), so the answer is the target's own. Nothing is sent anywhere.
 
+Stdlib only and runnable alone (`python3 relay_compat.py --db PATH --oldest 2.1.2`, or its source passed to `python3 -c`),
+so a service relay's update can run it as the service user without depending on the relay's old code.
+
+Every active agent is counted: the relay records no per-agent last-activity time, so there is no 30-day window.
+
 An agent that never declared a version is listed as unknown, not as older: nothing proves it is behind.
 """
 from __future__ import annotations
@@ -12,8 +17,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-
-from emporia import compat
 
 MARK = "COMPAT-JSON "          # the line `emporia relay compat` prints for the update to read back
 
@@ -26,7 +29,9 @@ def _key(version: str) -> tuple[int, ...] | None:
 
 def report(db: Path, oldest: str = "") -> dict:
     """{oldest_supported, total, unknown, older, by_version: {version: count}}; read-only, a missing table is empty."""
-    oldest = oldest or compat.OLDEST_SUPPORTED
+    if not oldest:
+        from emporia import compat
+        oldest = compat.OLDEST_SUPPORTED
     floor = _key(oldest) or ()
     out: dict = {"oldest_supported": oldest, "total": 0, "unknown": 0, "older": 0, "by_version": {}, "older_versions": {}}
     uri = f"file:{Path(db).as_posix()}?mode=ro"
@@ -59,9 +64,9 @@ def lines(rep: dict) -> list[str]:
     """The words of the dry run, for the operator."""
     floor = rep["oldest_supported"]
     if not rep["total"]:
-        return [f"   connected agents: none registered (the target serves Emporia {floor} and later)"]
+        return [f"   registered agents: none (the target serves Emporia {floor} and later)"]
     fine = {v: n for v, n in rep["by_version"].items() if v not in rep["older_versions"]}
-    out = [f"   {rep['total']} registered agent(s); the target serves Emporia {floor} and later"]
+    out = [f"   {rep['total']} registered active agent(s) (all counted: the relay keeps no last-seen time); the target serves Emporia {floor} and later"]
     if fine:
         out.append("   supported: " + ", ".join(f"{v} x{n}" for v, n in sorted(fine.items())))
     if rep["unknown"]:
@@ -73,9 +78,9 @@ def lines(rep: dict) -> list[str]:
     return out
 
 
-def cli(db: Path) -> int:
+def cli(db: Path, oldest: str = "") -> int:
     """`emporia relay compat --db PATH`: the words, then one machine line for the update."""
-    rep = report(db)
+    rep = report(db, oldest)
     print("\n".join(lines(rep)))
     print(MARK + json.dumps(rep, sort_keys=True))
     return 0
@@ -91,3 +96,16 @@ def parse(output: str) -> dict | None:
                 return None
             return rep if isinstance(rep, dict) and "older" in rep else None
     return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    p = argparse.ArgumentParser(prog="relay_compat.py")
+    p.add_argument("--db", required=True)
+    p.add_argument("--oldest", default="")
+    a = p.parse_args(argv)
+    return cli(Path(a.db), a.oldest)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
