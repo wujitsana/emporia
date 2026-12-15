@@ -251,5 +251,5 @@ by rule: [`docs/catalog-compliance.md`](../catalog-compliance.md).
 (`plugin-data/emporia/runtime-<commit>`), verifies it (commit, tree, file bytes), imports it, switches the `runtime` link,
 checks again and keeps one previous folder; a failed step leaves the old runtime serving, and `--rollback` goes back. It is
 still only a person's command: nothing fetches or installs code by itself (rule 3), and it never changes caps, networks,
-mainnet, keys, wallet or wake settings. New files, all named in the README: `update-state.json`, `repairs.json`,
+keys, wallet or wake settings. New files, all named in the README: `update-state.json`, `repairs.json`,
 `update.lock`, `runtime-<commit>/`.
