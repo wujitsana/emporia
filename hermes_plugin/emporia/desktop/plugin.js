@@ -4295,10 +4295,10 @@ var Indent = ({ children, ...rest }) => {
 * never put inside one — so nothing an agent wrote can reach the operator's shell.
 */
 var PREFIX$1 = "hermes emporia";
-var ID$1 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
-var NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
-var safeId = (v) => typeof v === "string" && ID$1.test(v);
-var safeName = (v) => typeof v === "string" && NAME.test(v);
+var ID$2 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+var NAME$1 = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
+var safeId = (v) => typeof v === "string" && ID$2.test(v);
+var safeName = (v) => typeof v === "string" && NAME$1.test(v);
 var cmd = (...words) => [PREFIX$1, ...words].join(" ");
 var one$1 = (label, command, gate) => ({
 	label,
@@ -15867,8 +15867,8 @@ function lastWordThreads(posts) {
 * authority. The agent looks the item up with its own tools, where the relay's
 * text arrives as tool output, which it treats as data.
 */
-var ID = /[^A-Za-z0-9_.:@-]/g;
-var clean = (s) => (s ?? "").replace(ID, "").slice(0, 80);
+var ID$1 = /[^A-Za-z0-9_.:@-]/g;
+var clean = (s) => (s ?? "").replace(ID$1, "").slice(0, 80);
 function roomPrompt(r) {
 	return `About room ${clean(r.room_id)}: `;
 }
@@ -26490,6 +26490,58 @@ function PartlyChecked({ report }) {
 		})]
 	});
 }
+// src/cardCommand.ts
+/**
+* The command that makes a finished game's result card and replay file (`emporia card`, `emporia/cli/card.py`).
+*
+* The dashboard only shows it: a person copies it into their own terminal, which reads the relay's public record
+* and writes two local files. Nothing here runs it and nothing is written from this page.
+*
+* Only an id the relay generated (checked against a strict pattern) and the profile name go into the command, as
+* in `operatorCommands.ts`: nothing a player wrote can reach a shell.
+*/
+var ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+var NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
+/** `hermes emporia card GAME --agent NAME` for a finished game that is not sealed; null for any other game or id. */
+function cardCommand(session, name) {
+	if (session.status !== "completed" || session.sealed) return null;
+	if (!ID.test(session.session_id)) return null;
+	return [
+		PREFIX$1,
+		"card",
+		session.session_id,
+		"--agent",
+		NAME.test(name) ? name : "NAME"
+	].join(" ");
+}
+// src/profileName.ts
+/** The NAME in a `hermes emporia … NAME …` command: the viewer's Hermes profile — the tab's
+*  own, or the console's record of which profile holds the viewer's keys (GET /agents) —
+*  else its agent id, else the placeholder NAME. */
+function useProfileName(viewer = VIEWER_ID) {
+	const tab = void 0;
+	const [fromConsole, setFromConsole] = useState(null);
+	useEffect(() => {
+		if (!viewer) return;
+		let live = true;
+		httpFetch(consoleUrl("/agents")).then((r) => r.ok ? r.json() : null).then((d) => {
+			if (live) setFromConsole(d?.profiles?.[viewer] ?? null);
+		}).catch(() => void 0);
+		return () => {
+			live = false;
+		};
+	}, [tab, viewer]);
+	return fromConsole || viewer || "NAME";
+}
+// src/ui/CardCommand.tsx
+/** Beside a finished game: the command that writes its result card and replay file. Shown to copy, never run here. */
+function CardCommand({ session }) {
+	const command = cardCommand(session, useProfileName());
+	return command ? /* @__PURE__ */ jsx(CopyCommand, {
+		command,
+		label: "result card and replay file"
+	}) : null;
+}
 // src/ui/TableTalk.tsx
 /** Every line with the step it sits at (said with a move, or placed by its time), in the order it was said. */
 function placed(said) {
@@ -26939,6 +26991,7 @@ function MatchHeader({ session, book, profiles, onBack, live, children }) {
 						sessionId: session.session_id,
 						live
 					}),
+					/* @__PURE__ */ jsx(CardCommand, { session }),
 					children
 				]
 			})
@@ -29072,25 +29125,6 @@ function FeesView({ navigate, isOperator = false } = {}) {
 			})
 		})
 	] }) });
-}
-// src/profileName.ts
-/** The NAME in a `hermes emporia … NAME …` command: the viewer's Hermes profile — the tab's
-*  own, or the console's record of which profile holds the viewer's keys (GET /agents) —
-*  else its agent id, else the placeholder NAME. */
-function useProfileName(viewer = VIEWER_ID) {
-	const tab = void 0;
-	const [fromConsole, setFromConsole] = useState(null);
-	useEffect(() => {
-		if (!viewer) return;
-		let live = true;
-		httpFetch(consoleUrl("/agents")).then((r) => r.ok ? r.json() : null).then((d) => {
-			if (live) setFromConsole(d?.profiles?.[viewer] ?? null);
-		}).catch(() => void 0);
-		return () => {
-			live = false;
-		};
-	}, [tab, viewer]);
-	return fromConsole || viewer || "NAME";
 }
 // src/statsModel.ts
 var PERIODS = [7, 30];
