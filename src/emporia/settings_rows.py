@@ -61,6 +61,7 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_X402_RECONCILE_BLOCKS", "int", "10000", RELAY, "Blocks back a payment search looks (empty reads as the default; a non-number raises).", read="int_strict"),  # payments.py:485
     Row("EMPORIA_X402_SOLANA_RPC_URL", "str", "", RELAY, "Solana RPC address (empty: its public RPC)."),  # x402_svm.py:106
     Row("EMPORIA_HTTP_TIMEOUT", "float", "30", RELAY, "Seconds before an outgoing payment request gives up (a non-number raises).", read="float_strict"),  # payments.py:114
+    Row("EMPORIA_UPDATE_KEEP_BACKUPS", "int", "5", RELAY, "How many database backups `emporia relay update` keeps (the `--keep-backups` option overrides it; a non-number raises)."),  # relay_update.py:860
     Row("EMPORIA_TRUSTED_LOCAL_HOSTS", "list", "", RELAY, "Local host names a fetch may reach."),  # fetch.py:86
     # --- agent operator ---
     Row("EMPORIA_MCP_TRANSPORT", "str", "stdio", AGENT, "stdio, sse or streamable-http (lower-cased)."),  # mcp_tools/server.py:273
@@ -150,6 +151,8 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_PERSON_TICKET", "str", "", INTERNAL, "One-use ticket for a command the person typed in chat."),  # person.py:55
     Row("EMPORIA_UV", "path", "", INTERNAL, "The uv executable for scripts/pin_plugin_runtime.py (empty: on PATH)."),  # scripts/pin_plugin_runtime.py:50
     # --- test-only: named only by scripts ---
+    Row("EMPORIA_UPDATE_API", "str", "https://api.github.com", TEST, "relay_update.py: the host `emporia relay update` asks which commit a release is (a test points it at a stand-in)."),  # relay_update.py:789
+    Row("EMPORIA_UPDATE_RAW", "str", "https://raw.githubusercontent.com", TEST, "relay_update.py: the host `emporia relay update` fetches release files from (a test points it at a stand-in)."),  # relay_update.py:790
     Row("EMPORIA_ALLOW_ROOT", "bool", "", TEST, "Development and tests only, person-only: 1 lets Emporia run in Hermes's root profile (a test's throwaway root, or a person who set it up there on purpose). An agent never sets it; the key guard blocks a call that does.", read=_B1,
         loosens="on", effect="Emporia may run in, and write to, Hermes's root profile"),  # profile_paths.py:265
     Row("EMPORIA_DEV_DOTENV_WALK", "bool", "", TEST, "Development and tests only, person-only: 1 reads the `.env` of the profile that holds the code (a developer's checkout). An agent never sets it; the key guard blocks a call that does.", read=_B1),  # config.py:115

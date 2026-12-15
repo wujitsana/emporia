@@ -55,6 +55,7 @@ RELAY_ONLY_NAMES = ("EMPORIA_RELAY_ENV_FILE",
                     "EMPORIA_RELAY_HOST", "EMPORIA_RELAY_PORT", "EMPORIA_INTEGRITY_INTERVAL_SECONDS",
                     "EMPORIA_DB_BACKUP_DIR", "EMPORIA_DB_BACKUP_KEEP", "EMPORIA_SECOND_ORDER", "EMPORIA_UPDATE_NOTE",
                     "EMPORIA_BUILD_COMMIT", "EMPORIA_RECOGNITION",
+                    "EMPORIA_UPDATE_API", "EMPORIA_UPDATE_RAW", "EMPORIA_UPDATE_KEEP_BACKUPS",
                     "EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY")
 # Names an earlier version handed over (cards, Stripe, guardrail experiments) that no code reads any more:
 # never handed, even when a profile's .env still holds one; `emporia agent refresh` prunes them from the entry.
@@ -83,7 +84,7 @@ RETIRED_PREFIXES = ("STRIPE_", "EMPORIA_NEMO_", "EMPORIA_STARTER_")
 # EMPORIA_PERSON_TICKET is the one-use ticket the plugin's slash handler gives the command a person typed in chat
 # (person.take_ticket): handed to the server, it would let the agent's own calls pass as the person's.
 CLI_ONLY_NAMES = ("EMPORIA_CLI_SESSION", "SSH_CONNECTION", "SSH_CLIENT", "CLAUDECODE", "EMPORIA_AGENT_TOOL",
-                  "EMPORIA_PERSON_TICKET")
+                  "EMPORIA_PERSON_TICKET", "XDG_DATA_HOME")
 NETWORK_PREFIXES = ("EMPORIA_X402_ASSET_", "EMPORIA_X402_EXTRA_", "EMPORIA_X402_RPC_")
 _ENV_REF = re.compile(r"^\s*env:\s*([A-Z][A-Z0-9_]*)\s*$")
 

@@ -108,7 +108,7 @@ def _row(id: str, since: str, words: str, touches: tuple[str, ...], fn: Callable
 
 ROWS: tuple[Repair, ...] = (
     _row("old-skills", "2.1.0", "moves old copies of Emporia's skills out of the profile into its backups", (), _old_skills),
-    _row("feature-groups", "2.1.0", "writes the agent's tool selection in the current groups", ("EMPORIA_TOOLS",), _feature_groups),
+    _row("feature-groups", "2.1.0", "writes the agent's tool selection in the current groups", ("EMPORIA_FEATURES",), _feature_groups),
     _row("mcp-references", "2.1.0", "names every setting Hermes hands the MCP server in its entry", ("mcp_servers.emporia.env",), _mcp_references),
     _row("isolate-context", "2.1.0", "relay-started turns never load the host's project files", ("agent.context",), _isolate_context),
     _row("slim-relay-turns", "2.1.0", "relay-started turns carry Emporia's tools only", ("platform_toolsets",), _slim_relay_turns),
