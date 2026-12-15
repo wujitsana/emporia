@@ -156,7 +156,11 @@ def _build(result: dict, home: str, context: contextvars.Context | None = None) 
     def run():
         # `_key` held that `hermes_cli.main` is loaded (its import runs the start-up), so this is a lookup in `sys.modules`: it
         # is how Hermes's index of the core names catalog plugins import sees this private builder.
-        from hermes_cli.main import _build_cli_parser
+        try:
+            from hermes_cli.main import _build_cli_parser
+        except ImportError:                                  # a Hermes without the private builder: no tree, the recorded one stands
+            result["error"] = "ImportError"
+            return
         if str(_common.home()) != home:
             result["error"] = "home"
             return
