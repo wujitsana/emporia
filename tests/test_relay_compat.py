@@ -1,0 +1,86 @@
+"""The compat dry run of `emporia relay update`: connected agents by declared version against the target's oldest
+supported release, and `/health`'s `oldest_supported`. Throwaway databases only."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from emporia import compat, relay_compat
+
+
+def _db(tmp: Path, versions: list[tuple[str, int]]) -> Path:
+    path = tmp / "r.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE authorized_agents (agent_id TEXT PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1, "
+                 "client_version TEXT NOT NULL DEFAULT '')")
+    n = 0
+    for version, count in versions:
+        for _ in range(count):
+            n += 1
+            conn.execute("INSERT INTO authorized_agents (agent_id, client_version) VALUES (?, ?)", (f"a{n}", version))
+    conn.execute("INSERT INTO authorized_agents (agent_id, is_active, client_version) VALUES ('gone', 0, '1.0.0')")
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_agents_below_the_oldest_supported_are_counted_and_n_minus_one_is_fine(tmp_path):
+    rep = relay_compat.report(_db(tmp_path, [("2.1.2", 3), ("2.1.3", 2), ("2.0.9", 1), ("", 4)]), oldest="2.1.2")
+    assert rep["total"] == 10 and rep["older"] == 1 and rep["unknown"] == 4
+    assert rep["older_versions"] == {"2.0.9": 1}
+    assert rep["by_version"]["2.1.2"] == 3                      # N-1 stays supported
+
+
+def test_a_deactivated_agent_is_not_counted(tmp_path):
+    rep = relay_compat.report(_db(tmp_path, [("2.1.2", 1)]), oldest="2.1.2")
+    assert rep["total"] == 1 and rep["older"] == 0
+
+
+def test_versions_compare_as_numbers_not_text(tmp_path):
+    rep = relay_compat.report(_db(tmp_path, [("2.1.10", 1), ("2.1.9", 1)]), oldest="2.1.10")
+    assert rep["older_versions"] == {"2.1.9": 1}
+
+
+def test_the_default_floor_is_the_targets_own_constant(tmp_path):
+    rep = relay_compat.report(_db(tmp_path, [(compat.OLDEST_SUPPORTED, 1)]))
+    assert rep["oldest_supported"] == compat.OLDEST_SUPPORTED and rep["older"] == 0
+
+
+def test_a_missing_database_or_table_reads_as_empty(tmp_path):
+    assert relay_compat.report(tmp_path / "none.sqlite3")["total"] == 0
+    empty = tmp_path / "e.sqlite3"
+    sqlite3.connect(empty).close()
+    assert relay_compat.report(empty)["total"] == 0
+
+
+def test_the_report_is_read_only(tmp_path):
+    path = _db(tmp_path, [("2.1.2", 1)])
+    before = path.read_bytes()
+    relay_compat.report(path)
+    assert path.read_bytes() == before
+
+
+def test_the_machine_line_round_trips_and_the_words_name_the_older_ones(tmp_path, capsys):
+    path = _db(tmp_path, [("2.1.2", 1), ("1.9.0", 2)])
+    assert relay_compat.cli(path) == 0
+    out = capsys.readouterr().out
+    rep = relay_compat.parse(out)
+    assert rep and rep["older"] == 2
+    assert "OLDER than the target supports: 1.9.0 x2" in out and "2.1.2 x1" in out
+
+
+@pytest.mark.parametrize("text", ["", "nothing here", relay_compat.MARK + "{not json", relay_compat.MARK + "[]"])
+def test_an_unreadable_answer_is_none_so_the_update_stops_instead_of_guessing(text):
+    assert relay_compat.parse(text) is None
+
+
+def test_health_says_the_oldest_supported_release():
+    from fastapi.testclient import TestClient
+
+    from emporia import relay_server
+    with TestClient(relay_server.app) as c:
+        body = c.get("/health").json()
+    assert body["oldest_supported"] == compat.OLDEST_SUPPORTED

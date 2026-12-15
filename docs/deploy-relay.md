@@ -409,25 +409,45 @@ stay as they are: check that `/health` names the same `relay_id` and `relay_publ
 copy of the snippet before editing it (`sudo cp -a "$D/compose.snippet.yaml" "$D/compose.snippet.yaml.bak"`).
 Or let the wizard do the re-pin: run `emporia relay host --into-compose` again (it rewrites the staged snippet with the runtime pin's commit; re-run the install lines; your `.env` and `data/` in `~/.emporia` stay), then the same `sudo docker compose up -d --build emporia-relay`.
 
-**One command for all of this: `emporia relay update`.** Run it from the release you are moving to, so nothing of it
-has to be installed first. It takes a full 40-character commit (pushed to GitHub) and refuses anything else. It
-checks that the compose service sees the same `/data` as the live relay, pins the commit and builds while the old
-relay keeps serving, dry-runs `emporia relay upgrade` with the new code, then stops the relay, copies the whole data
-folder to a timestamped backup, asks y/N only if the schema changes (`--yes` answers it; N puts the old pin back and
-starts the old relay), starts the new one and checks that `/health` shows the same `relay_id` and
-`relay_public_key` and the new commit as `build`. It prints the rollback every time, and `--check` prints every step
-and command and changes nothing. Settings are never rewritten, except one existing `EMPORIA_BUILD_COMMIT=` line.
+**One command for all of this: `emporia relay update`.** One implementation of the steps serves both layouts. A person
+starts it; nothing runs it by itself, on any relay. It takes a full 40-character commit (pushed to GitHub, on main)
+and refuses anything else; with no `--to` it uses the newest release in `releases.json` on main. The steps:
 
-- **Docker (the `--into-compose` layout above; the host needs only Docker, and curl or wget):** fetch the script at
-  the target commit and run it from the folder of your Hermes compose file. The script checks that it is the file at
-  that commit.
+1. the commit is checked; 2. the relay as it is (same `/data` for compose's service and the live relay; identity,
+build, schema, log size); 3. the new code is fetched or built while the old relay keeps serving (Docker: the image is
+tagged `emporia-relay:<12 characters of the commit>`, and the **previous tag stays**, so going back is a tag change);
+4. dry runs with the new code: the schema plan (`emporia relay upgrade --dry-run`) and **who is connected**
+(`emporia relay compat`: registered agents by the version each declared, against the oldest release the target still
+serves; agents on the previous release are listed as fine). If any are older than the target supports, the update
+stops before anything changes; `--allow-older` goes on; 5. stop, full data backup; 6. the schema upgrade, y/N only
+when the schema changes (`--yes` answers it; N puts the old code back and starts the old relay); 7. the new code goes
+in place; 8. **the new code starts on a side port and is checked before it serves anyone**
+(`emporia relay preflight`: same `relay_id` and key, the new build, the schema, the transparency log's signed state
+read and not shorter than before, a log append inside a scratch transaction that is rolled back, a WebSocket
+upgrade), so no agent write reaches code that failed; 9. start for real and check `/health`.
+
+A failure at step 6 to 9 **rolls back by itself**: the relay is stopped, the old code or image tag is put back, the
+data is restored from this run's backup when the schema upgrade was begun (the failed data folder is moved aside as
+`data.failed-<stamp>` or `_failed-<stamp>`, never deleted), the old relay starts, and its identity and build are
+checked. It ends with `ROLLED BACK` (exit 3), or, if the old relay did not come back as it was, prints the manual
+steps (exit 4). A problem before the stop changes nothing (exit 1). It prints the manual rollback every time too, and
+`--check` prints every step and command and changes nothing. Settings are never rewritten, except one existing
+`EMPORIA_BUILD_COMMIT=` line.
+
+Agents are told locally: `/health` carries `version`, `build` and `oldest_supported`; an agent that reads them can say
+to its person "this relay runs an older release than you" or the other way round. Nothing is sent anywhere.
+
+- **Docker (the `--into-compose` layout above; the host needs Docker, python3 and curl or wget):** fetch the script at
+  the target commit and run it from the folder of your Hermes compose file. It is a thin caller: it fetches
+  `src/emporia/relay_update.py` at that commit (stdlib only) and runs it with `python3`, so the steps are the same
+  code the service layout runs.
   ```
   SHA=<full 40-character commit>
   curl -fsSLO https://raw.githubusercontent.com/wujitsana/emporia/$SHA/installer/relay-update.sh
   sh relay-update.sh --check $SHA     # look first
   sh relay-update.sh --sudo $SHA      # drop --sudo if your user runs docker; add --yes to skip the schema question
   ```
-  Options: `--dir` (install folder, default `~/.emporia`), `--service`, `--container`, `--backup-dir` (default
+  Options: `--allow-older`, `--any-branch`, `--dir` (install folder, default `~/.emporia`), `--service`, `--container`, `--backup-dir` (default
   `~/emporia-backups`, owner only: each backup holds the relay's identity key), `--keep-backups N` (after an update
   that ended well, the newest N data backups stay and older ones are removed; default 5, `0` keeps all),
   `-f FILE` (extra compose files).

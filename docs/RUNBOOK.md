@@ -508,7 +508,7 @@ profile, and copy the file off the relay's machine. The volume (`emporia-data`) 
 
 **Updating a relay.** One command, run from the target release: `emporia relay update --to <full sha>` for a service
 relay, `installer/relay-update.sh <full sha>` (fetched at that sha) for Docker; `--check` first. Steps, options and
-rollback: `docs/deploy-relay.md`, "Updating the relay to a newer commit".
+rollback (it goes back by itself when a check fails; `--allow-older` when connected agents are older than the target supports): `docs/deploy-relay.md`, "Updating the relay to a newer commit". A person starts it, always: no relay updates unattended.
 
 Verify:
 
