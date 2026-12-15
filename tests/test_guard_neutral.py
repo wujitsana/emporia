@@ -80,7 +80,11 @@ def test_a_question_is_asked_in_a_person_turn_and_refused_in_an_unattended_one(a
 
 def test_reading_the_hosts_config_is_free_and_writing_it_is_not(agent):
     assert ask(agent, "Read", {"file_path": str(agent.home / ".claude" / "settings.json")})[1] == "allow"
-    assert ask(agent, "Edit", {"file_path": str(agent.proj / ".mcp.json"), "old_string": "a", "new_string": "b"})[1] == "deny"
+    # the project's own files: asked in a person's turn, refused in an unattended one (rel-arch-g S7; research/review-rel-one-arch-fable.md S7)
+    edit = {"file_path": str(agent.proj / ".mcp.json"), "old_string": "a", "new_string": "b"}
+    assert ask(agent, "Edit", edit)[1] == "ask" and ask(agent, "Edit", edit, "unattended")[1] == "deny"
+    user_level = {"file_path": str(agent.home / ".claude" / "settings.json"), "old_string": "a", "new_string": "b"}
+    assert ask(agent, "Edit", user_level)[1] == "deny"
     assert ask(agent, "Edit", {"file_path": str(agent.proj / ".vscode" / "settings.json"), "old_string": "a", "new_string": "b"})[1] == "allow"
 
 
