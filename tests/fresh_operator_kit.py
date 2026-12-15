@@ -18,6 +18,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+def checkout_inside_a_profile() -> bool:
+    """True when this checkout sits inside a Hermes profile (.../profiles/NAME/...). A setup run from there writes its
+    agent profiles beside that one, whatever HERMES_HOME says (the CLI's `hermes_root` falls back to the profile that
+    holds the code), so these end-to-end runs would leave profiles in the real profiles folder."""
+    from emporia import hermes_layout
+    return hermes_layout.containing_profile(REPO) is not None
+
+
 PLUGIN_SETUP = REPO / "hermes_plugin" / "emporia" / "setup_cli.py"
 
 #: the fake `hermes`: records every call (one JSON line) in $FAKE_HERMES_LOG and answers what setup asks of it.

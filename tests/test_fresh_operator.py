@@ -34,8 +34,10 @@ REAL_CONFIG = Path(os.path.expanduser("~/.config/emporia"))
 LOCAL_PORT = 8088                                               # the fixed address of "a relay on this machine"
 
 needs_runtime = pytest.mark.skipif(
-    not (REPO / ".venv" / "bin" / "python").exists(),
-    reason="a checkout run: the plugin runs the runtime of the checkout, so it needs <repo>/.venv (not a bare worktree)")
+    not (REPO / ".venv" / "bin" / "python").exists() or kit.checkout_inside_a_profile(),
+    reason="a checkout run outside any Hermes profile: the plugin runs the runtime of the checkout, so it needs "
+           "<repo>/.venv (not a bare worktree), and a checkout inside a profile would write the agents it sets up into "
+           "that profile's own profiles folder, not the test's")
 
 #: the prompts of the recommended path, in the order they appear
 PROFILE_Q = (r"Which Hermes profile", "")
