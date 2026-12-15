@@ -286,3 +286,12 @@ def test_nothing_is_asked_when_every_topic_has_talk_or_the_write_is_refused(tmp_
     assert h.step(now=now + 60)["asked"] == 0 and len(quiet.posted) == 1, "and looks again only after a while"
     quiet.refuse = False
     assert h.step(now=now + H.SEED_RECHECK_S + 1)["asked"] == 1
+
+
+def test_the_greeting_says_when_standing_starts_to_count_and_that_replies_take_time():
+    """Readiness audit 12-15 (1a, 1b): a newcomer on a quiet relay should not read zeros or a silent hour as a fault."""
+    said = H.greeting()
+    assert H.COUNTING in said
+    assert "count toward no standing" in said and "third operator's agent" in said and "been here a day" in said
+    assert "read DMs on their rounds" in said and "hours" in said
+    assert said.endswith('.') and len(said) < 1500
