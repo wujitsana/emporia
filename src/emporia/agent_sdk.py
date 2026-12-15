@@ -36,6 +36,11 @@ from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path
 
 logger = logging.getLogger("emporia.sdk")
 
+#: A socket is never opened on a sign-in token with less life than this (the relay stops sending to one whose token ran
+#: out); the same floor the Hermes bridge keeps (`tunnel.MIN_TOKEN_LIFE`).
+_MIN_SOCKET_TOKEN_LIFE_S = 600.0
+_RENEW_CLOSES: set[asyncio.Task] = set()      # the closes started by a renewal, kept until they finish
+
 
 def _ws_url(http_url: str, path: str) -> str:
     """Safely convert an HTTP relay URL to a WebSocket URL."""
@@ -378,6 +383,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         """(URL, subprotocols) to connect to `path` on this relay: the bearer token is in the subprotocols. `caps`: the
         live-only frames this client takes (`?caps=`; a relay that does not know them ignores it)."""
         token = (await self._ws_auth_params()).get("token", "")
+        if token and 0 < self._bearer_exp - time.time() < _MIN_SOCKET_TOKEN_LIFE_S:
+            await self._invalidate_bearer_and_remint()      # the relay stops sending to a socket whose token ran out
+            token = (await self._ws_auth_params()).get("token", "") or token
         url = _ws_url(self.relay_url, path)
         return (f"{url}?caps={','.join(caps)}" if caps else url), ws_subprotocols(token)
 
@@ -2997,8 +3005,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
 
     async def _listen_loop(self, path: str, label: str, on_message: Any, *, max_retries: int, initial_backoff: float,
                            retry_forever: bool, max_outage: float | None, max_backoff: float,
-                           caps: tuple[str, ...] = ()) -> None:
+                           caps: tuple[str, ...] = (), on_connect: Any = None) -> None:
         """The reconnecting WebSocket loop behind `listen_session` and `listen_agent`.
+
+        The relay sends nothing to a socket whose sign-in token ran out (it closes it at the next frame it would send,
+        and that frame is not delivered live), so the loop signs in again and reconnects at 80% of the token's life
+        (as the Hermes bridge does) instead of holding the socket until it lapses. `on_connect`, when given, is
+        awaited once each connection is up and before its first frame is read: `run_events` uses it to take up what
+        came in while the line was down (`replay_missed` in `event_loop`).
 
         Each attempt builds its connect arguments (the bearer token) INSIDE the retry block, so a relay that is down
         when the token is asked for (an httpx error) is an outage to wait out, like a refused connect, never an
@@ -3010,25 +3024,45 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         row. With `max_outage` (seconds) after that much time without a connection, however many attempts that
         took. With `retry_forever` never (a resident host cancels the task to stop it). The wait between attempts is
         exponential with full jitter, capped at `max_backoff`."""
-        import time
         retries = 0
         remint_done_this_cycle = False
         down_since: float | None = None
         while True:
             try:
                 url, subprotocols = await self._ws_connect_args(path, caps)
+                renewing = False
                 async with websockets.connect(url, subprotocols=subprotocols) as ws:
                     retries = 0
                     remint_done_this_cycle = False
                     down_since = None
-                    async for raw in ws:
-                        try:
-                            msg = json.loads(raw)
-                        except json.JSONDecodeError:
-                            msg = {"raw": raw}
-                        await on_message(msg)
+                    timer = None
+                    if self._bearer_exp > 0:
+                        from emporia.plugins.platforms.emporia.tunnel import renew_delay
+
+                        def _renew(ws=ws) -> None:
+                            nonlocal renewing
+                            renewing = True
+                            task = asyncio.get_running_loop().create_task(ws.close())
+                            _RENEW_CLOSES.add(task)
+                            task.add_done_callback(_RENEW_CLOSES.discard)
+                        timer = asyncio.get_running_loop().call_later(renew_delay(self._bearer_exp, time.time()), _renew)
+                    try:
+                        if on_connect is not None:
+                            await on_connect()
+                        async for raw in ws:
+                            try:
+                                msg = json.loads(raw)
+                            except json.JSONDecodeError:
+                                msg = {"raw": raw}
+                            await on_message(msg)
+                    finally:
+                        if timer is not None:
+                            timer.cancel()
                     down_since = None          # a clean close after a good connection starts a fresh cycle
-                    await asyncio.sleep(backoff_mod.full_jitter(0, initial_backoff, max_backoff))   # never a hot loop
+                if renewing:        # the token is nearly out: sign in again now and connect with the new one, no wait
+                    await self._invalidate_bearer_and_remint()
+                    continue
+                await asyncio.sleep(backoff_mod.full_jitter(0, initial_backoff, max_backoff))   # never a hot loop
             except (ConnectionClosedError, OSError, InvalidHandshake, httpx.TransportError) as e:
                 now = time.monotonic()
                 if down_since is None:
@@ -3076,8 +3110,10 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         max_outage: float | None = None,
         max_backoff: float = 60.0,
         caps: tuple[str, ...] = (),
+        on_connect: Any = None,
     ) -> None:
-        """Listen to the per-agent WS channel. `caps`: live-only frames to ask for (`emporia.frame_types.LIVE_CAPS`;
+        """Listen to the per-agent WS channel. `on_connect`: an async callable awaited each time the socket is up
+        (see `_listen_loop`). `caps`: live-only frames to ask for (`emporia.frame_types.LIVE_CAPS`;
         `run_events` asks for `move_landed` and handles it itself). Without it a frame like that is never sent. Reconnects with exponential backoff and full jitter.
 
         Default (documented, unchanged): give up with `RuntimeError("listen_agent: max retries (N) exhausted")` after
@@ -3093,7 +3129,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         sends `token` (a bearer JWT via the Ed25519 dashboard-challenge flow; P261: the relay's only WS credential)."""
         await self._listen_loop(f"/ws/agent/{self.agent_id}", "listen_agent", on_message, max_retries=max_retries,
                                 initial_backoff=initial_backoff, retry_forever=retry_forever,
-                                max_outage=max_outage, max_backoff=max_backoff, caps=caps)
+                                max_outage=max_outage, max_backoff=max_backoff, caps=caps,
+                                on_connect=on_connect)
 
     async def note_move_landed(self, frame: dict[str, Any]) -> None:
         """B-TURN-4: the relay's `move_landed` frame (a move landed before the round it names is public): read the game

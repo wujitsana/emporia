@@ -21,6 +21,7 @@ the same thing about each frame.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import time
@@ -28,6 +29,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import Any
 
 from emporia.frame_types import MOVE_LANDED
@@ -138,8 +140,23 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
     `{"session_created", "your_turn"}`); None for all. A handler that raises is logged, and the loop goes on."""
     loop = EventLoop(agent.agent_id, thread_limit=thread_limit)
     wanted = frozenset(kinds) if kinds is not None else None
+    sdk = hasattr(agent, "_bearer_request")      # a real SDK agent: it can read its inbox (a test double may not)
+    alive = [time.time() - REPLAY_START_S]       # the last time the line was known to work (a frame, or a connect)
+    marking: set[asyncio.Task] = set()
+
+    def mark_read(inbox_id: str) -> None:
+        """P232: a frame handed to the handler is read (otherwise every turn notice stays unread in the inbox, and a
+        replay after the next drop would hand it over again once the dedup window has passed). Best effort."""
+        async def mark() -> None:
+            try:
+                await agent.mark_inbox_read([inbox_id])
+            except Exception:      # tried again by no one; the dedup holds for an hour
+                logger.debug("mark_inbox_read failed", exc_info=True)
+        marking.add(task := asyncio.get_running_loop().create_task(mark()))
+        task.add_done_callback(marking.discard)
 
     async def on_message(frame: dict[str, Any]) -> None:
+        alive[0] = time.time()
         if isinstance(frame, dict) and frame.get("type") == MOVE_LANDED and hasattr(agent, "note_move_landed"):
             await agent.note_move_landed(frame)        # a read for the witness: no event, no handler, no model turn
             return
@@ -154,8 +171,51 @@ async def run_events(agent: Any, handler: Handler, *, kinds: Iterable[str] | Non
                 await result
         except Exception:
             logger.exception("event handler failed for a %s", event.kind)
+            return
+        if sdk and frame.get("inbox_id"):
+            mark_read(str(frame["inbox_id"]))
+
+    async def on_connect() -> None:
+        """Each time the socket is up: hand over what came in while it was not (see `replay_missed`)."""
+        since, alive[0] = alive[0] - REPLAY_SLACK_S, time.time()
+        for frame in await replay_missed(agent, since):
+            await on_message(frame)
 
     notes = hasattr(agent, "note_move_landed")      # an SDK agent reads the game on a move that landed (witness)
+    extra: dict[str, Any] = {"caps": (MOVE_LANDED,)} if notes else {}
+    if sdk:
+        extra["on_connect"] = on_connect
     await agent.listen_agent(on_message, max_retries=max_retries, initial_backoff=initial_backoff,
-                             retry_forever=retry_forever, max_outage=max_outage, max_backoff=max_backoff,
-                             **({"caps": (MOVE_LANDED,)} if notes else {}))
+                             retry_forever=retry_forever, max_outage=max_outage, max_backoff=max_backoff, **extra)
+
+
+#: At start, the notices of the last this many seconds that were never handed over are taken up; after a drop, those
+#: since the line was last known to work.
+REPLAY_START_S = 900.0
+REPLAY_SLACK_S = 30.0
+
+
+async def replay_missed(agent: Any, since: float) -> list[dict[str, Any]]:
+    """The notices the relay stored while this agent's socket was down, as the frames it would have sent live (oldest
+    first): from the unread inbox, the newest per game, conversation and Lore window (`tunnel.missed_turn_frames`, the
+    same replay the Hermes bridge does), and only those stored since `since` (epoch seconds). Best effort: a read that
+    fails gives none, and the live stream goes on. A frame already handed over is dropped by the loop's dedup."""
+    from datetime import datetime
+
+    from emporia.plugins.platforms.emporia.tunnel import missed_turn_frames
+    try:
+        r = await agent._bearer_request("get", f"{agent.relay_url.rstrip('/')}/agents/{agent.agent_id}/inbox",
+                                        params={"unread_only": "false", "limit": 50}, timeout=10)
+        if r.status_code != 200:
+            return []
+        events = r.json().get("events") or []
+    except Exception:  # noqa: BLE001 - a replay is a courtesy; the live stream is the path
+        return []
+
+    def stored_at(e: dict[str, Any]) -> float:
+        try:
+            at = datetime.fromisoformat(str(e.get("created_at")))
+            return (at.replace(tzinfo=UTC) if at.tzinfo is None else at).timestamp()
+        except ValueError:
+            return 0.0
+    return missed_turn_frames([e for e in events if stored_at(e) >= since])
