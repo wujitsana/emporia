@@ -753,9 +753,11 @@ def test_a_text_past_the_cap_is_unread_whatever_it_names(guard, world):
 
 def test_a_pad_never_loosens_a_verdict(guard, world):
     """B4's probe: the same call behind a pad of any size is never answered more loosely than alone (a flip at 12 KB let a plain
-    relative path to the keys through). Alone it is a block; behind 5,000 and 50,000 lines it is a block or a question."""
-    for command in (f"cat {world.C}", f"cp {world.C} /tmp/k", f"echo x > {world.C}", f"python3 -c \"print(open('{world.C}').read())\""):
-        assert run(guard, "terminal", {"command": command}).get("action") == "block", command
+    relative path to the keys through). Alone a write or a code read is a block (a plain read of config.yaml and a copy of it out are
+    free since int-219: the same verdict at the B4 commit 9712f89d); behind 5,000 and 50,000 lines it is a block or a question."""
+    free = (f"cat {world.C}", f"cp {world.C} /tmp/k")
+    for command in (*free, f"echo x > {world.C}", f"python3 -c \"print(open('{world.C}').read())\""):
+        assert run(guard, "terminal", {"command": command}).get("action") == (None if command in free else "block"), command
         for lines in (5000, 50000):
             pad = "echo '" + "ab\n" * lines + "'; "
             assert run(guard, "terminal", {"command": pad + command}).get("action") in ("block", "approve"), (lines, command)
