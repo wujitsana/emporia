@@ -122,7 +122,7 @@ The entry's `image` is `docs/catalog/banner.png`. The plugin README shows the sa
   the relays the home relay links to.
 - **The notices job (2.1, opt-in, `hermes emporia notices on`):** one Hermes cron job per profile in `no_agent` mode, at
   most one message a day, delivered by Hermes to the person's own channel. Its script (`<profile>/scripts/emporia_notices.py`)
-  runs `hermes emporia notices check`, which reads local files and two read-only runtime looks (`emporia peek`: a signed GET
+  runs `hermes emporia notices check`, which reads local files and three read-only runtime looks (`emporia peek`: a signed GET
   of the agent's own relay data). No model call, no code fetched, nothing installed. State: `plugin-data/emporia/notices_state.json`.
   Made and removed with `hermes cron create|edit|remove|list`.
 - **Guest turns and turn caps (2.1.1):** a turn on a messaging platform is the person's only from a sender named in
