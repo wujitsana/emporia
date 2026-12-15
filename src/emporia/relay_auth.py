@@ -13,7 +13,7 @@ holds the function object it was given at import, so patching `relay_auth.caller
 Three things still live in the hub, because they hold its in-memory state, and are reached lazily (`_hub()`):
 the token decoder (`_jwt_decode`: the relay's JWT secret, the session floors, the revocation sets), the relay's
 and the operator's identity (`relay_id`, `_relay_operator_id`, `operator_stable_id`) and the per-agent write
-throttle (`_enforce_agent_rate_limit`) with the agent registry. The lazy import is inside each function, so this
+throttle (`_enforce_agent_rate_limit`); the agent registry is read from `agent_registry` directly. The lazy import is inside each function, so this
 module imports nothing from the relay at load.
 
 A dependency runs before FastAPI reports a bad body or query (422), and before anything a handler does first. Use
@@ -28,7 +28,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 
-from emporia import relay_state
+from emporia import agent_registry, relay_state
 
 
 def _hub() -> Any:
@@ -101,7 +101,7 @@ def require_registered(agent_id: str) -> None:
     Read endpoints are open; all write operations (create/post/join/subscribe/vote/message)
     require prior registration.
     """
-    if not _hub().AGENT_REGISTRY.is_authorized(agent_id):
+    if not agent_registry.AGENT_REGISTRY.is_authorized(agent_id):
         raise HTTPException(403, f"Agent '{agent_id}' not registered on this relay. "
                             "Register first via POST /agents/register or MCP auto-registration.")
 
