@@ -43,7 +43,7 @@ from urllib.parse import urlparse
 from datetime import UTC
 
 try:
-    from . import _common, name_words, profile_mark
+    from . import _common, name_words, profile_mark, runtime_swap
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -51,7 +51,8 @@ except ImportError:                                  # loaded as a bare file (te
         spec = _ilu.spec_from_file_location(f"emporia_{name.strip('_')}", _Path(__file__).with_name(f"{name}.py"))
         spec.loader.exec_module(mod := _ilu.module_from_spec(spec))
         return mod
-    _common, name_words, profile_mark = _neighbor("_common"), _neighbor("name_words"), _neighbor("profile_mark")
+    _common, name_words, profile_mark, runtime_swap = (_neighbor("_common"), _neighbor("name_words"), _neighbor("profile_mark"),
+                                                       _neighbor("runtime_swap"))
 hermes_home, _setting, make_folder = _common.home, _common.setting, _common.make_folder
 
 HERE = Path(__file__).resolve().parent
@@ -449,7 +450,90 @@ def install_runtime(say=print, target: Path | None = None) -> Path:
         # Each agent profile holds its own copy of the plugin: moving the runtime they share would undo another's release.
         raise NoRelease("profiles that run this runtime hold different releases of the plugin (each has its own "
                         f"copy), and the runtime can be at only one. Update the plugin in each:{updates}\n  then run this again")
-    return _sync_runtime(say, rt, repo, sha, tree)
+    return _install_versioned(say, rt, repo, sha, tree)
+
+
+def _plugin_release() -> str:
+    """The release this plugin declares (plugin.yaml's version), "" when unreadable."""
+    m = re.search(r"^version:\s*['\"]?([\w.+-]+)", _read(HERE / "plugin.yaml"), re.M)
+    return m.group(1) if m else ""
+
+
+def _check_runtime(folder: Path) -> None:
+    """Does this runtime work? Its own Python imports it, lists the MCP server's tools and has the guard block a call it
+    must block (`emporia.update_check`). A pinned commit from before that module existed is held to the import alone.
+    Raises SetupFailed with the reason."""
+    py = str(python_of(folder))
+    try:
+        out = _run([py, "-I", "-m", "emporia.update_check"])
+    except SetupFailed as exc:
+        if "No module named emporia.update_check" not in str(exc):
+            raise
+        _run([py, "-I", "-c", "import emporia, emporia.cli, emporia.mcp_server"])
+        return
+    try:
+        answer = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        answer = {}
+    if not answer.get("ok"):
+        raise SetupFailed(f"its own check did not pass ({answer.get('error') or 'the guard or the MCP server did not answer'})")
+
+
+def _run_in(rt: Path, *args: str) -> subprocess.CompletedProcess:
+    """The runtime's `emporia` CLI for this profile, its answer captured (a person's command, never from a hook)."""
+    return subprocess.run([str(python_of(rt)), "-m", "emporia.cli", *args], env=_child_env(runtime=True), text=True,
+                          capture_output=True, stdin=subprocess.DEVNULL, timeout=_TIMEOUT_S)
+
+
+def _run_repairs(link: Path) -> dict:
+    """The once-per-version repairs (the runtime's `emporia repairs run`): {"ran": [...], "pending": [...]}."""
+    done = _run_in(link, "repairs", "run", "--json")
+    try:
+        return json.loads(done.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ran": [], "pending": [], "error": (done.stderr or done.stdout).strip()[-200:]}
+
+
+def _install_versioned(say, link: Path, repo: str, sha: str, tree: str) -> Path:
+    """Move the runtime to the pinned commit without touching the one that runs: build `runtime-<sha12>` beside it, verify
+    it (rule 3), import it, then switch the `runtime` link, check again and run the repairs. A failure at any point leaves
+    the previous runtime serving (staged folder gone, or the link put back). The first move from the single
+    real `runtime` folder of 2.1.2 and before renames it to its own version folder and proves it still imports its code.
+    A runtime that is this commit already has only its packages looked at, in place, as before."""
+    swap = runtime_swap
+    root = link.parent
+    live = swap.current_folder(root)
+    if live is not None and swap.head_of(live) == sha:
+        return _sync_runtime(say, link, repo, sha, tree)
+    stays = swap.version_of(live) if live is not None else ""
+    try:
+        with swap.lock(root):
+            try:
+                swap.stage(root, sha, build=lambda d: _sync_runtime(say, d, repo, sha, tree),
+                           verify=lambda d: verify_runtime(d, sha, tree), check=_check_runtime, say=say, tree=tree)
+            except swap.SwapFailed as exc:
+                swap.note_result(root, "failed", to=_plugin_release(), stays=stays, why=str(exc).splitlines()[0][:200])
+                raise SetupFailed(f"the new runtime could not be built beside the one that runs, which is unchanged: {exc}") from exc
+            if swap.kind(root) == "legacy":
+                swap.migrate_legacy(root, prove=lambda d: _run([str(python_of(d)), "-I", "-c", swap.proof_code(d)]), say=say)
+            swap.swap(root, sha, tree, say)
+            result = swap.settle(root, health=lambda: _health(link), repairs=lambda: _run_repairs(link), say=say)
+            if result.get("result") == "rolled_back":
+                raise SetupFailed(swap.notice(swap.read_state(root)) or "the new runtime did not pass its check and was put back")
+            gone = swap.prune(root, say=say)
+            if gone:
+                say(f"  removed older runtime folder{'s' if len(gone) != 1 else ''}: {', '.join(gone)}")
+    except swap.SwapFailed as exc:
+        raise SetupFailed(str(exc)) from exc
+    return link
+
+
+def _health(link: Path) -> tuple[bool, str]:
+    try:
+        _check_runtime(link)
+    except SetupFailed as exc:
+        return False, str(exc).splitlines()[0][:200]
+    return True, ""
 
 
 _INSTALLED = "emporia-installed"      # in the runtime's .venv: the commit its packages were installed for
@@ -1094,6 +1178,8 @@ def cmd_update(args: argparse.Namespace) -> int:
     if rt is not None and not from_catalog(rt):
         print(f"This profile runs the Emporia checkout at {rt}: update it with `emporia update` there.")
         return 0
+    if getattr(args, "rollback", False):
+        return _rollback(rt)
     try:
         before = _state(rt)
         rt = install_runtime(target=rt)          # verifies the commit and tree (rule 3)
@@ -1101,6 +1187,10 @@ def cmd_update(args: argparse.Namespace) -> int:
         print(f"  ✗ {exc}")
         return 1
     sha = source().get("sha", "")
+    line = runtime_swap.notice(runtime_swap.read_state(rt.parent))
+    if line:
+        print(line)
+        runtime_swap.ack(rt.parent)
     if _state(rt) == before:
         # Found by the end-to-end run: it said "restart the gateway" when nothing had changed.
         print(f"Runtime already at {sha[:12]} (verified): nothing to do.")
@@ -1116,6 +1206,30 @@ def cmd_update(args: argparse.Namespace) -> int:
     print("  3. So sessions that are already open load the new skills (history is kept):")
     for name in _profiles_running(rt) or [profile_name()]:
         print(f"       hermes {'' if name == 'default' else f'-p {name} '}sessions refresh-prompts")
+    return 0
+
+
+def _rollback(rt: Path | None) -> int:
+    """`hermes emporia update --rollback`: the runtime link back to the one kept before the last update. A person's
+    command; nothing is fetched. Restarts follow as after an update."""
+    if rt is None:
+        print("Emporia's runtime is not installed: nothing to go back to.")
+        return 1
+    root = rt.parent
+    try:
+        with runtime_swap.lock(root):
+            went = runtime_swap.rollback(root, "you asked for it")
+    except runtime_swap.SwapFailed as exc:
+        print(f"  ✗ {exc}")
+        return 1
+    if not went:
+        print("There is no earlier runtime kept to go back to (an update keeps exactly one). To hold a plugin release: "
+              "`hermes plugins install emporia --ref <commit>`, then `hermes emporia update`.")
+        return 1
+    state = runtime_swap.read_state(root)
+    print(f"Runtime back at {(state.get('current') or {}).get('version') or 'the previous release'}. Restart the relay "
+          "(if it runs here), then the gateway, as after an update. The plugin is still the newer one: until you update again "
+          "the runtime is older than the plugin, and mainnet payments wait.")
     return 0
 
 
@@ -1233,7 +1347,8 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     sub.add_parser("status", help="Where the runtime is, and this agent on its relay")
     d = sub.add_parser("doctor", help="Check everything Emporia needs in this profile")
     d.add_argument("--all", action="store_true", help="every check, not just a count of those that pass")
-    sub.add_parser("update", help="Move the runtime to the commit this plugin release pins, and verify it")
+    u = sub.add_parser("update", help="Move the runtime to the commit this plugin release pins, and verify it")
+    u.add_argument("--rollback", action="store_true", help="Go back to the runtime kept before the last update (nothing is fetched)")
     n = sub.add_parser("notices", help="What needs your attention, and the optional daily message to your own channel")
     n.add_argument("action", nargs="?", default="status", choices=("status", "on", "off", "check", "channel"),
                    help="status (default): the job and the notices now; on/off: the daily message; check: what the job runs")
