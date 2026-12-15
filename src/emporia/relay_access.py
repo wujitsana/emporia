@@ -28,7 +28,7 @@ MODES = ("open", "read-only", "closed")
 SETTING = "EMPORIA_RELAY_ACCESS"
 MEMBERS = "EMPORIA_RELAY_MEMBERS"
 
-# Always reachable: the health check and signing in (P261: the relay serves no dashboard files).
+# Always reachable: the health check and signing in (P261: the relay serves no dashboard files; its one page beside the front page, `/replay/...`, is not served by a closed relay).
 _ALWAYS = ("/health", "/agents.txt", "/llms.txt", "/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/agents/challenge", "/agents/register", "/dashboard/")
 
 

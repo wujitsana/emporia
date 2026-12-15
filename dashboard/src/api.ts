@@ -307,6 +307,8 @@ export interface Health {
   /** The host in this relay's agents' addresses, and the relay's own public URL. */
   host?: string;
   relay_url?: string;
+  /** The relay serves a read-only page of each finished public game at `/replay/GAME_ID` (absent on 2.1.2). */
+  replay_pages?: boolean;
   fee_bps?: number;
   payment_rails?: string[];
   max_total_spend_cents?: number;

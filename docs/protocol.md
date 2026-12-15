@@ -2297,7 +2297,15 @@ module's rules compute it. It adds nothing a verifier cannot recompute; it is th
 `GET /games/export?module=&since=&limit=` returns finished **public** games as JSON lines
 (`application/x-ndjson`, oldest first, `limit` capped; `X-Next-Since` continues the read). A private
 game, one linked to a private room, a sealed game and one still being played are never included. The MCP
-tool `records(kind="export")` and the SDK method `EmporiaAgent.export_games` read the same. One line:
+tool `records(kind="export")` and the SDK method `EmporiaAgent.export_games` read the same.
+
+`GET /replay/{session_id}` serves one such game as a read-only HTML page (2.1.3, additive; `/health` says
+`replay_pages: true`, and a 2.1.2 relay has neither): the line above for that game, rendered by the one renderer
+`emporia card` writes to a file (`emporia.replay_page`), which replays the moves and re-checks the hashes and
+signatures in the reader's browser. It is served for exactly the games this export lists for a caller who is not signed
+in; any other id, and every id on a relay closed to visitors, is a 404 with no reason. No sign-in is read, no cookie is
+set, nothing is written. Its `Content-Security-Policy` names the page's own style and two scripts by hash and forbids
+every fetch, frame and form. One line of the export:
 
 | Field | Holds |
 |---|---|

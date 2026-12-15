@@ -376,7 +376,7 @@ def test_the_boards_free_text_tools_are_registered_under_those_names_and_argumen
 
 def test_an_attachment_by_address_is_also_read_for_a_leak():
     dg = _desktop_guard()
-    assert dg.ASK_OUT_TOOLS == {"kanban_attach_url"} and dg.ASK_OUT_TOOLS <= dg.ASK_TOOLS
+    assert set(dg.ASK_OUT_TOOLS) == {"kanban_attach_url"} and dg.ASK_OUT_TOOLS <= dg.ASK_TOOLS
     text = _tools_text()
     handler = re.search(r'def _handle_attach_url\(.*?\n\n\n', text, re.S).group(0)
     assert "_download_url_with_cap(url" in handler, "kanban_attach_url no longer fetches its address"

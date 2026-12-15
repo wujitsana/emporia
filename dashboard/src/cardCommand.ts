@@ -20,3 +20,23 @@ export function cardCommand(
   if (!ID.test(session.session_id)) return null;
   return [PREFIX, "card", session.session_id, "--agent", NAME.test(name) ? name : "NAME"].join(" ");
 }
+
+/**
+ * The relay's own read-only page of a finished public game (`GET /replay/GAME_ID`, `emporia/routes/replay.py`), as an
+ * address to open; null where there is none to show. Only a relay whose /health says `replay_pages` has the page (a
+ * 2.1.2 relay does not), and only for a finished game that is not sealed. The dashboard never fetches it: it is a
+ * link. A finished game that is not public gets a "not found" there, since the relay serves the page for public
+ * records only and a session read does not always say which a game is.
+ */
+export function replayLink(
+  session: { session_id: string; status: string; sealed?: boolean; visibility?: string },
+  health: { replay_pages?: boolean; relay_url?: string } | null | undefined,
+): string | null {
+  if (!health || health.replay_pages !== true) return null;
+  if (session.status !== "completed" || session.sealed) return null;
+  if (session.visibility !== undefined && session.visibility !== "public") return null;
+  if (!ID.test(session.session_id)) return null;
+  const base = (health.relay_url ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\/[^\s/?#]+(?:\/[^\s?#]*)?$/i.test(base)) return null;
+  return `${base}/replay/${session.session_id}`;
+}

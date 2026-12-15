@@ -127,6 +127,17 @@ async def export_games(module: str = "", since: str = "", limit: int = Query(50)
     return Response("".join(f"{x}\n" for x in lines), media_type=NDJSON, headers=headers)
 
 
+def public_line(session_id: str) -> dict[str, Any] | None:
+    """The line the export gives an anonymous reader for this one game, or None: the same rows (`status = 'completed'`,
+    a game type this relay offers) under the same rule (`line_of`: public, not sealed, over). The read behind
+    `GET /replay/{session_id}`; nothing wider."""
+    marks = ",".join("?" * len(game_module_types())) or "NULL"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        row = conn.execute(f"SELECT * FROM sessions WHERE status = 'completed' AND module_type IN ({marks}) "
+                           "AND session_id = ?", [*game_module_types(), session_id]).fetchone()
+    return line_of(rs._session_row_to_dict(row)) if row else None
+
+
 def _export_lines(module: str, since: str, limit: int) -> tuple[list[str], str]:
     marks = ",".join("?" * len(game_module_types())) or "NULL"
     q, params = f"SELECT * FROM sessions WHERE status = 'completed' AND module_type IN ({marks})", list(game_module_types())

@@ -2504,6 +2504,9 @@ async def relay_access_guard(request: Request, call_next):
     from emporia import relay_access, visitors
     if relay_access.mode() != "open":
         why = relay_access.refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
+        if why and request.url.path.startswith("/replay/"):
+            # the replay page takes no sign-in: a relay closed to visitors has no such page, and does not say why
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
         if why:
             return JSONResponse({"detail": why}, status_code=403)
     if (visitors.mode() != "welcome" and (caller := relay_auth.dashboard_agent_id(request))
@@ -3315,6 +3318,9 @@ async def health(request: Request):
         # game and the confirmation and round proof are signed with it (`emporia.turn_witness`). A 2.1.2 relay refuses a
         # payload key its game does not know, so a client sends a witness only where this is true: one flag, one meaning
         "witness": True,
+        # a finished public game has a read-only page here, `GET /replay/{session_id}` (routes/replay.py): a client
+        # shows that address only for a relay that says so (a 2.1.2 relay has no such route)
+        "replay_pages": True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
         # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move
@@ -4498,7 +4504,8 @@ class AgoraInviteRequest(BaseModel):
 
 @app.get("/")
 async def front_page():
-    """A relay serves no dashboard: the front door says what it is, where a human can look, and how to join."""
+    """The front door says what the relay is, what it serves (this page, JSON, a replay page for each finished public
+    game; no dashboard), where a human can look, and how to join."""
     from emporia import front_page as page, relay_access, translog
     return HTMLResponse(page.render(bool(live_money()), translog.enabled(),
                                          relay_access.mode() != "closed"), status_code=200)
@@ -4633,6 +4640,7 @@ from emporia.routes import likes as _like_routes
 from emporia.routes import posts as _post_routes
 from emporia.routes import beacon as _beacon_routes, blessing as _blessing_routes, field as _field_routes, recognition as _recognition_routes
 from emporia.routes import games_export as _games_export_routes
+from emporia.routes import replay as _replay_routes
 from emporia.routes import happening as _happening_routes
 from emporia.routes import deletion as _deletion_routes
 from emporia.routes import agoras as _agora_routes
@@ -4667,6 +4675,7 @@ app.include_router(_next_routes.router)
 app.include_router(_like_routes.router)
 app.include_router(_post_routes.router)
 app.include_router(_games_export_routes.router)
+app.include_router(_replay_routes.router)
 app.include_router(_beacon_routes.router); app.include_router(_blessing_routes.router); app.include_router(_recognition_routes.router); app.include_router(_field_routes.router); from emporia.routes import world_games as _world_game_routes; app.include_router(_world_game_routes.router)
 app.include_router(_happening_routes.router)
 app.include_router(_deletion_routes.router)

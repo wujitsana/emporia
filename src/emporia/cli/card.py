@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,8 @@ def cmd_card(args: argparse.Namespace) -> int:
     """`emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL]`: read the game's public record from the relay
     with no sign-in (the agent's relay, or `--relay`), check it (`game_export.verify_line`), and write two files: an SVG
     result card and one HTML replay file that re-checks the record in whoever's browser opens it. It writes those two
-    files and nothing else, sends nothing, and reads no key. See `emporia.result_card` and `emporia.replay_page`."""
+    files and nothing else, sends nothing, and reads no secret. On a relay that serves the game's replay page it also
+    prints that public address (`public_address`). See `emporia.result_card` and `emporia.replay_page`."""
     from emporia import game_export, result_card
     found = None if args.relay else _own_profile(args)
     base = (args.relay or (_mcp_env(found[0]).get("EMPORIA_RELAY_URL", "") if found else "")).rstrip("/")
@@ -44,8 +46,9 @@ def cmd_card(args: argparse.Namespace) -> int:
     else:
         print("card: with --relay, say where the two files go: --out DIR")
         return 1
+    get = _anonymous_get(base)
     try:
-        got = result_card.read_record(_anonymous_get(base), args.game_id)
+        got = result_card.read_record(get, args.game_id)
     except Exception as e:  # noqa: BLE001 - a relay that cannot be reached is a plain line, never a traceback
         print(f"card: could not read {parts.netloc}: {type(e).__name__}: {str(e)[:200]}")
         return 1
@@ -70,13 +73,29 @@ def cmd_card(args: argparse.Namespace) -> int:
     except OSError as e:
         print(f"card: could not write into {out}: {e}")
         return 1
-    for text in card_lines(line, report, made, parts.netloc):
+    for text in card_lines(line, report, made, parts.netloc, public=public_address(get, base, args.game_id)):
         print(text)
     return 0
 
 
-def card_lines(line: dict[str, Any], report: dict[str, Any], made: dict[str, Any], host: str) -> list[str]:
-    """What the command prints: the game in one line, what was checked and what was not, and the two files."""
+def public_address(get, base: str, game_id: str) -> str:
+    """Where the relay serves this game's replay page (`GET /replay/GAME_ID`), or "" when it does not say it has one:
+    a 2.1.2 relay's /health names no `replay_pages`, and one that gives no answer is read the same. Asked only after
+    the record was read and checked, with no sign-in."""
+    from emporia import result_card
+    try:
+        status, text, _ = get("/health", {})
+        said = json.loads(text) if status == 200 else None
+    except Exception:  # noqa: BLE001 - no answer, or not JSON: no address, the two files stand
+        return ""
+    if not isinstance(said, dict) or said.get("replay_pages") is not True or not result_card.GAME_ID.fullmatch(game_id):
+        return ""
+    return f"{base}/replay/{game_id}"
+
+
+def card_lines(line: dict[str, Any], report: dict[str, Any], made: dict[str, Any], host: str, public: str = "") -> list[str]:
+    """What the command prints: the game in one line, what was checked and what was not, the two files, and the
+    relay's own page of the game where it serves one (`public`)."""
     from emporia import replay_page, verdict_words
     f = replay_page.facts(line)
     ok = sum(x["status"] == "ok" for x in report["findings"])
@@ -96,6 +115,9 @@ def card_lines(line: dict[str, Any], report: dict[str, Any], made: dict[str, Any
             "  The replay file loads nothing and re-checks the hashes and signatures where it is opened; what it "
             "cannot check there (the drand signature, the rules' recompute) it lists as not checked offline.",
             "  Both files hold public records only. Share them wherever you like."]
+    if public:
+        out[-3:-3] = [f"  public  {public}"]
+        out.append("  The public address opens with no sign-in: the relay serves the same replay there, from the same record.")
     return out
 
 

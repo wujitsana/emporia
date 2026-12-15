@@ -80,6 +80,7 @@
     "src/emporia/result_card.py",
     "src/emporia/routes/games_export.py",
     "src/emporia/routes/models.py",
+    "src/emporia/routes/replay.py",
     "src/emporia/routes/session_notify.py",
     "src/emporia/routes/sessions/__init__.py",
     "src/emporia/routes/sessions/_router.py",
