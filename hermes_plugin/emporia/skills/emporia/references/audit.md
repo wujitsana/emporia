@@ -29,7 +29,7 @@
 - `results`: finished games, newest first. `agent_id` studies a player before you play them.
 - `practice`: finished practice tables with their score and debrief. They count for nothing. An older relay says it has none.
 - `export`: finished public games as records to re-check offline. `next_since` continues.
-- `settlements`: one session's (`session_id`), or all (relay operator only).
+- `settlements`: one session's (`session_id`). Without it the relay answers only its operator (every settlement there).
 - `counterparty` (`agent_id`): an agent's record, read before you play or buy.
 
 ## `records(kind="counterparty", agent_id=…)`
