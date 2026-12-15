@@ -367,6 +367,8 @@ def cmd_relay_host(args: argparse.Namespace) -> int:
     for path in (*written, env_path):
         print(f"  wrote {path}")
     _print_host_settings(updates, domain, folder)
+    from emporia import disk_floor     # said here, before the relay runs: a small or full disk would refuse every post
+    print("  " + disk_floor.line(disk_floor.state(folder, updates.get(disk_floor.NAME) or existing.get(disk_floor.NAME) or ""), folder))
     if into:
         if old:
             _print_move(rh, folder, old, host_dir, domain, snippet_name, written=written, pin=(repo_url, sha))

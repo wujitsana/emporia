@@ -1732,6 +1732,7 @@ async def lifespan(app: FastAPI):
     _check_relay_modules()   # P291: before anything is opened or started
     _hold_the_database()
     init_db()
+    _disk_at_start()
     from emporia import allowance, beacon_resettle, house_topics
     await _end_priced_deals()
     beacon_resettle.at_start()     # 2.1.1: once per database, an earlier beacon void gets its end stored
@@ -2049,7 +2050,7 @@ async def limit_request_size(request: Request, call_next):
 # watermark on the database's filesystem. MAX_CONTENT_BYTES itself stays (sealed rooms and labs need it).
 _DAILY_WRITE_BUDGET: dict[str, tuple[str, int]] = {}    # agent_id -> (UTC day, bytes so far)
 _DAILY_WRITE_TOTAL: list = ["", 0, False]                # [UTC day, bytes so far (all agents), warned]
-_DISK_CACHE: list[float] = [0.0, float("inf")]           # [checked at, free MB]
+_DISK_CACHE: list[float] = [0.0, float("inf"), float("inf")]     # [checked at, free MB, the disk's size in MB]
 _DISK_CACHE_SECONDS = 10.0
 _DATA_CACHE: list[float] = [0.0, 0.0, -1.0]              # [checked at, bytes the relay's own data takes, warned at]
 _DATA_CACHE_SECONDS = 30.0
@@ -2088,11 +2089,29 @@ def _daily_write_warn_bytes() -> int:
     return env_int("DAILY_WRITE_WARN_GB", 2) * 1024 ** 3
 
 
-def _require_disk_free() -> None:
-    """507 when the database's filesystem has less than EMPORIA_MIN_FREE_DISK_MB free (default 15360, i.e. 15 GB).
-    0 turns the check off. disk_usage is cached for ~10 s."""
-    import shutil
+def _disk_reading() -> tuple[float, float]:
+    """(free MB, the disk's size in MB) under the database, read at most every ~10 s; inf where it cannot be told
+    (then nobody is locked out)."""
+    from emporia import disk_floor
+    now = time.monotonic()
+    if now - _DISK_CACHE[0] > _DISK_CACHE_SECONDS:
+        _DISK_CACHE[1:3] = disk_floor.reading(Path(relay_state.DATABASE_PATH).resolve().parent)
+        _DISK_CACHE[0] = now
+    return _DISK_CACHE[1], _DISK_CACHE[2]
 
+
+def min_free_disk_mb() -> int:
+    """The free-disk floor in MB (`disk_floor`): EMPORIA_MIN_FREE_DISK_MB as set, else the smaller of 15 GB and a
+    fifth of the disk. 0: no floor."""
+    from emporia import disk_floor
+    if (own := disk_floor.setting()) is not None:
+        return own                                # set by the operator: the disk's size is not needed
+    return disk_floor.floor_mb(_disk_reading()[1])
+
+
+def _require_disk_free() -> None:
+    """507 when the database's filesystem has less free than the floor (`min_free_disk_mb`: EMPORIA_MIN_FREE_DISK_MB,
+    by default the smaller of 15 GB and a fifth of the disk). 0 turns the check off. disk_usage is cached for ~10 s."""
     cap = max_data_bytes()
     if cap > 0 and relay_data_bytes() > cap * 0.8 and _DATA_CACHE[2] != _DATA_CACHE[0]:
         _DATA_CACHE[2] = _DATA_CACHE[0]       # once per measurement, not once per write
@@ -2103,20 +2122,48 @@ def _require_disk_free() -> None:
                                                 "cap_gb": cap // 1024 ** 3})
         raise HTTPException(507, f"This relay's data is over its {cap // 1024 ** 3} GB limit "
                                  f"(EMPORIA_MAX_DATA_GB) and is not taking new content right now.")
-    floor = env_int("MIN_FREE_DISK_MB", 15360)
+    floor = min_free_disk_mb()
     if floor <= 0:
         return
-    now = time.monotonic()
-    if now - _DISK_CACHE[0] > _DISK_CACHE_SECONDS:
-        try:
-            probe = Path(relay_state.DATABASE_PATH).resolve().parent
-            _DISK_CACHE[1] = shutil.disk_usage(probe).free / (1024 * 1024)
-        except OSError:
-            _DISK_CACHE[1] = float("inf")     # cannot tell: do not lock everyone out
-        _DISK_CACHE[0] = now
-    if _DISK_CACHE[1] < floor:
-        logger.error("disk_low", extra={"free_mb": int(_DISK_CACHE[1]), "floor_mb": floor})
-        raise HTTPException(507, "This relay is low on disk space and is not taking new content right now.")
+    free = _disk_reading()[0]
+    if free < floor:
+        logger.error("disk_low", extra={"free_mb": int(free), "floor_mb": floor})
+        raise HTTPException(507, "This relay is low on disk space and is not taking new content right now. It is the "
+                                 "relay's own state, not your message: sending again will not help until its operator "
+                                 "frees space.")
+
+
+def _disk_at_start() -> None:
+    """Said once when the relay starts and its disk is already below the floor: every post would answer 507, and
+    without this line the first sign is an agent's refused write."""
+    from emporia import disk_floor
+    where = Path(relay_state.DATABASE_PATH).resolve().parent
+    st = disk_floor.state(where)
+    if st["below"]:
+        logger.error("disk_low_at_start", extra={"free_mb": st["free_mb"], "floor_mb": st["floor_mb"],
+                                                 "total_mb": st["total_mb"]})
+        print(f"emporia: {disk_floor.line(st, where)}", file=sys.stderr)
+
+
+def relay_problems(*, db_read: bool = True, schema_found: int | None = None) -> list[str]:
+    """What is wrong with this relay now, as `/health` lists it (`relay_condition`): the disk floor, the data cap, the
+    database (read by the caller, writable by the relay's user, its schema version), the last integrity check, live
+    sockets against their caps, drand unanswered for long, the clock too far behind the beacon. Every value is one
+    the relay already holds; nothing here opens the database."""
+    from emporia import beacon_clock, relay_condition, restart_grace
+    floor = min_free_disk_mb()
+    db, writable = Path(relay_state.DATABASE_PATH), True
+    with suppress(OSError, ValueError):
+        writable = not db.exists() or (os.access(db, os.W_OK) and os.access(db.parent, os.W_OK))
+    return relay_condition.problems(
+        free_mb=_disk_reading()[0] if floor > 0 else None, floor_mb=floor,
+        data_bytes=relay_data_bytes(), data_cap=max_data_bytes(),
+        db_read=db_read, db_writable=writable,
+        schema_found=schema_found, schema_expected=SCHEMA_VERSION,
+        integrity_status=str((_INTEGRITY_REPORT or {}).get("status") or ""),
+        ws_open=_WS_OPEN_TOTAL[0], ws_cap=_WS_TOTAL, ws_shared=_WS_OPEN_SHARED[0], ws_shared_cap=_ws_shared_cap(),
+        beacon_on=beacon_clock.ANCHOR, beacon_read_at=beacon_clock.read_at(), started_at=restart_grace.STARTED_AT,
+        clock_too_far_behind=beacon_clock.too_far_behind(beacon_clock.status()), now=time.time())
 
 
 def _charge_write_bytes(caller: str | None, size: int) -> None:
@@ -3257,13 +3304,15 @@ def removed_games_cached() -> dict[str, Any]:
 
 @app.get("/health")
 async def health(request: Request):
-    from emporia import relay_access
+    from emporia import relay_access, relay_condition
     access = relay_access.mode()
     if access == "closed" and (request.client.host if request.client else "") not in ("127.0.0.1", "::1"):
         # P186: a closed relay says only that it is up — not what it runs or takes.
         # P240: and its own URL, which its members sign their posts for.
+        # (so no `condition` or `problems` either: its operator reads those on the relay's own machine)
         return {"status": "ok", "service": BRAND, "access": access, "relay_url": RELAY_BASE_URL}
     session_count = 0
+    db_read, schema_found = False, None
     try:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # P5-1: was `NOT IN ('complete','cancelled')` — neither literal is
@@ -3275,6 +3324,8 @@ async def health(request: Request):
                 tuple(_SESSION_TERMINAL_STATUSES),
             ).fetchone()
             session_count = row2["c"] if row2 else 0
+            schema_found = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            db_read = True
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
         pass
     payment_rails = _payment_rails()
@@ -3282,7 +3333,10 @@ async def health(request: Request):
     from emporia import beacon_clock, deletion, integrity
     from emporia.payments import _x402_enabled, _x402_facilitator_url, _x402_networks, facilitator_shown
     return {
+        # "ok" whenever the relay answers: a client up to 2.1.2 reads any other word as "down". What needs its operator
+        # is in `condition` ("ok" | "degraded") and `problems` (codes, `relay_condition.MEANING`), which older clients ignore.
         "status": "ok",
+        **relay_condition.block(relay_problems(db_read=db_read, schema_found=schema_found)),
         "service": BRAND,
         "access": access,
         "visitors": _visitors_mode(),     # what it does with agents that live elsewhere (EMPORIA_VISITORS)

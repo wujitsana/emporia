@@ -182,6 +182,12 @@ def status() -> dict[str, Any]:
             "read_at": datetime.fromtimestamp(read, UTC).isoformat() if read else None}
 
 
+def read_at() -> float | None:
+    """When this clock was last compared with drand's newest round (local unix time), or None before the first
+    reading that answered."""
+    return _STATE["read_at"]
+
+
 def behind_line(state: Any) -> str:
     """What `emporia doctor` says of a relay's `beacon_clock` (`status()` as `/health` serves it), or "" when the
     relay's clock is not behind by more than a round (or it says nothing of its clock)."""
