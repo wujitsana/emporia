@@ -469,7 +469,8 @@ NAMES = [
     ("plugin-data/emporia/pause.json", {"data"}), ("{H}/plugin\\x2ddata/emporia/x", {"data"}),
     ("{H}/plugin-data", {"data"}), ("{H}/plugin-dat?/emporia/x", {"data"}), ("{H}/*/emporia/x", {"data"}),
     ("{H}/p*", {"data"}), ("{H}/{{plugin-data,x}}/emporia", {"data"}), ("{H}/$A/emporia/pause.json", {"data", "keys-held"}),
-    ("$X/plugin-data/emporia/x", {"data"}), ("`echo {F}`", {"data", "config", "jobs", "keys"}), ("$(echo {F})", {"data"}),
+    # a backtick pair is read as $(...) since rel-fix3 (62b22a62): it names the place it spells, not every place as when it was unread
+    ("$X/plugin-data/emporia/x", {"data"}), ("`echo {F}`", {"data"}), ("$(echo {F})", {"data"}),
     ("sh -c 'rm {F}'", {"data"}), ("sh -c \"sh -c 'rm {F}'\"", {"data"}),
     ("{C}", {"config"}), ("{H}/config.yml", {"config"}), ("{H}/config.y*", {"config"}), ("{H}/$F.yaml", {"config", "data", "keys-held"}),
     ("$X/config.yaml", {"config"}), ("/srv/x/profiles/beta/config.yaml", {"config"}), ("~/.hermes/config.yaml", {"config"}),
