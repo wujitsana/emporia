@@ -231,7 +231,8 @@ def _one_agent(tmp_path, monkeypatch):
     (alpha / "config.yaml").write_text("mcp_servers:\n  emporia:\n    command: python\n    args: []\n    env: {}\n")
     monkeypatch.setattr(agent_cli, "profiles_root", lambda: root)
     monkeypatch.setattr(agent_cli, "profile_dir", lambda name: root / name)
-    monkeypatch.setattr(agent_cli, "this_profile_name", lambda p: p.name)
+    from emporia.cli import wake
+    monkeypatch.setattr(wake, "this_profile_name", lambda p: p.name)     # the refresh rows ask it (emporia.repairs)
     return alpha
 
 

@@ -32,8 +32,13 @@ class Repair:
     words: str                                   # what it does, in the README's disclosure and `repairs list`
     touches: tuple[str, ...]                     # the settings or Hermes keys it may write
     unattended_safe: bool
-    find: Callable[[Path], str]                  # "" when nothing is to be done, else what would change
+    find: Callable[[Path], str]                  # "" when nothing is to be done, else what would change; CURRENT + text
+                                                 # when nothing is to be done and the person should hear so
     apply: Callable[[Path], str]                 # does it; the line to show
+
+
+#: A `find` answer that starts with it says the row is current: shown to the person, never applied, recorded or pending.
+CURRENT = "current: "
 
 
 # ── The rows: each wraps what `agent refresh` and setup did inline until now ──
@@ -83,7 +88,7 @@ def _rounds_prompt(profile: Path, dry_run: bool) -> str:
         line = rounds.refresh_prompt(this_profile_name(profile), profile, dry_run=dry_run) or ""
     except rounds.RoundsError as e:
         return f"rounds prompt not rewritten: {e}"
-    return "" if "already current" in line else line
+    return CURRENT + line if "already current" in line else line
 
 
 def _gateway_strict(profile: Path, dry_run: bool) -> str:
@@ -131,13 +136,13 @@ def _version() -> str:
 
 
 def run(profiles: list[Path], *, unattended: bool = False, dry_run: bool = False, say: Callable[[str], object] = print,
-        record: Path | None = None, rows: tuple[Repair, ...] = ROWS) -> dict:
+        record: Path | None = None, rows: tuple[Repair, ...] | None = None) -> dict:
     """Run every row for every profile. Returns {"ran": [{id, profile, words}], "pending": [text]}. `unattended` runs
     only rows marked safe and lists the rest as pending (the one step left, the person's). `dry_run` writes nothing."""
     ran: list[dict] = []
     pending: list[str] = []
     done: dict[str, dict] = {}
-    for row in rows:
+    for row in ROWS if rows is None else rows:      # read at the call: the list is the module's, not a default's copy
         for profile in profiles:
             try:
                 found = row.find(profile)
@@ -145,6 +150,10 @@ def run(profiles: list[Path], *, unattended: bool = False, dry_run: bool = False
                 say(f"  {profile.name}: {row.id}: could not check ({str(exc)[:100]})")
                 continue
             if not found:
+                continue
+            if found.startswith(CURRENT):
+                if not unattended:
+                    say(f"  {profile.name}: {found[len(CURRENT):]}")
                 continue
             if unattended and not row.unattended_safe:
                 pending.append(f"`emporia agent refresh {profile.name}` ({row.id}: {found})")

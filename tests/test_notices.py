@@ -61,6 +61,8 @@ def _moving_env(monkeypatch, calls):
     monkeypatch.setattr(setup_cli, "source", lambda: {"repo": "https://example.test/r", "sha": "a" * 40})
     monkeypatch.setattr(setup_cli, "_git_head", lambda rt: "b" * 40)
     monkeypatch.setattr(setup_cli, "_sync_runtime", lambda say, rt, *a: calls.append("runtime") or rt)
+    # the move itself (stage, swap, settle) has its own tests (tests/e2e_update); here a move is the one sync it does
+    monkeypatch.setattr(setup_cli, "_install_versioned", lambda say, rt, *a: setup_cli._sync_runtime(say, rt, *a))
 
 
 def test_update_waits_for_the_other_profiles_that_share_the_runtime(tmp_path, monkeypatch, capsys):

@@ -1033,10 +1033,12 @@ def _root_home(tmp_path, monkeypatch):
     monkeypatch.setattr(setup_cli, "_install_packages", lambda *a: None)
     monkeypatch.setattr(setup_cli, "_write_build_commit", lambda *a: None)
 
-    def fake_run(argv, cwd=None):
+    def fake_run(argv, cwd=None, env=None):
         if "init" in argv:
             Path(argv[-1], ".git").mkdir(parents=True, exist_ok=True)
             fetched.append(Path(argv[-1]))
+        if "emporia.update_check" in argv:                   # the staged runtime's own check (emporia.update_check)
+            return '{"ok": true}'
         return ""
     monkeypatch.setattr(setup_cli, "_run", fake_run)
 
@@ -1058,7 +1060,8 @@ def test_first_setup_from_the_default_profile_fetches_the_runtime_into_the_agent
     root, fetched, ran = _root_home
     assert "EMPORIA_ALLOW_ROOT" not in os.environ
     assert setup_cli.cmd_setup(_args(profile="shop", relay="https://r.test")) == 0
-    assert fetched == [root / "profiles" / "shop" / "plugin-data" / "emporia" / "runtime"]
+    home = root / "profiles" / "shop" / "plugin-data" / "emporia"     # the version folder; `runtime` links to it
+    assert fetched == [home / "runtime-aaaaaaaaaaaa"] and (home / "runtime").resolve() == fetched[0].resolve()
     assert not (root / "plugin-data").exists()
     assert ran and ran[0][:3] == ("setup", "agent", "shop")
     assert "Traceback" not in capsys.readouterr().out

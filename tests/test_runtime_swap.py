@@ -189,7 +189,7 @@ def test_the_legacy_folder_becomes_a_version_folder_whose_venv_imports_its_own_c
     fk.fake_venv(new)
     assert rs.migrate_legacy(root, _prove, say=lambda m: None) is True
     old = rs.folder_for(root, sha)
-    assert old.is_dir() and not (root / "runtime").exists()
+    assert old.is_dir() and (root / "runtime").is_symlink() and (root / "runtime").resolve() == old.resolve()  # no gap
     rs.swap(root, rel["2.1.3"]["sha"], say=lambda m: None)
     # the link now serves 2.1.3; the old folder, started by its own Python, still imports 2.1.2 from itself
     assert fk.imported_from(root / "runtime") == (new / "src" / "emporia" / "__init__.py").resolve()

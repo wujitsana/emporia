@@ -496,7 +496,7 @@ def verify_checkout(folder: Path, sha: str, tree: str, run: Callable[..., str]) 
     def git(*args: str) -> str:
         try:
             return run(["git", "-C", str(folder), *args]).strip()
-        except Exception:                       # an unreadable repository answers like a wrong one
+        except Exception:  # noqa: BLE001 — the injected run raises its own error types; an unreadable repository answers like a wrong one
             return ""
     head = git("rev-parse", "HEAD")
     if head != sha:
