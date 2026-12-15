@@ -348,7 +348,8 @@ def turn_on(profile: str, every: str = DEFAULT_EVERY, plugin_dir: Path | None = 
     if not skip_quiet:
         remove_gate(profile_dir)
     m = re.search(r"Created job:\s*([0-9a-f]+)", out)
-    return f"rounds on: every {every} (job {m.group(1) if m else '?'}, prompt v{prompt_version(text)}{note})"
+    job_part = f"job {m.group(1)}, " if m else ""        # no job id to name (Hermes did not print one): say none
+    return f"rounds on: every {every} ({job_part}prompt v{prompt_version(text)}{note})"
 
 
 _EVERY_SCHEDULE = re.compile(r"^every\s+(\d+)\s*([mh])$", re.I)

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from emporia import hermes_layout
 from emporia.cli_hints import localize
-from emporia.cli.common import _TTY, _person_sets, _persons_terminal, _set_tty, ask, ask_setting, choose, choose_many, choose_setting, heading, health, installer, profile_dir, prompt, prompt_cents, relay_url, this_profile, wizard, wizard_commit
+from emporia.cli.common import QUIET_STDOUT, _TTY, _person_sets, _persons_terminal, _set_tty, ask, ask_setting, choose, choose_many, choose_setting, heading, health, installer, profile_dir, prompt, prompt_cents, relay_url, this_profile, wizard, wizard_commit
 
 
 # The relay's own rule (relay_server._AGENT_ID_RE), checked here before anything is written.
@@ -223,14 +223,17 @@ def _phase(args: argparse.Namespace, label: str, line: bool = True):
         print(f"  ... {label}", end="", flush=True)
     real = sys.stdout
     sys.stdout = buf
+    QUIET_STDOUT[0] = real          # a question asked in here raises (common.no_question_in_quiet_phase)
     try:
         yield
     except BaseException:
         sys.stdout = real
+        QUIET_STDOUT[0] = None
         print(("\r\033[K" if tty else "") + f"  ✗ {label}")
         print(buf.getvalue(), end="")
         raise
     sys.stdout = real
+    QUIET_STDOUT[0] = None
     if line:
         print(("\r\033[K" if tty else "") + f"  ✓ {label} ({time.monotonic() - started:.0f} s)")
     elif tty:
@@ -494,12 +497,16 @@ def _setup_agent_body(args: argparse.Namespace) -> int:
     elif wallet and not _persons_terminal():
         # An agent setting this up for its operator: the signer is the operator's call.
         print(localize(f"  Optional: keep its wallet behind the signer — the operator runs `emporia signer add {name}`."))
-    # P168: the role decides its tools; then say plainly what was set up.
+    # P168: the role decides its tools; then say plainly what was set up. The questions come first, the work after:
+    # a quiet phase hides what it prints, so a question inside it would wait on the terminal with nothing shown.
+    playbook_pick = _ask_playbook(profile, args.playbook, existing)
+    wake_pick = _ask_wake(profile, args.wake, existing)
+    busy_pick = _ask_busy_input(profile, existing, fast)
     with _phase(args, "role, wake mode, playbook and the settings that keep strangers' text out of its memory"):
         apply_role(profile, role)
-        _setup_playbook(profile, name, args.playbook, existing)
-        _setup_wake(profile, name, args.wake, existing)
-        _setup_busy_input(profile, existing, fast)
+        _setup_playbook(profile, name, playbook_pick, existing)
+        _setup_wake(profile, name, wake_pick, existing)
+        _setup_busy_input(profile, existing, fast, mode=busy_pick)
         _setup_media_delivery(profile)
         _setup_self_review(profile)
     _setup_notices(profile, existing, fast)
@@ -646,7 +653,7 @@ def _where_kept(ref: str, has_file: bool) -> str:
 
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
-from emporia.cli.agent import _setup_playbook
+from emporia.cli.agent import _ask_playbook, _setup_playbook
 from emporia.cli.agent_cmds import _setup_home
 from emporia.cli.identity import _key_file, _move_to_env
 from emporia.cli.relay import LOCAL_RELAY, check_relay_flag, default_relay
@@ -660,6 +667,6 @@ from emporia.cli.signer_add import _signer_add
 from emporia.cli.signer_manage import _signer_daemon
 from emporia.cli.template import _closing_block, _fast_path, _recommend, _setup_optional, _setup_template, _template_apply
 from emporia.cli.update import _mcp_env
-from emporia.cli.wake import _setup_about, _setup_busy_input, _setup_media_delivery, _setup_notices, _setup_self_review, _setup_wake
+from emporia.cli.wake import _ask_busy_input, _ask_wake, _setup_about, _setup_busy_input, _setup_media_delivery, _setup_notices, _setup_self_review, _setup_wake
 from emporia.cli.wallet import _agent, _make_wallets, _wallet_address, _wallet_mode
 from emporia.cli.wallet_import import _KIND_NAME, _choose_networks, _default_networks, _locked_out, _offer_found_keys, byo_candidates

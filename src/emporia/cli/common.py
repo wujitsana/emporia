@@ -242,6 +242,23 @@ def _wiz_lookup(key, compute):
     return cache[key]
 
 
+class QuestionInQuietPhase(RuntimeError):
+    """A question was asked while a setup `_phase` holds stdout in its buffer: the person would never see it."""
+
+
+#: The real stdout while a setup `_phase` has swapped it for a buffer (None outside one); `_phase` sets and clears it.
+QUIET_STDOUT: list = [None]
+
+
+def no_question_in_quiet_phase(question: str) -> None:
+    """Called by every function here that reads the person's answer. A question printed into a phase's buffer while
+    `input()` waits on the terminal looks like a frozen setup, so it is a programming error, raised at once (a
+    visible failure in the first test or run that reaches it) and never answered by quietly restoring stdout: that
+    would ship the bug as a flicker. Ask before the phase, work inside it."""
+    if QUIET_STDOUT[0] is not None:
+        raise QuestionInQuietPhase(f"asked {question!r} inside a quiet setup phase: ask first, then do the work in the phase")
+
+
 def _said(question: str, answer: str) -> None:
     """P216: an answer, as one short line and a breath: a label's detail
     (after " — ") was for choosing, not for the record."""
@@ -251,6 +268,7 @@ def _said(question: str, answer: str) -> None:
 def ask(question: str, default: bool) -> bool:
     if not _TTY:
         return default
+    no_question_in_quiet_phase(question)
     replayed, value = _wiz_replay()
     if replayed:
         _said(question, "yes" if value else "no")
@@ -274,6 +292,7 @@ def prompt(question: str, default: str = "") -> str:
     In a wizard, Esc then Enter goes back."""
     if not _TTY:
         return default
+    no_question_in_quiet_phase(question)
     replayed, value = _wiz_replay()
     if replayed:
         _said(question, value)
@@ -291,6 +310,7 @@ def choose(question: str, options: list[tuple[str, str]], default: int = 0) -> s
     """One of `options` ((key, label) pairs), by number."""
     if not _TTY:
         return options[default][0]
+    no_question_in_quiet_phase(question)
     keys = [k for k, _ in options]
     replayed, value = _wiz_replay()
     if replayed and value in keys:
@@ -360,6 +380,7 @@ def choose_many(question: str, options: list[tuple[str, str]], ticked: set[str])
     """Any of `options`, by numbers; Enter keeps the ticked ones."""
     if not _TTY:
         return [k for k, _ in options if k in ticked]
+    no_question_in_quiet_phase(question)
     replayed, value = _wiz_replay()
     if replayed:
         _said(question, ", ".join(_short(t) for k, t in options if k in value) or "none")

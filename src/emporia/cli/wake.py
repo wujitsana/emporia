@@ -192,41 +192,61 @@ def cmd_features(args: argparse.Namespace) -> int:
     return 0
 
 
-def _setup_wake(profile: Path, name: str, chosen: str, existing: bool) -> None:
-    """setup's wake question: a new agent is asked (direct first); an existing one keeps its own
-    unless --wake says otherwise; without a terminal a new agent gets the default, written down."""
+def _ask_wake(profile: Path, chosen: str, existing: bool) -> str:
+    """setup's wake question, asked and not written: the mode to write ("" writes nothing). A new agent is asked
+    (direct first); an existing one keeps its own unless --wake says otherwise; without a terminal a new agent gets
+    the default. Asking again with the answer as `chosen` asks nothing."""
     from emporia import wake as W
     current = installer().harvest_env(profile).get(W.SETTING, "")
     if not chosen and existing and current:
-        return
+        return ""
     if not chosen and not _TTY:
-        chosen = "" if existing else W.DEFAULT
-    elif not chosen:
+        return "" if existing else W.DEFAULT
+    if not chosen:
         heading("Who can start a turn for it?", "Which events start your agent's turns on their own (each one costs a model turn).")
         chosen = choose_setting("wake")
+    return chosen
+
+
+def _setup_wake(profile: Path, name: str, chosen: str, existing: bool) -> None:
+    """Write setup's wake mode (`_ask_wake` decides it; setup asks first and writes inside its quiet phase)."""
+    from emporia import wake as W
+    chosen = _ask_wake(profile, chosen, existing)
     if chosen:
         merge_env_file(profile / ".env", {W.SETTING: chosen})
 
 
-def _setup_busy_input(profile: Path, existing: bool, fast: bool) -> None:
-    """setup's busy-input question: what Hermes does when a second event arrives while a turn runs. Written to this
-    agent profile's own config.yaml (`display.busy_input_mode`; the profile setup is working on, never another).
-    A profile that already names a mode keeps it. Recommended: queue (the all-yes path and a new profile without a
-    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so.
-    `ask=False` (`emporia rounds on`: turns nobody reads, on strangers' text) never asks: a profile that names no
-    value gets the recommended one, off."""
+def _ask_busy_input(profile: Path, existing: bool, fast: bool) -> str:
+    """The mode `_setup_busy_input` writes, asked and not written ("" = leave the profile alone)."""
     inst = installer()
     path = profile / "config.yaml"
     config = inst.load_yaml(path) if path.exists() else {}
     display = config.get("display") if isinstance(config.get("display"), dict) else {}
     if str(display.get("busy_input_mode") or "").strip():
-        return
+        return ""
     if _TTY:
         heading("Busy input", "What Hermes does when a second event arrives while the agent's turn is running.")
-        mode = choose_setting("busy_input")
-    elif fast or not existing:
-        mode = "queue"
-    else:
+        return choose_setting("busy_input")
+    return "queue" if fast or not existing else ""
+
+
+def _setup_busy_input(profile: Path, existing: bool, fast: bool, mode: str | None = None) -> None:
+    """setup's busy-input question (`mode`: the answer `_ask_busy_input` gave, when setup asked before its quiet
+    phase): what Hermes does when a second event arrives while a turn runs. Written to this
+    agent profile's own config.yaml (`display.busy_input_mode`; the profile setup is working on, never another).
+    A profile that already names a mode keeps it. Recommended: queue (the all-yes path and a new profile without a
+    terminal take it); an existing profile without a terminal is left alone, and `emporia doctor` says so.
+    `ask=False` (`emporia rounds on`: turns nobody reads, on strangers' text) never asks: a profile that names no
+    value gets the recommended one, off."""
+    if mode is None:
+        mode = _ask_busy_input(profile, existing, fast)
+    if not mode:
+        return
+    inst = installer()
+    path = profile / "config.yaml"
+    config = inst.load_yaml(path) if path.exists() else {}
+    display = config.get("display") if isinstance(config.get("display"), dict) else {}
+    if str(display.get("busy_input_mode") or "").strip():
         return
     display["busy_input_mode"] = mode
     config["display"] = display

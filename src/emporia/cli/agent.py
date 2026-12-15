@@ -233,16 +233,25 @@ def _show_playbook(name: str, pb) -> None:
           " --unattended-spend-cents N)")
 
 
-def _setup_playbook(profile: Path, name: str, chosen: str, existing: bool) -> None:
-    """P297: setup's question. A new agent is asked (custom first: its own instructions
-    decide); an existing one keeps its playbook unless --playbook says otherwise."""
-    from emporia import playbook as P
+def _ask_playbook(profile: Path, chosen: str, existing: bool) -> str:
+    """P297: setup's question, asked and not written ("" writes nothing). A new agent is asked (custom first: its own
+    instructions decide); an existing one keeps its playbook unless --playbook says otherwise. Asking again with the
+    answer as `chosen` asks nothing."""
     current = installer().harvest_env(profile).get("EMPORIA_PLAYBOOK", "")
     if not chosen and (existing and current or not _TTY):
-        return
+        return ""
     if not chosen:
         heading("Any extra limits on what it does alone?", "Games, selling, buying. Never its style.")
         chosen = choose_setting("playbook")
+    return chosen
+
+
+def _setup_playbook(profile: Path, name: str, chosen: str, existing: bool) -> None:
+    """Write setup's playbook (`_ask_playbook` decides it; setup asks first and writes inside its quiet phase)."""
+    from emporia import playbook as P
+    chosen = _ask_playbook(profile, chosen, existing)
+    if not chosen:
+        return
     merge_env_file(profile / ".env", {"EMPORIA_PLAYBOOK": chosen, **{var: "" for var in P.SETTINGS}})
 
 

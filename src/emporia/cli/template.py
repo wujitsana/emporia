@@ -175,6 +175,7 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
         picked_features = [n for n in picked if n in F.OPTIONAL]
         if "rounds" in picked:
             every = choose_setting("rounds")
+            args.rounds_asked = True          # the cost line above the list said what rounds cost
         else:
             say_off = True
     elif _TTY:
@@ -210,7 +211,8 @@ def _setup_optional(profile: Path, name: str, args: argparse.Namespace, existing
     try:
         print("  " + R.turn_on(this_profile_name(profile), every, profile_dir=profile, skip_quiet=None,
                                template=getattr(args, "template_key", "")))
-        print("  " + R.estimate(every))
+        if not getattr(args, "rounds_asked", False):      # asked: the step that asked has said what it costs
+            print("  " + R.estimate(every))
     except R.RoundsError as e:
         print(f"  Rounds were not set up: {e}")
         print(localize(f"  Later, once Hermes is there: emporia rounds on --every {every}"))
@@ -246,6 +248,7 @@ def _recommend(args: argparse.Namespace, existing: bool, profile: Path | None = 
     args.rounds_recommended = False
     if not args.rounds:                          # what it costs in tokens is the person's call, even on this path
         args.rounds = _ask_rounds(_current_rounds(profile) if existing and profile is not None else None)
+        args.rounds_asked = True                 # the Model use step said what rounds cost; nothing repeats it
     args.register = True if not args.register else args.register
 
 
@@ -308,7 +311,9 @@ def _closing_block(profile: Path, name: str, role: str, args: argparse.Namespace
         print(localize(line))
     from emporia import desktop_control as _dc
     print("  " + _dc.doctor_line(_dc.detection(profile))[1])        # which desktop-control tools are on, what is refused
-    if rounds:
+    if rounds and not getattr(args, "rounds_asked", False):
+        # Asked: the Model use step said what rounds cost, on whose account, and the Rounds row above says how to turn
+        # them off. Said here only when a flag chose them and no step did.
         from emporia import rounds as R
         print("\n  " + localize(f"Rounds are on: the agent takes a model turn every {rounds}, on your account. "
                                 f"{R.estimate(rounds).split(': ', 1)[1]} Turn them off: emporia rounds off"))
