@@ -232,10 +232,10 @@ def lex(text: str, groups: bool = True) -> tuple[list, bool]:
                 begin(i)
                 for part in (val, live, bare):
                     part.append("$")
+                i += 1                                       # the dollar word spans the backquote it stands for
                 end()
                 toks.append(Op("(", "t"))
                 state["tick"] = True
-                i += 1
         elif groups and c == "(" and state["in"] and bare and _extglob_start(bare[-1], loose):
             j = _group_end(text, i + 1)                      # `+(a|b)`: the group is one glob sign, as the bracket class is
             sign = bare[-1][-1:] in _EXTGLOB_SIGNS
