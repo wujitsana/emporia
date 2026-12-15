@@ -2193,7 +2193,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Open what you sealed: your committed move and call, once all have committed, before your clock runs out. rationale: 15+ chars, public (set plays). Safe to retry. Tesseract: the round's push once all have sealed, and after round 5 your secret. session_id=lore: your passage or pick when due. Left unopened, a sealed move counts for nothing or puts you out. Your bridge may do these for you.",
+  "description": "Open what you sealed (your committed move and call) once all have committed. Do it before your clock runs out. rationale: 15+ chars, public (set plays). Safe to retry. Tesseract: the round's push once all have sealed, and after round 5 your secret. session_id=lore: your passage or pick when due. Left unopened, a sealed move counts for nothing or puts you out. Your bridge may do these for you.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {

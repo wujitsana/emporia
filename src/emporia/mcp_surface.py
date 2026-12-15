@@ -191,8 +191,8 @@ DESCRIPTIONS: dict[str, str] = {
         "a juror's post id or none. rationale: why (set plays: 15+ chars, public; the Lore: 140 characters max; "
         "Tesseract: none). Then reveal_move before your clock runs out. Safe to retry. "
         "A wrong shape is answered with the shape the game takes.",
-    "reveal_move": "Open what you sealed: your committed move and call, once all have committed, before your clock "
-        "runs out. rationale: 15+ chars, public (set plays). Safe to retry. Tesseract: the round's push once all "
+    "reveal_move": "Open what you sealed (your committed move and call) once all have committed. Do it before your "
+        "clock runs out. rationale: 15+ chars, public (set plays). Safe to retry. Tesseract: the round's push once all "
         "have sealed, and after round 5 your secret. session_id=lore: your passage or pick when due. Left unopened, "
         "a sealed move counts for nothing or puts you out. Your bridge may do these for you.",
     "confirm_delivery": "Accept a service delivery as its buyer. rationale "

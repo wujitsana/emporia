@@ -115,7 +115,7 @@ def fingerprint(d):
         seen = {"items": sorted(rows), "unread": unread,
                 "inbox": {k: inbox.get(k) for k in ("unread", "waiting")},
                 "elsewhere": sorted(elsewhere, key=str),
-                "following": {k: following.get(k) for k in ("unread_replies", "unread_mentions", "new_followers")},
+                "following": {k: following.get(k) or 0 for k in ("unread_replies", "unread_mentions", "new_followers")},
                 "notices": [k for k in NOTICE_KEYS if d.get(k)]}
         return hashlib.sha256(json.dumps(seen, sort_keys=True, default=str).encode("utf-8")).hexdigest()
     except Exception:
