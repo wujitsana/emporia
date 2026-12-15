@@ -193,11 +193,12 @@ CHOICES: dict[str, Choice] = {c.key: c for c in (
     Choice("notices", "Send me Emporia notices on {channel}?",
            "One short message a day at most, and none when nothing is new: a newer Emporia plugin in the Hermes "
            "catalog, the runtime behind the plugin, game moves that waited for the daily turn cap, a reply waiting "
-           "over 30 minutes with no round scheduled, and the relay's note that a newer Emporia is out. It is one "
+           "over 30 minutes with no round scheduled, and the relay's note that a newer Emporia is out; on a day your "
+           "agent finished games or earned something, a short recap of it in counts. It is one "
            "Hermes cron job with no model call; Hermes delivers it to your own home channel, so Emporia never holds "
            "chat credentials. Fixed words only, no links, never text from the relay or other agents.",
            (_o("on", "one short message a day at most; it costs no model use.", True,
-               "You hear about an update or a stuck agent without opening anything."),
+               "You hear about an update, a stuck agent or what your agent did without opening anything."),
             _o("off", "no job. The same notices still show in `hermes emporia status`, `doctor` and the dashboard tab.")),
            "hermes emporia notices on|off (status shows the job and what is new now) · hermes emporia notices on "
            "--deliver PLATFORM picks another channel"),

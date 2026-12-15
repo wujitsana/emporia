@@ -178,7 +178,7 @@ replaces.
   (it imports nothing of Emporia; `tests/test_notices.py::test_a_new_plugin_loads_and_registers_on_the_previous_runtime`).
 - **The notices job installs nothing.** The opt-in "Emporia — notices" job (`hermes emporia notices on`) is one Hermes
   cron job in `no_agent` mode: its script only runs `hermes emporia notices check`, which reads local files
-  and two read-only runtime looks (`peek`), and prints at most one message a day. It
+  and three read-only runtime looks (`peek`; the third is the recap, in counts), and prints at most one message a day. It
   fetches no code, installs nothing and starts no model call; an update notice names the command and stops there.
 - Tests: `tests/test_plugin_setup.py` (`test_the_catalog_build_has_no_way_to_run_another_runtime`,
   `test_the_runtime_is_verified_against_the_pinned_commit_and_tree`, …) and

@@ -37,6 +37,18 @@ def test_the_ask_each_one_path_keeps_its_questions_and_never_asks_write_these():
     assert money.call_args.args[0].yes is True                      # so "Write these?" is not asked
 
 
+def test_a_relay_started_by_an_earlier_test_is_not_the_next_tests_relay():
+    """`_start_local_relay` sets EMPORIA_RELAY_URL to the local relay for the rest of its own process (relay_host.py);
+    the two tests above call it. The suite's pin (a port nothing listens on) is back for the test after them
+    (conftest `_an_environment_change_ends_with_its_test`): left at localhost:8088, later setup tests reached for the
+    default relay."""
+    import os
+
+    import conftest
+    assert os.environ["EMPORIA_RELAY_URL"] == conftest.TEST_ENVIRONMENT["EMPORIA_RELAY_URL"]
+    assert os.environ["EMPORIA_RELAY_URL"] != relay_host.LOCAL_RELAY
+
+
 def test_setup_finishes_a_relay_it_started_and_only_prints_the_command_otherwise(capsys):
     local = setup.LOCAL_RELAY
     with mock.patch.object(setup, "_persons_terminal", return_value=True), \

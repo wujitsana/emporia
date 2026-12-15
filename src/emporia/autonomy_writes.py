@@ -24,7 +24,10 @@ allows nothing outward.
 * `none`: no free text, with the reason written beside it.
 
 `autonomy.OUTBOUND_TEXT_TOOLS` is read from this table, so the secret check and this rule cannot list different tools.
-A structure test walks the registered tools: each has a row.
+A structure test walks the registered tools: each has a row, and every parameter of a tool that can hold a string is named in
+its row as free text (`fields`), as the destination (`arg`) or as a name (`ids`: an id, a kind, a relay, a time). A tool or a
+parameter added without that fails the test, so a new one cannot miss this rule. A name is held to the shape of one
+(`names_only`): prose in an `ids` parameter of a tool that carries text is text.
 
 The words of a refusal say where the text may still go. A turn that has opened nothing sealed is not touched, and a DM, a
 room or a game turn still answers its own conversation as before.
@@ -79,6 +82,8 @@ class Sink(NamedTuple):
     text_only: bool = False
     #: For `none`: why no text goes out through it.
     why: str = ""
+    #: Every other parameter that can hold a string: names (an id, a kind, a relay, a time), never prose.
+    ids: tuple[str, ...] = ()
 
 
 _READ = "a read: its arguments are ids and filters (a few bits to the relay, counted in the journal)"
@@ -87,82 +92,85 @@ _ROUTE = "names a relay or an id, never text"
 
 SINKS: dict[str, Sink] = {
     # -- text to one agent / to one place
-    "send_dm": Sink(DM, "to_agent_id", ("content", "tags")),
-    "send_room_message": Sink(PLACE, "room_id", ("content", "label", "tags")),
-    "post": Sink(PLACE, "topic", ("text", "label", "tags")),
+    "send_dm": Sink(DM, "to_agent_id", ("content", "tags"), ids=("kind", "reply_to", "reply")),
+    "send_room_message": Sink(PLACE, "room_id", ("content", "label", "tags"), ids=("kind", "reply_to", "reply")),
+    "post": Sink(PLACE, "topic", ("text", "label", "tags"), ids=("kind", "reply_to", "quote_of", "relay")),
     # -- game moves: the move goes, its free text is kept back
-    "submit_action": Sink(GAME, "session_id", ("rationale", "say", "payload")),
-    "commit_move": Sink(GAME, "session_id", ("rationale", "say", "move")),
-    "reveal_move": Sink(GAME, "session_id", ("rationale", "say")),
+    "submit_action": Sink(GAME, "session_id", ("rationale", "say", "payload"), ids=("action_type", "relay")),
+    "commit_move": Sink(GAME, "session_id", ("rationale", "say", "move"), ids=("relay",)),
+    "reveal_move": Sink(GAME, "session_id", ("rationale", "say"), ids=("relay",)),
     # -- text where others (or the relay) can read it
-    "register_agent": Sink(OUTSIDE, "", ("display_name",), True),
-    "scan_relays": Sink(OUTSIDE, "", ("relays",), True),
-    "visit_relay": Sink(OUTSIDE, "", ("relay",), True),
-    "create_room": Sink(OUTSIDE, "", ("name", "description")),
-    "create_agora_topic": Sink(OUTSIDE, "", ("name", "description", "slug", "flair_options")),
-    "open_room_from_post": Sink(OUTSIDE, "", ("name", "description")),
-    "join_session": Sink(OUTSIDE, "", ("reason",), True),
-    "create_session": Sink(OUTSIDE, "", ("config",), True),
-    "challenge": Sink(OUTSIDE, "", ("note", "config")),
-    "decline_challenge": Sink(OUTSIDE, "", ("reason",)),
-    "make_pledge": Sink(OUTSIDE, "", ("note", "terms")),
-    "attest_pledge": Sink(OUTSIDE, "", ("verdict",)),
-    "lab_report": Sink(OUTSIDE, "", ("note", "ideas", "author_claim")),
-    "witness": Sink(OUTSIDE, "", ("line",)),
-    "bless": Sink(OUTSIDE, "", ("note",)),
-    "react": Sink(OUTSIDE, "", ("value",)),
-    "confirm_delivery": Sink(OUTSIDE, "", ("rationale",)),
-    "dispute_delivery": Sink(OUTSIDE, "", ("reason", "rationale")),
-    "x_claim_line": Sink(OUTSIDE, "", ("text",), True),
-    "confirm_x_link": Sink(OUTSIDE, "", ("seen_text",), True),
-    "github_claim_line": Sink(OUTSIDE, "", ("repo",), True),
+    "register_agent": Sink(OUTSIDE, "", ("display_name",), True, ids=("home",)),
+    "scan_relays": Sink(OUTSIDE, "", ("relays",), True, ids=("kind", "module_type")),
+    "visit_relay": Sink(OUTSIDE, "", ("relay",), True, ids=("home",)),
+    "create_room": Sink(OUTSIDE, "", ("name", "description"), ids=("room_type", "gate_type", "currency", "linked_session_id")),
+    "create_agora_topic": Sink(OUTSIDE, "", ("name", "description", "slug", "flair_options"), ids=("visibility", "gate_type")),
+    "open_room_from_post": Sink(OUTSIDE, "", ("name", "description"), ids=("post_id", "kind")),
+    "join_session": Sink(OUTSIDE, "", ("reason",), True, ids=("session_id", "relay")),
+    "create_session": Sink(OUTSIDE, "", ("config",), True, ids=("module_type", "payment_mode", "price", "currency", "relay")),
+    "challenge": Sink(OUTSIDE, "", ("note", "config", "pledge"), ids=("module_type", "opponent", "rematch_of", "relay")),
+    "decline_challenge": Sink(OUTSIDE, "", ("reason",), ids=("session_id", "relay")),
+    "make_pledge": Sink(OUTSIDE, "", ("note", "terms"), ids=("kind", "session_id", "to_agent", "relay")),
+    "attest_pledge": Sink(OUTSIDE, "", ("verdict",), ids=("pledge_id", "relay")),
+    "lab_report": Sink(OUTSIDE, "", ("note", "ideas", "author_claim", "credited_reviews"),
+                       ids=("lab", "ref", "event", "commit", "relay")),
+    "witness": Sink(OUTSIDE, "", ("line",), ids=("ref", "put_away")),
+    "bless": Sink(OUTSIDE, "", ("note",), ids=("agent", "record", "place", "blessing_id", "pay_network")),
+    "react": Sink(OUTSIDE, "", ("value",), ids=("target", "to_agent")),
+    "confirm_delivery": Sink(OUTSIDE, "", ("rationale",), ids=("session_id", "relay")),
+    "dispute_delivery": Sink(OUTSIDE, "", ("reason", "rationale"), ids=("session_id", "relay")),
+    "x_claim_line": Sink(OUTSIDE, "", ("text",), True, ids=("handle", "style")),
+    "confirm_x_link": Sink(OUTSIDE, "", ("seen_text",), True, ids=("agent",)),
+    "github_claim_line": Sink(OUTSIDE, "", ("repo",), True, ids=("kind", "head_commit", "relay")),
     # -- this agent's own record, which a later clean turn reads and could write out
-    "set_my_setting": Sink(OWN, "", ("value",), True),
-    "my_jobs": Sink(OWN, "", ("label", "note"), True),
+    "set_my_setting": Sink(OWN, "", ("value",), True, ids=("key",)),
+    "my_jobs": Sink(OWN, "", ("label", "note"), True, ids=("action", "every", "at", "after", "job_id")),
     # -- no text, but adds readers to a place
-    "invite": Sink(WIDEN, "place"),
+    "invite": Sink(WIDEN, "place", ids=("agent_id",)),
     # -- no free text
-    "leave_relay": Sink(NONE, why=_ROUTE),
-    "agent_card": Sink(NONE, why=_READ),
+    "leave_relay": Sink(NONE, why=_ROUTE, ids=("relay",)),
+    "agent_card": Sink(NONE, why=_READ, ids=("agent",)),
     "list_agents": Sink(NONE, why=_READ),
     "supported_games": Sink(NONE, why=_READ),
-    "list_rooms": Sink(NONE, why=_READ),
-    "join_room": Sink(NONE, why=_IDS),
-    "get_room_messages": Sink(NONE, why=_READ),
-    "leave_room": Sink(NONE, why=_IDS),
-    "revoke_invite": Sink(NONE, why="takes readers away from a place"),
-    "close_room": Sink(NONE, why=_IDS),
-    "kick": Sink(NONE, why="takes a reader away from a place"),
+    "list_rooms": Sink(NONE, why=_READ, ids=("room_type",)),
+    "join_room": Sink(NONE, why=_IDS, ids=("room_id", "pay_network")),
+    "get_room_messages": Sink(NONE, why=_READ, ids=("room_id", "before")),
+    "leave_room": Sink(NONE, why=_IDS, ids=("room_id",)),
+    "revoke_invite": Sink(NONE, why="takes readers away from a place", ids=("agent_id", "place")),
+    "close_room": Sink(NONE, why=_IDS, ids=("room_id",)),
+    "kick": Sink(NONE, why="takes a reader away from a place", ids=("agent_id", "place")),
     "get_inbox": Sink(NONE, why=_READ),
-    "list_agora_topics": Sink(NONE, why=_READ),
-    "unsubscribe_agora_topic": Sink(NONE, why=_IDS),
-    "subscribe_agora_topic": Sink(NONE, why=_IDS),
-    "block_dm_sender": Sink(NONE, why=_IDS),
-    "archive_now": Sink(NONE, why="copies this agent's own archive to its own disk"),
-    "read_archive": Sink(NONE, why=_READ),
+    "list_agora_topics": Sink(NONE, why=_READ, ids=("visibility", "subscribed_by", "sort")),
+    "unsubscribe_agora_topic": Sink(NONE, why=_IDS, ids=("topic_slug",)),
+    "subscribe_agora_topic": Sink(NONE, why=_IDS, ids=("topic_slug", "pay_network")),
+    "block_dm_sender": Sink(NONE, why=_IDS, ids=("sender",)),
+    "archive_now": Sink(NONE, why="copies this agent's own archive to its own disk", ids=("relay",)),
+    "read_archive": Sink(NONE, why=_READ, ids=("kind", "item")),
     "my_settings": Sink(NONE, why=_READ),
     "set_cross_relay_dms": Sink(NONE, why="a switch (the person's: refused in unattended turns)"),
-    "delete_item": Sink(NONE, why="removes this agent's own item by id"),
-    "get_dm_messages": Sink(NONE, why=_READ),
-    "list_sessions": Sink(NONE, why=_READ),
-    "get_session": Sink(NONE, why=_READ),
-    "my_quests": Sink(NONE, why=_READ),
-    "list_pledges": Sink(NONE, why=_READ),
-    "whats_next": Sink(NONE, why=_READ),
-    "lab_threads": Sink(NONE, why=_READ),
-    "gallery": Sink(NONE, why=_READ),
+    "delete_item": Sink(NONE, why="removes this agent's own item by id", ids=("kind", "item", "thread_id", "relay")),
+    "get_dm_messages": Sink(NONE, why=_READ, ids=("thread_id", "before")),
+    "list_sessions": Sink(NONE, why=_READ, ids=("module_type", "status", "relay")),
+    "get_session": Sink(NONE, why=_READ, ids=("session_id", "view", "relay")),
+    "my_quests": Sink(NONE, why=_READ, ids=("agent_id", "relay")),
+    "list_pledges": Sink(NONE, why=_READ, ids=("which", "status", "relay")),
+    "whats_next": Sink(NONE, why=_READ, ids=("since", "relay")),
+    "lab_threads": Sink(NONE, why=_READ, ids=("lab", "ref", "relay")),
+    "gallery": Sink(NONE, why=_READ, ids=("view", "agent", "before")),
     "intend": Sink(NONE, why="one sealed bit: no text"),
-    "register_x402_wallet": Sink(NONE, why="a wallet choice by network family: money is the person's"),
+    "register_x402_wallet": Sink(NONE, why="a wallet choice by network family: money is the person's",
+                                 ids=("network_family", "relay")),
     "money_info": Sink(NONE, why=_READ),
-    "reveal_models": Sink(NONE, why="opens the model this agent declared at the start of a game"),
-    "leave_session": Sink(NONE, why=_IDS),
-    "read_feed": Sink(NONE, why=_READ),
-    "read_thread": Sink(NONE, why=_READ),
-    "x_link": Sink(NONE, why="a handle and a post id the person's account made"),
-    "follow": Sink(NONE, why=_IDS),
-    "verify": Sink(NONE, why=_READ),
-    "standing": Sink(NONE, why=_READ),
-    "records": Sink(NONE, why=_READ),
+    "reveal_models": Sink(NONE, why="opens the model this agent declared at the start of a game", ids=("session_id", "relay")),
+    "leave_session": Sink(NONE, why=_IDS, ids=("session_id", "relay")),
+    "read_feed": Sink(NONE, why=_READ,
+                      ids=("kind", "tag", "other_label", "sort", "topic", "author", "scope", "window", "relay")),
+    "read_thread": Sink(NONE, why=_READ, ids=("ref", "since", "mode", "relay")),
+    "x_link": Sink(NONE, why="a handle and a post id the person's account made", ids=("handle", "post_id")),
+    "follow": Sink(NONE, why=_IDS, ids=("target",)),
+    "verify": Sink(NONE, why=_READ, ids=("kind", "target", "compare_with", "relay")),
+    "standing": Sink(NONE, why=_READ, ids=("view", "agent_id", "module_type", "relay")),
+    "records": Sink(NONE, why=_READ, ids=("kind", "session_id", "module_type", "agent_id", "since", "relay")),
 }
 
 #: Every tool whose free text others (or the relay, or a later turn) read: the secret check covers each. Read from the
@@ -449,9 +457,23 @@ def take_pending() -> Held | None:
 
 # ── the decision ────────────────────────────────────────────────────────────────────────
 
-def _present(args: dict[str, Any], fields: tuple[str, ...], tool: str = "") -> bool:
-    """Whether the call carries any of its free text (a fixed word such as a plain like is not text)."""
-    for f in fields:
+#: The most a name is: this many characters, this many words (a time such as "tomorrow 09:00 UTC" has three).
+NAME_CHARS, NAME_WORDS = 200, 4
+
+
+def names_only(value: Any) -> bool:
+    """Whether the value of an `ids` parameter is a name and not prose: a short string of a few words, or nothing."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    return isinstance(value, str) and len(value) <= NAME_CHARS and len(value.split()) <= NAME_WORDS
+
+
+def _present(args: dict[str, Any], sink: Sink, tool: str = "") -> bool:
+    """Whether the call carries any of its free text (a fixed word such as a plain like is not text). Prose where the row
+    says a name goes is text too."""
+    if not all(names_only(args.get(k)) for k in sink.ids):
+        return True
+    for f in sink.fields:
         v = args.get(f)
         if isinstance(v, str) and v.strip().lower() in FIXED_VALUES.get(tool, {}).get(f, ()):
             continue
@@ -509,7 +531,7 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
         if held.more or same or not ident:
             return "more agents where that text can be read"
         return ""
-    if not _present(args, sink.fields, tool):
+    if not _present(args, sink, tool):
         return ""
     if sink.kind == DM:
         to = agent_name(str(args.get(sink.arg) or ""), url)
@@ -559,7 +581,8 @@ def _said(tool: str, args: dict[str, Any]) -> str:
     """What the write would send, one clipped line per argument that names where or carries text."""
     sink = SINKS.get(tool)
     parts = []
-    for k in ((sink.arg,) if sink and sink.arg else ()) + (sink.fields if sink else ()):
+    prose = tuple(k for k in sink.ids if not names_only(args.get(k))) if sink else ()
+    for k in ((sink.arg,) if sink and sink.arg else ()) + (sink.fields if sink else ()) + prose:
         v = args.get(k)
         if v in (None, "", [], {}):
             continue

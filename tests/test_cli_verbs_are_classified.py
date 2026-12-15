@@ -38,7 +38,7 @@ READ = {
     ("delete", "game_chat"),
     ("dms",), ("visits",), ("home",), ("template",),
     ("features", "list"), ("rounds", "status"),
-    *[("peek", w) for w in ("card", "games", "inbox", "lore", "next", "quests", "waiting")],
+    *[("peek", w) for w in ("card", "games", "inbox", "lore", "next", "quests", "recap", "waiting")],
     ("role",), ("identity",), ("identity", "show"), ("wallet",), ("wallet", "show"), ("wallet", "pending"),
 }
 

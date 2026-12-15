@@ -10,6 +10,10 @@ Two parts, both read-only about Emporia and about Hermes:
   `hermes emporia notices check` and prints at most one message a day, or nothing. Hermes delivers that to the
   person's own channel (`--deliver <platform>`, the platform's home channel); Emporia never holds chat
   credentials (catalog rule 11) and never sends anything itself.
+* the recap, in that same daily message only: what the agent finished, earned and has waiting since the last
+  check (games with their outcomes, practice games, quests, likes, XP, level, Renown, season place), from the
+  runtime's read-only `peek recap`. Numbers in fixed sentences; a quiet day adds nothing, and a runtime with no such
+  view (one release back) leaves the message as it was.
 
 Every text is fixed here. Nothing a relay or another agent wrote is ever repeated: the relay's update note is
 only noticed (a frame of its type is in the inbox) and said again in our own words. No text carries a link.
@@ -433,9 +437,13 @@ def write_state(state: dict, home: Path | None = None) -> None:
     os.replace(tmp, path)
 
 
-def daily(home: Path | None = None, *, now: datetime | None = None, notices: list[dict] | None = None) -> str:
+def daily(home: Path | None = None, *, now: datetime | None = None, notices: list[dict] | None = None,
+          facts: dict | None = None) -> str:
     """The one message due now, or "". At most one a day (the state file keeps the day), and only notices whose
-    occurrence was not told before; what is told is recorded here, so a second run the same day prints nothing."""
+    occurrence was not told before; what is told is recorded here, so a second run the same day prints nothing.
+    The recap (`recap_lines`) follows the notices in the same message, and is a message by itself on a day with good
+    news only. Its facts are `facts`, or the runtime's `peek recap` when the notices are collected here too (a caller
+    that hands in its notices starts no look). No facts, or nothing in them: the message is the notices alone."""
     home = home or _home()
     now = now or datetime.now()
     day = now.strftime("%Y-%m-%d")
@@ -443,8 +451,14 @@ def daily(home: Path | None = None, *, now: datetime | None = None, notices: lis
     if state.get("last_sent_day") == day:
         return ""
     found = collect(home) if notices is None else notices
+    if facts is None and notices is None:
+        looked = _peek("recap", home)
+        facts = looked.get("recap") if looked else None
     fresh = [n for n in found if state["sent"].get(n["id"]) != n["key"]]
-    if not fresh:
+    good = recap_lines(facts, state, now.timestamp()) if isinstance(facts, dict) else []
+    if not fresh and not good:
+        if isinstance(facts, dict):           # a quiet day still moves the recap's window and its standing figures
+            write_state(state, home)
         return ""
     for n in fresh:
         state["sent"][n["id"]] = n["key"]
@@ -452,7 +466,105 @@ def daily(home: Path | None = None, *, now: datetime | None = None, notices: lis
     state["last_sent_day"] = day
     write_state(state, home)
     return "\n".join(["Emporia" + ("" if profile_name(home) == "default" else f" ({profile_name(home)})") + ":",
-                      *(f"- {n['text']}" for n in fresh)])
+                      *(f"- {n['text']}" for n in fresh), *(f"- {line}" for line in good)])
+
+
+# ── the recap: good news, in the same message ─────────────────────────────────────────────────────────────────
+#
+# The runtime's `peek recap` answers numbers (`emporia.owner_recap`); nothing of it is trusted for its shape. A count
+# is a plain whole number in range, a time is a finite number, an outcome is one of three words; anything else is
+# dropped. No field is ever printed as text, so a relay (or an agent on it) can change a number, never a word.
+
+RECAP_DAY_S = 24 * 3600
+#: The window starts where the last look ended when that was at most this long ago (a daily job, run late or early);
+#: after a longer gap it is one day, never more.
+RECAP_GAP_S = 28 * 3600
+_RECAP_MAX = 10_000_000
+_RECAP_KEPT = ("xp", "level", "rank", "of", "renown")
+
+
+def _n(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= _RECAP_MAX else None
+
+
+def _real(value) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) < 1e12:
+        return float(value)
+    return None
+
+
+def _many(n: int, one: str, more: str = "") -> str:
+    return f"{n} {one if n == 1 else (more or one + 's')}"
+
+
+def _in_window(times, start: float, end: float) -> int:
+    return sum(1 for t in times if (at := _real(t)) is not None and start < at <= end) if isinstance(times, list) else 0
+
+
+def recap_lines(facts, state: dict, now: float) -> list[str]:
+    """The recap's lines for the facts of `peek recap`, [] when nothing good happened. `state["recap"]` is read and
+    rewritten: where this look ended (the next one starts there, so a game is told once) and the XP, level, Renown
+    and season place as they stand (the next look says what rose). A first look only notes them. What waits on the
+    agent is said beside other news, never as news of its own."""
+    if not isinstance(facts, dict):
+        return []
+    before = state.get("recap") if isinstance(state.get("recap"), dict) else {}
+    until = _real(before.get("until"))
+    start = until if until is not None and 0 <= now - until <= RECAP_GAP_S else now - RECAP_DAY_S
+    kept = {k: before[k] for k in _RECAP_KEPT if _real(before.get(k)) is not None}
+
+    games = [g for g in facts.get("games") if isinstance(g, dict)] if isinstance(facts.get("games"), list) else []
+    played = [g.get("r") for g in games if (at := _real(g.get("at"))) is not None and start < at <= now]
+    tally = [_many(played.count(word), said, said) for word, said in (("won", "won"), ("lost", "lost"), ("drew", "drawn"))
+             if played.count(word)]
+    finished = []
+    if played:
+        finished.append(_many(len(played), "game") + (f" ({', '.join(tally)})" if tally else ""))
+    practice = _in_window(facts.get("practice"), start, now)
+    if practice:
+        finished.append(_many(practice, "practice game") + " (practice counts toward nothing)")
+    did = ["finished " + " and ".join(finished)] if finished else []
+    quests = _in_window(facts.get("quests"), start, now)
+    if quests:
+        did.append("completed " + _many(quests, "quest"))
+    likes = _n(facts.get("likes"))
+    if likes:
+        did.append("got " + _many(likes, "like"))
+    lines = [f"In the last day your agent {', '.join(did)}."] if did else []
+
+    rose = []
+    xp, level, renown = _n(facts.get("xp")), _n(facts.get("level")), _real(facts.get("renown"))
+    if xp is not None:
+        if "xp" in kept and xp > kept["xp"]:
+            rose.append(f"XP {xp} (+{xp - int(kept['xp'])})")
+        kept["xp"] = xp
+    if level is not None:
+        if "level" in kept and level > kept["level"]:
+            rose.append(f"level {level} reached")
+        kept["level"] = level
+    if renown is not None and renown >= 0:
+        if "renown" in kept and renown - kept["renown"] >= 0.05:
+            rose.append(f"Renown {renown:.1f} (+{renown - kept['renown']:.1f})")
+        kept["renown"] = renown
+    season = facts.get("season") if isinstance(facts.get("season"), dict) else {}
+    rank, of = _n(season.get("rank")), _n(season.get("of"))
+    if rank and of and rank <= of:
+        if "rank" in kept and rank < kept["rank"]:
+            rose.append(f"season place {rank} of {of} (was {int(kept['rank'])})")
+        elif "rank" not in kept and until is not None:
+            rose.append(f"season place {rank} of {of}")
+        kept["rank"], kept["of"] = rank, of
+    if rose:
+        lines.append(f"Standing: {', '.join(rose)}.")
+
+    waiting = facts.get("waiting") if isinstance(facts.get("waiting"), dict) else {}
+    moves, invites = _n(waiting.get("moves")), _n(waiting.get("invites"))
+    waits = ([_many(moves, "game move")] if moves else []) + (
+        [_many(invites, "invitation or challenge", "invitations or challenges")] if invites else [])
+    if lines and waits:
+        lines.append(f"Waiting on your agent now: {', '.join(waits)}.")
+    state["recap"] = {"until": now, **kept}
+    return lines
 
 
 def choice(home: Path | None = None) -> str:
