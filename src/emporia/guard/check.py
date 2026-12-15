@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from emporia import profile_env
 from emporia.guard import core, hosts
 
 MAX_INPUT = 4 * 1024 * 1024        # bytes of one call read from stdin; a larger one is unread
@@ -79,13 +80,7 @@ def _agent_setting(dirs: tuple[str, ...], name: str) -> str:
     for d in dirs:
         if value:
             break
-        try:
-            for line in (Path(d) / "emporia.env").read_text().splitlines():
-                key, _, raw = line.strip().partition("=")
-                if key.strip() == name:
-                    value = raw.strip().strip("'\"")
-        except OSError:
-            pass
+        value = profile_env.read(Path(d) / "emporia.env").get(name, "").strip()
     return value
 
 
