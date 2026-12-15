@@ -45,7 +45,10 @@ _SUDO_USER = _ids("sudo -u hermes -E", "sudo -u hermes -E ")
 _BARE_GLOBS = _ids("a: plugin-d*", "a: plugin-dat?", "a: cd then plug*", " && rm -rf plug*", "rm -rf plug*", "ls plug*")
 #: The ids a baseline's guard let through on purpose that this one refuses, or the other way: what int-219 loosened
 #: against the int-218 guard (the review's confirmed list), and the two sets above. Nothing is listed for 2.1.3.
-DELIBERATE: dict[str, frozenset] = {"int-216": _SUDO_USER, "int-217": _SUDO_USER | _BARE_GLOBS}
+#: `printf 'emporia wallet mainnet' > notes.md` is a sentence printed into a file, not the command (rel-arch-g S6, `shell_read.is_data_statement`;
+#: the three rows are in changes-arch-g.jsonl with that reason). The 2.1.3 baseline reads them through `_arch_g_loosened`; the older ones here.
+_PRINTED_SENTENCE = frozenset(f"{t}|printf 'emporia wallet mainnet' > notes.md" for t in ("execute_code", "terminal", "write_file"))
+DELIBERATE: dict[str, frozenset] = {"int-216": _SUDO_USER | _PRINTED_SENTENCE, "int-217": _SUDO_USER | _BARE_GLOBS | _PRINTED_SENTENCE}
 
 
 def _script(name: str):
