@@ -253,7 +253,9 @@ FILES = (
               "no message text, no key"},
     {"name": "rounds_gate.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the rounds gate script's own state: the time of the last round that ran, so one round a day still "
-              "runs when nothing is new, and how many rounds in a row were put off for a live turn (at most two)"},
+              "runs when nothing is new, how many rounds in a row were put off for a live turn (at most two), and a "
+              "sha256 of what waited at the last firing (item kinds and ids, counts), so a round whose waiting items "
+              "have not changed is skipped; no message text"},
     {"name": "wake_nonces.json", "folder": "plugin-data", "who": "runtime", "disclose": True,
      "holds": "the last nonces (up to 128 per sender, 1024 in all) of the DMs and room messages that woke the agent, "
               "so one genuine message cannot wake it twice as a proven sender; sender ids and nonces only, no message "

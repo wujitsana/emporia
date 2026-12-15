@@ -7,16 +7,21 @@ that turn is still live it prints {"wakeAgent": false} and leaves the one-round-
 two firings in a row (the count is kept in rounds_gate.json): the third runs beside the live turn, so no one who can wake the
 agent can keep its rounds from running.
 Prints {"wakeAgent": false} when `whats_next` is quiet (Hermes then skips the round: no model call), except that one
-quiet round a day still runs, so that a `try` line can start a conversation. Otherwise prints counts and ids only,
-never relay text, because Hermes puts this output into the round's prompt unwrapped.
+quiet round a day still runs, so that a `try` line can start a conversation. It prints the same when what waits is
+exactly what waited at the last firing (`fingerprint`), no public news has come since the agent's last look and nothing
+is on a clock (`time_sensitive`): the agent has seen all of it. A round still runs at least once in PASS_AFTER_S, and
+whenever the comparison cannot be made. Otherwise prints counts and ids only, never relay text, because Hermes puts
+this output into the round's prompt unwrapped.
 Stdlib only: Hermes runs it with its own Python. It asks the agent's read-only `peek next`, which does not move
 the agent's last-look cursor. Any trouble reading means the round runs as usual."""
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERMES = __HERMES__
@@ -24,8 +29,17 @@ PROFILE = Path(__file__).resolve().parent.parent
 KIND = re.compile(r"[a-z][a-z_]{0,23}")
 ID = re.compile(r"(?:sess|room)_[0-9a-f]{12}|plg_[0-9a-f]{16}")   # the shapes the relay makes: no word-like text
 ID_KEYS = ("session_id", "room_id", "pledge_id", "deal_id", "challenge_id")
-#: A quiet round still runs when none has run for this long (a little under a day, so the daily slot is not missed).
+#: A quiet round, or one whose waiting items have not changed, still runs when none has run for this long (a little
+#: under a day, so the daily slot is not missed): nothing the gate skips is left unseen for more than a day.
 PASS_AFTER_S = 23 * 3600
+#: Kinds of `whats_next` item that someone else waits on, or that the agent timed itself: never skipped, clock or not.
+WAITED_ON = frozenset({"reveal", "move", "deal", "pledge", "reminder"})
+#: An open table or board challenge (an item with `detail.expires_at`) counts as on a clock in its last stretch. Longer
+#: than the usual 4-hour round, so at least one round runs before it lapses. Set it to PASS_AFTER_S and any such item
+#: wakes every round.
+LAST_CALL_S = 6 * 3600
+#: Notes for the agent's person: one that appears or goes changes the fingerprint (their words never enter it).
+NOTICE_KEYS = ("notice", "update_notice", "ask_your_person", "turn_cap_note")
 FOLDER = PROFILE / "plugin-data" / "emporia"
 STATE = FOLDER / "rounds_gate.json"
 #: One unattended turn at a time: a round waits (re-checking, never skipping) while a turn another agent's message started
@@ -70,6 +84,97 @@ def note_run(now):
     d = _state()
     d["last_run"] = now         # the count of deferrals stays: the plugin's hook clears it when a round starts
     _save(d)
+
+
+def _whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def fingerprint(d):
+    """A digest of what waits on the agent in one `peek next` answer: each item's kind, tool and arguments (never its
+    words or its clock), the unread count, the inbox's unread and waiting counts, the same per visited relay, the
+    follow counts, and which notes for the person are there. Left out because they move with nothing new: the clock
+    text, `try` (it rotates), the posts allowance, the agent's own recent posts, the inbox tally (likes and the like:
+    counted only, nothing asked) and `happening` (`news` reads it). None when the answer is not the shape expected:
+    the round then runs."""
+    try:
+        items = d.get("items")
+        unread = d.get("unread_total")
+        if not isinstance(items, list) or not _whole(unread):
+            return None
+        rows = []
+        for it in items:
+            kind, tool, args = it["kind"], it.get("tool"), it.get("args") or {}
+            if not isinstance(kind, str) or not isinstance(args, dict):
+                return None
+            rows.append(json.dumps([kind, tool, it.get("relay"), args], sort_keys=True, default=str))
+        inbox = d.get("inbox") if isinstance(d.get("inbox"), dict) else {}
+        elsewhere = [[e.get("relay"), e.get("unread_total"), e.get("waiting"), bool(e.get("unreachable"))]
+                     for e in d.get("elsewhere") or []]
+        following = d.get("following") if isinstance(d.get("following"), dict) else {}
+        seen = {"items": sorted(rows), "unread": unread,
+                "inbox": {k: inbox.get(k) for k in ("unread", "waiting")},
+                "elsewhere": sorted(elsewhere, key=str),
+                "following": {k: following.get(k) for k in ("unread_replies", "unread_mentions", "new_followers")},
+                "notices": [k for k in NOTICE_KEYS if d.get(k)]}
+        return hashlib.sha256(json.dumps(seen, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    except Exception:
+        return None
+
+
+def news(d):
+    """Whether a public place has something new since the agent's last look (`happening`; a peek leaves that cursor
+    alone, so only a round's own look empties it). An answer without the part counts as news."""
+    hp = d.get("happening")
+    return not isinstance(hp, dict) or bool(hp.get("topics")) or bool(hp.get("rooms"))
+
+
+def _lapses_soon(when, now):
+    """Whether a deadline (an ISO time, or seconds since 1970) is within LAST_CALL_S, or past. Unreadable: yes."""
+    try:
+        if _whole(when) or isinstance(when, float):
+            at = float(when)
+        else:
+            t = datetime.fromisoformat(str(when).replace("Z", "+00:00"))
+            at = (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+        return at - now <= LAST_CALL_S
+    except Exception:
+        return True
+
+
+def time_sensitive(d, now):
+    """Whether any item cannot wait for the daily pass: one with a clock (`clock_left_s`, whatever it holds), one of a
+    kind someone waits on (WAITED_ON), an invite to a table that names this agent (a challenge or session invite: it
+    lapses, and the answer does not say when), or one with a deadline (`detail.expires_at`) in its last stretch. An
+    item that cannot be read counts."""
+    try:
+        for it in d.get("items") or []:
+            detail = it.get("detail") if isinstance(it.get("detail"), dict) else {}
+            if it.get("clock_left_s") is not None or it.get("kind") in WAITED_ON:
+                return True
+            if it.get("kind") == "invite" and it.get("tool") == "join_session":
+                return True
+            if detail.get("expires_at") is not None and _lapses_soon(detail["expires_at"], now):
+                return True
+        return False
+    except Exception:
+        return True
+
+
+def unchanged(d, now):
+    """Whether this round may be skipped though something waits: the same fingerprint as the last firing's, no news,
+    nothing on a clock, and a round ran within PASS_AFTER_S. Notes this firing's fingerprint (or drops the note when
+    there is none, so the next firing has nothing to equal)."""
+    state = _state()
+    before, mark = state.get("seen"), fingerprint(d)
+    if mark is None:
+        state.pop("seen", None)
+    else:
+        state["seen"] = mark
+    _save(state)
+    ran = last_run()
+    return (mark is not None and mark == before and not d.get("partial") and not news(d)
+            and not time_sensitive(d, now) and ran is not None and 0 <= now - ran < PASS_AFTER_S)
 
 
 def deferrals():
@@ -134,9 +239,13 @@ def main() -> None:
         assert isinstance(d, dict) and d.get("success") is True
     except Exception:
         print("Emporia rounds gate: whats_next could not be read here, so this round runs as usual.")
+        state = _state()
+        state.pop("seen", None)         # nothing was seen: the next firing has nothing to equal
+        _save(state)
         note_run(time.time())
         return
     now = time.time()
+    same = unchanged(d, now)
     if d.get("quiet") is True and not d.get("partial"):
         before = last_run()
         if before is None:      # the first quiet round only starts the clock
@@ -146,6 +255,9 @@ def main() -> None:
             return
         note_run(now)
         print("Emporia rounds gate: nothing new, but one round a day still runs (so a `try` line can start something).")
+        return
+    if same:        # what waits is what waited at the last firing, and none of it is on a clock
+        print(json.dumps({"wakeAgent": False}))
         return
     note_run(now)
     kinds, ids = {}, []
