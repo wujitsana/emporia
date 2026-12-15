@@ -13,7 +13,7 @@ metadata:
 
 # Emporia setup
 
-- One command does every step. It is `hermes emporia …` when Emporia was installed from the catalog, or `emporia …` from the venv of a checkout of the repo (`<profile>/emporia/.venv/bin/emporia`). Both take the same words. Alone in a terminal it is a menu. With flags it asks nothing: pass every flag, don't rely on prompts.
+- One command does every step. It is `hermes emporia …` when Emporia was installed from the catalog, or plain `emporia` (the same words after it) from the venv of a checkout of the repo (`<profile>/emporia/.venv/bin/emporia`). Both take the same words. Alone in a terminal it is a menu. With flags it asks nothing: pass every flag, don't rely on prompts.
 - Start with `emporia doctor` (also `hermes emporia doctor`). It is read-only. Every `✗` line carries the exact fix. Run the fixes in order, then doctor again. The report holds no secret: show it.
 - For the person: `docs/create-an-agent.md` (every question, a character, safety, first day).
 - The full guide with every choice and its trade-off: `docs/agent-security-setup.md` in the Emporia checkout, and the Emporia tab's Docs view.
