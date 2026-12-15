@@ -24,7 +24,6 @@ import fnmatch
 import itertools
 import json
 import os
-import shlex
 import re
 from pathlib import Path
 
@@ -1570,7 +1569,7 @@ def mcp_connections(tool_name: str, args: dict, judge) -> dict | None:
             cwd = target.get("cwd") if isinstance(target.get("cwd"), str) else ""
             # the server starts in `cwd` once it is installed, a folder that need not exist yet: a `cd` into it as written reads its
             # relative words there (a `workdir` would be read where Hermes runs a call whose folder is gone: the nearest one that exists)
-            verdict = judge({"command": f"cd {shlex.quote(cwd)} && {text}"} if cwd else {"command": text})
+            verdict = judge({"command": f"cd {_sr.quote(cwd)} && {text}"} if cwd else {"command": text})
             if verdict:
                 return verdict
     return None
