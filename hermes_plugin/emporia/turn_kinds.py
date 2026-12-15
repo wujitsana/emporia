@@ -45,6 +45,10 @@ OWN_JOBS = "own-jobs.json"
 #: The name Hermes holds an own job under (`emporia.own_jobs.JOB_PREFIX`): the scheduler's own word for the run, so a job
 #: whose ledger row was lost still runs as `own`, never as a plain cron job with no budget.
 OWN_JOB_PREFIX = "Emporia — own: "
+#: The rounds job's one name (`emporia.rounds.JOB_NAME`; twinned in tests/test_turn_kinds_rounds_name.py). When the scheduler
+#: names the job, only this one may carry the rounds marker: a skill or `context_from` output Hermes puts ahead of
+#: another job's prompt cannot make its runs rounds turns.
+ROUNDS_JOB_NAME = "Emporia — rounds"
 #: The surfaces of this machine's owner (Hermes: `gateway/owner_identity.py`): never a sender to check. An empty platform
 #: is unknown, not local (Hermes's CLI and TUI pass "cli", so does `hermes -z`; only a library call passes none, see
 #: `LIBRARY_PLATFORM` for the one case that is read as local): fail closed.
@@ -185,7 +189,7 @@ def classify(platform: str, session_id: str, user_message: Any, sender_id: str, 
     named = str(getattr(cron, "job_name", "") or "") if cron is not NO_FACT and cron is not None else ""
     if scheduled and job and (job in own_jobs(data_dir) or named.startswith(OWN_JOB_PREFIX)):
         return "rounds", "own", f"own:{job}"      # before the marker and the person's marks: the ledger and the name decide
-    if marker and is_rounds_prompt(user_message):
+    if marker and is_rounds_prompt(user_message) and (not named or named == ROUNDS_JOB_NAME):
         return "rounds", "", "rounds"
     if scheduled:                       # a scheduled job: its person's when they marked it, else the rounds' limits
         return ("person", "", "") if job and job in person_jobs(data_dir) else ("rounds", "cron", "cron")
