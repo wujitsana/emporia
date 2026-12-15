@@ -1088,7 +1088,9 @@ def test_f8_a_marked_session_may_not_create_or_assign_board_work(tool, args):
     assert out and out["action"] == "block" and tool in out["message"]
 
 
-@pytest.mark.parametrize("tool", ["kanban_show", "kanban_list", "kanban_comment", "kanban_complete", "memory_search",
+# `kanban_comment` left this list on 12-15: its body goes into the next worker's prompt, so a marked session is asked
+# (ASK_TOOLS), as creating or assigning board work is refused.
+@pytest.mark.parametrize("tool", ["kanban_show", "kanban_list", "kanban_complete", "memory_search",
                                   "skill_view", "skills_list", "read_file"])
 def test_f8_reads_and_a_workers_own_replies_are_not_touched(tool):
     _read("m1")

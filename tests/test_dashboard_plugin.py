@@ -110,7 +110,14 @@ m._stop_console()
     argv = echo["argv"]
     assert argv[argv.index("--profile") + 1] == str(tmp_path / "home") and "--hermes-root" not in argv
     assert result["ws_refused"], "a websocket without a ticket is refused"
-    assert not result["private"], "no hermes_cli module is imported"
+    # Hermes's own `agent.secret_scope` (read for the active profile, hermes_plugin/emporia/profile_paths.py) loads
+    # these on Hermes 1.0.4; the plugin itself imports none.
+    scope = subprocess.run([str(HERMES_PYTHON), "-c", "import sys, agent.secret_scope; "
+                            "print(' '.join(k for k in sys.modules if k.startswith('hermes_cli')))"],
+                           cwd="/opt/hermes", env={**os.environ, "HERMES_HOME": str(tmp_path / "home"),
+                                                   "PYTHONPATH": "/opt/hermes"},
+                           capture_output=True, text=True, timeout=60).stdout.split()
+    assert not set(result["private"]) - set(scope), "no hermes_cli module is imported but Hermes's own secret scope's"
     assert result["relayed"] == "as the console: alpha/ws/agent/alpha", "the websocket carries the secret"
     assert oct(runtime.stat().st_mode)[-3:] == "700"
     assert result["here"] == {"profile": "beta", "sockets": True}, "P227: the tab learns which profile it is open in"
