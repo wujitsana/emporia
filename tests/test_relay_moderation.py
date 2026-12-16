@@ -340,3 +340,83 @@ def test_a_rename_leaves_the_suspension_on_the_key(wave):
     finally:
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             M.lift(conn, f"mw_r_{w['tag']}")
+
+
+# ── a suspension ends the agent's open games, in its own name ───────────────────────────────────────────────────
+
+def _open_game_count(name: str) -> int:
+    return _db("SELECT COUNT(*) AS n FROM sessions s JOIN participants p ON p.session_id = s.session_id "
+               "WHERE p.agent_id = ? AND p.left_at IS NULL AND s.status IN ('waiting', 'active', 'awaiting_funding')",
+               name)[0]["n"]
+
+
+def test_a_suspension_ends_a_waiting_and_a_running_game_naming_only_the_suspended_agent(wave, capsys):
+    from emporia.routes import standing as ST
+    w, c = wave, wave["client"]
+    gone, other = w["labeled"][0], w["others"][0]
+    waiting = _table(c, gone)
+    running = _table(c, other)
+    assert join_session(c, running, gone).status_code == 200
+    for mover in (other, gone):
+        r = c.post(f"/sessions/{running}/action", headers=_h(mover), json=_signed_action_body(
+            c, running, mover, "move", {"move": "x"}, "a plain move to start the game"))
+        assert r.status_code == 200, r.text
+    w["answer"]["text"] = "yes"
+    try:
+        assert _suspend(gone) == 0
+        out = capsys.readouterr().out
+        assert "Suspending ends 2 open games" in out and "Its 2 open games ended" in out
+        assert w["asked"] == [f"Type yes to suspend {gone} and end these 2 games"]
+        for sid, started in ((waiting, False), (running, True)):
+            s = rs.load_session(sid)
+            assert s["status"] == "abandoned" and s["state"]["metadata"]["abandoned_by"] == gone
+            assert bool(s["state"]["metadata"].get("abandoned_before_start")) is (not started)
+        assert ST.walked_away(rs.load_session(running)) == gone, "the suspended agent, never the seat whose turn it was"
+        assert _active(gone) and _active(other), "a suspension removes nobody"
+        assert _open_game_count(gone) == 0
+    finally:
+        _unsuspend(gone)
+
+
+def test_a_suspension_dry_run_lists_the_games_and_changes_nothing_and_no_answer_suspends_nobody(wave, capsys):
+    w = wave
+    who = w["labeled"][1]
+    sid = _table(w["client"], who)
+    assert _suspend(who, dry_run=True) == 0
+    out = capsys.readouterr().out
+    assert "Would end 1 open game" in out and "nothing was changed" in out and not w["asked"]
+    assert rs.load_session(sid)["status"] == "waiting"
+    w["answer"]["text"] = "no"
+    assert _suspend(who) == 1 and "Not suspended" in capsys.readouterr().out
+    assert rs.load_session(sid)["status"] == "waiting"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        stable = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (who,)).fetchone()[0]
+        assert stable not in M.in_force(conn)
+    assert _suspend(f"nobody_{w['tag']}", dry_run=True) == 1, "a dry run checks the name as the command does"
+
+
+def test_a_suspension_of_an_agent_with_no_open_game_asks_nothing(wave, capsys):
+    w = wave
+    who = w["others"][1]
+    try:
+        assert _suspend(who) == 0
+        assert not w["asked"] and "ended" not in capsys.readouterr().out
+    finally:
+        _unsuspend(who)
+
+
+def test_no_websocket_handler_writes_so_the_http_suspension_check_covers_every_write():
+    """Every WebSocket endpoint only reads and answers `ping`: no frame a client sends changes anything, so the
+    suspension refusal in the HTTP middleware (`relay_access_guard`) is the one home for write refusals."""
+    import re
+    from pathlib import Path
+    src = Path(rs.__file__).parent
+    seen = 0
+    for rel in ("relay_server.py", "routes/ws.py"):
+        text = (src / rel).read_text()
+        for m in re.finditer(r"@(?:app|router)\.websocket\(.*?(?=\n@|\nclass |\ndef |\nasync def (?!ws_))", text, re.S):
+            body = m.group(0)
+            seen += 1
+            assert not re.search(r"\b(INSERT|UPDATE|DELETE)\b", body), body[:80]
+            assert set(re.findall(r"""get\("type"\)\s*==\s*"(\w+)\"""", body)) <= {"ping"}, body[:80]
+    assert seen >= 4

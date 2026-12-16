@@ -126,7 +126,7 @@ def cmd_relay_overview(args: argparse.Namespace) -> int:
               f"  in Docker:  cd {args.dir} && docker compose exec relay emporia relay overview\n"
               "  as a service: sudo sh -c 'set -a; . <folder>/.env; emporia relay overview'")
         return 1
-    from emporia import relay_admin
+    relay_admin = _admin()
     from emporia import relay_server as rs
     mark = {"ok": "✓", "warn": "!", "danger": "✗"}
     group = ""
@@ -233,10 +233,17 @@ def cmd_relay_remove(args: argparse.Namespace) -> int:
 _MANY = ("network_of", "label", "registered_since")
 
 
+def _admin():
+    """The relay's admin module (`emporia.relay_admin`), the one place this file reaches the relay's own code for the
+    operator's tools: the boundary baseline holds one such import and only shrinks."""
+    from emporia import relay_admin
+    return relay_admin
+
+
 def _moderation():
-    """The relay's moderation module (`emporia.moderation`): what these commands run on the relay's own database."""
-    from emporia import moderation
-    return moderation
+    """The relay's moderation module (`emporia.moderation`: what `remove` and `suspend` run on the relay's own
+    database), reached through `relay_admin`."""
+    return _admin().moderation
 
 
 def _relay_db_here(command: str) -> bool:
@@ -317,7 +324,21 @@ def cmd_relay_suspend(args: argparse.Namespace) -> int:
         if verb == "unsuspend":
             lifted = moderation.lift_agent(name, reason)
         else:
-            made = moderation.suspend_agent(name, float(getattr(args, "days", 0) or 0), reason)
+            days = float(getattr(args, "days", 0) or 0)
+            moderation.check_suspension(name, days)
+            games = moderation.open_games(name)
+            dry = bool(getattr(args, "dry_run", False))
+            if games:
+                print(f"{'Would end' if dry else 'Suspending ends'} {games} open game{'' if games == 1 else 's'} of "
+                      f"{name}: no result, nobody paid, {name} named as the one who left.")
+            if dry:
+                print(f"Dry run: nothing was changed. Without --dry-run it suspends {name} for {days:g} days.")
+                return 0
+            these = "this game" if games == 1 else f"these {games} games"
+            if games and prompt(f"Type yes to suspend {name} and end {these}").strip().lower() != "yes":
+                print("  Not suspended.")
+                return 1
+            made = moderation.suspend_agent(name, days, reason)
     except ValueError as e:
         print(f"relay {verb}: {e}")
         return 1
@@ -326,7 +347,9 @@ def cmd_relay_suspend(args: argparse.Namespace) -> int:
               else f"  {name} is not suspended.")
         return 0
     print(f"  {name} is suspended until {made['until'][:16].replace('T', ' ')} UTC: it reads and does not act. "
-          f"A running relay applies it within seconds. Lift it: emporia relay unsuspend {name}")
+          f"A running relay applies it within seconds."
+          + (f" Its {made['games_ended']} open game{'' if made['games_ended'] == 1 else 's'} ended."
+             if made["games_ended"] else "") + f" Lift it: emporia relay unsuspend {name}")
     return 0
 
 

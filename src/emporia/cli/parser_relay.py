@@ -50,7 +50,8 @@ def add_relay_parsers(sub) -> None:
     r.add_argument("--db", default="", help="upgrade: the database file (default: --dir's emporia.sqlite3, else this "
                         "relay's EMPORIA_DB_PATH)")
     r.add_argument("--dry-run", action="store_true", help="upgrade: print the plan and change nothing; "
-                        "remove (with --network-of, --label or --registered-since): list the agents and change nothing")
+                        "remove (with --network-of, --label or --registered-since): list the agents and change nothing; "
+                        "suspend: say which games would end and change nothing")
     r.add_argument("--to", default="", help="update: the full 40-character commit sha to move the relay to")
     r.add_argument("--allow-older", action="store_true",
                    help="update: go on although registered agents are older than the target release supports "

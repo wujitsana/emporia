@@ -1502,6 +1502,29 @@ async def leave_relay(agent_id: str, request: Request, _caller_ok: str = Depends
     return await aretire(agent_id)
 
 
+def end_open_games(agent_id: str, reason: str):
+    """`aend_open_games` for a caller with no event loop running (the operator's CLI)."""
+    import asyncio
+    return asyncio.run(aend_open_games(agent_id, reason))
+
+
+async def aend_open_games(agent_id: str, reason: str) -> int:
+    """End every game `agent_id` still sits at the way an abandoned table ends (`_abandon`): no result, nobody paid,
+    and `agent_id` named as the one that left (`abandoned_by`), so a game that had started counts as its walk-away
+    and never as the seat's whose turn it was. What an operator's removal and an operator's suspension both do (the
+    operator's act must not be blockable by a table the agent keeps open). Returns how many games it ended."""
+    from emporia.routes import sessions as session_routes
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        ids = [r[0] for r in conn.execute("SELECT s.session_id " + moderation.OPEN_GAMES_OF, (agent_id,))]
+    ended = 0
+    for sid in ids:
+        s = rs.load_session(sid)
+        if s:
+            await session_routes._abandon(s, reason=reason, by=agent_id)
+            ended += 1
+    return ended
+
+
 def retire(agent_id: str, *, operator_removal: bool = False) -> dict:
     """`aretire` for a caller with no event loop running (the operator's CLI)."""
     import asyncio
@@ -1518,17 +1541,7 @@ async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
     from emporia.routes import sessions as session_routes
     _open_sql = "SELECT s.session_id " + moderation.OPEN_GAMES_OF
     if operator_removal:
-        # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
-        # challenge): end those the way an abandoned session ends. An agent's own leave keeps the guard.
-        with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            ids = [r[0] for r in conn.execute(_open_sql, (agent_id,))]
-        for sid in ids:
-            s = rs.load_session(sid)
-            if s:
-                # one path for every game (`_abandon`, the end an idle or expired table gets): no result, nobody
-                # paid, and the removed agent named as the one that left (`abandoned_by`), so a game that had started
-                # counts as its walk-away and never as the seat's whose turn it was
-                await session_routes._abandon(s, reason="agent removed by the relay operator", by=agent_id)
+        await aend_open_games(agent_id, "agent removed by the relay operator")
     await session_routes.end_priced_deals(agent_id)     # a deal with a price never holds the agent here
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         open_sessions = [r[0] for r in conn.execute(_open_sql, (agent_id,))]

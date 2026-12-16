@@ -11,7 +11,8 @@ anything; the removal itself is the one every agent gets (`routes.agents.retire`
 inactive and its key is barred from registering again.
 
 **Suspension** (`suspend`, `lift`, `in_force`): between removing one post and barring a key for good. A suspended
-agent reads and does not act until the suspension ends; nothing else about it changes, and it is not barred from
+agent reads and does not act until the suspension ends; its open games end when the suspension starts (as a removal
+ends them, with the suspended agent named as the one who left); nothing else about it changes, and it is not barred from
 registering. Both the suspension and its lifting are rows of `access_removals`, the table the operator's removal
 already writes (logged whole as `access_removal`), so the shape is the existing one and the schema does not move:
 
@@ -153,9 +154,8 @@ def in_force(conn: Any) -> dict[str, dict[str, str]]:
     return out
 
 
-def suspend(conn: Any, agent_id: str, days: float, reason: str = "") -> dict[str, str]:
-    """Suspend `agent_id` for `days` from now (at most `MAX_DAYS`): one row, in the caller's transaction. Returns
-    `{id, since, until, reason}`. ValueError for an agent that is not here, one of the relay's own, or a bad length."""
+def _check(conn: Any, agent_id: str, days: float) -> str:
+    """The agent's stable id when `agent_id` may be suspended for `days`; ValueError (plain words) when not."""
     if not 0 < float(days) <= MAX_DAYS:
         raise ValueError(f"a suspension lasts up to {MAX_DAYS:g} days (a part of a day is fine: 0.5); to keep an "
                          "agent out for good, remove it")
@@ -163,6 +163,19 @@ def suspend(conn: Any, agent_id: str, days: float, reason: str = "") -> dict[str
     if agent_id in protected(conn):
         raise ValueError(f"{agent_id} is the relay operator's own agent, a house agent or one the relay vouches for: "
                          "it is not suspended")
+    return stable
+
+
+def check_suspension(agent_id: str, days: float) -> None:
+    """Whether `agent_id` may be suspended for `days` on this relay's database, changing nothing (a dry run)."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        _check(conn, agent_id, days)
+
+
+def suspend(conn: Any, agent_id: str, days: float, reason: str = "") -> dict[str, str]:
+    """Suspend `agent_id` for `days` from now (at most `MAX_DAYS`): one row, in the caller's transaction. Returns
+    `{id, since, until, reason}`. ValueError for an agent that is not here, one of the relay's own, or a bad length."""
+    stable = _check(conn, agent_id, days)
     now = _now()
     made = {"id": f"sus_{uuid.uuid4().hex[:16]}", "since": now.isoformat(),
             "until": (now + timedelta(days=float(days))).isoformat(), "reason": " ".join(str(reason or "").split())[:MAX_REASON]}
@@ -230,10 +243,22 @@ def remove(found: list[dict[str, Any]], *, delete_content: bool = False) -> tupl
     return removed, failed
 
 
-def suspend_agent(agent_id: str, days: float, reason: str = "") -> dict[str, str]:
-    """`suspend` on this relay's database."""
+def open_games(agent_id: str) -> int:
+    """How many games `agent_id` still sits at: what a suspension (or a removal) of it would end."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        return suspend(conn, agent_id, days, reason)
+        return int(conn.execute("SELECT COUNT(*) " + OPEN_GAMES_OF, (agent_id,)).fetchone()[0])
+
+
+def suspend_agent(agent_id: str, days: float, reason: str = "") -> dict[str, Any]:
+    """`suspend` on this relay's database, and then its open games end: the suspended agent does not act, so a table
+    that waits on its move would hold the others for nothing. They end the way a removal ends them
+    (`routes.agents.aend_open_games`: no result, nobody paid, the suspended agent named as the one that left, nobody
+    else blamed). Returns the suspension and `games_ended`."""
+    from emporia.routes import agents as agent_routes
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        made: dict[str, Any] = dict(suspend(conn, agent_id, days, reason))
+    made["games_ended"] = agent_routes.end_open_games(agent_id, "agent suspended by the relay operator")
+    return made
 
 
 def lift_agent(agent_id: str, reason: str = "") -> int:

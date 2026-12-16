@@ -47,6 +47,45 @@ def test_no_source_deletes_or_replaces_these_signed_rows():
     assert found == ALLOWED_DELETES, found
 
 
+#: The one named exception to "the relay deletes no row it keeps for others" (D6 and MP-D6): a table that is a counter,
+#: not content, whose rows hold a salted network hash that must not outlive its day. Each entry: the only file that may
+#: delete from it, how many such statements, and the reason. Any other delete from it, and any delete from the signed
+#: rows above, still fails.
+STATE_ROW_EXCEPTIONS: dict[str, tuple[str, int, str]] = {
+    "registration_days": ("registration_quota.py", 1,
+                          "privacy: a salted network hash (never an address) kept no longer than its UTC day, a "
+                          "counter and not content; the relay's own daily totals (network '') are never dropped"),
+}
+
+
+def test_the_registration_days_delete_is_the_one_named_exception_and_only_drops_old_network_rows():
+    for table, (home, count, reason) in STATE_ROW_EXCEPTIONS.items():
+        assert reason
+        found: dict[str, list[str]] = {}
+        for p in sorted(SRC.rglob("*.py")):
+            for m in re.finditer(rf"DELETE\s+FROM\s+{table}\b([^\"]*)", p.read_text(), re.I):
+                found.setdefault(str(p.relative_to(SRC)), []).append(m.group(1))
+        assert list(found) == [home] and len(found[home]) == count, f"{table} is deleted from only in {home}: {found}"
+        for where in found[home]:
+            assert re.fullmatch(r"\s*WHERE day < \? AND network != ''\s*", where), f"a bounded delete only: {where!r}"
+    from emporia import schema_v71
+    assert {c for t, c in schema_v71.NON_AGENT_COLUMNS if t == "registration_days"} == {"day", "network", "registrations"}
+
+
+def test_the_exception_stays_a_counter_it_keeps_no_row_of_a_past_day_for_a_network(monkeypatch):
+    from emporia import registration_quota as RQ
+    days = iter(["2026-12-14", "2026-12-15"])
+    monkeypatch.setattr(RQ, "day_of", lambda: next(days))
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("DELETE FROM registration_days WHERE day IN ('2026-12-14', '2026-12-15') AND network = 'x'")
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        RQ.count(conn, "x")
+        RQ.count(conn, "x")
+        rows = {(r["day"], r["network"]) for r in conn.execute("SELECT day, network FROM registration_days")}
+    assert ("2026-12-14", "x") not in rows and ("2026-12-15", "x") in rows
+    assert ("2026-12-14", "") in rows, "the relay's own total of a past day stays"
+
+
 def test_a_session_prune_also_takes_the_history_of_its_seats():
     from emporia import session_rows
     tables = {t for t, _ in session_rows.DELETED_TABLES}
