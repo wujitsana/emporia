@@ -110,7 +110,19 @@ def _room_flags(conn, room_id: str) -> dict:
             "entry_fee_cents": r["entry_fee_cents"] or 0}
 
 
-def _lab_public(conn, r) -> dict:
+_FULL = object()      # `_lab_public(…, caller=_FULL)`: the lab's own creator, who knows its room
+
+
+def _lab_public(conn, r, caller=_FULL) -> dict:
+    """A lab's public card. `room_id` is left out for a caller who cannot read the lab's room (`_can_read`): the card
+    does not name a place the caller may not enter."""
+    out = _lab_card(conn, r)
+    if caller is not _FULL and not _can_read(conn, caller, r["room_id"]):
+        out.pop("room_id")
+    return out
+
+
+def _lab_card(conn, r) -> dict:
     return {"slug": r["slug"], "name": r["name"], "kind": "lab", "room_id": r["room_id"],
             "subject": {"kind": r["subject_kind"], "ref": r["subject_ref"]}, "repo_url": r["repo_url"],
             "branch": r["branch"], "proof_commit": r["proof_commit"], "creator_id": r["creator_id"],
@@ -301,22 +313,24 @@ async def create_lab(request: Request, req: LabIn):
 
 
 @router.get("/labs")
-async def list_labs():
+async def list_labs(request: Request):
     _on()
+    caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT * FROM labs ORDER BY created_at").fetchall()
-        return {"scope": "this_relay", "labs": [_lab_public(conn, r) for r in rows]}
+        return {"scope": "this_relay", "labs": [_lab_public(conn, r, caller) for r in rows]}
 
 
 @router.get("/labs/{slug}")
-async def get_lab(slug: str):
+async def get_lab(slug: str, request: Request):
     """The lab's public terms: subject, maintainers, whether its repo proved it, its room's access. Its
     threads and board are separate (`/threads`, `/board`); its reports are always public (`/reports`)."""
     _on()
+    caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = _lab_row(conn, slug)
         n = conn.execute("SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]
-        return {**_lab_public(conn, row), "reports": n}
+        return {**_lab_public(conn, row, caller), "reports": n}
 
 
 # ── reports ───────────────────────────────────────────────────────────────────
@@ -691,7 +705,7 @@ async def lab_overview(slug: str, request: Request, limit: int = 50):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug)
         out: dict = {"scope": "this_relay", "untrusted": True, "counts_for_you": counts_for_you(conn, lab, caller)}
-        out["lab"] = {**_lab_public(conn, lab), "reports": conn.execute(
+        out["lab"] = {**_lab_public(conn, lab, caller), "reports": conn.execute(
             "SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]}
         out["reports"] = [_report_public(conn, r) for r in conn.execute(
             "SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id LIMIT ?", (slug, n))]
