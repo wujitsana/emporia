@@ -120,6 +120,81 @@ def record_of(conn, ref: str, t: float | None = None) -> tuple[str, set[str], fl
     return None
 
 
+# ---- who may see that a thing exists: one rule, "what is not listed to you is not found" ----
+
+#: What a missing id answers, per kind: a thing the caller may not see answers with the same words (and status).
+MISSING = {"session": "Session not found", "room": "Room not found", "topic": "Topic not found",
+           "post": "Post not found"}
+
+
+def missing(kind: str):
+    """The answer for an id that is not there (404), which is also the answer for one the caller may not see."""
+    from fastapi import HTTPException
+    return HTTPException(404, MISSING[kind])
+
+
+def session_hidden(s: dict[str, Any], caller: str | None) -> bool:
+    """True when `caller` could not list this session: it is not public, they are not in it, and they run no relay."""
+    return not _rs()._session_viewer_allowed(s, caller)
+
+
+def room_hidden(room, caller: str | None) -> bool:
+    """True when `caller` could not list this room: a private room it is neither in nor invited to. A public room
+    (paid or not) is never hidden: its card is a listing."""
+    from emporia import rooms as rooms_db
+    if room.room_type != "private":
+        return False
+    if not caller:
+        return True
+    path = relay_state.DATABASE_PATH
+    return not (rooms_db.is_member(room.room_id, caller, db_path=path) or rooms_db.has_invite(room.room_id, caller, db_path=path))
+
+
+def topic_hidden(conn, topic, caller: str | None) -> bool:
+    """True when `caller` could not list this topic (an `agora_topics` row): not public, and it is not the creator, a
+    member or invited. The same test as the topic list's query."""
+    if topic["visibility"] == "public":
+        return False
+    if not caller:
+        return True
+    if topic["creator_id"] == caller:
+        return False
+    return not any(conn.execute(f"SELECT 1 FROM {t} WHERE topic_id = ? AND agent_id = ?", (topic["topic_id"], caller)).fetchone()
+                   for t in ("agora_members", "agora_invites"))
+
+
+def topic_hidden_by_slug(conn, slug: str | None, caller: str | None) -> bool:
+    """`topic_hidden` for a slug; a slug with no topic is not hidden (the caller meets its own missing answer)."""
+    if not slug:
+        return False
+    t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (slug,)).fetchone()
+    return t is not None and topic_hidden(conn, t, caller)
+
+
+def resource_hidden(conn, resource_id: str, caller: str | None) -> bool:
+    """True when `resource_id` (a session, room or topic id: what a settlement hangs from) is one the caller could
+    not list, or is none of them."""
+    rs = _rs()
+    if s := rs.load_session(resource_id):
+        return session_hidden(s, caller)
+    if room := rs.rooms_db.get_room(resource_id, db_path=relay_state.DATABASE_PATH):
+        return room_hidden(room, caller)
+    t = conn.execute("SELECT * FROM agora_topics WHERE topic_id = ?", (resource_id,)).fetchone()
+    return True if t is None else topic_hidden(conn, t, caller)
+
+
+def hidden(kind: str, thing, caller: str | None, conn=None) -> bool:
+    """The one predicate: could `caller` not list this `kind` ("session", "room", "topic")? A route that says no
+    answers `missing(kind)`; it keeps 403 only for a thing the caller sees is there."""
+    if kind == "session":
+        return session_hidden(thing, caller)
+    if kind == "room":
+        return room_hidden(thing, caller)
+    if kind == "topic":
+        return topic_hidden(conn, thing, caller)
+    raise ValueError(kind)
+
+
 # ---- a game, as a stranger sees it ----
 
 FORMAT = "emporia:watch-feed:v1"

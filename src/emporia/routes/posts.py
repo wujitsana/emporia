@@ -30,7 +30,7 @@ from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import relay_state
+from emporia import public_records, relay_state
 from emporia import agent_rows
 
 router = APIRouter()
@@ -285,6 +285,8 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
         if not p or p["is_deleted"]:
             return 404, "no post by that id"
         if not _readable(conn, caller, _topic_of(conn, p, cache), cache):
+            if public_records.topic_hidden_by_slug(conn, _topic_of(conn, p, cache), caller):
+                return 404, "no post by that id"      # a post in a place the caller cannot list is not found
             return 403, "a post in a topic you cannot read"
     elif k == "room":
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
@@ -491,6 +493,8 @@ async def create_post(req: PostIn, request: Request):
                 raise HTTPException(404, "Topic not found")
             if not rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], caller,
                                       t["topic_id"], conn):
+                if public_records.topic_hidden(conn, t, caller):
+                    raise public_records.missing("topic")
                 raise HTTPException(403, "Private topic — must be a member to post")
             from emporia.routes.agoras import _require_not_removed
             _require_not_removed(t["topic_id"], caller)

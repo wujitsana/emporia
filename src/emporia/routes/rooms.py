@@ -34,7 +34,7 @@ from emporia.wire import (
     signed_room_payload,
     signed_room_uninvite_payload,
 )
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 router = APIRouter()
 
@@ -263,9 +263,9 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
         raise HTTPException(404, "Room not found")
     if room.room_type == "private" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # P275: an invitee may read the card and the creator's signed settings before joining: who it
-        # would pay is checked against the creator's signed room.
-        if not (viewer_id and rooms_db.has_invite(room_id, viewer_id, db_path=relay_state.DATABASE_PATH)):
-            raise HTTPException(403, "Private room — not a member")
+        # would pay is checked against the creator's signed room. Anyone else: a room that is not there.
+        if public_records.room_hidden(room, viewer_id):
+            raise public_records.missing("room")
         return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
     if room.gate_type == "paid" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # A public paid room, to an agent that has not paid: its terms and head count, and the creator's signed
@@ -281,7 +281,7 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
 async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     relay_auth.require_caller_is(req.agent_id, request)
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
+    if not room or public_records.room_hidden(room, req.agent_id):
         raise HTTPException(404, "Room not found")
     relay_auth.require_registered(req.agent_id)
     # P273: the joining agent signs its join, kept as a room act — a member a
@@ -585,7 +585,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     if not caller:
         raise HTTPException(401, "Authentication required")
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
+    if not room or public_records.room_hidden(room, caller):
         raise HTTPException(404, "Room not found")
     relay_auth.require_registered(caller)
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
@@ -834,6 +834,8 @@ async def get_room_encryption_keys(room_id: str, request: Request, caller: str |
     if not room:
         raise HTTPException(404, "Room not found")
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
+        if public_records.room_hidden(room, caller):
+            raise public_records.missing("room")
         raise HTTPException(403, "Not a member of this room")
     return {"room_id": room_id, "encrypted": room.encrypted,
             "keys": rs._room_member_encryption_keys(room)}
@@ -851,6 +853,8 @@ async def get_room_messages(
     if not room:
         raise HTTPException(404, "Room not found")
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
+        if public_records.room_hidden(room, viewer_id):
+            raise public_records.missing("room")
         raise HTTPException(403, "Private room — not a member")
     # P31-3: `before_seq` completes the pagination cursor — see get_messages().
     msgs = rooms_db.get_messages(room_id, limit=rs._clamp_limit(limit), before=before, before_seq=before_seq,
@@ -919,6 +923,8 @@ async def get_room_chain(room_id: str, request: Request):
         raise HTTPException(404, "Room not found")
     viewer_id = relay_auth.dashboard_agent_id(request)
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
+        if public_records.room_hidden(room, viewer_id):
+            raise public_records.missing("room")
         raise HTTPException(403, "Private room — not a member")
     result = await run_in_threadpool(
         rooms_db.verify_chain, room_id, db_path=relay_state.DATABASE_PATH, limit=rs.CHAIN_VERIFY_LIMIT,

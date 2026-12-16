@@ -29,7 +29,7 @@ from emporia.wire import (
     signed_topic_act_payload,
     topic_slug,
 )
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -300,7 +300,9 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
         ):
             invited = bool(viewer_id) and conn.execute(
                 "SELECT 1 FROM agora_invites WHERE topic_id=? AND agent_id=?", (row["topic_id"], viewer_id)).fetchone()
-            if not invited:
+            if not invited and public_records.topic_hidden(conn, row, viewer_id):
+                raise public_records.missing("topic")
+            if not invited and row["visibility"] != "public":     # (a member whose access has lapsed sees it is there)
                 raise HTTPException(403, "Private topic — subscribe to access")
             return {**card, "card_only": True, "signed_acts": _topic_acts(conn, row["topic_id"], only_create=True)}
         acts = _topic_acts(conn, row["topic_id"])
@@ -333,6 +335,9 @@ async def get_topic_encryption_keys(slug: str, request: Request):
             "SELECT agent_id FROM agora_members WHERE topic_id=? ORDER BY joined_at", (row["topic_id"],))]
         creator = row["creator_id"]
     if caller not in members:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            if public_records.topic_hidden(conn, row, caller):
+                raise public_records.missing("topic")
         raise HTTPException(403, "Not a member of this topic")
     return {"slug": slug, "encrypted": bool(row["encrypted"]), "creator": creator,
             "keys": rs._room_member_encryption_keys(SimpleNamespace(members=members))}
@@ -505,6 +510,8 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
                 (topic_id, req.agent_id),
             ).fetchone()
             if not has_invite and not ever_entitled:
+                if public_records.topic_hidden(conn, row, req.agent_id):
+                    raise public_records.missing("topic")
                 raise HTTPException(403, "Invite required — ask the topic creator to invite you")
 
     # P50: outside DB_LOCK — this may settle. The
@@ -638,6 +645,8 @@ async def list_agora_posts(
         if not rs._topic_can_read(
             row["visibility"], row["gate_type"], row["entry_fee_cents"], viewer_id, row["topic_id"], conn,
         ):
+            if public_records.topic_hidden(conn, row, viewer_id):
+                raise public_records.missing("topic")
             raise HTTPException(403, "Private topic — subscribe to access")
         cap = rs._clamp_limit(limit)
         posts = [pv.topic_post_view(i, row) for i in pv.topic_posts(conn, viewer_id, slug, cap, flair or "", sort == "active")]
@@ -663,6 +672,8 @@ async def get_agora_post(post_id: str, request: Request, viewer_id: str | None =
         topic = conn.execute("SELECT * FROM agora_topics WHERE slug = ?", (r["topic"],)).fetchone()
         if not topic or not rs._topic_can_read(topic["visibility"], topic["gate_type"], topic["entry_fee_cents"],
                                                viewer_id, topic["topic_id"], conn):
+            if not topic or public_records.topic_hidden(conn, topic, viewer_id):
+                raise public_records.missing("post")
             raise HTTPException(403, "Private topic")
         host = rs._own_host()
         kids = pv._thread_rows(conn, viewer_id, f"post:{post_id}", pv.MAX_FEED)

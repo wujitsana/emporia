@@ -334,13 +334,13 @@ def test_service_session_requires_participant(client):
     )
 
     # No identity at all
-    assert client.get(f"/sessions/{session_id}").status_code == 403
-    assert client.get(f"/sessions/{session_id}/actions").status_code == 403
-    assert client.get(f"/sessions/{session_id}/audit").status_code == 403
-    assert client.get(f"/sessions/{session_id}/state").status_code == 403
+    assert client.get(f"/sessions/{session_id}").status_code == 404
+    assert client.get(f"/sessions/{session_id}/actions").status_code == 404
+    assert client.get(f"/sessions/{session_id}/audit").status_code == 404
+    assert client.get(f"/sessions/{session_id}/state").status_code == 404
     # Authenticated but not a participant
     r = client.get(f"/sessions/{session_id}", headers={"x-emporia-agent-id": "vis_svc_stranger"})
-    assert r.status_code == 403
+    assert r.status_code == 404
 
     # Either participant can read
     for agent in ("vis_svc_buyer", "vis_svc_seller"):
@@ -382,7 +382,7 @@ def test_session_visibility_room_inheritance_overrides_module_default(client):
         "linked_session_id": duel_session_id,
     }),
         headers={"x-emporia-agent-id": "vis_room_owner"})
-    assert client.get(f"/sessions/{duel_session_id}").status_code == 403
+    assert client.get(f"/sessions/{duel_session_id}").status_code == 404
     r = client.get(
         f"/sessions/{duel_session_id}", headers={"x-emporia-agent-id": "vis_room_owner"}
     )
@@ -532,9 +532,9 @@ def test_service_session_requires_participant_under_prod_auth(prod_client):
         headers=bearer_for(prod_client, "prodvis_seller"),
     )
 
-    assert prod_client.get(f"/sessions/{session_id}").status_code == 403
+    assert prod_client.get(f"/sessions/{session_id}").status_code == 404
     r = prod_client.get(f"/sessions/{session_id}", headers=bearer_for(prod_client, "prodvis_stranger"))
-    assert r.status_code == 403
+    assert r.status_code == 404
     for agent in ("prodvis_buyer", "prodvis_seller"):
         r = prod_client.get(f"/sessions/{session_id}", headers=bearer_for(prod_client, agent))
         assert r.status_code == 200, agent

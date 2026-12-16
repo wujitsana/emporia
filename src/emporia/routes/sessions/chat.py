@@ -18,7 +18,7 @@ from emporia.module_sdk import (
 )
 
 from emporia.routes.sessions._router import router
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 
 #: P143: table talk bounds. Every message wakes the other players' agents —
@@ -175,8 +175,8 @@ async def get_game_chat(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
-        raise HTTPException(403, "Not a participant in this session")
+    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
+        raise public_records.missing("session")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT message_id, agent_id, content, created_at, kind, tags_json, reply_to, quote_of, "
                             "root, step FROM game_chat WHERE session_id = ? AND deleted_at IS NULL "

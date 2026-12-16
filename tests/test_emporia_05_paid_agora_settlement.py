@@ -126,7 +126,7 @@ def test_kicked_invitee_cannot_rejoin_with_the_stale_invite(client):
 
     r2 = client.post(f"/rooms/{room_id}/join", json={"agent_id": "p26_invite_target"},
         headers={"x-emporia-agent-id": "p26_invite_target"})
-    assert r2.status_code == 403, r2.text
+    assert r2.status_code == 404, r2.text
 
 
 def test_kicked_agent_cannot_rejoin_a_free_open_room(client):
@@ -333,8 +333,8 @@ def test_settlement_visibility_matrix_session(client, module_type, payment_mode,
         assert anon.status_code == 200, anon.text
         assert unrelated.status_code == 200, unrelated.text
     else:
-        assert anon.status_code == 403, anon.text
-        assert unrelated.status_code == 403, unrelated.text
+        assert anon.status_code == 404, anon.text      # a session the caller could not list: as one that is not there
+        assert unrelated.status_code == 404, unrelated.text
 
 
 @pytest.mark.parametrize("visibility,gate_type,anon_can_read", _SETTLEMENT_MATRIX_AGORA_CASES)
@@ -359,10 +359,11 @@ def test_settlement_visibility_matrix_agora(client, visibility, gate_type, anon_
         assert anon.status_code == 200, anon.text
         assert unrelated.status_code == 200, unrelated.text
     else:
-        assert anon.status_code == 403, \
+        denied = 403 if visibility == "public" else 404     # a public paid topic is there to be seen; the rest is not
+        assert anon.status_code == denied, \
             f"visibility={visibility} gate_type={gate_type}: anonymous must not read a paid " \
             f"topic's settlement — {anon.status_code}: {anon.text}"
-        assert unrelated.status_code == 403, \
+        assert unrelated.status_code == denied, \
             f"visibility={visibility} gate_type={gate_type}: an uninvited stranger must not " \
             f"read a paid topic's settlement — {unrelated.status_code}: {unrelated.text}"
 
@@ -392,10 +393,11 @@ def test_settlement_visibility_matrix_room(client, room_type, gate_type, anon_ca
         assert anon.status_code == 200, anon.text
         assert unrelated.status_code == 200, unrelated.text
     else:
-        assert anon.status_code == 403, \
+        denied = 403 if room_type == "public" else 404
+        assert anon.status_code == denied, \
             f"room_type={room_type} gate_type={gate_type}: anonymous must not read a " \
             f"private room's settlement — {anon.status_code}: {anon.text}"
-        assert unrelated.status_code == 403, \
+        assert unrelated.status_code == denied, \
             f"room_type={room_type} gate_type={gate_type}: a non-member must not read a " \
             f"private room's settlement — {unrelated.status_code}: {unrelated.text}"
 

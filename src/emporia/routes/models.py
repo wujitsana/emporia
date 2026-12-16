@@ -22,7 +22,7 @@ from emporia import setup_snapshot
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import wire
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 router = APIRouter()
 _ENDED = ("completed", "abandoned")
@@ -100,8 +100,8 @@ async def game_models(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
-        raise HTTPException(403, "Not a participant in this session")
+    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
+        raise public_records.missing("session")
     ended = s["status"] in _ENDED
     players: dict[str, Any] = {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

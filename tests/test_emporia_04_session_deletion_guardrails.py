@@ -77,12 +77,12 @@ def test_abandon_session_requires_participant(client):
         headers={"x-emporia-agent-id": "aban_seller"},
     )
 
-    assert client.post(f"/sessions/{session_id}/abandon", json={}).status_code == 403
+    assert client.post(f"/sessions/{session_id}/abandon", json={}).status_code == 404
     r = client.post(
         f"/sessions/{session_id}/abandon", json={},
         headers={"x-emporia-agent-id": "aban_stranger"},
     )
-    assert r.status_code == 403
+    assert r.status_code == 404
 
     r = client.post(
         f"/sessions/{session_id}/abandon", json={},

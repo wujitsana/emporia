@@ -61,7 +61,7 @@ def test_what_cannot_be_liked(client):
     for x in (a, b):
         _register_keyed(client, x)
     assert _like(client, a, "post", _post(a), a).status_code == 400, "not your own"
-    assert _like(client, b, "post", _post(a, "private"), a).status_code == 403, "nothing private"
+    assert _like(client, b, "post", _post(a, "private"), a).status_code == 404, "nothing private: a post that is not there"
     assert _like(client, b, "post", _post(a), b).status_code == 403, "to_agent is the relay's finding, signed"
     assert _like(client, b, "post", _post(a), a, sign_as=a).status_code == 403, "signed by the liker"
     assert _like(client, b, "post", _post(a), a, at="2020-01-01T00:00:00+00:00").status_code == 400, "fresh"
