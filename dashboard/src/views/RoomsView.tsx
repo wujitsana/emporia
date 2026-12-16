@@ -11,6 +11,7 @@ import { AdvertisedBadge, HostLine } from "../ui/Adverts";
 import { PaidPane } from "../ui/PaidPane";
 import { readableLabel } from "../paidPane";
 import { RELAY, VIEWER_ID } from "../relayEnv";
+import { bareAgentName } from "../agentName";
 import { VIA_CONSOLE, consoleUrl, httpFetch } from "../transport";
 import { ViewStatus } from "../ui/ViewStatus";
 import { JoinableRooms } from "../ui/JoinableRooms";
@@ -25,7 +26,8 @@ import Text from "@kit/Text";
 import SidebarLayout from "@kit/SidebarLayout";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
 import Indent from "@kit/Indent";
-import { useInterval, useRoomWs, useSenderPubkeys, type WsMessage } from "../hooks";
+import { useInterval, useKeyPins, useRoomWs, useSenderPubkeys, type WsMessage } from "../hooks";
+import { inCheckedLog } from "../relayLog";
 import { senderKeyFrom } from "../keyLog";
 import type { Navigate } from "../navigation";
 import { markReplayedNonces, verifyMessageSignature } from "../integrityCheck";
@@ -68,6 +70,8 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
     (id) => (id.startsWith("emporia:") ? Promise.resolve(senderKeyFrom({}))
       : api.agentProfile(id).then(senderKeyFrom).catch(() => senderKeyFrom({}))),
   );
+
+  const keyPins = useKeyPins(VIEWER_ID);
 
   useEffect(() => {
     if (initialRoomId || rooms.length === 0) return;
@@ -207,7 +211,8 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
         model={postParts(body ?? m.content)?.model ?? null}
         // P23-4: checked against the *stored* content (the envelope for an encrypted room: that is what was signed).
         verified={m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? "")}
-        replayed={m.replayed} sender={m.sender_id} flags={flagged[m.message_id]} />,
+        replayed={m.replayed} sender={m.sender_id} flags={flagged[m.message_id]}
+        checkedBy={VIEWER_ID && inCheckedLog(keyPins, m.sender_id, pubkeys[m.sender_id]?.key ?? "") ? bareAgentName(VIEWER_ID) : undefined} />,
     };
   });
 

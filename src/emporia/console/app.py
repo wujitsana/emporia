@@ -8,6 +8,7 @@
     GET   /verify/<agent>/<session>    the game checked here, with <agent>'s receipts (P146)
     GET   /settings                    each local agent's settings and the command that changes each (P178)
     GET   /log-check/<agent>           what <agent>'s own last check of its relay's log found (P281)
+    GET   /key-pins/<agent>            the signing keys <agent> holds pinned for others on this relay, and whether its last log check held
     GET   /chain-link/<agent>          this machine's own read of an ERC-8004 link (cached 10 minutes)
     GET   /chain-image/<agent>         its on-chain image, as an image only (sandbox CSP, nosniff)
     GET   /chain-picture/<agent>       the on-chain image of a link this console already proved, from its cache only
@@ -468,6 +469,31 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         agent = console.agent(agent_id)
         relay = console.relay.relay_url
         return {"relay": relay, "kept": await asyncio.to_thread(logcheck.kept_summary, relay, agent.key_dir)}
+
+    @app.get("/key-pins/{agent_id}")
+    async def key_pins(agent_id: str):
+        """UI-8: the signing keys this agent holds pinned for other agents of this relay (its own `peer_signing_keys.json`,
+        followed along each agent's key log), so the dashboard can say whether a sender's key is the one in the agent's
+        own checked log or only the one the relay lists. `log_ok`: whether its last check of the relay's log held. Public
+        keys only, as names; read-only: it pins nothing, runs no check and asks the relay nothing."""
+        from emporia import identity, logcheck
+        agent = console.agent(agent_id)
+        relay = console.relay.relay_url
+
+        def read() -> dict[str, Any]:
+            suffix = identity.signing_pin_id("x", relay)[1:]          # "@host"
+            try:
+                raw = json.loads((agent.key_dir / "peer_signing_keys.json").read_text())
+            except (OSError, ValueError):
+                raw = {}
+            pins = {}
+            for pin_id, pin in (raw.items() if isinstance(raw, dict) else ()):
+                key = str((pin or {}).get("public_key_hex") or "").lower() if isinstance(pin, dict) else ""
+                if pin_id.endswith(suffix) and re.fullmatch(r"[0-9a-f]{64}", key):
+                    pins[pin_id[:-len(suffix)]] = key
+            kept = logcheck.kept_summary(relay, agent.key_dir)
+            return {"relay": relay, "pins": pins, "log_ok": bool(kept and kept["ok"] and kept["status"] != "off")}
+        return await asyncio.to_thread(read)
 
     def _chain_signed(stable: str, issued: str, sig: str, name: str = "") -> dict | None:
         """The card's `{stable_id, issued_at, agent_name, wallet_sig}` when they came with the query (then the wallet's

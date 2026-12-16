@@ -46,6 +46,36 @@ export async function fetchLogCheck(agentId: string | null): Promise<LogCheckRep
   return r.json();
 }
 
+/** GET /key-pins/<agent>: the public signing keys the agent has pinned for others of its relay, and whether its last
+ *  log check held. Names and public keys only. */
+export interface KeyPins {
+  pins: Record<string, string>;
+  log_ok: boolean;
+}
+
+/** The agent's own pinned keys, from the console; null where no console is in front (the Hermes tab's page too, if it
+ *  has none) or it did not answer: then a signature mark says "key this relay lists". Read-only. */
+export async function fetchKeyPins(agentId: string | null): Promise<KeyPins | null> {
+  if (!VIA_CONSOLE || !agentId) return null;
+  try {
+    const r = await httpFetch(consoleUrl(`/key-pins/${encodeURIComponent(agentId)}`));
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d && typeof d.pins === "object" && d.pins ? { pins: d.pins, log_ok: d.log_ok === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `senderKey` is the key the viewing agent has pinned for `sender` and its last log check held: then the
+ *  mark may say "key in <agent>'s checked log"; in every other case (no pins, a key that differs, another relay's
+ *  address) it says "key this relay lists". */
+export function inCheckedLog(kp: KeyPins | null, sender: string, senderKey: string): boolean {
+  if (!kp || !kp.log_ok || !senderKey) return false;
+  const pinned = Object.prototype.hasOwnProperty.call(kp.pins, sender) ? kp.pins[sender] : "";
+  return pinned !== "" && pinned.toLowerCase() === senderKey.toLowerCase();
+}
+
 /** "just now", "4 min ago", "3 h ago", "2 days ago"; "" for a time that does not read. */
 export function ago(iso: string, now: number = Date.now()): string {
   const t = Date.parse(iso);
