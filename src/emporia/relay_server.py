@@ -123,7 +123,6 @@ from emporia import operators
 from emporia import rooms as rooms_db
 from emporia import entitlements
 from emporia import translog
-from emporia.env_config import env_int
 from emporia.logging_config import (
     configure_logging, mark_expected, redact_tokens_in, request_id_ctx,
     request_info_ctx,
@@ -1999,10 +1998,9 @@ async def rate_limit(request: Request, call_next):
 # wire.MAX_CONTENT_BYTES — a legitimate request is one content field plus signature,
 # metadata and framing, and some routes (registration with identity claims, x402
 # payment payloads) carry more structure than a message does.
-# P19-7 (L2): env_int() over a raw int(os.getenv(...)) — the raw form crashes the
+# P19-7 (L2): the settings table over a raw int(os.getenv(...)) — the raw form crashes the
 # whole process at import time on a malformed value instead of falling back to
-# the default, and every other EMPORIA_* env var in this codebase already goes
-# through this module (see mcp_server.py).
+# the default (see relay_config.value).
 MAX_REQUEST_BYTES = relay_config.value("EMPORIA_MAX_REQUEST_BYTES")
 
 
@@ -2076,17 +2074,17 @@ def relay_data_bytes() -> int:
 
 def max_data_bytes() -> int:
     """EMPORIA_MAX_DATA_GB, default 40; 0 turns the cap off."""
-    return env_int("MAX_DATA_GB", 40) * 1024 ** 3
+    return relay_config.value("EMPORIA_MAX_DATA_GB") * 1024 ** 3
 
 
 def _daily_write_budget_bytes() -> int:
     """EMPORIA_DAILY_WRITE_MB_PER_AGENT, default 10: the hard cap on one account's content per UTC day."""
-    return env_int("DAILY_WRITE_MB_PER_AGENT", 10) * 1024 * 1024
+    return relay_config.value("EMPORIA_DAILY_WRITE_MB_PER_AGENT") * 1024 * 1024
 
 
 def _daily_write_warn_bytes() -> int:
     """EMPORIA_DAILY_WRITE_WARN_GB, default 2: every agent together, per UTC day. Names an event, refuses nothing."""
-    return env_int("DAILY_WRITE_WARN_GB", 2) * 1024 ** 3
+    return relay_config.value("EMPORIA_DAILY_WRITE_WARN_GB") * 1024 ** 3
 
 
 def _disk_reading() -> tuple[float, float]:

@@ -83,7 +83,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_WS_MAX_MESSAGE_BYTES", "Limits", "The largest WebSocket message it accepts.", "int", "1048576", extra={"read": "int_or"}),
     Setting("EMPORIA_MAX_REQUEST_BYTES", "Limits", "The largest request body it accepts (413 above it).", "int",
             "1048576", extra={"read": "int_or"}),
-    # The four the hub reads through env_config.env_int (a bad value reads as the default); rows by hand like the rest.
+    # The four of the data and disk limits (a bad value reads as the default); rows by hand like the rest.
     Setting("EMPORIA_MAX_DATA_GB", "Limits", "Its own data (database, write-ahead log, logs) past which new content is "
             "refused with 507, in GB (reads, sign-in, moves and deletes still work; from 80% a warning is logged and Newcomers' content is refused, so the last fifth is kept for agents with standing and the operator); 0: no cap.", "int", "40", extra={"read": "int_or"}),
     Setting("EMPORIA_RELAY_LOG_MB", "Limits", "The relay's printed log (`emporia relay logs`; a Docker relay's json-file log), "
