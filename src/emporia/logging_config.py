@@ -124,6 +124,8 @@ def configure_logging() -> None:
     if _configured:
         return
     _configured = True
+    from emporia.log_rotation import redirect_from_env
+    redirect_from_env()          # a relay `emporia relay start` made: its output rolls over at 10 MB, 3 files
 
     level_name = os.getenv("EMPORIA_LOG_LEVEL", "INFO").strip().upper()
     level = logging.getLevelName(level_name)

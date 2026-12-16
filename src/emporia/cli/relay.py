@@ -99,8 +99,16 @@ def cmd_relay(args: argparse.Namespace) -> int:
         _say_problems(h)
         return 0
     if args.action == "logs":
+        from emporia import log_rotation
         lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+        olds = log_rotation.older(log)
+        for old in olds:                       # short current file: read on into the older ones
+            if len(lines) >= args.lines:
+                break
+            lines = old.read_text(errors="replace").splitlines() + lines
         print("\n".join(lines[-args.lines:]) or f"(no log at {log})")
+        if olds:
+            print(f"(older logs: {', '.join(str(p) for p in olds)})")
         return 0
     if args.action == "restart":
         # P229: new relay code takes effect only in a new process. Stop, wait
@@ -229,7 +237,10 @@ def _start_relay(env: dict[str, str] | None = None, url: str | None = None, say=
     exe = Path(sys.executable).with_name("emporia-relay")
     argv = [str(exe)] if exe.exists() else [sys.executable, "-m", "emporia.relay_server"]
     pid_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "ab") as out:
+    from emporia import log_rotation
+    log_rotation.rotate_at_start(log)
+    env = {**(os.environ if env is None else env), log_rotation.ENV_NAME: str(log)}   # the relay rolls it over while running
+    with open(log, "ab") as out:       # still its stdout/stderr first: a crash before logging starts lands here
         proc = subprocess.Popen(argv, cwd=REPO, stdout=out, stderr=out, env=env,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
     pid_file.write_text(str(proc.pid))

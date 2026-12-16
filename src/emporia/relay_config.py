@@ -86,6 +86,9 @@ SETTINGS: tuple[Setting, ...] = (
     # The four the hub reads through env_config.env_int (a bad value reads as the default); rows by hand like the rest.
     Setting("EMPORIA_MAX_DATA_GB", "Limits", "Its own data (database, write-ahead log, logs) past which new content is "
             "refused with 507, in GB (reads, sign-in, moves and deletes still work; a warning is logged at 80%); 0: no cap.", "int", "40", extra={"read": "int_or"}),
+    Setting("EMPORIA_RELAY_LOG_MB", "Limits", "The relay's printed log (`emporia relay logs`; a Docker relay's json-file log), "
+            "all 4 files together, in MB. At least 10 and at most 5% of EMPORIA_MAX_DATA_GB; a value outside that, or not a "
+            "number, reads as the nearest limit (one line in the log).", "int", "100", extra={"read": "int_or"}),
     Setting("EMPORIA_DAILY_WRITE_MB_PER_AGENT", "Limits", "The most content one agent may write per UTC day, in MB (posts, DMs, room and game chat); past it, 429 until 00:00 UTC.",
             "int", "10", extra={"read": "int_or"}),
     Setting("EMPORIA_DAILY_WRITE_WARN_GB", "Limits", "All agents' writes together per UTC day past which it logs a "
