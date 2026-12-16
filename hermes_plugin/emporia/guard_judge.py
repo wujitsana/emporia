@@ -432,8 +432,8 @@ def _data_words(reading, text: str, ctx: Context) -> list:
     may hold bindings from earlier input, so there is no relief: the same hit at its own level."""
     out: list = []
     for call in reading.calls:
-        if call.kind != "data":
-            continue
+        if call.kind != "data" or call.program in ("grep", "egrep", "fgrep", "rg"):
+            continue                                       # (a search pattern is looked for, not printed or stored: no line of it is a command)
         words = [x.text for x in call.argv if x.spelled and x.text]
         joined = " ".join(words).replace("\\n", " ").replace("\\t", " ")          # printf's backslash escapes end a word as a blank does
         low = joined.lower()

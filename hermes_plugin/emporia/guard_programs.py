@@ -67,12 +67,15 @@ WRAPPERS: dict[str, Row] = {
     "npx": _wrap("p", "package call"),
     "uv": _wrap("p", "python from with project directory", sub="run"),
     "pipx": _wrap("p", "python spec", sub="run"),
-    "poetry": _wrap(sub="run"),
+    "poetry": _wrap("C", "directory project", sub="run"),
     "conda": _wrap("nprn", "name prefix", sub="run"),
     "docker": _wrap("uwevaw", "user workdir env volume", sub=("exec", "run")),
     "podman": _wrap("uwevaw", "user workdir env volume", sub=("exec", "run")),
     "kubectl": _wrap("nc", "namespace container", sub="exec"),
 }
+#: Programs whose words name a thing to look up, signal or build (`man hermes`, `pkill hermes`, `systemctl status hermes`, `make hermes`): the word
+#: `hermes` after them is a name, not a command line. They run nothing of their words.
+LOOKUP_ONLY = frozenset("man true false pkill pgrep killall systemctl journalctl service whereis whatis apropos make".split())
 SHELLS = frozenset("sh bash zsh dash ksh fish ash csh tcsh".split())
 #: Shell options that take a value (the one after them is not the script).
 SHELL_VALUE_OPTS = frozenset(("-o", "+o", "-O", "+O", "--rcfile", "--init-file", "--debugger"))
@@ -553,6 +556,8 @@ def shell_args(argv: list[str | None]) -> tuple[str, int | None]:
             i += 1
             continue
         break
+    if i < n and argv[i] == "-" and not wants_string:
+        return "stdin", None                      # `bash -`: the script comes on standard input
     if i >= n:
         return ("unknown", None) if wants_string else ("stdin", None)
     return ("c" if wants_string else "file"), i

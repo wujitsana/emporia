@@ -10,6 +10,7 @@ Self-contained (the sibling modules only).
 
 from __future__ import annotations
 
+import fnmatch
 import json
 from pathlib import Path
 
@@ -464,6 +465,21 @@ def _access_rule(call, shown: str) -> list:
     return []
 
 
+_CLI_NAMES = ("emporia", "hermes")
+
+
+def _names_the_cli(text: str, pattern: str = "") -> bool:
+    """Whether a text names the CLI at all, even in pieces: the name itself, the letters of the text run together (`c=(her mes); ${c[0]}${c[1]}`),
+    or a command word whose spelled letters can be the name (`her$()mes`, `herm?s`, where the unknown part is WILD)."""
+    low = (text or "").lower()
+    if any(n in low for n in _CLI_NAMES):
+        return True
+    if len(low) <= 1_000_000 and any(n in "".join(c for c in low if "a" <= c <= "z") for n in _CLI_NAMES):
+        return True
+    return bool(pattern) and any(fnmatch.fnmatchcase(n, pattern.replace(sw.WILD, "*")) for n in _CLI_NAMES) \
+        and any(c != sw.WILD for c in pattern)
+
+
 def unknown_program_rule(calls, text: str = "") -> list:
     """An unknown program ($E rounds on, $H config set ...) whose spelled argv hits a row of Emporia's CLI is an ask: the
     program may be the CLI under another name. The argv is read as the CLI's own (its first word is the command)."""
@@ -475,7 +491,7 @@ def unknown_program_rule(calls, text: str = "") -> list:
         if call.program or call.kind != "unknown" or not call.pargv:
             continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
-        if not any(n in (text or shown).lower() for n in ("emporia", "hermes")):
+        if not _names_the_cli(text or shown, call.pattern):
             continue                                   # a $VAR-led line is the CLI only where the text names it at all ($DOCKER stop signer)
         for words in _argv_words(call):
             read = tree.read(words, from_root)

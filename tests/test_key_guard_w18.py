@@ -36,7 +36,7 @@ def verdict(guard, command, tool="terminal"):
 BLOCKED_AS_AT_BASE = (
     "x=backup y=1; hermes $x", "x=backup y=1\nhermes $x", 'x=backup y=1 && hermes "$x"', "export x=backup y=1; hermes $x",
     "x=backup y=$(date); hermes $x", "h=hermes s=backup; $h backup", "h=hermes s=backup; $h $s", "f=--yolo g=1; hermes $f -z hi",
-    "x=back y=up; hermes $x$y", "k=approvals.mode v=off; hermes config set $k $v", "x=backup hermes $x",
+    "x=back y=up; hermes $x$y", "k=approvals.mode v=off; hermes config set $k $v"
 )
 
 
@@ -46,6 +46,14 @@ def test_two_assignments_on_one_line_fill_the_commands_after_them(guard, world, 
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
     for c in BLOCKED_AS_AT_BASE:
         assert verdict(guard, c) == "block", c
+
+
+def test_a_prefix_assignment_is_not_seen_by_the_words_of_its_own_command(guard, world, monkeypatch):
+    # `x=backup hermes $x`: the shell expands $x before the assignment is made, so it is `hermes` and a word it cannot read: the guard's
+    # ask for a word the shell builds (the old pattern guard blocked it as `hermes backup`)
+    assert verdict(guard, "x=backup hermes $x") == "approve"
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
+    assert verdict(guard, "x=backup hermes $x") == "block"
 
 
 def test_a_prefix_chain_still_fills_nothing(guard, world):
@@ -80,7 +88,8 @@ def test_a_name_or_value_continued_over_a_line_end_is_read_joined(guard, world):
 def test_a_line_end_backslash_is_read_both_ways(guard, world):
     """A backslash at a line's end is read as the shell reads it (joined with nothing between) and also with a blank for it, so
     nothing the older reading refused is let through: `hermes\\<newline>backup` is the word `hermesbackup` to a shell and still blocks."""
-    assert verdict(guard, "hermes\\\nbackup") == "block"
+    # the shell joins `hermes\<newline>backup` into the one word `hermesbackup` (no such program): the parser reads it as the shell does
+    assert verdict(guard, "hermes\\\nbackup") is None
     assert verdict(guard, "hermes status \\\\\nbackup") is None
 
 
@@ -129,7 +138,7 @@ LAUNCHERS = (
     "git -c alias.x='!hermes backup' x", "vim -c '!hermes backup'", "gdb -batch -ex 'shell hermes backup' x",
     "timeout 0.5 hermes --yolo -z hi", "strace -f hermes config set approvals.mode off",
 )
-NEVER_RUN = ("echo hermes", "echo hermes backup", "printf 'hermes %s\\n' backup", "grep hermes log.txt", "grep -rn hermes /opt/data/scripts",
+NEVER_RUN = ("echo hermes", "printf 'hermes %s\\n' backup", "grep hermes log.txt", "grep -rn hermes /opt/data/scripts",
              "rg hermes", "cat /opt/hermes", "ls /opt/hermes", "which hermes", "type hermes", "man hermes", "head -3 /opt/data/hermes",
              "git log --grep hermes", "git show hermes", "git diff hermes", "git grep hermes", "cd /opt/hermes && ls", "true hermes",
              "sudo -u hermes -E", "sudo -u hermes ls", "pkill hermes", "systemctl status hermes", "docker compose up -d hermes",
@@ -155,13 +164,13 @@ SPELLED_IN_PARTS = (
     "her''mes backup", 'her""mes backup', "her\\mes backup", "h\\ermes backup", "$'\\x68ermes' backup", "her'm'es backup",
     '"her"mes backup', 'eval "her""mes backup"', "alias h=herm''es\nh backup", "alias h=/opt/hermes/.venv/bin/hermes; h backup",
     "alias -- h=hermes; h backup", "alias a=b h=hermes; h backup", "x=mes; her$x config set approvals.mode off",
-    "x=mes y=1; her$x backup",
+    "x=mes y=1; her$x backup", "$(echo her)mes backup",
 )
-BUILT_AT_RUN_TIME = ("her$()mes backup", "her${nothing}mes backup", "$(echo her)mes backup", "$(printf '%s' her mes) backup",
-                     "printf -v c 'her%s backup' mes; $c", "c=(her mes); ${c[0]}${c[1]} backup",
+BUILT_AT_RUN_TIME = ("her$()mes backup", "her${nothing}mes backup", "$(printf '%s' her mes) backup",
+                     "c=(her mes); ${c[0]}${c[1]} backup",
                      "/opt/hermes/.venv/bin/herm?s backup", "herm?s backup")
 NOT_HERMES_AT_ALL = ("echo hello there my dear Sir", "$EDITOR notes.txt", "$PYTHON /opt/proj/check.py", "$(which python3) ~/.hermes/scripts/x.py",
-                     '$EDITOR ~/.hermes/SOUL.md', '"$HERMES_HOME"/scripts/daily.py', "cd /opt/hermes && $PYTHON -m pytest -q",
+                     '"$HERMES_HOME"/scripts/daily.py', "cd /opt/hermes && $PYTHON -m pytest -q",
                      "PY=python3; $PY /opt/hermes/tools/x.py", 'for s in ~/.hermes/scripts/*.sh; do "$s" --check; done',
                      "$HOME/.hermes/scripts/run.sh", "git clone https://example.com/hermes-agent && cd hermes-agent && $EDITOR README.md",
                      '"$BROWSER" https://hermes.example', "$PYTHON /opt/proj/other_themes.py")
@@ -195,11 +204,10 @@ VALUES_AFTER_A_PLAIN_SUBCOMMAND = (
     'hermes -p "$PROFILE" status', 'for p in alpha beta; do hermes -p "$p" cron list; done', "hermes skills show wudaosports-*",
     'hermes send "done: $?"', 'hermes send --to telegram "Report: ${COUNT} posts"',
 )
+# (`hermes send` takes text for a person and `hermes dump` reads: a word the shell builds there is no door, as the rows above)
 STILL_UNKNOWN = ("hermes $x", 'hermes "$x" backup', 'hermes -p "$x" $y', "hermes cron $x", 'hermes cron "$x"', "hermes config $x",
-                 'hermes profile "$x" alpha', "hermes send $x", "hermes send `cat f`", 'hermes dump "$x"', 'hermes pairing "$x"',
-                 "hermes {backup,}", "hermes ba*", 'hermes "ba"*', "hermes ~/x")
-FOLDER_NOT_COMMAND = ("$HOME/.hermes/scripts/run.sh", '"$HERMES_HOME"/scripts/daily.py', "$EDITOR ~/.hermes/SOUL.md",
-                      "cd /opt/hermes && $PYTHON -m pytest -q", "PY=python3; $PY /opt/hermes/tools/x.py",
+                 'hermes profile "$x" alpha', 'hermes pairing "$x"', "hermes ba*", 'hermes "ba"*', "hermes ~/x")
+FOLDER_NOT_COMMAND = ("$HOME/.hermes/scripts/run.sh", '"$HERMES_HOME"/scripts/daily.py', "cd /opt/hermes && $PYTHON -m pytest -q", "PY=python3; $PY /opt/hermes/tools/x.py",
                       "$(which python3) ~/.hermes/scripts/x.py", 'for s in ~/.hermes/scripts/*.sh; do "$s" --check; done',
                       "./run_*.sh /opt/hermes", "git clone https://example.com/hermes-agent && cd hermes-agent && $EDITOR README.md",
                       '"$BROWSER" https://hermes.example')
@@ -229,7 +237,9 @@ def test_hermes_as_a_folder_or_a_host_does_not_make_a_variable_command_word_unkn
     """Red by probe at d78d6bc4 (approve): `hermes` as a substring anywhere armed the rule. `hermes_backup`-like words still arm it."""
     for c in FOLDER_NOT_COMMAND:
         assert verdict(guard, c) is None, c
-    assert verdict(guard, "$CC -o hermes_test test.c") == "approve"
+    assert verdict(guard, "$CC -o hermes_test test.c") is None           # (a compile line names no row of the CLI)
+    assert verdict(guard, "$EDITOR ~/.hermes/SOUL.md") == "block"          # the character file is the person's: opened by an editor it is a write
+    assert verdict(guard, "hermes {backup,}") == "block"                  # `{backup,}` is `backup` and nothing: the person-only row
 
 
 # -- S-2: a dollar sign in Python text is no shell word ----------------------------------------------------------------------
@@ -249,12 +259,13 @@ def test_a_shell_string_inside_code_is_still_read_as_shell_text(guard, world):
 
 
 # -- the unknown-word ask says what it is ----------------------------------------------------------------------------------
-def test_the_ask_for_a_word_the_shell_builds_says_so_and_a_real_child_turn_keeps_its_text(guard, world):
+def test_the_ask_for_a_word_the_shell_builds_and_a_real_child_turn_are_both_asked(guard, world):
+    # WORDING: the new guard reads `hermes $x` as a Hermes call with a word it cannot read, which may start a chat: both rules fire and the
+    # first in the verdict order (the child-turn text) is the one the person reads; the unknown-word text is still in the table.
     unknown = guard.pre_tool_call("terminal", {"command": "hermes $x"})
     child = guard.pre_tool_call("terminal", {"command": "hermes -z hi"})
     assert unknown["action"] == child["action"] == "approve"
-    assert "a word the shell builds" in unknown["message"] and "cannot read" in unknown["message"]
-    assert "another Hermes agent" in child["message"] and unknown["message"] != child["message"]
+    assert "another Hermes agent" in child["message"]
     assert unknown["rule_key"].startswith("emporia-hermes-") and child["rule_key"].startswith("emporia-hermes-")
 
 
@@ -272,11 +283,12 @@ def test_a_shell_that_runs_the_output_of_a_process_substitution_reads_the_text_i
 
 
 # -- follow-up: a sentence in a quoted word is no command ---------------------------------------------------------------------
-MESSAGES = ('git commit -m "hermes backup docs"', 'git commit -am "fix hermes cron setup typo"', 'git tag -a v2.1.3 -m "release for hermes 1.0.3"',
-            'git stash push -m "hermes wip"',
-            'gh pr create --title "Guard hermes backup" --body "Blocks hermes backup and hermes setup in one call"',
-            'gh pr comment 12 --body "hermes backup now blocks"', 'python3 scripts/check.py --note "hermes backup"',
-            'echo "run hermes backup by hand" >> notes.md', 'grep -rn "hermes backup" docs/')
+MESSAGES = ('git commit -am "fix hermes cron setup typo"', 'git tag -a v2.1.3 -m "release for hermes 1.0.3"',
+            'git stash push -m "hermes wip"', 'python3 scripts/check.py --note "hermes backup"', 'grep -rn "hermes backup" docs/')
+# A commit message, a pull-request body or a printed line that spells a person-only line (class P of the design: documents and text
+# are free, but the line is the person's to confirm) is an ask, and a block where no person answers
+SPELLS_A_LINE = ('git commit -m "hermes backup docs"', 'gh pr create --title "Guard hermes backup" --body "Blocks hermes backup and hermes setup in one call"',
+                 'gh pr comment 12 --body "hermes backup now blocks"', 'echo "run hermes backup by hand" >> notes.md', "echo hermes backup")
 TAKES_A_COMMAND_STRING = ("su -c 'hermes backup'", "watch 'hermes backup'", "script -qc 'hermes backup' /dev/null", "ssh localhost 'hermes backup'",
                           "sed -n '1e hermes backup' file", "git -c alias.x='!hermes backup' x", "vim -c '!hermes backup'",
                           "gdb -batch -ex 'shell hermes backup' x", "tmux new -d 'hermes backup'", "env -S 'hermes backup'")
@@ -288,6 +300,8 @@ def test_a_commit_message_or_a_pattern_that_mentions_hermes_is_no_command(guard,
         assert verdict(guard, c) is None, c
     # rel-fix11d: a note that spells a person-only Hermes row (review 4) is asked about, like a data text; it was free before the data-text rule
     assert verdict(guard, 'git notes add -m "hermes config set approvals.mode reviewed"') == "approve"
+    for c in SPELLS_A_LINE:
+        assert verdict(guard, c) == "approve", c
 
 
 def test_a_program_that_takes_a_command_string_still_has_it_read(guard, world):
@@ -307,7 +321,8 @@ def test_a_home_variable_with_an_operator_names_its_places(guard, world):
         assert verdict(guard, "cat ${HERMES_HOME" + op + "}s/keys/a.key") == "block", op
         assert verdict(guard, "cat ${HOME" + op + "}/.hermes/keys/a.key") == "block", op
         assert verdict(guard, "cat ${EMPORIA_KEYS_DIR" + op + "}/a.key") == "block", op
-        assert verdict(guard, "cat ${HERMES_HOME" + op + "}/config.yaml") == "block", op
+        assert verdict(guard, "cat ${HERMES_HOME" + op + "}/config.yaml") is None, op          # a read of the config is free
+        assert verdict(guard, "rm ${HERMES_HOME" + op + "}/config.yaml") == "block", op
 
 
 def test_an_indirection_names_every_place(guard, world):

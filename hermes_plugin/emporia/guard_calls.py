@@ -23,6 +23,7 @@ the unread ask. Self-contained apart from its siblings (package module or bare f
 
 from __future__ import annotations
 
+import os
 import re as _re
 import unicodedata
 from typing import NamedTuple
@@ -399,6 +400,20 @@ class Resolver:
         for script in sa.word_scripts(word):
             self._walk_script(script, scope.copy(), depth, "substitution", data, False)
 
+    def _procsub_runs(self, words, scope: Scope, depth: int) -> None:
+        """A shell that sources `<(echo TEXT)` runs the text the inner echo or printf prints: read it as the command line it is."""
+        for word in words:
+            for part in (word.parts if hasattr(word, "parts") else ()):
+                if part[0] != "P" or part[2] != "<":
+                    continue
+                items = part[1].items
+                if len(items) != 1 or len(items[0].cmds) != 1 or not isinstance(items[0].cmds[0], sa.Simple):
+                    continue
+                vals = [sw.resolve(w, scope.consts) for w in items[0].cmds[0].words]
+                if len(vals) >= 2 and vals[0].spelled and vals[0].text in ("echo", "printf") and all(v.spelled for v in vals[1:]):
+                    text = " ".join(v.text for v in vals[1:] if not v.text.startswith("-")).replace("\\n", "\n")
+                    self.read(text, scope.copy(), depth + 1, "stdin", False)
+
     def _redirect_scripts(self, red: sa.Redir, scope: Scope, depth: int, origin: str, data: bool) -> None:
         if red.target is not None:
             self._word_scripts(red.target, scope, depth, origin, data)
@@ -439,6 +454,9 @@ class Resolver:
         names = self._names(words[0], prog, scope)
         if names is not None and prog.known:
             names = list(dict.fromkeys(_not_the_tool(t, fold(t), env, scope) for t in prog.texts if t)) or names
+        shells = (*gp.SHELLS, "source", ".")
+        if any(fold(r.text) in shells for r in (sw.resolve(w, scope.consts) for w in words[:6]) if r.spelled):
+            self._procsub_runs([*cmd.assigns, *words], scope, depth)         # a shell that sources `<(echo TEXT)`, wherever a launcher puts it
         if names is None:
             call = Call("", "unknown", argv, pargv, env, redirs, self.context, origin, depth, shown, tuple(scope.cwd))
             call.pattern = prog.patterns[0] if prog.patterns else sw.WILD
@@ -656,9 +674,10 @@ class Resolver:
         if name == "trap":
             call = make("plain")
             self._emit(call)
-            if texts and texts[0] is not None and not texts[0].startswith("-"):
-                self.read(texts[0], scope.copy(), depth + 1, "runner", False)
-            elif texts and texts[0] is None:
+            lead = texts[1:] if texts[:1] == ["--"] else texts
+            if lead and lead[0] is not None and not lead[0].startswith("-"):
+                self.read(lead[0], scope.copy(), depth + 1, "runner", False)
+            elif lead and lead[0] is None:
                 call.kind = "unknown"
                 self._unknown(call, scope, depth, stdin_text, data)
             return
@@ -676,6 +695,9 @@ class Resolver:
             self._emit(make("data"))                         # hermes send: the message is text for a person
             return
         if name in ("gh", "hermes", "claude", "emporia") or name == "emporia-mcp":
+            self._emit(make("plain"))
+            return
+        if name in gp.LOOKUP_ONLY:
             self._emit(make("plain"))
             return
         row = gp.READERS.get(name)
@@ -1071,6 +1093,8 @@ class Resolver:
         for i, v in enumerate(call.argv):
             if v.known:
                 for t in v.texts:
+                    if t and _is_folder(t):
+                        continue
                     if t and _is_protected_word(t):
                         stop = _next_protected(call.argv, i + 1)
                         rest, prest = call.argv[i + 1:stop], call.pargv[i + 1:stop]
@@ -1184,6 +1208,14 @@ class Resolver:
                 if r.here is not None:
                     return self._redirect(r, scope).text
         return None
+
+
+def _is_folder(word: str) -> bool:
+    """A path word that is a folder here (`/opt/hermes`, the install folder) is where something is, not the program of that name."""
+    try:
+        return "/" in word and "*" not in word and os.path.isdir(os.path.expanduser(word))
+    except (OSError, ValueError):
+        return False
 
 
 def _assign_name(word: sa.Word) -> str:
