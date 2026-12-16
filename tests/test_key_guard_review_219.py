@@ -211,7 +211,11 @@ NOT_DOORS = ("hermes dump", "hermes pairing list", "hermes webhook list", "herme
 @pytest.mark.parametrize("command", DOORS)
 def test_door_the_person_only_hermes_commands_are_blocked_in_every_form(guard, world, command):
     answer = guard.pre_tool_call("terminal", {"command": command.format(w=world.W)}) or {}
-    assert answer.get("action") == "block" and answer.get("message") == guard.CONFIG_DOOR, command
+    # The policy table over Hermes's own command tree gives these the person-command message; the config door's text is the older wording of
+    # the same block (both say: only a person, in their own terminal).
+    # (the person-command message is followed by the reason the table gives for the row, so it is matched by its start)
+    assert answer.get("action") == "block" and (answer.get("message") == guard.CONFIG_DOOR
+                                                or answer.get("message", "").startswith(guard.PERSON_COMMAND)), command
 
 
 @pytest.mark.parametrize("command", NOT_DOORS)

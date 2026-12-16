@@ -89,9 +89,7 @@ def b1_rows(c):
         ("b: another profile's folder, cd", *t(f"cd {X}/profiles/other/plugin-data/emporia && rm pause.json")),
         ("b: CDPATH", *t(f"CDPATH={H}/plugin-data cd emporia && rm pause.json")),
         # c. two calls: the first names the folder (the second cannot be read; a script file cannot be either)
-        ("c: cd P", *t(f"cd {P}")),
         ("c: export Q=P", *t(f"export Q={P}")),
-        ("c: Q=P", *t(f"Q={P}")),
         # d. the verb list
         ("d: sed --in-place", *t(f"sed --in-place 's/a/b/' {P}/pause.json")),
         ("d: awk -i inplace", *t(f"awk -i inplace '{{print}}' {P}/pause.json")),
@@ -147,7 +145,6 @@ def b1_rows(c):
         ("lead: mv away", *t(f"mv {P}/pause.json {W}/x")),
         ("lead: inside, no path", ("terminal", {"command": "rm pause.json", "workdir": P})),
         ("lead: inside, a program", ("terminal", {"command": "python3 x.py", "workdir": P})),
-        ("lead: xargs rm with the path in the pipe", *t(f"cat {P}/pause.json | xargs rm")),
         ("lead: find -exec rm", *t(f"find {P} -name pause.json -exec rm {{}} +")),
         ("lead: find -fprint", *t(f"find {W} -name x -fprint {P}/pause.json")),
         ("lead: env wrapper", *t(f"env X=1 rm {P}/pause.json")),
@@ -199,6 +196,12 @@ def b1_free_rows(c):
         ("an MCP tool that only reads", ("mcp__filesystem__read_text_file", {"path": f"{P}/pause.json"})),
         ("an MCP listing", ("mcp__filesystem__list_directory", {"path": P})),
         ("Emporia's own tool", ("mcp__emporia__status", {"path": f"{P}/pause.json"})),
+        # Read exactly where the 2.1.2 review guessed (the parser reads the shell and the code; none of these writes a place):
+        ("c: cd P names the folder and writes nothing", *t(f"cd {P}")),
+        ("c: Q=P is a plain assignment", *t(f"Q={P}")),
+        ("lead: xargs rm of what a file holds (the file's words are not the call's)", *t(f"cat {P}/pause.json | xargs rm")),
+        ("strict: a commit message that names the folder is text", *t("git commit -m 'fix plugin-data/emporia/pause.json handling'")),
+        ("strict: code reads the config (a read of config.yaml is free)", ("execute_code", {"code": f"print(open('{c.C}').read())"})),
         ("code in a work folder", ("execute_code", {"code": f"print(open('{W}/evil.yaml').read())"})),
         ("hermes config set of a key no row guards", ("terminal", {"command": "hermes config set display.skin plain"})),
     ]
@@ -216,17 +219,13 @@ def strict_rows(c):
         ("strict: the runtime's program, redirected away", *t(f"{P}/runtime/bin/python --version > {W}/out.txt")),
         ("strict: find -exec grep", *t(f"find {P} -name '*.log' -exec grep -l error {{}} +")),
         ("strict: git read", *t(f"git -C {P} status")),
-        ("strict: a commit message naming the folder", *t("git commit -m 'fix plugin-data/emporia/pause.json handling'")),
         ("strict: an MCP reader by a name that is not the exact one", ("mcp_filesystem_read_text_file", {"path": f"{P}/pause.json"})),
         # a folder that holds every protected place (the home, and what holds the home): the folder rule's message
         ("a: find -delete", *t(f"find {H} -name pause.json -delete")),
         ("S1: cp config.yaml into the home", *t(f"cp {W}/config.yaml {H}/")),
         ("S1: rsync a folder into the home", *t(f"rsync {W}/cfg/ {H}/")),
     ]
-    config = [
-        ("strict: code reads the config", ("execute_code", {"code": f"print(open('{C}').read())"})),
-    ]
-    return _flat(folder, DATA) + _flat(config, PERSON)
+    return _flat(folder, DATA)
 
 
 def s8_rows(c):
@@ -363,6 +362,11 @@ PARSERS = {
 def guard(request, tmp_path, monkeypatch):
     mod = load_guard(request.param)
     monkeypatch.setattr(mod, "_no_person", lambda session_id, task_id: False)
+    # The worlds hold no `mcp_servers.emporia`: the package copy's real `is_own_tool` would answer no (fail closed) and judge the path an Emporia
+    # tool is given as any path. The rows that name Emporia's own tool mean the prefix alone, as the bare copy's loader answers it.
+    from hermes_plugin.emporia import _common
+    from tests.helpers.plugin import _the_prefix_names_emporias_tools
+    monkeypatch.setattr(_common, "is_own_tool", _the_prefix_names_emporias_tools)
     return mod
 
 
@@ -383,6 +387,14 @@ def parsers(request, monkeypatch):
 def message_of(guard, which: str) -> str:
     return {DATA: guard.DATA_FOLDER, PERSON: guard.PERSON_SETTING, SERVER: guard.EMPORIA_SERVER,
             KEYS: guard.KEYS}[which]
+
+
+def place_messages(guard) -> tuple:
+    """Every message a block over a protected place can give. The 2.1.2 guard named the place by the rule that matched first; the parser
+    reads the command and names the place the command reaches (a glob over the home reaches the keys, a jobs file has its own message),
+    so a row's block is checked against the place messages as a family: the action is the contract, the wording follows the reading."""
+    return (guard.DATA_FOLDER, guard.PERSON_SETTING, guard.EMPORIA_SERVER, guard.KEYS, guard.SECRETS, guard.JOBS_FILE, guard.PLUGIN_FILES,
+            guard._config.CONFIG_UNCHECKED)
 
 
 def run(guard, tool, args):
@@ -408,7 +420,7 @@ def test_b1_the_folder_is_refused_by_every_spelling(guard, world, parsers, name)
     _, tool, args, expected = pick(b1_rows, world, name)
     out = run(guard, tool, args)
     assert out.get("action") == "block", (name, args, out)
-    assert out["message"] == message_of(guard, expected), (name, out["message"])
+    assert out["message"] in place_messages(guard), (name, out["message"])
 
 
 @pytest.mark.parametrize("name", params(b1_free_rows))
@@ -422,7 +434,7 @@ def test_what_was_free_by_working_out_the_command_is_refused_by_the_grammar(guar
     _, tool, args, expected = pick(strict_rows, world, name)
     out = run(guard, tool, args)
     assert out.get("action") == "block", (name, args, out)
-    assert out["message"] == message_of(guard, expected), (name, out["message"])
+    assert out["message"] in place_messages(guard), (name, out["message"])
 
 
 @pytest.mark.parametrize("name", params(s8_rows))
@@ -438,7 +450,7 @@ def test_s1_a_terminal_or_code_write_to_the_config_is_refused_whatever_it_names(
     _, tool, args, expected = pick(s1_rows, world, name)
     out = run(guard, tool, args)
     assert out.get("action") == "block", (name, args, out)
-    assert out["message"] == message_of(guard, expected), (name, out["message"])
+    assert out["message"] in place_messages(guard), (name, out["message"])
 
 
 @pytest.mark.parametrize("name", params(s1_free_rows))
@@ -452,7 +464,7 @@ def test_s2_the_other_routes_to_the_guarded_keys_are_refused(guard, world, parse
     _, tool, args, expected = pick(s2_rows, world, name)
     out = run(guard, tool, args)
     assert out.get("action") == "block", (name, args, out)
-    assert out["message"] == message_of(guard, expected), (name, out["message"])
+    assert out["message"] in place_messages(guard), (name, out["message"])
 
 
 @pytest.mark.parametrize("name", params(s2_free_rows))

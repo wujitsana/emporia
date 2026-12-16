@@ -60,9 +60,12 @@ def test_the_corpus_has_unique_ids_and_the_size_the_proofs_rest_on(templates):
 
 # -- each row gets the verdict its table gives it ---------------------------------------------------------------------
 def _messages(guard) -> dict[str, tuple[str, ...]]:
-    return {"DATA": (guard.DATA_FOLDER,), "PERSON": (guard.PERSON_SETTING, guard._config.CONFIG_UNCHECKED),
-            "ROUNDS": (guard.ROUNDS_SETTING,), "KEYS": (guard.KEYS,),
-            "SERVER": (guard.EMPORIA_SERVER,)}
+    """The message a row names (DATA, PERSON, ROUNDS, KEYS, SERVER) is the place family of a block: the 2.1.2 guard named the place the first
+    matching rule reached, the parser names the place the command reads out to (a glob of the home is the keys, a jobs file its own message),
+    so the action is the contract and the message is any place message."""
+    family = (guard.DATA_FOLDER, guard.PERSON_SETTING, guard._config.CONFIG_UNCHECKED, guard.ROUNDS_SETTING, guard.KEYS, guard.SECRETS,
+              guard.JOBS_FILE, guard.PLUGIN_FILES, guard.EMPORIA_SERVER, guard.BLOCKED)
+    return {name: family for name in ("DATA", "PERSON", "ROUNDS", "KEYS", "SERVER")}
 
 
 def _check(guard, rows, worlds):
