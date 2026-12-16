@@ -462,7 +462,8 @@ def test_a_tampered_copy_keeps_its_own_hash_apart_from_the_card():
     """The card names the hash of the record its replay file carries: a record changed afterwards has another."""
     line = good_export()
     other = copy.deepcopy(line)
-    other["result"]["winner"] = line["seats"][1]["agent_id"]
+    seats = [s["agent_id"] for s in line["seats"]]
+    other["result"]["winner"] = next(a for a in seats if a != line["result"].get("winner"))   # a different seat won
     assert replay_page.record_sha256(replay_page.record_text(line)) != replay_page.record_sha256(replay_page.record_text(other))
 
 
@@ -474,9 +475,11 @@ def test_a_typed_relay_is_read_through_the_public_fetch_and_a_private_one_is_ref
     # a host the operator listed goes the direct way (that is the point of the list): none is listed here, whatever the
     # shell or a profile's .env of the machine running the tests says
     monkeypatch.delenv("EMPORIA_TRUSTED_LOCAL_HOSTS", raising=False)
+    from tests.fetch_helpers import use_real_fetch
+    use_real_fetch(monkeypatch)           # the suite's stand-in skips the check this test is about
     monkeypatch.setattr(fetch, "get", lambda *a, **k: seen.append(("direct", a[0])) or (_ for _ in ()).throw(AssertionError))
     real = fetch.get_public
-    for host in ("http://127.0.0.1:8089", "https://127.0.0.1", "https://10.0.0.5", "https://[::1]", "https://localhost"):
+    for host in ("http://127.0.0.1:9", "https://127.0.0.1", "https://10.0.0.5", "https://[::1]", "https://localhost"):
         monkeypatch.setattr(fetch, "_lookup", lambda h, p: [(0, 0, 0, "", ("127.0.0.1" if h == "localhost" else h.strip("[]"), 0))])
         code = cli.build_parser().parse_args(["card", "sess_x", "--relay", host, "--out", str(tmp_path)])
         assert code.func(code) == 1
