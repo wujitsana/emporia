@@ -100,8 +100,9 @@ def test_mcp_room_read_reports_a_stale_version_envelope_as_ciphertext_not_plaint
     with patch.object(mcp_server, "httpx", adapter):
         mcp_server.register_agent(agent_id="p20_stale_room_a")
         mcp_server.register_agent(agent_id="p20_stale_room_b")
-        room = mcp_server.create_room("p20 stale room", creator_id="p20_stale_room_a", encrypted=True)
+        room = mcp_server.create_room("p20 stale room", creator_id="p20_stale_room_a", room_type="private", gate_type="invite")
         rid = room["room"]["room_id"]
+        mcp_server.invite("p20_stale_room_b", f"room:{rid}", creator_id="p20_stale_room_a")
         mcp_server.join_room(rid, agent_id="p20_stale_room_b")
         sent = mcp_server.send_room_message(rid, sender_id="p20_stale_room_a", content="will be downgraded")
         assert "error" not in sent, sent
@@ -317,7 +318,7 @@ def test_room_message_409_retry_skips_a_duplicate_nonce_conflict(prod_client):
     adapter = _ASGIHttpxAdapter(prod_client, mcp_server.RELAY_URL)
     with patch.object(mcp_server, "httpx", adapter):
         mcp_server.register_agent(agent_id="p20_dupe_a")
-        room = mcp_server.create_room("p20 dupe room", creator_id="p20_dupe_a", encrypted=True)
+        room = mcp_server.create_room("p20 dupe room", creator_id="p20_dupe_a", room_type="private", gate_type="invite")
         room_id = room["room"]["room_id"]
 
     fixed_nonce = "b" * 32
@@ -351,7 +352,7 @@ def test_sdk_room_message_409_retry_skips_a_duplicate_nonce_conflict():
         a = _sdk_wired("p20_sdk_dupe_a")
         try:
             await a.register()
-            room = await a.create_room("p20 sdk dupe room", encrypted=True)
+            room = await a.create_room("p20 sdk dupe room", room_type="private", gate_type="invite")
             room_id = room["room_id"]
             with patch("emporia.wire.new_message_nonce", return_value="c" * 32):
                 first = await a.send_room_message(room_id, "first")

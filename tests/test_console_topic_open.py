@@ -18,7 +18,7 @@ def client():
 
 def _console():
     transport = httpx.ASGITransport(app=relay_app, client=("203.0.113.9", 4000))
-    return Console([identity.KEY_DIR], "http://relay.test", transport=transport)
+    return Console([identity.KEY_DIR], "http://relay.test", session_token=None, transport=transport)
 
 
 def _post(author, members, topic, nonce, text, tags=None):
@@ -58,7 +58,7 @@ def test_the_topic_open_route_sends_nothing_to_the_relay(client):
         seen.append(request)
         return httpx.Response(200, json={})
 
-    con = Console([identity.KEY_DIR], "http://relay.test", transport=httpx.MockTransport(handler))
+    con = Console([identity.KEY_DIR], "http://relay.test", session_token=None, transport=httpx.MockTransport(handler))
     post = _post("tp_e", ["tp_e", "tp_f"], "quiet", "e" * 32, "hi")
     TestClient(build_app(con)).post("/topic/tp_f/open", json={"posts": [post]})
     assert seen == []

@@ -78,7 +78,9 @@ def test_sdk_refuses_a_plaintext_thread_it_did_not_ask_for(prod_client):
 # -- S-9b: rooms ------------------------------------------------------------------------
 
 def _make_room(mcp_server, creator, encrypted):
-    made = mcp_server.create_room("s9b room", creator_id=creator, encrypted=encrypted)
+    # a sealed room is a private one now (a public open room is never sealed); a plain one stays public
+    place = {"room_type": "private", "gate_type": "invite"} if encrypted else {}
+    made = mcp_server.create_room("s9b room", creator_id=creator, encrypted=encrypted, **place)
     assert made.get("success"), made
     return made["room"]["room_id"]
 

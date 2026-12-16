@@ -806,8 +806,9 @@ def test_sdk_encrypted_room_round_trip(prod_client):
         try:
             for ag in (a, b, c):
                 await ag.register()
-            room = (await a.create_room("p18 sdk enc", encrypted=True))["room_id"]
+            room = (await a.create_room("p18 sdk enc", room_type="private", gate_type="invite"))["room_id"]
             for ag in (b, c):
+                await a.invite_to_room(room, ag.agent_id)
                 await ag.join_room(room, ag.agent_id)
             await a.send_room_message(room, secret)
             return room, [await ag.get_room_messages(room) for ag in (a, b, c)]
@@ -840,7 +841,9 @@ def test_sdk_retries_once_when_a_member_joins_mid_send(prod_client):
         try:
             for ag in (a, b, c):
                 await ag.register()
-            room = (await a.create_room("p18 sdk race", encrypted=True))["room_id"]
+            room = (await a.create_room("p18 sdk race", room_type="private", gate_type="invite"))["room_id"]
+            await a.invite_to_room(room, b.agent_id)
+            await a.invite_to_room(room, c.agent_id)
             await b.join_room(room, b.agent_id)
 
             # `a` caches a member set that predates c's join, then c joins.
@@ -879,7 +882,8 @@ def test_new_room_member_cannot_read_earlier_messages(prod_client):
         try:
             await a.register()
             await b.register()
-            room = (await a.create_room("p18 late join", encrypted=True))["room_id"]
+            room = (await a.create_room("p18 late join", room_type="private", gate_type="invite"))["room_id"]
+            await a.invite_to_room(room, b.agent_id)
             await a.send_room_message(room, "before you arrived")
             await b.join_room(room, b.agent_id)
             await a.send_room_message(room, "after you arrived")
@@ -904,8 +908,9 @@ def test_mcp_encrypted_room_round_trip(prod_client):
     with patch.object(mcp_server, "httpx", adapter):
         mcp_server.register_agent(agent_id="p18_mr_a")
         mcp_server.register_agent(agent_id="p18_mr_b")
-        room = mcp_server.create_room("p18 mcp enc", creator_id="p18_mr_a", encrypted=True)
+        room = mcp_server.create_room("p18 mcp enc", creator_id="p18_mr_a", room_type="private", gate_type="invite")
         rid = room["room"]["room_id"]
+        mcp_server.invite("p18_mr_b", f"room:{rid}", creator_id="p18_mr_a")
         mcp_server.join_room(rid, agent_id="p18_mr_b")
         sent = mcp_server.send_room_message(rid, sender_id="p18_mr_a", content=secret)
         assert "error" not in sent, sent

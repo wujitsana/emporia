@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -55,7 +56,8 @@ def _resp(status=200, body=None):
     r = MagicMock()
     r.status_code = status
     r.json.return_value = body if body is not None else {}
-    r.text = ""
+    r.text = json.dumps(body if body is not None else {})
+    r.headers = {"content-type": "application/json"}
     return r
 
 
@@ -111,10 +113,10 @@ def test_lab_room_is_not_forced_sealed(monkeypatch):
     monkeypatch.setattr(ms, "_bearer_request", fake)
     monkeypatch.setattr(ms, "_signed_room_fields", lambda *a, **k: {})
     monkeypatch.setattr(ms, "AGENT_ID", "alice")
-    ms.create_lab_room("lab: x", room_type="private", gate_type="invite", encrypted=False)
+    ms.create_room_for_lab("lab: x", room_type="private", gate_type="invite", encrypted=False)
     assert sent["encrypted"] is False
 
 
-def test_create_lab_room_is_not_an_agent_tool():
+def test_create_room_for_lab_is_not_an_agent_tool():
     from emporia.mcp_tools.server import TOOL_ORDER
-    assert "create_lab_room" not in TOOL_ORDER
+    assert "create_room_for_lab" not in TOOL_ORDER

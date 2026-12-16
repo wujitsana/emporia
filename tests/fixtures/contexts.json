@@ -234,6 +234,7 @@
     "src/emporia/mcp_tools/rooms.py",
     "src/emporia/mcp_tools/topics.py",
     "src/emporia/message_read.py",
+    "src/emporia/place_seal.py",
     "src/emporia/public_records.py",
     "src/emporia/read_on_reply.py",
     "src/emporia/room_post.py",
