@@ -460,6 +460,8 @@ def unknown_program_rule(calls, text: str = "") -> list:
         if call.program or call.kind != "unknown" or not call.pargv:
             continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
+        if not any(n in (text or shown).lower() for n in ("emporia", "hermes")):
+            continue                                   # a $VAR-led line is the CLI only where the text names it at all ($DOCKER stop signer)
         for words in _argv_words(call):
             read = tree.read(words, from_root)
             hermes = tree.read(words)
