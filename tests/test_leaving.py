@@ -223,7 +223,7 @@ def test_an_unused_topic_invite_can_be_taken_back(client):
     assert client.delete(f"/agoras/topics/{slug}/invite/ti273_guest", headers=_as("ti273_owner")).status_code == 200
     assert client.delete(f"/agoras/topics/{slug}/invite/ti273_guest", headers=_as("ti273_owner")).status_code == 404
     assert client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": "ti273_guest"},
-                       headers=_as("ti273_guest")).status_code == 403
+                       headers=_as("ti273_guest")).status_code == 404       # no invite left: a private topic is not found (2.1.3)
 
 
 def test_a_blocked_sender_never_reaches_the_inbox(client):

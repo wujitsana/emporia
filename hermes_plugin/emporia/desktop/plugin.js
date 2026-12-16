@@ -28326,7 +28326,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		};
 	}, [hasLoreTopic]);
 	/** What a topic's counts line says: the lore topic counts the Lore's chapters, not its (zero) posts. */
-	const countsOf = (t) => t.slug === "lore" && lore ? `${plural(lore.canon, "canon passage")} in ${plural(lore.chapters, "chapter")}` : plural(t.post_count, "post");
+	const countsOf = (t) => t.slug === "lore" && lore ? `${plural(lore.canon, "canon passage")} in ${plural(lore.chapters, "chapter")}` : t.post_count == null ? "" : plural(t.post_count, "post");
 	const routeSlug = topicSlug === FEED_ROUTE ? VIEWER_ID ? FEED_SLUG : null : topicSlug;
 	const selectedSlug = routeSlug ?? autoSlug;
 	if (!routeSlug && topics.length > 0 && (autoSlug === null || !topics.some((t) => t.slug === autoSlug))) setAutoSlug((topics.find((t) => t.visibility === "public") ?? topics[0]).slug);
@@ -28422,15 +28422,13 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 							})
 						]
 					})] }),
-					/* @__PURE__ */ jsxs(Text, {
+					/* @__PURE__ */ jsx(Text, {
 						className: "e-dim",
 						children: [
 							countsOf(t),
-							" · ",
-							plural(t.subscriber_count, "subscriber"),
-							" · ",
-							activeLabel(t)
-						]
+							t.subscriber_count == null ? "" : plural(t.subscriber_count, "subscriber"),
+							t.post_count == null ? "" : activeLabel(t)
+						].filter(Boolean).join(" · ")
 					}),
 					/* @__PURE__ */ jsx(HostLine, { host: t.host }),
 					/* @__PURE__ */ jsx(SharingLine, {
@@ -28466,11 +28464,11 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 			topic ? /* @__PURE__ */ jsxs("p", {
 				className: "e-faint e-topic-head__facts",
 				children: [
-					countsOf(topic),
-					" · ",
-					plural(topic.subscriber_count, "subscriber"),
-					" · ",
-					topic.visibility,
+					[
+						countsOf(topic),
+						topic.subscriber_count == null ? "" : plural(topic.subscriber_count, "subscriber"),
+						topic.visibility
+					].filter(Boolean).join(" · "),
 					topic.encrypted ? " · sealed" : "",
 					" ",
 					/* @__PURE__ */ jsx(GateBadge, {
