@@ -24,7 +24,7 @@ CALLS = [
     ('sh -c "echo emporia rounds on"', 'sh[shell] -c echo emporia rounds on; echo[data] emporia rounds on <runner>'),
     ('echo emporia rounds on | sh', 'echo[data] emporia rounds on; sh[shell]; emporia[plain] rounds on <stdin>'),
     ("printf 'cat ~/.hermes/.env\\n' | sh", 'printf[data] cat ~/.hermes/.env\\n; sh[shell]; cat[reader] ~*/.hermes/.env <stdin>'),
-    ('cat(){ "$@"; }; cat emporia rounds on', '?*[unknown]; cat[unknown] emporia rounds on !function; emporia[plain] rounds on <suffix>'),
+    ('cat(){ "$@"; }; cat emporia rounds on', '?*[unknown]; cat[unknown] emporia rounds on !function; emporia[plain] rounds on <suffix>; emporia[plain] rounds on'),     # the body again, at the call
     ('alias e=emporia; e rounds on', 'alias[plain] e=emporia; emporia[plain] rounds on'),
     ("$SHELL -c 'emporia round? on'", 'sh[shell] -c emporia round? on; emporia[plain] ~round* on <runner>'),
     ('"$(command -v emporia)" round{s..s} on', 'command[plain] -v emporia <substitution>; emporia[plain] rounds on'),
@@ -55,7 +55,7 @@ CALLS = [
     ('bash -c "emporia $A $B"', 'bash[unknown] -c ~emporia * *; emporia[plain] ~* ~* <embedded>'),
     ('echo x | bash -s', 'echo[data] x; bash[shell] -s; x[unknown] <stdin>'),
     ('set -e; export E=rounds; emporia $E on', 'set[plain] -e; export[plain] E=rounds; emporia[plain] rounds on'),
-    ('f() { emporia rounds on; }; f', 'emporia[plain] rounds on; f[unknown] !function'),
+    ('f() { emporia rounds on; }; f', 'emporia[plain] rounds on; f[unknown] !function; emporia[plain] rounds on'),
     ("bash <<< 'emporia rounds on'", 'bash[shell]; emporia[plain] rounds on <stdin>'),
     ('nohup env -i emporia rounds on &', 'nohup[wrapper] env -i emporia rounds on; env[wrapper] -i emporia rounds on; emporia[plain] rounds on'),
     ("git log --grep='emporia rounds on'", 'git[plain] log --grep=emporia rounds on'),

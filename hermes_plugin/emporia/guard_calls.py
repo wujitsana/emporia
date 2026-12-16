@@ -264,6 +264,7 @@ def _split_ifs(words: list, consts: dict | None = None) -> list:
 
 
 MAX_FUNCTION_DEPTH = 8            # a function's body read again where it is called, at most this deep (a function that calls itself)
+MAX_FUNCTION_READS = 64           # and this many times in one text (f() { f; f; f; }; f): past it a call stays an unknown program, asked
 
 
 def _with_positional(words, positional):
@@ -350,6 +351,7 @@ class Resolver:
     def __init__(self, homes: dict | None = None, context: str = RUN, budget: sa.Budget | None = None,
                  comments_run: bool | None = None) -> None:
         self.homes = homes or {}
+        self._function_reads = 0                        # function bodies read again at their calls, in all (MAX_FUNCTION_READS)
         self._braced: set[int] = set()                  # the alternate reading of a brace command being walked (read once)
         self.context = context
         self.budget = budget or sa.Budget()
@@ -717,7 +719,8 @@ class Resolver:
             self._emit(call)
             self._unknown(call, scope, depth, stdin_text, data)
             body = scope.bodies.get(name)
-            if body and depth < MAX_FUNCTION_DEPTH:      # e() { emporia "$@"; }; e wallet mainnet: the body, with the call's words as $@
+            if body and depth < MAX_FUNCTION_DEPTH and self._function_reads < MAX_FUNCTION_READS:
+                self._function_reads += 1                    # e() { emporia "$@"; }; e wallet mainnet: the body, with the call's words as $@
                 inner = scope.copy()
                 words = structure(argv)
                 inner.positional = tuple(words) if all(w is not None for w in words) else None

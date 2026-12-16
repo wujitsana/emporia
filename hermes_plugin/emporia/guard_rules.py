@@ -182,7 +182,9 @@ def _finding(place: str, how: str, mode: str, call, shown: str) -> v.Finding | N
     if place == "startup":
         if mode in ("read", "names"):
             return None
-        if how == "glob":                       # ~/.bash*: the shell picks the names, the person cannot see which (review 5): refused
+        if how == "glob" and (call is None or any(c in (call.shown or "*") for c in "*?[")):
+            # ~/.bash*: the shell picks the names, the person cannot see which (review 5): refused. ($TMPDIR/hermes-snap-$S.sh, an unknown
+            # value and no glob, stays the person's question.)
             return v.found(BLOCK, "startup.glob", shown=shown)
         return v.found(ASK, "startup.file", f"emporia-startup-{v.digest_text(shown)}", shown)
     if place == "project":                      # a host's own project settings: the person's yes (a block where nobody answers)
