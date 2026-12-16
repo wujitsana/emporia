@@ -1553,8 +1553,6 @@ async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
         if operator_removal:
             row = conn.execute("SELECT stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
             if row and row["stable_id"]:
-                conn.execute(
-                    "INSERT INTO access_removals (removal_id, resource_type, resource_id, agent_id, removed_at, "
-                    "reason, removed_by) VALUES (?, 'relay', 'relay', ?, ?, 'operator removal', 'operator')",
-                    (uuid.uuid4().hex, row["stable_id"], datetime.now(UTC).isoformat()))
+                moderation.record(conn, uuid.uuid4().hex, "relay", "relay", row["stable_id"], datetime.now(UTC).isoformat(),
+                                  "operator removal")
     return {"ok": True, "agent_id": agent_id}

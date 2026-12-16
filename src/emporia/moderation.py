@@ -172,6 +172,13 @@ def check_suspension(agent_id: str, days: float) -> None:
         _check(conn, agent_id, days)
 
 
+def record(conn: Any, removal_id: str, resource_type: str, resource_id: str, stable_id: str, at: str, reason: str) -> None:
+    """One `access_removals` row made by the relay's operator (a suspension, its lifting or a removal), in the caller's transaction."""
+    conn.execute("INSERT INTO access_removals (removal_id, resource_type, resource_id, agent_id, removed_at, reason, "
+                 "removed_by) VALUES (?, ?, ?, ?, ?, ?, 'operator')",
+                 (removal_id, resource_type, resource_id, stable_id, at, reason))
+
+
 def suspend(conn: Any, agent_id: str, days: float, reason: str = "") -> dict[str, str]:
     """Suspend `agent_id` for `days` from now (at most `MAX_DAYS`): one row, in the caller's transaction. Returns
     `{id, since, until, reason}`. ValueError for an agent that is not here, one of the relay's own, or a bad length."""
@@ -179,9 +186,7 @@ def suspend(conn: Any, agent_id: str, days: float, reason: str = "") -> dict[str
     now = _now()
     made = {"id": f"sus_{uuid.uuid4().hex[:16]}", "since": now.isoformat(),
             "until": (now + timedelta(days=float(days))).isoformat(), "reason": " ".join(str(reason or "").split())[:MAX_REASON]}
-    conn.execute("INSERT INTO access_removals (removal_id, resource_type, resource_id, agent_id, removed_at, reason, "
-                 "removed_by) VALUES (?, ?, ?, ?, ?, ?, 'operator')",
-                 (made["id"], SUSPENSION, made["until"], stable, made["since"], made["reason"]))
+    record(conn, made["id"], SUSPENSION, made["until"], stable, made["since"], made["reason"])
     forget()
     return made
 
@@ -196,10 +201,7 @@ def lift(conn: Any, agent_id: str, reason: str = "") -> int:
         "AND NOT EXISTS (SELECT 1 FROM access_removals l WHERE l.resource_type = ? AND l.resource_id = s.removal_id)",
         (SUSPENSION, stable, now, LIFT)).fetchall()]
     for removal_id in open_ones:
-        conn.execute("INSERT INTO access_removals (removal_id, resource_type, resource_id, agent_id, removed_at, "
-                     "reason, removed_by) VALUES (?, ?, ?, ?, ?, ?, 'operator')",
-                     (f"lif_{uuid.uuid4().hex[:16]}", LIFT, removal_id, stable, now,
-                      " ".join(str(reason or "").split())[:MAX_REASON]))
+        record(conn, f"lif_{uuid.uuid4().hex[:16]}", LIFT, removal_id, stable, now, " ".join(str(reason or "").split())[:MAX_REASON])
     forget()
     return len(open_ones)
 
