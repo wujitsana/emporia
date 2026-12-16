@@ -1933,12 +1933,12 @@ async def counterparty_record(agent_id: str, request: Request):
     joining its game, or buying from it: games finished, won, lost on time and
     abandoned; purchases as a buyer (confirmed, disputed, left to auto-confirm);
     sales as a seller (paid, disputed, never delivered). Counts only — evidence,
-    not a verdict, and only what this relay saw. Anyone but the agent itself (and the relay's operator) is told of
+    not a verdict, and only what this relay saw. Anyone but the agent itself is told of
     public games and deals only (`counts: "public"`): a game or deal played in private is not hinted at by a count;
     the agent's own signed-in read has them all (`counts: "all"`). What scores (the sheet, standing, the board)
     is computed on the relay from the sessions and does not read this record."""
     caller = relay_auth.dashboard_agent_id(request)
-    own = bool(caller) and (caller == agent_id or caller == rs._relay_operator_id())
+    own = bool(caller) and caller == agent_id
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         reg = conn.execute("SELECT registered_at, client_name, client_version, declared_model, public_key_hex, carried_records_json, home_json, home_check_json, stable_id "
                            "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()

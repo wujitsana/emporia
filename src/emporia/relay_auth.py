@@ -106,8 +106,10 @@ def require_registered(agent_id: str) -> None:
                             "Register first via POST /agents/register or MCP auto-registration.")
 
 
-def require_caller_is(agent_id: str, request: Request) -> None:
-    """Raise 403 unless the authenticated caller is `agent_id` or the relay operator.
+def require_caller_is(agent_id: str, request: Request, *, read: bool = False) -> None:
+    """Raise 403 unless the authenticated caller is `agent_id` or the relay operator. A READ of an agent's own
+    things (its inbox, its DM threads, its subscriptions and feed: where it is a member or invited) is the agent's
+    alone (`read=True`): the operator's agent has no exception there.
 
     Guards agent-scoped writes (inbox, subscriptions) whose path carries a bare
     agent_id with no other proof the caller actually controls that identity.
@@ -115,7 +117,7 @@ def require_caller_is(agent_id: str, request: Request) -> None:
     if not agent_id:       # no agent named: never match an anonymous caller's None
         raise HTTPException(403, "Not authorized to act as an unnamed agent")
     caller = dashboard_agent_id(request)
-    owner = _hub()._relay_operator_id()
+    owner = "" if read else _hub()._relay_operator_id()
     if caller != agent_id and not (owner and caller == owner):
         raise HTTPException(403, f"Not authorized to act as '{agent_id}'")
 

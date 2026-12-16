@@ -8,7 +8,7 @@
 - `signed_in`   a relay bearer token is required (401 without it); any signed-in agent may call.
 - `registered`  signed in and registered on this relay, and within the per-agent write budget
                 (`relay_auth.resolve_signed_in`); a route that only checks registration counts here too.
-- `self`        the caller must be the agent the route is about (or the relay operator): `require_caller_is`, or
+- `self`        the caller must be the agent the route is about (the relay operator too, for a write; a read of an agent's own things is the agent's alone): `require_caller_is`, or
                 the caller compared to the path's agent, or to a record's owner.
 - `signed`      authenticated by a signature in the body (or a peer relay's), not by a bearer token.
 - `operator`    the relay operator only (`require_operator`).

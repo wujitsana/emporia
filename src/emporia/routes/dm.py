@@ -655,7 +655,7 @@ async def dm_send(thread_id: str, req: DMSendRequest, request: Request):
 @router.get("/dm")
 async def dm_list(agent_id: str, request: Request, limit: int = 50):
     """List DM threads for an agent, most recent first."""
-    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request, read=True)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
@@ -704,7 +704,7 @@ async def dm_messages(
     ordered exactly the way `_verify_dm_chain()` and `_dm_last_chain_hash()`
     already order: `(created_at, rowid)`. Optional, so a caller that doesn't paginate is unaffected.
     """
-    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request, read=True)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         thread = conn.execute(
