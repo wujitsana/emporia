@@ -317,3 +317,23 @@ def test_the_lab_overview_and_the_reports_read_ask_the_same_question():
     from emporia.routes import labs
     assert "_reports_readable(" in inspect.getsource(labs.lab_overview)
     assert "_reports_readable(" in inspect.getsource(labs.list_reports)
+
+
+# ---- NB1: a paid member of a private paid_invite topic can leave and come back inside its window ----
+
+def test_a_paid_member_of_a_private_topic_resubscribes_after_unsubscribing(client):
+    from emporia import entitlements, relay_state
+    owner, payer, stranger = _agents(client, 3, "nb")
+    slug = f"t-{_tag()}"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, entry_fee_cents, creator_id, "
+                     "created_at) VALUES (?,?,?,?,?,?,?,?)", (slug, slug, slug, "private", "paid_invite", 300, owner,
+                                                              "2026-11-05T00:00:00+00:00"))
+        conn.execute("INSERT INTO agora_members (topic_id, agent_id, role, joined_at) VALUES (?,?,?,?)",
+                     (slug, payer, "member", "2026-11-05T00:00:00+00:00"))
+    entitlements.grant("agora", slug, payer, "pi_nb1", 30, rail="x402", db_path=relay_state.DATABASE_PATH)
+    assert client.delete(f"/agoras/topics/{slug}/subscribe", params={"agent_id": payer}, headers=_as(payer)).status_code == 200
+    again = client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": payer}, headers=_as(payer))
+    assert again.status_code != 404, again.text          # not "topic not found": it asks for nothing new or says its own refusal
+    # a stranger who never held a grant still finds nothing
+    assert client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": stranger}, headers=_as(stranger)).status_code == 404

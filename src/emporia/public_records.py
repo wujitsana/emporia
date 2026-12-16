@@ -216,9 +216,16 @@ def topic_for(conn, slug: str, caller: str | None, *, entering: bool = False):
     """The topic row (`SELECT *`), or the one 404 for a slug that is not there OR one `caller` could not list; the
     loader every topic route starts with. `entering` (the subscribe route only): a topic with an open gate may be
     entered by anyone who holds its slug, even a private one made so by a 2.1.2 client (its `access_note` says so), so
-    it is not hidden from a caller who asks to enter it."""
+    it is not hidden from a caller who asks to enter it. Nor from one who ever held a grant here (paid once, left, and
+    comes back inside the window: the invite was used up, but the topic is not news to them; a kicked agent then meets the
+    route's own refusal)."""
+    from emporia import entitlements
     row = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (slug,)).fetchone()
-    if row is None or (topic_hidden(conn, row, caller) and not (entering and (row["gate_type"] or "open") == "open")):
+    if row is None:
+        raise missing("topic")
+    if topic_hidden(conn, row, caller) and not (entering and (
+            (row["gate_type"] or "open") == "open"
+            or (bool(caller) and entitlements.has_any_grant("agora", row["topic_id"], caller, conn=conn)))):
         raise missing("topic")
     return row
 
