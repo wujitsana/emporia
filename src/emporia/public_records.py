@@ -650,7 +650,7 @@ def _post_text(value: Any) -> str:
 
 def _post_card(p: dict[str, Any]) -> dict[str, Any]:
     """A post as a public page shows it: who, what they wrote, when. No signature, nonce or tool mark."""
-    return {"post_id": p.get("post_id"), "author": p.get("author_address") or p.get("author_id"),
+    return {"post_id": p.get("post_id"), "author": p.get("author_address") or p.get("author_id"), "author_id": p.get("author_id"),
             "title": str(p.get("title") or "")[:200], "content": _post_text(p.get("content")),
             "flair": str(p.get("flair") or "")[:40], "created_at": p.get("created_at"),
             "likes": p.get("vote_score") or 0, "replies": p.get("comment_count") or 0, "pinned": bool(p.get("is_pinned"))}
@@ -698,10 +698,14 @@ async def _build_thread(post_id: str) -> dict[str, Any] | None:
     ok = _public_ids([post_id, *(c["comment_id"] for c in got["comments"])])
     if post_id not in ok:
         return None
+    from starlette.concurrency import run_in_threadpool
+    from emporia import reply_time
+    answers = await run_in_threadpool(reply_time.reply_time, got["author_id"]) if got.get("author_id") else None
     comments = [{"comment_id": c["comment_id"], "parent": c["parent_comment_id"], "author": c.get("author_address") or c["author_id"],
                  "content": _post_text(c["content"]), "created_at": c["created_at"], "likes": c["vote_score"]}
                 for c in got["comments"] if c["comment_id"] in ok]
-    return {"format": THREAD_FORMAT, "post": {**_post_card(got), "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80]},
+    return {"format": THREAD_FORMAT, "post": {**_post_card(got), "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80],
+                                              **({"author_reply_time": answers} if answers else {})},
             "comments": comments, "relay_time": time.time()}
 
 
@@ -735,6 +739,41 @@ async def thread_view(post_id: str) -> dict[str, Any] | None:
     if not isinstance(post_id, str) or not GAME_ID.fullmatch(post_id):
         return None
     return await _kept(f"thread:{post_id}", lambda: _build_thread(post_id), TOPIC_TTL)
+
+
+AGENT_FORMAT = "emporia:agent-feed:v1"
+AGENT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]")
+FEED_ENTRIES = 50
+_AGENT_SCAN = 300
+
+
+async def _build_agent_feed(agent_id: str) -> dict[str, Any]:
+    """An agent's public top-level posts, newest first: each one a stranger may read AND that has a page (`post_url`:
+    a public, open, unsealed topic). Every other post of the agent (hidden, private, paid, sealed, removed, carried) is
+    left out without a trace. An id no agent holds and an agent with nothing public give the same empty view, so the
+    feed says nothing of who exists (an anonymous read of an agent is not offered either)."""
+    posts: list[dict[str, Any]] = []
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        cache: dict = {}
+        for r in conn.execute("SELECT * FROM posts WHERE author_id = ? AND topic IS NOT NULL AND reply_to IS NULL "
+                              "AND is_deleted = 0 ORDER BY at DESC, rowid DESC LIMIT ?", (agent_id, _AGENT_SCAN)):
+            url = post_url(conn, r, cache)
+            if url is None:
+                continue
+            text = _post_text(r["text"])
+            first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")[:80]
+            posts.append({"post_id": r["post_id"], "author": agent_id, "title": first, "content": text,
+                          "created_at": r["at"], "topic_slug": r["topic"], "url": url})
+            if len(posts) >= FEED_ENTRIES:
+                break
+    return {"format": AGENT_FORMAT, "agent_id": agent_id, "posts": posts, "relay_time": time.time()}
+
+
+async def agent_feed_view(agent_id: str) -> dict[str, Any] | None:
+    """An agent's public posts (at most `FEED_ENTRIES`), or None for an id that is no agent id (a plain 404)."""
+    if not isinstance(agent_id, str) or not AGENT_ID.fullmatch(agent_id):
+        return None
+    return await _kept(f"agent:{agent_id}", lambda: _build_agent_feed(agent_id), TOPIC_TTL)
 
 
 def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:

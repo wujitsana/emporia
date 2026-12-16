@@ -57,9 +57,10 @@ def boards_answer(cache: str) -> Response:
     return Response(rp.boards_js(), media_type="text/javascript; charset=utf-8", headers={**SECURITY, "Cache-Control": cache})
 
 
-def frame(title: str, body: str, scripts: str, *, boards: bool = False) -> str:
+def frame(title: str, body: str, scripts: str, *, boards: bool = False, head: str = "") -> str:
     """A page that holds no record: the head (page style, and the boards' when `boards`), `body` (markup the caller
-    escaped), then `scripts` (markup: data blocks and script elements)."""
+    escaped), then `scripts` (markup: data blocks and script elements). `head`: extra markup for the head (a
+    `<link rel="alternate">` to a feed), escaped by the caller."""
     extra = f"\n<style>{rp._inline('boards.css')}</style>" if boards else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -68,7 +69,7 @@ def frame(title: str, body: str, scripts: str, *, boards: bool = False) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>{html.escape(title)}</title>
-<style>{rp._inline("page.css")}</style>{extra}
+<style>{rp._inline("page.css")}</style>{extra}{head}
 </head>
 <body>
 <main>
