@@ -297,6 +297,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
+            elif folder and probe.startswith("/") and "/" in probe[1:] and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
+                hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
             for k in range(1, len(absolute)):
                 if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
                     hits.append(Hit(place, "above"))

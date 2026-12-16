@@ -667,8 +667,10 @@ class Resolver:
             if not inner:
                 continue
             word = inner[0]
-            found = _found_files(head)
-            sub = Call("", "", inner[1:] + (found,), pinner[1:] + (found,), base.env, base.redirs,
+            lead = (sw.spelled("find"),)               # _found_files reads its first word as the program's
+            found = _found_files(lead + head)
+            pfound = _found_files(lead + phead)               # the same files with the known homes (find ~ starts in the home)
+            sub = Call("", "", inner[1:] + (found,), pinner[1:] + (pfound,), base.env, base.redirs,
                        base.context, base.origin, base.depth, base.shown, base.cwd, via + ("find",))
             if not word.known:
                 unknown = self._call("", "unknown", sub.argv, sub.pargv, sub, via + ("find",))
@@ -1054,6 +1056,7 @@ class Resolver:
             whole = (head,) + tuple(args)
             if any(v.spelled and v.text in ("-exec", "-execdir", "-ok", "-okdir") for v in whole):
                 return None
+            whole = (head,) + tuple(sw.resolve(w, scope.consts, self.homes, True) for w in cmd.words[1:])      # with the known homes
             return "\n".join(_found_files(whole).patterns) + "\n"
         if name == "cat":
             for r in cmd.redirs:

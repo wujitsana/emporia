@@ -51,9 +51,15 @@ HOLDERS = ("keys", "secrets", "config", "jobs", "data")
 ARCHIVERS = frozenset(("tar", "zip", "7z", "rsync", "scp", "cp", "make_archive"))
 
 
+#: The find actions that remove or write the files it picks (the -exec ones run a command of their own).
+_FIND_WRITES = frozenset(("-delete", "-fprint", "-fprint0", "-fprintf", "-fls"))
+
+
 def mode_of(call) -> str:
     """How a call's operands are used: read for a reader or a data program in a fresh shell (the text is only looked at),
     write for anything else (an unknown program can do anything with a path it is given)."""
+    if call.program == "find" and any(t in _FIND_WRITES for val in call.pargv for t in val.texts):
+        return "write"                                 # find -delete removes, -fprint and -fls write, the files it picks
     if call.program in progs.NAMES_ONLY:
         return "names"
     if call.kind == "reader":

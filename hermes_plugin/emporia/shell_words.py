@@ -95,8 +95,10 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
             if not rest and name in consts:
                 value = consts[name]
                 items.append(("a", Value(_SPELLED if len(value) == 1 else _FINITE, tuple(value), ())))
-            elif not rest and use_homes and name in homes and name not in consts:
-                items.append(("a", spelled(homes[name])))
+            elif use_homes and name in homes and name not in consts:
+                # every operator form (${H:?}, ${H:-d}, ${H#x}, ${H@Q}, ${!H}) names the home when the variable is set; only
+                # the length form ${#H} is a number (the parser marks it flag, the one operator part it makes)
+                items.append(("x", None) if rest and rest[0] == ("O", "flag") else ("a", spelled(homes[name])))
             else:
                 items.append(("x", None))
         else:                      # S, A, P, X, R, O: a value the text does not spell
