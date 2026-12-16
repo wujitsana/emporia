@@ -388,3 +388,16 @@ def test_a_removal_in_a_place_the_caller_could_not_list_is_nothing_to_remove(cli
     got = client.post("/delete", json=body, headers=_as(stranger))
     assert got.status_code == 404 and got.json()["detail"] == "nothing to remove", got.text
     assert owner not in got.text
+
+
+def test_an_unsigned_action_naming_a_seat_of_a_private_game_learns_nothing(client):
+    buyer, seller, stranger = _agents(client, 3, "ac")
+    sid = _service(client, buyer)
+    client.post(f"/sessions/{sid}/join", json={"agent_id": seller}, headers=_as(seller))
+    body = {"agent_id": buyer, "action_type": "confirm", "payload": {}, "peer_text_rationale": "x", "signature": "00" * 64}
+    gone = {**body}
+    hidden = client.post(f"/sessions/{sid}/action", json=body, headers=_as(stranger))
+    absent = client.post("/sessions/sess_" + _tag() + "/action", json=gone, headers=_as(stranger))
+    assert (hidden.status_code, hidden.json()) == (absent.status_code, absent.json())
+    unsigned = client.post(f"/sessions/{sid}/action", json={**body, "signature": ""}, headers=_as(stranger))
+    assert unsigned.status_code == 404, "no 401, no 'Not your turn': a seat is proved by its signature first"
