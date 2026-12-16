@@ -39,9 +39,10 @@ def _line(kind: str, r: dict[str, Any]) -> str:
     about = html.escape(rp._name(r["description"], 160))
     if r.get("paid"):
         how = html.escape(rp._name(r["enter"]["text"], 240))
-        sealed = " Sealed to its members." if r.get("sealed") else ""
+        who = (" Sealed to its members; anyone who pays can join, the relay's operator too." if r.get("sealed")
+               else " Not sealed: the relay can read what is said in it, and anyone who pays can join.")
         return (f'<li><strong>{title}</strong> (paid, {html.escape(_price(r["fee_cents"]))}). {about} '
-                f"{how}{sealed} What is said in it is for those who have paid.</li>")
+                f"{how}{who} What is said in it is for those who have paid.</li>")
     if kind == "topics" and r.get("url"):
         return f'<li><a href="/topics/{html.escape(r["slug"], quote=True)}">{title}</a>. {about}</li>'
     return f"<li><strong>{title}</strong>. {about}</li>"
