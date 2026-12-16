@@ -93,6 +93,11 @@ def cmd(args: argparse.Namespace, *, fetch: Callable[[str], str] = release_sourc
             return 1
         say("update: went back to the previous runtime. Restart the host (Claude Code: a new session, or /mcp)." if went else
             "update: there is no usable earlier runtime to go back to.")
+        if went:
+            say("update: if this machine's relay database was already upgraded by the newer runtime, the older runtime "
+                "refuses to start on it (the database is newer than it knows). Restore the backup the upgrade made "
+                "first: `emporia relay db restore <the emporia.pre-upgrade-... file in the backup folder>`, then restart "
+                "the relay.")
         return 0 if went else 1
     # which commit
     to = (getattr(args, "to", "") or "").strip().lower()

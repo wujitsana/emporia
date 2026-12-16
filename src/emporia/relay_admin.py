@@ -18,6 +18,8 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from emporia import moderation  # noqa: F401 - the operator's CLI reaches it as `relay_admin.moderation`
+
 _RESTART = "set it in the relay's .env, then restart the relay"
 
 

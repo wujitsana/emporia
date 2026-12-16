@@ -115,6 +115,13 @@ def require(conn: Any, network: str) -> None:
         raise RegistrationQuotaError(why, seconds_to_next_day())
 
 
+def drop_past_networks(conn: Any) -> None:
+    """Drop every network's rows of days before today (the relay's own daily totals, network "", stay). The one place
+    this table is deleted from: run at each registration and on the relay's periodic sweep, so a quiet relay does not
+    keep yesterday's hashes."""
+    conn.execute("DELETE FROM registration_days WHERE day < ? AND network != ''", (day_of(),))
+
+
 def count(conn: Any, network: str) -> None:
     """One new agent registered: count it for its network (when it has one) and for the relay, in the caller's
     transaction. A network's rows of earlier days are dropped here, so no network hash outlives its day; the
@@ -123,4 +130,4 @@ def count(conn: Any, network: str) -> None:
     for key in ({network, ""} if network else {""}):
         conn.execute("INSERT INTO registration_days (day, network, registrations) VALUES (?, ?, 1) "
                      "ON CONFLICT(day, network) DO UPDATE SET registrations = registrations + 1", (day, key))
-    conn.execute("DELETE FROM registration_days WHERE day < ? AND network != ''", (day,))
+    drop_past_networks(conn)

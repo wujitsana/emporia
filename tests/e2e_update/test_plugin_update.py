@@ -66,14 +66,18 @@ def test_e2_the_oldest_layout_moves_to_versions_and_the_old_runtime_is_kept_usab
     assert "(from 2.1.1)" in rs.notice(state)
 
 
-def test_e1_the_next_hop_keeps_exactly_one_previous_and_can_go_back(world):
+def test_e1_the_next_hop_keeps_exactly_one_previous_and_can_go_back(world, capsys):
     root = world["root"]
     fk.legacy_runtime(root, world["url"], world["rel"]["2.1.1"]["sha"])
     _go(world, "2.1.2")
     _go(world, "2.1.3")
     assert sorted(p.name for p in root.glob("runtime-*")) == sorted(
         ["runtime-" + world["rel"][v]["sha"][:12] for v in ("2.1.2", "2.1.3")])          # 2.1.1 pruned: one previous only
+    capsys.readouterr()
     assert sc._rollback(root / "runtime") == 0
+    said = capsys.readouterr().out
+    assert "already upgraded" in said and "refuses to start" in said and "relay db restore" in said \
+        and "pre-upgrade" in said, "the rollback says what to do when the database moved on"
     assert _serves(root) == "2.1.2" and rs.read_state(root)["last"]["result"] == "rolled_back"
     assert sc._rollback(root / "runtime") == 1                                            # nothing earlier is kept
 

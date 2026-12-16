@@ -4,7 +4,8 @@ The relay writes one JSON line per request and per named event (`logging_config.
 module reads those lines (the local relay's log file, or `docker compose logs` piped in), keeps the ones
 inside a time window, and summarizes them. It makes no network call of its own, apart from the optional
 `/health` look the CLI passes in as `health`, and it never prints a message body, a token or an address:
-clients appear as the short tag `logging_config.ip_tag` makes of `client_ip`.
+clients appear as the first characters of the salted network hash a request line carries (`network`; "local" for a
+private or loopback address), or, for a line an older relay wrote, the short tag `logging_config.ip_tag` makes of `client_ip`.
 
 What it counts is named by the relay, not guessed from text:
 `request` (status_code, path, expected), `unhandled_error` (a 500), `rate_limited`, `agent_registered`,
@@ -107,7 +108,9 @@ def summarize(lines: Iterable[str], *, since: timedelta, now: datetime | None = 
         if msg == "request" and isinstance(rec.get("status_code"), int):
             requests += 1
             code = rec["status_code"]
-            clients[ip_tag(rec.get("client_ip"))] += 1
+            # a line since 2.1.3 names the salted network; an older one holds an address, shown only as its tag
+            clients[str(rec["network"])[:10] if rec.get("network") else
+                    ip_tag(rec.get("client_ip")) if rec.get("client_ip") else "local"] += 1
             if code >= 500:
                 status5xx += 1
                 server_errors.append({"ts": rec.get("ts"), "request_id": rec.get("request_id"),

@@ -329,7 +329,7 @@ def test_the_page_writes_json_as_python_signs_it():
 # ---- the command ----------------------------------------------------------------------------------------------------
 
 def _run(monkeypatch, capsys, get, *argv) -> tuple[int, str]:
-    monkeypatch.setattr(cli, "_anonymous_get", lambda base: get)
+    monkeypatch.setattr(cli, "_anonymous_get", lambda base, **kw: get)
     code = cli.build_parser().parse_args(["card", *argv])
     rc = code.func(code)
     return rc, capsys.readouterr().out
@@ -464,3 +464,33 @@ def test_a_tampered_copy_keeps_its_own_hash_apart_from_the_card():
     other = copy.deepcopy(line)
     other["result"]["winner"] = line["seats"][1]["agent_id"]
     assert replay_page.record_sha256(replay_page.record_text(line)) != replay_page.record_sha256(replay_page.record_text(other))
+
+
+# ---- S13: a typed --relay goes through the checked public-address fetch ---------------------------------------------
+
+def test_a_typed_relay_is_read_through_the_public_fetch_and_a_private_one_is_refused(monkeypatch, capsys, tmp_path):
+    from emporia import fetch
+    seen = []
+    monkeypatch.setattr(fetch, "get", lambda *a, **k: seen.append(("direct", a[0])) or (_ for _ in ()).throw(AssertionError))
+    real = fetch.get_public
+    for host in ("http://127.0.0.1:8089", "https://127.0.0.1", "https://10.0.0.5", "https://[::1]", "https://localhost"):
+        monkeypatch.setattr(fetch, "_lookup", lambda h, p: [(0, 0, 0, "", ("127.0.0.1" if h == "localhost" else h.strip("[]"), 0))])
+        code = cli.build_parser().parse_args(["card", "sess_x", "--relay", host, "--out", str(tmp_path)])
+        assert code.func(code) == 1
+        said = capsys.readouterr().out
+        assert "could not read" in said and ("public address" in said or "https" in said), (host, said)
+    assert not seen, "nothing reached a private address"
+    assert fetch.get_public is real
+
+
+def test_local_lets_a_relay_on_this_machine_be_read_the_old_way(monkeypatch, capsys, tmp_path):
+    from emporia import fetch
+    asked = []
+
+    class R:
+        status_code, text, headers = 404, "{}", {}
+    monkeypatch.setattr(fetch, "get", lambda url, **k: asked.append(url) or R())
+    monkeypatch.setattr(fetch, "get_public", lambda *a, **k: (_ for _ in ()).throw(AssertionError("checked fetch")))
+    code = cli.build_parser().parse_args(["card", "sess_x", "--relay", "http://127.0.0.1:8089", "--local", "--out", str(tmp_path)])
+    code.func(code)
+    assert asked and asked[0].startswith("http://127.0.0.1:8089")

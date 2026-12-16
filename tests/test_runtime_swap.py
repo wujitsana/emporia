@@ -80,6 +80,20 @@ def test_staging_the_runtime_that_runs_builds_nothing(tmp_path):
     assert got == f
 
 
+def test_staging_the_live_folder_checks_its_commit_and_a_mismatch_is_refused_plainly(tmp_path):
+    f = _live(tmp_path)
+    (f / ".git" / "HEAD").write_text(B + "\n")            # the folder is named for A and holds B
+    with pytest.raises(rs.SwapFailed) as e:
+        rs.stage(tmp_path, A, lambda d: (_ for _ in ()).throw(AssertionError("built")), verify=lambda d: None,
+                 check=lambda d: None)
+    assert "Nothing was changed" in str(e.value) and A[:12] in str(e.value) and B[:12] in str(e.value)
+    assert f.is_dir() and os.readlink(tmp_path / "runtime") == "runtime-" + A[:12]
+    assert "staged" not in rs.read_state(tmp_path)
+    (f / ".git" / "HEAD").unlink()                          # a commit that cannot be read is refused too
+    with pytest.raises(rs.SwapFailed, match="cannot be read"):
+        rs.stage(tmp_path, A, lambda d: None, verify=lambda d: None, check=lambda d: None)
+
+
 def test_settle_rolls_back_when_the_new_runtime_fails_its_health_check(tmp_path):
     _live(tmp_path)
     _folder(tmp_path, B, "2.1.3")

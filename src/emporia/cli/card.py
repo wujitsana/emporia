@@ -15,12 +15,16 @@ from emporia.cli_hints import localize
 CARDS_DIR = ("emporia", "cards")
 
 
-def _anonymous_get(base: str):
-    """One GET on the relay with no sign-in, read within `emporia.fetch`'s limits: what a stranger is shown."""
+def _anonymous_get(base: str, *, public_only: bool = False):
+    """One GET on the relay with no sign-in, read within `emporia.fetch`'s limits: what a stranger is shown.
+    `public_only`: the address was typed (`--relay`), so it goes through the one checked fetch for addresses someone
+    else chose (`fetch.get_public`: https, a public address only, resolved once and pinned); a host the operator
+    listed in EMPORIA_TRUSTED_LOCAL_HOSTS passes, and `--local` skips the check for a relay on this machine."""
     from emporia import fetch
 
     def get(path: str, params: dict[str, Any]) -> tuple[int, str, dict[str, str]]:
-        r = fetch.get(base + path, params={k: v for k, v in params.items() if v not in ("", None)}, timeout=20)
+        fetcher = fetch.get_public if public_only else fetch.get
+        r = fetcher(base + path, params={k: v for k, v in params.items() if v not in ("", None)}, timeout=20)
         return r.status_code, r.text, {k.lower(): v for k, v in r.headers.items()}
     return get
 
@@ -46,7 +50,7 @@ def cmd_card(args: argparse.Namespace) -> int:
     else:
         print("card: with --relay, say where the two files go: --out DIR")
         return 1
-    get = _anonymous_get(base)
+    get = _anonymous_get(base, public_only=bool(args.relay) and not getattr(args, "local", False))
     try:
         got = result_card.read_record(get, args.game_id)
     except Exception as e:  # noqa: BLE001 - a relay that cannot be reached is a plain line, never a traceback
@@ -128,6 +132,9 @@ def add_card_parser(sub) -> None:
     cd.add_argument("--out", default="", metavar="DIR", help="where the two files go (default: <profile>/emporia/cards)")
     cd.add_argument("--agent", default="", help="the agent's profile, for its relay and its cards folder (default: this one)")
     cd.add_argument("--relay", default="", metavar="URL", help="read this relay instead of an agent's (needs --out)")
+    cd.add_argument("--local", action="store_true",
+                    help="with --relay: the relay runs on this machine (a private or loopback address, http allowed); "
+                         "without it --relay takes only a public https address")
     cd.set_defaults(func=cmd_card)
 
 
