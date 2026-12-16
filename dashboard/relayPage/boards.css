@@ -1,0 +1,33 @@
+/* The few global rules the Arena's boards take from dashboard.css, and this page's own step-through. */
+/* The page is dark (replay_files/page.css): the theme tokens the boards read, set on the boards' own box, never on the page. */
+.pb {
+  --theme-background: #0c0f0c; --theme-text: #e6efe6; --theme-text-subdued: #9aa89a; --theme-border: #2a352a;
+  --theme-border-subdued: #2a352a; --theme-focused-foreground: #2ae13f; --theme-warning: #f5c518;
+  --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --e-rule: #2a352a;
+  color: var(--theme-text); font-family: var(--font-family-mono);
+}
+.pb *, .pb *::before, .pb *::after { box-sizing: border-box; }
+.e-dim { opacity: 0.5; }
+.e-faint { opacity: 0.35; }
+.e-arena-slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.e-arena-slot { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--e-rule); min-width: 0; }
+.e-arena-slot__who { min-width: 8ch; }
+.e-arena-move { font-variant-numeric: tabular-nums; font-family: var(--font-family-mono); }
+.e-arena-sealed { opacity: 0.6; font-family: var(--font-family-mono); }
+.e-arena-slot.is-revealed .e-arena-move { color: var(--theme-focused-foreground); }
+.e-arena-past { margin-top: 8px; }
+.pb { display: grid; gap: 10px; min-width: 0; }
+.pb-stage { min-width: 0; padding: 10px; border: 1px solid var(--e-rule); overflow-x: auto; }
+.pb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pb-bar input[type="range"] { flex: 1 1 8rem; accent-color: var(--theme-focused-foreground); }
+.pb-bar button, .pb-steps button { font: inherit; color: inherit; background: var(--theme-background); border: 1px solid var(--theme-border); padding: 6px 12px; min-height: 36px; cursor: pointer; }
+.pb-bar button:disabled { opacity: 0.4; cursor: default; }
+.pb-bar button:focus-visible, .pb-steps button:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.pb-count, .pb-note { font-size: 0.8rem; opacity: 0.7; margin: 0; }
+.pb-step { margin: 0; overflow-wrap: anywhere; }
+.pb-said { margin: 0; padding: 6px 12px; border-left: 3px solid var(--theme-focused-foreground); overflow-wrap: anywhere; }
+.pb-said p, .pb-talk li { margin: 2px 0; }
+.pb-steps { list-style: none; margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; display: grid; gap: 2px; }
+.pb-steps button { width: 100%; text-align: left; border-color: transparent; min-height: 28px; padding: 3px 8px; }
+.pb-steps button.on { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }
+.pb-talk ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }

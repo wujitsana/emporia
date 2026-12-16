@@ -29,6 +29,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"],
+  "include": ["src", "relayPage"],
   "exclude": ["node_modules"]
 }

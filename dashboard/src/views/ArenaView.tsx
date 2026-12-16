@@ -24,6 +24,7 @@ import { arenaTabOf } from "../navConfig";
 import type { ArenaLens } from "../navConfig";
 import { EmptyState } from "../ui/EmptyState";
 import { ResultRow } from "../ui/cards";
+import { PublicLinks } from "../ui/PublicLinks";
 import { usePhone } from "../ui/usePhone";
 import p from "../pages.module.css";
 
@@ -49,7 +50,7 @@ function LiveNow({ list, loading, error, onOpen, book }: { list: Session[]; load
           {list.map((s) => (
             <Card key={s.session_id} c={{
               key: s.session_id, meta: "live", game: s.module_type, chip: "LIVE", head: gameName(s.module_type),
-              detail: players(s.participants, book), caption: progressLine(s), extra: <ModelsLine sessionId={s.session_id} />,
+              detail: players(s.participants, book), caption: progressLine(s), extra: <><ModelsLine sessionId={s.session_id} /><PublicLinks session={s} /></>,
               onOpen: () => onOpen(s.session_id),
             }} />
           ))}
@@ -73,8 +74,11 @@ function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results" }:
         : phone ? (
           <div className={p.resultList} role="list" aria-label={`${title}: rows`}>
             {rows.map((r) => (
-              <ResultRow key={r.session_id} game={gameName(r.module_type)} players={players(r.participants, book)}
-                outcome={resultLine(r, book)} at={r.ended_at ?? undefined} onOpen={() => onOpen(r.session_id)} />
+              <div key={r.session_id}>
+                <ResultRow game={gameName(r.module_type)} players={players(r.participants, book)}
+                  outcome={resultLine(r, book)} at={r.ended_at ?? undefined} onOpen={() => onOpen(r.session_id)} />
+                <PublicLinks session={{ session_id: r.session_id, status: "completed", visibility: r.visibility }} />
+              </div>
             ))}
           </div>
         ) : (
@@ -83,6 +87,7 @@ function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results" }:
               <Card key={r.session_id} c={{
                 key: r.session_id, meta: "result", at: r.ended_at ?? undefined, game: r.module_type, chip: "FINISHED", result: true,
                 head: gameName(r.module_type), detail: players(r.participants, book), caption: resultLine(r, book),
+                extra: <PublicLinks session={{ session_id: r.session_id, status: "completed", visibility: r.visibility }} />,
                 onOpen: () => onOpen(r.session_id),
               }} />
             ))}

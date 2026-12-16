@@ -13,9 +13,10 @@
     "preview": "vite preview",
     "test": "vitest run",
     "build:console": "VITE_EMPORIA_MODE=console VITE_RELAY_URL= vite build --base / --outDir ../src/emporia/console/ui --emptyOutDir",
-    "build:plugin": "npm run build:tab && npm run build:desktop && npm run build:console",
+    "build:plugin": "npm run build:tab && npm run build:desktop && npm run build:console && npm run build:public",
     "build:tab": "vite build --config vite.plugin.config.ts",
-    "build:desktop": "vite build --config vite.desktop.config.ts"
+    "build:desktop": "vite build --config vite.desktop.config.ts",
+    "build:public": "vite build --config vite.public.config.ts"
   },
   "dependencies": {
     "@noble/curves": "^2.3.0",

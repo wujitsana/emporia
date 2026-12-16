@@ -10,6 +10,7 @@ import { playerName } from "../arena";
 import { sessionStatusLabel } from "../paymentFormat";
 import { GameTag } from "./chips";
 import { gameName, progressLine } from "../arenaCardModel";
+import { PublicLinks } from "./PublicLinks";
 
 /** A match's players as `name@host`; the relay's address book where it has one. */
 export function Players({ ids, book, profiles }: { ids: string[]; book: Record<string, string> | undefined;
@@ -57,6 +58,7 @@ export function SessionCard({ s, onOpen, book, profiles }: {
         <span className="e-faint">{progressLine(s)}</span>
         <ModelsLine sessionId={s.session_id} />
       </button>
+      <PublicLinks session={s} />
     </li>
   );
 }

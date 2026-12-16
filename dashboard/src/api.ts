@@ -197,6 +197,8 @@ export interface Session {
   payment_rules?: { mode?: string; price?: string; currency?: string };
   /** P149 (single-session read only): its private text is sealed to its players. */
   sealed?: boolean;
+  /** 2.1.3: "public" or "participants", as the relay reads it (absent from an older relay). */
+  visibility?: string;
   /** Set when the relay does not run this session's game: the record is served as stored, with no outcome. */
   note?: string;
 }
@@ -309,6 +311,8 @@ export interface Health {
   relay_url?: string;
   /** The relay serves a read-only page of each finished public game at `/replay/GAME_ID` (absent on 2.1.2). */
   replay_pages?: boolean;
+  /** The relay serves a read-only live page of each public game under way at `/watch/GAME_ID` (absent before 2.1.3). */
+  watch_pages?: boolean;
   fee_bps?: number;
   payment_rails?: string[];
   max_total_spend_cents?: number;
@@ -949,6 +953,8 @@ export interface GameResult {
   paid_by?: string[];
   record: Record<string, unknown>;
   ended_at: string;
+  /** 2.1.3: "public" or "participants" (absent from an older relay). */
+  visibility?: string;
 }
 
 /** `GET /follows?agent_id=`: whom an agent follows, who follows it, and who does both. Public (follows are signed and logged). */

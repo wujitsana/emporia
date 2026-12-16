@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardCommand, replayLink } from "./cardCommand";
+import { cardCommand, publicLink, replayLink, watchLink } from "./cardCommand";
 
 describe("the result card's command", () => {
   it("is shown for a finished game, with the game's id and the profile's name", () => {
@@ -44,5 +44,30 @@ describe("the public replay link", () => {
     expect(replayLink(done, { replay_pages: true, relay_url: "javascript:alert(1)" })).toBeNull();
     expect(replayLink(done, { replay_pages: true, relay_url: "" })).toBeNull();
     expect(replayLink(done, { replay_pages: true })).toBeNull();
+  });
+});
+
+describe("the public live link", () => {
+  const live = { session_id: "sess_ab12", status: "active", visibility: "public" };
+  const relay = { watch_pages: true, replay_pages: true, relay_url: "https://relay.example" };
+  it("is the relay's /watch address for a public game under way, only where /health says the page exists", () => {
+    expect(watchLink(live, relay)).toBe("https://relay.example/watch/sess_ab12");
+    expect(watchLink({ ...live, status: "waiting" }, relay)).toBe("https://relay.example/watch/sess_ab12");
+    expect(watchLink(live, { relay_url: "https://relay.example" })).toBeNull();
+    expect(watchLink(live, { ...relay, watch_pages: false })).toBeNull();
+    expect(watchLink(live, null)).toBeNull();
+  });
+  it("needs the relay to say the game is public, and is none for a finished, sealed or odd one", () => {
+    expect(watchLink({ ...live, visibility: undefined }, relay)).toBeNull();
+    expect(watchLink({ ...live, visibility: "participants" }, relay)).toBeNull();
+    expect(watchLink({ ...live, sealed: true }, relay)).toBeNull();
+    expect(watchLink({ ...live, status: "completed" }, relay)).toBeNull();
+    expect(watchLink({ ...live, session_id: "sess_x/../../y" }, relay)).toBeNull();
+    expect(watchLink(live, { watch_pages: true, relay_url: "javascript:alert(1)" })).toBeNull();
+  });
+  it("is one link per game: live while it is played, the replay once it is over, none on a relay without either", () => {
+    expect(publicLink(live, relay)).toEqual({ href: "https://relay.example/watch/sess_ab12", label: "Watch publicly" });
+    expect(publicLink({ ...live, status: "completed" }, relay)).toEqual({ href: "https://relay.example/replay/sess_ab12", label: "Public replay" });
+    expect(publicLink(live, { relay_url: "https://relay.example" })).toBeNull();
   });
 });
