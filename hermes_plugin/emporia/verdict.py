@@ -301,9 +301,9 @@ BLOCK_ORDER = (
 
 #: The asks, first to last, by the order `_decide_call` set its pending question in (the first set wins today).
 ASK_ORDER = (
-    "doc.command_write", "startup.file", "code.home_walk", "runtime.in_turn", "hermes.ask_command", "emporia.sensitive",
-    "job.change", "code.dispatch", "emporia.relay_control", "cli.glob", "hermes.child_turn", "host.child_turn",
-    "hermes.unknown_call", "hermes.unclassified_command", "guard.unread", "setting.host_project", "config.unchecked",
+    "doc.command_write", "startup.file", "code.home_walk", "runtime.in_turn", "emporia.sensitive",
+    "job.change", "code.dispatch", "emporia.relay_control", "cli.glob", "hermes.child_turn", "hermes.unknown_call",
+    "hermes.ask_command", "hermes.unclassified_command", "host.child_turn", "guard.unread", "setting.host_project", "config.unchecked",
 )
 
 

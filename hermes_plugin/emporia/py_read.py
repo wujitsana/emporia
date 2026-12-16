@@ -188,6 +188,12 @@ class _Reader:
                 return self.homes.get("HERMES_HOME", WILD)
             if name.rsplit(".", 1)[-1] in ("Path", "PurePath", "PosixPath") and node.args:
                 return self.value(node.args[0], budget)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("expanduser", "resolve", "absolute") and not node.args:
+                inner = self.path(node.func.value, budget)
+                if inner is not None and node.func.attr == "expanduser" and inner.startswith("~"):
+                    home = self.homes.get("HOME")
+                    return (home + inner[1:]) if home else inner
+                return inner
         return self.value(node, budget)
 
     def _call_value(self, node: ast.Call, budget: list) -> str | None:
@@ -452,6 +458,9 @@ class _Reader:
             mode = self.value(args[1]) if len(args) > 1 else next((self.value(k.value) for k in node.keywords if k.arg == "mode"), "r")
             writes = mode is not None and any(c in mode for c in "wax+")
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write" if writes else "read", line))
+        elif last in ("load_dotenv", "dotenv_values") and (args or any(k.arg == "dotenv_path" for k in node.keywords)):
+            target = args[0] if args else next(k.value for k in node.keywords if k.arg == "dotenv_path")
+            self.out.facts.append(Fact("file", full, self.path(target, [MAX_VALUE_NODES]), "read", line))
         elif full in _WALKS or full.startswith(_WALKS):
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]) if args else None, "walk", line))
         elif full in _COPIES or full.startswith(_COPIES):

@@ -162,8 +162,9 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
             return []
         reading = gc.read_python(body, homes=homes)
         keep = ("keys.read", "secrets.read")
-        out = [f for r in reading.python for f in gr.python_rule([r], homes, workdir) if f.rule_id in keep]
-        return out + [v.found(v.BLOCK, "keys.read", shown=f.name) for r in reading.python for f in r.facts if f.kind == "key_loader"]
+        for r in reading.python:                    # source that imports the key modules is software, not a read of a key
+            r.facts = [f for f in r.facts if f.kind != "key_loader"]
+        return [f for r in reading.python for f in gr.python_rule([r], homes, workdir) if f.rule_id in keep]
     if k == DATA:
         out = []
         for name, value in gs.assignments(body):

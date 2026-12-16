@@ -325,7 +325,7 @@ class Resolver:
         head = first[1]
         cut = head.index("=") + 1
         rest = [("T", head[cut:])] + parts[1:] if head[cut:] else parts[1:]
-        return sw.resolve(sa.Word(rest), scope.consts)
+        return sw.resolve(sa.Word(rest), scope.consts, self.homes, True)
 
     def _assign_only(self, cmd: sa.Simple, scope: Scope, env: dict, top: bool) -> None:
         for name, value in env.items():
@@ -509,6 +509,9 @@ class Resolver:
         if name == "gh" and len(texts) >= 2 and texts[0] in ("pr", "issue") and texts[1] in ("create", "comment") and gp.gh_text_ok(texts[2:]):
             self._emit(make("data"))                         # gh pr|issue create|comment: title and body options are text for a person
             return
+        if name == "hermes" and "send" in texts[:4] and not any(t in ("config", "cron", "mcp", "plugins", "chat") for t in texts[:2]):
+            self._emit(make("data"))                         # hermes send: the message is text for a person
+            return
         if name in ("gh", "hermes", "claude", "emporia") or name == "emporia-mcp":
             self._emit(make("plain"))
             return
@@ -665,7 +668,8 @@ class Resolver:
         self._emit(call)
         flags = gp.STRING_RUNNERS[name]
         for i, t in enumerate(texts):
-            if t in flags and i + 1 < len(argv):
+            clustered = t is not None and t.startswith("-") and not t.startswith("--") and len(t) > 2 and t.endswith("c") and "-c" in flags
+            if (t in flags or clustered) and i + 1 < len(argv):                 # -c, or a cluster ending in it (script -qc 'cmd')
                 value = argv[i + 1]
                 if value.known:
                     for s in value.texts:
@@ -918,6 +922,8 @@ class Resolver:
         self.candidates += len(found)
         for i, name in found:
             segment, bound = _segment(text, i)
+            if i and text[i - 1] == "," and "," in segment:             # s,x,emporia rounds on,e: the delimiter that opened it closes it
+                segment = segment[:segment.index(",")]
             self._read_candidate(segment, bound, name, scope, depth, origin, parent)
 
     def _read_candidate(self, segment: str, bound: bool, name: str, scope: Scope, depth: int, origin: str, parent: Call | None) -> None:
@@ -1026,7 +1032,7 @@ def _is_protected_word(word: str) -> bool:
     return fold(word) in gp.PROTECTED and (word.rstrip("/") == fold(word) or "/" in word) and word.lower().rstrip("/").rsplit("/", 1)[-1] == fold(word)
 
 
-_BEFORE_OK = " \t\n'\"=;|&(<>!/" + sa.TICK + "{"
+_BEFORE_OK = " \t\n'\"=;|&(<>!/,:[" + sa.TICK + "{"
 _AFTER_OK = " \t\n'\";|&)<>}" + sa.TICK
 
 

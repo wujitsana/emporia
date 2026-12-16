@@ -178,7 +178,7 @@ def restamp(dirs: tuple[str, ...], session_id: Any, turn: str) -> None:
 def judged_size(rules: Any, value: Any, key: str = "", depth: int = 0) -> int:
     """The characters of a call's own words: every string but the content a file tool writes (`CONTENT_KEYS`, which no reader walks)."""
     if isinstance(value, str):
-        return 0 if key in rules.key_guard._shape.CONTENT_KEYS else len(value)
+        return 0 if key in rules.key_guard._judge.CONTENT_KEYS else len(value)
     if depth > 16:
         return MAX_JUDGED + 1
     if isinstance(value, dict):

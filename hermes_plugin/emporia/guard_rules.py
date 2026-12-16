@@ -272,7 +272,8 @@ def emporia_calls(calls):
 
 def _bag(words: list, command: str, action: str) -> bool:
     low = {w.lower().lstrip("-") for w in words}
-    return command in low and (action in low or action == "*")
+    plain = {w.lower() for w in words if not w.startswith("-")}            # the command word is no option (emporia -rounds on)
+    return command in plain and (action in low or action == "*")
 
 
 def _hit_row(read, words: list, row: tuple, under: dict) -> bool:
@@ -325,7 +326,8 @@ def emporia_rule(calls, text: str = "") -> list:
                     key = "" if rule_id == "emporia.person_only" else f"emporia-cli-{v.digest_text(text or shown)}"
                     out.append(v.found(LEVEL_OF[rule_id], rule_id, key, shown))
                     found = True
-            if not found and _reaches(read, words, table, under, call):
+            hides_only = call.origin in ("embedded", "suffix") and not any(x.spelled and not x.text.startswith("-") for x in call.pargv)       # pip install emporia $X: a name, then a blank
+            if not found and not hides_only and _reaches(read, words, table, under, call):
                 out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
         if call.program == "emporia":
             out += _access_rule(call, shown)
@@ -337,8 +339,8 @@ def _plugin_argvs(call) -> list:
     out = []
     for words in _argv_words(call):
         read = tree.read(words)
-        if read.unknown[:1] == ("emporia",):
-            out.append(list(read.unknown[1:]))
+        if read.unknown == "emporia" and not read.path:
+            out.append(list(read.operands[1:]))
     return out
 
 
@@ -358,8 +360,10 @@ def _reaches(read, words: list, table: list, under: dict, call) -> bool:
         kinds = _kinds(how)
         positions = kinds.get("operand")
         after = ops[ops.index(command) + 1:] if command in ops and command not in path else ops
-        for i, o in enumerate(after if "operand@*" in how or command not in path else ops):
-            if o == UNKNOWN and "operand" in kinds and (positions is None or str(i) in positions):
+        seq = after if "operand@*" in how or command not in path else ops
+        for i, o in enumerate(seq):
+            # the action word comes first: an unspelled word behind a spelled operand (relay info $URL) is that operand's argument
+            if o == UNKNOWN and "operand" in kinds and (positions is None or str(i) in positions) and all(p == UNKNOWN for p in seq[:i]):
                 return True
         if "option" in kinds and any(o == "-" + UNKNOWN or UNKNOWN in o and o.startswith("-") for o in read.options):
             return True
@@ -485,7 +489,7 @@ def hermes_rules(calls, config_owner=config_owner, text: str = "") -> list:
 def _hermes_argv(words: list, shown: str, config_owner, text: str) -> list:
     out: list = []
     read = tree.read(words)
-    if read.unknown[:1] == ("emporia",) and not read.path:           # hermes emporia ...: Emporia's own command, read by its rows
+    if read.unknown == "emporia" and not read.path:           # hermes emporia ...: Emporia's own command, read by its rows
         return [v.found(BLOCK, "hermes.yolo", shown=shown)] if any(w == "--yolo" or w.startswith("--yolo=") for w in words) else []
     if any(w == "--yolo" or w.startswith("--yolo=") for w in words):
         out.append(v.found(BLOCK, "hermes.yolo", shown=shown))

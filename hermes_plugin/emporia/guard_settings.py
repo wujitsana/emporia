@@ -185,7 +185,7 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
                 if "emporia" in body and ("disabled" in body or "plugins" in body):
                     out.append(v.found(BLOCK, "plugin.off", shown=shown))
                     break
-                if "emporia" in body and ("mcp_servers" in body or "platform_toolsets" in body):
+                if "emporia" in body:                         # any line about Emporia in the host's config: its wiring is the person's
                     out.append(v.found(BLOCK, "hermes.own_server", shown=shown))
                     break
     for result in python:

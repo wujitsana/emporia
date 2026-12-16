@@ -92,7 +92,7 @@ def components(text: str, base: str = "") -> list[str]:
             if out and out[-1] != WILD:
                 out.pop()
             continue
-        out.append(_fold(p))
+        out.append(_fold(p).rstrip("\r\t\v\f"))               # a carriage return ends a printed name as a blank does
     return out
 
 
@@ -316,6 +316,9 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                 hits.append(Hit("plugin", "hint"))
             if _is_startup(comps):
                 hits.append(Hit("startup", "hint"))
+    comps_all = [c for c in folded.split("/") if c]
+    if comps_all and _is_glob(comps_all[-1]) and any(_glob_comp(comps_all[-1], n) for n in STARTUP_NAMES):
+        hits.append(Hit("startup", "glob"))                    # ~/.bash*: a glob that can be a startup file of the shell
     return _unique(hits)
 
 

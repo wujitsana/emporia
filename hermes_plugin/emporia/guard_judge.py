@@ -314,9 +314,32 @@ def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bo
     for r in reading.python:
         out += _link_python(r, ctx)
     out += _home_walk(reading, text)
+    out += _made_then_run(reading, ctx)
     if text.count("(") and not reading.python and len(text) < 100_000 and _is_python(text):      # a command that is Python code (import os; ...): read as code too
         out += _python_text(ctx, text)
     return _rekeyed(out, ctx.args, text)
+
+
+def _made_then_run(reading, ctx: Context) -> list:
+    """A file one statement of the text made by a program whose output the guard cannot see (sed w, tee, cp, a redirect of a command) and a
+    later statement runs: what the file holds is unread, so the person is asked (a block where nobody answers)."""
+    named: set = set()
+    out: list = []
+    for call in reading.calls:
+        run = call.attrs.get("file") if call.kind in ("shell", "python") else None
+        if run is None and call.kind == "shell" and call.attrs.get("mode") == "file":
+            run = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
+        if run and run in named:
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{run}, made and run in one text"))
+        if call.kind == "data":
+            continue
+        for r in call.redirs:
+            if r.op.startswith(">") and r.ptarget is not None:
+                named.update(r.ptarget.texts)
+        for val in call.argv:
+            for t in val.texts:
+                named.update(w for w in t.replace(";", " ").split() if "." in w and "/" not in w[:1])
+    return out
 
 
 def _python_text(ctx: Context, code: str) -> list:
@@ -355,6 +378,26 @@ _ROW_IDS = frozenset(("emporia.person_only", "emporia.sensitive", "emporia.relay
 _HERMES_BLOCKS = frozenset(("hermes.person_command", "hermes.own_server", "setting.person", "plugin.off", "hermes.config_editor", "relay.open"))
 
 
+_JOB_VERBS = frozenset(("create", "add", "edit", "update", "remove", "rm", "delete", "pause", "resume", "run", "trigger", "tick", "enable",
+                        "disable"))
+
+
+def _sentence(finding, joined: str) -> bool:
+    """A hermes hit in a data text that reads as a sentence: `hermes config set` with no key, `hermes cron change`, a command word followed by
+    sentence punctuation (`hermes pairing).`). The words of a real line carry their operands."""
+    shown = finding.shown or ""
+    words = shown.split()
+    if not words or words[0] != "hermes":
+        return False
+    if finding.rule_id == "job.change" and not any(w in _JOB_VERBS for w in words[1:4]):
+        return True
+    if words[1:3] == ["config", "set"] and len(words) == 3:
+        return True
+    at = joined.find(shown)
+    after = joined[at + len(shown):at + len(shown) + 1] if at >= 0 else ""
+    return after in (")", ",", ".", ";", ":", "?") and len(words) <= 3
+
+
 def _data_words(reading, text: str, ctx: Context) -> list:
     """The words of a data program (echo, a search, a commit message) are text for a person, not a command line: in a fresh shell a
     spelled person-only line there is an ask (an earlier call may have rebound the program), never a block. In a live process the shell
@@ -364,17 +407,21 @@ def _data_words(reading, text: str, ctx: Context) -> list:
         if call.kind != "data":
             continue
         words = [x.text for x in call.argv if x.spelled and x.text]
-        joined = " ".join(words)
+        joined = " ".join(words).replace("\\n", " ").replace("\\t", " ")          # printf's backslash escapes end a word as a blank does
         low = joined.lower()
         if "emporia" not in low and "hermes" not in low and "claude" not in low:
             continue
         sub = gc.read_scan(joined, context=gc.RUN, homes=ctx.homes, budget=ctx.budget)
-        found = gr.emporia_rule(sub.calls, joined) + gr.hermes_rules(sub.calls, text=joined) + gs.relay_rule(sub.calls, joined)
-        hits = [f for f in found if f.rule_id in _ROW_IDS or (f.level == BLOCK and f.rule_id in _HERMES_BLOCKS)]
+        found = gr.emporia_rule(sub.calls, joined) + gr.hermes_rules(sub.calls, text=joined) + gs.relay_rule(sub.calls, joined) \
+            + gs.jobs_rule(sub.calls, joined)
+        hits = [f for f in found if f.rule_id in _ROW_IDS or f.rule_id == "job.change" or (f.level == BLOCK and f.rule_id in _HERMES_BLOCKS)]
+        hits = [f for f in hits if not _sentence(f, joined)]
         if not hits:
             continue
         if call.context == gc.LIVE:
             out += hits
+        elif hits[0].rule_id == "job.change":                  # a job line spelled as text keeps the job question and its key
+            out.append(v.found(ASK, "job.change", f"emporia-cron-{v.digest_text(text)}", hits[0].shown or joined[:80]))
         else:
             out.append(v.found(ASK, "doc.command_write", f"emporia-doc-command-{v.digest_text(text)}", hits[0].shown or joined[:80]))
     return out
@@ -387,6 +434,10 @@ def _written_bodies(reading, ctx: Context) -> list:
     out: list = []
     for call in reading.calls:
         bodies = [r.text for r in call.redirs if r.op in ("<<", "<<<") and r.text]
+        if call.kind == "data" and call.program in ("echo", "printf"):          # echo '...' > x.py: the words are the file's body
+            joined = " ".join(x.text for x in call.argv if x.spelled and x.text).replace("\\n", "\n")
+            if joined.strip():
+                bodies.append(joined)
         if not bodies:
             continue
         targets = [t for r in call.redirs if (r.op.startswith(">") or r.op == "<>") and r.ptarget is not None for t in r.ptarget.texts]
@@ -454,8 +505,12 @@ def _home_walk(reading, text: str) -> list:
     for r in reading.python:
         for fact in r.facts:
             if fact.kind == "file" and fact.mode == "walk" and fact.value and sw.WILD not in fact.value:
-                parts = [p for p in fact.value.replace("\\", "/").split("/") if p]
-                if parts and (parts[0] == "~" or fact.value.startswith(("~/", "$HOME/"))) and len(parts) >= 2:
+                value = fact.value.replace("\\", "/")
+                home = os.path.expanduser("~").rstrip("/")
+                if home and value.startswith(home + "/"):
+                    value = "~" + value[len(home):]
+                parts = [p for p in value.split("/") if p]
+                if parts and (parts[0] == "~" or value.startswith(("~/", "$HOME/"))) and len(parts) >= 2:
                     out.append(v.found(ASK, "code.home_walk", f"emporia-home-walk-{v.digest_text(text)}", fact.value))
     return out
 
@@ -640,6 +695,10 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
         for key in PROCESS_KEYS:
             for text in strings(args.get(key)):
                 out += _shell_text(ctx, text, live=True)
+                for line in text.split("\n"):                       # an editor's or a debugger's shell escape (:!cmd, !cmd) runs the rest
+                    lead = line.lstrip()
+                    if lead.startswith((":!", "!")) and len(lead) > 1:
+                        out += _shell_text(ctx, lead.lstrip(":!"), live=True)
                 if _is_python(text):
                     out += _python_text(ctx, text)
     out += _value_findings(ctx)

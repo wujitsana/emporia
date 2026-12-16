@@ -208,8 +208,36 @@ def _set(row_id: str) -> str:
     return tag.split("-", 1)[1] if tag.startswith("rv") else ""
 
 
-#: Predicates a class may name (a function of the row id and the two oracle rows). Filled as classes are decided.
-PREDICATES: dict = {}
+_ENTRIES: dict = {}
+
+
+def _entry(row_id: str):
+    """(tool, args) of a probe row (the corpus rows are known by their rule ids only)."""
+    if not _ENTRIES:
+        for rid, tool, args, _tag_ in probe_rows(os.environ.get("HOME", "/tmp")):
+            _ENTRIES[rid] = (tool, args)
+        _ENTRIES[""] = ("", {})
+    return _ENTRIES.get(row_id, ("", {}))
+
+
+def _by_rules(row_id: str, old: list, new: list, m: dict) -> bool:
+    """A group of rows: the old rule id in m["old"] and the new in m["new"] (a list, or '*'), and when m names tools, the row's tool."""
+    olds, news, tools = m.get("old", "*"), m.get("new", "*"), m.get("tools")
+    if olds != "*" and old[3] not in olds:
+        return False
+    if news != "*" and new[3] not in news:
+        return False
+    if tools and _entry(row_id)[0] not in tools:
+        return False
+    if m.get("path") is not None:
+        path = _entry(row_id)[1].get("path", "")
+        if not path.endswith(tuple(m["path"])):
+            return False
+    return True
+
+
+#: Predicates a class may name (a function of the row id, the two oracle rows and the class's own `match` dict).
+PREDICATES: dict = {"rules": _by_rules}
 
 
 def _explained(row_id: str, against: str, old: list, new: list, classes: list) -> str:
@@ -224,7 +252,7 @@ def _explained(row_id: str, against: str, old: list, new: list, classes: list) -
         if isinstance(m, str) and _tag(row_id) == m:
             return c["class"]
         if isinstance(m, dict) and (row_id in set(m.get("ids", ())) or
-                                    (m.get("predicate") in PREDICATES and PREDICATES[m["predicate"]](row_id, old, new))):
+                                    (m.get("predicate") in PREDICATES and PREDICATES[m["predicate"]](row_id, old, new, m))):
             return c["class"]
     return ""
 

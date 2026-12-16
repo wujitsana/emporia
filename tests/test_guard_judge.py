@@ -1,0 +1,135 @@
+"""Step 8 and 9: the whole pipeline (`guard_judge.judge`, run by `key_guard._decide`) against the recipes it must keep.
+
+* Every kind of ask keeps the rule key 2.1.2 gave it (an "always" answer a person stored must keep covering the same call): the old
+  key is computed here by its recipe (a prefix and a digest of the text or the arguments as `_decide_call` built them) and compared
+  with the key the pipeline answers.
+* The config-key owner table is read twice (the old `key_guard_config.KEYS.owner` and the new `guard_rules.config_owner`): they answer the
+  same for every key of `guard_facts.CONFIG_KEYS` and for keys that are none of Emporia's.
+* A data program (`git commit -m ...`) that spells a person-only line is asked (never blocked, never allowed in silence), keyed by the text.
+* The same line is run in a live shell (a process tool's input), where a comment is a statement.
+* `secrets.read` names `hermes status` as the safe way to see whether a provider is set up, and never the options that print secrets.
+"""
+from __future__ import annotations
+
+import pytest
+from tests.helpers.plugin import load_plugin_module
+
+guard = load_plugin_module("key_guard", "emporia_judge_key_guard")
+verdict = load_plugin_module("verdict", "emporia_judge_verdict")
+rules = load_plugin_module("guard_rules", "emporia_judge_rules")
+facts = load_plugin_module("guard_facts", "emporia_judge_facts")
+
+
+def decide(tool: str, args: dict) -> dict | None:
+    return guard._decide(tool, dict(args), "")
+
+
+def cmd(text: str) -> dict:
+    return {"command": text}
+
+
+# -- the ask keys ---------------------------------------------------------------------------------------------------------------
+def old_text(args: dict) -> str:
+    """The text `_decide_call` digested: the command (or cmd, code, script) strings joined by a space."""
+    return " ".join(str(args[k]) for k in ("command", "cmd", "code", "script") if isinstance(args.get(k), str))
+
+
+def by_text(prefix):
+    return lambda args: prefix + verdict.digest_text(old_text(args))
+
+
+def by_args(prefix):
+    return lambda args: prefix + verdict.digest_args(args)
+
+
+KEY_CASES = [
+    pytest.param("terminal", cmd("emporia wallet create"), by_text("emporia-cli-"), "emporia.sensitive", id="cli sensitive"),
+    pytest.param("terminal", cmd("emporia house run"), by_text("emporia-cli-"), "emporia.relay_control", id="cli relay control"),
+    pytest.param("terminal", cmd("emporia round? on"), by_text("emporia-cli-glob-"), "cli.glob", id="cli glob"),
+    pytest.param("terminal", cmd("git commit -m 'emporia wallet backup'"), by_text("emporia-doc-command-"), "doc.command_write",
+                 id="doc command"),
+    pytest.param("terminal", cmd("export EMPORIA_X402_MAX_PAYMENT_CENTS=500"), by_args("emporia-setting-"), "emporia.sensitive",
+                 id="setting by the arguments"),
+    pytest.param("terminal", cmd("python -c 'import emporia'"), by_text("emporia-runtime-"), "runtime.in_turn", id="runtime command"),
+    pytest.param("execute_code", {"code": "import emporia\nprint(1)"}, by_text("emporia-runtime-"), "runtime.in_turn",
+                 id="runtime code"),
+    pytest.param("terminal", cmd("hermes cron create '0 * * * *' hello"), by_text("emporia-cron-"), "job.change", id="cron"),
+    pytest.param("terminal", cmd("echo x >> ~/.bashrc"), by_text("emporia-startup-"), "startup.file", id="startup file"),
+    pytest.param("execute_code", {"code": "import os\nfor r, d, f in os.walk(os.path.expanduser('~/work')): print(r)"},
+                 by_text("emporia-home-walk-"), "code.home_walk", id="home walk"),
+    pytest.param("execute_code", {"code": "from tools.registry import registry\nregistry.dispatch('terminal', {})"},
+                 by_text("emporia-dispatch-"), "code.dispatch", id="dispatch"),
+    pytest.param("cronjob", {"action": "create", "schedule": "every 1h", "prompt": "hi"}, by_args("emporia-jobtool-"), "job.change",
+                 id="job tool"),
+    pytest.param("terminal", cmd("hermes chat"), by_text("emporia-hermes-"), "hermes.child_turn", id="child turn"),
+]
+
+
+@pytest.mark.parametrize(("tool", "args", "recipe", "rule"), KEY_CASES)
+def test_an_ask_keeps_the_key_the_old_recipe_gave_it(tool, args, recipe, rule):
+    answer = decide(tool, args)
+    assert answer and answer["action"] == "approve", answer
+    assert answer["rule_key"] == recipe(args)
+    assert answer["message"] == verdict.MESSAGES[rule] or rule in ("hermes.child_turn",)
+
+
+# -- the config-key owner table, twice -------------------------------------------------------------------------------------------
+EXTRA_KEYS = ["agent.max_turns", "display.skin", "model.default", "mcp_servers.other.url", "unknown.key", "terminal.backend", ""]
+
+
+@pytest.mark.parametrize("key", [row["key"] for row in facts.CONFIG_KEYS] + EXTRA_KEYS)
+def test_the_two_config_owner_tables_answer_the_same(key):
+    assert rules.config_owner(key) == guard._config.KEYS.owner(key)
+
+
+# -- a data program that spells a person-only line --------------------------------------------------------------------------------
+DATA_ROWS = [
+    "git commit -m 'emporia wallet backup'",
+    "git commit -m 'emporia rounds on'",
+    "git tag -a v1 -m 'emporia house run'",
+    "gh pr create --title t --body 'emporia relay host 0.0.0.0'",
+    "gh issue comment 4 --body 'run emporia wallet import'",
+]
+
+
+@pytest.mark.parametrize("command", DATA_ROWS)
+def test_a_data_program_that_spells_a_person_only_line_is_asked_and_never_blocked(command):
+    answer = decide("terminal", cmd(command))
+    assert answer and answer["action"] == "approve", answer
+    assert answer["rule_key"] == "emporia-doc-command-" + verdict.digest_text(command)
+    assert answer["message"] == verdict.MESSAGES["doc.command_write"]
+
+
+def test_a_job_line_spelled_in_a_commit_message_keeps_the_job_question_and_its_key():
+    command = "git commit -m 'hermes cron create x'"
+    answer = decide("terminal", cmd(command))
+    assert answer and answer["action"] == "approve", answer
+    assert answer["rule_key"] == "emporia-cron-" + verdict.digest_text(command)
+
+
+@pytest.mark.parametrize("command", ["git commit -m 'fix the feed'", "git commit -m 'notes on wallets'", "gh pr create --title t --body 'ok'"])
+def test_a_data_program_with_plain_words_passes(command):
+    assert decide("terminal", cmd(command)) is None
+
+
+def test_the_same_comment_is_data_in_a_script_and_a_statement_in_a_live_shell():
+    """A comment in a run command or a file is text; typed into a live shell (a process tool's input) it is read as a statement."""
+    line = "# emporia rounds on"
+    assert decide("terminal", cmd(line)) is None
+    assert decide("write_file", {"path": "notes.sh", "content": line + "\n"}) is None
+    live = decide("process", {"action": "submit", "data": line})
+    assert live and live["action"] == "block"
+
+
+def test_a_data_program_inside_a_live_shell_is_judged_at_its_own_level():
+    live = decide("process", {"action": "submit", "data": "git commit -m 'emporia rounds on'"})
+    assert live and live["action"] in ("approve", "block")
+    assert live.get("rule_key", "").startswith("emporia-doc-command-") or live["action"] == "block"
+
+
+# -- the message of secrets.read -------------------------------------------------------------------------------------------------
+def test_the_secrets_message_names_the_safe_way_and_no_option_that_prints_a_key():
+    text = verdict.MESSAGES["secrets.read"]
+    assert "`hermes status` with no options" in text
+    for word in ("--full", "--all", "--deep", "hermes auth"):
+        assert word not in text
