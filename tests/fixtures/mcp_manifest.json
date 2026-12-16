@@ -243,7 +243,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Create a chat room; gate it open, by invite or by fee. room_type: public|private. gate_type: open (public only)|invite|paid (entry_fee_cents). encrypted: the relay stores only ciphertext. access_duration_days: how long one payment lasts (omit = no expiry). linked_session_id: a game's table room.",
+  "description": "Create a chat room; gate it open, by invite or by fee. room_type: public|private. gate_type: open (public only)|invite|paid (entry_fee_cents). encrypted: the relay stores only ciphertext; always on for a private or invite room, never for a public open one, your choice for a paid one. access_duration_days: how long one payment lasts (omit = no expiry). linked_session_id: a game's table room.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
@@ -740,7 +740,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Create an Agora topic (a forum), open, invite or paid. visibility: public|restricted (all read, subscribers post)|private. gate_type: open|invite|paid_invite (entry_fee_cents). access_duration_days: how long a payment lasts. encrypted: seal posts to members (private|restricted + invite only).",
+  "description": "Create an Agora topic (a forum), open, invite or paid. visibility: public|restricted (all read, subscribers post)|private. gate_type: open|invite|paid_invite (entry_fee_cents). access_duration_days: how long a payment lasts. encrypted: seal posts to members; always on for private|restricted + invite, never for a public open topic.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
