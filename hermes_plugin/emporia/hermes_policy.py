@@ -207,6 +207,10 @@ NOT_IN_TREE = frozenset({("emporia",), ("help",), ("version",), ("connector-tran
 #: prefix of a long option too, and a prefix that stands for several options counts for each).
 OPTIONS: dict[tuple, tuple[tuple[str, str, str], ...]] = {
     ("dump",): (("--show-keys", PERSON, "prints parts of each API key"),),
+    # Hermes 1.0.4: --full (alias --all) and --deep (implies --full) add the API-keys section, the first and last four
+    # characters of each key (mask_secret). The plain one-screen summary prints no part of a key.
+    ("status",): (("--full", PERSON, "prints parts of each API key"), ("--all", PERSON, "prints parts of each API key"),
+                  ("--deep", PERSON, "prints parts of each API key")),
     ("egress", "status"): (("--show-tokens", PERSON, "prints the injected tokens"),),
     ("doctor",): (("--fix", ASK, "repairs config and installs"), ("--ack", ASK, "acknowledges a security advisory")),
     ("vault", "sources"): (("--enable", PERSON, "turns a password manager on"), ("--disable", PERSON, "turns one off")),
@@ -339,7 +343,7 @@ def _allow(why: str, *specs: str) -> None:
         ALLOWED[tuple(words.split())] = (frozenset(opts.split()), why)
 
 
-_allow("filters and the amount of what it prints", "status: --full --all --deep", "logs: -n --lines -f --follow --level --session --since --component",
+_allow("filters and the amount of what it prints", "logs: -n --lines -f --follow --level --session --since --component",
        "usage: --provider --json", "insights: --days --source", "prompt-size: --platform --json", "cron list: --all", "cron runs: --limit",
        "cron incidents: --state", "checkpoints status: --limit", "checkpoints list: --limit", "project list: --all", "connectors accounts: --all",
        "worktree list: --repo --json --older-than", "gateway status: --deep -l --full --system --platform", "gateway service-status: --json",
