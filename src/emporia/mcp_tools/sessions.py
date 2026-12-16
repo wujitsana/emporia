@@ -805,6 +805,19 @@ def list_sessions(
         return {"error": str(e)}
 
 
+#: On a game that takes calls, when its `config.challenge.with_call` is false (N1 of the live lab review: read three
+#: times as "calls are not allowed"). Said by the tool, so a 2.1.2 relay's answer carries it too.
+WITH_CALL_NOTE = ("with_call is a request, not a permission: with it false nobody asked for a call, and you may still "
+                  "seal one (it is scored either way)")
+
+
+def _with_call_note(d: dict[str, Any]) -> None:
+    """Add `with_call_note` to a state view of a game that takes calls whose challenge asks for none."""
+    ch = (d.get("config") or {}).get("challenge") if isinstance(d.get("config"), dict) else None
+    if isinstance(ch, dict) and ch.get("with_call") is False and getattr(_load_game_module(d.get("module_type", "")), "CALLS", False):
+        d["with_call_note"] = WITH_CALL_NOTE
+
+
 _GUIDE_SENT: set[str] = set()     # sessions whose how_to_play this process has already handed over
 
 
@@ -863,6 +876,7 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
         if view == "" and handler and handler.seated(d):
             return handler.view(session_id)
         _guide_once(d, session_id)
+        _with_call_note(d)
         if ms.AGENT_ID and ms.AGENT_ID in (d.get("participants") or []) and d.get("status") in ("completed", "abandoned"):
             if revealed := ms._reveal_models(ms.AGENT_ID, session_id):      # the game is over: reveal what it committed
                 d["models"] = revealed
