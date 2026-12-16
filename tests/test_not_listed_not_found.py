@@ -218,6 +218,6 @@ def test_health_and_the_global_socket_count_public_games_only(client):
     public_records._COUNT.clear()
     got = client.get("/health").json()
     assert got["session_count"] == before and got["sessions_counted"] == "public"
-    with client.websocket_connect("/ws") as ws:
+    with client.websocket_connect("/ws/events") as ws:
         frame = ws.receive_json()
     assert frame["health"]["session_count"] == before and frame["health"]["sessions_counted"] == "public"
