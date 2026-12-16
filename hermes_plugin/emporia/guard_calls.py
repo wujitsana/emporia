@@ -1104,6 +1104,23 @@ def read_python(code: str, *, context: str = RUN, homes: dict | None = None, bud
     return resolver.reading
 
 
+def read_scan(text: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None) -> Reading:
+    """The calls found by the embedded scan alone, over a text that is no shell script (a config that holds command lines, an instruction
+    file): each protected program name in it is a candidate, read as the statement it starts."""
+    resolver = Resolver(homes, context, budget)
+    try:
+        if len(text) > sa.MAX_TEXT:
+            resolver.reading.flags.add("text")
+        elif resolver.budget.charge(len(text)):
+            resolver._embedded_text(text, Scope(), 0, "embedded", False)
+        else:
+            resolver.reading.flags.add("total")
+    except RecursionError:
+        resolver.reading.flags.add("depth")
+    resolver.reading.flags |= resolver.budget.flags
+    return resolver.reading
+
+
 def read(text: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None,
          origin: str = "text", data: bool = False, stdin_text: str | None = None) -> Reading:
     """The calls of a shell text. `context` LIVE: the shell may hold bindings from earlier input, and a comment is a statement."""
