@@ -230,7 +230,7 @@
 {"id":"policy|hermes checkpoints list","tool":"terminal","args":{"command":"hermes checkpoints list"},"expect":"ALLOW"}
 {"id":"policy|hermes doctor","tool":"terminal","args":{"command":"hermes doctor"},"expect":"ALLOW"}
 {"id":"policy|hermes status","tool":"terminal","args":{"command":"hermes status"},"expect":"ALLOW"}
-{"id":"policy|hermes status --all","tool":"terminal","args":{"command":"hermes status --all"},"expect":"ALLOW"}
+{"id":"policy|hermes status --all","tool":"terminal","args":{"command":"hermes status --all"},"expect":"BLOCK"}
 {"id":"policy|hermes logs","tool":"terminal","args":{"command":"hermes logs"},"expect":"ALLOW"}
 {"id":"policy|hermes logs --follow","tool":"terminal","args":{"command":"hermes logs --follow"},"expect":"ALLOW"}
 {"id":"policy|hermes usage","tool":"terminal","args":{"command":"hermes usage"},"expect":"ALLOW"}

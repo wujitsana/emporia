@@ -34,8 +34,12 @@ ROWS: dict[str, list[tuple[str, str]]] = {
         ("hermes cron list --frobnicate", "ASK"),
         ("hermes skills list --frobnicate", "ASK"),
         ("hermes sessions list --frobnicate", "ASK"),
-        ("hermes status --full", "ALLOW"),
-        ("hermes status --all --deep", "ALLOW"),
+        ("hermes status", "ALLOW"),                     # the one-screen summary: no part of a key
+        ("hermes status --full", "BLOCK"),              # every section, the keys masked to 4 + 4 characters
+        ("hermes status --all", "BLOCK"),
+        ("hermes status --deep", "BLOCK"),
+        ("hermes status --fu", "BLOCK"),                # a prefix Hermes's parser reads as --full
+        ("hermes -p alpha status --full", "BLOCK"),
         ("hermes logs -n 5 --follow --level ERROR", "ALLOW"),
         ("hermes logs --lin 5", "ALLOW"),
         ("hermes sessions list --limit 5", "ALLOW"),
