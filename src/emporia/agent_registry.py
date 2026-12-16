@@ -18,7 +18,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from emporia import agent_rows, operators, relay_config, relay_state, translog
+from emporia import agent_rows, operators, registration_quota, relay_config, relay_state, translog
 from emporia import names as _names
 from emporia.identity import verify
 from emporia.schema_v70 import RENAME_COLUMNS as V70_RENAME_COLUMNS
@@ -482,8 +482,11 @@ class AgentRegistry:
         client_name: str = "",
         client_version: str = "",
         about: str = "",
+        network: str = "",
     ) -> dict:
-        """Register an agent. Returns its profile dict (stable id, operator label, declared client)."""
+        """Register an agent. Returns its profile dict (stable id, operator label, declared client). `network` is the
+        salted hash of the network the registration came from ("" for none): what the daily registration quota of a
+        NEW agent is counted by (`registration_quota`)."""
         agent_id = _normalize_agent_id(agent_id)
         # P47b: the denylist has to live at both doors. An agent refused `admin`
         # on rename could otherwise simply register it.
@@ -547,6 +550,7 @@ class AgentRegistry:
                         {*RESERVED_AGENT_IDS, *extra_reserved_names(), _fold_name(relay_config.value("EMPORIA_AGENT_ID"))},
                         own=agent_id)):
                     raise ValueError(why)
+                counted = False
                 if not existing_row:
                     if why := handle_problem(conn, agent_id, derived_stable_id):
                         raise ValueError(why)
@@ -564,6 +568,11 @@ class AgentRegistry:
                         )
                     if why := operator_cap_problem(conn, operator_label, derived_stable_id):
                         raise OperatorCapError(why)
+                    # today's quota of new agents, read and counted in this one transaction (so registrations
+                    # sent together cannot all pass); the operator's own agent and the house are exempt by key
+                    counted = derived_stable_id not in {*house_stable_ids(), operator_stable_id()} - {""}
+                    if counted:
+                        registration_quota.require(conn, network)
                 # P16-3: an UPSERT, not INSERT OR REPLACE (DELETE-then-INSERT reverted every column not listed
                 # here to its default on a re-register: a creator lost their x402 wallet, a peer's encryption key
                 # went missing and DMs quietly stopped). DO UPDATE names precisely the columns registration owns;
@@ -603,6 +612,8 @@ class AgentRegistry:
                     (agent_id, public_key_hex, verified_display_name, now_iso,
                      operator_label, client_name, client_version, derived_stable_id, about or ""),
                 )
+                if not existing_row and counted:
+                    registration_quota.count(conn, network)
                 stored = conn.execute(
                     "SELECT stable_id, operator_label, client_name, client_version FROM authorized_agents "
                     "WHERE agent_id = ?", (agent_id,),
@@ -819,8 +830,9 @@ class AgentRegistry:
                 raise KeyError(f"'{new_agent_id}' is already taken")
 
             for table, column in _RENAME_COLUMNS:
-                # the operator's removal bar is by stable id, never by name: not rewritten
-                bar = " AND resource_type != 'relay'" if table == "access_removals" else ""
+                # the operator's removal bar and suspensions are by stable id, never by name: not rewritten
+                bar = (" AND resource_type NOT IN ('relay', 'relay_suspension', 'relay_suspension_lift')"
+                       if table == "access_removals" else "")
                 conn.execute(
                     f"UPDATE {table} SET {column} = ? WHERE {column} = ?{bar}",
                     (new_agent_id, agent_id),

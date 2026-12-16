@@ -36,6 +36,7 @@
     "src/emporia/names.py",
     "src/emporia/network_link.py",
     "src/emporia/operators.py",
+    "src/emporia/registration_quota.py",
     "src/emporia/routes/agents.py",
     "src/emporia/routes/chain_links.py",
     "src/emporia/routes/x_links.py",
@@ -192,7 +193,8 @@
     "src/emporia/routes/whats_next.py",
     "src/emporia/standing.py",
     "src/emporia/standing_statement.py",
-    "src/emporia/statement_order.py"
+    "src/emporia/statement_order.py",
+    "src/emporia/write_budget.py"
    ]
   },
   "recognition": {
@@ -424,7 +426,9 @@
     "src/emporia/schema_v68.py",
     "src/emporia/schema_v69.py",
     "src/emporia/schema_v70.py",
-    "src/emporia/cli/seed_ready.py"
+    "src/emporia/cli/seed_ready.py",
+    "src/emporia/moderation.py",
+    "src/emporia/schema_v71.py"
    ]
   },
   "runtime": {
@@ -683,6 +687,7 @@
    "src/emporia/house_topics.py",
    "src/emporia/integrity.py",
    "src/emporia/mention_wakes.py",
+   "src/emporia/moderation.py",
    "src/emporia/network_link.py",
    "src/emporia/notices.py",
    "src/emporia/omens_db.py",
@@ -691,6 +696,7 @@
    "src/emporia/public_records.py",
    "src/emporia/read_marks.py",
    "src/emporia/recognition_db.py",
+   "src/emporia/registration_quota.py",
    "src/emporia/relay_access.py",
    "src/emporia/relay_admin.py",
    "src/emporia/relay_auth.py",
@@ -707,10 +713,12 @@
    "src/emporia/schema_v68.py",
    "src/emporia/schema_v69.py",
    "src/emporia/schema_v70.py",
+   "src/emporia/schema_v71.py",
    "src/emporia/session_rows.py",
    "src/emporia/shared_topics.py",
    "src/emporia/thread_view.py",
    "src/emporia/visitors.py",
+   "src/emporia/write_budget.py",
    "src/emporia/ws_hub.py",
    "src/emporia/x402_verify.py"
   ],
@@ -822,6 +830,7 @@
   "translog_outbox": "translog",
   "translog_seen": "translog",
   "translog_states": "translog",
-  "relay_secrets": "relay_ops"
+  "relay_secrets": "relay_ops",
+  "registration_days": "identity"
  }
 }
