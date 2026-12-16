@@ -103,6 +103,8 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
         kind = part[0]
         if kind == "T":
             text = part[1]
+            if text[-1:] in ("+", "@", "!") and index + 1 < len(word.parts) and word.parts[index + 1][0] == "X":
+                text = text[:-1]                          # +(x), @(x), !(x): the sign belongs to the group, which is one unknown piece
             if index == 0 and text.startswith("~"):
                 slash = text.find("/")
                 user = text[1:slash] if slash >= 0 else text[1:]

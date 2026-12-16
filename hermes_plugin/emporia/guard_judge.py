@@ -575,7 +575,7 @@ def _prose(ctx: Context, value: str) -> list:
                 break
             word = each.strip(_PROSE_EDGE).rstrip(".!?")
             if word:
-                out += [f for f in _path_word(ctx, word, "write") if f.rule_id in ("keys.read", "secrets.read")]
+                out += [f for f in _path_word(ctx, word, "names") if f.rule_id in ("keys.read", "secrets.read")]
     if len(value) > sa.MAX_TEXT:
         out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end"))
     return out

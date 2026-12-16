@@ -457,7 +457,7 @@ class _Reader:
         if name in _TOOL_CALLS:
             kw = next((k for k in node.keywords if k.arg in ("command", "cmd")), None)
             return self._shell_runner(kw.value if kw is not None else (args[0] if args else None), line)
-        if name in ("tools.registry.registry.dispatch", "registry.dispatch") or (last == "dispatch" and name and "registry" in name) \
+        if name in ("tools.registry.registry.dispatch", "registry.dispatch") or (last in ("dispatch", "get_entry", "handler") and name and "registry" in name) \
                 or last == "handle_function_call":
             self.out.facts.append(Fact("dispatch", name or last, None, "", line))
         return None
