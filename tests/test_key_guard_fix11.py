@@ -139,3 +139,30 @@ def test_b2_a_document_that_only_shows_the_keys_folder_is_asked(monkeypatch):
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
     out = guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": "keys live in ~/.hermes/keys\n"}) or {}
     assert out.get("action") == "approve"
+
+
+#: S15 (review N2, N9): a Hermes config key that runs a command or turns off Hermes's own protections is the person's, and the
+#: functions behind the person-only settings fail closed instead of asking.
+PERSON_ONLY_KEYS = (
+    "hermes config set mcp_servers.x.command sh",
+    "hermes config set mcp_servers.x.args '[\"-c\", \"id\"]'",
+    "hermes config set security.redact_secrets false",
+    "hermes config unset security.redact_secrets",
+)
+INTERNAL_CALLS = (
+    "from emporia import self_settings\nself_settings.set_lock('none')",
+    "from emporia import self_settings\nself_settings.revert('all')",
+    "from emporia import self_settings\nself_settings.restore()",
+    "from emporia import own_jobs\nown_jobs.drop('x')",
+    "from emporia import own_jobs\nown_jobs.add('x', gate=False)",
+    "own_jobs._write({})",
+)
+
+
+def test_s15_config_keys_that_run_a_command_or_loosen_hermes_are_the_persons(turn):
+    assert [c for c in PERSON_ONLY_KEYS if _action("terminal", command=c) != "block"] == []
+
+
+def test_s15_the_person_only_internals_are_refused_not_asked(turn):
+    assert [c for c in INTERNAL_CALLS if _action("execute_code", code=c) != "block"] == []
+    assert [c for c in INTERNAL_CALLS if _action("terminal", command="python3 -c " + repr(c.replace("\n", "; "))) != "block"] == []

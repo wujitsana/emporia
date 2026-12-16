@@ -302,8 +302,19 @@ def _unpathed(lowered: str, strict: bool) -> str:
     return _SLASH_WORD.sub(" ", _QUOTED_PATH.sub(" ", lowered)) if strict else lowered
 
 
-def _words(text: str, strict: bool = False) -> set[str]:
+# An option's NAME (`--relay`, `-r`, the `--relay` of `--relay=u`): argparse never takes it for a command, so in the strict
+# read of one statement a word that is only part of it is not a rule's command word (`join apply --host generic --relay
+# URL` is not `relay host`). Its value (`--name relay`) stays a word, and so does every action word.
+_OPTION_NAME = re.compile(r"(?<![\w-])--?[a-z][a-z0-9_-]*")
+
+
+def _words(text: str, strict: bool = False, commands: bool = False) -> set[str]:
+    """The words of `text`. `commands`: the ones that may be a rule's command word (strict read: not an option's name)."""
     lowered = _unpathed(text.lower(), strict)
+    if commands and strict:
+        lowered = _OPTION_NAME.sub(" ", lowered)
+    if commands and strict:       # a hyphenated word is one command word (`guard-config`), never the words it joins (`guard`, `config`)
+        return set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
     # EMPORIA_RELAY_HOST is one word; so is a hyphenated command, besides the words it joins
     return set(re.findall(r"[a-z][a-z0-9_]*", lowered)) | set(re.findall(r"[a-z][a-z0-9_-]*", lowered))
 
@@ -323,7 +334,8 @@ def _bag_matches(text: str, rules, after_cli: str | None = None, strict: bool = 
     """A rule's command word and one of its action words (anywhere in `text`); the command word must come after the
     CLI token (be in `after_cli`) when that is given, unless it is one that may come before it. `strict`: a word
     inside a one-argument URL or path is not read (see `_QUOTED_PATH`, `_SLASH_WORD`)."""
-    words, commands = _words(text, strict), _words(text if after_cli is None else after_cli, strict)
+    words = _words(text, strict)
+    commands = _words(text if after_cli is None else after_cli, strict, commands=True)
     return any((cmd in commands or cmd in _COMMAND_BEFORE_CLI and cmd in words) and words & actions
                for cmd, actions in rules)
 

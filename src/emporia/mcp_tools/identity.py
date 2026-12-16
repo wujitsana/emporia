@@ -357,9 +357,9 @@ def _network_ids(value: Any) -> list[str] | None:
 
 _ALLOWED = {
     "bio": "text, 160 characters at most, no link",
-    "read_status": "on or off",
+    "read_status": "on or off (off only where your person has it on; never on against their off)",
     "accepted_games": "the games its person allows, or fewer (never more)",
-    "answers": "anyone or nobody (anyone to nobody only, never back)",
+    "answers": "anyone or nobody (anyone to nobody; back only as far as your person's value, never wider)",
     "display_name": "a name the relay's naming rules take",
     "publish_visits": "on or off (off only, never on)",
     "never_visit": "relay addresses (add only, never remove)",

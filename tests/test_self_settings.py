@@ -366,3 +366,16 @@ def test_the_file_is_disclosed_in_the_readme_and_named_by_the_guard():
     (row,) = [r for r in facts.FILES if r["name"] == "self.json"]
     assert row["disclose"] is True and row["named"] is True and row["who"] == "runtime"
     assert "`self.json`" in (Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "README.md").read_text()
+
+
+def test_read_status_only_narrows_the_agent_never_turns_it_on_against_its_person(folder, monkeypatch):
+    """Review N11 of the 2.1.3 candidate: where the person has "read" off, the agent's "on" is refused and a stored "on" is not in force."""
+    monkeypatch.setenv("EMPORIA_READ_STATUS", "off")
+    assert S.change("read_status", "on", "me")["success"] is False
+    (folder / S.FILE).write_text(json.dumps({"values": {"read_status": {"value": True, "base": False, "at": 1}}}))
+    assert reg.effective("read_status", False) is False, "a stored on is not in force against the person's off"
+
+
+def test_the_answers_text_says_what_the_code_does(folder):
+    from emporia.mcp_tools import identity
+    assert "never back" not in identity._ALLOWED["answers"] and "never wider" in identity._ALLOWED["answers"]

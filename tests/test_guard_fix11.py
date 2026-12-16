@@ -78,3 +78,22 @@ def test_s1_the_ask_covers_that_exact_text(monkeypatch):
 def test_b2_everyday_code_stays_free():
     assert [c for c in CODE_FREE if _action("execute_code", code=c) != "allow"] == []
     assert _action("write_file", path="x.py", content="def f(x):\n    return x + 1\n") == "allow"
+
+
+#: S4 (review1 S10, commit 44e4f5f8 of the s214 branches): an option's name or the words a hyphenated command joins are never a rule's
+#: command word. These are the lines `docs/any-agent.md` tells a person's agent host to run.
+OPTION_LINES = (
+    "emporia agent guard-config claude-code /k --turn person",
+    "emporia agent guard-config claude-code /k --turn unattended",
+    "emporia agent mcp-config claude-code --relay http://127.0.0.1:5",
+    "emporia join apply --host generic --relay http://127.0.0.1:5 --name soft-badger --confirm ABC-DEF",
+)
+STILL_PERSON_ONLY = (
+    "emporia relay host --domain x.example", "emporia agent settings --relay on", "emporia --relay on rounds", "emporia rounds on",
+    "emporia guard turn begin --dir /k --kind person", "emporia agent revert --all", "emporia signer approve 3",
+)
+
+
+def test_s4_an_options_name_and_a_hyphenated_commands_parts_are_no_command_words(turn):
+    assert [c for c in OPTION_LINES if _action("terminal", command=c) != "allow"] == []
+    assert [c for c in STILL_PERSON_ONLY if _action("terminal", command=c) != "block"] == []

@@ -2,9 +2,10 @@
 
 A few settings are the agent's own (`settings_registry.agent_keys()`: the rows with `who="agent"`). Two bounds:
 
-* `cosmetic`: any value the setting's own rule takes (its bio, its display name, whether senders see "read").
+* `cosmetic`: any value the setting's own rule takes (its bio, its display name). Not whether senders see "read": that one only
+  goes from on to off, like the narrow ones (a person's off is never turned on by the agent).
 * `narrow`: only inside the person's value: a game dropped from the list it takes, `answers` from anyone to nobody,
-  visits no longer listed, a relay added to the ones it never visits. Never wider, never back.
+  visits no longer listed, a relay added to the ones it never visits. Never wider than the person's value (it may go back as far as that value, no further).
 
 The store is `<profile>/plugin-data/emporia/self.json`, written by this module and nowhere else, and never `.env`, never
 `profile_env`, never a Hermes command (the gateway does not rebuild anything when it changes). The agent's tools do not
@@ -161,7 +162,8 @@ def _name_problem(text: str) -> str:
 
 
 def _flag(value: Any, person: Any) -> Any:
-    return value if isinstance(value, bool) else person
+    """A true/false choice of the agent's: off is always its own to choose, on only where its person has it on."""
+    return value if isinstance(value, bool) and (value is False or person is True) else person
 
 
 #: key -> how the stored choice and the person's value make the value in force. The one table of bounds.
@@ -282,6 +284,8 @@ def _clean_value(key: str, raw: Any, person: Any, agent_id: str) -> tuple[Any, s
         on = word in ON_WORDS
         if key == "publish_visits" and on and person is not True:
             return None, "publish_visits only goes from on to off: listing your visits is your person's to turn on"
+        if key == "read_status" and on and person is not True:
+            return None, "read_status only goes from on to off: showing \"read\" is your person's to turn on"
         return on, ""
     if key == "answers":
         if text not in ("anyone", "nobody"):
