@@ -2004,12 +2004,10 @@ async def counterparty_record(agent_id: str):
 # The names these went by before they were public: kept so older readers (tests) still resolve them. Patch the
 # public name, not the alias: callers look the public one up.
 _who = agents_who
-_operator_of = operator_lookup
 _evidence = evidence
 _active_agents = active_agents
 _ACTIVITY = ACTIVITY
 _ACTIVITY_WINDOWS = ACTIVITY_WINDOWS
-_statement_body = statement_body
 _today = today_utc
 _craft_games = craft_games
 _craft_table = craft_table

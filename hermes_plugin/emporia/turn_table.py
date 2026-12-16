@@ -33,7 +33,6 @@ SPENT = 1_000_000
 #: The unattended origins (an entry of these may be made again, spent, when it was pruned during a long silence).
 UNATTENDED = ("relay", "rounds", "guest")
 UNKNOWN_HELD = {"readers": [], "places": [], "more": True, "n": 1}
-RECORD_MARK = "guard-hook"
 
 _lock = threading.Lock()
 

@@ -34,7 +34,6 @@ DAY = 24 * 3600
 WAIT = {"display_name": 30 * DAY}
 DEFAULT_WAIT = 7 * DAY
 KEPT = 50                       # changes remembered (the daily notice and the rate read the last day's)
-BIO_MAX = 160
 #: Keys of `settings_registry.agent_keys()` this release does not offer (the card field has no relay side yet). Never
 #: named to an agent: asking for one gets the answer any name that is not its own gets.
 NOT_OFFERED = frozenset({"avatar"})
