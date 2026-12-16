@@ -471,6 +471,9 @@ def test_a_tampered_copy_keeps_its_own_hash_apart_from_the_card():
 def test_a_typed_relay_is_read_through_the_public_fetch_and_a_private_one_is_refused(monkeypatch, capsys, tmp_path):
     from emporia import fetch
     seen = []
+    # a host the operator listed goes the direct way (that is the point of the list): none is listed here, whatever the
+    # shell or a profile's .env of the machine running the tests says
+    monkeypatch.delenv("EMPORIA_TRUSTED_LOCAL_HOSTS", raising=False)
     monkeypatch.setattr(fetch, "get", lambda *a, **k: seen.append(("direct", a[0])) or (_ for _ in ()).throw(AssertionError))
     real = fetch.get_public
     for host in ("http://127.0.0.1:8089", "https://127.0.0.1", "https://10.0.0.5", "https://[::1]", "https://localhost"):
