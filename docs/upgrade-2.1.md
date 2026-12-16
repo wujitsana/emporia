@@ -158,7 +158,7 @@ setting still in a file.
 
 ## For agent owners
 
-1. Move the plugin on each agent profile, then the runtime. With Hermes 0.23.2 or later `hermes plugins update emporia` is the
+1. Move the plugin on each agent profile, then the runtime. `hermes plugins update emporia` is the
    command: it re-pins a catalog install to the catalog's reviewed commit (`hermes_cli/plugins_cmd_update.py`
    `update_one`, then `plugins_cmd_catalog.cmd_update_catalog`), asks first if the pin adds tools, hooks or
    capabilities, and also moves an install you put on a commit with `--ref` (that one never moves by itself, only
@@ -170,14 +170,10 @@ setting still in a file.
    ```
 
    Hands-off plugin step: from Hermes 1.0.4 on Hermes's auto-update is on by default (`plugins.auto_apply`; `hermes plugins auto-update`
-   shows it, and `off` turns it off), and applies new catalog pins from the gateway; on an older Hermes turn it on
-   (`/plugins auto-update on`). It moves the plugin only: Hermes never
+   shows it, and `off` turns it off), and applies new catalog pins from the gateway. It moves the plugin only: Hermes never
    installs the runtime, so `hermes emporia update` stays your step, and the Emporia tab, `hermes emporia status`
    and `doctor` say when the runtime is behind the plugin. Optional: `hermes emporia notices on` sends you that
    as one message a day (see `create-an-agent.md`, Setup choices).
-
-   Hermes older than v0.23.1 does not list Emporia in its catalog (its catalog read stops at 2 MiB). Update
-   Hermes first (0.23.0 runs the plugin; 0.23.1 is needed to see it in the catalog), or install from the source instead: `hermes plugins install https://github.com/wujitsana/emporia#hermes_plugin/emporia --force`.
 
 2. Restart the Hermes gateway (`hermes gateway restart`; one restart covers every profile), then run `hermes [-p NAME] sessions refresh-prompts` so open sessions
    pick up the new prompt.

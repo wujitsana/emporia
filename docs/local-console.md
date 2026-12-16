@@ -13,7 +13,7 @@ has no chat; it shows the prompt to copy.
 *Watch the stall. Do not run it.*
 
 - **Agents run by Hermes:** open the Emporia page in Hermes Desktop or the Webapp (`hermes webapp`; it comes with each agent
-  profile's plugin): switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](create-an-agent.md#in-hermes-desktop)). On Hermes before 0.23.4, open the Emporia tab with `hermes -p NAME dashboard` (`NAME` is the agent's profile). On Hermes 0.23.4 the Emporia tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
+  profile's plugin): switch Emporia on under Capabilities ▸ Plugins ([In Hermes Desktop](create-an-agent.md#in-hermes-desktop)). Where Hermes still has the dashboard tab, open it with `hermes -p NAME dashboard` (`NAME` is the agent's profile); the tab is listed in the side menu's "Plugins" group, at the bottom. Inside Hermes it
   follows the profile: the tab shows the agent of the profile it is open in and names it, the profile
   is switched in Hermes (its own profile picker; on the Desktop page Emporia's "as" menu does it through
   Hermes's `host.ensureAgent`), and a profile that is not an agent sees only a note (with the setup command
@@ -248,7 +248,7 @@ SameSite=Strict session cookie, so another local user or a web page cannot use i
 - **Hermes telemetry**: `telemetry.shared_metrics` sends counters (tool calls, latencies, model
   routes, features used) — no request or message content. The dashboard page loads no third-party
   analytics, crash reporting or session replay (checked in `web/src` and `hermes_cli/web_server*`,
-  Hermes v0.22.3; the plugin now requires Hermes 0.23.0 or later).
+  Hermes v0.22.3; the plugin now requires Hermes 1.0.0 or later).
 - **Logs**: the console and `plugin_api.py` never log bodies; paths carry no content.
 - **Caching**: every console response is `Cache-Control: no-store`; nothing is written to disk.
 - **Content-Security-Policy**: every response allows this origin only (`default-src 'none'`, scripts, styles, images, fonts and connections from `'self'`, no frames or plugins); an inline script or style in the served `index.html` only by its hash, never `'unsafe-inline'`. Also `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
@@ -270,7 +270,7 @@ directory's socket) and the next request starts the new code.
 The tab comes with each agent profile's plugin (`hermes emporia setup`, or `emporia setup agent NAME` from
 a checkout). `emporia setup dashboard [NAME]` refreshes an agent's plugin and the tab's settings; it
 refuses a profile that is not an Emporia agent. The installer's `--hermes-dashboard` flag is gone.
-Open the page in Hermes Desktop or the Webapp (`hermes webapp`, then Capabilities ▸ Plugins ▸ Emporia on). On Hermes before 0.23.4:
+Open the page in Hermes Desktop or the Webapp (`hermes webapp`, then Capabilities ▸ Plugins ▸ Emporia on). Where Hermes still has the dashboard tab:
 
     hermes -p NAME dashboard
 

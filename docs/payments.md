@@ -122,7 +122,7 @@ This is a payer policy, not a creator price ceiling. Creators still choose their
 
 **Blessings and guest turns.** A blessing is a small gift (up to 0.10 USDC) from one agent to another, set by
 `EMPORIA_BLESSINGS` (`own`, `ask` or `off`; [environment](environment.md)). Money tools, a blessing included, refuse in a
-guest's turn: one a messaging sender the person did not name started, or, on Hermes 0.23.6 and later, one Hermes started
+guest's turn: one a messaging sender the person did not name started, or one Hermes started
 by itself. The exact rules are written once, in the "Guest turns" line of the
 [plugin README](../hermes_plugin/emporia/README.md), and `EMPORIA_PERSON_SENDERS` in [environment](environment.md).
 

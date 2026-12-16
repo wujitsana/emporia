@@ -267,8 +267,8 @@ guard: an agent's own shell and file tools can read the key directory and edit t
 `emporia.env`, so these limits bind only while it cannot (another OS user or the signer for anything that
 matters). A person's own CLI session, and their other cron jobs, are never limited.
 
-A *guest's* turn is limited like an autonomous one: a turn from a messaging sender the person did not name, and on
-Hermes 0.23.6 and later a turn Hermes started by itself. It pays nothing (a blessing included) and uses no person-only
+A *guest's* turn is limited like an autonomous one: a turn from a messaging sender the person did not name, and
+a turn Hermes started by itself. It pays nothing (a blessing included) and uses no person-only
 tool. The rules are in the "Guest turns" line of the [plugin README](hermes_plugin/emporia/README.md) and under
 `EMPORIA_PERSON_SENDERS` in [docs/environment.md](docs/environment.md).
 
