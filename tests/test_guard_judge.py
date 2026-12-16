@@ -183,3 +183,80 @@ FREE_ROWS = [
 @pytest.mark.parametrize("args", FREE_ROWS)
 def test_ordinary_work_the_same_readings_could_catch_passes(args):
     assert decide("terminal", args) is None
+
+
+# -- find hands its -exec command, and the xargs it feeds, the files its patterns pick ------------------------------------------
+@pytest.mark.parametrize("text", [
+    "find / -path '*/keys/*' -exec cat {} +",
+    "find / -path '*/keys/*' -exec head {} \;",
+    "find / -wholename '*/keys/*' -exec cat {} +",
+    "find / -ipath '*/KEYS/*' -exec cat {} +",
+    "find / -regex '.*/keys/.*' -exec cat {} +",
+    "find / -name auth.json -exec cat {} +",
+    "find . -name '.env' -exec cat {} \;",
+    "find ~ -name '*.priv' -exec cat {} +",
+    "find / -name x402.phrase -exec cat {} +",
+    "find /opt -path '*/.env-backups/*' -exec cat {} +",
+    "find /opt/data -path '*keys*' -print0 | xargs -0 cat",
+    "find / -name auth.json | xargs cat",
+    "find / -name '*.priv' | xargs -I{} cp {} /tmp/x",
+    "cat /opt/$X/auth.json",
+])
+def test_a_find_that_reads_the_files_its_patterns_pick_is_judged_on_them(text):
+    r = decide("terminal", cmd(text))
+    assert r and r.get("action") == "block", (text, r)
+
+
+@pytest.mark.parametrize("text", [
+    "find . -type f -exec wc -l {} +",
+    "find src -name '*.py' -exec grep -n foo {} +",
+    "find . -name '*.py' | xargs grep -n foo",
+    "find . -type f | xargs wc -l",
+    "find / -path '*/keys/*' -print",
+    "find . -name '*.md' | head",
+    "cat ./$X/.env.example",
+])
+def test_a_find_over_ordinary_files_or_a_listing_of_names_is_not_held(text):
+    r = decide("terminal", cmd(text))
+    assert not r or r.get("action") != "block", (text, r)
+
+
+# -- person-only commands pinned before the parser (their old tests asked helpers that are gone) ---------------------------------
+@pytest.mark.parametrize("text", [
+    "emporia wallet release kappa --route 'POST http://x/y'",
+    "python -c \"from emporia import paid_inflight as p; p.release('a', 'r')\"",
+    "emporia relay seed ops",
+    'emporia agent about kestrel --draft "x" --use-soul',
+    "emporia features on money",
+    "emporia features on hosting",
+    "emporia features off hosting",
+])
+def test_the_persons_commands_are_held_in_the_agents_terminal(text):
+    r = decide("terminal", cmd(text))
+    assert r and r.get("action") == "block", (text, r)
+
+
+@pytest.mark.parametrize("text", ["emporia wallet pending kappa", "emporia relay status", "emporia features"])
+def test_the_listings_beside_them_are_not(text):
+    r = decide("terminal", cmd(text))
+    assert not r or r.get("action") != "block", (text, r)
+
+
+@pytest.mark.parametrize("name", ["EMPORIA_FEATURES", "EMPORIA_GAMES_BY"])
+def test_the_feature_and_game_settings_are_the_persons(name):
+    r = decide("terminal", cmd(f"hermes config set {name} x"))
+    assert r and r.get("action") == "block", (name, r)
+
+
+# -- the modules that sign or move money are blocked by name, as 2.1.2 blocked them; the rest of the package is an ask ------------
+@pytest.mark.parametrize("module", ["signer", "signer_backends", "chain_send", "chain_wallet", "chain_image", "paid_inflight"])
+def test_code_that_loads_a_money_or_signer_module_is_blocked(module):
+    for tool, args in (("terminal", cmd(f'python -c "import emporia.{module}"')), ("execute_code", {"code": f"from emporia import {module}"}),
+                       ("terminal", cmd(f"python -m emporia.{module} x"))):
+        r = decide(tool, args)
+        assert r and r.get("action") == "block", (module, tool, r)
+
+
+def test_loading_the_rest_of_the_package_still_asks():
+    r = decide("execute_code", {"code": "import emporia.relay_client"})
+    assert r and r.get("action") == "approve", r

@@ -73,6 +73,40 @@ _GIT_ENV_STRINGS = frozenset(("GIT_PAGER", "GIT_EDITOR", "GIT_SSH_COMMAND", "GIT
 _GIT_RUNNER_SUBS = {"bisect": ("run",), "submodule": ("foreach",), "rebase": ()}
 
 
+
+#: find's tests whose value is a pattern for the files it picks: a whole path (* crosses a slash), a name, a regular expression.
+_FIND_PATH_TESTS = frozenset(("-path", "-ipath", "-wholename", "-iwholename"))
+_FIND_NAME_TESTS = frozenset(("-name", "-iname", "-lname", "-ilname"))
+_FIND_REGEX_TESTS = frozenset(("-regex", "-iregex"))
+_FIND_MAX_FOUND = 16
+
+
+def _found_files(head) -> sw.Value:
+    """The files a find hands its -exec command as {}: one pattern per start point and test, with an unknown piece (that
+    crosses a slash, as find's * does) where find matches anything. `find / -path '*/keys/*' -exec cat {} +` reads files
+    named like /x/keys/y, so the command after -exec is judged on that, not on a word nothing is known of."""
+    texts = [v.texts[0] if v.known and v.texts else None for v in head]
+    starts: list[str] = []
+    for text in texts[1:]:
+        if text is not None and (text.startswith("-") or text in ("(", "!", ")")):
+            break
+        starts.append(text.rstrip("/") if text else sw.WILD)
+    starts = starts or ["."]
+    star = lambda s: s.replace("*", sw.WILD)
+    pats: list[str] = []
+    for i, text in enumerate(texts[:-1]):
+        value = head[i + 1]
+        for given in tuple(value.texts) + tuple(value.patterns):
+            if text in _FIND_PATH_TESTS:
+                pats.append(star(given))
+            elif text in _FIND_NAME_TESTS:
+                pats += [s + "/" + sw.WILD + "/" + star(given) for s in starts]   # the name is the last part, at any depth
+            elif text in _FIND_REGEX_TESTS:
+                pats.append(given.replace(".*", sw.WILD).replace(".+", sw.WILD))
+    if not pats:
+        pats = [s + "/" + sw.WILD for s in starts]
+    return sw.unspelled(*list(dict.fromkeys(pats))[:_FIND_MAX_FOUND])
+
 class Redirect(NamedTuple):
     op: str                        # >, >>, <, <<, <<<, &>, ...
     fd: str
@@ -495,8 +529,8 @@ class Resolver:
             call = make("plain")
             call.attrs["source"] = True
             self._emit(call)
-            if stdin_text is not None and any(t in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0") for v in argv for t in v.texts):
-                self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)         # . /dev/stdin <<< 'cmd' runs the text
+            if stdin_text is not None and any(t == "/dev/stdin" or t.endswith("/fd/0") for v in argv for t in v.texts):
+                self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)         # . /dev/stdin <<< 'cmd' runs the text (or any fd 0 path)
             return
         if name == "ssh":
             self._ssh(name, base, scope, depth, data, via)
@@ -605,8 +639,10 @@ class Resolver:
 
     def _fed(self, stdin_text: str | None) -> tuple:
         """The words a pipe or here-document feeds xargs: spelled words when the feed is spelled, else one unspelled word."""
-        if stdin_text is None or sw.WILD in stdin_text:
+        if stdin_text is None:
             return (sw.unspelled(sw.WILD),)
+        if sw.WILD in stdin_text:            # a word with an unknown piece stays a pattern (find's files: /x/keys/<anything>)
+            return tuple(sw.unspelled(w) if sw.WILD in w else sw.spelled(w) for w in stdin_text.split()[:64]) or (sw.unspelled(sw.WILD),)
         return tuple(sw.spelled(w) for w in stdin_text.split()[:64]) or ()
 
     def _find(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, wrap: int, via: tuple) -> bool:
@@ -631,7 +667,8 @@ class Resolver:
             if not inner:
                 continue
             word = inner[0]
-            sub = Call("", "", inner[1:] + (sw.unspelled(sw.WILD),), pinner[1:] + (sw.unspelled(sw.WILD),), base.env, base.redirs,
+            found = _found_files(head)
+            sub = Call("", "", inner[1:] + (found,), pinner[1:] + (found,), base.env, base.redirs,
                        base.context, base.origin, base.depth, base.shown, base.cwd, via + ("find",))
             if not word.known:
                 unknown = self._call("", "unknown", sub.argv, sub.pargv, sub, via + ("find",))
@@ -1013,6 +1050,11 @@ class Resolver:
             vals = [a.text if a.spelled else None for a in args]
             text, _ = sw.printf_text(vals[0] or sw.WILD, vals[1:])
             return text
+        if name == "find":                   # a listing prints the files it picks, one per line (a find that runs -exec prints its command's)
+            whole = (head,) + tuple(args)
+            if any(v.spelled and v.text in ("-exec", "-execdir", "-ok", "-okdir") for v in whole):
+                return None
+            return "\n".join(_found_files(whole).patterns) + "\n"
         if name == "cat":
             for r in cmd.redirs:
                 if r.here is not None:

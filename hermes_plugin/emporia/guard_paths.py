@@ -302,8 +302,11 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                     hits.append(Hit(place, "above"))
     comps = [c for c in folded.split("/") if c]
     leading_unknown = comps and (comps[0].startswith("*") or folded.startswith("*"))
-    placed = bool(base) and not folded.startswith("*") and not text.startswith(WILD)     # a glob in a known folder was read whole above
-    if (leading_unknown or not folded.startswith(("/", "~", "."))) and not placed:
+    # a glob in a known folder was read whole above; a word with an unknown piece anywhere that ends in a name
+    # (/$X/auth.json, find's -name auth.json as /<anything>/auth.json) can still be a secret or a key, so its tail is read too
+    placed = bool(base) and not folded.startswith("*") and WILD not in text
+    named_tail = WILD in text and bool(comps) and not _all_wild(comps[-1])     # $X/auth.json yes; ./$X (anything) no
+    if (leading_unknown or named_tail or not folded.startswith(("/", "~", "."))) and not placed:
         if comps:
             for place in _place_of_tails(comps):
                 hits.append(Hit(place, "hint"))

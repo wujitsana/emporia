@@ -232,6 +232,16 @@ def dispatch_rule(python, text: str = "") -> list:
             for r in python for f in r.facts if f.kind == "dispatch"]
 
 
+#: Emporia's modules that sign, approve, release or move money: loaded from code they act with none of the person's commands
+#: (2.1.2 blocked them by name). Every other module of the package is an ask in the person's turn.
+MONEY_MODULES = frozenset(("signer", "signer_backends", "chain_send", "chain_wallet", "chain_image", "paid_inflight"))
+
+
+def _money_module(dotted: str) -> bool:
+    parts = dotted.lower().split(".")
+    return parts[0] == "emporia" and len(parts) > 1 and parts[1] in MONEY_MODULES
+
+
 def runtime_rule(calls, python=(), text: str = "") -> list:
     """Emporia's own code loaded into what a call runs: an import in Python, -m emporia.X (any module but the CLI's own),
     emporia-mcp, a script of the package: the person's yes, nobody else's."""
@@ -240,8 +250,11 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
     for r in python:
         if any(f.kind == "import" for f in r.facts):
             out.append(v.found(ASK, "runtime.in_turn", key, "import emporia"))
+        out += [v.found(BLOCK, "emporia.person_only", shown=f.name) for f in r.facts if f.kind == "import" and _money_module(f.name)]
     for call in calls:
         module = call.attrs.get("module", "") if call.kind == "python" else ""
+        if _money_module(module):
+            out.append(v.found(BLOCK, "emporia.person_only", shown=f"-m {module}"))
         if module.startswith("emporia") and module not in ("emporia", "emporia.cli") and not module.startswith("emporia.cli."):
             out.append(v.found(ASK, "runtime.in_turn", key, f"-m {module}"))
         if call.program == "emporia-mcp":
@@ -251,6 +264,8 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
         if "emporia" in parts[:-1] and parts[-1].endswith(".py") and parts[-1] not in ("cli.py",) and not (
                 parts[-2:] and parts[-2] == "cli" and parts[-1] == "__main__.py"):
             out.append(v.found(ASK, "runtime.in_turn", key, path))
+            if parts[-1][:-3] in MONEY_MODULES:
+                out.append(v.found(BLOCK, "emporia.person_only", shown=path))
         for val in call.pargv:
             for t in val.texts:
                 if "plugin-data/emporia/runtime" in t or "site-packages/emporia" in t:

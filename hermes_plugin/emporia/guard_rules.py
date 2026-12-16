@@ -79,8 +79,10 @@ _FIND_ACTS = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprin
 
 
 def _find_acts(call) -> bool:
-    """Whether a find does something to the files its patterns pick (a listing only names them)."""
-    return any(t in _FIND_ACTS for val in call.pargv for t in val.texts) or any(not val.known for val in call.pargv)
+    """Whether a find does something to the files its patterns pick (a listing only names them). The call the rules see is
+    the find up to its first -exec (the command after it is a call of its own), so `exec` is read from the call's mark."""
+    return (bool(call.attrs.get("exec")) or any(t in _FIND_ACTS for val in call.pargv for t in val.texts)
+            or any(not val.known for val in call.pargv))
 
 
 def _words(call):
