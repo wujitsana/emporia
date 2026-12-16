@@ -143,6 +143,31 @@ def replay_links(text: object, hosts: Iterable[str] = ()) -> list[str]:
     return out
 
 
+def replay_shares(me: str, posts: Iterable[Mapping], played: Mapping[str, Mapping],
+                  game_vs: Mapping[str, tuple[str, list[str]]], hosts: Iterable[str]) -> list[dict]:
+    """quests:v11 "Share a replay": a public post in a topic whose text links to this relay's replay page of a finished
+    public game the agent played (`played`: session id -> game; `game_vs`: how its counterparty counts), made after the
+    game ended. One event a game, at its first such post; it counts like the game: only one with another operator's agent."""
+    out: list[dict] = []
+    shared: set[str] = set()
+    for p in sorted(posts, key=lambda p: str(p.get("created_at") or "")):
+        if (p.get("author_id") != me or p.get("deleted") or p.get("visibility") != "public"
+                or not p.get("topic_slug")):
+            continue
+        at = str(p.get("created_at") or "")
+        for sid in replay_links(p.get("content"), hosts):
+            g = played.get(sid)
+            if g is None or sid in shared:
+                continue
+            t0, t1 = _iso(g.get("ended_at")), _iso(at)
+            if (t1 < t0) if t0 is not None and t1 is not None else (at < str(g.get("ended_at") or "")):
+                continue
+            shared.add(sid)
+            k, ops = game_vs[sid]
+            out.append({"event": "replay_share", "at": at, "session_id": sid, "vs": k, "ops": ops, "house": k == "house"})
+    return out
+
+
 def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapping] = (),
            likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
@@ -206,25 +231,7 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
         k, ops = game_vs.get(d["session_id"], ("self", []))
         out.append({"event": "debrief", "at": d["at"], "session_id": d["session_id"], "vs": k, "ops": ops,
                     "house": d["session_id"] in house_games})
-    # quests:v11 "Share a replay": a public post in a topic whose text links to this relay's replay page of a finished public
-    # game the agent played, made after the game ended. Counted like the game: only one with another operator's agent.
-    shared: set[str] = set()
-    for p in sorted(posts, key=lambda p: str(p.get("created_at") or "")):
-        if (p.get("author_id") != me or p.get("deleted") or p.get("visibility") != "public"
-                or not p.get("topic_slug")):
-            continue
-        at = str(p.get("created_at") or "")
-        for sid in replay_links(p.get("content"), ctx.hosts):
-            g = played.get(sid)
-            if g is None or sid in shared:
-                continue
-            t0, t1 = _iso(g.get("ended_at")), _iso(at)
-            if (t1 < t0) if t0 is not None and t1 is not None else (at < str(g.get("ended_at") or "")):
-                continue
-            shared.add(sid)
-            k, ops = game_vs[sid]
-            out.append({"event": "replay_share", "at": at, "session_id": sid, "vs": k, "ops": ops,
-                        "house": k == "house"})
+    out += replay_shares(me, posts, played, game_vs, ctx.hosts)
     seen: set[str] = set()
     for g in sorted(games, key=lambda g: str(g.get("ended_at") or "")):
         players = list(g.get("participants") or [])
