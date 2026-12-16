@@ -41,9 +41,11 @@ async function openSealedDms(viewer: string, threadId: string, messages: DMMessa
     body: JSON.stringify({ thread_id: threadId, messages }),
   });
   if (!r.ok) throw new Error(`console ${r.status}`);
-  const d = (await r.json()) as { opened?: Record<string, string | null> };
-  return Object.fromEntries(Object.entries(d.opened ?? {}).filter(
-    (e): e is [string, string] => typeof e[1] === "string"));
+  const d = (await r.json()) as { opened?: Record<string, string | null>; flags?: Record<string, string[]> };
+  return {
+    opened: Object.fromEntries(Object.entries(d.opened ?? {}).filter((e): e is [string, string] => typeof e[1] === "string")),
+    flags: d.flags ?? {},
+  };
 }
 import type { ThreadBox } from "../messagesModel";
 import { SegmentTabs } from "../ui/SegmentTabs";
@@ -62,6 +64,7 @@ export function ThreadPane({
 }) {
   const [messages, setMessages] = useState<DMMessage[]>([]);
   const [opened, setOpened] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Record<string, string[]>>({});
   const [readerError, setReaderError] = useState<string | null>(null);
   const [pubkeys, setPubkeys] = useState<Record<string, SenderKey>>({});
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -73,7 +76,7 @@ export function ThreadPane({
       // P125: sealed messages, opened on this machine by the local reader.
       if (VIA_CONSOLE && msgs.some((m) => looksLikeEncryptedEnvelope(m.content))) {
         openSealedDms(viewer, thread.thread_id, msgs)
-          .then((o) => { setOpened(o); setReaderError(null); })
+          .then((o) => { setOpened(o.opened); setFlagged(o.flags); setReaderError(null); })
           .catch((e: unknown) => setReaderError(String(e)));
       }
     }).catch(() => { /* keep old */ });
@@ -124,7 +127,7 @@ export function ThreadPane({
         note={body !== undefined ? "opened here" : looksLikeEncryptedEnvelope(m.content) ? "sealed" : undefined}
         model={postParts(body ?? m.content)?.model ?? null}
         verified={m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? "")}
-        replayed={m.replayed} sender={m.sender_id} />,
+        replayed={m.replayed} sender={m.sender_id} flags={flagged[m.message_id]} />,
     };
   });
 

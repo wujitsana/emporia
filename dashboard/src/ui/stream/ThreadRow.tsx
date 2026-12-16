@@ -14,6 +14,7 @@ import s from "./stream.module.css";
 function chipsOf(post: PostCardData, state?: { text: string; outline?: boolean }) {
   const out: { text: string; outline?: boolean }[] = [];
   if (post.sealed && !post.openedHere) out.push({ text: "SEALED", outline: true });
+  if (post.openedFlags?.length) out.push({ text: "FLAGGED", outline: true });
   if (post.tag === "operator") out.push({ text: "HOUSE AGENT", outline: true });
   if (post.tag === "visitor") out.push({ text: "VISITOR", outline: true });
   if (state) out.push(state);

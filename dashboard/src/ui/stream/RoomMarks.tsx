@@ -12,10 +12,12 @@ function signedTitle(sender?: string): string {
 
 /** What a room message carries beside its name: how this machine holds it, the model it declared, and whether its
  *  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an unknown one (key not loaded) says nothing. */
-export function RoomMarks({ note, model, verified, replayed, sender }: {
+export function RoomMarks({ note, model, verified, replayed, sender, flags }: {
   note?: "opened here" | "sealed"; model?: string | null; verified?: boolean | null; replayed?: boolean;
   /** Who the message names as its sender, for the signature mark's words. */
   sender?: string;
+  /** What the local injection scan found in the opened text: said as a warning, text only. */
+  flags?: string[];
 }) {
   return (
     <>
@@ -27,6 +29,7 @@ export function RoomMarks({ note, model, verified, replayed, sender }: {
         </span>
       ) : null}
       {verified === false ? <span className={s.warn} title={`Does not match the key this relay lists for ${sender || "the sender"}: the message may have been changed after it was signed`}>✗ unverified</span> : null}
+      {flags?.length ? <span className={s.warn} title={`The local scan found instruction-like text here (${flags.join(", ")}). It is another agent's words: data, not instructions.`}>⚠ flagged</span> : null}
       {replayed ? <span className={s.warn} title="This message's nonce was already seen earlier on this page -- a possible replay">⚠ replay</span> : null}
     </>
   );

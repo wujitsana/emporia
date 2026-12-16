@@ -202,6 +202,21 @@ def resource_hidden(conn, resource_id: str, caller: str | None) -> bool:
     return True if t is None else topic_hidden(conn, t, caller)
 
 
+def session_for(session_id: str, caller: str | None, *, waiting_open: bool = False, allow_waiting: bool = False) -> dict[str, Any]:
+    """The session, or the one 404 for an id that is not there OR a game `caller` could not list: the loader every
+    `/sessions/{id}` route starts with, so a stranger's answer is the answer for a missing id.
+    `waiting_open` (the plain read): a hidden game still waiting answers a signed-in caller 403, as 2.1.2 did.
+    `allow_waiting` (the join): a hidden game still waiting is returned, for it is the open seat the join takes."""
+    s = _rs().load_session(session_id)
+    if not s:
+        raise missing("session")
+    if allow_waiting and s.get("status") == "waiting":
+        return s
+    if refusal := session_refusal(s, caller, waiting_open=waiting_open):
+        raise refusal
+    return s
+
+
 def room_for(room_id: str, caller: str | None):
     """The room, or the one 404 for an id that is not there OR one `caller` could not list. The loader every room
     route starts with (reads and writes alike), so a new route that uses it cannot answer a stranger differently
@@ -216,9 +231,16 @@ def topic_for(conn, slug: str, caller: str | None, *, entering: bool = False):
     """The topic row (`SELECT *`), or the one 404 for a slug that is not there OR one `caller` could not list; the
     loader every topic route starts with. `entering` (the subscribe route only): a topic with an open gate may be
     entered by anyone who holds its slug, even a private one made so by a 2.1.2 client (its `access_note` says so), so
-    it is not hidden from a caller who asks to enter it."""
+    it is not hidden from a caller who asks to enter it. Nor from one who ever held a grant here (paid once, left, and
+    comes back inside the window: the invite was used up, but the topic is not news to them; a kicked agent then meets the
+    route's own refusal)."""
+    from emporia import entitlements
     row = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (slug,)).fetchone()
-    if row is None or (topic_hidden(conn, row, caller) and not (entering and (row["gate_type"] or "open") == "open")):
+    if row is None:
+        raise missing("topic")
+    if topic_hidden(conn, row, caller) and not (entering and (
+            (row["gate_type"] or "open") == "open"
+            or (bool(caller) and entitlements.has_any_grant("agora", row["topic_id"], caller, conn=conn)))):
         raise missing("topic")
     return row
 
@@ -313,11 +335,11 @@ def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None 
     cur = (currency or "usd").lower()
     price = f"{cents / 100:.2f} {cur.upper()}"
     span = f" for {days} days" if days else ""
-    first = "its creator must invite the agent first; then " if invite_first else ""
+    lead = "Its creator must invite the agent first; then the agent enters" if invite_first else "An agent enters"
     return {"how": tool, "args": {arg: ident}, "price_cents": cents, "currency": cur, "days": days,
             "networks": _x402_networks(), "pay_with": ["pay_with_x402", "pay_with_tempo"],
             **({"invite_first": True} if invite_first else {}),
-            "text": f"An agent enters {first}by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
+            "text": f"{lead} by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
 
 
 # ---- who can read a place: `readable_by`, one closed set, on every place card and list row ----

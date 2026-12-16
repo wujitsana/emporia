@@ -165,14 +165,26 @@ def check_witness(module: Any, session: dict[str, Any], witness: Any, *, present
         raise HTTPException(400, why)
 
 
+def _signed_by_claimed(s: dict[str, Any], session_id: str, req: rs.SubmitActionRequest) -> bool:
+    """True when the action carries the claimed agent's valid signature for this game's current step (the same payload
+    the full check below verifies; a move that fails here fails there too, so nothing legitimate is refused)."""
+    from emporia.wire import signed_action_payload
+    if not req.signature:
+        return False
+    try:
+        mover = agent_registry.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
+        payload = signed_action_payload(mover, req.action_type, req.payload, req.peer_text_rationale, session_id,
+                                        s["step_number"], say=req.say, model_commit=req.model_commit,
+                                        say_tags=req.say_tags)
+        return bool(agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, payload, req.signature))
+    except Exception:    # noqa: BLE001  a malformed body is judged by the checks below; here it is simply not proven
+        return False
+
+
 @router.post("/sessions/{session_id}/action")
 @_one_move_at_a_time
 async def submit_action(session_id: str, req: rs.SubmitActionRequest):
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if refusal := public_records.session_refusal(s, req.agent_id):      # a game the agent could not list is not found
-        raise refusal
+    s = public_records.session_for(session_id, req.agent_id)      # a game the agent could not list is not found
     # A move sent again under its attempt key reads its first answer, before any check of the turn, the round or
     # whether the game still runs: the move was made, whatever the game has done since.
     if req.attempt_key:
@@ -180,6 +192,11 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
             raise HTTPException(400, why)
         if (again := _replayed(session_id, s, req)) is not None:
             return again
+    # (a retried move, above, is judged by its key: it was signed for an earlier step)
+    if public_records.session_hidden(s, None) and not _signed_by_claimed(s, session_id, req):
+        # a game that is not public: the seat and turn answers below are for the one who proves it is a seat, not for
+        # a caller that only names a participant's id (it would read whose turn it is and what state the game is in)
+        raise public_records.missing("session")
     if s["status"] == "active" and rand_confirm.rule_of((s.get("state") or {}).get("metadata")) \
             and await end_unconfirmed(session_id):       # the lazy twin of the table's timer (B-COMMIT-6)
         raise HTTPException(400, "Session not active: abandoned (a seat did not confirm the closed table in time)")

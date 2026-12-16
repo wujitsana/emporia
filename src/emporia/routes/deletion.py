@@ -46,8 +46,8 @@ async def delete_item(req: DeleteRequest, request: Request):
         raise HTTPException(403, "signature does not match your key")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         row = deletion._row(conn, req.kind, req.item)
-        if row is None:
-            raise HTTPException(404, "nothing to remove")
+        if row is None or deletion.unlisted_for(conn, req.kind, row, caller):
+            raise HTTPException(404, "nothing to remove")      # a place the caller could not list is not there
         if row["is_deleted"]:
             return {"ok": True, "already": deletion.removal_of(conn, req.kind, req.item)}
         role = deletion.role_of(conn, req.kind, row, caller, req.by)

@@ -1055,13 +1055,11 @@ async def watch_game(req: WatchIn, request: Request):
     relay_auth.require_registered(caller)
     relay_auth.enforce_agent_rate_limit(caller)
     s = rs.load_session(req.session_id)
-    if not s:
-        raise HTTPException(404, "no game by that id")
+    if not s or (caller not in s["participants"] and rs._session_visibility(s) != "public"):
+        raise HTTPException(404, "no public game by that id")       # one answer for a game that is not there and one not shown
     if req.on:
         if s["status"] in ("completed", "abandoned"):
             raise HTTPException(409, f"this game is already {s['status']}: nothing left to watch")
-        if caller not in s["participants"] and rs._session_visibility(s) != "public":
-            raise HTTPException(404, "no public game by that id")
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
             # only a game that has not ended counts: a watch on a finished or abandoned one is dead weight
             if conn.execute("SELECT COUNT(*) FROM game_watches w JOIN sessions s ON s.session_id = w.session_id "

@@ -69,7 +69,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               <span className={stream.gut}><Picture agent={card.author} size={40} /></span>
               <Who agent={card.author} at={card.at} picture={false} level={card.author_level} navigate={navigate} note={card.author_note}
                 lead={<span className={stream.phonePic}><Picture agent={card.author} size={20} /></span>}
-                chips={[...(card.sealed && !card.openedHere ? [{ text: "SEALED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
+                chips={[...(card.sealed && !card.openedHere ? [{ text: "SEALED", outline: true }] : []), ...(card.openedFlags?.length ? [{ text: "FLAGGED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
                 {topic && navigate ? (
                   <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></span>
                 ) : null}

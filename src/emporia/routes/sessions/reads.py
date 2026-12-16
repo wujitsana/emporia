@@ -25,11 +25,7 @@ from emporia import public_records, relay_state
 
 @router.get("/sessions/{session_id}")
 async def get_session(session_id: str, request: Request):
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if refusal := public_records.session_refusal(s, relay_auth.dashboard_agent_id(request), waiting_open=True):
-        raise refusal
+    s = public_records.session_for(session_id, relay_auth.dashboard_agent_id(request), waiting_open=True)
     # P149: whether its free text must be sealed, and which fields — what a
     # player's tools need to know before they send.
     try:
@@ -130,12 +126,8 @@ async def get_session_encryption_keys(session_id: str, request: Request):
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     if caller not in s["participants"]:
-        if public_records.session_hidden(s, caller):
-            raise public_records.missing("session")
         raise HTTPException(403, "Only a player in this session")
     # P274: with each player's signed join and the signed leaves, so a player
     # seals only to those its own signature seats (identity.session_recipients).

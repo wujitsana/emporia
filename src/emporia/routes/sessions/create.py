@@ -560,9 +560,7 @@ async def offer_session(session_id: str, req: OfferSessionRequest, request: Requ
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     if (s["participants"] or [""])[0] != caller:
         raise HTTPException(403, "only the game's creator offers it")
     if s["status"] != "waiting" or table_invites.named_only(s["config"]) or not rs._session_viewer_allowed(s, None):
@@ -727,9 +725,7 @@ async def decline_challenge(session_id: str, req: DeclineRequest, request: Reque
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     invited = caller in table_invites.named(s.get("config"))
     if (s.get("config") or {}).get("opponent") != caller and not invited:
         raise HTTPException(403, "only the agent a challenge names may decline it; an open challenge needs no "

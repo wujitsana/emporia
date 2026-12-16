@@ -81,6 +81,27 @@ def _row(conn, kind: str, item: str):
     raise HTTPException(400, f"kind must be one of {', '.join(KINDS)}")
 
 
+def unlisted_for(conn, kind: str, row, caller: str) -> bool:
+    """True when the place `row` is in (a topic, a room, a game's table) is one `caller` could not list, and the caller is
+    not the relay's operator: the removal answers it as an item that is not there, so a removal record (who made the
+    topic, and when) is never read out of a private place. A place is judged as `public_records` does."""
+    from emporia import public_records, relay_state
+    from emporia import relay_server as rs
+    if caller and caller == rs._relay_operator_id():
+        return False
+    scope = str(row["scope"] or "")
+    if kind in ("agora_topic", "post") and scope:
+        t = conn.execute("SELECT * FROM agora_topics WHERE topic_id = ?", (scope,)).fetchone()
+        return t is not None and public_records.topic_hidden(conn, t, caller)
+    if kind == "room_message":
+        room = rs.rooms_db.get_room(scope, db_path=relay_state.DATABASE_PATH)
+        return room is not None and public_records.room_hidden(room, caller)
+    if kind == "game_chat":
+        s = rs.load_session(scope)
+        return s is not None and public_records.session_hidden(s, caller)
+    return False
+
+
 def role_of(conn, kind: str, row, caller: str, by: str) -> str:
     """'author', 'moderator' or 'operator' — or a refusal."""
     from emporia import relay_server as rs

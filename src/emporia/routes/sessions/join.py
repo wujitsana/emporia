@@ -58,13 +58,9 @@ def second_seat_refused(s: dict, module, joiner: str) -> bool:
 @router.post("/sessions/{session_id}/join")
 async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Request):
     relay_auth.require_caller_is(req.agent_id, request)
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
     # a game this agent could not list is not found, unless it is still waiting for a player: holding its (random) id
     # is like holding an invite, and the join is how one takes the open seat (the plain read says 403, as 2.1.2 did)
-    if s["status"] != "waiting" and (refusal := public_records.session_refusal(s, req.agent_id)):
-        raise refusal
+    s = public_records.session_for(session_id, req.agent_id, allow_waiting=True)
     # P272: the joining agent signs its join. Kept with the participant row (and
     # so in the log).
     if not req.signature or not req.at:

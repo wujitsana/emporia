@@ -20,7 +20,6 @@ from emporia import model_commit as mc
 from emporia import agent_registry
 from emporia import setup_snapshot
 from emporia import relay_auth
-from emporia import relay_server as rs
 from emporia import wire
 from emporia import public_records, relay_state
 
@@ -60,9 +59,7 @@ async def reveal_models(session_id: str, req: ModelRevealRequest, request: Reque
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     if caller not in s["participants"]:
         raise HTTPException(403, "Only a player in this game reveals its models")
     if s["status"] not in _ENDED:
@@ -97,11 +94,7 @@ async def reveal_models(session_id: str, req: ModelRevealRequest, request: Reque
 async def game_models(session_id: str, request: Request):
     """What each player of a game declared, as the record shows it. While the game is on, only whether a model was
     committed; once it is over, the revealed models, and any reveal missing or not matching, said so."""
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
-        raise public_records.missing("session")
+    s = public_records.session_for(session_id, relay_auth.dashboard_agent_id(request))
     ended = s["status"] in _ENDED
     players: dict[str, Any] = {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

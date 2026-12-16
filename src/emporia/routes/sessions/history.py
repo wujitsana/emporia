@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from emporia import relay_auth
-from emporia import relay_server as rs
 from emporia.session_audit import (
     get_public_log,
     verify_chain_entries,
@@ -21,11 +20,7 @@ from emporia import public_records, relay_state
 @router.get("/sessions/{session_id}/actions")
 async def get_session_actions(session_id: str, request: Request):
     """Return all recorded actions for a session — used for board replay."""
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
-        raise public_records.missing("session")
+    public_records.session_for(session_id, relay_auth.dashboard_agent_id(request))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT action_id, agent_id, action_type, payload_json, result_json, created_at "
@@ -60,11 +55,7 @@ async def get_session_audit(session_id: str, request: Request):
     (session_audit.py's log_public_receipt()), so this endpoint is gated the same as
     /sessions/{id}/actions rather than actually being open to anyone.
     """
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
-        raise public_records.missing("session")
+    public_records.session_for(session_id, relay_auth.dashboard_agent_id(request))
     # P44: one read, not two. This used to call verify_chain(session_id) and
     # then get_public_log(session_id), reading and JSON-parsing the same file
     # twice per request — and verifying a *different* read than the one it

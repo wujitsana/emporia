@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import beacon_clock
+from emporia import public_records
 from emporia import agent_registry
 from emporia import rand_confirm
 from emporia import relay_auth
@@ -288,6 +289,7 @@ async def post_rand_confirm(session_id: str, req: RandConfirmRequest, request: R
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
+    public_records.session_for(session_id, caller)       # a game the caller could not list is not found
     relay_auth.enforce_agent_rate_limit(caller)
     from emporia.routes.sessions.action import _one_move_at_a_time
 

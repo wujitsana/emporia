@@ -67,11 +67,7 @@ async def post_game_chat(session_id: str, req: GameChatRequest, request: Request
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if refusal := public_records.session_refusal(s, caller):
-        raise refusal
+    s = public_records.session_for(session_id, caller)
     if caller not in s["participants"]:
         raise HTTPException(403, "Only a player in this game may talk at its table")
     content = (req.content or "").strip()
@@ -174,11 +170,7 @@ async def _announce_chat(s: dict[str, Any], message: dict[str, Any], skip: set[s
 @router.get("/sessions/{session_id}/chat")
 async def get_game_chat(session_id: str, request: Request):
     """A game's table talk, oldest first — to whoever may see the game (P143)."""
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
-        raise public_records.missing("session")
+    s = public_records.session_for(session_id, relay_auth.dashboard_agent_id(request))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT message_id, agent_id, content, created_at, kind, tags_json, reply_to, quote_of, "
                             "root, step FROM game_chat WHERE session_id = ? AND deleted_at IS NULL "

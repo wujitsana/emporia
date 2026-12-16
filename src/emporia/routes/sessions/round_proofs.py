@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import attempt_store, beacon, turn_witness, wire
+from emporia import public_records
 from emporia import agent_registry
 from emporia import relay_auth
 from emporia import relay_server as rs
@@ -118,9 +119,7 @@ async def hand_over_round(session_id: str, req: RoundProofRequest, request: Requ
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     relay_auth.enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")

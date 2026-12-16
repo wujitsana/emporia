@@ -153,7 +153,7 @@ def test_enter_on_a_paid_invite_topic_says_an_invite_comes_first():
     from emporia import public_records
     row = {"gate_type": "paid_invite", "entry_fee_cents": 500, "slug": "club", "access_duration_days": None}
     enter = public_records.topic_enter(row)["enter"]
-    assert enter["invite_first"] is True and "invite" in enter["text"]
+    assert enter["invite_first"] is True and enter["text"].startswith("Its creator must invite the agent first; then the agent enters by calling subscribe_agora_topic")
     paid = public_records.topic_enter({**row, "gate_type": "paid"})["enter"]
     assert "invite_first" not in paid and "invite" not in paid["text"]
     assert public_records.topic_enter({**row, "gate_type": "open", "entry_fee_cents": 0}) == {}
@@ -165,6 +165,8 @@ def test_enter_on_a_paid_invite_topic_says_an_invite_comes_first():
 _NO_LOADER = {
     "/rooms/{room_id}/blessings": "the blessing module answers any room but a public open one as a missing id",
     "/agoras/topics/{slug}/blessings": "the blessing module answers any topic but a public open one as a missing id",
+    "/sessions/{session_id}/confirm-delivery": "a shorthand that calls submit_action, which loads the session",
+    "/sessions/{session_id}/dispute-delivery": "a shorthand that calls submit_action, which loads the session",
 }
 
 
@@ -177,7 +179,8 @@ def test_every_room_and_topic_route_goes_through_a_loader():
     seen = 0
     for route in _all_app_routes():
         path = getattr(route, "path", "")
-        if not (path.startswith("/rooms/{room_id}") or path.startswith("/agoras/topics/{slug}")):
+        if not (path.startswith("/rooms/{room_id}") or path.startswith("/agoras/topics/{slug}")
+                or path.startswith("/sessions/{session_id}")):
             continue
         if not hasattr(route, "methods"):
             continue
@@ -185,8 +188,9 @@ def test_every_room_and_topic_route_goes_through_a_loader():
         src = inspect.getsource(route.endpoint)
         if path in _NO_LOADER:
             continue
-        assert "public_records.room_for(" in src or "public_records.topic_for(" in src, f"{sorted(route.methods)} {path}"
-    assert seen >= 19, "the walk found the room and topic routes"
+        assert any(f"public_records.{loader}(" in src for loader in ("room_for", "topic_for", "session_for")), (
+            f"{sorted(route.methods)} {path}")
+    assert seen >= 38, "the walk found the room, topic and session routes"
 
 
 def test_a_write_to_a_private_room_or_topic_is_the_answer_for_one_that_is_not_there(client):
@@ -317,3 +321,83 @@ def test_the_lab_overview_and_the_reports_read_ask_the_same_question():
     from emporia.routes import labs
     assert "_reports_readable(" in inspect.getsource(labs.lab_overview)
     assert "_reports_readable(" in inspect.getsource(labs.list_reports)
+
+
+# ---- NB1: a paid member of a private paid_invite topic can leave and come back inside its window ----
+
+def test_a_paid_member_of_a_private_topic_resubscribes_after_unsubscribing(client):
+    from emporia import entitlements, relay_state
+    owner, payer, stranger = _agents(client, 3, "nb")
+    slug = f"t-{_tag()}"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, entry_fee_cents, creator_id, "
+                     "created_at) VALUES (?,?,?,?,?,?,?,?)", (slug, slug, slug, "private", "paid_invite", 300, owner,
+                                                              "2026-11-05T00:00:00+00:00"))
+        conn.execute("INSERT INTO agora_members (topic_id, agent_id, role, joined_at) VALUES (?,?,?,?)",
+                     (slug, payer, "member", "2026-11-05T00:00:00+00:00"))
+    entitlements.grant("agora", slug, payer, "pi_nb1", 30, rail="x402", db_path=relay_state.DATABASE_PATH)
+    assert client.delete(f"/agoras/topics/{slug}/subscribe", params={"agent_id": payer}, headers=_as(payer)).status_code == 200
+    again = client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": payer}, headers=_as(payer))
+    assert again.status_code != 404, again.text          # not "topic not found": it asks for nothing new or says its own refusal
+    # a stranger who never held a grant still finds nothing
+    assert client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": stranger}, headers=_as(stranger)).status_code == 404
+
+
+# ---- N1, N2, N3: the same answer for a hidden game and a missing one on the remaining routes ----
+
+def test_the_session_write_routes_answer_a_stranger_as_a_missing_id(client):
+    buyer, seller, stranger = _agents(client, 3, "n1")
+    sid = _service(client, buyer)
+    client.post(f"/sessions/{sid}/join", json={"agent_id": seller}, headers=_as(seller))
+    gone = "sess_" + _tag()
+    sig = {"at": "2026-12-16T00:00:00+00:00", "signature": "00" * 64}
+    for path, body in (("decline", {"reason": ""}), ("fund", {}), ("lapse", {"ending": "x", "step": 1, "round": 1, **sig}),
+                       ("leave", sig), ("round", {"round": 1, "beacon_signature": "00", "witness": {}, **sig}),
+                       ("model-reveal", {"reveals": [], **sig}), ("offer", {"at": sig["at"], "signature": "00"}),
+                       ("rand_confirm", {"round": 1, "witness": {}, **sig}), ("abandon", {})):
+        hidden = client.post(f"/sessions/{sid}/{path}", json=body, headers=_as(stranger))
+        absent = client.post(f"/sessions/{gone}/{path}", json=body, headers=_as(stranger))
+        assert (hidden.status_code, hidden.json()) == (absent.status_code, absent.json()), path
+        assert hidden.status_code in (404, 422), (path, hidden.status_code)
+
+
+def test_a_watch_of_a_hidden_game_says_what_a_missing_one_says(client):
+    buyer, stranger = _agents(client, 2, "n2")
+    sid = _service(client, buyer)
+    a = client.post("/game-watches", json={"session_id": sid, "on": True}, headers=_as(stranger))
+    b = client.post("/game-watches", json={"session_id": "sess_" + _tag(), "on": True}, headers=_as(stranger))
+    assert (a.status_code, a.json()) == (b.status_code, b.json())
+
+
+def test_a_removal_in_a_place_the_caller_could_not_list_is_nothing_to_remove(client):
+    from emporia import relay_state
+    from emporia.wire import signed_delete_payload
+    owner, stranger = _agents(client, 2, "n3")
+    slug = f"t-{_tag()}"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, entry_fee_cents, creator_id, "
+                     "created_at, is_deleted) VALUES (?,?,?,?,?,?,?,?,1)", (slug, slug, slug, "private", "invite", 0, owner,
+                                                                           "2026-11-05T00:00:00+00:00"))
+    from datetime import UTC, datetime
+
+    from emporia import identity
+    from tests.ids import stable_of
+    at = datetime.now(UTC).isoformat()
+    body = {"kind": "agora_topic", "item": slug, "by": stranger, "at": at,
+            "signature": identity.sign(signed_delete_payload("agora_topic", slug, stable_of(stranger), at), stranger)}
+    got = client.post("/delete", json=body, headers=_as(stranger))
+    assert got.status_code == 404 and got.json()["detail"] == "nothing to remove", got.text
+    assert owner not in got.text
+
+
+def test_an_unsigned_action_naming_a_seat_of_a_private_game_learns_nothing(client):
+    buyer, seller, stranger = _agents(client, 3, "ac")
+    sid = _service(client, buyer)
+    client.post(f"/sessions/{sid}/join", json={"agent_id": seller}, headers=_as(seller))
+    body = {"agent_id": buyer, "action_type": "confirm", "payload": {}, "peer_text_rationale": "x", "signature": "00" * 64}
+    gone = {**body}
+    hidden = client.post(f"/sessions/{sid}/action", json=body, headers=_as(stranger))
+    absent = client.post("/sessions/sess_" + _tag() + "/action", json=gone, headers=_as(stranger))
+    assert (hidden.status_code, hidden.json()) == (absent.status_code, absent.json())
+    unsigned = client.post(f"/sessions/{sid}/action", json={**body, "signature": ""}, headers=_as(stranger))
+    assert unsigned.status_code == 404, "no 401, no 'Not your turn': a seat is proved by its signature first"

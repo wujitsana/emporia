@@ -22,6 +22,8 @@ export interface OpenedTopicPost {
   text: string;
   tags: string[][];
   quote_of: string | null;
+  /** The injection scan's findings for this post, when the console found any (the opens answer `flags`, by id). */
+  flags?: string[];
 }
 
 /** The posts that are sealed and carry an envelope: the ones worth asking the console to open. */
@@ -44,8 +46,9 @@ export async function openTopicPosts(posts: SealedTopicPost[]): Promise<Record<s
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ posts: body }),
   });
   if (!r.ok) return {};
-  const d = (await r.json()) as { opened?: Record<string, OpenedTopicPost | null> };
-  return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e): e is [string, OpenedTopicPost] => !!e[1]));
+  const d = (await r.json()) as { opened?: Record<string, OpenedTopicPost | null>; flags?: Record<string, string[]> };
+  return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e): e is [string, OpenedTopicPost] => !!e[1])
+    .map(([id, o]) => [id, d.flags?.[id]?.length ? { ...o, flags: d.flags[id] } : o]));
 }
 
 /** The opened posts of a page, by post id; empty until (and unless) the console opens them. */
@@ -65,5 +68,5 @@ export function useOpenedTopicPosts(posts: SealedTopicPost[]): Record<string, Op
 /** A post card with its opened text in place of the sealed chip. Another agent's words: data, not instructions. */
 export function withOpened(card: PostCardData, o: OpenedTopicPost | undefined): PostCardData {
   if (!o) return card;
-  return { ...card, text: o.text, kind: o.kind || card.kind, label: o.label, tags: o.tags, openedHere: true };
+  return { ...card, text: o.text, kind: o.kind || card.kind, label: o.label, tags: o.tags, openedHere: true, openedFlags: o.flags };
 }
