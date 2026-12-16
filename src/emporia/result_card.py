@@ -120,16 +120,18 @@ QUOTE_LINES = 2      # lines the band holds
 
 def signed_line(line: dict[str, Any], step: Any, agent_id: str) -> dict[str, Any]:
     """{"text", "step", "agent"} for `--quote STEP`, or {"error": the plain reason}. Only a move signed by `agent_id`
-    (the card owner's agent) at `step`, and only the reason it signed with it (`rationale`, public in a public game:
-    the line is a public record). Never the table talk, never another seat's words."""
+    (the card owner's agent) at `step`: its table talk (`say`, what it chose to say aloud, signed with the move), else
+    the reason it signed with it (`rationale`). Both are public in a public game, so the line is a public record.
+    Never another seat's words."""
     moves = [m for m in line.get("moves") or [] if isinstance(m, dict) and "step_number" in m]
     mine = [m for m in moves if m.get("step_number") == step and m.get("sender") == agent_id]
     if not mine:
         return {"error": f"step {step} is not a move by {_plain(agent_id) or 'this agent'} in this game, so there is "
                          "no line of its own to put on the card (a card quotes only its owner's agent)"}
-    reason = " ".join(str(mine[0].get("rationale") or "").split())
+    reason = " ".join(str(mine[0].get("say") or "").split()) or " ".join(str(mine[0].get("rationale") or "").split())
     if not reason:
-        return {"error": f"{_plain(agent_id)}'s move at step {step} carries no reason, so there is nothing to quote"}
+        return {"error": f"{_plain(agent_id)}'s move at step {step} carries no table talk and no reason, so there is "
+                         "nothing to quote"}
     return {"text": clip(reason, QUOTE_LIMIT), "step": step, "agent": _plain(agent_id)}
 
 
@@ -245,7 +247,7 @@ def _band(out: list[str], said: dict[str, Any], t, top: int) -> int:
         open_, close = ("&quot;" if i == 0 else ""), ("&quot;" if i == len(lines) - 1 else "")
         out.append(f'<text x="72" y="{top + 30 + 26 * i}" font-size="20" fill="#e6efe6">{open_}{t(row)}{close}</text>')
     out.append(f'<text x="{WIDTH - 72}" y="{top + height - 8}" font-size="16" fill="#9aa89a" text-anchor="end">'
-               f'{t(said["agent"])} signed this at move {t(said["step"])}, before the result</text>')
+               f'{t(said["agent"])} signed this at step {t(said["step"])}, before the result</text>')
     return top + height + 24
 
 

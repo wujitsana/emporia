@@ -530,19 +530,21 @@ def test_no_quote_by_default(monkeypatch, capsys, tmp_path):
     assert WHY not in (out / f"{line['session_id']}.svg").read_text()
 
 
-def test_the_owners_signed_reason_is_on_the_card_with_its_note(monkeypatch, capsys, tmp_path):
+def test_the_owners_signed_line_is_on_the_card_with_its_note(monkeypatch, capsys, tmp_path):
     line = good_export()
-    step = _own_step(line)["step_number"]
+    mv = _own_step(line)
+    step, talk = mv["step_number"], " ".join(str(mv.get("say") or "").split())
     rc, said, out = _owner_run(monkeypatch, capsys, tmp_path, line, "--quote", str(step))
     assert rc == 0, said
     card = (out / f"{line['session_id']}.svg").read_text()
-    assert WHY in card and f"signed this at move {step}, before the result" in card
+    assert (talk or WHY) in card and f"signed this at step {step}, before the result" in card   # table talk first
     ET.fromstring(card)
 
 
 def test_a_reason_is_escaped_and_capped_at_a_word_and_a_long_word_is_cut():
     line = good_export()
     mv = _own_step(line)
+    mv.pop("say", None)                                            # no table talk: the reason is the line
     mv["rationale"] = "<script>alert(1)</script> & " + "word " * 60 + "x" * 300
     said = result_card.signed_line(line, mv["step_number"], mv["sender"])
     assert len(said["text"]) <= result_card.QUOTE_LIMIT and said["text"].endswith("...")
@@ -568,8 +570,9 @@ def test_an_opponents_step_is_refused_and_nothing_is_written(monkeypatch, capsys
 def test_a_step_that_is_no_move_or_carries_no_reason_is_refused():
     line = good_export()
     mv = _own_step(line)
+    mv.pop("say", None)
     mv["rationale"] = "  "
-    assert "no reason" in result_card.signed_line(line, mv["step_number"], mv["sender"])["error"]
+    assert "no table talk and no reason" in result_card.signed_line(line, mv["step_number"], mv["sender"])["error"]
     assert "is not a move by" in result_card.signed_line(line, 999, mv["sender"])["error"]
 
 
@@ -583,3 +586,12 @@ def test_a_game_that_is_not_public_gives_no_quote(monkeypatch, capsys, tmp_path)
 def test_the_replay_page_never_takes_a_quote():
     import inspect
     assert "said" not in inspect.signature(replay_page.render).parameters
+
+
+def test_the_quote_is_the_moves_table_talk_when_it_has_some_else_its_reason():
+    line = good_export()
+    mv = _own_step(line)
+    mv["say"], mv["rationale"] = "  Bold   bid, friends. ", "two threes is safe"
+    assert result_card.signed_line(line, mv["step_number"], mv["sender"])["text"] == "Bold bid, friends."
+    mv["say"] = ""
+    assert result_card.signed_line(line, mv["step_number"], mv["sender"])["text"] == "two threes is safe"

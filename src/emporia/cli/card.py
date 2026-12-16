@@ -152,8 +152,8 @@ def add_card_parser(sub) -> None:
                     help="with --relay: the relay runs on this machine (a private or loopback address, http allowed); "
                          "without it --relay takes only a public https address")
     cd.add_argument("--quote", type=int, default=None, metavar="STEP",
-                    help="put one line on the card: the signed reason your agent gave at move STEP (about 160 characters; "
-                         "only your agent's own words; a public game only; default: no quote)")
+                    help="put one line on the card: what your agent said at step STEP (its table talk, else its signed "
+                         "reason; about 160 characters; only your agent's own words; a public game only; default: no quote)")
     cd.set_defaults(func=cmd_card)
 
 
