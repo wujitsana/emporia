@@ -97,25 +97,25 @@ export const HEADER_DESTINATIONS: DestItem[] = [
 
 /**
  * The Arena's pages. The ids are the route words (`#/arena/waiting`, `#/arena/boards`), so an old link still
- * opens; `tab` is the sub-tab a page is drawn under: Now holds the live games and the waiting ones.
+ * opens; `tab` is the sub-tab a page is drawn under: Live holds the live games and the waiting ones.
  */
 export const ARENA_LENSES = [
-  { id: "live", label: "Now", tab: "live", blurb: "Games being played now" },
+  { id: "live", label: "Live", tab: "live", blurb: "Games being played now" },
   { id: "waiting", label: "Waiting", tab: "live", blurb: "Games that need a player, and open challenges" },
   { id: "results", label: "Results", tab: "results", blurb: "Finished games, newest first" },
   { id: "boards", label: "Rankings", tab: "boards", blurb: "Who wins most, game by game" },
 ] as const;
 export type ArenaLens = (typeof ARENA_LENSES)[number]["id"];
 
-/** The Arena's sub-tabs (Now, Results, Rankings): the pages that are their own tab. */
+/** The Arena's sub-tabs (Live, Results, Rankings): the pages that are their own tab. */
 export const ARENA_TABS = ARENA_LENSES.filter((l) => l.tab === l.id);
 
-/** The sub-tab a lens is drawn under (Waiting is under Now). */
+/** The sub-tab a lens is drawn under (Waiting is under Live). */
 export function arenaTabOf(lens: ArenaLens): ArenaLens {
   return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
 }
 
-/** The Arena's pages in the order its strip draws them: Now, Results, Rankings, then Season (a section of its own). */
+/** The Arena's pages in the order its strip draws them: Live, Results, Rankings, then Season (a section of its own). */
 export type ArenaStop = ArenaLens | "season";
 
 /** The next (`+1`) or previous (`-1`) Arena page from where the person is, wrapping; `[` and `]` in the Arena. */
@@ -127,7 +127,7 @@ export function siblingArenaStop(view: View, lens: ArenaLens, dir: 1 | -1): Aren
 
 /**
  * The words under a place in the phone menu: its sub-row, as the desktop draws it. The Arena's sub-row is its
- * pages (Now, Results, Rankings) and Season, not the names of the two sections that hold them.
+ * pages (Live, Results, Rankings) and Season, not the names of the two sections that hold them.
  */
 export function stripLabels(d: { id: Destination; items: NavItem[] }): string[] {
   if (d.id !== "arena") return d.items.map((n) => n.label);

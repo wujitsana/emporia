@@ -31,7 +31,7 @@ const shownTab = (i: SubItem) => !i.off || i.active;
 type Badges = Partial<Record<DashboardView, number>>;
 
 /**
- * The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Now, Results, Rankings) and the season. A page a link
+ * The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Live, Results, Rankings) and the season. A page a link
  * names that this viewer may not see is drawn too, dimmed and active, so a deep link to a hidden tab never
  * shows a row with nothing selected. A place with one page (Home, Help) has no tabs, only a line saying
  * what the page is, so the row keeps its height.
@@ -46,7 +46,7 @@ export function useSubItems(
   const health = useRelayHealth();
   const dest = destinationOf(view);
   if (dest.id === "arena") {
-    // The pages of the games (Now, Results, Rankings), then the season (quests, ladders, badges).
+    // The pages of the games (Live, Results, Rankings), then the season (quests, ladders, badges).
     const seasonOff = !!health?.relay_modules && !health.relay_modules.gamify;
     const season = navById("season");
     const items: SubItem[] = ARENA_TABS.map((l) => ({

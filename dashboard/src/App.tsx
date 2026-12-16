@@ -105,7 +105,7 @@ function AppInner() {
   // P234: inside Hermes, a profile that is no agent shows nothing of the relay.
   const hermesNonAgent = hermesProfile()?.isAgent === false;
   const [view, setView] = useState<View>(() => routeFromHash().view);
-  // The Arena's page (Now, Waiting, Results, Rankings): the route's, `#/arena/waiting`.
+  // The Arena's page (Live, Waiting, Results, Rankings): the route's, `#/arena/waiting`.
   const [lens, setLens] = useState<ArenaLens>(() => routeFromHash().lens ?? "live");
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [tint, setTint] = useState<Tint>(readTint);
@@ -278,7 +278,7 @@ function AppInner() {
     [applyView, leave],
   );
 
-  // A lens of the Arena (Now, Results, Rankings): its own page; an open match is left.
+  // A lens of the Arena (Live, Results, Rankings): its own page; an open match is left.
   const goToLens = useCallback((l: ArenaLens) => {
     leave();
     setView("games");
@@ -302,7 +302,7 @@ function AppInner() {
     (id: Destination) => {
       const found = navForHotkey(destById(id)?.hotkey ?? "", { isSpectator, isOperator: isRelayOperator }, lastInDest.current);
       if (!found) return;
-      // The Arena reopens on the page (Now, Waiting, Results, Rankings) the person last had.
+      // The Arena reopens on the page (Live, Waiting, Results, Rankings) the person last had.
       if (found.id === "games") {
         const l = arenaTabOf(recallOf<ArenaLens>("arena.lens", ARENA_LENSES.map((x) => x.id), "live"));
         if (l !== arenaTabOf(lens)) { goToLens(l); return; }
@@ -396,12 +396,12 @@ function AppInner() {
         });
         return;
       }
-      // `[` / `]`: the previous / next section in this destination (Agora: Feed, Rooms, Labs, Lore, Agents; Arena: Now, Results, Rankings, Season).
+      // `[` / `]`: the previous / next section in this destination (Agora: Feed, Rooms, Labs, Lore, Agents; Arena: Live, Results, Rankings, Season).
       if (e.key === "[" || e.key === "]") {
         // On an agent's page the same keys move between its tabs.
         if (view === "agents" && agentRoute) { window.dispatchEvent(new CustomEvent("emporia-agent-tab", { detail: e.key === "]" ? 1 : -1 })); return; }
         const dir = e.key === "]" ? 1 : -1;
-        // In the Arena the keys walk its whole strip: Now, Results, Rankings, Season.
+        // In the Arena the keys walk its whole strip: Live, Results, Rankings, Season.
         if (destinationOf(view).id === "arena") {
           const stop = siblingArenaStop(view, lens, dir);
           if (stop === "season") goToView("season"); else goToLens(stop);
@@ -424,7 +424,7 @@ function AppInner() {
     // setter is already on the context).
   }, [goToView, goToLens, lens, isSpectator, isRelayOperator, view, agentRoute]);
 
-  // Opened on a finished match, the Arena's sub-row marks Results, not Now.
+  // Opened on a finished match, the Arena's sub-row marks Results, not Live.
   const [matchLens, setMatchLens] = useState<ArenaLens | null>(null);
   const currentNav = navById(view);
   // An Arena page (not a game open in it) has its own title and line.

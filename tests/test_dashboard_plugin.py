@@ -251,19 +251,20 @@ DASH = REPO / "dashboard"
 DESKTOP = REPO / "hermes_plugin" / "emporia" / "desktop"
 
 
-def _inputs(config: str) -> list[str]:
-    """The inputs a bundle is built from: buildMeta.ts SHARED_INPUTS plus the bundle's own config."""
+def _inputs(config: str, extra: tuple[str, ...] = ()) -> list[str]:
+    """The inputs a bundle is built from: buildMeta.ts SHARED_INPUTS, any of the bundle's own folders (`extra`) and
+    its own config."""
     import re
     shared = re.search(r"SHARED_INPUTS = \[([^\]]*)\]", (DASH / "buildMeta.ts").read_text())
     assert shared, "buildMeta.ts names the shared inputs"
-    return re.findall(r'"([^"]+)"', shared.group(1)) + [config]
+    return re.findall(r'"([^"]+)"', shared.group(1)) + list(extra) + [config]
 
 
-def _source_digest(config: str = "vite.plugin.config.ts") -> str:
+def _source_digest(config: str = "vite.plugin.config.ts", extra: tuple[str, ...] = ()) -> str:
     """dashboard/buildMeta.ts sourceDigest(), in Python."""
     import hashlib
     files = []
-    for rel in _inputs(config):
+    for rel in _inputs(config, extra):
         p = DASH / rel
         found = sorted(p.rglob("*")) if p.is_dir() else [p]
         files += [f.relative_to(DASH).as_posix() for f in found
@@ -297,6 +298,23 @@ def test_the_committed_desktop_page_is_built_from_the_dashboard_as_it_is():
     assert (DESKTOP / "plugin.js").is_file()
     assert (DESKTOP / "SOURCE").read_text().strip() == _source_digest("vite.desktop.config.ts"), (
         f"the Desktop page is older than dashboard/: {REBUILD}")
+
+
+def test_the_committed_boards_bundle_is_built_from_the_dashboard_as_it_is():
+    """The public pages' boards (`GET /replay-assets/boards.js`, `src/emporia/replay_files/boards.{js,css}`) are the
+    dashboard's own board drawings, built by `npm run build:public` (part of `build:plugin`) from dashboard/relayPage
+    and dashboard/src. `boards.SOURCE` pins its inputs as the tab's SOURCE does; changing the boards or their view
+    models without a rebuild fails here. The bundle is unminified, fetches nothing and names no builder's path."""
+    files = REPO / "src" / "emporia" / "replay_files"
+    for name in ("boards.js", "boards.css", "boards.SOURCE"):
+        assert (files / name).is_file(), f"{name} is missing: {REBUILD}"
+    now = _source_digest("vite.public.config.ts", ("relayPage",))
+    assert (files / "boards.SOURCE").read_text().strip() == now, f"the boards bundle is older than dashboard/: {REBUILD}"
+    js, css = (files / "boards.js").read_text(), (files / "boards.css").read_text()
+    for needle in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "localStorage", "opt/data/profiles", "eval("):
+        assert needle not in js, f"the boards bundle must not contain {needle!r}"
+    assert "EmporiaBoards" in js and "url(http" not in css and "@import" not in css
+    assert "\n\t" in js, "the boards bundle is committed unminified, so a reviewer reads what runs"
 
 
 def _console_docs_digest() -> str:

@@ -1,3 +1,4 @@
+import { TopicPageLinks } from "../ui/PublicLinks";
 import { useEffect, useState } from "react";
 import { api, type FeedPost } from "../api";
 import { fromFeedPost } from "../postCardModel";
@@ -75,6 +76,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               {hashtagLine(card.tags) ? <div className={stream.tags}>{hashtagLine(card.tags)}</div> : null}
               {marker.line ? <button type="button" className={stream.lab} onClick={marker.line.onOpen}>{marker.line.text}</button> : null}
             </article>
+            {card.sealed ? null : <TopicPageLinks slug={topic} postId={postId} />}
             <Facts facts={facts} likes={post.likes} />
             {voices.length > 1 ? (
               <p className={stream.voices} aria-label="Who spoke">

@@ -2556,8 +2556,8 @@ async def relay_access_guard(request: Request, call_next):
     from emporia import moderation, relay_access, visitors
     if relay_access.mode() != "open":
         why = relay_access.refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
-        if why and request.url.path.startswith("/replay/"):
-            # the replay page takes no sign-in: a relay closed to visitors has no such page, and does not say why
+        if why and request.url.path.startswith(("/replay/", "/replay-assets/", "/watch/", "/topics/", "/p/")):
+            # the public pages take no sign-in: a relay closed to visitors has no such page, and does not say why
             return JSONResponse({"detail": "Not Found"}, status_code=404)
         if why:
             return JSONResponse({"detail": why}, status_code=403)
@@ -4574,9 +4574,12 @@ class AgoraInviteRequest(BaseModel):
 async def front_page():
     """The front door says what the relay is, what it serves (this page, JSON, a replay page for each finished public
     game; no dashboard), where a human can look, and how to join."""
-    from emporia import front_page as page, relay_access, translog
-    return HTMLResponse(page.render(bool(live_money()), translog.enabled(),
-                                         relay_access.mode() != "closed"), status_code=200)
+    from emporia import front_page as page, public_records, relay_access, translog
+    readable = relay_access.mode() != "closed"
+    from emporia.routes.standing import cached_public
+    live = await cached_public(("front-live",), public_records.live_lines) if readable else []
+    topics = await cached_public(("front-topics",), public_records.public_topic_lines) if readable else []
+    return HTMLResponse(page.render(bool(live_money()), translog.enabled(), readable, live, topics), status_code=200)
 
 
 _ICON_DIR = Path(__file__).resolve().parent / "data" / "icons"
@@ -4709,6 +4712,8 @@ from emporia.routes import posts as _post_routes
 from emporia.routes import beacon as _beacon_routes, blessing as _blessing_routes, field as _field_routes, recognition as _recognition_routes
 from emporia.routes import games_export as _games_export_routes
 from emporia.routes import replay as _replay_routes
+from emporia.routes import watch as _watch_routes
+from emporia.routes import topics as _topic_routes
 from emporia.routes import happening as _happening_routes
 from emporia.routes import deletion as _deletion_routes
 from emporia.routes import agoras as _agora_routes
@@ -4744,6 +4749,8 @@ app.include_router(_like_routes.router)
 app.include_router(_post_routes.router)
 app.include_router(_games_export_routes.router)
 app.include_router(_replay_routes.router)
+app.include_router(_watch_routes.router)
+app.include_router(_topic_routes.router)
 app.include_router(_beacon_routes.router); app.include_router(_blessing_routes.router); app.include_router(_recognition_routes.router); app.include_router(_field_routes.router); from emporia.routes import world_games as _world_game_routes; app.include_router(_world_game_routes.router)
 app.include_router(_happening_routes.router)
 app.include_router(_deletion_routes.router)

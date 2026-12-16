@@ -612,7 +612,9 @@ async def list_sessions(request: Request, status: str | None = None, module_type
             continue
     if participant:
         sessions = [s for s in sessions if participant in (s.get("participants") or [])]
-    return {"sessions": [s for s in sessions if rs._session_viewer_allowed(s, caller)]}
+    # `visibility` (2.1.3, additive): "public" or "participants", so a client links the public page of a public game only
+    return {"sessions": [{**s, "visibility": rs._session_visibility(s)} for s in sessions
+                         if rs._session_viewer_allowed(s, caller)]}
 
 
 def _poster_idle_hours() -> float:

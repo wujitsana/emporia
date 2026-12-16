@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
-from emporia import game_export, operators
+from emporia import game_export, operators, public_records
 from emporia import relay_server as rs
 from emporia.module_sdk import SessionState, get_interaction_module, stored_only_note
 from emporia.session_audit import get_public_log
@@ -73,7 +73,7 @@ def _talk(session_id: str) -> dict[str, Any]:
 
 def line_of(s: dict[str, Any]) -> dict[str, Any] | None:
     """One exported game, or None when it may not be exported."""
-    if s["status"] != "completed" or rs._session_visibility(s) != "public" or rs.session_sealed(s):
+    if s["status"] != "completed" or not public_records.is_public(s):
         return None
     try:
         module = get_interaction_module(s["module_type"])
@@ -128,14 +128,11 @@ async def export_games(module: str = "", since: str = "", limit: int = Query(50)
 
 
 def public_line(session_id: str) -> dict[str, Any] | None:
-    """The line the export gives an anonymous reader for this one game, or None: the same rows (`status = 'completed'`,
-    a game type this relay offers) under the same rule (`line_of`: public, not sealed, over). The read behind
-    `GET /replay/{session_id}`; nothing wider."""
-    marks = ",".join("?" * len(game_module_types())) or "NULL"
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute(f"SELECT * FROM sessions WHERE status = 'completed' AND module_type IN ({marks}) "
-                           "AND session_id = ?", [*game_module_types(), session_id]).fetchone()
-    return line_of(rs._session_row_to_dict(row)) if row else None
+    """The line the export gives an anonymous reader for this one game, or None: the same rows and the same rule
+    (`public_records.finished_session`: completed, a game type this relay offers, public and not sealed; then
+    `line_of`: over). The read behind `GET /replay/{session_id}`; nothing wider."""
+    s = public_records.finished_session(session_id)
+    return line_of(s) if s else None
 
 
 def _export_lines(module: str, since: str, limit: int) -> tuple[list[str], str]:

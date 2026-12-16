@@ -1844,7 +1844,8 @@ async def results(request: Request, module_type: str | None = None,
             continue
         if not rs._session_viewer_allowed(s, caller):
             continue
-        out.append({**_result_of(s), **_practice_trace(s)} if practice else _result_of(s))
+        # `visibility` (2.1.3, additive): a client links the public page of a public game only
+        out.append({**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s)})
         if len(out) >= limit:
             break
     return {"scope": "this_relay", "module_type": module_type, "agent_id": agent_id,

@@ -58,6 +58,8 @@ def cmd_card(args: argparse.Namespace) -> int:
         return 1
     if "error" in got:
         print(f"card: {got['error']}. Nothing was written.")
+        if got.get("live") and (watch := public_address(get, base, args.game_id, page="watch")):
+            print(f"  it is under way: follow it live (no sign-in) at {watch}")
         return 1
     line = got["line"]
     try:
@@ -82,19 +84,20 @@ def cmd_card(args: argparse.Namespace) -> int:
     return 0
 
 
-def public_address(get, base: str, game_id: str) -> str:
-    """Where the relay serves this game's replay page (`GET /replay/GAME_ID`), or "" when it does not say it has one:
-    a 2.1.2 relay's /health names no `replay_pages`, and one that gives no answer is read the same. Asked only after
-    the record was read and checked, with no sign-in."""
-    from emporia import replay_page, result_card
+def public_address(get, base: str, game_id: str, page: str = "replay") -> str:
+    """Where the relay serves this game's replay page (`GET /replay/GAME_ID`; `page="watch"`: its live page,
+    `GET /watch/GAME_ID`), or "" when it does not say it has one: a 2.1.2 relay's /health names no `replay_pages` or
+    `watch_pages`, and one that gives no answer is read the same. Asked only after the record was read and checked
+    (or found not finished), with no sign-in."""
+    from emporia import compat, result_card
     try:
         status, text, _ = get("/health", {})
         said = json.loads(text) if status == 200 else None
     except Exception:  # noqa: BLE001 - no answer, or not JSON: no address, the two files stand
         return ""
-    if not replay_page.served_by(said) or not result_card.GAME_ID.fullmatch(game_id):
+    if not compat.says(said, f"{page}_pages") or not result_card.GAME_ID.fullmatch(game_id):
         return ""
-    return f"{base}/replay/{game_id}"
+    return f"{base}/{page}/{game_id}"
 
 
 def card_lines(line: dict[str, Any], report: dict[str, Any], made: dict[str, Any], host: str, public: str = "") -> list[str]:

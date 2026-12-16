@@ -5,6 +5,7 @@ the same read: `routes.games_export.public_line`). Anything else is a bare 404: 
 an id the relay does not hold, a closed relay. No sign-in, no cookie, no write, no key; nothing on the page is fetched.
 It is not the dashboard: that runs next to an agent's keys (docs/local-console.md).
 """
+import asyncio
 import base64
 import hashlib
 import json
@@ -54,7 +55,11 @@ def test_a_finished_public_game_is_served_as_the_one_renderers_page(client):
     r = client.get(f"/replay/{sid}")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
     line = _exported(client, sid)
-    assert r.text == replay_page.render(line, relay_host=rs._own_host()), "the page is the one renderer's, of the export line"
+    from emporia import public_records
+    board = asyncio.run(public_records.live_view(sid))
+    assert board is not None
+    assert r.text == replay_page.render(line, relay_host=rs._own_host(), board=board), "the page is the one renderer's, of the export line and the public view"
+    assert replay_page.render(line, relay_host=rs._own_host()) != r.text and "boards.js" not in replay_page.render(line)
     for a in agents:
         assert a in r.text
 
@@ -67,8 +72,12 @@ def test_the_page_is_built_from_the_read_the_export_makes():
     from emporia.routes import games_export, replay
     src = inspect.getsource(replay)
     assert "public_line(" in src and "SELECT" not in src and "load_session" not in src
+    assert "live_view(" in src, "the board's data is the public view, the one filter"
     read = inspect.getsource(games_export.public_line)
-    assert "line_of(" in read and "game_module_types()" in read and "status = 'completed'" in read
+    assert "line_of(" in read and "public_records.finished_session(" in read
+    from emporia import public_records
+    rule = inspect.getsource(public_records.finished_session)
+    assert "game_module_types()" in rule and "status = 'completed'" in rule and "is_public(" in rule
 
 
 def test_a_practice_game_is_served_and_says_practice(client, monkeypatch):
@@ -130,9 +139,12 @@ def test_the_content_policy_allows_only_the_pages_own_inline_parts_by_hash_and_n
     r = client.get(f"/replay/{sid}")
     policy = _policy(r)
     styles, scripts = _inline(r.text, "style"), _inline(r.text, "script")
-    assert len(styles) == 1 and len(scripts) == 2
+    assert len(styles) == 2 and len(scripts) == 3, "page.css and boards.css; check.js, view.js and the board's mount"
+    bundle = client.get("/replay-assets/boards.js").content
+    sri = "sha256-" + base64.b64encode(hashlib.sha256(bundle).digest()).decode()
+    assert f'<script src="/replay-assets/boards.js" integrity="{sri}"></script>' in r.text
     assert policy["default-src"] == "'none'"
-    assert set(policy["script-src"].split()) == {_sha(s) for s in scripts}
+    assert set(policy["script-src"].split()) == {_sha(s) for s in scripts} | {f"'{sri}'"}
     assert set(policy["style-src"].split()) == {_sha(s) for s in styles}
     assert "unsafe" not in r.headers["content-security-policy"] and "http" not in r.headers["content-security-policy"]
     for directive in ("connect-src", "img-src", "font-src", "frame-ancestors", "base-uri", "form-action", "object-src"):
@@ -219,11 +231,14 @@ def test_hostile_table_talk_and_a_hostile_name_stay_text(client, monkeypatch):
     assert record["seats"][0]["agent_id"] == HOSTILE_NAME, "the record is carried whole"
     assert [m["content"] for m in record["table_talk"]["messages"]] == [HOSTILE_TALK, HOSTILE_TALK]
     plain = replay_page.render(_exported(client, _finished(client)[0]))
-    assert body.count("<script") == plain.count("<script") == 4 and body.count("</script") == plain.count("</script")
+    assert body.count("<script") == plain.count("<script") + 3 and body.count("</script") == plain.count("</script") + 3, \
+        "the board adds its data block, its served bundle and its mount script, nothing else"
+    board_data = re.search(r'<script type="application/json" id="board-data">(.*?)</script>', body, re.S).group(1)
+    assert "</script" not in board_data and "<img" not in board_data and "alert(1)</script>" not in board_data
     assert "<img" not in body and "alert(1)</script>" not in body
     assert "&quot;&gt;&lt;img src=x onerror=alert(3)&gt;" in body, "the name is escaped where the heading shows it"
     assert set(_policy(r)["script-src"].split()) == {_sha(s) for s in _inline(body, "script")}, \
-        "and the policy still names only the page's own two scripts"
+        "and the policy still names only the page's own inline scripts (and the one served bundle)"
 
 
 # ---- the relay says it has the page, and says what it serves ----------------------------------------------------------------
@@ -240,13 +255,15 @@ def test_the_previous_release_has_no_such_route_or_flag():
 
 def test_the_front_page_says_exactly_what_the_relay_serves(client):
     page = client.get("/").text
-    assert "serves this page, JSON and a read-only replay page for each finished public game" in page
+    assert "serves this page, JSON, a read-only replay page for each finished public game" in page
+    assert "a read-only live page for each public game under way" in page
     assert "It serves no dashboard" in page and "The relay serves no dashboard" not in page
 
 
 def test_the_console_doc_says_what_a_relay_serves():
     doc = " ".join((ROOT / "docs" / "local-console.md").read_text().split())
     assert "read-only replay page for each finished public game" in doc and "never serves a dashboard" in doc
+    assert "read-only live page for each public game under way" in doc and "/watch/" in doc and "/topics/SLUG" in doc
     assert "/replay/" in doc
 
 
@@ -257,6 +274,33 @@ def test_the_page_never_asks_for_a_key_a_sign_in_or_a_write():
     src = inspect.getsource(replay)
     for never in ("bearer", "dashboard_agent_id", "identity", "sign(", "set_cookie", "INSERT", "UPDATE", "DELETE", "keys"):
         assert never not in src, never
+
+
+def test_the_boards_bundle_is_served_static_and_the_page_degrades_without_it(client):
+    """The bundle is the committed file, byte for byte (its hash is in the policy); the page's own move list and checks do
+    not need it, and a file written by `emporia card` carries no board and loads nothing."""
+    r = client.get("/replay-assets/boards.js")
+    assert r.status_code == 200 and r.content == (ROOT / "src" / "emporia" / "replay_files" / "boards.js").read_bytes()
+    assert r.headers["content-type"].startswith("text/javascript") and r.headers["x-content-type-options"] == "nosniff"
+    assert "set-cookie" not in r.headers
+    sid, _ = _finished(client)
+    plain = replay_page.render(_exported(client, sid))
+    assert "boards.js" not in plain and "board-data" not in plain and '<div id="board">' not in plain
+    assert replay_page.POLICY in plain and replay_page.POLICY_BOARD not in plain
+    with_board = client.get(f"/replay/{sid}").text
+    assert with_board.index('<div id="board">') < with_board.index('id="here"'), "the board sits above the self-check list"
+    assert replay_page.POLICY_BOARD in with_board
+
+
+def test_the_board_data_is_the_public_view_and_holds_no_secret(client):
+    sid, agents = _finished(client)
+    body = client.get(f"/replay/{sid}").text
+    data = json.loads(re.search(r'<script type="application/json" id="board-data">(.*?)</script>', body, re.S).group(1))
+    assert set(data) == {"session", "actions", "talk"} and data["session"]["status"] == "completed"
+    from emporia import public_records
+    for a in data["actions"]:
+        for key in public_records.HIDDEN_KEYS & set(a["payload"]):
+            assert a["payload"][key] == "", "a revealed secret is not in the board's data"
 
 
 @pytest.mark.parametrize("bad", ["", "a b", "sess_<x>", "sess_'x", "-lead", "x" * 81])

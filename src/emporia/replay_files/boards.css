@@ -1,0 +1,646 @@
+.Text_text_1shpo {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+/* The replay frame: the stage (result band, board, step bar) beside "this move", the quote and the moves.
+   Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
+.frame_cols_1xvri {
+  --f-fill: var(--anim-fill, var(--theme-focused-foreground));
+  --f-ink: var(--anim-ink, var(--theme-background));
+  --f-line: var(--anim-line, var(--theme-focused-foreground));
+  --f-rule: var(--e-rule, var(--theme-border-subdued));
+  --f-faint: var(--anim-faint, var(--theme-text));
+  --f-panel: color-mix(in srgb, var(--theme-text) 4%, transparent);
+  --f-pixel: var(--anim-pixel, var(--font-family-mono, monospace));
+  display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: start;
+}
+@media (min-width: 900px) { .frame_cols_1xvri { grid-template-columns: minmax(0, 1.72fr) minmax(300px, 1fr); } }
+
+/* The four corner brackets, on the stage and the quote. */
+.frame_brk_1xvri {
+  --b: 16px; --bw: 3px;
+  background-image:
+    linear-gradient(var(--f-line), var(--f-line)), linear-gradient(var(--f-line), var(--f-line)),
+    linear-gradient(var(--f-line), var(--f-line)), linear-gradient(var(--f-line), var(--f-line)),
+    linear-gradient(var(--f-line), var(--f-line)), linear-gradient(var(--f-line), var(--f-line)),
+    linear-gradient(var(--f-line), var(--f-line)), linear-gradient(var(--f-line), var(--f-line));
+  background-size: var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b),
+    var(--b) var(--bw), var(--bw) var(--b), var(--b) var(--bw), var(--bw) var(--b);
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+}
+.frame_stage_1xvri { min-width: 0; background-color: var(--f-panel); padding: 16px 18px 14px; position: relative; }
+.frame_side_1xvri { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+
+.frame_label_1xvri { font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.75rem; margin: 0 0 6px; }
+.frame_caption_1xvri { background: var(--f-fill); color: var(--f-ink); padding: 10px 12px; font-weight: 700; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.frame_caption_1xvri small { display: block; font-weight: 400; font-size: 0.75rem; margin-top: 3px; }
+.frame_quote_1xvri { --b: 10px; background-color: var(--f-panel); padding: 12px; margin: 0; }
+.frame_quote_1xvri p { margin: 0; font-size: 1rem; line-height: 1.45; font-style: italic; overflow-wrap: anywhere; }
+.frame_quote_1xvri cite { display: block; font-style: normal; font-size: 0.75rem; color: var(--f-faint); margin-bottom: 3px; }
+.frame_quote_1xvri p + p, .frame_quote_1xvri cite:not(:first-child) { margin-top: 8px; }
+.frame_empty_1xvri p { font-style: normal; font-size: 0.8rem; color: var(--f-faint); }
+
+.frame_moves_1xvri { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow-y: auto; font-size: 0.8rem; }
+.frame_moves_1xvri li { border-bottom: 1px solid var(--f-rule); }
+.frame_move_1xvri {
+  display: block; width: 100%; min-height: 44px; text-align: left; font: inherit; color: inherit; background: transparent;
+  border: 0; box-shadow: inset 3px 0 0 transparent; padding: 6px 8px; cursor: pointer; overflow-wrap: anywhere;
+}
+.frame_move_1xvri:hover, .frame_move_1xvri:focus-visible { background: var(--anim-wash, var(--f-panel)); outline: none; }
+.frame_move_1xvri:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: -2px; }
+.frame_now_1xvri { background: var(--anim-wash, var(--f-panel)); font-weight: 700; box-shadow: inset 3px 0 0 var(--f-line); }
+.frame_said_1xvri { font-size: 0.76rem; padding: 0 8px 6px 14px; }
+
+@media (max-width: 760px) { .frame_stage_1xvri { padding: 10px; } .frame_moves_1xvri { max-height: 16rem; } }
+.frame_thisMove_1xvri { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+
+/* The result band: the verdict as a pixel headline on the look's fill; it rises once under motion. */
+.frame_band_1xvri { display: block; margin: 0 0 12px; padding: 9px 14px; background: var(--f-fill); color: var(--f-ink); font-family: var(--f-pixel); text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.1rem; line-height: 1.2; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) { .frame_band_1xvri { animation: frame_rise_1xvri 0.4s var(--anim-ease, ease-out) both; } }
+@keyframes frame_rise_1xvri { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* The match title: a pixel headline. */
+.frame_title_1xvri { font-family: var(--anim-pixel, var(--font-family-mono, monospace)); font-weight: 400; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.5rem; line-height: 1.1; }
+/* A board that is not a vector drawing (bars, a line, cells) sits centered in the stage and may scroll
+   inside its own box on a narrow screen, never the page. Theme tokens only. */
+.boardStage_hero_xs3hx { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
+.boardStage_hero_xs3hx > * { flex: 1 1 auto; min-width: 0; }
+
+/* Under the step bar: the key, who has sealed, and the table, stacked. */
+.boardStage_foot_xs3hx { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+/* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */
+
+.BoardKit_board_14kgy {
+  --board-fill: var(--anim-fill, var(--theme-focused-foreground));
+  --board-ink: var(--anim-ink, var(--theme-background));
+  --board-line: var(--anim-line, var(--theme-focused-foreground));
+  --board-rule: var(--e-rule, var(--theme-border-subdued));
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.BoardKit_rules_14kgy {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  opacity: 0.8;
+}
+
+.BoardKit_scroll_14kgy {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* The text alternative: a real table, visually hidden, read in order by a screen reader. */
+.BoardKit_sr_14kgy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A sealed move: hatched, never a guess. The word "sealed" is always printed with it. */
+.BoardKit_hatch_14kgy {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--theme-text) 0 1px,
+    transparent 1px 5px
+  );
+  background-color: transparent;
+  border: 1px solid var(--board-rule);
+  opacity: 0.55;
+}
+
+.BoardKit_foot_14kgy {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+/* The same table drawn for everyone (inside a fold such as "the board as a table"). */
+.BoardKit_tbl_14kgy { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
+.BoardKit_tbl_14kgy caption { text-align: left; font-weight: 700; padding: 2px 0; }
+.BoardKit_tbl_14kgy th, .BoardKit_tbl_14kgy td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
+.BoardKit_tbl_14kgy thead th { font-weight: 700; }
+
+/* "the board as a table" in a replay frame: one line, the hit target at least 44px. */
+.BoardKit_fold_14kgy { margin-top: 6px; }
+.BoardKit_foldSummary_14kgy { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.BoardKit_foldSummary_14kgy:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.BlottoBars_root_k3zo9 { max-width: 44rem; }
+
+.BlottoBars_grid_k3zo9 { min-width: 18rem; display: grid; gap: 4px; }
+.BlottoBars_head_k3zo9, .BlottoBars_row_k3zo9 { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }
+.BlottoBars_who_k3zo9 { font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+.BlottoBars_whoB_k3zo9 { text-align: right; }
+.BlottoBars_state_k3zo9 { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }
+
+.BlottoBars_cell_k3zo9 { display: flex; align-items: center; min-height: 1.7rem; }
+.BlottoBars_left_k3zo9 { justify-content: flex-end; }
+.BlottoBars_right_k3zo9 { justify-content: flex-start; }
+.BlottoBars_wrap_k3zo9 { position: relative; display: block; height: 1.1rem; min-width: 2px; }
+.BlottoBars_bar_k3zo9 { display: block; width: 100%; height: 100%; }
+.BlottoBars_full_k3zo9 { display: block; width: 100%; height: 1.1rem; }
+.BlottoBars_none_k3zo9 { opacity: 0.6; padding: 0 4px; }
+/* The number and the mark sit just past the bar's end. */
+.BlottoBars_end_k3zo9 { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }
+.BlottoBars_left_k3zo9 .BlottoBars_end_k3zo9 { right: 100%; flex-direction: row-reverse; padding-right: 4px; }
+.BlottoBars_right_k3zo9 .BlottoBars_end_k3zo9 { left: 100%; padding-left: 4px; }
+
+/* Two players, told apart by side and by fill vs outline, not by color alone. */
+.BlottoBars_barA_k3zo9 { background: var(--board-line); }
+.BlottoBars_barB_k3zo9 {
+  background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px);
+  border: 1px solid var(--board-line);
+}
+.BlottoBars_took_k3zo9 { outline: 2px solid var(--theme-text); outline-offset: 1px; }
+
+.BlottoBars_num_k3zo9 { font-size: 0.9rem; }
+.BlottoBars_mark_k3zo9 { font-size: 0.8rem; }
+
+/* The centre line the bars grow from. */
+.BlottoBars_centre_k3zo9 {
+  text-align: center;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  border-left: 2px solid var(--theme-text);
+  border-right: 2px solid var(--theme-text);
+  padding: 2px 0;
+}
+.BlottoBars_weight_k3zo9 { font-weight: 700; }
+.BlottoBars_tie_k3zo9 { font-weight: 700; }
+.PickLine_root_5id3o { max-width: 44rem; }
+
+.PickLine_line_5id3o {
+  --rows: 1;
+  position: relative;
+  margin: 28px 12px 4px;
+  height: calc(40px + var(--rows) * 30px);
+}
+.PickLine_axis_5id3o { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }
+.PickLine_tick_5id3o { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }
+.PickLine_tick_5id3o > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }
+.PickLine_mark_5id3o { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }
+.PickLine_mark_5id3o > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }
+.PickLine_target_5id3o { border-left: 2px solid var(--board-line); opacity: 1; }
+.PickLine_target_5id3o > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }
+.PickLine_target_5id3o.PickLine_low_5id3o > span { left: 5px; right: auto; bottom: 16px; }
+
+.PickLine_pick_5id3o { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
+.PickLine_pin_5id3o { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }
+.PickLine_label_5id3o { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
+.PickLine_winner_5id3o .PickLine_pin_5id3o { background: var(--board-line); opacity: 1; width: 3px; }
+.PickLine_winner_5id3o .PickLine_label_5id3o { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+.AuctionLine_root_1bjou { max-width: 44rem; }
+
+.AuctionLine_line_1bjou { position: relative; min-width: 28rem; margin: 6px 14px 4px; display: grid; gap: 0; }
+.AuctionLine_lane_1bjou { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }
+.AuctionLine_axis_1bjou { position: relative; height: 2px; background: var(--theme-text); opacity: 1; margin: 0; }
+.AuctionLine_tick_1bjou { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }
+.AuctionLine_tick_1bjou > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }
+.AuctionLine_mark_1bjou { position: absolute; top: -10px; width: 0; height: 22px; }
+.AuctionLine_mark_1bjou > span { position: absolute; top: -14px; left: 4px; font-size: 0.7rem; white-space: nowrap; font-weight: 700; }
+.AuctionLine_base_1bjou { border-left: 2px dashed var(--theme-text); }
+.AuctionLine_pot_1bjou { border-left: 3px solid var(--board-line); }
+.AuctionLine_pot_1bjou > span { left: auto; right: 5px; }
+
+/* Signals above the axis: a label over a tick that ends on the line. */
+.AuctionLine_sig_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.AuctionLine_sigText_1bjou { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }
+.AuctionLine_sigTick_1bjou { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }
+
+/* Bids below the axis: a pin hanging from the line to its label. */
+.AuctionLine_pin_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }
+.AuctionLine_pinTick_1bjou { width: 2px; height: 0.4rem; background: var(--theme-text); }
+.AuctionLine_pinText_1bjou { font-size: 0.72rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
+.AuctionLine_won_1bjou .AuctionLine_pinText_1bjou { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+
+/* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */
+.AuctionLine_seg_1bjou { position: relative; height: 2.2rem; margin-top: 4px; }
+.AuctionLine_span_1bjou { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }
+.AuctionLine_loss_1bjou { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
+.AuctionLine_segText_1bjou { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+.BargainSplit_root_nw71o { max-width: 44rem; }
+
+.BargainSplit_offers_nw71o { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }
+.BargainSplit_offer_nw71o { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }
+.BargainSplit_taken_nw71o { border: 2px solid var(--board-line); }
+.BargainSplit_head_nw71o { margin: 0; font-size: 0.78rem; font-weight: 700; }
+.BargainSplit_good_nw71o { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }
+.BargainSplit_cells_nw71o { display: flex; gap: 2px; flex-wrap: wrap; }
+.BargainSplit_unit_nw71o { width: 0.8rem; height: 0.8rem; border: 1px solid var(--board-line); display: inline-block; }
+.BargainSplit_a_nw71o { background: var(--board-line); }
+.BargainSplit_b_nw71o { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.BargainSplit_free_nw71o { border-style: dashed; }
+.BargainSplit_count_nw71o { white-space: nowrap; }
+.BargainSplit_claim_nw71o { margin: 0; font-size: 0.7rem; opacity: 0.85; }
+
+.BargainSplit_scores_nw71o { display: grid; gap: 6px; margin-top: 10px; }
+.BargainSplit_score_nw71o { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }
+.BargainSplit_who_nw71o { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+.BargainSplit_track_nw71o { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
+.BargainSplit_fill_nw71o { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.BargainSplit_walk_nw71o { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
+.BargainSplit_pts_nw71o { grid-column: 2; font-size: 0.76rem; }
+
+.BargainSplit_hands_nw71o { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 2px; }
+.DiceTable_root_klezg { max-width: 44rem; }
+
+.DiceTable_grid_klezg { min-width: 30rem; display: grid; gap: 3px; }
+.DiceTable_row_klezg { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
+.DiceTable_qty_klezg { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }
+.DiceTable_faceHead_klezg { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }
+.DiceTable_cell_klezg { min-height: 1.5rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 2px 4px; overflow-wrap: anywhere; }
+.DiceTable_bid_klezg { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }
+.DiceTable_called_klezg { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; }
+
+.DiceTable_cups_klezg { display: grid; gap: 6px; margin-top: 10px; }
+.DiceTable_cup_klezg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.DiceTable_cupName_klezg { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+.DiceTable_dice_klezg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.DiceTable_die_klezg { width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 0.95rem; }
+/* A die that counts for the called face is filled and underlined, not only colored. */
+.DiceTable_counts_klezg { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
+
+.DiceTable_meter_klezg { display: grid; gap: 4px; margin-top: 10px; }
+.DiceTable_track_klezg { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
+.DiceTable_fill_klezg { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.DiceTable_need_klezg { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
+.DiceTable_meterText_klezg { font-size: 0.8rem; }
+.SpillwayBoard_root_1b59i { min-width: 0; }
+
+.SpillwayBoard_legend_1b59i { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
+.SpillwayBoard_key_1b59i { display: inline-flex; align-items: center; gap: 5px; }
+.SpillwayBoard_keyA_1b59i { width: 0.8rem; height: 0.8rem; background: var(--board-fill); display: inline-block; }
+.SpillwayBoard_keyB_1b59i { width: 0.8rem; height: 0.8rem; border: 2px solid var(--board-line); border-radius: 50%; display: inline-block; box-sizing: border-box; }
+.SpillwayBoard_keySilt_1b59i { width: 0.8rem; height: 0.8rem; display: inline-block; border: 1px solid var(--board-rule); background-image: repeating-linear-gradient(135deg, var(--theme-text) 0 1px, transparent 1px 4px); }
+
+/* "the board as a table": one line, the hit target at least 44px. */
+.SpillwayBoard_fold_1b59i { margin-top: 6px; }
+.SpillwayBoard_foldSummary_1b59i { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.SpillwayBoard_foldSummary_1b59i:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+
+/* Drops left, as pips beside each seat's mark (filled square, ring). */
+.SpillwayBoard_left_1b59i { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin: 0; }
+.SpillwayBoard_pips_1b59i { display: flex; gap: 3px; flex-wrap: wrap; }
+.SpillwayBoard_pip_1b59i { width: 9px; height: 9px; box-sizing: border-box; border: 1px solid var(--board-line); }
+.SpillwayBoard_pipOn_1b59i { background: var(--board-line); }
+/* The Spillway drawing. Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
+.SpillwaySvg_svg_1y0hb {
+  --s-fill: var(--anim-fill, var(--theme-focused-foreground));
+  --s-ink: var(--anim-ink, var(--theme-background));
+  --s-line: var(--anim-line, var(--theme-focused-foreground));
+  --s-rule: var(--e-rule, var(--theme-border-subdued));
+  --s-faint: var(--anim-faint, var(--theme-text));
+  --s-ease: var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1));
+  --s-pixel: var(--anim-pixel, var(--font-family-mono, monospace));
+  --s-mono: var(--font-family-mono, monospace);
+  display: block; width: 100%; height: auto; max-height: 62vh;
+}
+/* Desktop: the whole frame (band, board, step bar) fits the visible height. About 38rem is the chrome above and
+   around the board (page header, match header, stage padding, band, step bar); the board never gets under 18rem.
+   The drawing keeps its aspect ratio and is centered, so it still fills the column when there is room. */
+@media (min-width: 900px) { .SpillwaySvg_svg_1y0hb { max-height: max(18rem, calc(100dvh - 38rem)); } }
+.SpillwaySvg_ground_1y0hb { fill: var(--theme-background); }
+.SpillwaySvg_cell_1y0hb { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
+.SpillwaySvg_colNo_1y0hb { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
+.SpillwaySvg_rowNo_1y0hb { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_gate_1y0hb { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
+.SpillwaySvg_gateWord_1y0hb { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
+.SpillwaySvg_shut_1y0hb { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
+.SpillwaySvg_silt_1y0hb { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_siltBox_1y0hb { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_stoneA_1y0hb { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
+.SpillwaySvg_stoneB_1y0hb { fill: none; stroke: var(--s-line); stroke-width: 9; }
+.SpillwaySvg_n_1y0hb { font-family: var(--s-mono); font-size: 15px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_win_1y0hb { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
+.SpillwaySvg_winLine_1y0hb { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
+.SpillwaySvg_last_1y0hb { fill: none; stroke: var(--s-line); stroke-width: 3; }
+.SpillwaySvg_pulse_1y0hb { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
+
+/* Motion only when the viewer allows it (capture mode turns every animation off in dashboard.css). */
+@media (prefers-reduced-motion: no-preference) {
+  .SpillwaySvg_pulse_1y0hb { animation: SpillwaySvg_pulse_1y0hb 1.6s var(--s-ease) infinite; }
+  .SpillwaySvg_drop_1y0hb { animation: SpillwaySvg_drop_1y0hb 0.42s var(--s-ease) both; }
+  .SpillwaySvg_winLine_1y0hb { stroke-dasharray: 600; animation: SpillwaySvg_draw_1y0hb 0.7s var(--s-ease) both; }
+}
+@keyframes SpillwaySvg_pulse_1y0hb { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.34); opacity: 0; } }
+@keyframes SpillwaySvg_drop_1y0hb { from { transform: translateY(-140px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes SpillwaySvg_draw_1y0hb { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
+/* Tesseract's table: theme variables only (the board kit's), no color of its own. */
+.TesseractBoard_root_z2xx6 { max-width: 44rem; }
+
+.TesseractBoard_seats_z2xx6 { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.TesseractBoard_seat_z2xx6 { padding: 2px 8px; border: 1px solid var(--board-rule); font-size: 0.8rem; }
+.TesseractBoard_winner_z2xx6 { border-color: var(--board-line); font-weight: 700; }
+
+.TesseractBoard_round_z2xx6 { margin: 0 0 10px; }
+.TesseractBoard_bars_z2xx6 { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
+.TesseractBoard_label_z2xx6 { font-size: 0.72rem; align-self: center; opacity: 0.8; }
+.TesseractBoard_bar_z2xx6 { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }
+.TesseractBoard_fill_z2xx6 { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }
+.TesseractBoard_value_z2xx6 { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }
+
+.TesseractBoard_pushes_z2xx6 { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }
+.TesseractBoard_results_z2xx6 { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }
+/* Every color is a theme token, so the viewer follows light, vivid, dark and each tint. */
+.Graph3D_root_l77x9 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--theme-text);
+}
+.Graph3D_bar_l77x9 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.Graph3D_switch_l77x9 {
+  display: inline-flex;
+  border: 1px solid var(--theme-border);
+}
+.Graph3D_switchBtn_l77x9,
+.Graph3D_resetBtn_l77x9 {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 4px 10px;
+  min-height: 32px;
+  background: var(--theme-background);
+  color: var(--theme-text);
+  border: 0;
+  cursor: pointer;
+}
+.Graph3D_resetBtn_l77x9 {
+  border: 1px solid var(--theme-border);
+}
+.Graph3D_switchBtn_l77x9 + .Graph3D_switchBtn_l77x9 {
+  border-left: 1px solid var(--theme-border);
+}
+.Graph3D_switchBtn_l77x9[aria-pressed="true"] {
+  background: var(--anim-fill);
+  color: var(--anim-ink);
+}
+.Graph3D_switchBtn_l77x9:focus-visible,
+.Graph3D_resetBtn_l77x9:focus-visible,
+.Graph3D_stage_l77x9:focus-visible {
+  outline: 2px solid var(--theme-focused-foreground);
+  outline-offset: 2px;
+}
+.Graph3D_hint_l77x9 {
+  font-size: 0.8em;
+  color: var(--anim-faint, var(--theme-text-subdued));
+}
+.Graph3D_stage_l77x9 {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--theme-border-subdued);
+  background: var(--theme-background);
+}
+.Graph3D_svg_l77x9 {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.Graph3D_svg_l77x9:active {
+  cursor: grabbing;
+}
+.Graph3D_flat_l77x9 {
+  touch-action: pan-y;
+  cursor: default;
+}
+
+/* Edges */
+.Graph3D_edge_l77x9 {
+  fill: none;
+  stroke-linecap: round;
+  stroke: var(--anim-line);
+}
+.Graph3D_neg_l77x9 {
+  stroke: var(--theme-warning, var(--theme-text));
+  stroke-dasharray: 7 4;
+}
+.Graph3D_blocked_l77x9 {
+  stroke-dasharray: 1.5 4;
+  opacity: 0.35;
+}
+.Graph3D_dim_l77x9 {
+  opacity: 0.12;
+}
+.Graph3D_lit_l77x9 {
+  opacity: 1;
+}
+/* Flow: a dash that travels along the edge (moving) or a soft wider underlay (still). */
+.Graph3D_flowStill_l77x9 {
+  fill: none;
+  stroke: var(--anim-tint, var(--anim-line));
+  stroke-linecap: round;
+  opacity: 0.28;
+  pointer-events: none;
+}
+.Graph3D_pulse_l77x9 {
+  fill: none;
+  stroke: var(--theme-focused-foreground);
+  stroke-linecap: round;
+  stroke-dasharray: 2 14;
+  pointer-events: none;
+  animation: Graph3D_flow_l77x9 1.2s linear infinite;
+}
+@keyframes Graph3D_flow_l77x9 {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .Graph3D_pulse_l77x9 {
+    animation: none;
+  }
+}
+
+/* Nodes */
+.Graph3D_dot_l77x9 {
+  fill: color-mix(in srgb, var(--anim-line) var(--mix, 50%), var(--theme-background));
+  stroke: var(--anim-line);
+  stroke-width: 1.2;
+}
+.Graph3D_dotNeg_l77x9 {
+  fill: color-mix(in srgb, var(--theme-warning, var(--theme-text)) var(--mix, 50%), var(--theme-background));
+  stroke: var(--theme-warning, var(--theme-text));
+}
+.Graph3D_hit_l77x9 {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 3;
+  cursor: pointer;
+  outline: none;
+}
+.Graph3D_hit_l77x9:focus-visible {
+  stroke: var(--theme-focused-foreground);
+  stroke-width: 3;
+}
+.Graph3D_picked_l77x9 {
+  stroke: var(--theme-text);
+  stroke-width: 2;
+}
+.Graph3D_label_l77x9 {
+  fill: var(--theme-text);
+  font-size: 9px;
+  paint-order: stroke;
+  stroke: var(--theme-background);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+.Graph3D_layerTag_l77x9 {
+  fill: var(--anim-faint, var(--theme-text-subdued));
+  font-size: 9px;
+  text-anchor: middle;
+}
+
+/* Decor: a shaded solid, its edges, the corners and a mix or target drawn over it. Theme tokens only. */
+.Graph3D_decorFace_l77x9 {
+  fill: var(--anim-fill, var(--theme-focused-foreground));
+  fill-opacity: 0.1;
+  stroke: none;
+}
+.Graph3D_decorLine_l77x9 {
+  stroke: var(--anim-line, var(--theme-text));
+  stroke-opacity: 0.55;
+  stroke-linecap: round;
+  fill: none;
+}
+.Graph3D_decorDashed_l77x9 {
+  stroke-dasharray: 3 4;
+}
+.Graph3D_decorDot_l77x9 {
+  fill: var(--theme-text);
+  stroke: var(--theme-background);
+  stroke-width: 1.5;
+}
+.Graph3D_decorRing_l77x9 {
+  fill: none;
+  stroke: var(--theme-text);
+  stroke-width: 2;
+}
+.Graph3D_decorCorner_l77x9 {
+  fill: var(--theme-background);
+  stroke: var(--anim-line, var(--theme-text));
+  stroke-width: 1.2;
+}
+.EdgeTable_wrap_ejjvb {
+  overflow-x: auto;
+  max-height: 70vh;
+  border: 1px solid var(--theme-border-subdued);
+  background: var(--theme-background);
+}
+.EdgeTable_table_ejjvb {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85em;
+  color: var(--theme-text);
+}
+.EdgeTable_table_ejjvb caption {
+  text-align: left;
+  padding: 6px 8px;
+  color: var(--anim-faint, var(--theme-text-subdued));
+}
+.EdgeTable_table_ejjvb th,
+.EdgeTable_table_ejjvb td {
+  padding: 4px 8px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--theme-border-subdued);
+}
+.EdgeTable_table_ejjvb th {
+  position: sticky;
+  top: 0;
+  background: var(--theme-background);
+}
+.EdgeTable_num_ejjvb {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.EdgeTable_row_ejjvb[data-picked="true"] {
+  background: var(--anim-fill);
+  color: var(--anim-ink);
+}
+/* Theme tokens only: light, dark and every look (Pixel, Serif, Type, ink) follow them. */
+.TesseractPanel_root_135rs { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--theme-text); max-width: 44rem; margin-bottom: 12px; }
+.TesseractPanel_note_135rs { margin: 0; font-size: 0.8rem; line-height: 1.5; }
+.TesseractPanel_controls_135rs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.TesseractPanel_seg_135rs { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--theme-border); }
+.TesseractPanel_segBtn_135rs { font: inherit; font-size: 0.8rem; padding: 4px 10px; min-height: 32px; background: var(--theme-background); color: var(--theme-text); border: 0; cursor: pointer; }
+.TesseractPanel_segBtn_135rs + .TesseractPanel_segBtn_135rs { border-left: 1px solid var(--theme-border); }
+.TesseractPanel_segBtn_135rs[aria-pressed="true"] { background: var(--anim-fill); color: var(--anim-ink); }
+.TesseractPanel_segBtn_135rs:focus-visible, .TesseractPanel_field_135rs select:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.TesseractPanel_field_135rs { font-size: 0.8rem; }
+.TesseractPanel_field_135rs select { font: inherit; color: var(--theme-text); background: var(--theme-background); border: 1px solid var(--theme-border); min-height: 32px; }
+
+.TesseractPanel_bars_135rs { display: flex; flex-direction: column; gap: 4px; }
+.TesseractPanel_barRow_135rs { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 3.6rem; gap: 6px; align-items: center; font-size: 0.8rem; }
+.TesseractPanel_barLabel_135rs { font-weight: 700; }
+.TesseractPanel_bar_135rs { position: relative; display: block; height: 1.1rem; border: 1px solid var(--theme-border-subdued); overflow: visible; }
+.TesseractPanel_fill_135rs { position: absolute; inset: 0 auto 0 0; background: var(--anim-fill, var(--theme-focused-foreground)); opacity: 0.55; }
+.TesseractPanel_tick_135rs { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--theme-text); }
+.TesseractPanel_barValue_135rs { text-align: right; font-variant-numeric: tabular-nums; }
+.TesseractPanel_dist_135rs { margin: 0; font-size: 0.78rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+.TesseractPanel_tableWrap_135rs { overflow-x: auto; max-height: 70vh; border: 1px solid var(--theme-border-subdued); background: var(--theme-background); }
+.TesseractPanel_table_135rs { border-collapse: collapse; width: 100%; font-size: 0.8rem; color: var(--theme-text); }
+.TesseractPanel_table_135rs caption { text-align: left; padding: 6px 8px; color: var(--anim-faint, var(--theme-text-subdued)); }
+.TesseractPanel_table_135rs th, .TesseractPanel_table_135rs td { padding: 3px 8px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--theme-border-subdued); font-weight: 400; }
+.TesseractPanel_table_135rs thead th { position: sticky; top: 0; background: var(--theme-background); font-weight: 700; }
+.TesseractPanel_table_135rs tbody th { font-weight: 700; }
+.TesseractPanel_table_135rs tr[data-dark="true"] td, .TesseractPanel_table_135rs tr[data-dark="true"] th { font-style: italic; }
+.TesseractPanel_num_135rs { text-align: right !important; font-variant-numeric: tabular-nums; }
+.TesseractPanel_caption_135rs { margin: 0; font-size: 0.72rem; line-height: 1.5; opacity: 0.85; }
+
+/* In the replay frame: the figure is the hero, so it goes first; the round comes from the frame step bar. */
+.TesseractPanel_framed_135rs { max-width: none; margin-bottom: 0; }
+.TesseractPanel_framed_135rs .TesseractPanel_graph_135rs { order: -1; }
+.TesseractPanel_framed_135rs .TesseractPanel_practice_135rs { order: -2; }
+.TesseractPanel_how_135rs { margin: 0; }
+.TesseractPanel_howSummary_135rs { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.TesseractPanel_howSummary_135rs:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+@media (min-width: 900px) { .TesseractPanel_framed_135rs .TesseractPanel_graph_135rs svg { max-height: max(18rem, calc(100dvh - 38rem)); } }
+/* The few global rules the Arena's boards take from dashboard.css, and this page's own step-through. */
+/* The page is dark (replay_files/page.css): the theme tokens the boards read, set on the boards' own box, never on the page. */
+.pb {
+  --theme-background: #0c0f0c; --theme-text: #e6efe6; --theme-text-subdued: #9aa89a; --theme-border: #2a352a;
+  --theme-border-subdued: #2a352a; --theme-focused-foreground: #2ae13f; --theme-warning: #f5c518;
+  --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --e-rule: #2a352a;
+  color: var(--theme-text); font-family: var(--font-family-mono);
+}
+.pb *, .pb *::before, .pb *::after { box-sizing: border-box; }
+.e-dim { opacity: 0.5; }
+.e-faint { opacity: 0.35; }
+.e-arena-slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.e-arena-slot { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--e-rule); min-width: 0; }
+.e-arena-slot__who { min-width: 8ch; }
+.e-arena-move { font-variant-numeric: tabular-nums; font-family: var(--font-family-mono); }
+.e-arena-sealed { opacity: 0.6; font-family: var(--font-family-mono); }
+.e-arena-slot.is-revealed .e-arena-move { color: var(--theme-focused-foreground); }
+.e-arena-past { margin-top: 8px; }
+.pb { display: grid; gap: 10px; min-width: 0; }
+.pb-stage { min-width: 0; padding: 10px; border: 1px solid var(--e-rule); overflow-x: auto; }
+.pb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pb-bar input[type="range"] { flex: 1 1 8rem; accent-color: var(--theme-focused-foreground); }
+.pb-bar button, .pb-steps button { font: inherit; color: inherit; background: var(--theme-background); border: 1px solid var(--theme-border); padding: 6px 12px; min-height: 36px; cursor: pointer; }
+.pb-bar button:disabled { opacity: 0.4; cursor: default; }
+.pb-bar button:focus-visible, .pb-steps button:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+.pb-count, .pb-note { font-size: 0.8rem; opacity: 0.7; margin: 0; }
+.pb-step { margin: 0; overflow-wrap: anywhere; }
+.pb-said { margin: 0; padding: 6px 12px; border-left: 3px solid var(--theme-focused-foreground); overflow-wrap: anywhere; }
+.pb-said p, .pb-talk li { margin: 2px 0; }
+.pb-steps { list-style: none; margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; display: grid; gap: 2px; }
+.pb-steps button { width: 100%; text-align: left; border-color: transparent; min-height: 28px; padding: 3px 8px; }
+.pb-steps button.on { border-color: var(--theme-focused-foreground); color: var(--theme-focused-foreground); }
+.pb-talk ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+/*$vite$:1*/

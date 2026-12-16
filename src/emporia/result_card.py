@@ -79,7 +79,8 @@ def read_record(get: Get, game_id: str) -> dict[str, Any]:
         return {"error": "the relay's answer for that game cannot be read"}
     if session.get("status") != "completed":
         return {"error": f"that game is not finished (status {str(session.get('status'))[:20]!r}): a card is made "
-                         "of a finished game"}
+                         "of a finished game",
+                "live": session.get("status") in ("active", "waiting")}
     module = str(session.get("module_type") or "")
     # the export lists games that ended AFTER `since`, compared as text: a time without its last character is
     # just before it. The time the game was made is the wider second look (a row touched since it ended).

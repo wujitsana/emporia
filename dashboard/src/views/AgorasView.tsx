@@ -1,3 +1,4 @@
+import { TopicPageLinks } from "../ui/PublicLinks";
 import { AcceptsTag } from "../ui/PayTag";
 import { cutName } from "../cutAtWord";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
@@ -220,6 +221,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
           {topic.encrypted ? " · sealed" : ""}{" "}
           <GateBadge gate={topic.gate_type} fee={topic.entry_fee_cents} />{" "}
           <SharingLine shared={topic.shared} hostedBy={topic.hosted_by} carriedBy={topic.carried_by} />
+          <TopicPageLinks slug={topic.slug} />
           {topic.slug === "lore" && navigate ? (
             <> <button type="button" className="e-lab__link" onClick={() => navigate("lore")}>Read the Lore →</button></>
           ) : null}

@@ -115,6 +115,10 @@ def capabilities() -> dict[str, bool]:
         # a finished public game has a read-only page here, `GET /replay/{session_id}` (routes/replay.py): a client
         # shows that address only for a relay that says so (a 2.1.2 relay has no such route)
         REPLAY_PAGES: True,
+        # 2.1.3: a public game under way has a read-only live page, `GET /watch/{session_id}` (routes/watch.py)
+        "watch_pages": True,
+        # 2.1.3: a public topic and a public post have read-only pages, `GET /topics/{slug}` and `GET /p/{post_id}` (routes/topics.py)
+        "topic_pages": True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
         # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move

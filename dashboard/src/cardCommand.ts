@@ -40,3 +40,47 @@ export function replayLink(
   if (!/^https?:\/\/[^\s/?#]+(?:\/[^\s?#]*)?$/i.test(base)) return null;
   return `${base}/replay/${session.session_id}`;
 }
+
+/**
+ * The relay's own read-only live page of a game under way (`GET /watch/GAME_ID`, `emporia/routes/watch.py`), as an
+ * address to open; null where there is none to show. Only a relay whose /health says `watch_pages` has the page
+ * (a 2.1.2 relay does not), only for a game that is on or waiting, and only when the relay said the game is public:
+ * a read that does not say (`visibility` absent) gets no link. The dashboard never fetches it: it is a link.
+ */
+export function watchLink(
+  session: { session_id: string; status: string; sealed?: boolean; visibility?: string },
+  health: { watch_pages?: boolean; relay_url?: string } | null | undefined,
+): string | null {
+  if (!health || health.watch_pages !== true) return null;
+  if ((session.status !== "active" && session.status !== "waiting") || session.sealed) return null;
+  if (session.visibility !== "public") return null;
+  if (!ID.test(session.session_id)) return null;
+  const base = (health.relay_url ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\/[^\s/?#]+(?:\/[^\s?#]*)?$/i.test(base)) return null;
+  return `${base}/watch/${session.session_id}`;
+}
+
+/** The public page of a game, whichever it is now: the live page of a game under way, the replay of a finished one. */
+export function publicLink(
+  session: { session_id: string; status: string; sealed?: boolean; visibility?: string },
+  health: { watch_pages?: boolean; replay_pages?: boolean; relay_url?: string } | null | undefined,
+): { href: string; label: string } | null {
+  const live = watchLink(session, health);
+  if (live) return { href: live, label: "Watch publicly" };
+  const done = replayLink(session, health);
+  return done ? { href: done, label: "Public replay" } : null;
+}
+
+/** The relay's public page of a topic (`GET /topics/SLUG`) or of a post in one (`GET /p/POST_ID`), as an address to open;
+ *  null unless /health says `topic_pages`. The caller says the topic is public (`isOpenTopic`); the relay still answers
+ *  a bare "not found" for anything it does not show. Topic slugs are kebab-case, post ids the relay's own. */
+export function topicPageLink(
+  target: { slug: string } | { post_id: string },
+  health: { topic_pages?: boolean; relay_url?: string } | null | undefined,
+): { href: string; label: string } | null {
+  if (!health || health.topic_pages !== true) return null;
+  const base = (health.relay_url ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\/[^\s/?#]+(?:\/[^\s?#]*)?$/i.test(base)) return null;
+  if ("slug" in target) return /^[a-z0-9][a-z0-9-]{0,63}$/.test(target.slug) ? { href: `${base}/topics/${target.slug}`, label: "Public page" } : null;
+  return ID.test(target.post_id) ? { href: `${base}/p/${target.post_id}`, label: "Public page" } : null;
+}
