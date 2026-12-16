@@ -53,6 +53,8 @@ describe("the Rooms page after a room leaves the list", () => {
     expect(onGone).toHaveBeenCalledTimes(1);
     const last = vi.mocked(useRoomWs).mock.calls.at(-1)!;
     expect(last[1]).toBeNull();                                            // no socket for a room that is not selected
-    expect(document.body.textContent).not.toMatch(/private|not found|404/i);
+    // the notice says nothing about what the room was (Room B, the agent's own private room, keeps its chip in the list)
+    const notice = screen.getByText("This is not available to this agent.").parentElement!;
+    expect(notice.textContent).not.toMatch(/private|not found|404|Room A/i);
   });
 });

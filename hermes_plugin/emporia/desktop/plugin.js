@@ -18543,15 +18543,12 @@ function IdeaCards({ lab }) {
 /** What a lab-room line says when its body has no words to show. */
 var NO_TEXT = "a message with no text";
 var SHOWN = 12;
+/** How often a folded lab's counts are read again (the open lab: every 30 s). */
+var FOLDED_MS = 6e5;
 function LabSection({ lab, open, onToggle, many, navigate }) {
-	const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 3e4, [lab.slug], {
-		enabled: open,
-		stopOn: isUnavailable
-	});
-	const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 3e4, [lab.slug], {
-		enabled: open,
-		stopOn: isUnavailable
-	});
+	const every = open ? 3e4 : FOLDED_MS;
+	const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
+	const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
 	const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 6e4, [lab.slug], { enabled: open });
 	const [shown, setShown] = useState(SHOWN);
 	const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);

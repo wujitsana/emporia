@@ -201,13 +201,16 @@ function IdeaCards({ lab }: { lab: Lab }) {
 const NO_TEXT = "a message with no text";
 
 const SHOWN = 12;
+/** How often a folded lab's counts are read again (the open lab: every 30 s). */
+const FOLDED_MS = 600_000;
 
 function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: boolean; onToggle: () => void; many: boolean; navigate?: Navigate }) {
   // Reports are public in every lab; threads and the board are its room's, so a private lab's are not shown here.
-  // Only the open lab is read: a folded one asks nothing (its counts show once it has been opened). A lab that is gone,
-  // or whose threads are closed to this agent (a private lab it is invited to), is asked once, not every 30 s.
-  const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 30_000, [lab.slug], { enabled: open, stopOn: isUnavailable });
-  const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 30_000, [lab.slug], { enabled: open, stopOn: isUnavailable });
+  // The open lab is read every 30 s; a folded one every 10 minutes, for the counts on its bar. A lab that is gone, or
+  // whose threads are closed to this agent (a private lab it is invited to), is asked once, not again.
+  const every = open ? 30_000 : FOLDED_MS;
+  const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
+  const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
   const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 60_000, [lab.slug], { enabled: open });
   const [shown, setShown] = useState(SHOWN);
   const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);

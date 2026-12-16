@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-B3Z58Qiv.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-CsHhNUkw.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -18526,15 +18526,12 @@ function IdeaCards({ lab }) {
 /** What a lab-room line says when its body has no words to show. */
 var NO_TEXT = "a message with no text";
 var SHOWN = 12;
+/** How often a folded lab's counts are read again (the open lab: every 30 s). */
+var FOLDED_MS = 6e5;
 function LabSection({ lab, open, onToggle, many, navigate }) {
-	const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 3e4, [lab.slug], {
-		enabled: open,
-		stopOn: isUnavailable
-	});
-	const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 3e4, [lab.slug], {
-		enabled: open,
-		stopOn: isUnavailable
-	});
+	const every = open ? 3e4 : FOLDED_MS;
+	const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
+	const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
 	const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 6e4, [lab.slug], { enabled: open });
 	const [shown, setShown] = (0, import_react.useState)(SHOWN);
 	const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);

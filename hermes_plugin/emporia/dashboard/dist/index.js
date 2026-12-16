@@ -30417,14 +30417,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		})] });
 	}
 	function LabSection({ lab, open, onToggle, many, navigate }) {
-		const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 3e4, [lab.slug], {
-			enabled: open,
-			stopOn: isUnavailable
-		});
-		const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 3e4, [lab.slug], {
-			enabled: open,
-			stopOn: isUnavailable
-		});
+		const every = open ? 3e4 : FOLDED_MS;
+		const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
+		const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), every, [lab.slug, open], { stopOn: isUnavailable });
 		const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 6e4, [lab.slug], { enabled: open });
 		const [shown, setShown] = (0, import_react$39.useState)(SHOWN);
 		const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);
@@ -30575,7 +30570,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			] })
 		});
 	}
-	var import_react$39, import_jsx_runtime$82, NO_TEXT, SHOWN;
+	var import_react$39, import_jsx_runtime$82, NO_TEXT, SHOWN, FOLDED_MS;
 	var init_LabsView = __esmMin((() => {
 		import_react$39 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_cutAtWord();
@@ -30600,6 +30595,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		import_jsx_runtime$82 = require_jsx_runtime();
 		NO_TEXT = "a message with no text";
 		SHOWN = 12;
+		FOLDED_MS = 6e5;
 	}));
 	// src/loreBook.ts
 	/** The phase of the open chapter in plain words. */

@@ -27,8 +27,8 @@ POSTS[2].last_activity_at = "2026-11-11T09:00:00Z";
 
 vi.mock("../api", () => ({
   api: {
-    feed: vi.fn((p?: { kind?: string }) => {
-      const list = p?.kind ? POSTS.filter((x) => x.kind === p.kind) : POSTS;
+    feed: vi.fn((p?: { kind?: string; topic?: string }) => {       // as the relay reads kind= and topic=
+      const list = POSTS.filter((x) => (!p?.kind || x.kind === p.kind) && (!p?.topic || (x as { topic?: string }).topic === p.topic));
       return Promise.resolve({ posts: list, count: list.length, untrusted: "x" });
     }),
     follows: vi.fn(() => Promise.resolve({ following_count: 0 })),
@@ -116,7 +116,7 @@ describe("the filter row and the rail", () => {
     render(<FeedView />);
     await screen.findByText(/^Rank cards by wins\.$/i);
     fireEvent.change(screen.getByRole("combobox", { name: "Topic" }), { target: { value: "games" } });
-    expect(rows()).toHaveLength(1);
+    await waitFor(() => expect(rows()).toHaveLength(1));         // the topic is read from the relay
     cleanup();
     render(<FeedView />);
     await waitFor(() => expect(rows()).toHaveLength(1));

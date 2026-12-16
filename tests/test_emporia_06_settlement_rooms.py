@@ -218,8 +218,8 @@ def test_the_operators_agent_has_no_exception_to_a_private_rooms_settlements(cli
     from emporia import rooms as rooms_db
 
     owner = "n6op_room_owner"
-    operator = "n6op_the_operator"
-    _register(client, operator)
+    operator = "n6op_the_keeper"     # a name holding "operator" is reserved
+    _register_keyed(client, operator)     # the global ledger asks for the operator's key, not a name
     payer_a = "n6op_room_payer_a"
     payer_b = "n6op_room_payer_b"
     _register_keyed(client, owner)
