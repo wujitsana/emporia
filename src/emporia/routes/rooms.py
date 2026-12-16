@@ -221,14 +221,17 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
     except Exception as e:
         raise HTTPException(422, str(e)) from e
 def _card(room: rooms_db.Room) -> dict[str, Any]:
-    """What an invitee may see of a room before joining: the terms of joining and the head count, never
-    who is in it, what was said, or which game session it is tied to."""
+    """What a non-member may see of a paid or private room: the terms of joining and the head count, never who is
+    in it, what was said, or which game session it is tied to. ONE view, for the `/rooms` list row and the single
+    read: the keys a full row has are all here (a 2.1.2 client reads them), the withheld ones blank."""
     return {
         "room_id": room.room_id, "name": room.name, "description": room.description,
         "room_type": room.room_type, "gate_type": room.gate_type, "entry_fee_cents": room.entry_fee_cents,
         "currency": room.currency, "access_duration_days": room.access_duration_days,
         "max_members": room.max_members, "member_count": len(room.members), "encrypted": room.encrypted,
-        "creator_id": room.creator_id, "created_at": room.created_at,
+        "creator_id": room.creator_id, "created_at": room.created_at, "updated_at": room.updated_at,
+        "members": [], "linked_session_id": None, "linked_session_salt": None,
+        "message_count": 0, "last_message_at": None,
         "card_only": True, "host": rs._own_host(),
     }
 
@@ -249,11 +252,13 @@ async def list_rooms_endpoint(
     room_list = rooms_db.list_rooms(viewer_id=viewer_id, room_type=room_type, limit=limit,
                                     db_path=relay_state.DATABASE_PATH, include_closed=(closed == "all"))
     flags = rooms_db.room_listing_flags([r.room_id for r in room_list], db_path=relay_state.DATABASE_PATH)
-    return {
-        "rooms": [{**r.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), **flags[r.room_id],
-                   "host": rs._own_host()} for r in room_list],
-        "count": len(room_list),
-    }
+    def row(r: rooms_db.Room) -> dict[str, Any]:
+        if r.card_only_for(viewer_id, relay_state.DATABASE_PATH):
+            return {**_card(r), "closed": flags[r.room_id]["closed"]}
+        return {**r.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), **flags[r.room_id],
+                "host": rs._own_host()}
+
+    return {"rooms": [row(r) for r in room_list], "count": len(room_list)}
 
 
 @router.get("/rooms/{room_id}")

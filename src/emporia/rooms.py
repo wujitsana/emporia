@@ -163,17 +163,21 @@ class Room:
         # which disclosed the full roster to a private paid room's member
         # even after their entitlement expired (see _access_active()'s
         # docstring, the module-level function this delegates to).
-        is_active = viewer_id is not None and _access_active(
-            self.room_id, self.gate_type, self.creator_id, self.members,
-            viewer_id, db_path=db_path,
-        )
         # A paid room's roster is who paid: for members only, public or private (a public paid room is listed
         # to everyone by its terms and head count, as its pointer post shows it).
-        if (self.room_type == "private" or self.gate_type == "paid") and not is_active:
+        if self.card_only_for(viewer_id, db_path):
             d["members"] = []
             d["member_count"] = len(self.members)
             d["encrypted"] = self.encrypted
         return d
+
+    def card_only_for(self, viewer_id: str | None, db_path: Path | None = None) -> bool:
+        """Whether `viewer_id` is shown this room's card only: a private or paid room it has no active access to.
+        The one test the list row and the single read share."""
+        if not (self.room_type == "private" or self.gate_type == "paid"):
+            return False
+        return not (viewer_id is not None and _access_active(
+            self.room_id, self.gate_type, self.creator_id, self.members, viewer_id, db_path=db_path))
 
 
 @dataclass(frozen=True)

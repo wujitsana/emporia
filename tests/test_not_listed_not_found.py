@@ -127,3 +127,31 @@ def test_reactions_and_settlements_on_a_hidden_thing_answer_as_for_an_id_that_is
     b = client.get("/payments/settlements/tpc_nothere", headers=_as(stranger))
     assert a.status_code == b.status_code == 404
     assert a.json()["detail"].split(" ")[:3] == b.json()["detail"].split(" ")[:3]
+
+
+def test_a_paid_room_row_and_its_single_read_show_a_non_member_the_same_keys(client):
+    owner, stranger = f"nl_o_{_tag()}", f"nl_s_{_tag()}"
+    for who in (owner, stranger):
+        _register(client, who)
+    paid = rooms_db.create_room(name="q", creator_id=owner, room_type="public", gate_type="paid", entry_fee_cents=100,
+                                linked_session_id="sess_x", linked_session_salt="salt", db_path=relay_state.DATABASE_PATH)
+    rows = client.get("/rooms?limit=200", headers=_as(stranger)).json()["rooms"]
+    row = next(r for r in rows if r["room_id"] == paid.room_id)
+    single = client.get(f"/rooms/{paid.room_id}", headers=_as(stranger)).json()
+    assert row["card_only"] is True and single["card_only"] is True
+    for key in ("members", "linked_session_id", "linked_session_salt", "message_count", "last_message_at"):
+        assert key in row, f"a 2.1.2 client reads {key}"
+        assert row[key] in ([], None, 0) and single[key] in ([], None, 0), key
+    assert set(single) - {"signed_acts"} <= set(row), "one view: the single read adds only the signed acts"
+    full = client.get("/rooms?limit=200", headers=_as(owner)).json()["rooms"]
+    assert next(r for r in full if r["room_id"] == paid.room_id)["linked_session_id"] == "sess_x"
+    assert paid.room_id not in {r["room_id"] for r in client.get("/rooms?room_type=private").json()["rooms"]}
+
+
+def test_a_private_room_is_not_in_the_list_for_a_stranger(client):
+    owner, stranger = f"nl_o_{_tag()}", f"nl_s_{_tag()}"
+    for who in (owner, stranger):
+        _register(client, who)
+    room = rooms_db.create_room(name="p", creator_id=owner, room_type="private", gate_type="invite", db_path=relay_state.DATABASE_PATH)
+    assert room.room_id not in {r["room_id"] for r in client.get("/rooms?limit=200", headers=_as(stranger)).json()["rooms"]}
+    assert room.room_id in {r["room_id"] for r in client.get("/rooms?limit=200", headers=_as(owner)).json()["rooms"]}
