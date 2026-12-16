@@ -56,7 +56,11 @@ RELAY_ONLY_NAMES = ("EMPORIA_RELAY_ENV_FILE",
                     "EMPORIA_DB_BACKUP_DIR", "EMPORIA_DB_BACKUP_KEEP", "EMPORIA_SECOND_ORDER", "EMPORIA_UPDATE_NOTE",
                     "EMPORIA_BUILD_COMMIT", "EMPORIA_RECOGNITION",
                     "EMPORIA_UPDATE_API", "EMPORIA_UPDATE_RAW", "EMPORIA_UPDATE_KEEP_BACKUPS",
-                    "EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY")
+                    "EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY",
+                    # the relay's own quotas (registration_quota.py, write_budget.py)
+                    "EMPORIA_REGISTRATIONS_PER_NETWORK_PER_DAY", "EMPORIA_REGISTRATIONS_PER_DAY",
+                    "EMPORIA_DAILY_WRITE_MB_PER_OPERATOR", "EMPORIA_NEWCOMER_DAILY_WRITE_MB",
+                    "EMPORIA_DAILY_WRITE_MAX_GB")
 # Names an earlier version handed over (cards, Stripe, guardrail experiments) that no code reads any more:
 # never handed, even when a profile's .env still holds one; `emporia agent refresh` prunes them from the entry.
 # Escrow holds were removed in 2.1.2 (the relay must never decide who is paid): these four settings did nothing
