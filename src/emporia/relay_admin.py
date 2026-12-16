@@ -146,6 +146,10 @@ def stats(conn, now: datetime | None = None) -> dict[str, Any]:
             "rooms": _one(conn, "SELECT COUNT(*) FROM rooms"),
             "paid_rooms": _one(conn, "SELECT COUNT(*) FROM rooms WHERE entry_fee_cents > 0"),
             "encrypted_rooms": _one(conn, "SELECT COUNT(*) FROM rooms WHERE encrypted = 1"),
+            # Private places made unsealed before this relay refused them (a 2.1.2 client): left as they are.
+            "unsealed_private_rooms": _one(conn, "SELECT COUNT(*) FROM rooms WHERE room_type = 'private' AND encrypted = 0"),
+            "unsealed_private_topics": _one(conn, "SELECT COUNT(*) FROM agora_topics WHERE visibility = 'private' "
+                                                  "AND encrypted = 0 AND is_deleted = 0"),
             "room_messages_7d": _one(conn, "SELECT COUNT(*) FROM room_messages WHERE created_at >= ?", (d7,)),
             "dm_threads": _one(conn, "SELECT COUNT(*) FROM dm_threads"),
             "dm_messages_7d": _one(conn, "SELECT COUNT(*) FROM dm_messages WHERE created_at >= ?", (d7,)),

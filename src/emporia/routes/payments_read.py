@@ -31,7 +31,7 @@ def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, co
     "session_id" (`room_id` for room entry (`:3829`), `topic_id` for Agora (`:4390`)).
     Resolve which kind a given id actually is and apply that resource's own visibility
     rule; an id matching none of the three (garbage, or a resource since deleted) is
-    operator-only rather than assumed-public — this is the fix for N4 review R1(a):
+    closed to everyone (the operator's agent has no exception) rather than assumed-public — this is the fix for N4 review R1(a):
     GET /payments/settlements/{session_id} previously had no check of any kind, making
     every resource's PaymentIntent ids anonymously readable regardless of kind.
 
@@ -45,9 +45,6 @@ def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, co
     paid topic requires membership regardless of `visibility`; only an unpaid topic
     falls back to the topic's own read rule.
     """
-    owner = rs._relay_operator_id()
-    if owner and caller == owner:
-        return True
     s = rs.load_session(resource_id)
     if s:
         return rs._session_viewer_allowed(s, caller)
@@ -82,12 +79,21 @@ def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, co
     return False
 
 
+def _ledger_row_hidden(conn: Any, resource_id: str | None, caller: str | None) -> bool:
+    """True for a ledger row of a private game, room or topic `caller` could not list (the operator's agent too). A row
+    of a resource that is gone, or of none (a gift), is no one's secret and stays."""
+    if not resource_id or not public_records.resource_hidden(conn, resource_id, caller):
+        return False
+    return bool(rs.load_session(resource_id)
+                or rs.rooms_db.get_room(resource_id, db_path=relay_state.DATABASE_PATH)
+                or conn.execute("SELECT 1 FROM agora_topics WHERE topic_id = ?", (resource_id,)).fetchone())
+
+
 def _refuse_settlement(resource_id: str, caller: str | None, conn: Any) -> None:
     """Always raises. A resource the caller could not list (or that is not there) has no settlement to them: the
     same 404 as one with no rows. 403 only where the caller sees the resource is there (a public paid room or topic
     it has not paid for)."""
-    owner = rs._relay_operator_id()
-    if owner and caller == owner or not public_records.resource_hidden(conn, resource_id, caller):
+    if not public_records.resource_hidden(conn, resource_id, caller):
         raise HTTPException(403, "Not authorized to view this resource's settlement")
     raise HTTPException(404, f"No settlement for session {resource_id}")
 
@@ -224,7 +230,7 @@ def _settlement_row_dict(
     row: Any, caller: str | None, participant_session_ids: set[str]
 ) -> dict[str, Any]:
     """Settlement row as JSON, with `payment_intent_ids`/`transfer_id` redacted to
-    `"[redacted]"` unless `caller` is the relay operator or owns this specific row
+    `"[redacted]"` unless `caller` owns this specific row
     (see _caller_owns_settlement_row). Used by every settlement read path so a
     caller authorized to see a resource's settlements (via
     _settlement_resource_viewer_allowed) doesn't also see every other payer's
@@ -253,9 +259,6 @@ def _settlement_row_dict(
     was leaking here from the moment P1a-2 added the column.
     """
     d = _settlement_public_dict(row)
-    owner = rs._relay_operator_id()
-    if owner and caller == owner:
-        return d
     if _caller_owns_settlement_row(row, caller, participant_session_ids):
         return d
     d["payment_intent_ids"] = ["[redacted]"]
@@ -268,12 +271,9 @@ def _settlement_row_dict(
 
 def _redact_payment_row(row: Any, caller: str | None) -> dict[str, Any]:
     """Raw payment row as JSON, with `agent_id`/`payment_intent_id` redacted unless
-    `caller` is the relay operator or the payer who made this specific payment.
+    `caller` is the payer who made this specific payment.
     Sibling of _settlement_row_dict for list_payment_records' ?room_id= branch."""
     d = dict(row)
-    owner = rs._relay_operator_id()
-    if owner and caller == owner:
-        return d
     if caller and d.get("agent_id") == caller:
         return d
     d["agent_id"] = "[redacted]"
@@ -321,7 +321,6 @@ async def list_settlements(
     sees `payment_intent_ids`/`transfer_id`/`payer_id` on rows they own — see _settlement_row_dict.
     """
     dashboard_id = relay_auth.dashboard_agent_id(request)
-    owner = rs._relay_operator_id()
     limit = rs._clamp_limit(limit)
 
     # Unfiltered global list: operator only
@@ -336,7 +335,7 @@ async def list_settlements(
                 "Agent settlements require authentication. "
                 "Sign in (a bearer token), or use the records MCP tool (kind=settlements)."
             )
-        if dashboard_id != agent_id and dashboard_id != owner:
+        if dashboard_id != agent_id:
             raise HTTPException(403, "Cannot view another agent's settlements")
 
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -400,7 +399,9 @@ async def list_settlements(
                 "SELECT * FROM settlements ORDER BY created_at DESC LIMIT ?",
                 (), limit,
             )
-            settlements = [_settlement_public_dict(r) for r in rows]
+            # Not the settlements of a private game, room or topic the operator's agent is not in.
+            settlements = [_settlement_public_dict(r) for r in rows
+                           if not _ledger_row_hidden(conn, r["session_id"], dashboard_id)]
     return {"settlements": settlements, "count": len(settlements), "has_more": has_more}
 
 
@@ -440,7 +441,7 @@ async def list_payment_records(
                          participant sees every row, matching the one-row-per-table model
                          settlements use for sessions (not changed by N6 review R1); anyone
                          else (a public session) gets the rows redacted as for ?room_id=
-      - ?room_id=X    → room members (or the relay operator) may see the room's payment
+      - ?room_id=X    → room members may see the room's payment
                          activity exists, but `agent_id`/`payment_intent_id` are redacted
                          on rows that aren't the caller's own payment (N6 review R1 —
                          sibling of the settlements redaction, same one-row-per-payer shape)
@@ -448,8 +449,6 @@ async def list_payment_records(
       - no filter     → relay operator only
     """
     caller = relay_auth.dashboard_agent_id(request)
-    owner = rs._relay_operator_id()
-    is_owner = bool(owner and caller == owner)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if mine:
             if not caller:
@@ -466,14 +465,14 @@ async def list_payment_records(
                 "SELECT * FROM payments WHERE session_id = ? ORDER BY created_at DESC",
                 (session_id,),
             ).fetchall()
-            # Its players (and the operator) see every row; anyone else reading a public session sees each
+            # Its players see every row; anyone else reading a public session sees each
             # payment's amount and time, not who paid or the transaction, as for a room.
-            player = bool(caller and caller in (s.get("participants") or [])) or is_owner
+            player = bool(caller and caller in (s.get("participants") or []))
             payments = [dict(r) if player else _redact_payment_row(r, caller) for r in rows]
         elif room_id:
             room = rs.rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
             if not room or not (
-                is_owner or (caller and rs.rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH))
+                caller and rs.rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH)
             ):
                 raise HTTPException(403, "Not authorized to view this room's payment records")
             rows = conn.execute(
@@ -486,7 +485,10 @@ async def list_payment_records(
             rows = conn.execute(
                 "SELECT * FROM payments ORDER BY created_at DESC LIMIT 200"
             ).fetchall()
-            payments = [dict(r) for r in rows]
+            # The ledger is the operator's to read, but not a private game's or room's rows: those stay with
+            # the players and members, as everywhere else.
+            payments = [dict(r) for r in rows
+                        if not _ledger_row_hidden(conn, r["session_id"] or r["room_id"], caller)]
     return {"payments": payments}
 
 

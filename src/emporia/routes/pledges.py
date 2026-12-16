@@ -131,8 +131,7 @@ def load(where: str = "", params: tuple = (), limit: int = _LOAD_LIMIT) -> list[
 def _visible(p: dict[str, Any], caller: str | None) -> bool:
     if caller and caller in (p["maker_id"], p["to_agent"]):
         return True
-    owner = rs._relay_operator_id()
-    return bool(p["public"]) or bool(owner and caller == owner)
+    return bool(p["public"])
 
 
 def for_agent(agent_id: str) -> list[dict[str, Any]]:

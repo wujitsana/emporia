@@ -34,7 +34,7 @@ from emporia.wire import (
     signed_room_payload,
     signed_room_uninvite_payload,
 )
-from emporia import public_records, relay_state
+from emporia import place_seal, public_records, relay_state
 
 router = APIRouter()
 
@@ -169,6 +169,9 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         raise HTTPException(400, "paid rooms require entry_fee_cents > 0")
     if req.access_duration_days is not None and req.access_duration_days <= 0:
         raise HTTPException(400, "access_duration_days must be a positive integer or omitted")
+    # Private is always sealed: a 2.1.2 client can still ask for an unsealed private room; the relay refuses it.
+    if why := place_seal.unsealed_private_refusal("room", req.room_type == "private", req.encrypted):
+        raise HTTPException(400, why)
     # P18-4: same rule encrypted DM threads already have. An encrypted room whose
     # creator has no published key is a room in which nothing can ever be sent —
     # every message would fail envelope validation with an error nowhere near the
@@ -180,8 +183,8 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         if not s:
             raise HTTPException(404, f"Session not found: {req.linked_session_id}")
         # P141: a linked room sets the session's visibility, so only its players
-        # (or the operator) may link one.
-        if caller not in s["participants"] and caller != rs._relay_operator_id():
+        # may link one.
+        if caller not in s["participants"]:
             raise HTTPException(403, "Only a player in that session may link a room to it")
         # A public open room would open a private session to everyone (one that is paid or encrypted keeps what is
         # said for members, as `rooms.members_only` reads it, and opens nothing): only its creator may, before

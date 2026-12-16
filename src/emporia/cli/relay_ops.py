@@ -298,6 +298,8 @@ def _lab_create(profile: Path, agent_id: str, rest: list[str], args: argparse.Na
         if not proof["represents"]:
             print(f"lab create: the repo does not say it is this lab: {proof['why']}; no room made")
             return 1
+    from emporia import place_seal
+    lab_sealed = place_seal.room_encrypted(args.room_type, args.gate, bool(args.encrypted), lab=True)[0]    # a private one is sealed
     room_args = (f"room_type={args.room_type!r}, gate_type={args.gate!r}, entry_fee_cents={int(args.entry_fee_cents)}, "
                  f"encrypted={bool(args.encrypted)!r}")
     # reuse an open room this agent made for this lab name that no lab is bound to (a run that stopped early)
@@ -309,7 +311,7 @@ def _lab_create(profile: Path, agent_id: str, rest: list[str], args: argparse.Na
         for rm in rl.get("rooms") or []:
             if (rm.get("creator_id") == agent_id and rm.get("name") == f"lab: {name}" and not rm.get("closed")
                     and rm.get("room_id") not in bound and rm.get("room_type") == args.room_type
-                    and rm.get("gate_type") == args.gate and bool(rm.get("encrypted")) == bool(args.encrypted)):
+                    and rm.get("gate_type") == args.gate and bool(rm.get("encrypted")) == lab_sealed):
                 room_id = rm["room_id"]
                 print(f"lab create: using your open room {room_id} (no lab is bound to it)")
                 break

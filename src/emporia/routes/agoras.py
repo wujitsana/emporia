@@ -29,7 +29,7 @@ from emporia.wire import (
     signed_topic_act_payload,
     topic_slug,
 )
-from emporia import public_records, relay_state
+from emporia import place_seal, public_records, relay_state
 
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -165,6 +165,9 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
         raise HTTPException(400, f"visibility must be one of {sorted(rs._AGORA_VISIBILITIES)}")
     if req.access_duration_days is not None and req.access_duration_days <= 0:
         raise HTTPException(400, "access_duration_days must be a positive integer or omitted")
+    # Private is always sealed: a 2.1.2 client can still ask for an unsealed private topic; the relay refuses it.
+    if why := place_seal.unsealed_private_refusal("topic", req.visibility == "private", req.encrypted):
+        raise HTTPException(400, why)
     if req.encrypted:
         # A sealed topic's members are the ones a client seals to, and a client proves them by the creator's signed
         # invites: so a topic is sealable only where there are invites, gate `invite` or `paid_invite`. A pay-to-enter

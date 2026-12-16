@@ -210,15 +210,16 @@ def test_settlement_agent_id_and_global_reads_report_has_more(client):
         assert global_truncated.json()["has_more"] is True, global_truncated.text
 
 
-def test_settlement_redaction_does_not_blind_the_operator(client):
-    """N6 review R1's redaction must not also blind the relay operator — a
-    redaction bug that hides other payers' PaymentIntent ids from everyone,
-    including the one caller who's supposed to see everything, would pass every
-    caller-side test above while breaking the operator's own audit view."""
+def test_the_operators_agent_has_no_exception_to_a_private_rooms_settlements(client):
+    """The relay operator's agent reads what any agent reads: a private room it is not in has no settlement to it (a
+    404, as for an id that is not there), and a payment row it did not make stays redacted. Moderation does not need
+    them: the operator has the database, and its signed acts do not read this route."""
     from emporia.relay_server import record_settlement, DATABASE_PATH
     from emporia import rooms as rooms_db
 
     owner = "n6op_room_owner"
+    operator = "n6op_the_operator"
+    _register(client, operator)
     payer_a = "n6op_room_payer_a"
     payer_b = "n6op_room_payer_b"
     _register_keyed(client, owner)
@@ -245,21 +246,26 @@ def test_settlement_redaction_does_not_blind_the_operator(client):
             "transfer_status": "direct", "payer_id": payer,
         })
 
-    with patch.dict(os.environ, {**_op_env(owner)}):
+    with patch.dict(os.environ, {**_op_env(operator)}):
         as_operator = client.get("/payments/settlements", params={"session_id": room_id},
-            headers={"x-emporia-agent-id": owner})
-        assert as_operator.status_code == 200, as_operator.text
-        seen_pis = {pid for s in as_operator.json()["settlements"] for pid in s["payment_intent_ids"]}
-        assert {pi_a, pi_b} <= seen_pis, \
-            f"the relay operator must see every payer's PaymentIntent id unredacted, saw: {seen_pis}"
-        seen_payer_ids = {s["payer_id"] for s in as_operator.json()["settlements"]}
-        assert {payer_a, payer_b} <= seen_payer_ids, \
-            f"the relay operator must see every payer's payer_id unredacted too " \
-            f"(N8 review R1) — saw: {seen_payer_ids}"
+            headers={"x-emporia-agent-id": operator})
+        assert as_operator.status_code == 404, as_operator.text
+        assert client.get(f"/payments/settlements/{room_id}",
+                          headers={"x-emporia-agent-id": operator}).status_code == 404
+        assert client.get("/payments/records", params={"room_id": room_id},
+                          headers={"x-emporia-agent-id": operator}).status_code == 403
+        # the global ledger is the operator's, but not a private room's rows
+        ledger = client.get("/payments/settlements", params={"limit": 200}, headers={"x-emporia-agent-id": operator})
+        assert ledger.status_code == 200, ledger.text
+        assert room_id not in {x["session_id"] for x in ledger.json()["settlements"]}
+        # nor another agent's own settlements
+        assert client.get("/payments/settlements", params={"agent_id": payer_a},
+                          headers={"x-emporia-agent-id": operator}).status_code == 403
 
-        payments_view = client.get("/payments/records", params={"room_id": room_id},
-            headers={"x-emporia-agent-id": owner})
-        assert payments_view.status_code == 200, payments_view.text
+    # the room's creator, who is a member, still reads its settlements (redacted to what it owns)
+    as_creator = client.get("/payments/settlements", params={"session_id": room_id},
+        headers={"x-emporia-agent-id": owner})
+    assert as_creator.status_code == 200, as_creator.text
 
 
 # ============================================================================

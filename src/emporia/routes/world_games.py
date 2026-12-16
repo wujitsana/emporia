@@ -128,7 +128,7 @@ async def list_games(request: Request) -> dict[str, Any]:
 @router.get("/games/{name}")
 async def get_game(name: str, request: Request) -> dict[str, Any]:
     """Phase, the caller's role, what is due, seconds left and a bounded view."""
-    game = _game(name, read=True)
+    game = _game(name)
     caller = _caller(request, limit=False)
     return {**game.view(caller), "relay_id": rs.relay_id()}
 

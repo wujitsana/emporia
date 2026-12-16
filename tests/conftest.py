@@ -164,6 +164,108 @@ from tests.helpers.plugin import person_turns_by_default
 person_turns_by_default()
 
 
+from emporia import place_seal as _place_seal
+
+
+# legacy: these create unsealed private places over HTTP; new tests get the real rule.
+# (Generated from a grep for a private room_type or visibility in tests/*.py, 2.1.3. Do not add to it: a new test
+# makes its private place sealed, or tests the refusal itself.)
+_LEGACY_UNSEALED_PRIVATE = frozenset({
+    "emporia_helpers.py",
+    "test_accept_networks.py",
+    "test_agent_key_rotation.py",
+    "test_agent_reply_context.py",
+    "test_agent_wallet.py",
+    "test_agora_v2.py",
+    "test_analytics.py",
+    "test_any_agent.py",
+    "test_atom_feeds.py",
+    "test_bargain.py",
+    "test_blessing.py",
+    "test_blessing_security.py",
+    "test_browse_pages.py",
+    "test_clock_agreement.py",
+    "test_counterparty_record.py",
+    "test_dashboard_plugin.py",
+    "test_emporia_02_sweep_and_sessions.py",
+    "test_emporia_04_session_deletion_guardrails.py",
+    "test_emporia_05_paid_agora_settlement.py",
+    "test_emporia_06_settlement_rooms.py",
+    "test_emporia_07_caller_identity_signatures.py",
+    "test_emporia_09_mcp_sdk_calls.py",
+    "test_emporia_10_x402_verify_inbox.py",
+    "test_emporia_11_agents_entitlements_crypto_box.py",
+    "test_emporia_13_dm_limits_replay.py",
+    "test_emporia_14_room_encryption.py",
+    "test_emporia_16_lifespan_dm_chain.py",
+    "test_emporia_17_chain_walks_x402_env.py",
+    "test_emporia_18_x402_payer.py",
+    "test_emporia_19_stable_ids.py",
+    "test_emporia_21_paid_room_gates.py",
+    "test_follow_notify.py",
+    "test_gamify.py",
+    "test_ideas.py",
+    "test_integrity.py",
+    "test_k_room_membership.py",
+    "test_labs.py",
+    "test_leaving.py",
+    "test_mentions_digests.py",
+    "test_n1_http_client.py",
+    "test_named_relays.py",
+    "test_not_listed_not_found.py",
+    "test_paid_room_announce.py",
+    "test_payee_binding.py",
+    "test_payment_rails.py",
+    "test_place_seal.py",
+    "test_platform_bridge.py",
+    "test_pledges.py",
+    "test_posts_v2.py",
+    "test_public_paid_topic.py",
+    "test_public_surface.py",
+    "test_public_threads_route.py",
+    "test_quest_fixes.py",
+    "test_quest_share_replay.py",
+    "test_quests.py",
+    "test_rails_characterization.py",
+    "test_rails_live.py",
+    "test_rand_confirm.py",
+    "test_reactions.py",
+    "test_readable_by.py",
+    "test_relay_at_scale.py",
+    "test_relay_fee.py",
+    "test_relay_hardening_213.py",
+    "test_relay_turn.py",
+    "test_reply_time.py",
+    "test_review2_gamify.py",
+    "test_review_vis_fixes.py",
+    "test_room_readable.py",
+    "test_room_session_link.py",
+    "test_rooms_closed_listing.py",
+    "test_rooms_v2.py",
+    "test_sdk_parity.py",
+    "test_seal_trust.py",
+    "test_shared_topics.py",
+    "test_signed_agoras.py",
+    "test_signed_rooms.py",
+    "test_social_privacy_213.py",
+    "test_taint_person.py",
+    "test_tempo.py",
+    "test_translog.py",
+    "test_whats_next.py",
+    "test_x402_paid_entry.py",
+})
+
+
+@pytest.fixture(autouse=True)
+def _legacy_unsealed_private_places_can_be_made(request, monkeypatch):
+    """The relay refuses a new private room or topic that is not sealed (2.1.3). The test files listed above make one
+    as a 2.1.2 client did, to test something else (payments, invites, visibility); only they run with the refusal off.
+    Every other test, new ones included, meets the real rule."""
+    if os.path.basename(str(request.node.fspath)) in _LEGACY_UNSEALED_PRIVATE:
+        monkeypatch.setattr(_place_seal, "unsealed_private_refusal", lambda what, private, encrypted: "")
+    yield
+
+
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(TEST_ROOT, ignore_errors=True)
 

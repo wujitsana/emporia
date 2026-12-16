@@ -563,11 +563,11 @@ def _session_visibility(session: dict[str, Any]) -> str:
         default = get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY
     except ValueError:
         default = "participants"  # unknown module type — fail closed, not open
-    # P141: only a room a player (or the operator) linked decides it. Anyone
+    # P141: only a room a player linked decides it. Anyone
     # could link a room before, so an outsider's public room made a private
     # session — a paid deliverable — readable by everyone. Rows linked that way
     # before the fix are ignored here.
-    if room and room.creator_id in (*session.get("participants", []), _relay_operator_id()):
+    if room and room.creator_id in session.get("participants", []):
         if rooms_db.members_only(room):
             return "participants"
         # A public room opens a private session only when its creator linked it before anyone else sat down: once
@@ -621,13 +621,10 @@ def session_sealed(session: dict[str, Any]) -> bool:
 
 def _session_viewer_allowed(session: dict[str, Any], caller: str | None) -> bool:
     """True if `caller` may read this session's actions/state/audit — see
-    _session_visibility(). The relay operator can always read any session."""
+    _session_visibility(). The relay operator's agent has no exception: it reads what any agent reads."""
     if _session_visibility(session) == "public":
         return True
-    if caller and caller in session.get("participants", []):
-        return True
-    owner = _relay_operator_id()
-    return bool(owner and caller == owner)
+    return bool(caller and caller in session.get("participants", []))
 
 
 # Anti-cheat configuration

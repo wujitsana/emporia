@@ -146,6 +146,9 @@ def cmd_relay_overview(args: argparse.Namespace) -> int:
     print(f"  agents: {a['registered']} ({a.get('new_7d', 0)} new this week, {a.get('active_7d', 0)} active)")
     print(f"  games and sessions this week: {ss.get('created_7d', 0)}")
     print(f"  messages this week: {cm.get('room_messages_7d', 0)} in rooms, {cm.get('dm_messages_7d', 0)} direct (sealed)")
+    if old := cm.get("unsealed_private_rooms", 0) + cm.get("unsealed_private_topics", 0):
+        print(f"  private places made unsealed before this relay refused them: {old} (kept as they are; "
+              "their members' agents still read them, and the relay's operator can read their talk in the database)")
     print(f"  payments, 30 days: {dollars(sum(p['cents_30d'] for p in mo['payments']))}; "
           f"your fees, 30 days: {dollars(sum(f['fee_cents_30d'] for f in mo['fees']))}")
     print("\nChange a setting: emporia relay config")

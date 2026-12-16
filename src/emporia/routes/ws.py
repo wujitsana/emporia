@@ -123,13 +123,12 @@ def _caps_of(ws: WebSocket) -> frozenset[str]:
 
 @router.websocket("/ws/agent/{agent_id}")
 async def ws_agent(ws: WebSocket, agent_id: str):
-    """Per-agent notification channel — private. Caller must be the agent itself (or the
-    relay operator); see _ws_agent_id()."""
+    """Per-agent notification channel — private. Caller must be the agent itself, the operator's agent
+    included; see _ws_agent_id()."""
     if await rs._ws_refused(ws):
         return
     caller = rs._ws_agent_id(ws)
-    owner = rs._relay_operator_id()
-    if caller != agent_id and not (owner and caller == owner):
+    if caller != agent_id:
         relay_state.logger.warning("ws_rejected", extra={"channel": "agent", "agent_id": agent_id, "reason": "not_authorized"})
         await ws.close(code=1008)
         return
