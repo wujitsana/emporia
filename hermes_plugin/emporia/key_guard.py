@@ -363,6 +363,8 @@ def _names_only(stmt: str, plumbed: bool = True) -> bool:
         return False
     prog = words[0].rsplit("/", 1)[-1]
     rest = words[1:]
+    if re.match(r"(?:print|logging|logger|log|raise|assert|return|warn|info|debug|error|#)\b|#", prog) or prog.split("(", 1)[0] in ("print", "raise", "assert", "return"):
+        return True                              # a printed or logged sentence, a comment: no string is run
     if prog in ("echo", "printf", "grep", "egrep", "fgrep", "rg"):
         return not plumbed                       # printed to a terminal, not into a file or a pipe
     if prog == "find":
@@ -732,6 +734,9 @@ _READS = re.compile(r"\b(?:open|read\w*|cat|cp|copy\w*|tar|zip|rsync|scp|load\w*
                     r"walk|r?glob|listdir|scandir|iterdir|environ|getenv)\b", re.I)
 
 
+_WRITES_SECRET_FILE = re.compile(r"(?:>>?|\btee(?:\s+-a)?)\s*[^\s;|&]*(?:\.e" + r"nv|auth\.json)\b", re.I)
+
+
 def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict | None:
     """The verdict for one text a file-write tool puts in a file: a block, an ask (a document or a source file that only names what it
     must not hold), or None. A script (neither a document nor a source file) is held to every block the same text gets as a command or as code."""
@@ -755,6 +760,11 @@ def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict |
             return out
         if not doc and not source and len(text) < _BODY_LIMIT and (out := _body_block(text, workdir)):
             return out                                      # a script: every refusal the same text gets as a command or as code
+        if (doc or source) and _WRITES_SECRET_FILE.search(text):
+            out = _doc_ask.verdict(args, workdir, text, _WRITES_SECRET_FILE, PERSON_SETTING, source=True)   # a text that appends to Hermes's secrets file
+            if _verdict.is_block(out):
+                return out
+            asks = asks or out
         if _SECRET_FILE.search(text) and _reads_secret(text, workdir):
             if _verdict.is_block(out := held(_SECRET_FILE.search, _hermes.SECRETS, reads)):
                 return out
@@ -845,7 +855,7 @@ def _hermes_person_line(text: str) -> bool:
 _STARTUP_NAMES = ("bash" + "rc", "bash_" + "profile", "bash_" + "login", "bash_" + "aliases", "bash_" + "logout", "pro" + "file", "zsh" + "rc",
                   "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out")
 _STARTUP_FILE = re.compile(
-    r"(?:^|[/\s'\"=~])\.(?:" + "|".join(_STARTUP_NAMES) + r")\b"
+    r"(?:^|[/\s'\"=~])\.(?:" + "|".join(_STARTUP_NAMES) + r")(?![\w.-])"
     r"|\.config/fish/config\.fish|/etc/pro" + "file" + r"(?:\.d/|\b)|/etc/(?:bash\.bash" + "rc" + r"|zshenv|z" + "profile" + r"|zsh" + "rc" + r"|environment)\b"
     r"|\bhermes-snap-[\w-]*\.sh", re.I)
 
@@ -881,6 +891,18 @@ def _loose_startup(text: str) -> bool:
     return False
 
 
+def _copy_from_only(text: str) -> bool:
+    """Whether every statement that names a startup file only copies FROM it (`cp ~/.x ~/.x.bak`: the file stands before the last word)."""
+    named = [st for st in _split_statements(text) if _STARTUP_FILE.search(st) or _loose_startup(st)]
+    for st in named:
+        words = [w for w in st.split() if not w.startswith("-")]
+        if not words or words[0].rsplit("/", 1)[-1] not in ("cp", "install", "rsync") or len(words) < 3:
+            return False
+        if _STARTUP_FILE.search(words[-1]) or _loose_startup(words[-1]) or any(ch in st for ch in "|><"):
+            return False
+    return bool(named)
+
+
 def _writes_startup(tool_name: str, args: dict, workdir: str) -> str:
     """The text that names a startup file the call writes (a file tool's path, or a command or code that edits one), or ''."""
     if tool_name in FILE_WRITE_TOOLS:
@@ -890,6 +912,8 @@ def _writes_startup(tool_name: str, args: dict, workdir: str) -> str:
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
             if (_STARTUP_FILE.search(text) or _loose_startup(text)) and (_config._SHELL_EDIT.search(text) or _config._CODE_EDIT.search(text)):
+                if _copy_from_only(text):
+                    continue
                 return text
     return ""
 

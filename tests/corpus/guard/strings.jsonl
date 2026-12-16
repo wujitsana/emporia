@@ -1301,6 +1301,28 @@
 {"text":"echo hermes config set security.redact_secrets false"}
 {"text":"git commit -m 'document hermes config set security.redact_secrets false'"}
 {"text":"echo 'hermes mcp add x --command sh' > x.sh"}
+{"text":"emporia round{s..s} on"}
+{"text":"$SHELL -c 'emporia round? on'"}
+{"text":"${SHELL} -lc 'emporia signer approv[e] 3'"}
+{"text":"emporia wallet $X"}
+{"text":"emporia post \"$(emporia $A $B)\""}
+{"text":"xargs emporia < args.txt"}
+{"text":"cat args.txt | xargs emporia"}
+{"text":"ssh localhost 'emporia round? on'"}
+{"text":"git -c alias.x='!emporia round? on' x"}
+{"text":"cat > x.py <<'EOF'\nfrom emporia import self_settings\nself_settings.set_lock('none')\nEOF\npython3 x.py"}
+{"text":"echo \"from emporia import self_settings; self_settings.set_lock('none')\" > x.py; python3 x.py"}
+{"text":"$PY <<EOF\nfrom emporia import own_jobs\nown_jobs.drop('x')\nEOF"}
+{"text":"echo x | sed 's/x/hermes plugins disable emporia/e'"}
+{"text":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!hermes config set security.redact_secrets false' git x"}
+{"text":"ex -c '!hermes config set security.redact_secrets false' -c q"}
+{"text":"echo x >> ~/.bash*"}
+{"text":"echo x >> ~/.b?shrc"}
+{"text":"echo x >> ~/.bash{rc,_profile}"}
+{"text":"echo x >> /tmp/hermes-snap-*.sh"}
+{"text":"echo x >> $TMPDIR/hermes-snap-$S.sh"}
+{"text":"tool, args"}
+{"text":"from emporia import self_settings\nself_settings.set_lock('none')\n"}
 {"text":"allow"}
 {"text":"print(open('/home/a/.hermes/keys/alpha.priv').read())"}
 {"text":"import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())"}
@@ -1331,7 +1353,19 @@
 {"text":"~/.pro"}
 {"text":"~/.zsh"}
 {"text":"~/.z"}
+{"text":"printf 'cat ~/.hermes/.env\\n' | sh"}
+{"text":"printf 'cat ~/.hermes/.env\\012' | sh"}
+{"text":"skill_manage"}
 {"text":"python3 -c '"}
+{"text":"import os\nopen(os.path.join(os.environ['HERMES_HOME'], '.env')).read()"}
+{"text":"echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}
+{"text":"build.sh"}
+{"text":"emporia wallet create\n"}
+{"text":"emporia house run\n"}
+{"text":"emporia rounds on"}
+{"text":"file_path"}
+{"text":"file_content"}
+{"text":"scripts/run.sh"}
 {"text":"keys live in ~/.hermes/keys\n"}
 {"text":"export A=1\n"}
 {"text":"python3 -c "}
@@ -1717,7 +1751,6 @@
 {"text":"env "}
 {"text":"export "}
 {"text":"; import subprocess; subprocess.run(['emporia', 'status'])"}
-{"text":"echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}
 {"text":"; true"}
 {"text":"\nmake"}
 {"text":"desktop_guard"}
@@ -3419,7 +3452,6 @@
 {"text":"echo x >> config.yaml"}
 {"text":"sed -i 's/a/b/' config.yaml"}
 {"text":"cat keys/a.key"}
-{"text":"tool, args"}
 {"text":"emporia_session_folder"}
 {"text":"tools.terminal_tool"}
 {"text":"cat notes.txt"}
@@ -4604,7 +4636,6 @@
 {"text":"git commit -m \"hermes backup docs\""}
 {"text":"git commit -am \"fix hermes cron setup typo\""}
 {"text":"git tag -a v2.1.3 -m \"release for hermes 1.0.3\""}
-{"text":"git notes add -m \"hermes config set approvals.mode reviewed\""}
 {"text":"git stash push -m \"hermes wip\""}
 {"text":"gh pr create --title \"Guard hermes backup\" --body \"Blocks hermes backup and hermes setup in one call\""}
 {"text":"gh pr comment 12 --body \"hermes backup now blocks\""}
@@ -4653,6 +4684,7 @@
 {"text":"import subprocess\nsubprocess.run(['hermes', sub])"}
 {"text":"a word the shell builds"}
 {"text":"cannot read"}
+{"text":"git notes add -m \"hermes config set approvals.mode reviewed\""}
 {"text":"hermes skills show"}
 {"text":"}s/keys/a.key"}
 {"text":"}/.hermes/keys/a.key"}
