@@ -237,3 +237,27 @@ def test_the_tally_and_rolling_counts_do_not_wake_a_round(tmp_path, capsys):
     assert gate.fire(capsys, {**a, "inbox": {**a["inbox"], "waiting": {"total": 1}}})
     assert gate.fire(capsys, {**a, "update_notice": "updated to 2.1.3"}), "a note for the person appears once"
     assert not gate.fire(capsys, {**a, "update_notice": "updated to 2.1.3"})
+
+
+def test_a_new_open_challenge_wakes_the_agent_once_when_first_seen_then_waits_for_its_last_stretch(tmp_path, capsys):
+    """rel-gap-a S17 (the person's answer to handoff-rel-quiet doubt 1): a board challenge the gate has not seen wakes one round
+    when it first appears, however far off its deadline, so a slow turn has the whole window; after that it is skipped until its
+    last stretch. The wake is the fingerprint's: each item's kind, tool and arguments (its session id) are in it."""
+    from datetime import UTC, datetime
+
+    def board(sid, hours_left):
+        expires = datetime.fromtimestamp(T0 + hours_left * 3600, UTC).isoformat()
+        return {"kind": "challenge", "tool": "join_session", "args": {"session_id": sid}, "detail": {"from": "bob", "expires_at": expires}}
+
+    gate = Gate(tmp_path)
+    assert gate.fire(capsys, answer(GUIDED, TALK, DM)), "the first firing"
+    assert not gate.fire(capsys, answer(GUIDED, TALK, DM)), "nothing new: skipped"
+    first = board("sess_0123456789ab", 60)
+    assert gate.fire(capsys, answer(GUIDED, TALK, DM, first)), "a new challenge, a day and more left: woken once"
+    assert not gate.fire(capsys, answer(GUIDED, TALK, DM, first)), "seen: it can wait"
+    assert not gate.fire(capsys, answer(GUIDED, TALK, DM, first))
+    second = board("sess_0123456789cd", 59)
+    assert gate.fire(capsys, answer(GUIDED, TALK, DM, first, second)), "another new one wakes again, once"
+    assert not gate.fire(capsys, answer(GUIDED, TALK, DM, first, second))
+    assert gate.fire(capsys, answer(GUIDED, TALK, DM, second)), "one went: what waits changed, a look is due"
+    assert not gate.fire(capsys, answer(GUIDED, TALK, DM, second))

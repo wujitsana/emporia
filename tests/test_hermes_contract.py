@@ -355,6 +355,11 @@ BOARD_TEXT = {"kanban_complete": ("summary", "metadata", "result", "created_card
               "kanban_attach_url": ("url", "filename", "content_type")}
 SERVICE_TEXT = {"text_to_speech": ("tools/tts_tool.py", ("text", "output_path", "instructions", "voice_id", "find_voices")),
                 "vision_analyze": ("tools/vision_tools.py", ("image_url", "question", "region")),
+                "video_analyze": ("tools/vision_tools.py", ("video_url", "question")),
+                "video_generate": ("tools/video_generation_tool.py", ("prompt", "duration", "aspect_ratio", "resolution")),
+                "drive_preview": ("tools/drive_preview_tool.py", ("action", "ref", "selector", "text", "submit", "key",
+                                                                  "allow_shortcut", "amount", "to", "max", "full")),
+                "desktop_preview": ("tools/preview_tool.py", ("action", "url", "label", "start", "count")),
                 "x_search": ("plugins/web/xai/x_search.py", ("query", "allowed_x_handles", "excluded_x_handles", "from_date",
                                                               "to_date"))}
 

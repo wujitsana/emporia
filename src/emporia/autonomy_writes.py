@@ -468,6 +468,58 @@ def names_only(value: Any) -> bool:
     return isinstance(value, str) and len(value) <= NAME_CHARS and len(value.split()) <= NAME_WORDS
 
 
+#: What a name is for a tool whose row says it carries no free text (`none`, `game`): one id, slug, handle, time or relay
+#: address, read by the shapes the wire already uses (`wire._TOPIC_REF`: an object id or `slug@host`; `wire._HOST`) and the
+#: address of a relay. Not prose, and not a long run of words joined with dashes: those carry text.
+_URL_PATH = r"(?:/[A-Za-z0-9._~%-]{0,64}){0,4}/?"
+#: A time (`since`, `before`): a date, optionally with a clock and a zone. A ref's text form adds an author hint (`#<stable id>`).
+_TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9:.]{1,16}(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?"
+_AUTHOR_HINT = r"(?:#[0-9a-f]{64})?"
+
+
+def id_shaped(value: Any) -> bool:
+    """Whether the value of a name parameter is an id and not free text: a number, a switch, nothing, or one token of the shapes
+    above (a list: each of its items). A free string (a tag, a topic, a cursor) that a sealed conversation's words were put
+    into is not, so a `none` or `game` tool cannot carry them to the relay while sealed text is held."""
+    import re
+    from emporia import wire
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    if isinstance(value, (list, tuple)):
+        return len(value) <= 16 and all(id_shaped(v) for v in value)
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    text = text[1:] if text.startswith("@") else text            # a handle
+    return (not text or re.fullmatch(wire._TOPIC_REF.pattern + _AUTHOR_HINT, text) is not None
+            or wire._HOST.fullmatch(text) is not None or re.fullmatch(_TIME, text) is not None
+            or re.fullmatch(r"https?://" + wire._HOST.pattern + _URL_PATH, text) is not None)
+
+
+def _free_names(args: dict[str, Any], sink: Sink) -> list[str]:
+    """The name parameters of a `none` or `game` call whose value is a string that is not id-shaped."""
+    return [k for k in sink.ids if not id_shaped(args.get(k))]
+
+
+NAME_FIELD = "text in a name field"
+#: One line for the agent that was refused for it, so it can try again right.
+NAME_HINT = (" While you hold sealed text, {names} takes only an id, a slug, an @handle, a relay address, a ref or an ISO "
+             "date/time, one token and no words; plain words are refused. Retry with the id, or leave it for a turn that has "
+             "not opened sealed text.")
+
+
+def _name_what(names: list[str]) -> str:
+    return f"{NAME_FIELD} ({', '.join(f'`{k}`' for k in names)}) where the relay can read it"
+
+
+def _name_hint(what: str) -> str:
+    """The accepted form, when `what` is a refusal for a name field (its names are read back out of `what`)."""
+    if not what.startswith(NAME_FIELD):
+        return ""
+    names = what[what.index("(") + 1:what.index(")")]
+    return NAME_HINT.format(names=names)
+
+
 def _present(args: dict[str, Any], sink: Sink, tool: str = "") -> bool:
     """Whether the call carries any of its free text (a fixed word such as a plain like is not text). Prose where the row
     says a name goes is text too."""
@@ -521,7 +573,11 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
     sink = SINKS.get(tool)
     if sink is None or not holds(held) or outflow_open():
         return ""
-    if sink.kind == NONE or sink.kind == GAME:
+    if sink.kind == NONE:
+        # No free text by design, but a name parameter is a string: a sealed conversation's words put there reach the relay.
+        names = _free_names(args, sink)
+        return _name_what(names) if names else ""
+    if sink.kind == GAME:
         return ""
     url = relay_url()
     if sink.kind == WIDEN:
@@ -554,7 +610,7 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
     """Why this write is refused in this turn ("" when it may go ahead): the turn holds sealed text and the write would
     carry it somewhere those who could read it are not. Game moves are not asked here (`game_plan`)."""
     what = outward(turn, tool, args)
-    return _blocked(tool, turn.held, what, bool(getattr(turn, "untracked", False))) if what else ""
+    return (_blocked(tool, turn.held, what, bool(getattr(turn, "untracked", False))) + _name_hint(what)) if what else ""
 
 
 # ── the person's own chat: asked, never refused unless they say no ───────────────────────────
@@ -665,6 +721,9 @@ def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
     sink = SINKS.get(tool)
     if sink is None or sink.kind != GAME or not holds(held) or outflow_open():
         return GameStep()
+    if names := _free_names(args, sink):  # a name field that holds words (`action_type`, `relay`): the move does not go with them
+        what = _name_what(names)
+        return GameStep(refuse=_blocked(tool, held, what) + _name_hint(what))
     sid = str(args.get(sink.arg) or "").strip()
     if sid and _is_place(held, place_of("session", sid)):
         # The table the text came from: `say` and the payload are sealed to its players there (or `must_seal` stops a plain

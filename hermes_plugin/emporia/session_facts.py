@@ -95,6 +95,9 @@ def bind(ctx: Any) -> None:
     source = getattr(relay_turn, "bind_source", None)
     if callable(source):
         source(getattr(ctx, "session_source", None))
+    surface = getattr(relay_turn, "bind_surface", None)
+    if callable(surface):
+        surface(getattr(ctx, "session_surface", None))
     keep = getattr(relay_turn, "bind_cron", None)       # the turn classifier reads the scheduler's identity itself
     if callable(keep):
         keep(getattr(ctx, "current_cron_execution", None))

