@@ -95,7 +95,7 @@ def test_nothing_given_is_nothing_wrong():
 def test_each_signal_raises_its_own_code_in_the_listed_order():
     got = rc.problems(free_mb=10, floor_mb=20, data_bytes=5, data_cap=4, db_read=False, db_writable=False,
                       schema_found=69, schema_expected=70, integrity_status="degraded", ws_open=231, ws_cap=256,
-                      beacon_on=True, started_at=0.0, now=5000.0, clock_too_far_behind=True)
+                      beacon_on=True, started_at=0.0, now=5000.0, clock_too_far_behind=True, log_stalled=True)
     assert got == list(rc.CODES) and rc.block(got)["condition"] == "degraded"
     assert set(rc.MEANING) == set(rc.CODES) and all(len(c) <= 20 for c in rc.CODES)
 

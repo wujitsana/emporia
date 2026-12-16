@@ -933,6 +933,37 @@ def drain(conn: Any, limit: int = DRAIN_BATCH) -> int:
     return len(rows)
 
 
+#: A fold that has failed this long without one success since is a stalled log (`/health` `log`, `log_stalled`).
+STALL_AFTER_SECONDS = 600.0
+#: When the fold first failed in the run of failures now going on (wall-clock seconds), or None. In memory: a
+#: restart starts clean, and the loop that folds every 30 seconds sets it again within a minute.
+_FOLD_FAILED_SINCE: float | None = None
+
+
+def note_fold(ok: bool, now: float) -> None:
+    """Record how the last fold ended: a failure starts (or continues) the run, a success ends it."""
+    global _FOLD_FAILED_SINCE
+    if ok:
+        _FOLD_FAILED_SINCE = None
+    elif _FOLD_FAILED_SINCE is None:
+        _FOLD_FAILED_SINCE = now
+
+
+def stalled_since(now: float) -> float | None:
+    """When the failing run began, if it has gone on for `STALL_AFTER_SECONDS`; else None."""
+    since = _FOLD_FAILED_SINCE
+    return since if since is not None and now - since >= STALL_AFTER_SECONDS else None
+
+
+def health(now: float) -> dict[str, Any] | None:
+    """The `/health` `log` field: `{"stalled": true, "since": <ISO time>}` while the fold keeps failing, else None
+    (the field is left out). No row, id or error text: only that it is stuck, and since when."""
+    since = stalled_since(now)
+    if since is None:
+        return None
+    return {"stalled": True, "since": datetime.fromtimestamp(since, UTC).isoformat()}
+
+
 def waiting(conn: Any) -> int:
     """Outbox entries not yet folded in."""
     return conn.execute("SELECT COUNT(*) FROM translog_outbox").fetchone()[0]

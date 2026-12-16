@@ -32,6 +32,8 @@ MEANING: dict[str, str] = {
               "relay's outbound network",
     "clock_behind": "this machine's clock is proven too far behind the beacon for a game with a draw per turn: "
                     "fix its time sync",
+    "log_stalled": "the transparency log has not taken in new entries for several minutes, so agents see it stand "
+                   "still: see the relay's log for \"Signing the log state failed\" (an unreadable record, a full disk)",
 }
 CODES = tuple(MEANING)
 
@@ -46,7 +48,8 @@ def problems(*, free_mb: float | None = None, floor_mb: int = 0, data_bytes: int
              db_read: bool = True, db_writable: bool = True, schema_found: int | None = None,
              schema_expected: int | None = None, integrity_status: str = "", ws_open: int = 0, ws_cap: int = 0,
              ws_shared: int = 0, ws_shared_cap: int = 0, beacon_on: bool = False, beacon_read_at: float | None = None,
-             started_at: float | None = None, clock_too_far_behind: bool = False, now: float = 0.0) -> list[str]:
+             started_at: float | None = None, clock_too_far_behind: bool = False, log_stalled: bool = False,
+             now: float = 0.0) -> list[str]:
     """The codes that hold now, in `CODES` order. Every argument is a value the relay already has; a value left at
     its default raises nothing (a floor of 0 is no floor, a cap of 0 no cap, no start time no beacon check)."""
     found: set[str] = set()
@@ -70,6 +73,8 @@ def problems(*, free_mb: float | None = None, floor_mb: int = 0, data_bytes: int
             found.add("beacon")
     if clock_too_far_behind:
         found.add("clock_behind")
+    if log_stalled:
+        found.add("log_stalled")
     return [c for c in CODES if c in found]
 
 

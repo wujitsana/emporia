@@ -2163,7 +2163,8 @@ def relay_problems(*, db_read: bool = True, schema_found: int | None = None) -> 
         integrity_status=str((_INTEGRITY_REPORT or {}).get("status") or ""),
         ws_open=_WS_OPEN_TOTAL[0], ws_cap=_WS_TOTAL, ws_shared=_WS_OPEN_SHARED[0], ws_shared_cap=_ws_shared_cap(),
         beacon_on=beacon_clock.ANCHOR, beacon_read_at=beacon_clock.read_at(), started_at=restart_grace.STARTED_AT,
-        clock_too_far_behind=beacon_clock.too_far_behind(beacon_clock.status()), now=time.time())
+        clock_too_far_behind=beacon_clock.too_far_behind(beacon_clock.status()),
+        log_stalled=translog.stalled_since(time.time()) is not None, now=time.time())
 
 
 def _charge_write_bytes(caller: str | None, size: int) -> None:
@@ -2769,13 +2770,18 @@ def sign_log_state() -> dict[str, Any] | None:
     from emporia import identity
     if not translog.enabled():
         return None
-    while True:
+    try:
+        while True:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
+                if translog.drain(conn) < translog.DRAIN_BATCH:
+                    break
         with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            if translog.drain(conn) < translog.DRAIN_BATCH:
-                break
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        state = translog.sign_state(conn, identity.sign_raw_relay, identity.get_relay_public_key_hex(),
-                                    identity.relay_key_history())
+            state = translog.sign_state(conn, identity.sign_raw_relay, identity.get_relay_public_key_hex(),
+                                        identity.relay_key_history())
+    except Exception:
+        translog.note_fold(False, time.time())      # /health `log` and the `log_stalled` code say so after a while
+        raise
+    translog.note_fold(True, time.time())
     if state:
         logger.info("log_state_signed", extra={"size": state["size"], "root": state["root"]})
     return state
@@ -3435,6 +3441,8 @@ async def health(request: Request):
         "x402_facilitator": facilitator_shown(_x402_facilitator_url()),     # its origin only: a key can sit in the rest
         # the last integrity check: counts, and the ids of public rooms only (integrity.public_summary)
         "integrity": integrity.public_summary(_INTEGRITY_REPORT),
+        # only while the log's fold keeps failing (`translog.health`): {"stalled": true, "since": ...}; older clients ignore it
+        **({"log": stalled} if (stalled := translog.health(time.time())) else {}),
         # its clock against the drand beacon: seconds it is proven behind (0: not), which every round check adds
         "beacon_clock": beacon_clock.status(),
     }
