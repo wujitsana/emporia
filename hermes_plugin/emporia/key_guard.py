@@ -269,11 +269,11 @@ _GLOB_CHARS = "*?"
 
 def _unspelled(tail: str, honor_quotes: bool) -> bool:
     """Whether `tail` (what follows the CLI token, cut at the statement's end) holds a word the text does not spell: a `*`, a `?`, a `[` that
-    a later `]` closes, a `$`, a backquote or `<(`. `honor_quotes` (the token is the statement's command word, so the shell reads the
+    a later `]` closes, a `{` that a later `}` closes (`round{s..s}`, `{rounds,on}`), a `$`, a backquote or `<(`. `honor_quotes` (the token is the statement's command word, so the shell reads the
     quotes): a glob inside quotes, and anything inside single quotes, is one spelled word. Otherwise (the line is in `eval '…'`, `sh -c`, a
     string of code, a script another program runs) every character counts, because the inner reader takes the quotes off first.
     One pass, one `rfind`: linear."""
-    last = tail.rfind("]")
+    last, close = tail.rfind("]"), tail.rfind("}")
     quote, i, n = "", 0, len(tail)
     while i < n:
         ch = tail[i]
@@ -288,7 +288,7 @@ def _unspelled(tail: str, honor_quotes: bool) -> bool:
             quote = ch
         elif ch == "\\" and honor_quotes:
             i += 1
-        elif ch in "$`" or ch == "<" and tail[i + 1:i + 2] == "(" or ch in _GLOB_CHARS or ch == "[" and i < last:
+        elif ch in "$`" or ch == "<" and tail[i + 1:i + 2] == "(" or ch in _GLOB_CHARS or ch == "[" and i < last or ch == "{" and i < close:
             return True
         i += 1
     return False
@@ -358,7 +358,7 @@ def _cli_glob(text: str) -> bool:
 def _no_glob(tail: str) -> bool:
     """The relief of `_plain_argument_of` is for a variable or a substitution (`emporia post "$MSG"`), never for a glob: a glob in the words of a
     command that can be a rule's is not a message."""
-    return not any(ch in tail for ch in _GLOB_CHARS)
+    return not any(ch in tail for ch in _GLOB_CHARS) and not ("[" in tail and "]" in tail) and not ("{" in tail and "}" in tail)
 
 
 def _is_command(stmt: str, m: re.Match) -> bool:
