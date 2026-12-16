@@ -244,6 +244,8 @@ def verdict(summary: dict[str, Any], health: dict[str, Any] | None) -> tuple[str
     if d := summary.get("disk_events"):
         why.append("disk and write volume: " + ", ".join(f"{k} x{v}" for k, v in sorted(d.items())))
     why += _ops_attention(summary, health)
+    # what the relay itself says is wrong (`/health` `problems`); integrity has its own, fuller line below
+    why += [f"the relay reports {c}" for c in (health or {}).get("problems") or [] if c != "integrity"]
     integ = (health or {}).get("integrity") or {}
     if integ.get("status") == "degraded":
         bits = [f"{integ.get('rooms_broken', 0)} room chain(s) broken", f"{integ.get('dms_broken', 0)} DM chain(s)"]
@@ -290,6 +292,8 @@ def render(summary: dict[str, Any], health: dict[str, Any] | None, line: str) ->
         out.append("health:    not checked")
     elif health.get("ok"):
         out.append(f"health:    ok, v{health.get('version', '?')}, schema {health.get('schema_version', '?')}")
+        from emporia import relay_condition
+        out += [f"problem:   {ln}" for ln in relay_condition.lines(list(health.get("problems") or []))]
     else:
         out.append(f"health:    NOT OK ({health.get('why', 'no answer')})")
     if health is not None and (integ := health.get("integrity")):

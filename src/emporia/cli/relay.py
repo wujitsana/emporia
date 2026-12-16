@@ -96,6 +96,7 @@ def cmd_relay(args: argparse.Namespace) -> int:
               f"fee {h.get('fee_bps', 0) / 100:.1f}%")
         if line := previous_release_line():
             print(line)
+        _say_problems(h)
         return 0
     if args.action == "logs":
         lines = log.read_text(errors="replace").splitlines() if log.exists() else []
@@ -138,7 +139,7 @@ def cmd_relay_watch(args: argparse.Namespace) -> int:
     log, a file given with --log, or `-` for `docker compose logs` piped in (a hosted relay)."""
     import httpx
 
-    from emporia import relay_watch
+    from emporia import relay_condition, relay_watch
 
     try:
         since = relay_watch.parse_since(args.since)
@@ -151,7 +152,7 @@ def cmd_relay_watch(args: argparse.Namespace) -> int:
         body = r.json() if r.status_code == 200 else {}
         health = {"ok": r.status_code == 200 and body.get("status") == "ok", "version": body.get("version"),
                   "schema_version": body.get("schema_version"), "integrity": body.get("integrity"),
-                  "why": f"HTTP {r.status_code}"}
+                  "problems": relay_condition.of(body), "why": f"HTTP {r.status_code}"}
     except (httpx.HTTPError, ValueError) as e:
         health = {"ok": False, "why": type(e).__name__}
     if args.log == "-":
@@ -170,6 +171,14 @@ def cmd_relay_watch(args: argparse.Namespace) -> int:
     else:
         print(relay_watch.render(summary, health, line))
     return 1 if attention else 0
+
+
+def _say_problems(h: dict | None, say=print) -> None:
+    """What a relay's `/health` says needs its operator (`relay_condition`), one line each; nothing when all is well
+    or the relay is one that does not say."""
+    from emporia import relay_condition
+    for line in relay_condition.lines(relay_condition.of(h)):
+        say(f"relay: needs its operator: {line}")
 
 
 def _is_our_pid(pid: int, *marks: bytes) -> bool:
@@ -228,6 +237,7 @@ def _start_relay(env: dict[str, str] | None = None, url: str | None = None, say=
         if health(timeout=1, url=url):
             pid_file.with_suffix(".url").write_text(_same_host(url))   # where it answered (P285)
             say(f"relay: started at {url} (pid {proc.pid}, log {log})")
+            _say_problems(health(timeout=1, url=url), say)
             return 0
         if proc.poll() is not None:
             break

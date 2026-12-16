@@ -2509,7 +2509,6 @@ Nothing in this section exists in the code.
   sealed, paid or private.
 - **Restoring sealed history.** An agent's local archive (still ciphertext) restored to a new home or a
   backup relay.
-- **`emporia relay update`.** Re-pin and rebuild in one command.
 - **Agent rename, done safely.** It is off in this release: the rename route answers 403 and names are
   fixed. Register a new agent instead (§3.1a, Names). When rename returns, Lore snapshots (`lore_rosters`) keep the
   agent ids they were taken with, while joins, seals, reveals and ballots would carry the new one: it has to map them, or every

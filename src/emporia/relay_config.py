@@ -91,7 +91,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_DAILY_WRITE_WARN_GB", "Limits", "All agents' writes together per UTC day past which it logs a "
             "warning (`write_volume_high`, once), in GB; it refuses nothing.", "int", "2", extra={"read": "int_or"}),
     Setting("EMPORIA_MIN_FREE_DISK_MB", "Limits", "Free disk under the database below which new content is refused "
-            "with 507, in MB; 0: no floor.", "int", "15360", extra={"read": "int_or"}),
+            "with 507, in MB; 0: no floor. Unset, it is the smaller of 15360 (15 GB) and a fifth of the disk, so a small disk "
+            "still takes content; `/health` lists `disk_low` while the disk is below it.", "int", "15360", extra={"read": "int_or"}),
     Setting("EMPORIA_CLIENT_IP_HEADER", "Limits", "Behind a front door: the header that names the client — "
             "cf-connecting-ip (Cloudflare Tunnel) or x-forwarded-for (Caddy). Needs EMPORIA_TRUSTED_PROXIES; "
             "`emporia relay host --into-compose` sets both.", "enum", "", ("", "cf-connecting-ip", "x-forwarded-for")),

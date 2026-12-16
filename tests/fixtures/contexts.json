@@ -403,6 +403,8 @@
     "src/emporia/relay_admin.py",
     "src/emporia/relay_auth.py",
     "src/emporia/relay_compose.py",
+    "src/emporia/disk_floor.py",
+    "src/emporia/relay_condition.py",
     "src/emporia/relay_config.py",
     "src/emporia/relay_db.py",
     "src/emporia/relay_default.py",

@@ -96,7 +96,7 @@ def test_it_runs_alone_with_python_and_no_emporia_installed(tmp_path):
     assert p.returncode == 0, p.stderr
     rep = relay_compat.parse(p.stdout)
     assert rep and rep["older"] == 2 and rep["oldest_supported"] == "2.1.2"
-    assert "no last-seen time" in p.stdout
+    assert "all counted" in p.stdout            # this database has no registration time: nobody is called quiet
 
 
 def test_its_source_runs_through_python_dash_c(tmp_path):
@@ -141,3 +141,79 @@ def test_a_database_that_cannot_be_read_is_not_no_agents(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "could not read the relay's database" in out and relay_compat.MARK not in out
     assert relay_compat.parse(out) is None                       # so the update stops instead of going on
+
+
+# -- only agents active in the last 30 days stop an update (readiness audit 12-15, item 9) ------------------------------
+def _dated_db(tmp: Path, agents: list[tuple[str, str, int]], acts: dict[str, list[tuple[str, int]]] | None = None) -> Path:
+    """`agents`: (id, version, days since it registered). `acts`: table -> [(agent, days ago)]."""
+    from datetime import UTC, datetime, timedelta
+
+    def ago(days: int) -> str:
+        return (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    path = tmp / "dated.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE authorized_agents (agent_id TEXT PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1, "
+                 "client_name TEXT NOT NULL DEFAULT '', client_version TEXT NOT NULL DEFAULT '', registered_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE sessions (participants_json TEXT, updated_at TEXT)")
+    conn.execute("CREATE TABLE posts (author_id TEXT, at TEXT)")
+    conn.execute("CREATE TABLE room_messages (sender_id TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE dm_messages (sender_id TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE reactions (agent_id TEXT, at TEXT)")
+    for agent, version, days in agents:
+        conn.execute("INSERT INTO authorized_agents (agent_id, client_name, client_version, registered_at) VALUES (?, 'hermes-plugin', ?, ?)",
+                     (agent, version, ago(days)))
+    for table, rows in (acts or {}).items():
+        for agent, days in rows:
+            if table == "sessions":
+                conn.execute("INSERT INTO sessions VALUES (?, ?)", (f'["{agent}", "someone"]', ago(days)))
+            else:
+                conn.execute(f"INSERT INTO {table} VALUES (?, ?)", (agent, ago(days)))
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_a_stale_sign_up_on_an_older_version_is_listed_and_does_not_stop_the_update(tmp_path):
+    path = _dated_db(tmp_path, [("stale", "2.0.9", 90), ("current", "2.1.2", 90)], {"posts": [("stale", 60)]})
+    rep = relay_compat.report(path, oldest="2.1.2")
+    assert rep["older"] == 0 and rep["older_versions"] == {}                 # what `relay update` stops on
+    assert rep["older_quiet"] == 1 and rep["older_quiet_versions"] == {"2.0.9": 1}
+    assert rep["total"] == 2 and rep["quiet"] == 2 and rep["window_days"] == 30
+    words = "\n".join(relay_compat.lines(rep))
+    assert "quiet for 30 days" in words and "2.0.9 x1" in words and "OLDER than the target supports" not in words
+
+
+@pytest.mark.parametrize("table", ["sessions", "posts", "room_messages", "dm_messages", "reactions"])
+def test_any_recorded_act_in_the_last_30_days_makes_an_older_agent_count(tmp_path, table):
+    path = _dated_db(tmp_path, [("old", "2.0.9", 90)], {table: [("old", 3)]})
+    rep = relay_compat.report(path, oldest="2.1.2")
+    assert rep["older"] == 1 and rep["older_quiet"] == 0 and rep["quiet"] == 0
+
+
+def test_an_agent_that_registered_in_the_last_30_days_counts_without_having_acted(tmp_path):
+    rep = relay_compat.report(_dated_db(tmp_path, [("new", "2.0.9", 2)]), oldest="2.1.2")
+    assert rep["older"] == 1 and rep["quiet"] == 0
+
+
+def test_where_activity_cannot_be_read_every_agent_is_counted(tmp_path):
+    path = _dated_db(tmp_path, [("stale", "2.0.9", 90)], {"sessions": [("stale", 60)]})
+    conn = sqlite3.connect(path)
+    conn.execute("UPDATE sessions SET participants_json = 'not json'")
+    conn.commit()
+    conn.close()
+    rep = relay_compat.report(path, oldest="2.1.2")
+    assert rep["window_days"] is None and rep["older"] == 1 and rep["quiet"] == 0
+    assert "all counted" in relay_compat.lines(rep)[0]
+
+
+def test_the_activity_tables_are_the_ones_the_relay_counts_activity_from():
+    from emporia import relay_server  # noqa: F401 - the routes import through the hub
+    from emporia.routes import standing
+    assert relay_compat.ACTIVITY == standing.ACTIVITY
+
+
+def test_an_update_reading_the_report_stops_only_on_the_active_older_ones(tmp_path):
+    """`relay_update` reads `older`: quiet agents are in other keys, so a 2.1.2 update script reads the same answer."""
+    path = _dated_db(tmp_path, [("stale", "2.0.9", 90), ("live", "2.1.0", 90)], {"dm_messages": [("live", 1)]})
+    rep = relay_compat.report(path, oldest="2.1.2")
+    assert rep["older"] == 1 and rep["older_versions"] == {"2.1.0": 1} and rep["older_quiet_versions"] == {"2.0.9": 1}
