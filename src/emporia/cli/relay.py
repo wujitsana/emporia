@@ -25,6 +25,9 @@ def _relay_files() -> tuple[Path, Path]:
     return home / "emporia-relay.pid", REPO / ".relay.log"
 
 
+#: The hosts that mean this machine (a relay URL with one of them needs no https).
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
 RELAY_ACTIONS = """Run: start stop restart status logs
 Host for others: host
 Who and what: access members modules games config
@@ -264,7 +267,7 @@ def _same_host(url: str) -> str:
     """A loopback URL in one spelling, so localhost and 127.0.0.1 compare equal."""
     import urllib.parse
     u = urllib.parse.urlparse(url.strip().rstrip("/"))
-    host = "127.0.0.1" if (u.hostname or "").lower() in ("localhost", "127.0.0.1", "::1") else (u.hostname or "")
+    host = "127.0.0.1" if (u.hostname or "").lower() in _LOCAL_HOSTS else (u.hostname or "")
     return f"{u.scheme}://{host}:{u.port or (443 if u.scheme == 'https' else 80)}"
 
 
@@ -287,7 +290,7 @@ def ensure_local_relay(url: str) -> str:
     Returns what it did, for the bridge's log."""
     import urllib.parse
     host = (urllib.parse.urlparse(url).hostname or "").lower()
-    if host not in ("localhost", "127.0.0.1", "::1"):
+    if host not in _LOCAL_HOSTS:
         return "not on this machine"
     pid_file, _ = _relay_files()
     if health(timeout=2, url=url):
@@ -356,9 +359,6 @@ def _relays_in_use() -> dict[str, list[str]]:
         if url:
             used.setdefault(url, []).append(profile.name)
     return used
-
-
-_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def normalize_relay_url(raw: str, plain_remote: bool = True) -> str:
@@ -460,7 +460,7 @@ def _check_relay_url(url: str) -> str:
     if url != typed:
         print(f"  Using {url}")
     parts = urllib.parse.urlparse(url)
-    local = parts.hostname in ("localhost", "127.0.0.1", "::1") or installer()._is_local_relay(url)
+    local = parts.hostname in _LOCAL_HOSTS or installer()._is_local_relay(url)
     if parts.scheme == "http" and not local:
         print("  ! Not https: its sign-in tokens and everything not end-to-end encrypted travel in the "
               "clear. Ask its operator for the https address.")
