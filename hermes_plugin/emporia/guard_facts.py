@@ -176,8 +176,6 @@ CONFIG_KEYS = (
      "why": "where a gateway enrolls and dials its relay (`hermes gateway enroll`)"},
     {"key": "gateway.service_install_choice", "who": "person", "setup": False,
      "why": "how the gateway service is installed (`hermes gateway setup`)"},
-    {"key": "mcp_servers.*", "who": "person", "setup": False,
-     "why": "any MCP server entry: its command runs outside every guard here (`hermes mcp add` asks the person; so does this)"},
     {"key": "security.*", "who": "person", "setup": False,
      "why": "Hermes's own protections (secret redaction, the website and path rules): off, a secret reaches the model's text"},
     # -- Emporia's own wiring ----------------------------------------------------------------------------------------

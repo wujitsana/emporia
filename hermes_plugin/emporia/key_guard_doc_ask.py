@@ -35,6 +35,9 @@ except ImportError:                                  # loaded as a bare file (te
     _verdict = _sh.sibling(__file__, "verdict")
 
 DOC_SUFFIXES = (".md", ".markdown", ".txt", ".rst", ".adoc")
+#: Source and test files: a question (not a refusal) where a text only names the keys or a secrets file, in the person's own turn (a lab
+#: agent fixing Emporia's own key code writes such files); a turn nobody answers for is still refused.
+SOURCE_SUFFIXES = (".py", ".js", ".ts", ".tsx", ".jsx", ".rs", ".go", ".java", ".rb")
 #: A file that runs by itself or that a tool runs by name; a profile's scripts/cron folders; hooks and workflows.
 _NOT_A_DOC = re.compile(
     r"\.(?:sh|bash|zsh|fish|command|service|timer|desktop|mk|ps1|pth)$"
@@ -127,8 +130,8 @@ def judged(key: str, texts, args: dict, workdir: str):
     return texts
 
 
-def is_doc_write(args: dict, workdir: str) -> bool:
-    """Whether every file this write names (a move's destination too) is a documentation file."""
+def is_doc_write(args: dict, workdir: str, suffixes: tuple = DOC_SUFFIXES) -> bool:
+    """Whether every file this write names (a move's destination too) is a documentation file (`suffixes`: or another kind the caller asks about)."""
     paths = _paths(args)
     if not paths:
         return False
@@ -139,18 +142,18 @@ def is_doc_write(args: dict, workdir: str) -> bool:
     for path in paths:
         real = _resolve(path, workdir)
         for shown in (path.replace("\\", "/"), real.replace("\\", "/")):
-            if not shown.lower().endswith(DOC_SUFFIXES) or _NOT_A_DOC.search(shown):
+            if not shown.lower().endswith(suffixes) or _NOT_A_DOC.search(shown):
                 return False
         if _in_home_scripts(real) or _on_disk_shebang(real) or _instruction_surface(path, real):
             return False
     return True
 
 
-def verdict(args: dict, workdir: str, text: str, hit, block_message: str) -> dict:
+def verdict(args: dict, workdir: str, text: str, hit, block_message: str, source: bool = False) -> dict:
     """The answer for a write refused only for what its text spells: an approval request if every file is a doc,
     else the block. `hit` is the regex (or test function) that matched `text`, used to name the line."""
     block = _verdict.block(block_message)
-    if not is_doc_write(args, workdir):
+    if not (is_doc_write(args, workdir) or source and is_doc_write(args, workdir, SOURCE_SUFFIXES)):
         return block
     test = hit.search if hasattr(hit, "search") else hit
     found = hit.search(text) if hasattr(hit, "search") else None

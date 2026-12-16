@@ -80,9 +80,10 @@ CHARACTER_WRITE = re.compile(r">|\btee\b|" + _first(r"\bsed\b") + r"[^\n]*\s-\w*
                              r"|\bshutil\b|\bos\.(?:replace|rename)\b|\brename\b|\bcurl\b|\bwget\b|\brsync\b")
 #: The functions behind the person's acts (job marks, forgetting lessons): never called from an agent's code or shell.
 INTERNALS = re.compile(r"\b_change_marks\b|\blessons\.clear\b|\bperson_jobs\b"
-                       # 2.1.3: what the agent chose for itself is locked, put back or rewritten only by the person's command
-                       r"|\bself_settings\s*\.\s*(?:set_lock|revert|_write|restore)\b|\bown_jobs\s*\.\s*(?:drop|_write)\b"
-                       r"|\bgate\s*=\s*False\b")
+                       # 2.1.3: what the agent chose for itself is locked, put back or rewritten only by the person's command (the dotted
+                       # call, an imported name, an alias: a name and one of the functions within a short reach of each other)
+                       r"|\bself_settings\b[\s\S]{0,200}?\b(?:set_lock|revert|_write|restore)\b"
+                       r"|\bown_jobs\b[\s\S]{0,200}?\b(?:drop|_write)\b|\bgate\s*=\s*(?:False|0|None)\b")
 #: `emporia agent access NAME` options that are the person's, by any prefix argparse would accept (--m, --mar, --u, --c...).
 #: (Tried once a line, as `_shell.first_pair_on_line`: `agent access` on one line at the line's first, or split over a line end.)
 ACCESS_ACTS = re.compile("(?:" + _first(r"\bagent[^\S\n]++access\b") + r"|\bagent[^\S\n]*+\n\s*+access\b)[^\n]*\s--[muc]", re.I)

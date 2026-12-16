@@ -97,3 +97,32 @@ STILL_PERSON_ONLY = (
 def test_s4_an_options_name_and_a_hyphenated_commands_parts_are_no_command_words(turn):
     assert [c for c in OPTION_LINES if _action("terminal", command=c) != "allow"] == []
     assert [c for c in STILL_PERSON_ONLY if _action("terminal", command=c) != "block"] == []
+
+
+# Review 3: what stays free (and is not harvested into the corpus as an allow line).
+GLOB_FREE = ["emporia post 'what? [draft]'", "emporia status", "echo 'emporia round?'", "sh -c 'ls *.txt'",
+             "echo emporia rounds on", "printf 'emporia rounds on'", "git commit -m 'fix the thing'",
+             "hermes mcp add x --url https://x.example/mcp"]
+
+
+@pytest.mark.parametrize("line", GLOB_FREE)
+def test_review3_these_stay_free(line, monkeypatch):
+    for person in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, p=person: not p)
+        assert guard.pre_tool_call(tool_name="terminal", args={"command": line}) is None, line
+
+
+def test_review3_no_emporia_parser_takes_an_option_by_its_prefix():
+    import argparse
+    from emporia import cli
+    seen = []
+
+    def walk(parser):
+        seen.append(parser)
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for child in action.choices.values():
+                    walk(child)
+
+    walk(cli.build_parser())
+    assert len(seen) > 20 and [p.prog for p in seen if p.allow_abbrev] == []

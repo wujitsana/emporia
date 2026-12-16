@@ -58,7 +58,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_setup_parsers(sub)
     add_role_identity_parsers(sub)
     add_wallet_parsers(sub)
+    _no_abbreviations(p)
     return p
+
+
+def _no_abbreviations(parser: argparse.ArgumentParser) -> None:
+    """No parser of the tree takes an option by its prefix (`--unb` for `--unblock`): the key guard reads the words as spelled, so a flag
+    only a person may use must not have a shorter spelling that slips past it. The one home of that rule (argparse does not inherit it)."""
+    parser.allow_abbrev = False
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in dict.fromkeys(action.choices.values()):
+                _no_abbreviations(child)
 
 
 def add_guard_parsers(sub) -> None:
