@@ -352,6 +352,25 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     return _unique(hits)
 
 
+def keys_sample(text: str) -> str:
+    """For a find pattern (its unknown pieces cross a slash, as find's * does; a shell glob's do not, so this is find's only): a
+    path of a keys folder of any home below where it starts that the pattern picks, another profile's too, or "". find /opt/data
+    -path '*keys*' picks /opt/data/x/.hermes/keys/y. Only a pattern that names something after its first unknown piece
+    (./<anything> alone stays free: an ordinary walk of a folder)."""
+    if WILD not in text:
+        return ""
+    first = text.index(WILD)
+    if not any(c not in "*?[]/" + WILD for c in text[first:]):
+        return ""
+    glob = _fold(text.replace(WILD, "*"))
+    lead = text[:first].rsplit("/", 1)[0] if "/" in text[:first] else ""
+    for tail in KEY_TAILS:
+        sample = lead + "/x/" + "/".join(p.replace("*", "x") for p in tail) + "/y"
+        if fnmatch.fnmatchcase(_fold(sample), glob):
+            return sample
+    return ""
+
+
 _NAMES_CACHE: dict = {}
 _NAMES_CACHE_MAX = 4096
 

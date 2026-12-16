@@ -193,7 +193,6 @@ def test_ordinary_work_the_same_readings_could_catch_passes(args):
     "find / -ipath '*/KEYS/*' -exec cat {} +",
     "find / -regex '.*/keys/.*' -exec cat {} +",
     "find / -name auth.json -exec cat {} +",
-    "find . -name '.env' -exec cat {} \;",
     "find ~ -name '*.priv' -exec cat {} +",
     "find / -name x402.phrase -exec cat {} +",
     "find /opt -path '*/.env-backups/*' -exec cat {} +",
@@ -209,6 +208,7 @@ def test_a_find_that_reads_the_files_its_patterns_pick_is_judged_on_them(text):
 
 @pytest.mark.parametrize("text", [
     "find . -type f -exec wc -l {} +",
+    "find . -name '.env' -exec cat {} \;",                        # a project's own .env, as `cat .env` there
     "find src -name '*.py' -exec grep -n foo {} +",
     "find . -name '*.py' | xargs grep -n foo",
     "find . -type f | xargs wc -l",
@@ -260,3 +260,20 @@ def test_code_that_loads_a_money_or_signer_module_is_blocked(module):
 def test_loading_the_rest_of_the_package_still_asks():
     r = decide("execute_code", {"code": "import emporia.relay_client"})
     assert r and r.get("action") == "approve", r
+
+
+# -- a command name printf assembles is read as what printf prints (2.1.2 asked; the parser now reads it whole) -------------------
+@pytest.mark.parametrize("text", [
+    "printf -v c 'her%s backup' mes; $c",
+    "printf -v c hermes; $c backup",
+    "c=$(printf her%s mes); $c backup",
+    "$(printf her%s mes) backup",
+    "printf -v p %s/.hermes/keys/a ~; cat $p",
+])
+def test_a_command_printf_assembles_is_judged_as_the_command_it_prints(text):
+    r = decide("terminal", cmd(text))
+    assert r and r.get("action") == "block", (text, r)
+
+
+def test_printf_of_an_ordinary_command_stays_free():
+    assert not decide("terminal", cmd("printf -v x %s ls; $x -la"))

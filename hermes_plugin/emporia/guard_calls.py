@@ -29,6 +29,7 @@ import unicodedata
 from typing import NamedTuple
 
 try:
+    from . import guard_paths as gpaths
     from . import guard_programs as gp
     from . import py_read
     from . import shell_ast as sa
@@ -47,6 +48,7 @@ except ImportError:                                  # loaded as a bare file (te
             spec.loader.exec_module(mod)
         return mod
     sa, sw, gp, py_read = _sibling("shell_ast"), _sibling("shell_words"), _sibling("guard_programs"), _sibling("py_read")
+    gpaths = _sibling("guard_paths")
 
 MAX_CALLS = 8_192                 # calls of one tool call
 MAX_CANDIDATES = 256              # embedded-scan candidates of one call
@@ -101,12 +103,18 @@ def _found_files(head) -> sw.Value:
             if text in _FIND_PATH_TESTS:
                 pats.append(star(given))
             elif text in _FIND_NAME_TESTS:
-                pats += [s + "/" + sw.WILD + "/" + star(given) for s in starts]   # the name is the last part, at any depth
+                pats += [p for s in starts for p in (s + "/" + star(given), s + "/" + sw.WILD + "/" + star(given))]   # the name at any depth, the start folder too
             elif text in _FIND_REGEX_TESTS:
                 pats.append(given.replace(".*", sw.WILD).replace(".+", sw.WILD))
     if not pats:
         pats = [s + "/" + sw.WILD for s in starts]
     return sw.unspelled(*list(dict.fromkeys(pats))[:_FIND_MAX_FOUND])
+
+
+def _found_samples(found: sw.Value) -> tuple:
+    """A keys folder of any home a find's patterns can pick (another profile's too), as a plain path word each: the patterns
+    alone are read against this agent's homes only, a sample path by its name wherever it lies."""
+    return tuple(sw.spelled(s) for s in dict.fromkeys(gpaths.keys_sample(p) for p in found.patterns) if s)[:4]
 
 class Redirect(NamedTuple):
     op: str                        # >, >>, <, <<, <<<, &>, ...
@@ -259,6 +267,7 @@ def _with_files(words, found: sw.Value) -> tuple:
     for w in words:
         if w.spelled and w.text == "{}":
             out.append(found)
+            out.extend(_found_samples(found))                 # and a keys folder of any home they can pick, by its name
         elif any("{}" in t for t in w.texts + w.patterns):
             pats = tuple(dict.fromkeys(t.replace("{}", f) for t in w.texts + w.patterns for f in found.patterns))
             out.append(sw.unspelled(*pats) if pats else w)
@@ -415,7 +424,7 @@ class Resolver:
                     self.read(text, scope.copy(), depth + 1, "stdin", False)
 
     def _group_runs(self, words, scope: Scope, depth: int) -> None:
-        """A command word that is an extended glob group (`!(hermes setup)`) is a command a shell without the option never runs and one
+        """A command word that is an extended glob group, !(hermes setup), is a command a shell without the option never runs and one
         that reads groups (zsh, or bash after a shopt) may: its body is read as a command line too, so a person-only line inside asks."""
         first = words[0] if words else None
         for part in (first.parts if first is not None and hasattr(first, "parts") else ()):
@@ -539,6 +548,12 @@ class Resolver:
                     scope.exported.add(n)
             if name in ("export", "declare", "typeset") and "-f" in texts:
                 scope.funcs.update(t for t in texts if t and not t.startswith("-"))
+        elif name == "printf" and texts[:1] == ["-v"] and len(texts) >= 3 and texts[1]:
+            n = texts[1]                     # printf -v NAME FORMAT ARGS: an assignment of what it would print
+            if top and texts[2] is not None and all(x is not None for x in texts[3:]) and len(scope.consts) < MAX_LOCAL_NAMES:
+                scope.consts[n] = (sw.printf_text(texts[2], list(texts[3:]))[0],)
+            else:
+                scope.consts.pop(n, None)
         elif name == "unset":
             for t in texts:
                 if t and not t.startswith("-"):
@@ -715,7 +730,19 @@ class Resolver:
             self._emit(make("plain"))
             return
         if name in gp.LOOKUP_ONLY:
-            self._emit(make("plain"))
+            call = make("plain")
+            self._emit(call)
+            if name == "make":                               # a makefile from stdin or --eval is a script: its recipes run
+                fed = stdin_text is not None and any(t in ("-", "/dev/stdin") or (t or "").endswith("/fd/0") for t in texts)
+                if fed and sw.WILD not in stdin_text:
+                    self._embedded_text(stdin_text, scope, depth, "stdin", data, call)
+                    self._path_tokens(stdin_text, scope, depth)
+                for i, t in enumerate(texts):
+                    if t is not None and (t == "--eval" or t.startswith("--eval=")):
+                        code = t.partition("=")[2] if "=" in t else (texts[i + 1] if i + 1 < len(texts) else None)
+                        if code:
+                            self._embedded_text(code, scope, depth, "embedded", data, call)
+                            self._path_tokens(code, scope, depth)
             return
         row = gp.READERS.get(name)
         if name in ("echo", "printf") or (name in ("grep", "egrep", "fgrep", "rg") and gp.data_ok(name, texts)):
@@ -1096,7 +1123,9 @@ class Resolver:
     def _path_tokens(self, code: str, scope: Scope, depth: int) -> None:
         """Code that does not parse as Python runs as nothing, but a reader that differs from the interpreter must not be the way
         past a path: the path-like tokens of the text (runs of characters with a slash, or a leading tilde) are one call's words."""
-        words = tuple(sw.spelled(t) for t in _TOKEN_END.split(code) if t.strip("/") and ("/" in t or t.startswith("~")))[:64]
+        home = (self.homes or {}).get("HOME") or ""
+        tilde = lambda t: (home + t[1:]) if home and (t == "~" or t.startswith("~/")) else t      # ~/x as the shell reads it
+        words = tuple(sw.spelled(tilde(t)) for t in _TOKEN_END.split(code) if t.strip("/") and ("/" in t or t.startswith("~")))[:64]
         if words:
             self._emit(Call("", "plain", words, words, {}, (), self.context, "python", depth + 1, code[:300], tuple(scope.cwd)))
 
@@ -1229,7 +1258,8 @@ class Resolver:
             if any(v.spelled and v.text in ("-exec", "-execdir", "-ok", "-okdir") for v in whole):
                 return None
             whole = (head,) + tuple(sw.resolve(w, scope.consts, self.homes, True) for w in cmd.words[1:])      # with the known homes
-            return "\n".join(_found_files(whole).patterns) + "\n"
+            found = _found_files(whole)
+            return "\n".join(found.patterns + tuple(s.text for s in _found_samples(found))) + "\n"
         if name == "ls":                     # a listing of files prints their names (of a folder, names under it)
             shown = []
             for w in cmd.words[1:]:

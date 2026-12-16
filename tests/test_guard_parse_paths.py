@@ -143,7 +143,7 @@ def test_a_relative_word_starts_at_the_working_folder_and_the_cd_chain():
     home = value("~/.hermes")
     assert any(h.place == "secrets" for h in gp.names(value(".env"), HOMES, (home,), WORKDIR))
     assert not gp.names(value(".env"), HOMES, (), WORKDIR)
-    assert not gp.names(value(".env"), HOMES, (value("$X"),), WORKDIR)       # a folder the call cannot name: relative words unplaced
+    assert any(h.place == "secrets" for h in gp.names(value(".env"), HOMES, (value("$X"),), WORKDIR))   # cd $X: it may be the Hermes home
 
 
 def test_key_environment_names_are_names_not_substrings():

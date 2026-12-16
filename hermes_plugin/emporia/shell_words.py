@@ -70,7 +70,8 @@ def glob_text(pattern: str) -> str:
 
 
 def _substituted(script) -> str | None:
-    """The value of a command substitution of one echo, dirname or basename over literal words (a pure function of the text), else None."""
+    """The value of a command substitution of one echo, printf, dirname or basename over literal words (a pure function of the
+    text), else None."""
     try:
         if len(script.items) != 1 or len(script.items[0].cmds) != 1:
             return None
@@ -87,6 +88,12 @@ def _substituted(script) -> str | None:
         while args and args[0] in ("-n", "-e", "-E"):
             args = args[1:]
         return " ".join(args)
+    if name == "printf":                   # a substitution of printf her%s mes: what it prints, less the newlines it drops
+        if args[:1] == ["--"]:
+            args = args[1:]
+        if args and not args[0].startswith("-"):
+            return printf_text(args[0], list(args[1:]))[0].rstrip("\n")
+        return None
     if name == "find" and args and not args[0].startswith("-"):
         roots = [a for a in args[:next((i for i, a in enumerate(args) if a.startswith(("-", "!", "("))), len(args))] if a]
         if roots:

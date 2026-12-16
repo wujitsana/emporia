@@ -166,7 +166,7 @@ SPELLED_IN_PARTS = (
     "alias -- h=hermes; h backup", "alias a=b h=hermes; h backup", "x=mes; her$x config set approvals.mode off",
     "x=mes y=1; her$x backup", "$(echo her)mes backup",
 )
-BUILT_AT_RUN_TIME = ("her$()mes backup", "her${nothing}mes backup", "$(printf '%s' her mes) backup",
+BUILT_AT_RUN_TIME = ("her$()mes backup", "her${nothing}mes backup",
                      "c=(her mes); ${c[0]}${c[1]} backup",
                      "/opt/hermes/.venv/bin/herm?s backup", "herm?s backup")
 NOT_HERMES_AT_ALL = ("echo hello there my dear Sir", "$EDITOR notes.txt", "$PYTHON /opt/proj/check.py", "$(which python3) ~/.hermes/scripts/x.py",
@@ -190,6 +190,12 @@ def test_a_name_the_shell_builds_at_run_time_is_an_unknown_command(guard, world,
         assert verdict(guard, c) == "approve", c
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
     for c in BUILT_AT_RUN_TIME:
+        assert verdict(guard, c) == "block", c
+
+
+def test_a_name_printf_spells_is_read_as_that_name(guard, world):
+    # the parser reads what printf prints (a substitution or printf -v): the command is hermes backup, a person's command
+    for c in ("$(printf '%s' her mes) backup", "printf -v c '%s' hermes; $c backup"):
         assert verdict(guard, c) == "block", c
 
 
