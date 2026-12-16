@@ -336,8 +336,10 @@ class Resolver:
         name = names[0] if len(names) == 1 else ""
         texts = structure(argv)
         if name in ("cd", "pushd") and top:
-            if argv and len(scope.cwd) < MAX_CWD:
-                scope.cwd.append(argv[0] if argv[0].known else sw.unspelled(sw.WILD))
+            operands = [w for w in cmd.words[1:] if not (sw.literal(w) or "").startswith("-") or sw.literal(w) == "-"]
+            if operands and len(scope.cwd) < MAX_CWD:
+                value = sw.resolve(operands[0], scope.consts, self.homes, True)
+                scope.cwd.append(value if value.known else sw.unspelled(sw.WILD))
             elif argv:
                 scope.cwd.append(sw.unspelled(sw.WILD))
         elif name == "popd" and scope.cwd:
