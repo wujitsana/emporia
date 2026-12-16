@@ -95,6 +95,11 @@ def guard(request, monkeypatch):
         mod = load_plugin_module("key_guard", "emporia_corpus_{name}")
     monkeypatch.setattr(mod, "_no_person", lambda session_id, task_id: False)
     monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
+    # The worlds hold no `mcp_servers.emporia`, so the real `is_own_tool` answers no (fail closed) and a path given to an Emporia tool is
+    # judged as any path: the rows that name Emporia's own tool mean the prefix alone (as the bare copy's loader answers it).
+    from hermes_plugin.emporia import _common
+    from tests.helpers.plugin import _the_prefix_names_emporias_tools
+    monkeypatch.setattr(_common, "is_own_tool", _the_prefix_names_emporias_tools)
     return mod
 
 

@@ -172,7 +172,7 @@ class Reading:
 
 class Scope:
     """What the walk knows at one point: local constants, the working folder chain, defined names. Copied for a subshell."""
-    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported")
+    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported", "feed")
 
     def __init__(self) -> None:
         self.consts: dict[str, tuple[str, ...]] = {}
@@ -180,10 +180,12 @@ class Scope:
         self.funcs: set[str] = set()
         self.aliases: dict[str, str] = {}
         self.exported: set[str] = set()
+        self.feed: str | None = None                  # the text a pipe hands the compound command being walked (`ls P | while read f`)
 
     def copy(self) -> Scope:
         c = Scope()
         c.consts, c.cwd, c.funcs, c.aliases, c.exported = dict(self.consts), list(self.cwd), set(self.funcs), dict(self.aliases), set(self.exported)
+        c.feed = self.feed
         return c
 
 
@@ -322,7 +324,9 @@ class Resolver:
                 self._simple(cmd, scope, depth, origin, data, inner_top, feed)
                 feed = self._output_text(cmd, scope)
             else:
+                scope.feed = feed
                 self._compound(cmd, scope, depth, origin, data, inner_top)
+                scope.feed = None
                 feed = None
 
     def _compound(self, group: sa.Group, scope: Scope, depth: int, origin: str, data: bool, top: bool) -> None:
@@ -359,7 +363,7 @@ class Resolver:
         # if, while, until, case, group, cfor: bodies run in this shell, but may or may not run (names they assign are unknown after)
         inner = scope if kind == "group" else scope.copy()
         for body in group.body:
-            self._walk_script(body, inner, depth, origin, data, top and kind == "group")
+            self._walk_script(body, inner, depth, origin, data, top if kind == "group" else True)     # in a copy: what it assigns holds in the body
         if kind != "group":
             self._taint(scope, group)
 
@@ -521,8 +525,12 @@ class Resolver:
             if any(t in ("-p", "-f") for t in texts if t):
                 scope.funcs.update(fold(t) for t in texts if t and not t.startswith("-"))
         elif name in ("read", "mapfile", "readarray", "getopts"):
-            for t in texts:
-                if t and not t.startswith("-"):
+            lines = [x for x in (scope.feed or "").split("\n") if x.strip()] if name == "read" else []
+            names = [t for t in texts if t and not t.startswith("-")]
+            for k, t in enumerate(names):
+                if k == 0 and len(names) == 1 and 0 < len(lines) <= MAX_LOCAL_VALUES:
+                    scope.consts[t] = tuple(x.strip() for x in lines)         # each line the pipe hands the loop is one value of the name
+                else:
                     scope.consts.pop(t, None)
 
     def _redirect(self, red: sa.Redir, scope: Scope) -> Redirect:

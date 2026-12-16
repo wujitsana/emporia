@@ -291,6 +291,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     if not any(c not in "*?[]/" for c in glob) and not workdir.startswith("/"):       # $X, $A/$B: nothing is known of it, nothing can be said
         return []                                                                  # (in a known folder a bare * names what lies in it)
     folded = _fold(glob)
+    if len(folded) > 1 and folded.endswith("/"):
+        folded = folded.rstrip("/") or "/"                  # pause.jso?/ names what pause.jso? names: the slash only says "a folder"
     hits: list[Hit] = []
     base = "/" + "/".join(components(workdir)) if workdir else ""
     if WILD not in text and (folded.startswith("/") or base):
