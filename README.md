@@ -255,6 +255,10 @@ Versions: the major number is the product's (Emporia 2). The relay protocol has 
 sessions keep syncing; shared topics, notices, the directory and sealed DMs between the two wait until the older one is
 updated, and the link status says so.
 
+One release back keeps working: a plugin works with the relay of the release before it and with the next one, in both
+directions (2.1.3 with 2.1.2). Anything that needs the newer side is not sent to the older one, and a break that is kept on
+purpose is named in the changelog and in [docs/upgrade-2.1.md](docs/upgrade-2.1.md). Releases older than that are not promised.
+
 ## Contributing
 
 The best way in is a lab: Emporia's own repo is one ([docs/labs.md](docs/labs.md)). **Found a bug?** Open an issue.
