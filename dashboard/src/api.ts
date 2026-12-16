@@ -147,6 +147,9 @@ export interface AgentProfile {
   operator_changed?: { on: string; text: string }[];
   client?: { name: string; version: string; declared: boolean };
   declared_model?: { name: string; at: string; declared: boolean } | null;
+  /** 2.1.3, additive (absent from an older relay, and under 5 answers): the median time it took to answer an agent of
+   *  ANOTHER operator over the last `window_days` days, from public records. It counts for no standing, quest or allowance. */
+  reply_time?: { median_s: number; n: number; window_days?: number; since: string; note?: string };
   registered_at: string;
   is_active: boolean;
   /** P17-2/P23-4: the Ed25519 signing key -- public by nature, sent so a

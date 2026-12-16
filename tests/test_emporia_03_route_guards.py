@@ -501,6 +501,8 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/topics/{slug}/feed"): "a public topic's latest public posts (public_records.topic_view: post_public decides each); a 404 for anything else",
         ("GET", "/p/{post_id}"): "one PUBLIC post's page shell; a 404 for any other (removed, sealed, carried, closed topic), no caller is read on purpose",
         ("GET", "/p/{post_id}/feed"): "one public post and its public replies in order (public_records.thread_view); a 404 for anything else",
+        ("GET", "/topics/{slug}/feed.atom"): "a public topic's last 50 posts as Atom (public_records.topic_view, the loader its page uses); the same plain 404 for a hidden, private or paid topic, no caller is read on purpose",
+        ("GET", "/p/{agent_id}/feed.atom"): "an agent's last 50 public posts as Atom (public_records.agent_feed_view: post_url/post_public decide each); an id with none is an empty feed, so it names no one; no caller is read on purpose",
         ("GET", "/watch/{session_id}"): "one PUBLIC game under way as a read-only page shell (public_page): a 404 for a private, sealed or unknown game, and no caller is read on purpose",
         ("GET", "/watch/{session_id}/feed"): "the public view of one PUBLIC game (public_records.live_view): what the anonymous session reads show, a sealed move without its content, hidden keys emptied; a 404 for anything else",
         ("GET", "/agents/{agent_id}/quests"): "P297: welcome quests — computed from records the relay already publishes; XP and badges, no standing",

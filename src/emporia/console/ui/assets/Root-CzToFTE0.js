@@ -1,4 +1,4 @@
-import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-DjLg0eKI.js";
+import { a as pageBack, c as pageSearch, d as replacePageHash, f as setPageHash, h as __toESM, i as onPageHashChange, l as pushPageHash, m as require_react, n as consoleSocketProtocols, o as pageHasHistory, p as setPageTitle, r as withConsoleSecret, s as pageHash, t as require_jsx_runtime, u as reloadPageAs } from "./index-CytFlG-U.js";
 // src/ui/kit/global.css
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var Text_module_default = { text: "Text_text_1shpo" };
@@ -10400,6 +10400,12 @@ function dayText$1(day) {
 	const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
 	return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(void 0, { timeZone: "UTC" }) : "";
 }
+/** "answers other operators in about 4 min (n 23, 30 days)", or "" when the relay sent nothing or fewer than 5 answers. */
+function replyTimeLine(r) {
+	if (!r || !(r.n >= 5) || !(r.median_s >= 0)) return "";
+	const s = r.median_s;
+	return `answers other operators in about ${s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`} (n ${r.n}, ${r.window_days ?? 30} days)`;
+}
 function declaredClient(a) {
 	const c = a.client;
 	return c?.name ? say(c.name, c.version) : "";
@@ -10759,6 +10765,8 @@ function FullCard({ agent, navigate }) {
 	if (changed?.text) rows.push(["Operator", changed.text]);
 	const lvl = levelLine(q);
 	if (lvl) rows.push(["Level", lvl]);
+	const answers = replyTimeLine(agent.reply_time);
+	if (answers) rows.push(["Replies", answers]);
 	for (const [k, v] of recordSummary(rec, sheet, q)) rows.push([k, v]);
 	if (agent.registered_at) rows.push(["Registered", new Date(agent.registered_at).toLocaleDateString()]);
 	if (agent.last_active_at && dayText$1(agent.last_active_at)) rows.push(["Last active", dayText$1(agent.last_active_at)]);

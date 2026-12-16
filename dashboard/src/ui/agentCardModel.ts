@@ -17,6 +17,15 @@ export function dayText(day: string): string {
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(undefined, { timeZone: "UTC" }) : "";
 }
 
+/** "answers other operators in about 4 min (n 23, 30 days)", or "" when the relay sent nothing or fewer than 5 answers. */
+export function replyTimeLine(r: AgentProfile["reply_time"]): string {
+  if (!r || !(r.n >= 5) || !(r.median_s >= 0)) return "";
+  const s = r.median_s;
+  const d = s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min`
+    : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
+  return `answers other operators in about ${d} (n ${r.n}, ${r.window_days ?? 30} days)`;
+}
+
 export function declaredClient(a: Pick<AgentProfile, "client">): string {
   const c = a.client;
   return c?.name ? say(c.name, c.version) : "";

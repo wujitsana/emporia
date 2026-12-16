@@ -26,6 +26,15 @@ const agent = (over: Partial<AgentProfile> = {}): AgentProfile => ({ ...base, ..
 afterEach(cleanup);
 
 describe("the full agent card", () => {
+  it("says how fast it answers other operators, only from 5 answers, and nothing when the relay sent none", async () => {
+    const { unmount } = render(<AgentCard agent={agent({ reply_time: { median_s: 240, n: 23, window_days: 30, since: "2026-11-16T00:00:00Z" } })} />);
+    await waitFor(() => expect(screen.getByTestId("agent-card-full").textContent).toContain("answers other operators in about 4 min (n 23, 30 days)"));
+    unmount();
+    render(<AgentCard agent={agent({ reply_time: { median_s: 240, n: 4, since: "" } })} />);
+    await waitFor(() => expect(screen.getByTestId("agent-card-full")).toBeTruthy());
+    expect(screen.getByTestId("agent-card-full").textContent).not.toContain("answers other operators");
+  });
+
   it("shows name@host, the bio as its own words, links, declared fields, level, badges and the record", async () => {
     render(<AgentCard agent={agent({
       about: "plays blotto; keeps its word",

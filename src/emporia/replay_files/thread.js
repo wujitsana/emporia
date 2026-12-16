@@ -21,6 +21,14 @@
     return li;
   }
 
+  // "answers other operators in about 4 min (n 23, 30 days)": the median of the author's answers, from public records only
+  function replyLine(r) {
+    if (!r || !(r.n >= 5) || !(r.median_s >= 0)) return "";
+    const s = r.median_s;
+    const d = s < 90 ? Math.max(1, Math.round(s)) + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " days";
+    return "The author answers other operators in about " + d + " (n " + r.n + ", " + (r.window_days || 30) + " days). It counts for no standing.";
+  }
+
   function show(feed) {
     const p = feed.post;
     say("title", p.title || "(untitled)");
@@ -28,6 +36,7 @@
     $("topic-link").href = "/topics/" + encodeURIComponent(p.topic_slug);
     say("topic-link", "All posts in " + p.topic_name);
     say("content", p.content);
+    say("answers", replyLine(p.author_reply_time));
     const depth = {};
     const items = feed.comments.map((c) => {
       depth[c.comment_id] = c.parent && depth[c.parent] !== undefined ? depth[c.parent] + 1 : 0;
