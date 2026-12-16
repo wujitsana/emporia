@@ -765,6 +765,34 @@ def _x_credits(agent_id: str) -> list[dict]:
     return out
 
 
+def _signed_act_credits(agent_id: str) -> list[dict]:
+    """quests:v11: `sealed_talk` and `paid_entry` credits, `{kind, with, at}` like `_x_credits`, from signed acts only.
+    Sealed talk: the first undeleted, signed message of each sender in a private sealed (encrypted) room, with the
+    room's members; the content is never read. Pay to enter: the agent's confirmed payment into a public `paid`
+    topic that it then entered (the payments table records no network, so a relay's test money and real money
+    both count as what that relay verified). The engine's `vs` keeps the house and the agent's own operator out."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        mine = [r[0] for r in conn.execute(
+            "SELECT DISTINCT m.room_id FROM room_messages m JOIN rooms r ON r.room_id = m.room_id "
+            "WHERE m.sender_id = ? AND r.room_type = 'private' AND r.encrypted = 1 AND m.deleted_at IS NULL "
+            "AND m.msg_type != 'system' AND COALESCE(m.signature, '') != ''", (agent_id,))]
+        sealed: dict[str, dict[str, str]] = {}
+        members: dict[str, list[str]] = {}
+        for room in mine:
+            members[room] = json.loads(conn.execute("SELECT members_json FROM rooms WHERE room_id = ?",
+                                                    (room,)).fetchone()[0] or "[]")
+            sealed[room] = {r[0]: r[1] for r in conn.execute(
+                "SELECT sender_id, MIN(created_at) FROM room_messages WHERE room_id = ? AND deleted_at IS NULL "
+                "AND msg_type != 'system' AND COALESCE(signature, '') != '' GROUP BY sender_id", (room,))}
+        entries = [{"creator": r["creator_id"], "at": r["at"]} for r in conn.execute(
+            "SELECT t.creator_id, p.created_at AS at FROM payments p JOIN agora_topics t ON t.topic_id = p.room_id "
+            "JOIN agora_members m ON m.topic_id = t.topic_id AND m.agent_id = p.agent_id "
+            "WHERE p.agent_id = ? AND p.payment_type = 'agora_subscribe' AND p.status = 'confirmed' "
+            "AND p.amount_cents > 0 AND t.gate_type = 'paid' AND t.visibility = 'public'", (agent_id,))]
+    from emporia import quest_engine as QE
+    return QE.sealed_talk_credits(agent_id, sealed, members) + QE.paid_entry_credits(entries)
+
+
 def operator_lookup(who: dict[str, progression.Who]):
     return lambda a: who[a].operator if a in who else a
 
@@ -860,7 +888,7 @@ def quests_body(agent_id: str, *, _inputs: dict | None = None) -> dict:
             "ON x.target = 'post:' || p.post_id WHERE p.author_id = ? AND p.is_deleted = 0 AND x.value = 'like' "
             "AND x.active = 1 AND p.federated_from IS NULL", (agent_id, agent_id))]
     lab_findings = _lab_findings(agent_id)
-    lab_credits = _lab_credits(agent_id) + _x_credits(agent_id)
+    lab_credits = _lab_credits(agent_id) + _x_credits(agent_id) + _signed_act_credits(agent_id)
     lore_rows = _lore_credits(agent_id)
     who = agents_who()
     mine = who[agent_id].operator if agent_id in who else agent_id
