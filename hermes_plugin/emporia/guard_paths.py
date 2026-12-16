@@ -286,8 +286,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     """An unspelled or glob word: the places it can name. An unknown piece ($X) may hold a slash; a glob star does not. An
     unknown leading piece ($X/config.yaml) is judged by the end of the word."""
     glob = text.replace(WILD, "*")
-    if not any(c not in "*?[]/" for c in glob):                  # $X, $A/$B: nothing is known of it, and nothing can be said
-        return []
+    if not any(c not in "*?[]/" for c in glob) and not workdir.startswith("/"):       # $X, $A/$B: nothing is known of it, nothing can be said
+        return []                                                                  # (in a known folder a bare * names what lies in it)
     folded = _fold(glob)
     hits: list[Hit] = []
     base = "/" + "/".join(components(workdir)) if workdir else ""
@@ -302,7 +302,7 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
-            elif folder and probe.startswith("/") and "/" in probe[1:] and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
+            elif folder and probe.startswith("/") and "/" in folded.strip("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
                 hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
             for k in range(1, len(absolute)):
                 if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
