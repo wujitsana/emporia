@@ -16,6 +16,8 @@ subshell): `TICK` is the one spelling. Linear time, with the budgets of `key_gua
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import functools
 import re
 import shlex
@@ -1111,15 +1113,27 @@ def parse(text: str) -> Script:
 
 
 # -- a statement whose arguments are data ------------------------------------------------------------------------------------
-# Data-ness is POSITIVE: a statement is data only in the shapes listed here, and anything else is read as a command, as before the
-# exemption existed. The shapes: the program is the statement's first word, a bare name of `_DATA_PROGRAMS`, `git`, `gh` or `hermes send`,
-# with only options that run nothing; and the whole text is inert (`_inert_text`): every pipe leads into an inert reader, every output
-# redirect goes to another descriptor, `/dev/null` or a plainly named document that nothing else in the text names, and a text that
-# writes a document runs nothing but data statements and readers beside it.
-#: Sub-commands of `git` and `gh` whose arguments are text for a person (a message, a title, a body, a pattern, a path), never a command.
-_DATA_GIT = frozenset({"commit", "tag", "notes", "log", "show", "diff", "blame", "grep", "add", "stash", "branch", "checkout", "switch",
-                       "merge", "push", "pull", "fetch", "status", "remote"})
-_DATA_GH = frozenset({"pr", "issue", "release", "gist"})
+# Data-ness is POSITIVE and applies to a WHOLE TEXT, never to one statement beside others: a statement is data only in the shapes listed
+# here, and only when EVERY statement of the text is itself a data statement or an inert reader (`_inert_scan`). Nothing else may stand
+# anywhere in the text, whether or not it writes a file: not `hash`, `enable`, `export`, `alias`, `set`, `shopt`, `cd`, `source`,
+# `eval`, `exec`, an assignment, `env`, a function. (Such a statement can change what a later word of the same text names: `hash -p
+# /usr/bin/env grep` makes `grep` run its arguments.) The shapes: `echo`, `printf` (no option but `--`), a searcher (`grep`, `egrep`,
+# `fgrep`, `rg`) without an option that runs a program, `git commit` with message-style options only, `gh pr|issue create|comment` with
+# title/body options only, `hermes send`. The program is the statement's first word, spelled plainly, and the word after it is the
+# sub-command (an option before it makes the statement no data). A call with a terminal (`pty`) is never data (a pager or an editor may
+# start there). Every pipe leads into an inert reader, every output redirect goes to another descriptor, `/dev/null` or a plainly named
+# document that nothing else in the text names (and a text that writes a document is asked about when it spells a person-only command:
+# `key_guard._doc_command_ask`).
+#: The one sub-command of `git` whose arguments are text for a person (a message), never a remote, a program or a path to run.
+#: (`fetch`, `pull`, `push` and `remote` take a remote: `ext::COMMAND` runs the command. `log`, `show`, `diff`, `grep`, `branch`,
+#: `tag`, `stash` start a pager on a terminal. `add`, `checkout`, `switch`, `merge`, `status`, `notes`, `blame` are given up with them:
+#: a false question is acceptable, a false allow is not.)
+_DATA_GIT = frozenset({"commit"})
+#: `gh pr|issue` and the sub-commands of each that are a title and a body.
+_DATA_GH = {"pr": frozenset({"create", "comment"}), "issue": frozenset({"create", "comment"})}
+#: The options of a data `gh` statement (`--web`, `--editor`, `--body-file`, `--recover` are not here).
+_GH_OPTION = frozenset({"-t", "--title", "-b", "--body", "-B", "--base", "-H", "--head", "-l", "--label", "-a", "--assignee",
+                        "-m", "--milestone", "-R", "--repo", "-d", "--draft"})
 #: Programs that only print or search their arguments. (`ag` and `ack` take `--pager COMMAND`: not among them.)
 _DATA_PROGRAMS = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg"})
 #: Options after which a searcher runs a program: its arguments are no longer data.
@@ -1140,8 +1154,6 @@ _HANDS_ON = re.compile(r"[|&]\s*(?:su(?:do)\s+|env\s+)?(?:\S*/)?(?:ba|z|da|k|a)?
 #: file (so not `sort`: `--compress-program`, `-o`; not `uniq`: its second name is an output file; not `less`, `tee`, `sed`, `awk`,
 #: `xargs`, a shell, `at`, a mailer or any name this list does not hold).
 _INERT_READERS = frozenset({"cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "cut", "tr"})
-#: What may stand beside a data statement in a text that writes a document: programs that run nothing they are handed.
-_STILL = frozenset({"cd", "ls", "pwd", "true", "mkdir", "date"})
 #: A document a data statement may be redirected into: a plain path (no variable, glob, hidden folder or hidden name) whose name ends in
 #: one of these. Nothing reads such a file as a script on its own: a shell start file (a hidden name in the home), a timer folder,
 #: a hook, a unit, a `*.sh` all have another name, and a hidden one is refused whatever it ends in.
@@ -1177,12 +1189,12 @@ def _data_words(ws: list[str]) -> bool:
         return not rest or not rest[0].startswith("-") or rest[0] == "--"      # `printf -v NAME` sets a variable: no option but `--`
     if prog in _DATA_PROGRAMS:
         return not any(w == o or w.startswith(o + "=") for w in rest for o in _RUNS_PROGRAM)
-    plain = [w for w in rest if not w.startswith("-")]
-    if prog == "git":
-        return bool(plain) and plain[0] in _DATA_GIT and all(_GIT_OPTION.fullmatch(w) for w in rest if w.startswith("-"))
+    if prog == "git":                                         # the sub-command is the word right after `git`: `git -c … commit` is no data
+        return bool(rest) and rest[0] in _DATA_GIT and all(_GIT_OPTION.fullmatch(w) for w in rest[1:] if w.startswith("-"))
     if prog == "gh":
-        return bool(plain) and plain[0] in _DATA_GH
-    return prog == "hermes" and bool(plain) and plain[0] == "send"
+        return len(rest) > 1 and rest[1] in _DATA_GH.get(rest[0], ()) and all(
+            w.split("=", 1)[0] in _GH_OPTION for w in rest[2:] if w.startswith("-"))
+    return prog == "hermes" and bool(rest) and rest[0] == "send"   # `hermes -m send …` is `hermes emporia …` with a model named send
 
 
 def _safe_redirect(red: Redirect, text: str) -> tuple[bool, bool]:
@@ -1204,49 +1216,97 @@ _DATA_HEADS = _DATA_PROGRAMS | {"git", "gh", "hermes"}
 _MAX_DOCUMENTS = 8
 _DATA_STARTS = tuple([name] for name in sorted(_DATA_HEADS))
 
+#: Set for the call being judged (`key_guard._decide`): a call with a terminal (`pty`) has no data statement, and `without_exemption` is
+#: how the guard asks what a text would be read as with no exemption (a text that writes a document is asked about, not allowed).
+_NO_EXEMPTION: contextvars.ContextVar[bool] = contextvars.ContextVar("emporia_no_data_exemption", default=False)
+
+
+def with_pty(args) -> contextvars.Token:
+    """Take the exemption away for the call these args describe when it runs on a terminal (`pty` set to anything but false, 0 or none);
+    a nested judgement of the same call keeps it. Returns the token for `reset_pty`."""
+    pty = args.get("pty") if isinstance(args, dict) else None
+    on = pty not in (None, False, 0, "", "0", "false", "False", "no", "none", "null")
+    return _NO_EXEMPTION.set(_NO_EXEMPTION.get() or on)
+
+
+def reset_pty(token: contextvars.Token) -> None:
+    _NO_EXEMPTION.reset(token)
+
+
+@contextlib.contextmanager
+def without_exemption():
+    """Within this block no statement is a data statement."""
+    token = _NO_EXEMPTION.set(True)
+    try:
+        yield
+    finally:
+        _NO_EXEMPTION.reset(token)
+
+
+def _statement_is_data(st) -> bool:
+    """One statement of a tree: its program is its first word, spelled plainly, every word plain or free of a substitution, and the
+    words are one of the data shapes."""
+    ws = st.words
+    if not ws or not ws[0].plain or ws[0].value not in _DATA_HEADS:
+        return False
+    if not all(w.plain or "$" not in w.live and _TICK not in w.live for w in ws):
+        return False
+    return _data_words([w.value for w in ws])
+
 
 @functools.lru_cache(maxsize=16)
-def _inert_text(text: str) -> bool:
-    """Whether nothing in `text` can take a data statement's words and run them, in every reading: no construct this reader does not
-    model, no group or function, every pipe into an inert reader, every output redirect a safe one (`_safe_redirect`), and where a
-    document is written every statement is a data statement, an inert reader or one of `_STILL`."""
+def _inert_scan(text: str) -> tuple[bool, bool]:
+    """(whether `text` is inert, whether it writes a document). Inert: nothing in it can take a data statement's words and run them, in
+    every reading: no construct this reader does not model, no group or function, EVERY statement a data statement (`_statement_is_data`)
+    or an inert reader after a pipe, every pipe into an inert reader, every output redirect a safe one (`_safe_redirect`)."""
     if _HANDS_ON.search(text):
-        return False
+        return False, False
+    writes_any = False
     for script in scripts(text):
-        if script.opaque or script.stray:
-            return False
-        piped, writes, programs = False, 0, []
+        if script.opaque or script.stray or not script.statements:
+            return False, False
+        piped, writes = False, 0
         for st in script.statements:
             ws = st.words
             first = ws[0] if ws else None
             name = first.value if first is not None and first.plain else ""
-            if st.end in ("(", ")", ";;") or name in ("function", "{", "}", "coproc") or first is not None and not name:
-                return False
+            if st.end in ("(", ")", ";;") or first is None or not name:
+                return False, False
             if piped and name not in _INERT_READERS:
-                return False
+                return False, False
+            if not (_statement_is_data(st) or piped and name in _INERT_READERS):
+                return False, False
             for red in st.redirects:
                 safe, document = _safe_redirect(red, text)
                 if not safe:
-                    return False
+                    return False, False
                 writes += document
-            programs.append([w.value for w in ws])
             piped = st.end in ("|", "|&")
-        if piped or writes > _MAX_DOCUMENTS or writes and not all(not ws or ws[0] in _INERT_READERS or ws[0] in _STILL or _data_words(ws) for ws in programs):
-            return False
-    return True
+        if piped or writes > _MAX_DOCUMENTS:
+            return False, False
+        writes_any = writes_any or bool(writes)
+    return True, writes_any
+
+
+def _inert_text(text: str) -> bool:
+    return _inert_scan(text)[0]
+
+
+def writes_document(text: str) -> bool:
+    """Whether `text` is a data text that writes a document (`echo '…' > notes.md`): the one thing a data text does beyond printing."""
+    inert, writes = _inert_scan(text)
+    return inert and writes
 
 
 def is_data_statement(stmt: str, text: str) -> bool:
     """Whether every word after the program of `stmt` is data: the program only prints, files or searches it (`echo`, `printf`, a `git
     commit -m`, a `gh pr create --body`, a `grep PATTERN`, `hermes send`), so a sentence in it that names a command is no command. True
     only in the positive shapes above: `stmt` is ONE statement to the tree reader too (a quote the splitter and the shell end at
-    different places makes it several), its first word is the program, and `text` is inert. Anything else is read as before."""
-    if stmt.split(None, 1)[:1] not in _DATA_STARTS:           # the program is the first word, spelled plainly: most statements end here
+    different places makes it several), its first word is the program, EVERY statement of `text` is data or an inert reader, and the
+    call has no terminal. Anything else is read as before."""
+    if _NO_EXEMPTION.get() or stmt.split(None, 1)[:1] not in _DATA_STARTS:   # the program is the first word, spelled plainly
         return False
     tree = parse(stmt.strip())
     if tree.opaque or tree.stray or len(tree.statements) != 1:
         return False
-    ws = tree.statements[0].words
-    if not ws or not all(w.plain or "$" not in w.live and _TICK not in w.live for w in ws) or not ws[0].plain:
-        return False
-    return _data_words([w.value for w in ws]) and _inert_text(text)
+    return _statement_is_data(tree.statements[0]) and _inert_text(text)

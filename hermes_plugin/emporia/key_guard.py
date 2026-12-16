@@ -367,6 +367,12 @@ def _person_only_cli(text: str) -> bool:
 
 
 
+def _doc_command_hit(text: str) -> bool:
+    """Whether `text` would be a person-only command line (or a sensitive or relay-control one) with no data exemption."""
+    with _sr.without_exemption():
+        return _person_only_cli(text) or _sensitive_cli(text) or _relay_control(text)
+
+
 def _sensitive_cli(text: str) -> bool:
     if _cli_matches(text, _SENSITIVE):
         return True
@@ -425,6 +431,7 @@ BLOCKED = (_verdict.text("keys.read"))
 
 
 PERSON_ONLY = (_verdict.text("emporia.person_only"))
+DOC_COMMAND = (_verdict.text("doc.command_write"))
 HOME_RELAY = (_verdict.text("relay.home"))
 _HOME_SETTING = re.compile(r"\bEMPORIA_RELAY_URL\b")
 _CONFIG_FILE = re.compile(r"(?:^|[/\s'\"])(?:config\.ya?ml|\.env)\b|" + _first(r"\bhermes\b") + r"[^\n]*\bconfig\b")
@@ -508,6 +515,11 @@ def _unread_ask(refused: frozenset, args: dict) -> dict | None:
     if _shape.UNREAD not in refused:
         return None
     return _verdict.ask(_verdict.text("guard.unread"), f"emporia-unread-{_verdict.digest_args(args)}")
+
+
+def _names_keys(line: str) -> bool:
+    """A line of a document that spells the keys (the line a question about a written document quotes)."""
+    return bool(_KEY_PATHS.search(line)) or "keys" in line.lower() or "home" in line.lower()
 
 
 def _protected(tool_name: str, args: dict, workdir: str) -> frozenset[str]:
@@ -1031,6 +1043,15 @@ def _config_door(args: dict) -> bool:
 
 
 def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
+    """The verdict on one call. A call that runs on a terminal (`pty`) has no data statement (`shell_read.with_pty`)."""
+    token = _sr.with_pty(args)
+    try:
+        return _decide_call(tool_name, args, task_id)
+    finally:
+        _sr.reset_pty(token)
+
+
+def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
     if not isinstance(args, dict):
         return None
     if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
@@ -1111,6 +1132,13 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
         return _verdict.block(PERSON_SETTING)
     if "data" in refused:
         return _verdict.block(_hermes.DATA_FOLDER)
+    if tool_name in FILE_WRITE_TOOLS and not _hermes.own_tool(tool_name):
+        # A script the agent writes could reach the keys when it is run later: what a file tool puts in a file is read as code is for
+        # the keys (a path to them in any spelling the code reader knows, or a walk of the home); a document that only shows one is asked.
+        for key in _WRITE_ARGS:
+            for text in _doc_ask.judged(key, _strings(args.get(key)), args, workdir):
+                if "keys" in _protected("execute_code", {"code": text}, workdir):
+                    return _doc_ask.verdict(args, workdir, text, _names_keys, _hermes.KEYS)
     if tool_name in FILE_WRITE_TOOLS:
         # A script or env file the agent writes could carry what it may not run or set (and be run later):
         # what a file-write tool puts in a file is held to the same words as a command.
@@ -1167,6 +1195,10 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
                 return _verdict.block(RELAY_OPEN)
             if _person_only_cli(text):
                 return _verdict.block(PERSON_ONLY)
+            if _sr.writes_document(text) and _doc_command_hit(text):
+                # a data statement that files a person-only command line (`echo 'emporia rounds on' > notes.txt`) is no command, but the
+                # file may be run by a later call: the person is asked (a turn nobody answers for gets the block)
+                return _verdict.ask(DOC_COMMAND, f"emporia-doc-command-{_verdict.digest_text(text)}")
             if _JOB_CHANGE.search(text):
                 # any other job a terminal makes or edits runs a fresh agent, outside every guard here: the person's yes
                 digest = _verdict.digest_text(text)

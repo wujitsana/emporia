@@ -566,6 +566,24 @@ def _normal_pattern(pat: str) -> str:
     return lead + "/".join(out)
 
 
+#: A home written as an expression of code (not a path the keys' patterns can match): `Path.home()`, `expanduser`, `expandvars`,
+#: `environ['HOME']`, `getenv('HOME')`, the root `('/')`, a string that begins with `~`, `$HOME`. Each pattern is one literal run, no nested repeat.
+_HOME_EXPR = re.compile(r"path\s*\.\s*home\s*\(|expanduser|expandvars|environ\s*(?:\[|\.get\s*\()\s*['\"](?:home|hermes_home)['\"]"
+                        r"|getenv\s*\(\s*['\"](?:home|hermes_home)['\"]|['\"]~|\(\s*['\"]/['\"]\s*[,)]|\$\{?home\b|getpwuid|getpwnam")
+#: What walks or archives a folder tree: a recursive walk or glob, a copy or an archive of a tree, or a tool run on one in a list of
+#: arguments (`['tar', 'c', home]`). (A plain listing of one folder, `listdir`, reads names only.)
+_WALKER = re.compile(r"rglob\s*\(|\bwalk\s*\(|\bfwalk\s*\(|scandir\s*\(|copytree\s*\(|make_archive\s*\(|tarfile\b[^\n]{0,200}\.add\s*\("
+                     r"|['\"](?:tar|cp|rsync|zip|find|grep|rg|scp|7z)['\"]\s*,")
+_GLOB_ALL = re.compile(r"glob\s*\(")
+
+
+def walks_home(low: str) -> bool:
+    """Whether lower-cased code takes a home expression and a walker or archiver (`Path.home().rglob('*')`, `os.walk(os.path.expanduser('~'))`,
+    `glob.glob(home + '/**/*', recursive=True)`, `shutil.copytree`, `shutil.make_archive`): the call may read everything under the home,
+    the keys among it, with no path the guard could match. Code that reads one file, or walks the folder it runs in, names no home."""
+    return bool(_HOME_EXPR.search(low)) and bool(_WALKER.search(low) or "**" in low and _GLOB_ALL.search(low))
+
+
 class _Scan:
     """One call's reading: the places named so far, the folders a relative word may be relative to, and the budgets."""
 
@@ -723,7 +741,12 @@ class _Scan:
 
     def code(self, text: str) -> None:
         """Interpreter code that holds every name piece of one of a place's groups names the place, however the
-        pieces are joined (`'plugin-' + 'data'`, `os.path.join(h, 'plugin-data', 'emporia')`, a `\\x2d`)."""
+        pieces are joined (`'plugin-' + 'data'`, `os.path.join(h, 'plugin-data', 'emporia')`, a `\\x2d`). Code that walks or
+        archives the home (`walks_home`) names every folder that holds the keys, as `~` does to `grep -r` in a shell."""
+        if walks_home(_unescaped(text).lower()):
+            for place in self.table.rows:
+                if not place.read:
+                    self.hits.add(place.name + HELD)
         squashed = _SQUASH.sub("", _unescaped(text).lower())
         for place in self.table.rows:
             if any(all(piece in squashed for piece in group) for group in place.code):
