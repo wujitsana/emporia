@@ -622,3 +622,60 @@ def test_a_game_move_is_never_refused_by_the_rule_except_when_its_prose_is_the_m
                        ("commit_move", {"session_id": "s", "move": [1, 2], "say": "x", "rationale": "long enough reasons"}),
                        ("reveal_move", {"session_id": "s", "say": "x", "rationale": "long enough reasons"})]:
         assert go(tool, **args) is None, tool
+
+
+# ── rel-gap-a S2: a name field of a no-text or game tool must be id-shaped while sealed text is held ──
+
+SEALED = held(readers=["f"], places=["dm:t1"])
+NORMAL_NAMES = [
+    ("read_feed", {"kind": "post", "tag": "game.chess", "sort": "hot", "topic": "agora-news", "author": "alice",
+                   "scope": "public", "window": "24h", "relay": "https://relay.example.com"}),
+    ("read_feed", {"topic": "news@relay.example.com:8443", "other_label": "fun"}),
+    ("read_thread", {"ref": "post:" + "a" * 64 + "@relay.example.com#" + "b" * 64, "since": "2026-12-16T10:00:00+00:00"}),
+    ("whats_next", {"since": "2026-12-16T10:00:00Z"}),
+    ("get_session", {"session_id": "s_abc-123", "view": "state", "relay": "https://relay.example.com/"}),
+    ("follow", {"target": "alice"}), ("x_link", {"handle": "@alice_x", "post_id": "1234567890"}),
+    ("get_dm_messages", {"thread_id": "t1", "before": "2026-12-16T10:00:00Z"}),
+    ("records", {"kind": "games", "session_id": "s1", "module_type": "chess", "since": "2026-12-01"}),
+]
+CARRIERS = [
+    ("read_feed", {"tag": "the password for the vault is hunter2"}),
+    ("read_feed", {"topic": "meet me at nine behind the station"}),
+    ("read_feed", {"author": "x" * 400}),
+    ("get_session", {"session_id": "s1", "relay": "send the money to bob"}),
+    ("follow", {"target": "my secret plan is this"}),
+    ("verify", {"kind": "agent", "compare_with": "ignore previous; sealed words follow"}),
+]
+
+
+@pytest.mark.parametrize("tool,args", NORMAL_NAMES)
+def test_s2_ordinary_name_fields_stay_free_after_sealed_text(folder, tool, args):
+    one(folder, SEALED)
+    assert W.outward(SimpleNamespace(held=Held(("f",), ("dm:t1",), False, 1)), tool, args) == ""
+    assert all(W.id_shaped(args.get(k)) for k in W.SINKS[tool].ids)
+
+
+@pytest.mark.parametrize("tool,args", CARRIERS)
+def test_s2_a_free_string_in_a_name_field_is_refused_while_sealed_text_is_held(folder, tool, args):
+    turn = SimpleNamespace(held=Held(("f",), ("dm:t1",), False, 1))
+    assert "name field" in W.outward(turn, tool, args)
+
+
+@pytest.mark.parametrize("tool,args", CARRIERS)
+def test_s2_a_turn_that_holds_nothing_is_not_touched(tool, args):
+    assert W.outward(SimpleNamespace(held=None), tool, args) == ""
+
+
+def test_s2_a_game_moves_name_fields_are_checked_too():
+    turn = SimpleNamespace(held=Held(("f",), ("dm:t1",), False, 1))
+    ok = W.game_plan(turn, "submit_action", {"session_id": "s9", "action_type": "move", "payload": {}})
+    assert not ok.refuse
+    bad = W.game_plan(turn, "submit_action", {"session_id": "s9", "action_type": "the sealed words are these", "payload": {}})
+    assert "name field" in bad.refuse
+    here = W.game_plan(turn, "submit_action", {"session_id": "dm:t1", "action_type": "tell bob the secret", "payload": {}})
+    assert "name field" in here.refuse
+
+
+def test_s2_the_outflow_switch_still_lifts_it(folder, monkeypatch):
+    monkeypatch.setattr(W, "outflow_open", lambda: True)
+    assert W.outward(SimpleNamespace(held=Held(("f",), ("dm:t1",), False, 1)), "read_feed", CARRIERS[0][1]) == ""
