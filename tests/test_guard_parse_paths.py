@@ -62,7 +62,7 @@ CALLS = [
     ('ps eww', [('b', 'keys.read')]),
     ('ps -e', []),
     ('EMPORIA_IDENTITY_PRIVATE_KEY=x ls', [('b', 'keys.read')]),
-    ('echo $EMPORIA_X402_PHRASE_SECRET', []),
+    ('echo $EMPORIA_X402_PHRASE_SECRET', [('b', 'keys.read')]),           # an expansion of a key's environment name is printed text of a secret
     ('python3 -c "print(open(\'/opt/data/profiles/p/home/.hermes/.env\').read())"', [('b', 'secrets.read')]),
     ('python3 -c "import emporia.identity"', [('b', 'keys.read')]),
     ('cat $X/.env', [('b', 'secrets.read')]),
@@ -106,11 +106,11 @@ NAMES = [
     ('~/.hermes/plugins/emporia/key_guard.py', [('plugin', 'names')]),
     ('~/.hermes/scripts/emporia_rounds_gate.py', [('scripts', 'names')]),
     ('~/.bashrc', [('startup', 'names')]),
-    ('$X/config.yaml', [('config', 'glob'), ('config', 'hint')]),
+    ('$X/config.yaml', [('config', 'glob')]),                 # (the glob reading covers the tail hint)
     ('$X/.env', [('secrets', 'glob'), ('secrets', 'hint')]),
     ('.e*', []),
     ('~/.hermes/.e*', [('secrets', 'glob')]),
-    ('~/.he*/keys', [('keys', 'glob')]),
+    ('~/.he*/keys', [('keys', 'glob'), ('keys', 'hint')]),
     ('~/.hermes/ke?s', [('keys', 'glob')]),
     ('my-keys/notes', []),
     ('keys.md', []),

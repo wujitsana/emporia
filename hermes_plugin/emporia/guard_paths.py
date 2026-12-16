@@ -296,7 +296,7 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     """An unspelled or glob word: the places it can name. An unknown piece ($X) may hold a slash; a glob star does not. An
     unknown leading piece ($X/config.yaml) is judged by the end of the word."""
     glob = text.replace(WILD, "*")
-    if not any(c not in "*?[]/" for c in glob) and not workdir.startswith("/"):       # $X, $A/$B: nothing is known of it, nothing can be said
+    if not any(c not in "*?[]/" for c in glob) and (not workdir.startswith("/") or "/" in glob.strip("/")):       # $X, $A/$B: nothing is known of it, nothing can be said
         return []                                                                  # (in a known folder a bare * names what lies in it)
     folded = _fold(glob)
     if len(folded) > 1 and folded.endswith("/"):
@@ -315,7 +315,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
-            elif folder and probe.startswith("/") and "/" in folded.strip("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
+            elif folder and probe.startswith("/") and "/" in folded.strip("/") and any(c in probe.rsplit("/", 1)[0] for c in "*?[") \
+                    and path.count("/") + 1 == probe.rstrip("/").count("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
                 hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
             for k in range(1, len(absolute)):
                 if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
@@ -324,7 +325,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     leading_unknown = comps and (comps[0].startswith("*") or folded.startswith("*"))
     # a glob in a known folder was read whole above; a word with an unknown piece anywhere that ends in a name
     # (/$X/auth.json, find's -name auth.json as /<anything>/auth.json) can still be a secret or a key, so its tail is read too
-    placed = bool(base) and not folded.startswith("*") and WILD not in text
+    placed = bool(base) and not folded.startswith("*") and (WILD not in text or (not text.startswith(WILD) and ".." not in folded.split("/")
+                                                                                    and not folded.startswith(("/", "~"))))
     if folded.startswith("/") and comps and not any("*" in c or "?" in c or "[" in c for c in comps[:-1]):
         placed = True                                  # /known/folder/*.json: the folder is named, the star only picks inside it (read whole above)
     named_tail = WILD in text and bool(comps) and not _all_wild(comps[-1])     # $X/auth.json yes; ./$X (anything) no
