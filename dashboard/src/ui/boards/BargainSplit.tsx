@@ -67,7 +67,7 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
           <div className={styles.offers} aria-hidden>
             {offers.map((o) => (
               <div key={o.n} className={`${styles.offer}${accepted === o.n ? ` ${styles.taken}` : ""}`}>
-                <p className={styles.head}>#{o.n} {o.byName}{accepted === o.n ? " ✓ accepted" : ""}</p>
+                <p className={styles.head}><span className={styles.no}>#{o.n}</span> <span className={o.byName === b?.name ? kit.markB : kit.markA}>{o.byName}</span>{accepted === o.n ? <span className={styles.ribbon}> ✓ accepted</span> : ""}</p>
                 {GOODS.map((k) => {
                   const total = units(pool, k);
                   const mine = share(o, a, k);
@@ -99,9 +99,9 @@ export function BargainSplit({ sides, pool, offers, accepted, over, hands, point
             const w = over ? walkAways?.[s.id] : undefined;
             return (
               <div key={s.id} className={styles.score}>
-                <span className={styles.who}>{s.name}</span>
+                <span className={`${styles.who} ${s.id === a?.id ? kit.markA : kit.markB}`}>{s.name}</span>
                 <span className={styles.track}>
-                  <span className={styles.fill} style={{ width: `${((p ?? 0) / scale) * 100}%` }} />
+                  <span className={`${styles.fill}${s.id === a?.id ? "" : ` ${styles.fillB}`}`} style={{ width: `${((p ?? 0) / scale) * 100}%` }} />
                   {typeof w === "number" ? <span className={styles.walk} style={{ left: `${(w / scale) * 100}%` }} /> : null}
                 </span>
                 <span className={styles.pts}>{p ?? 0} points{typeof w === "number" ? ` · walk-away ${w}` : ""}</span>

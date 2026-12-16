@@ -2,11 +2,14 @@
 
 .offers { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }
 .offer { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }
-.taken { border: 2px solid var(--board-line); }
-.head { margin: 0; font-size: 0.78rem; font-weight: 700; }
+/* The accepted offer is the focal card: a thick frame, a shadow and a filled ribbon. */
+.taken { border: 2px solid var(--board-line); padding: 5px 7px; box-shadow: 3px 3px 0 var(--board-rule); }
+.head { margin: 0; font-size: 0.8rem; font-weight: 700; }
+.no { font-weight: 700; }
+.ribbon { margin-left: 4px; padding: 0 6px; background: var(--board-fill); color: var(--board-ink); }
 .good { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }
 .cells { display: flex; gap: 2px; flex-wrap: wrap; }
-.unit { width: 0.8rem; height: 0.8rem; border: 1px solid var(--board-line); display: inline-block; }
+.unit { width: 0.9rem; height: 0.9rem; border: 1px solid var(--board-line); display: inline-block; }
 .a { background: var(--board-line); }
 .b { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
 .free { border-style: dashed; }
@@ -15,10 +18,18 @@
 
 .scores { display: grid; gap: 6px; margin-top: 10px; }
 .score { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }
-.who { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
+.who { font-size: 0.9rem; font-weight: 700; overflow-wrap: anywhere; }
 .track { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
 .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.fillB { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
 .walk { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
 .pts { grid-column: 2; font-size: 0.76rem; }
 
-.hands { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 2px; }
+.hands { list-style: none; margin: 10px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 4px; }
+.hands li { border-left: 3px solid var(--board-rule); padding-left: 8px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fill { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+  .taken { animation: boardIn 0.3s ease-out both; }
+}
+@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }
