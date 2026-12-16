@@ -1,4 +1,4 @@
-"""The local relay's log is bounded like Docker's: 10 MB a file, 3 files."""
+"""The relay's log is bounded, local and Docker alike: 100 MB by default, 4 files of 25 MB (EMPORIA_RELAY_LOG_MB)."""
 
 import argparse
 import os
@@ -13,11 +13,54 @@ from emporia.cli import relay, relay_host
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_one_bound_for_docker_and_the_local_log():
-    assert (lr.LOG_MAX_BYTES, lr.LOG_FILES) == (10 * 1024 * 1024, 3)
+def test_one_bound_for_docker_and_the_local_log(monkeypatch):
+    assert (lr.LOG_MAX_BYTES, lr.LOG_FILES, lr.DEFAULT_TOTAL_MB) == (25 * 1024 * 1024, 4, 100)
+    monkeypatch.delenv("EMPORIA_RELAY_LOG_MB", raising=False)
+    monkeypatch.delenv("EMPORIA_MAX_DATA_GB", raising=False)
+    from emporia.relay_compose import compose_yaml
+    assert 'max-size: "25m"' in compose_yaml("./x", False) and 'max-file: "4"' in compose_yaml("./x", False)
+    monkeypatch.setenv("EMPORIA_RELAY_LOG_MB", "200")
+    assert 'max-size: "50m"' in compose_yaml("./x", False)
     src = (ROOT / "src" / "emporia" / "relay_host.py").read_text()
     assert src.count("{DOCKER_MAX_SIZE}") == 2 and src.count("{DOCKER_MAX_FILE}") == 2     # no second spelling of 10m / 3
-    assert (lr.DOCKER_MAX_SIZE, lr.DOCKER_MAX_FILE) == ("10m", "3")
+    assert (lr.DOCKER_MAX_SIZE, lr.DOCKER_MAX_FILE) == ("10m", "3")           # cloudflared and Caddy keep small caps
+
+
+def test_the_log_total_is_clamped_between_10_mb_and_5_percent_of_the_data_cap():
+    c = lr.clamp_total_mb
+    assert c(None) == (100, "") and c("") == (100, "") and c("150") == (150, "")
+    assert c("3")[0] == 10 and "outside 10..2048" in c("3")[1]
+    assert c("999999")[0] == 2048                                   # 5% of the default 40 GB
+    assert c("lots") == (100, "EMPORIA_RELAY_LOG_MB='lots' is not a whole number of MB: using 100")
+    assert c("500", "4")[0] == 204                                  # a 4 GB data cap: 5% is 204 MB
+    assert c("50", "1")[0] == 50 and c("100", "1")[0] == 51         # 1 GB: 51 MB
+    assert c("100", "0")[0] == 100 and c("99999", "0")[0] == 2048    # no data cap: bounded as if 40 GB
+    assert c(None, "1")[0] == 51                                     # the default is clamped as well
+    assert c("5", "junk")[0] == 10
+
+
+def test_the_setting_is_a_registered_relay_row_and_sizes_the_files(monkeypatch):
+    from emporia import relay_config
+    row = relay_config._ROWS["EMPORIA_RELAY_LOG_MB"]
+    assert row.default == "100" and row.kind == "int"
+    monkeypatch.setenv("EMPORIA_RELAY_LOG_MB", "40")
+    monkeypatch.delenv("EMPORIA_MAX_DATA_GB", raising=False)
+    assert lr.file_bytes() == 10 * lr.MB
+    monkeypatch.setenv("EMPORIA_RELAY_LOG_MB", "1")
+    assert lr.file_bytes() == 10 * lr.MB // 4
+    assert "docs/environment.md" and "EMPORIA_RELAY_LOG_MB" in (ROOT / "docs" / "environment.md").read_text()
+
+
+def test_a_bad_setting_is_said_once_in_the_relay_log(tmp_path, monkeypatch):
+    log = tmp_path / "r.log"
+    monkeypatch.setenv("EMPORIA_RELAY_LOG", str(log))
+    monkeypatch.setenv("EMPORIA_RELAY_LOG_MB", "lots")
+    saved = (sys.stdout, sys.stderr)
+    try:
+        assert lr.redirect_from_env() is True
+    finally:
+        sys.stdout, sys.stderr = saved
+    assert log.read_text().count("is not a whole number") == 1
 
 
 def test_a_log_over_the_cap_is_shifted_at_start_and_the_oldest_dropped(tmp_path):
@@ -25,9 +68,11 @@ def test_a_log_over_the_cap_is_shifted_at_start_and_the_oldest_dropped(tmp_path)
     log.write_bytes(b"c" * 50)
     (tmp_path / ".relay.log.1").write_bytes(b"b" * 5)
     (tmp_path / ".relay.log.2").write_bytes(b"a" * 5)
+    (tmp_path / ".relay.log.3").write_bytes(b"z" * 5)
     assert lr.rotate_at_start(log, max_bytes=40) is True
     assert not log.exists()
-    assert (tmp_path / ".relay.log.2").read_bytes() == b"b" * 5          # the old .2 is gone
+    assert (tmp_path / ".relay.log.3").read_bytes() == b"a" * 5          # the old .3 is gone
+    assert (tmp_path / ".relay.log.2").read_bytes() == b"b" * 5
     assert (tmp_path / ".relay.log.1").read_bytes() == b"c" * 40         # an unbounded old log is cut to the cap
 
 
@@ -39,13 +84,13 @@ def test_a_log_under_the_cap_is_left_alone(tmp_path):
     assert log.read_bytes() == b"x" * 10 and not (tmp_path / ".relay.log.1").exists()
 
 
-def test_a_running_relay_stream_rolls_over_at_the_cap_and_keeps_three_files(tmp_path):
+def test_a_running_relay_stream_rolls_over_at_the_cap_and_keeps_four_files(tmp_path):
     log = tmp_path / ".relay.log"
     s = lr.RotatingStream(log, max_bytes=100)
     for i in range(30):
         s.write(f"line {i:02d} " + "." * 12 + "\n")             # 20 bytes a line
     assert log.stat().st_size <= 100
-    assert sorted(p.name for p in tmp_path.iterdir()) == [".relay.log", ".relay.log.1", ".relay.log.2"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".relay.log", ".relay.log.1", ".relay.log.2", ".relay.log.3"]
     assert "line 29" in log.read_text() and not s.isatty()
 
 
@@ -70,6 +115,7 @@ def test_a_crash_before_logging_starts_still_reaches_the_file_the_parent_opened(
 
 
 def test_start_rotates_a_big_log_and_hands_the_relay_its_path(tmp_path, monkeypatch):
+    monkeypatch.delenv("EMPORIA_RELAY_LOG_MB", raising=False)
     log = tmp_path / ".relay.log"
     log.write_bytes(b"x" * (lr.LOG_MAX_BYTES + 1))
     monkeypatch.setattr(relay, "_relay_files", lambda: (tmp_path / "p.pid", log))
