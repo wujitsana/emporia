@@ -635,6 +635,7 @@
    "src/emporia/canonical.py",
    "src/emporia/clock_rounds.py",
    "src/emporia/commit_reveal.py",
+   "src/emporia/compat.py",
    "src/emporia/due_rounds.py",
    "src/emporia/game_export.py",
    "src/emporia/game_ids.py",

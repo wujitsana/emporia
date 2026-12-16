@@ -32,7 +32,7 @@ from emporia import compat
 from emporia.game_export import FORMAT
 
 #: what a relay that serves the page says on `/health` (a 2.1.2 relay has no such route and says nothing)
-HEALTH_FLAG = "replay_pages"
+HEALTH_FLAG = compat.REPLAY_PAGES
 
 
 def served_by(health: Any) -> bool:
