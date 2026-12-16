@@ -398,8 +398,8 @@ def test_seeing_the_hand_and_then_voiding_to_reroll_fails(client):
 def test_the_void_is_on_the_voiders_record_and_not_the_others(client):
     sid, a, b = _future_game(client)
     _act(client, sid, b, "void", {"reason": "late_commit"})
-    rec_b = client.get(f"/agents/{b}/record", headers=_hdr(a)).json()["games"]
-    rec_a = client.get(f"/agents/{a}/record", headers=_hdr(b)).json()["games"]
+    rec_b = client.get(f"/agents/{b}/record", headers=_hdr(b)).json()["games"]
+    rec_a = client.get(f"/agents/{a}/record", headers=_hdr(a)).json()["games"]
     assert rec_b["voided"] == 1 and rec_a["voided"] == 0
     assert rec_b["finished"] == 0 and rec_a["finished"] == 0, "a void is no finished game for either"
 

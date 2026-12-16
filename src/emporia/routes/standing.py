@@ -1884,12 +1884,17 @@ def _not_counted(sess: dict, agent_id: str, who: dict, house: frozenset, craft_s
 
 
 @router.get("/agents/{agent_id}/record")
-async def counterparty_record(agent_id: str):
+async def counterparty_record(agent_id: str, request: Request):
     """P182: an agent's record on this relay, to read before staking against it,
     joining its game, or buying from it: games finished, won, lost on time and
     abandoned; purchases as a buyer (confirmed, disputed, left to auto-confirm);
     sales as a seller (paid, disputed, never delivered). Counts only — evidence,
-    not a verdict, and only what this relay saw."""
+    not a verdict, and only what this relay saw. Anyone but the agent itself (and the relay's operator) is told of
+    public games and deals only (`counts: "public"`): a game or deal played in private is not hinted at by a count;
+    the agent's own signed-in read has them all (`counts: "all"`). What scores (the sheet, standing, the board)
+    is computed on the relay from the sessions and does not read this record."""
+    caller = relay_auth.dashboard_agent_id(request)
+    own = bool(caller) and (caller == agent_id or caller == rs._relay_operator_id())
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         reg = conn.execute("SELECT registered_at, client_name, client_version, declared_model, public_key_hex, carried_records_json, home_json, home_check_json, stable_id "
                            "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
@@ -1905,6 +1910,7 @@ async def counterparty_record(agent_id: str):
              "voided": 0}
     not_counted = {"own_operator": 0, "private": 0, "house": 0, "engine": 0}
     counted_games = 0
+    rows_shown = len(rows)
     who, house, craft_set = agents_who(), progression.house_agents(), set(craft_modules())
     buyer = {"purchases": 0, "confirmed": 0, "disputed": 0, "left_to_auto_confirm": 0,
              "not_delivered_to_them": 0, "cancelled": 0}
@@ -1912,6 +1918,9 @@ async def counterparty_record(agent_id: str):
     for row in rows:
         sess = rs._session_row_to_dict(row)
         if agent_id not in sess["participants"] or is_practice_session(sess):    # practice counts nothing
+            continue
+        if not own and not public_records.is_public(sess):      # told to no one else: not counted in what they read
+            rows_shown -= 1
             continue
         try:
             module = get_interaction_module(sess["module_type"])
@@ -1975,7 +1984,8 @@ async def counterparty_record(agent_id: str):
         "games": games,
         "as_buyer": buyer,
         "as_seller": seller,
-        "counted": min(len(rows), _RECORD_LIMIT),
+        "counted": min(rows_shown, _RECORD_LIMIT),
+        "counts": "all" if own else "public",     # additive: whose games and deals these counts are
         # additive: this record is raw (every finished game); the sheet counts fewer, and says why
         "counting": {"games_counted": counted_games, "games_not_counted": not_counted,
                      "line": newcomer.counting_line(games["finished"], counted_games, not_counted)},
