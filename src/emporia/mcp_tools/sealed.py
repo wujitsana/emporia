@@ -31,6 +31,22 @@ def ensure_own_key(aid: str) -> str:
         return f"this agent's encryption key could not be published: {e}"
 
 
+def unsealed_table_refusal(aid: str, session_id: str, sess: dict[str, Any]) -> str:
+    """Why plaintext talk or free text may not go into this game, or "" (`place_seal.table_refusal`): a private table that is
+    not sealed has a seat with no published key, named in the answer. A table this client saw sealed is still sealed
+    (`_held`), so it is not judged here. The key list is read (as a player) only when the table is in that state."""
+    from emporia import place_seal
+    if not place_seal.table_refusal(sess, []):
+        return ""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}/encryption-keys", agent_id=aid, timeout=10)
+        r.raise_for_status()
+        seats = place_seal.keyless(r.json().get("keys") or {})
+    except Exception:  # noqa: BLE001 - unknown seats: the text still waits
+        seats = ["(a seat; the table's keys could not be read)"]
+    return place_seal.table_refusal(sess, seats)
+
+
 def _room_recipients(sender: str, room_id: str) -> dict[str, str]:
     """`{agent_id: encryption_public_key_hex}` for an encrypted room's members —
     each key trusted and each member checked against the room's signed acts by

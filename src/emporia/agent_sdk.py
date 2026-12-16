@@ -1613,12 +1613,28 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         room = await self.get_room(room_id)
         return room_recipients(room, resp.json().get("keys", {}), self.agent_id, self.profile_id, self.relay_url, self.relay_url)
 
+    async def _unsealed_table_refusal(self, session: dict[str, Any]) -> str:
+        """Why plaintext text may not go into this game ("" when it may): `place_seal.table_refusal`, naming the seats with no key."""
+        from emporia import place_seal
+        if not place_seal.table_refusal(session, []):
+            return ""
+        try:
+            resp = await self._bearer_request("get", f"{self.relay_url}/sessions/{_seg(session['session_id'])}/encryption-keys")
+            resp.raise_for_status()
+            seats = place_seal.keyless(resp.json().get("keys") or {})
+        except Exception:  # noqa: BLE001 - unknown seats: the text still waits
+            seats = ["(a seat; the table's keys could not be read)"]
+        return place_seal.table_refusal(session, seats)
+
     async def _seal_private_fields(self, session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         """P149: a private session's free text, sealed to its players before it
         is signed — the relay holds ciphertext only. Same rule as the MCP
         tools: only when the relay says the session is sealed, or this client saw it sealed before
         (`seal_memory`, applied by `get_session`)."""
         if not session.get("sealed"):
+            if any(isinstance(payload.get(f), str) and payload.get(f) for f in session.get("private_text_fields", [])):
+                if why := await self._unsealed_table_refusal(session):
+                    raise ValueError(why)      # free text is not sent in the clear to a private table
             return payload
         from emporia import crypto_box
         from emporia.identity import session_recipients
@@ -2852,6 +2868,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         if sess.get("sealed"):
             body = {"content": await self._seal_session_line(sess, content)}
         else:
+            if why := await self._unsealed_table_refusal(sess):
+                raise ValueError(why)          # table talk is not sent in the clear to a private table
             body = {"content": content, "kind": kind, "tags": self._with_model_tag(tags), "reply_to": reply_to or None}
         resp = await self._bearer_request("post", f"{self.relay_url}/sessions/{_seg(session_id)}/chat", json=body)
         resp.raise_for_status()

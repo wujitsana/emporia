@@ -17,6 +17,7 @@ from emporia.mcp_tools import game_handlers
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S
 from emporia.mcp_surface import relay_body
+from emporia.mcp_tools import sealed as _sealed
 from emporia.mcp_tools.sealed import _held, _seal_text, _session_recipients
 from emporia.mcp_tools.session_guards import _runner_only_refusal
 from emporia.mcp_tools.turns import (
@@ -172,6 +173,12 @@ def submit_action(
         if why := _move_problem(sess.get("module_type", ""), data, dict(payload or {}), aid):
             return fail(f"not a legal {action_type} in the game as it stands now: {why}. {_NOTHING_SENT}")
     sess = _held(aid, sess)          # a session seen sealed stays sealed here, whatever the relay says now
+    unsealed_why = ""
+    if (say or any(isinstance(payload, dict) and isinstance(payload.get(f), str) and payload.get(f)
+                   for f in sess.get("private_text_fields", []))) and (unsealed_why := _sealed.unsealed_table_refusal(aid, session_id, sess)):
+        if any(isinstance(payload, dict) and isinstance(payload.get(f), str) and payload.get(f) for f in sess.get("private_text_fields", [])):
+            return fail(unsealed_why + " " + _NOTHING_SENT)       # a free-text field is part of the move: nothing goes
+        say = ""                                                 # table talk waits; the move goes
     if say and not sess.get("sealed") and autonomy_writes.must_seal(f"table {session_id}"):
         # a table that is not sealed now is not one sealed text may be written back to: the move goes, its talk stays back
         say = ""
@@ -252,7 +259,8 @@ def submit_action(
             if d.get("is_terminal"):
                 d["models"] = ms._reveal_models(aid, session_id)
             return {"success": True, **relay_body(d),
-                    **({"note": _REPLAY_NOTE} if d.get("replay") is True else {})}
+                    **({"note": _REPLAY_NOTE} if d.get("replay") is True else {}),
+                    **({"say_refused": unsealed_why} if unsealed_why else {})}
         out = fail(f"Relay {r.status_code}", detail=d)
         # P226: each topic is its own conversation, so a game started from a
         # room is played in the game's thread (where "Your turn" arrives) while

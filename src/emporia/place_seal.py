@@ -35,3 +35,19 @@ def topic_encrypted(visibility: str, gate_type: str, encrypted: bool) -> tuple[b
     if encrypted and visibility == "public" and gate_type == "open":
         return False, PUBLIC_NEVER_SEALED
     return bool(encrypted), ""
+
+
+def keyless(keys: dict) -> list[str]:
+    """The seats of a private game's key bundle (`GET /sessions/{id}/encryption-keys`, its `keys`) that published no key."""
+    return sorted(p for p, e in (keys or {}).items() if not str((e or {}).get("encryption_public_key") or ""))
+
+
+def table_refusal(session: dict, seats: list[str]) -> str:
+    """Why plaintext table talk or free text may not go into this game, or "". A private table (the relay says its
+    visibility is `participants`) that is not sealed has a seat with no published key; `seats` names them."""
+    if session.get("visibility") != "participants" or session.get("sealed"):
+        return ""
+    who = ", ".join(seats) if seats else "a seat"
+    return (f"This table is private but not sealed: {who} has published no encryption key, so no talk or free text can be "
+            "sent to it without the relay reading it. The move itself is not held back. Ask that player to publish a key "
+            "(a client that registers does), then say it again.")

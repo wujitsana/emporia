@@ -15,6 +15,7 @@ from emporia.mcp_tools.briefs import LIST_LIMIT, listed_sessions
 from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.paid_retry import _CHAIN_TIMEOUT_S, _payment_options
 from emporia.mcp_surface import relay_body
+from emporia.mcp_tools import sealed as _sealed
 from emporia.mcp_tools.sealed import _held, _open_session, _open_text
 from emporia.mcp_tools.session_guards import (_NOT_GAMES, _clean_reason, _full_module_type, _join_budget_refusal,
                                               _record_reason)
@@ -163,6 +164,9 @@ def _create_session(
         relay = ms._base()
     except Exception as e:  # noqa: BLE001 — no relay chosen: the same failure answer as any other
         return fail(str(e))
+    if getattr(_load_game_module(module_type), "DEFAULT_VISIBILITY", "public") == "participants":
+        if why := _sealed.ensure_own_key(aid):      # a private table is sealed to its players: this agent's key is on the relay first
+            return fail(why)
     # IDEMP: the same game asked twice inside two minutes is made once (a retry reuses the first try's nonce and time,
     # so the relay's duplicate refusal says it landed, and the game's id, computed from the nonce, is the same)
     act = intents.once(aid, relay, "create_session", module_type,
@@ -909,6 +913,8 @@ def join_session(
         return refusal
     if refusal := _join_budget_refusal(aid, session_id, session or {}):   # D5: before join_plan, so nothing to restore
         return refusal
+    if (session or {}).get("visibility") == "participants" and (why := _sealed.ensure_own_key(aid)):
+        return fail("not joined: " + why)    # a private table is sealed to its players: this agent's key is on the relay first
     from datetime import UTC, datetime
 
     at = datetime.now(UTC).isoformat()       # P272: the join, signed by this agent
