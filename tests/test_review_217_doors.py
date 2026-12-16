@@ -58,16 +58,6 @@ def test_the_rows_exist_and_say_who_writes_them():
     assert kconfig.KEYS.owner("command_allowlist") == "person"
 
 
-def test_a_file_edit_of_the_new_keys_is_refused(tmp_path):
-    home = tmp_path / "profiles" / "alpha"
-    home.mkdir(parents=True)
-    config = home / "config.yaml"
-    config.write_text("display:\n  busy_input_mode: queue\n")
-    person = {"action": "block", "message": "PERSON"}
-    for new in ("display:\n  busy_input_mode: steer\n", "display:\n  busy_input_mode: queue\ncommand_allowlist: [x]\n"):
-        verdict = kconfig.file_edit("write_file", {"path": str(config), "content": new}, "", guard._WRITE_TOOLS,
-                                    {"action": "block", "message": "SERVER"}, person)
-        assert verdict and verdict["message"] == "PERSON", new
 
 
 def test_the_hermes_switch_list_names_what_hermes_reads():

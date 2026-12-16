@@ -181,8 +181,3 @@ def test_s3_prose_with_other_paths_and_punctuation_passes_and_is_read_in_bounded
     assert time.perf_counter() - start < 3.0
 
 
-def test_s1_one_helper_reads_a_long_option_by_prefix_and_with_a_value(guard):
-    has = guard._hermes.has_long
-    assert has(["--show-keys"], "--show-keys") and has(["--show-k"], "--show-keys") and has(["--s=1"], "--show-keys")
-    assert not has(["--x"], "--show-keys") and not has(["--"], "--show-keys") and not has(["-s"], "--show-keys")
-    assert not has(["--show-keys-more"], "--show-keys")

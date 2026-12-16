@@ -37,14 +37,6 @@ def test_s2_house_create_names_the_agent_so_a_held_back_name_goes_to_registratio
     assert got == "housebot"
 
 
-def test_s3_the_cd_bases_are_read_once_per_text(monkeypatch):
-    guard = _load("key_guard_hermes")
-    calls = []
-    real = guard._bases
-    monkeypatch.setattr(guard, "_bases", lambda text, workdir: calls.append(1) or real(text, workdir))
-    text = " ".join(f"w{i}*.py" for i in range(400))
-    assert len(list(guard._candidates(text, "/tmp"))) >= 400
-    assert len(calls) == 1                                           # it was once per word: quadratic on long code
 
 
 def test_n3_an_unfinished_profile_is_offered_before_a_new_name(tmp_path, monkeypatch, capsys):

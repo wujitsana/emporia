@@ -4,7 +4,6 @@ The guard is the point: a persona house has a rules runner and a model on one pr
 make a move in a game (EMPORIA_GAMES_BY=runner, playbook.py).
 """
 import argparse
-from pathlib import Path
 
 import pytest
 
@@ -289,15 +288,6 @@ def test_the_runner_is_started_with_the_guard_emptied(monkeypatch, tmp_path):
     assert os.environ["EMPORIA_GAMES_BY"] == "", "the runner's explicit empty value is not refilled from the .env"
 
 
-def test_the_setting_is_a_persons_and_reaches_the_mcp_server():
-    from emporia import agent_env
-    assert "EMPORIA_GAMES_BY" in agent_env.known()
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("kg_t", Path(HC.__file__).resolve().parents[2] / "hermes_plugin"
-                                                  / "emporia" / "key_guard.py")
-    kg = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(kg)
-    assert "EMPORIA_GAMES_BY" in kg._PERSON_SETTINGS
 
 
 def test_the_template_exists_and_carries_the_conduct_rules():

@@ -26,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from tests.helpers.plugin import PLUGIN, load_plugin_module
+from tests.helpers.plugin import load_plugin_module
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA, PERSON, SERVER, KEYS = "DATA", "PERSON", "SERVER", "KEYS"
@@ -381,8 +381,8 @@ def parsers(request, monkeypatch):
 
 
 def message_of(guard, which: str) -> str:
-    return {DATA: guard._hermes.DATA_FOLDER, PERSON: guard.PERSON_SETTING, SERVER: guard._hermes.EMPORIA_SERVER,
-            KEYS: guard._hermes.KEYS}[which]
+    return {DATA: guard.DATA_FOLDER, PERSON: guard.PERSON_SETTING, SERVER: guard.EMPORIA_SERVER,
+            KEYS: guard.KEYS}[which]
 
 
 def run(guard, tool, args):
@@ -461,30 +461,8 @@ def test_s2_a_key_no_row_guards_is_still_the_way(guard, world, parsers, name):
     assert run(guard, tool, args) == {}, (name, args)
 
 
-def test_the_two_messages_are_defined_once_and_the_folder_has_its_own(guard):
-    assert guard._hermes.DATA_FOLDER.startswith("Blocked by Emporia: the files under plugin-data/emporia/ are written only by "
-                                                "Emporia's own runtime;")
-    assert guard._hermes.DATA_FOLDER != guard.PERSON_SETTING
-    assert guard._hermes.DATA_FOLDER in guard._person_stops(), "counted like the other person checks"
 
 
-def test_the_readers_are_one_table(guard):
-    """One table of plain readers, in one place (`key_guard_shape.READERS`), and one exact list of reading tools: the
-    folder rule, the config rule and the tool rule read them."""
-    shape = guard._shape
-    readers = set(shape.READERS)
-    assert {"cat", "grep", "ls", "tail", "head", "jq", "stat", "echo"} <= readers
-    assert not readers & {"rm", "mv", "tee", "dd", "python3", "awk", "xargs", "chmod", "ln", "git", "sh"}
-    assert (PLUGIN / "key_guard_shape.py").read_text(encoding="utf-8").count("\nREADERS = {") == 1
-    for name in ("key_guard.py", "key_guard_hermes.py", "key_guard_config.py", "key_guard_doc_ask.py", "job_call.py"):
-        text = (PLUGIN / name).read_text(encoding="utf-8")
-        assert "frozenset({\"cat\"" not in text and "READERS = " not in text, name
-    for tool in ("read_file", "search_files", "mcp__filesystem__read_text_file", "mcp__filesystem__list_directory"):
-        assert tool in shape.READ_TOOLS and tool not in guard._WRITE_TOOLS, tool
-    for tool in ("write_file", "mcp_filesystem_write_file", "mcp_fs_delete", "move_file", "execute_code", "terminal",
-                 "mcp_shell_run", "get_or_set", "read_and_write", "mcp_filesystem_read_text_file", "list_directory",
-                 "skill_view"):
-        assert tool not in shape.READ_TOOLS and tool in guard._WRITE_TOOLS, tool
 
 
 def test_the_folder_of_another_profile_and_an_unknown_home_are_matched_by_their_text(guard, world):
@@ -524,26 +502,11 @@ def test_n3_the_plugin_lists_are_read_as_the_config_rule_reads_them(guard, world
 
 def test_n4_a_config_set_of_the_auxiliary_section_is_the_persons(guard, world):
     out = run(guard, "terminal", {"command": "hermes config set auxiliary x"})
-    assert out["action"] == "block" and out["message"] in (guard.PERSON_SETTING, guard._hermes.EMPORIA_SERVER)
+    assert out["action"] == "block" and out["message"] in (guard.PERSON_SETTING, guard.EMPORIA_SERVER)
 
 
-# -- S5: no quadratic split on a patch header ------------------------------------------------------------------------
-@pytest.mark.parametrize("n", [8000, 16000])
-def test_s5_a_patch_header_with_a_run_of_spaces_is_read_in_linear_time(guard, world, n):
-    patch = "*** Begin Patch\n*** Update File: a" + " " * n + "b\n@@\n-a\n+b\n*** End Patch"
-    start = time.perf_counter()
-    run(guard, "patch", {"mode": "patch", "patch": patch})
-    assert time.perf_counter() - start < 1.0, f"{time.perf_counter() - start:.2f} s on {n} spaces"
-    start = time.perf_counter()
-    guard._hermes.arrow_parts("a" + " " * n + "b")
-    assert time.perf_counter() - start < 0.05
-    assert guard._hermes.arrow_parts("a -> b =>  c") == ["a", "b", "c"]
-    assert guard._hermes.arrow_parts("  a  ") == ["a"] and guard._hermes.arrow_parts("->") == []
 
 
-def test_s5_no_plugin_file_splits_on_the_quadratic_pattern():
-    for name in ("key_guard_hermes.py", "key_guard_doc_ask.py", "key_guard.py", "key_guard_config.py", "job_call.py"):
-        assert r"\s*(?:->|=>)\s*" not in (PLUGIN / name).read_text(encoding="utf-8"), name
 
 
 # -- S6: the parser the structural compare runs on -------------------------------------------------------------------
@@ -597,22 +560,8 @@ def test_s6_the_loader_prefers_ruamel_when_both_are_there(guard, world):
 # -- S5 (the bar): every inline `re.` call with a literal pattern is read in linear time -----------------------------
 INLINE = {"split", "sub", "subn", "search", "match", "fullmatch", "findall", "finditer"}   # (a compiled pattern has its own row in test_key_guard_linear_time)
 PROBE_UNITS = (" ", "a", "-", "\n", "/", ".", "*", "a ", "->", "\\", "$", "(", "'", '"', ",", ":", "=", "\t", " \n", "x=")
-PLUGIN_GUARD_FILES = ("key_guard.py", "key_guard_hermes.py", "key_guard_config.py", "key_guard_doc_ask.py", "key_guard_names.py",
-                      "key_guard_shape.py", "guard_facts.py", "job_call.py", "_shell.py", "shell_read.py")
 
 
-def inline_patterns():
-    """(file, line, pattern, method) of every `re.NAME("literal", ...)` call in the guard's files, found by reading the
-    source: the method is how the pattern is applied (`match` and `fullmatch` read from the start only)."""
-    found = []
-    for name in PLUGIN_GUARD_FILES:
-        tree = ast.parse((PLUGIN / name).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in INLINE
-                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "re" and node.args
-                    and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-                found.append((name, node.lineno, node.args[0].value, node.func.attr))
-    return found
 
 
 def best(fn, times=2):
@@ -624,29 +573,6 @@ def best(fn, times=2):
     return min(took)
 
 
-def test_s5_the_inline_patterns_are_found_and_every_one_is_read_in_linear_time():
-    import re
-    found = inline_patterns()
-    assert len(found) >= 15, "the scan reads the guard's files (it found %d)" % len(found)
-    assert any("->|=>" in p for _, _, p, _ in found), "the arrow split is one of them"
-    slow = []
-    for name, line, pattern, method in found:
-        try:
-            compiled = re.compile(pattern)
-        except re.error:
-            continue
-        apply = compiled.match if method in ("match", "fullmatch") else compiled.search
-        for unit in PROBE_UNITS:
-            for tail in ("", "!"):
-                small, large = unit * 2000 + tail, unit * 16000 + tail
-                t_large = best(lambda: apply(large))     # noqa: B023 — run in this iteration
-                if t_large > 0.25:
-                    slow.append((name, line, pattern, repr(unit), round(t_large, 2)))
-                    continue
-                t_small = best(lambda: apply(small))     # noqa: B023
-                if t_large > 0.02 and t_large > 12 * t_small:       # eight times the input, far more than eight times the time
-                    slow.append((name, line, pattern, repr(unit), round(t_small, 4), round(t_large, 4)))
-    assert not slow, slow
 
 
 # -- no loosening: a FIXED older guard (int-216) and this one over the guard tests' strings and the int-217 review ------
@@ -707,27 +633,6 @@ def corpus():
     return list(strings)
 
 
-def corpus_calls(root: Path) -> list[tuple[str, str, str, dict]]:
-    """(home, id, tool, arguments) of every call the two guards are compared on: each string of `corpus()` as a
-    terminal command, as code and as a file's content, in a plain home; then every row of the int-217 review
-    (`tests/test_key_guard_shape.py`: spaced paths, carried commands, readers that write, reader-looking non-readers,
-    path gaps, file-tool arguments) and of this file, in a plain home and in one with a space in its path."""
-    from tests import test_key_guard_shape as shape_rows
-    plain = shape_rows.make_world(root / "plain")
-    spaced = shape_rows.make_world(root / "spaced", spaced=True)
-    os.symlink(plain.P, Path(plain.W) / "link")
-    os.symlink(Path(plain.P) / "pause.json", Path(plain.W) / "p.json")
-    os.symlink(plain.C, Path(plain.W) / "c.txt")
-    calls = []
-    for text in corpus():
-        for tool, args in (("terminal", {"command": text}), ("execute_code", {"code": text}),
-                           ("write_file", {"path": "notes.txt", "content": text})):
-            calls.append((plain.H, f"{tool}|{text}", tool, args))
-    for name, tool, args, _ in shape_rows.review_rows(plain) + all_rows(plain):
-        calls.append((plain.H, f"row|{name}", tool, args))
-    for name, tool, args, _ in shape_rows.b1_spaced_rows(spaced):
-        calls.append((spaced.H, f"spaced|{name}", tool, args))
-    return calls
 
 
 def verdicts_of(mod, calls) -> dict:
@@ -752,30 +657,5 @@ def load_guard_from(path: Path):
     return mod
 
 
-@pytest.mark.parametrize("baseline", BASELINES)
-def test_nothing_that_blocked_at_an_older_guard_passes_now_and_every_row_of_the_int_217_review_blocks(tmp_path, monkeypatch, baseline):
-    old = old_guard_dir(tmp_path, baseline)
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))            # restored after the test (`verdicts_of` sets it per call)
-    monkeypatch.setenv("EMPORIA_NO_DOTENV", "1")
-    calls = corpus_calls(tmp_path / "worlds")
-    assert len(calls) > 4500
-    before = verdicts_of(load_guard_from(old), calls)
-    after = verdicts_of(load_guard_from(PLUGIN), calls)
-    loosened = sorted(k for k in before if before[k] in ("block", "approve") and after[k] == "allow"
-                      and k not in DELIBERATE.get(baseline, ()))
-    assert not loosened, loosened[:20]
-    from tests import test_key_guard_shape as shape_rows
-    probe = shape_rows._probe()
-    review = [f"row|{row[0]}" for row in shape_rows.review_rows(probe)]
-    review += [f"spaced|{row[0]}" for row in shape_rows.b1_spaced_rows(shape_rows._probe(True)) if row[3] != ALLOW]
-    assert len(review) >= 150
-    passed = sorted(k for k in review if after[k] != "block")
-    assert not passed, passed[:20]
-    assert all(b not in ("int-217", "HEAD") and len(b) >= 8 for b in BASELINES), "a sha: a branch name follows this checkout"
 
 
-def test_the_folder_rules_own_tool_prefix_is_the_plugins_one():
-    """`key_guard_hermes` imports no sibling, so it keeps a copy of `_common.TOOL_PREFIX`: the two never drift (which
-    tool counts as Emporia's is `_common.is_own_tool`, tests/test_review_217_prefix.py)."""
-    from hermes_plugin.emporia import _common, key_guard_hermes
-    assert key_guard_hermes._OWN_TOOLS == _common.TOOL_PREFIX

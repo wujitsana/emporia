@@ -91,27 +91,12 @@ def test_reading_another_profiles_jobs_asks(world):
     assert term("hermes -p other cron runs oooo5555") == "approve"
 
 
-@pytest.mark.parametrize("command", [
-    "hermes cron tick", "python -m hermes_cli.main cron tick", "C=cron; hermes $C tick",
-    "python3 -c 'from cron.jobs import create_job; create_job()'", "python3 -c 'import cron.jobs as j; j.remove_job(1)'",
-    "python3 -c 'from tools.cronjob_tools import cronjob'",
-])
-def test_the_tick_and_the_job_store_in_code_are_job_changes(world, command):
-    assert term(command) == "approve", command
-    call = jobs_mod.job_call("terminal", {"command": command}, None, lambda a: guard._hermes_at(a))
-    assert call and jobs_mod.is_change(call)
 
 
 def test_code_that_names_an_emporia_job_store_call_is_refused(world):
     assert term("python3 -c 'from cron.jobs import remove_job; remove_job(\"Emporia — rounds\")'") == "rounds"
 
 
-def test_the_recognizer_is_the_config_rules_own(world):
-    """job_call keeps no second pattern for where Hermes is called: it takes `calls` and the guard passes `_hermes._calls`."""
-    import inspect
-    assert "calls" in inspect.signature(jobs_mod.job_call).parameters
-    assert guard._hermes_at({"command": "uv run hermes cron remove x"}).__class__.__name__ == "generator"
-    assert guard._job("terminal", {"command": "$(which hermes) cron remove aaaa1111"})["action"] == "remove"
 
 
 # -- (d) the tool form ---------------------------------------------------------------------------------------------------

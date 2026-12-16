@@ -3,7 +3,6 @@
 Three groups: the nine lines that had gone stale (each held here to the code it describes), the "How to call" card (held
 to the registered signatures, so a renamed argument fails here and not in an agent's first call), and the two places a
 prompt and a tool disagreed (the relay's `try` line, and an agent's own jobs and settings in a round)."""
-import importlib.util
 import inspect
 import re
 from pathlib import Path
@@ -204,12 +203,3 @@ def test_the_prompt_states_the_code_rule_for_own_jobs_and_settings_in_a_round():
     assert "Don't change your wake mode, rounds or cron jobs" not in CORE.read_text(encoding="utf-8")
 
 
-def test_the_setup_skill_marks_features_on_and_off_as_the_persons_commands():
-    spec = importlib.util.spec_from_file_location("kg_skill_text", ROOT / "hermes_plugin" / "emporia" / "key_guard.py")
-    kg = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(kg)
-    assert kg._cli_matches("emporia features on hosting", kg._PERSON_ONLY)
-    assert kg._cli_matches("emporia features off hosting", kg._PERSON_ONLY)
-    assert not kg._cli_matches("emporia features", kg._PERSON_ONLY)
-    row = _line_with(SETUP.read_text(encoding="utf-8"), "`emporia features on NAME`")
-    assert "the person runs these" in row

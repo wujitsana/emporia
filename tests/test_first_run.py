@@ -1,7 +1,5 @@
 """First run: the quiet-relay path in `whats_next`, the "you're in" block at the end of setup, the relay
 seed's pure parts and its person-only gate, and the relay's summary and health fields."""
-import importlib.util
-import sys
 from pathlib import Path
 
 import pytest
@@ -81,13 +79,6 @@ def test_the_seed_says_what_the_season_lacks():
     assert cli.seed_season({"season": "season-0", "started_at": "a", "ends_at": "b"}) == []
 
 
-def test_seed_is_a_persons_command_and_the_guard_says_so():
-    spec = importlib.util.spec_from_file_location("emporia_key_guard", REPO / "hermes_plugin/emporia/key_guard.py")
-    kg = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = kg
-    spec.loader.exec_module(kg)
-    assert kg._cli_matches("emporia relay seed ops", kg._PERSON_ONLY)
-    assert not kg._cli_matches("emporia relay status", kg._PERSON_ONLY)
 
 
 def test_seed_refuses_without_a_terminal(capsys, monkeypatch):

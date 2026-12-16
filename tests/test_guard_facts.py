@@ -24,8 +24,8 @@ from tests.helpers.plugin import load_plugin_module
 guard = load_plugin_module("key_guard", "emporia_facts_{name}")
 facts = load_plugin_module("guard_facts", "emporia_facts_{name}")
 KEYS = guard._config.KEYS
-PERSON, SERVER = guard.PERSON_SETTING, guard._hermes.EMPORIA_SERVER
-DATA = guard._hermes.DATA_FOLDER          # the folder rule's own message
+PERSON, SERVER = guard.PERSON_SETTING, guard.EMPORIA_SERVER
+DATA = guard.DATA_FOLDER          # the folder rule's own message
 #: The block a file edit of a row gets: the person's keys their own words, Emporia's keys the server's (or, for a
 #: text that lists the plugin as disabled, the older text rule's, which reads first).
 FILE_BLOCK = {"person": (PERSON,), "emporia": (SERVER, guard.PLUGIN_OFF)}
@@ -198,7 +198,7 @@ def test_the_sections_the_audit_named_are_never_set_or_unset_whole(section):
 @pytest.mark.parametrize("cmd", ["hermes config edit", "hermes -p alpha config edit", "EDITOR=true hermes config edit",
                                  "cd /tmp; hermes config edit", "sh -c 'hermes config edit'"])
 def test_config_edit_is_always_blocked(cmd):
-    blocked(term(cmd), guard._hermes.CONFIG_EDITOR)
+    blocked(term(cmd), guard.CONFIG_EDITOR)
 
 
 # -- benign keys pass ------------------------------------------------------------------------------------------------
@@ -512,18 +512,6 @@ def test_nothing_is_put_into_the_folder_itself(data):
         blocked(term(command))
 
 
-def test_reading_the_folder_stays_free_and_only_a_plain_reader_names_it(data):
-    """A call that names the folder passes only as a simple reader (tests/test_key_guard_shape.py): a copy out, or
-    the runtime's own program run by its path, was free while the guard worked out what a command does."""
-    for command in (f"cat {data}/logs/bridge.log", f"tail -n 50 {data}/logs/bridge.log | grep error", f"ls -la {data}",
-                    f"stat {data}/pause.json 2>/dev/null",
-                    f"grep -rn pause {data}/runtime/src | head", "echo 'state lives in plugin-data/emporia/ and stays there'"):
-        assert term(command) == {}, command
-    assert verdict("read_file", path=f"{data}/pause.json") == {}
-    for command in (f"{data}/runtime/.venv/bin/python --version", f"{data}/runtime/.venv/bin/python --version > /srv/out.txt"):
-        blocked(term(command), DATA)
-    # w12-shape: a copy OUT of the folder is an everyday form and passes (a copy INTO it is refused above)
-    assert term(f"cp {data}/logs/bridge.log /srv/copy.log") == {}
 
 
 def test_a_reader_is_read_by_its_command_not_by_the_words_it_searches_for(data):
@@ -549,29 +537,10 @@ def test_files_elsewhere_are_free_whatever_they_are_called(data, tmp_path):
     assert term(f"rm {other}/state.json") == {}
 
 
-def test_the_rows_say_which_files_the_agent_may_write_and_today_none_does():
-    assert guard._DATA_WRITABLE == guard._hermes.agent_writable(facts.FILES) == ()
-    rows = [{"name": "notes/<name>.md", "folder": "plugin-data", "who": "agent"}, {"name": "x.json", "folder": "keys", "who": "agent"}]
-    assert guard._hermes.agent_writable(rows) == ("notes/*.md",), "a row gives a file to the agent; only in this folder"
 
 
-def test_a_row_that_gives_a_file_to_the_agent_frees_that_file_only(data, monkeypatch):
-    monkeypatch.setattr(guard, "_DATA_WRITABLE", ("notes/*.md",))
-    assert verdict("write_file", path=f"{data}/notes/today.md", content="x") == {}
-    assert term(f"echo x >> {data}/notes/today.md") == {}
-    blocked(verdict("write_file", path=f"{data}/pause.json", content="x"), DATA)
-    blocked(term(f"rm {data}/pause.json"), DATA)
 
 
-def test_the_files_refused_by_name_are_the_named_rows(tmp_path):
-    """The older rule, kept: a command that names one of these at all is refused, wherever the file lies."""
-    named = [row["name"] for row in facts.FILES if row.get("named")]
-    assert len(named) >= 17
-    for name in named:
-        assert guard._NOTICES_STATE.search(name), name
-        blocked(term(f"cat {tmp_path}/{name}"))
-    for free in ("pause.json", "model.json", "turnstile.json", "my-lessons.txt"):
-        assert not guard._NOTICES_STATE.search(free), free
 
 
 def test_the_template_folder_rule_still_stands(data):

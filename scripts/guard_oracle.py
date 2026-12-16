@@ -214,7 +214,7 @@ _ENTRIES: dict = {}
 def _entry(row_id: str):
     """(tool, args) of a probe row (the corpus rows are known by their rule ids only)."""
     if not _ENTRIES:
-        for rid, tool, args, _tag_ in probe_rows(os.environ.get("HOME", "/tmp")):
+        for rid, tool, args, _unused in probe_rows(os.environ.get("HOME", "/tmp")):
             _ENTRIES[rid] = (tool, args)
         _ENTRIES[""] = ("", {})
     return _ENTRIES.get(row_id, ("", {}))

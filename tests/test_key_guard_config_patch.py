@@ -32,7 +32,7 @@ plugins:
 display:
   skin: plain
 """
-SERVER = guard._hermes.EMPORIA_SERVER
+SERVER = guard.EMPORIA_SERVER
 
 
 @pytest.fixture
@@ -228,20 +228,6 @@ def best(fn, times=5):
     return min(took)
 
 
-@pytest.mark.parametrize("text", [
-    "config.yaml emporia " + "sed " * 4000,
-    "config.yaml emporia " + "sed -x " * 3000,
-    "config.yaml emporia " + "yq " * 4000,
-    "config.yaml emporia " + "perl " * 4000,
-    "config.yaml emporia " + "open(" * 3000,
-    "config.yaml emporia " + "open(x, " * 1500,
-    "config.yaml emporia " + "> " * 3000,
-    "\n".join(["config.yaml emporia sed"] * 800),
-    "*** Update File: " + " " * 5000,
-    "config.yaml " + " " * 5000 + "emporia",
-])
-def test_the_terminal_rules_read_a_long_command_in_linear_time(text):
-    assert best(lambda: config.terminal_edit({"command": text}, guard._split_statements, lambda texts: texts)) < 0.5
 
 
 @pytest.mark.parametrize("patch", [

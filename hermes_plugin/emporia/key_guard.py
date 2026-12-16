@@ -32,6 +32,8 @@ try:
     from . import key_guard_names as _names
     from . import job_call as _jobs
     from . import guard_judge as _judge
+    from . import key_guard_config as _config
+    from . import guard_facts as _facts
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -44,6 +46,8 @@ except ImportError:                                  # loaded as a bare file (te
     _names = _sibling("key_guard_names")
     _jobs = _sibling("job_call")
     _judge = _sibling("guard_judge")
+    _config = _sibling("key_guard_config")
+    _facts = _sibling("guard_facts")
 
 safe_hook = _verdict.safe_hook
 
@@ -122,6 +126,43 @@ def _strings(value: Any):
 def _job(tool_name: str, args: Any) -> dict | None:
     """The one reading of a job call (`job_call.job_call`): the tool form, or the text of a terminal call."""
     return _jobs.job_call(tool_name, args)
+
+# -- The messages of the rules, by name: what other code and the tests compare an answer with (the one text of each is `verdict.MESSAGES`) --
+PERSON_ONLY = (_verdict.text("emporia.person_only"))
+DOC_COMMAND = (_verdict.text("doc.command_write"))
+CLI_GLOB = (_verdict.text("cli.glob"))
+STARTUP_FILE = (_verdict.text("startup.file"))
+HOME_WALK = (_verdict.text("code.home_walk"))
+HOME_RELAY = (_verdict.text("relay.home"))
+PLUGIN_OFF = (_verdict.text("plugin.off"))
+CONFIG_DOOR = (_verdict.text("hermes.config_door"))
+PERSON_SETTING = (_verdict.text("setting.person"))
+WAKE_SETTING = (_verdict.text("setting.wake"))
+ROUNDS_SETTING = (_verdict.text("setting.rounds"))
+TURN_TOOLS = (_verdict.text("setting.turn_tools"))
+RELAY_OPEN = (_verdict.text("relay.open"))
+JOBS_FILE = (_verdict.text("place.jobs_file"))
+APPROVE_JOB = (_verdict.text("job.change"))
+APPROVE_DISPATCH = (_verdict.text("code.dispatch"))
+APPROVE = (_verdict.text("emporia.sensitive"))
+RELAY_CONTROL = (_verdict.text("emporia.relay_control"))
+RUNTIME_IN_TURN = (_verdict.text("runtime.in_turn"))
+SECRETS = (_verdict.text("secrets.read"))
+PLUGIN_FILES = (_verdict.text("plugin.files"))
+EMPORIA_SERVER = (_verdict.text("hermes.own_server"))
+YOLO = (_verdict.text("hermes.yolo"))
+APPROVE_CHILD = (_verdict.text("hermes.child_turn"))
+APPROVE_UNKNOWN = (_verdict.text("hermes.unknown_call"))
+PERSON_COMMAND = (_verdict.text("hermes.person_command"))
+ASK_COMMAND = (_verdict.text("hermes.ask_command"))
+ASK_UNCLASSIFIED = (_verdict.text("hermes.unclassified_command"))
+HOST_PERSON_COMMAND = (_verdict.text("host.person_command"))
+HOST_CHILD_TURN = (_verdict.text("host.child_turn"))
+KEYS = (_verdict.text("keys.read"))
+CRON_SCRIPTS = (_verdict.text("cron.scripts"))
+DATA_FOLDER = (_verdict.text("place.data"))
+CONFIG_EDITOR = (_verdict.text("hermes.config_editor"))
+CONFIG_UNCHECKED = (_verdict.text("config.unchecked"))
 
 
 JOB_OUTSIDE = (_verdict.text("job.outside"))

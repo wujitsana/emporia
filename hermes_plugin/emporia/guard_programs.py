@@ -86,7 +86,7 @@ def is_python(name: str) -> bool:
     return base in ("python", "ipython", "pypy") or name in PYTHONS
 
 
-# -- readers (the table of plain readers, as key_guard_shape.READERS today) ------------------------------------------------
+# -- readers (the table of plain readers) ------------------------------------------------
 def _row(short: str = "", valued: str = "", long: str = "", long_valued: str = "", operands: int = -1,
          numeric: bool = False, free: bool = False, check: str = "") -> Row:
     return Row(READER, {"short": frozenset(short), "valued": frozenset(valued), "long": frozenset("--" + w for w in long.split()),

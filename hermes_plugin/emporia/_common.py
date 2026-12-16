@@ -67,7 +67,7 @@ def server_prefix_of(name) -> str:
 def takes_own_prefix(name) -> bool:
     """Whether an MCP server of this name would get tools that start with Emporia's prefix: `emporia` itself and any
     lookalike (`emporia-`, `emporia.`, `emporia__fs`, `Emporia`). The key guard keeps a pinned copy
-    (`key_guard_hermes._takes_own_prefix`), held equal by a test."""
+    (`guard_connections`), held equal by a test."""
     return server_prefix_of(name).startswith(TOOL_PREFIX)
 
 

@@ -7,7 +7,7 @@ is judged by what the file would *be*: the current file is read (Hermes's config
 is applied in memory, both are parsed with a safe YAML loader (ruamel.yaml, else PyYAML), and the call is refused when Emporia's server entry or its
 place in the plugin lists differs. The same changes by a terminal command (`sed -i`, `yq -i`, `tee`, a redirect, a
 python snippet that writes the file) are refused when the statement names a config.yaml and `mcp_servers`, `emporia`
-or `enabled`. A speed bump, as the CLI form is (`key_guard_hermes.mcp_cli`): a path built at run time is not read.
+or `enabled`. A speed bump, as the CLI form is (`guard_connections`): a path built at run time is not read.
 
 Fail closed, for a Hermes profile's config.yaml only: an edit whose result cannot be computed (a hunk that matches
 nowhere, an addition with no anchor, a tool shape not known here, neither ruamel.yaml nor PyYAML) or cannot be parsed while the current
@@ -445,7 +445,7 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
               paths: list[str] | None = None) -> dict | None:
     """The block for a file-write tool whose result changes Emporia's entries (`blocked`) or the person's own keys
     (`person`, default `blocked`) in a config.yaml, else None. `paths`: the tool's path arguments under any name
-    (`key_guard_shape.paths_of`: `filename`, `destination`, `paths`, nested ones); by default `path` and `file_path`."""
+    (`guard_judge.paths_of`: `filename`, `destination`, `paths`, nested ones); by default `path` and `file_path`."""
     person = person or blocked
     if tool_name not in file_tools:
         return None

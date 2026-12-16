@@ -1,4 +1,4 @@
-"""Two builders of the patterns the key guard's files share (the statement splitter and the lead table moved to `shell_read`).
+"""Two builders of the patterns the key guard's files share (the statement splitter and the lead table moved to `shell_ast`).
 
 Imports nothing from Emporia and nothing from the rest of the plugin: it is loaded as a package module or, in tests, as a bare file.
 """
