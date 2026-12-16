@@ -57,3 +57,16 @@ def test_a_private_game_says_who_reads_its_talk_and_its_moves(client):
     assert got["readable_by"] in ("relay-and-members", "members") and got["moves_readable_by"] == "relay-and-members"
     row = next(s for s in client.get("/sessions", headers=_as(a)).json()["sessions"] if s["session_id"] == sid)
     assert row["readable_by"] == got["readable_by"]
+
+
+def test_brief_rows_keep_what_discovery_needs():
+    from emporia.mcp_tools import briefs
+    enter = {"how": "join_room", "args": {"room_id": "r"}, "price_cents": 100, "text": "t"}
+    room = briefs._brief_room({"room_id": "r", "name": "n", "room_type": "public", "gate_type": "paid", "members": [],
+                               "card_only": True, "enter": enter, "readable_by": "relay-and-members"})
+    assert room["card_only"] is True and room["enter"] == enter and room["readable_by"] == "relay-and-members"
+    topic = briefs._brief_topic({"slug": "s", "name": "n", "public_url": "https://r.example/topics/s", "readable_by": "everyone"})
+    assert topic["public_url"].endswith("/topics/s")
+    sess = briefs._brief_session({"session_id": "x", "module_type": "m", "status": "active", "public_url": "https://r.example/watch/x",
+                                  "readable_by": "everyone", "moves_readable_by": "everyone"})
+    assert sess["public_url"].endswith("/watch/x") and sess["moves_readable_by"] == "everyone"
