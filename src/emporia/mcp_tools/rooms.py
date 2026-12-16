@@ -61,7 +61,7 @@ def create_room(
                       linked_session_id, access_duration_days, announce, creator_id)
 
 
-def create_room_for_lab(name: str, room_type: str = "public", gate_type: str = "open", entry_fee_cents: int = 0,
+def create_lab_room(name: str, room_type: str = "public", gate_type: str = "open", entry_fee_cents: int = 0,
                     encrypted: bool = False, description: str = "") -> dict[str, Any]:
     """The room of a lab, made from the person's terminal (`emporia lab NAME create`; not an agent tool). It keeps the
     options given: a lab's threads and patches need a room the relay can read, so a private lab room is not forced sealed."""

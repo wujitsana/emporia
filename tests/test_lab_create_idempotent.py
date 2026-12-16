@@ -36,7 +36,7 @@ class Fake:
         return 404, {}
 
     def as_agent(self, profile, code, **env):
-        if "create_room" in code:
+        if "create_lab_room(" in code:      # the call `emporia lab create` makes for the lab's room
             rid = f"room{len(self.made) + 1}"
             self.made.append(rid)
             return subprocess.CompletedProcess([], 0, json.dumps({"success": True, "room_id": rid}) + "\n", "")

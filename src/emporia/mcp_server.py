@@ -227,7 +227,7 @@ from emporia.mcp_tools.sessions import (  # noqa: F401 - re-exports
 from emporia.mcp_tools.rooms import (  # noqa: F401 - re-exports
     check_room,
     create_room,
-    create_room_for_lab,
+    create_lab_room,
     get_room_messages,
     join_room,
     list_rooms,

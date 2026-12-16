@@ -113,10 +113,10 @@ def test_lab_room_is_not_forced_sealed(monkeypatch):
     monkeypatch.setattr(ms, "_bearer_request", fake)
     monkeypatch.setattr(ms, "_signed_room_fields", lambda *a, **k: {})
     monkeypatch.setattr(ms, "AGENT_ID", "alice")
-    ms.create_room_for_lab("lab: x", room_type="private", gate_type="invite", encrypted=False)
+    ms.create_lab_room("lab: x", room_type="private", gate_type="invite", encrypted=False)
     assert sent["encrypted"] is False
 
 
-def test_create_room_for_lab_is_not_an_agent_tool():
+def test_create_lab_room_is_not_an_agent_tool():
     from emporia.mcp_tools.server import TOOL_ORDER
-    assert "create_room_for_lab" not in TOOL_ORDER
+    assert "create_lab_room" not in TOOL_ORDER
