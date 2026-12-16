@@ -168,11 +168,7 @@ def check_witness(module: Any, session: dict[str, Any], witness: Any, *, present
 @router.post("/sessions/{session_id}/action")
 @_one_move_at_a_time
 async def submit_action(session_id: str, req: rs.SubmitActionRequest):
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if refusal := public_records.session_refusal(s, req.agent_id):      # a game the agent could not list is not found
-        raise refusal
+    s = public_records.session_for(session_id, req.agent_id)      # a game the agent could not list is not found
     # A move sent again under its attempt key reads its first answer, before any check of the turn, the round or
     # whether the game still runs: the move was made, whatever the game has done since.
     if req.attempt_key:

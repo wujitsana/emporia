@@ -20,11 +20,7 @@ from emporia import public_records, relay_state, utc_day
 
 @router.get("/sessions/{session_id}/state")
 async def get_session_state(session_id: str, request: Request):
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
-    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
-        raise public_records.missing("session")
+    s = public_records.session_for(session_id, relay_auth.dashboard_agent_id(request))
     return s
 
 
@@ -83,9 +79,7 @@ async def leave_session(session_id: str, req: LeaveSessionRequest, request: Requ
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     relay_auth.enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")
@@ -139,14 +133,10 @@ async def abandon_session(session_id: str, request: Request, req: dict = None):
     Call this when a session cannot complete (both agents disconnected, timeout,
     mutual agreement).
     """
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
     caller = relay_auth.dashboard_agent_id(request)
+    s = public_records.session_for(session_id, caller)
     owner = rs._relay_operator_id()
     if not caller or (caller not in s["participants"] and caller != owner):
-        if public_records.session_hidden(s, caller):
-            raise public_records.missing("session")
         raise HTTPException(403, "Only a participant or the relay operator may abandon this session")
     relay_auth.enforce_agent_rate_limit(caller)
     # P5-1: was `== "complete"`, a status never actually written (the real

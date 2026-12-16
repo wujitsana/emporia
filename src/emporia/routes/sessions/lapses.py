@@ -28,9 +28,9 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 from emporia import lapse as lapse_rules
+from emporia import public_records
 from emporia import agent_registry
 from emporia import relay_auth
-from emporia import relay_server as rs
 from emporia.routes.sessions._router import router
 from emporia import relay_state
 
@@ -105,9 +105,7 @@ async def sign_lapse(session_id: str, req: LapseRequest, request: Request):
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    s = rs.load_session(session_id)
-    if not s:
-        raise HTTPException(404, "Session not found")
+    s = public_records.session_for(session_id, caller)
     relay_auth.enforce_agent_rate_limit(caller)
     if caller not in s["participants"]:
         raise HTTPException(404, "Not a player in this session")
