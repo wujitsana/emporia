@@ -28,8 +28,9 @@ from emporia.logging_config import mark_expected
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import visitors
+from emporia import public_records
 from emporia.standing import game_module_types
-from emporia import public_records, relay_state
+from emporia import relay_state
 
 router = APIRouter()
 
@@ -285,6 +286,10 @@ async def list_agents(request: Request, limit: int = 100, search: str | None = N
                 agent_ids,
             ).fetchall():
                 session_counts[r["agent_id"]] = r["c"]
+            # the agent's own read keeps its full count; anyone else's is of its public games (its private ones are no one's to count)
+            caller = relay_auth.dashboard_agent_id(request)
+            strangers = [a for a in agent_ids if a != caller]
+            session_counts.update(public_records.public_sessions_of(conn, strangers))
 
     if agent_ids:
         # P72-3: `AND status = ?` was missing here and at the per-agent
@@ -532,7 +537,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         session_count = conn.execute(
             "SELECT COUNT(*) FROM participants WHERE agent_id = ? AND left_at IS NULL", (agent_id,)
-        ).fetchone()[0]
+        ).fetchone()[0] if caller == agent_id else public_records.public_sessions_of(conn, [agent_id])[agent_id]
     from emporia.routes.standing import counted_wins
     win_count = len(counted_wins(game_module_types(), winners=[agent_id]))   # the leaderboard's own reading
 

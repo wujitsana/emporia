@@ -227,6 +227,15 @@ def _can_read(conn, caller: str | None, room_id: str) -> bool:
     return bool(caller) and rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH)
 
 
+def _reports_readable(conn, lab, caller: str | None) -> bool:
+    """Whether `caller` reads this lab's reports: anyone for a lab on a room that is not private; for a private one its
+    room's members, its creator and the maintainers it names. The one test `/reports` and `/overview` both ask."""
+    room = rooms_db.get_room(lab["room_id"], db_path=relay_state.DATABASE_PATH)
+    if room is None or room.room_type != "private":
+        return True
+    return _can_read(conn, caller, lab["room_id"]) or _is_maintainer(conn, lab, caller)
+
+
 def _post_in_room(room_id: str, content: str, ref: str | None, meta: dict) -> None:
     """The relay's own note in a plain lab room (a report's line, under its thread). Never in a sealed room."""
     try:
@@ -475,9 +484,7 @@ async def list_reports(slug: str, request: Request, ref: str = "", limit: int = 
     p.append(rs._clamp_limit(limit))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug, caller)
-        room = rooms_db.get_room(lab["room_id"], db_path=relay_state.DATABASE_PATH)
-        if (room is not None and room.room_type == "private" and not _can_read(conn, caller, lab["room_id"])
-                and not _is_maintainer(conn, lab, caller)):
+        if not _reports_readable(conn, lab, caller):
             return {"scope": "this_relay", "lab": slug, "reports": [], "members_only": True}
         return {"scope": "this_relay", "lab": slug,
                 "reports": [_report_public(conn, r) for r in conn.execute(q, p).fetchall()]}
@@ -652,7 +659,7 @@ async def lab_threads(slug: str, request: Request, limit: int = 50):
         lab = _lab_row(conn, slug, caller)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its threads are for its members "
-                                     "(its reports are public: GET /labs/SLUG/reports)")
+                                     "(its reports are for its members too: GET /labs/SLUG/reports)")
         threads = thread_list(conn, lab)[:rs._clamp_limit(limit)]
         proof = json.loads(lab["proof_json"]) if lab["proof_json"] else {}
         counts = counts_for_you(conn, lab, caller)
@@ -737,10 +744,13 @@ async def lab_overview(slug: str, request: Request, limit: int = 50):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug, caller)
         out: dict = {"scope": "this_relay", "untrusted": True, "counts_for_you": counts_for_you(conn, lab, caller)}
+        readable = _reports_readable(conn, lab, caller)     # as /reports: a private lab's are not for a mere invitee
         out["lab"] = {**_lab_public(conn, lab, caller), "reports": conn.execute(
-            "SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]}
+            "SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0] if readable else 0}
         out["reports"] = [_report_public(conn, r) for r in conn.execute(
-            "SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id LIMIT ?", (slug, n))]
+            "SELECT * FROM lab_reports WHERE lab_slug = ? ORDER BY created_at, report_id LIMIT ?", (slug, n))] if readable else []
+        if not readable:
+            out["reports_members_only"] = True
         proof = json.loads(lab["proof_json"]) if lab["proof_json"] else {}
         out["guide"] = labs.guide_framing(proof.get("guide"))
         members = _can_read(conn, caller, lab["room_id"])

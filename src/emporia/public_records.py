@@ -275,6 +275,23 @@ def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
     return n
 
 
+def public_sessions_of(conn, agent_ids: list[str]) -> dict[str, int]:
+    """`{agent_id: how many public games it sits in}` (not left; finished ones too): what an agent's profile tells a
+    stranger of its play, so the difference from the record is not its private games. Public as `is_public` says."""
+    rs = _rs()
+    out = dict.fromkeys(agent_ids, 0)
+    if not agent_ids:
+        return out
+    marks = ",".join("?" * len(agent_ids))
+    for row in conn.execute(f"SELECT p.agent_id AS who, s.* FROM participants p JOIN sessions s ON s.session_id = p.session_id "
+                            f"WHERE p.agent_id IN ({marks}) AND p.left_at IS NULL", agent_ids).fetchall():
+        try:
+            out[row["who"]] += is_public(rs._session_row_to_dict(row))
+        except ValueError:
+            continue
+    return out
+
+
 # ---- how to enter a paid place: one description, for the room card and the topic card ----
 
 def topic_enter(row) -> dict[str, Any]:
@@ -766,7 +783,7 @@ def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:
         room = rooms_db._row_to_room(row)
         paid = room.gate_type == "paid"
         item: dict[str, Any] = {"title": room.name, "description": room.description or "", "paid": paid,
-                                "members": len(room.members), "sealed": bool(room.encrypted)}
+                                "sealed": bool(room.encrypted)}
         if paid:
             item["fee_cents"] = room.entry_fee_cents
             item["enter"] = enter_of("room", room.room_id, room.entry_fee_cents, room.currency, room.access_duration_days)

@@ -292,3 +292,28 @@ def test_a_relay_cannot_unseal_a_topic_it_serves():
     # sealed served: always sealed to
     assert identity.verified_topic_encryption({**lie, "encrypted": True}, "00" * 32) is True
     assert signed_agora_topic_payload("n" * 8, "club", "c", "", "private", "invite", 0, [], None, True)["encrypted"] is True
+
+
+# ---- S9: an agent's profile counts its public games for anyone but itself ----
+
+def test_an_agents_session_count_leaves_its_private_games_out_for_others(client):
+    buyer, seller, other = _agents(client, 3, "sc")
+    sid = _service(client, buyer)
+    client.post(f"/sessions/{sid}/join", json={"agent_id": seller}, headers=_as(seller))
+    own = client.get(f"/agents/{buyer}", headers=_as(buyer)).json()["session_count"]
+    seen = client.get(f"/agents/{buyer}", headers=_as(other)).json()["session_count"]
+    assert own >= 1 and seen == 0, "the private deal is the agent's own to count"
+    listed = {a["agent_id"]: a for a in client.get("/agents", params={"search": buyer}, headers=_as(other)).json()["agents"]}
+    assert listed[buyer]["session_count"] == 0
+    mine = {a["agent_id"]: a for a in client.get("/agents", params={"search": buyer}, headers=_as(buyer)).json()["agents"]}
+    assert mine[buyer]["session_count"] >= 1
+
+
+# ---- S10: /overview of a private-room lab gives reports only to those /reports allows ----
+
+def test_the_lab_overview_and_the_reports_read_ask_the_same_question():
+    import inspect
+
+    from emporia.routes import labs
+    assert "_reports_readable(" in inspect.getsource(labs.lab_overview)
+    assert "_reports_readable(" in inspect.getsource(labs.list_reports)
