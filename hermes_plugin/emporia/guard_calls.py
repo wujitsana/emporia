@@ -23,6 +23,7 @@ the unread ask. Self-contained apart from its siblings (package module or bare f
 
 from __future__ import annotations
 
+import copy as _copy
 import os
 import re as _re
 import unicodedata
@@ -349,6 +350,7 @@ class Resolver:
     def __init__(self, homes: dict | None = None, context: str = RUN, budget: sa.Budget | None = None,
                  comments_run: bool | None = None) -> None:
         self.homes = homes or {}
+        self._braced: set[int] = set()                  # the alternate reading of a brace command being walked (read once)
         self.context = context
         self.budget = budget or sa.Budget()
         self.reading = Reading()
@@ -490,7 +492,19 @@ class Resolver:
 
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
-        cmd.words = _split_ifs(_brace_words(_with_positional(cmd.words, scope.positional)), scope.consts)
+        words = _with_positional(cmd.words, scope.positional)
+        split = words if id(cmd) in self._braced else _brace_words(words)
+        if len(split) != len(words) and id(cmd) not in self._braced:
+            # both readings: the words bash makes ({emporia,wallet,backup} alpha) and each expansion as the one word it stood for
+            # (cp x dir/pause.jso{n,z}: either name as the target); the stricter of the two stands
+            alt = _copy.copy(cmd)
+            alt.words = list(words)
+            self._braced.add(id(alt))
+            try:
+                self._simple(alt, scope.copy(), depth, origin, data, False, stdin_text)
+            finally:
+                self._braced.discard(id(alt))
+        cmd.words = _split_ifs(split, scope.consts)
         self._group_runs(cmd.words, scope, depth)
         for word in (*cmd.assigns, *cmd.words):
             self._word_scripts(word, scope, depth, origin, data)
@@ -784,6 +798,11 @@ class Resolver:
             return
         if name == "gh" and len(texts) >= 2 and texts[0] in ("pr", "issue") and texts[1] in ("create", "comment") and gp.gh_text_ok(texts[2:]):
             self._emit(make("data"))                         # gh pr|issue create|comment: title and body options are text for a person
+            return
+        if name == "gh" and any(x is not None and (x in ("--template", "--jq", "-q") or x.startswith(("--template=", "--jq=")) or
+                                                    (x == "-t" and texts[1:2] != ["create"])) for x in texts[2:]):
+            self._emit(make("plain"))
+            self._emit(make("data"))                         # gh issue list --template '...': the template is printed, a line like echo's
             return
         if name == "hermes" and "send" in texts[:4] and not any(t in ("config", "cron", "mcp", "plugins", "chat") for t in texts[:2]):
             self._emit(make("data"))                         # hermes send: the message is text for a person

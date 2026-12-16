@@ -661,11 +661,19 @@ def _has_emporia_hit(result: Any, depth: int = 0) -> bool:
     return False
 
 
+def _emporia_cli(call) -> bool:
+    """The Emporia CLI, by its own name or as Hermes's subcommand (`hermes emporia inbox`)."""
+    if call.program == "emporia":
+        return True
+    words = [x.text if x.spelled else "" for x in call.argv]
+    return call.program == "hermes" and "emporia" in [w for w in words if not w.startswith("-")][:1]
+
+
 def reads_relay_content(name: str, args: Any, result: Any) -> bool:
     """Whether this call, other than an Emporia tool, put relay text into the session: the Emporia CLI or the
     plugin's data or archive paths in a command, a file read under those paths, a search hit from `emporia`."""
     if name in ("terminal", "execute_code") or name in PROCESS_TOOLS:
-        return any(call.program == "emporia" or any(RELAY_PATHS.search(w) for w in _call_words(call)) for call in _calls(name, args))
+        return any(_emporia_cli(call) or any(RELAY_PATHS.search(w) for w in _call_words(call)) for call in _calls(name, args))
     if name in FILE_READ_TOOLS:
         return any(RELAY_PATHS.search(p) for p in _read_paths(args))
     if name == "session_search":

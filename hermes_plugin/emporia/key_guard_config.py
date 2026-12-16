@@ -453,12 +453,16 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
     paths = _own_paths(args) if paths is None else list(paths)
     try:
         effects = []
+        patch = args.get("patch")
+        v4a = isinstance(patch, str) and "***" in patch
+        own = set(_own_paths(args))
         for path in paths:
+            if v4a and path not in own:
+                continue                                 # a path the v4a patch names is read with its hunks below
             real = _real(path, workdir)
             if _NAME.search(path.strip()) or _NAME.search(real):     # by its name, or where a link leads
                 effects.append((real, _simple(args, real)))
-        patch = args.get("patch")
-        if isinstance(patch, str) and "***" in patch:
+        if v4a:
             effects += list(_v4a(patch, workdir))
         elif isinstance(patch, str) and patch.strip() and any(_NAME.search(p.strip()) or _NAME.search(_real(p, workdir))
                                                                for p in paths):

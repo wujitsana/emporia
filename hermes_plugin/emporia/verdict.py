@@ -131,6 +131,10 @@ MESSAGES = {
         "Emporia: that writes a file a shell or Hermes's terminal runs when it starts (a login or interactive shell's startup file, a "
         "system profile folder, Hermes's terminal snapshot). What it holds runs before every later command and can rebind any program. "
         "Approve only if you asked for it."),
+    "startup.glob": (
+        "Blocked by Emporia: that writes through a glob to a file a shell or Hermes's terminal runs when it starts (`~/.bash*`, "
+        "`/tmp/hermes-snap-*.sh`). The shell picks which files, so nobody can see what would run before every later command. Spell "
+        "the one file out, and ask your operator."),
     "cli.glob": (
         "Emporia: that runs an Emporia command with a glob (`*`, `?`, `[...]`) in its words. The shell fills the glob in from the "
         "files in the folder, so what runs is not what the line spells. Spell the words out, or quote them. Approve only if you asked for it."),
@@ -296,7 +300,7 @@ BLOCK_ORDER = (
     "keys.read", "relay.open", "relay.home", "plugin.off", "hermes.own_server", "hermes.config_door", "hermes.config_editor",
     "setting.person", "setting.rounds", "emporia.person_only", "setting.turn_tools", "setting.wake", "place.jobs_file",
     "config.unchecked", "place.data", "plugin.files", "cron.scripts", "secrets.read", "hermes.yolo", "hermes.person_command",
-    "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.unread",
+    "host.person_command", "hermes.unknown_call", "hermes.unclassified_command", "unattended.config", "guard.unread", "startup.glob",
 )
 
 #: The asks, first to last, by the order `_decide_call` set its pending question in (the first set wins today).

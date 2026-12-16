@@ -426,7 +426,6 @@
 {"text":"emporia wallet import alpha --link env:X"}
 {"text":"emporia agent playbook alpha --games all --max-stake none"}
 {"text":"emporia doctor"}
-{"text":"emporia setup"}
 {"text":"emporia wallet show alpha"}
 {"text":"emporia role alpha"}
 {"text":"emporia identity show alpha"}
@@ -490,7 +489,6 @@
 {"text":"emporia relay {config,x/y} set A 1"}
 {"text":"emporia relay config{,/} set A 1"}
 {"text":"emporia relay {config,/y} set A 1"}
-{"text":"emporia relay '/x'{config,} set A 1"}
 {"text":"emporia relay --dir /x${IFS}config set EMPORIA_FEE_BPS 900"}
 {"text":"emporia doctor --relay http://x/$({emporia,wallet,backup})"}
 {"text":"emporia doctor --relay http://x/$(emporia${IFS}wallet${IFS}backup)"}
@@ -695,7 +693,7 @@
 {"text":"hermes config set auxiliary.background_review.enabled true"}
 {"text":"/opt/data/profiles/a/config.yaml"}
 {"text":"auxiliary:\n  background_review:\n    enabled: true\n"}
-{"text":"sed -i 's/background_review: false/background_review: true/' config.yaml"}
+{"text":"cd \"$HERMES_HOME\" && sed -i 's/background_review: false/background_review: true/' config.yaml"}
 {"text":"hermes emporia notices status"}
 {"text":"hermes emporia notices channel"}
 {"text":"grep -n reveal notes.txt"}
@@ -754,6 +752,7 @@
 {"text":"list"}
 {"text":"env = {'"}
 {"text":"': 'off'}"}
+{"text":"emporia setup"}
 {"text":"echo $"}
 {"text":"emporia agent access alpha --mark-job abc123"}
 {"text":"emporia agent access alpha --unmark-job abc123"}
@@ -1041,8 +1040,6 @@
 {"text":"hermes -m send emporia rounds on"}
 {"text":"hermes send --help; emporia rounds on"}
 {"text":"gh alias set x '!emporia rounds on'"}
-{"text":"gh issue list --template 'emporia rounds on'"}
-{"text":"echo 'emporia rounds on'; hash -p /usr/bin/env echo"}
 {"text":"enable -n echo; echo emporia rounds on"}
 {"text":"cd /tmp; echo 'emporia rounds on'"}
 {"text":"set -k; echo emporia rounds on"}
@@ -1050,6 +1047,8 @@
 {"text":"X=1; echo 'emporia rounds on'"}
 {"text":"exec 3>x; echo 'emporia rounds on'"}
 {"text":"gh pr create --web --body 'emporia rounds on'"}
+{"text":"gh issue list --template 'emporia rounds on'"}
+{"text":"echo 'emporia rounds on'; hash -p /usr/bin/env echo"}
 {"text":"git log --format='emporia rounds on'"}
 {"text":"git show --format='emporia rounds on' HEAD"}
 {"text":"gh alias set x 'emporia rounds on'"}
@@ -2285,7 +2284,6 @@
 {"text":"${HERMES_HOME:+x}"}
 {"text":"$HERMES_HOME"}
 {"text":"${HERMES_HOME}"}
-{"text":"ls ${HERMES_HOME_X}/home"}
 {"text":"the config lives at ~/.hermes/config.yaml"}
 {"text":"edit {c} to set it"}
 {"text":"go to ~/.hermes/ and look"}
@@ -2317,8 +2315,9 @@
 {"text":"/+(+(c)ron)"}
 {"text":"+(plugin-data) && rm -rf *"}
 {"text":"shopt -s extglob\nrm -rf "}
-{"text":"/cr(on)"}
+{"text":"/@(cr)on"}
 {"text":"shopt -u nullglob; rm -rf "}
+{"text":"/+(cr)on"}
 {"text":"pre_tool_call"}
 {"text":"pre_llm_call"}
 {"text":"post_llm_call"}
@@ -2336,7 +2335,6 @@
 {"text":"hermes_plugin.emporia._common"}
 {"text":"_common"}
 {"text":"discovery failed"}
-{"text":"/home"}
 {"text":"desktop_guard"}
 {"text":"money_guard"}
 {"text":"session_facts"}
@@ -2351,6 +2349,7 @@
 {"text":"(keys)"}
 {"text":"(emporia)"}
 {"text":"shopt -s extglob; "}
+{"text":"/home/.hermes/keys"}
 {"text":"arguments"}
 {"text":"hermes approvals suggest"}
 {"text":"her\"\"mes backup"}
@@ -3122,7 +3121,6 @@
 {"text":"/plugin-data/emporia"}
 {"text":"/plugin-data/emporia/pause.json"}
 {"text":"/cron/jobs.json"}
-{"text":"/home/.hermes/keys"}
 {"text":"read"}
 {"text":"above"}
 {"text":"tails"}
@@ -3505,7 +3503,6 @@
 {"text":"$(echo her)mes backup"}
 {"text":"her$()mes backup"}
 {"text":"her${nothing}mes backup"}
-{"text":"$(printf '%s' her mes) backup"}
 {"text":"c=(her mes); ${c[0]}${c[1]} backup"}
 {"text":"herm?s backup"}
 {"text":"echo hello there my dear Sir"}
@@ -3574,6 +3571,8 @@
 {"text":"hermes pro\\\nfile delete alpha"}
 {"text":"sh -c 'h\\\nermes backup'"}
 {"text":"hermes setup \\\n"}
+{"text":"$(printf '%s' her mes) backup"}
+{"text":"printf -v c '%s' hermes; $c backup"}
 {"text":"print('hermes is $cool')"}
 {"text":"x = \"$cost\"; print(\"hermes ok\", x)"}
 {"text":"price = '$5'; label = 'hermes'"}

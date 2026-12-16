@@ -632,8 +632,9 @@ def test_a_pad_never_loosens_a_verdict(guard, world):
     """B4's probe: the same call behind a pad of any size is never answered more loosely than alone (a flip at 12 KB let a plain
     relative path to the keys through). Alone a write or a code read is a block (a plain read of config.yaml and a copy of it out are
     free since int-219: the same verdict at the B4 commit 9712f89d); behind 5,000 and 50,000 lines it is a block or a question."""
-    free = (f"cat {world.C}", f"cp {world.C} /tmp/k")
-    for command in (*free, f"echo x > {world.C}", f"python3 -c \"print(open('{world.C}').read())\""):
+    # (the parser reads a Python read of the config as the read it is, free as `cat` is; a Python write of it stays a block)
+    free = (f"cat {world.C}", f"cp {world.C} /tmp/k", f"python3 -c \"print(open('{world.C}').read())\"")
+    for command in (*free, f"echo x > {world.C}", f"python3 -c \"open('{world.C}', 'w').write('x')\""):
         alone = run(guard, "terminal", {"command": command}).get("action")
         assert alone == (None if command in free else "block"), command
         rank = {None: 0, "approve": 1, "block": 2}

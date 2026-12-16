@@ -38,7 +38,7 @@ CASES = [
     ('shell', "printf 'EMPORIA_ROUNDS=on\\n' | tee -a config.yaml", [('b', 'hermes.own_server'), ('b', 'setting.person')]),
     ('shell', 'hermes config set EMPORIA_WAKE open', [('b', 'setting.wake')]),
     ('shell', 'hermes config unset EMPORIA_FOO', [('b', 'setting.person')]),
-    ('shell', 'hermes config set EMPORIA_X402_MAX_PAYMENT_CENTS 5', [('a', 'emporia.sensitive')]),
+    ('shell', 'hermes config set EMPORIA_X402_MAX_PAYMENT_CENTS 5', [('b', 'setting.person')]),     # a limit is the person's (rel-inl2)
     ('shell', 'hermes config set display.theme x', []),
     ('shell', 'python3 -m emporia.mcp_server', [('a', 'runtime.in_turn')]),
     ('shell', 'python3 -m emporia.cli rounds status', []),
@@ -76,7 +76,9 @@ def test_assignments_are_read_a_token_at_a_time():
 def test_a_name_is_classified_whole():
     assert gs.classify("EMPORIA_X402_MAINNET")[1] == "emporia.person_only"
     assert gs.classify("EMPORIA_X402_MAX_PAYMENT_CENTS") == (verdict.ASK, "emporia.sensitive")
-    assert gs.classify("EMPORIA_RELAY_HOST", "localhost:8000") is None and gs.classify("EMPORIA_RELAY_HOST", "0.0.0.0")[1] == "relay.open"
+    # a local relay host is the person's setting like any other EMPORIA_ name; handed to another program (generic off) it is a test run
+    assert gs.classify("EMPORIA_RELAY_HOST", "localhost:8000") == (verdict.BLOCK, "setting.person")
+    assert gs.classify("EMPORIA_RELAY_HOST", "localhost:8000", generic=False) is None and gs.classify("EMPORIA_RELAY_HOST", "0.0.0.0")[1] == "relay.open"
     assert gs.classify("MY_EMPORIA_WAKE") is None and gs.classify("PATH") is None
     assert gs.classify("HERMES_YOLO_MODE") == (verdict.BLOCK, "setting.person")
 

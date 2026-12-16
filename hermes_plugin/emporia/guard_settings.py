@@ -204,7 +204,7 @@ def _config_set_setting(call, shown: str, text: str) -> list:
             value = words[i + 3] if words[i + 3:i + 4] else None
             hit = classify(key.upper(), value)
             if hit:
-                level = BLOCK if words[i + 1] == "unset" and hit[0] == ASK else hit[0]
+                level = BLOCK if hit[0] == ASK else hit[0]          # a limit, set or unset, is the person's (rel-inl2): refused, not asked
                 return [_finding(level, hit[1] if level == hit[0] else "setting.person", shown, text)]
             if words[i + 1] == "unset" and key.upper().startswith("EMPORIA_"):
                 return [v.found(BLOCK, "setting.person", shown=shown)]
@@ -243,6 +243,25 @@ def _money_module(dotted: str) -> bool:
     return parts[0] == "emporia" and len(parts) > 1 and parts[1] in MONEY_MODULES
 
 
+#: A wallet back end's own CLI (`mm`, or its package run through a package runner): the commands that sign, move money or change its
+#: wallets and policy use the signer user's session. Only a person runs them (2.1.2's text rule, as a program row).
+WALLET_PROGRAMS = ("mm", "agent-wallet")
+WALLET_ACTS = frozenset(("login", "logout", "init", "reset", "transfer", "swap", "perps", "predict", "earn"))
+WALLET_SUBACTS = frozenset(("sign-typed-data", "sign-message", "send-transaction", "select", "create", "policy", "trading-mode", "password"))
+
+
+def _wallet_act(call) -> bool:
+    name = call.program.split("@", 1)[0]
+    if name not in WALLET_PROGRAMS or (name == "agent-wallet" and not call.via):
+        return False
+    words = [val.texts[0] if len(val.texts) == 1 else None for val in call.pargv if not any(x.startswith("-") for x in val.texts)]
+    if not words:
+        return False                                  # options only (--version, --help)
+    if words[0] is None:
+        return True                                   # its command not known: it may be any of them
+    return words[0] in WALLET_ACTS or (words[0] == "wallet" and (len(words) < 2 or words[1] is None or words[1] in WALLET_SUBACTS))
+
+
 def runtime_rule(calls, python=(), text: str = "") -> list:
     """Emporia's own code loaded into what a call runs: an import in Python, -m emporia.X (any module but the CLI's own),
     emporia-mcp, a script of the package: the person's yes, nobody else's."""
@@ -260,6 +279,8 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
             out.append(v.found(ASK, "runtime.in_turn", key, f"-m {module}"))
         if call.program == "emporia-mcp":
             out.append(v.found(ASK, "runtime.in_turn", key, "emporia-mcp"))
+        if _wallet_act(call):
+            out.append(v.found(BLOCK, "keys.read", shown=call.shown or call.program))
         path = call.attrs.get("file", "") if call.kind == "python" else ""
         parts = gp.components(path) if path else []
         if "emporia" in parts[:-1] and parts[-1].endswith(".py") and parts[-1] not in ("cli.py",) and not (

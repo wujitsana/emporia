@@ -323,7 +323,7 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
             probe = folded if folded.startswith("/") or (folded.startswith("*") and not one_name) else (base + "/" + folded if base else "*/" + folded)
             if thin and place in ("data", "plugin", "scripts"):
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
-            if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "*" if not probe.endswith("*") else probe)):
+            if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "/*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
             elif folder and probe.startswith("/") and "/" in folded.strip("/") and any(c in probe.rsplit("/", 1)[0] for c in "*?[") \
                     and path.count("/") + 1 == probe.rstrip("/").count("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
@@ -341,6 +341,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                                                                                     and not folded.startswith(("/", "~"))))
     if folded.startswith("/") and comps and not any("*" in c or "?" in c or "[" in c for c in comps[:-1]):
         placed = True                                  # /known/folder/*.json: the folder is named, the star only picks inside it (read whole above)
+    if placed and ".hermes" in comps and not folded.startswith("/"):
+        placed = False                                 # .hermes/*/alpha.key: a relative word shaped like a profile home is read by its tail too (as spelled)
     named_tail = WILD in text and bool(comps) and not _all_wild(comps[-1])     # $X/auth.json yes; ./$X (anything) no
     if (leading_unknown or named_tail or not folded.startswith(("/", "~", "."))) and not placed:
         if comps:
@@ -357,7 +359,11 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
             if _is_startup(comps):
                 hits.append(Hit("startup", "hint"))
     comps_all = [c for c in folded.split("/") if c]
-    if comps_all and _is_glob(comps_all[-1]) and any(_glob_comp(comps_all[-1], n) for n in STARTUP_NAMES):
+    if folded.startswith("/") and comps_all and _is_glob(comps_all[-1]) and not any(_is_glob(c) or WILD in c for c in comps_all[:-1]):
+        for name in (*SECRET_NAMES, *KEY_BASENAMES):        # /r/profiles/bob/.e*: a name it can pick, read as if spelled (another profile's .env)
+            if _glob_comp(comps_all[-1], name):
+                hits += [Hit(h.place, "glob") for h in _by_components(comps_all[:-1] + [name], homes)]
+    if comps_all and _is_glob(comps_all[-1]) and (any(_glob_comp(comps_all[-1], n) for n in STARTUP_NAMES) or _is_startup(comps_all)):
         hits.append(Hit("startup", "glob"))                    # ~/.bash*: a glob that can be a startup file of the shell
     return _unique(hits)
 

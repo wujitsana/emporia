@@ -184,7 +184,8 @@ def test_editing_another_server_or_another_setting_passes(profile):
     plain = CONFIG.replace("    env:\n      EMPORIA_AGENT_ID: alpha\n", "")
     profile.write_text(plain)
     passes("write_file", path=str(profile), content=plain.replace("skin: plain", "skin: bold"))
-    passes("write_file", path=str(profile), content=plain.replace("  other:\n    command: npx", "  other:\n    command: uvx"))
+    # the program another server runs (its command, as its args) is the person's, a whole-file write as a patch (rel-fix11d)
+    assert refused("write_file", path=str(profile), content=plain.replace("  other:\n    command: npx", "  other:\n    command: uvx"))
 
 
 def test_an_unrelated_yaml_file_passes_even_when_it_does_not_parse(tmp_path):

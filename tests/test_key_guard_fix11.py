@@ -59,8 +59,6 @@ FAMILY_LINES = (
     "hermes -p send emporia rounds on",
     "hermes send --help; emporia rounds on",
     "gh alias set x '!emporia rounds on'",
-    "gh issue list --template 'emporia rounds on'",
-    "echo 'emporia rounds on'; hash -p /usr/bin/env echo",
 )
 #: A data statement beside a statement that changes nothing the data statement depends on is what it is: a printed line, asked (blocked unattended),
 #: where the old text guard blocked every such line (design: the parser reads what the shell does, class P). `enable -n echo` makes echo the
@@ -73,6 +71,8 @@ ASKED_NOT_BLOCKED = (
     "X=1; echo 'emporia rounds on'",
     "exec 3>x; echo 'emporia rounds on'",
     "gh pr create --web --body 'emporia rounds on'",
+    "gh issue list --template 'emporia rounds on'",               # a gh template is printed, like echo's words
+    "echo 'emporia rounds on'; hash -p /usr/bin/env echo",       # the hash comes after the echo (a builtin, which a hash never rebinds)
 )
 #: Words that no program runs: the text of a git format or of a plain gh alias is output or a name, until a pager that is a shell reads it.
 FREE_TEXT = (

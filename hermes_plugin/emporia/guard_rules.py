@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import re
 from pathlib import Path
 
 try:
@@ -104,6 +105,15 @@ def _tar_archive(call):
     return None
 
 
+#: Programs that copy to or from another machine: a word host:path (no slash before the colon) is a path over there, not here.
+REMOTE_COPIERS = frozenset(("scp", "sftp", "rsync"))
+_REMOTE = re.compile(r"^[\w.@\[\]-]+:(?!//)")
+
+
+def _remote(call, val) -> bool:
+    return call.program in REMOTE_COPIERS and bool(val.texts) and not val.patterns and all(_REMOTE.match(t) for t in val.texts)
+
+
 def _words(call):
     """(value, mode-override) of every word a call carries: its operands, the value after an option's =, redirect targets."""
     last = max((i for i, val in enumerate(call.pargv) if not any(t.startswith("-") for t in val.texts)), default=-1)
@@ -114,6 +124,8 @@ def _words(call):
     archive = _tar_archive(call)
     for i, val in enumerate(call.pargv):
         override = None
+        if _remote(call, val):
+            continue                                   # scp f dev:/tmp/: a folder on another machine
         if i == archive:
             override = "write"                             # tar cf FILE: the members are read, the archive is made
         if i == script:
@@ -170,6 +182,8 @@ def _finding(place: str, how: str, mode: str, call, shown: str) -> v.Finding | N
     if place == "startup":
         if mode in ("read", "names"):
             return None
+        if how == "glob":                       # ~/.bash*: the shell picks the names, the person cannot see which (review 5): refused
+            return v.found(BLOCK, "startup.glob", shown=shown)
         return v.found(ASK, "startup.file", f"emporia-startup-{v.digest_text(shown)}", shown)
     if place == "project":                      # a host's own project settings: the person's yes (a block where nobody answers)
         if mode in ("read", "names"):
@@ -493,13 +507,16 @@ def unknown_program_rule(calls, text: str = "") -> list:
         if call.program or call.kind != "unknown" or not call.pargv:
             continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
-        if not _names_the_cli(text or shown, call.pattern):
-            continue                                   # a $VAR-led line is the CLI only where the text names it at all ($DOCKER stop signer)
+        named = _names_the_cli(text or shown, call.pattern)       # a $VAR-led line is the CLI only where the text names it ($DOCKER stop signer)
         for words in _argv_words(call):
             read = tree.read(words, from_root)
             hermes = tree.read(words)
             own = [f for f in _hermes_argv(words, shown, config_owner, text) if f.rule_id != "hermes.child_turn"] if hermes.known and hermes.path else []
-            if own or any(_hit_row(read, words, row, under) for row in table):
+            if not named:
+                own = [f for f in own if f.level == BLOCK]      # a person-only Hermes row asks whatever the name ($H set by an earlier call)
+            # unnamed: only a person-only row whose command is the first word, as the CLI reads it ($E rounds on; not $DOCKER stop signer)
+            if own or any(_hit_row(read, words, row, under) for row in table
+                          if named or (row[2] == "emporia.person_only" and words[:1] == [row[0]])):
                 out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
                 break
     return out
