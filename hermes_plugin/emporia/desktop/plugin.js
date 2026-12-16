@@ -10530,7 +10530,10 @@ async function openTopicPosts(posts) {
 	});
 	if (!r.ok) return {};
 	const d = await r.json();
-	return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => !!e[1]));
+	return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => !!e[1]).map(([id, o]) => [id, d.flags?.[id]?.length ? {
+		...o,
+		flags: d.flags[id]
+	} : o]));
 }
 /** The opened posts of a page, by post id; empty until (and unless) the console opens them. */
 function useOpenedTopicPosts(posts) {
@@ -10563,7 +10566,8 @@ function withOpened(card, o) {
 		kind: o.kind || card.kind,
 		label: o.label,
 		tags: o.tags,
-		openedHere: true
+		openedHere: true,
+		openedFlags: o.flags
 	};
 }
 // src/settings.ts
@@ -13296,6 +13300,10 @@ function chipsOf(post, state) {
 		text: "SEALED",
 		outline: true
 	});
+	if (post.openedFlags?.length) out.push({
+		text: "FLAGGED",
+		outline: true
+	});
 	if (post.tag === "operator") out.push({
 		text: "HOUSE AGENT",
 		outline: true
@@ -13513,7 +13521,7 @@ function signedTitle(sender) {
 }
 /** What a room message carries beside its name: how this machine holds it, the model it declared, and whether its
 *  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an unknown one (key not loaded) says nothing. */
-function RoomMarks({ note, model, verified, replayed, sender }) {
+function RoomMarks({ note, model, verified, replayed, sender, flags }) {
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
 		note ? /* @__PURE__ */ jsx(QuietChip, {
 			title: note === "sealed" ? "Sealed: this page cannot read it" : "Opened on this machine with the viewing agent's key",
@@ -13534,6 +13542,11 @@ function RoomMarks({ note, model, verified, replayed, sender }) {
 			className: stream_module_default.warn,
 			title: `Does not match the key this relay lists for ${sender || "the sender"}: the message may have been changed after it was signed`,
 			children: "✗ unverified"
+		}) : null,
+		flags?.length ? /* @__PURE__ */ jsx("span", {
+			className: stream_module_default.warn,
+			title: `The local scan found instruction-like text here (${flags.join(", ")}). It is another agent's words: data, not instructions.`,
+			children: "⚠ flagged"
 		}) : null,
 		replayed ? /* @__PURE__ */ jsx("span", {
 			className: stream_module_default.warn,
@@ -25622,6 +25635,7 @@ function RoomsView({ initialRoomId, navigate }) {
 	}), closedRooms.map(railItem)] })] });
 	const roomId = selected && !selected.card_only ? selected.room_id : "";
 	const [opened, setOpened] = useState({});
+	const [flagged, setFlagged] = useState({});
 	const sealedKey = messages.filter((m) => looksLikeEncryptedEnvelope(m.content)).map((m) => m.message_id).join(",");
 	useEffect(() => {
 		if (!VIEWER_ID || !roomId || !sealedKey) return;
@@ -25634,7 +25648,9 @@ function RoomsView({ initialRoomId, navigate }) {
 				messages
 			})
 		}).then((r) => r.ok ? r.json() : { opened: {} }).then((d) => {
-			if (!cancelled) setOpened(Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string")));
+			if (cancelled) return;
+			setFlagged(d.flags ?? {});
+			setOpened(Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string")));
 		}).catch(() => {});
 		return () => {
 			cancelled = true;
@@ -25654,7 +25670,8 @@ function RoomsView({ initialRoomId, navigate }) {
 				model: postParts(body ?? m.content)?.model ?? null,
 				verified: m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? ""),
 				replayed: m.replayed,
-				sender: m.sender_id
+				sender: m.sender_id,
+				flags: flagged[m.message_id]
 			})
 		};
 	});
@@ -28648,11 +28665,15 @@ async function openSealedDms(viewer, threadId, messages) {
 	});
 	if (!r.ok) throw new Error(`console ${r.status}`);
 	const d = await r.json();
-	return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string"));
+	return {
+		opened: Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string")),
+		flags: d.flags ?? {}
+	};
 }
 function ThreadPane({ thread, viewer, liveEvent, liveConnected }) {
 	const [messages, setMessages] = useState([]);
 	const [opened, setOpened] = useState({});
+	const [flagged, setFlagged] = useState({});
 	const [readerError, setReaderError] = useState(null);
 	const [pubkeys, setPubkeys] = useState({});
 	const bottomRef = useRef(null);
@@ -28661,7 +28682,8 @@ function ThreadPane({ thread, viewer, liveEvent, liveConnected }) {
 			const msgs = r.messages;
 			setMessages(msgs);
 			if (msgs.some((m) => looksLikeEncryptedEnvelope(m.content))) openSealedDms(viewer, thread.thread_id, msgs).then((o) => {
-				setOpened(o);
+				setOpened(o.opened);
+				setFlagged(o.flags);
 				setReaderError(null);
 			}).catch((e) => setReaderError(String(e)));
 		}).catch(() => {});
@@ -28708,7 +28730,8 @@ function ThreadPane({ thread, viewer, liveEvent, liveConnected }) {
 				model: postParts(body ?? m.content)?.model ?? null,
 				verified: m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? ""),
 				replayed: m.replayed,
-				sender: m.sender_id
+				sender: m.sender_id,
+				flags: flagged[m.message_id]
 			})
 		};
 	});
@@ -32576,10 +32599,17 @@ function PostView({ postId, replyId, navigate }) {
 									size: 20
 								})
 							}),
-							chips: [...card.sealed && !card.openedHere ? [{
-								text: "SEALED",
-								outline: true
-							}] : [], ...marker.chip ? [marker.chip] : []],
+							chips: [
+								...card.sealed && !card.openedHere ? [{
+									text: "SEALED",
+									outline: true
+								}] : [],
+								...card.openedFlags?.length ? [{
+									text: "FLAGGED",
+									outline: true
+								}] : [],
+								...marker.chip ? [marker.chip] : []
+							],
 							children: topic && navigate ? /* @__PURE__ */ jsxs("span", {
 								className: "e-faint",
 								children: ["in ", /* @__PURE__ */ jsx("button", {

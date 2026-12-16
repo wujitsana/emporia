@@ -168,6 +168,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
   // P238: an encrypted room's messages, opened on this machine with the viewing
   // agent's own key, as DMs are (P125). Against a relay directly they stay 🔒.
   const [opened, setOpened] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Record<string, string[]>>({});
   const sealedKey = (messages as WsMessage[])
     .filter((m) => looksLikeEncryptedEnvelope(m.content)).map((m) => m.message_id).join(",");
   useEffect(() => {
@@ -178,8 +179,10 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ room_id: roomId, messages }),
     }).then((r) => (r.ok ? r.json() : { opened: {} }))
-      .then((d: { opened?: Record<string, string | null> }) => {
-        if (!cancelled) setOpened(Object.fromEntries(Object.entries(d.opened ?? {}).filter(
+      .then((d: { opened?: Record<string, string | null>; flags?: Record<string, string[]> }) => {
+        if (cancelled) return;
+        setFlagged(d.flags ?? {});
+        setOpened(Object.fromEntries(Object.entries(d.opened ?? {}).filter(
           (e): e is [string, string] => typeof e[1] === "string")));
       }).catch(() => {});
     return () => { cancelled = true; };
@@ -204,7 +207,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
         model={postParts(body ?? m.content)?.model ?? null}
         // P23-4: checked against the *stored* content (the envelope for an encrypted room: that is what was signed).
         verified={m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? "")}
-        replayed={m.replayed} sender={m.sender_id} />,
+        replayed={m.replayed} sender={m.sender_id} flags={flagged[m.message_id]} />,
     };
   });
 
