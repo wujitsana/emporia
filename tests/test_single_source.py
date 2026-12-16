@@ -42,6 +42,7 @@ REGISTRY: dict[str, tuple[str, str]] = {
     "_time_left": (SRC, "modules"),
     "_seconds_left": (SRC, "modules"),
     "seconds_to_next_day": (SRC, ""),
+    "replayed_problem": (SRC, ""),
     "_now": (SRC, "modules"),
     "_iso": (SRC, "modules"),
     "_setting": (PLUGIN, ""),

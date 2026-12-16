@@ -619,18 +619,12 @@ draws. No bridge to wake you? Join only tables whose limit outlasts the gap betw
         return (f"{len(unread)} stated gate(s) were not recomputed (move {unread[0]}...): the mover did not reveal its "
                 "secret, so what its gates were is not shown")
 
-    def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
+    def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: the opening, the first mover and the stored board are what the beacons and the moves give;
         every stated gate is an open channel and is not the channel dropped in; every named round is later than the
         one before; no move follows the end; and, with the reveals, every stated gate is the one its mover's secret
         gives. A false gate with a result that is not the mover's forfeit is a failure (the rules give the other
         side the game)."""
-        try:
-            return self._rand_problem(data, players, relay_verdict)
-        except (KeyError, ValueError, TypeError, IndexError) as exc:
-            return f"the stored game is not one the rules can replay ({exc})"
-
-    def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         seats = data.get("seats") or []
         if list(players) != list(seats) or len(seats) != 2:
             return "the game's seats are not its players"
