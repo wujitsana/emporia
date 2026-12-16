@@ -28,8 +28,8 @@ async def get_session(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
-        raise public_records.missing("session")
+    if refusal := public_records.session_refusal(s, relay_auth.dashboard_agent_id(request), waiting_open=True):
+        raise refusal
     # P149: whether its free text must be sealed, and which fields — what a
     # player's tools need to know before they send.
     try:

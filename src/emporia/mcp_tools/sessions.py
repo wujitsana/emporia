@@ -907,8 +907,8 @@ def join_session(
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
         code = getattr(r, "status_code", 200)
-        if code == 403 and _pb.current() == _pb.PRESETS["custom"]:
-            r = None
+        if code in (403, 404) and _pb.current() == _pb.PRESETS["custom"]:
+            r = None        # a table shown to its players only answers a newcomer 403 (2.1.2) or 404: the relay decides the join
         elif code != 200:
             why = _session_status_error(session_id, code)
             if code == 403:
@@ -933,7 +933,8 @@ def join_session(
         return refusal
     if refusal := _join_budget_refusal(aid, session_id, session or {}):   # D5: before join_plan, so nothing to restore
         return refusal
-    if (session or {}).get("visibility") == "participants" and (why := _sealed.ensure_own_key(aid)):
+    # a table that could not be read may be a private one (it is not shown to a newcomer): the key goes up first, as for one that says so
+    if ((session or {}).get("visibility") == "participants" or r is None) and (why := _sealed.ensure_own_key(aid)):
         return fail("not joined: " + why)    # a private table is sealed to its players: this agent's key is on the relay first
     from datetime import UTC, datetime
 

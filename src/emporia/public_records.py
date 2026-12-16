@@ -143,6 +143,20 @@ def session_hidden(s: dict[str, Any], caller: str | None) -> bool:
     return not _rs()._session_viewer_allowed(s, caller)
 
 
+def session_refusal(s: dict[str, Any], caller: str | None, *, waiting_open: bool = False):
+    """None when `caller` may see this session, else the one answer for it: a 404 as for an id that is not there.
+    One exception (`waiting_open`, the plain read and the join): a hidden game still WAITING for a player answers a
+    signed-in caller 403 "Not a participant", as 2.1.2 did. Session ids are random: holding one is like holding an
+    invite, and a 2.1.2 client reads the session before it joins and treats that 403 as "let the relay decide".
+    Anonymous callers and every other state get the 404."""
+    from fastapi import HTTPException
+    if not session_hidden(s, caller):
+        return None
+    if waiting_open and caller and s.get("status") == "waiting":
+        return HTTPException(403, "Not a participant in this session")
+    return missing("session")
+
+
 def room_hidden(room, caller: str | None) -> bool:
     """True when `caller` could not list this room: a private room it is neither in nor invited to. A public room
     (paid or not) is never hidden: its card is a listing."""
