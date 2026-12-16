@@ -31,6 +31,7 @@ from emporia.standing import (compute_standings, contest_sql, counts_for_craft, 
                                is_practice_session, practice_result, practice_sql, wins_sql)
 from emporia import public_records, relay_state, utc_day
 from emporia import agent_rows
+from emporia.routes.sessions.constants import SERVICE_MODULE
 
 router = APIRouter()
 
@@ -1937,7 +1938,7 @@ async def counterparty_record(agent_id: str, request: Request):
             continue
         if not own and not public_records.is_public(sess):      # told to no one else: not counted in what they read
             rows_shown -= 1
-            if sess["module_type"] == "emporia:service:v1":     # the one exception (public_records docstring): a total
+            if sess["module_type"] == SERVICE_MODULE:     # the one exception (public_records docstring): a total
                 _tally_deal(deals, sess)
             continue
         try:

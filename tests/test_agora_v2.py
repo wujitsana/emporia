@@ -276,9 +276,11 @@ def test_reactions_on_a_sealed_post_are_members_only_and_count_for_no_one(client
     from emporia.routes.likes import all_likes
     owner, member, outsider, keys, slug = _sealed_topic(client)
     pid = _seal_post(client, owner, keys, slug, "liked inside").json()["post_id"]
-    assert _like(client, outsider, "post", pid, owner).status_code == 403
+    # the topic is private: an outsider finds no such post (404), and reads no counts for it
+    assert _like(client, outsider, "post", pid, owner).status_code == 404
     assert _like(client, member, "post", pid, owner).status_code == 200
-    assert client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(outsider)).status_code == 403
+    seen = client.get("/reactions", params={"target": f"post:{pid}"}, headers=_as(outsider))
+    assert seen.status_code == 200 and seen.json()["likes"] == 0 and seen.json()["reactions"] == {}
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert all(l["target_id"] != pid for l in all_likes(conn)), "never counted publicly"
 

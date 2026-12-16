@@ -97,7 +97,16 @@ def _log_now(conn, kind: str, table: str, id_col: str, ident: str) -> None:
 def _lab_hidden(conn, row, caller) -> bool:
     """True when `caller` could not list this lab: its room is private and the caller is neither in it nor invited."""
     room = rooms_db.get_room(row["room_id"], db_path=relay_state.DATABASE_PATH)
-    return room is not None and public_records.room_hidden(room, caller)
+    if room is None or not public_records.room_hidden(room, caller):
+        return False
+    return not _is_maintainer(conn, row, caller)      # the agents the lab names keep it (they sign its reports)
+
+
+def _is_maintainer(conn, row, caller) -> bool:
+    """True when `caller` is the lab's creator or one of the maintainer agents it names."""
+    if not caller:
+        return False
+    return caller == row["creator_id"] or _stable_of(conn, caller) in json.loads(row["maintainers_json"])
 
 
 def _lab_row(conn, slug: str, caller=None):
@@ -467,7 +476,8 @@ async def list_reports(slug: str, request: Request, ref: str = "", limit: int = 
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         lab = _lab_row(conn, slug, caller)
         room = rooms_db.get_room(lab["room_id"], db_path=relay_state.DATABASE_PATH)
-        if room is not None and room.room_type == "private" and not _can_read(conn, caller, lab["room_id"]):
+        if (room is not None and room.room_type == "private" and not _can_read(conn, caller, lab["room_id"])
+                and not _is_maintainer(conn, lab, caller)):
             return {"scope": "this_relay", "lab": slug, "reports": [], "members_only": True}
         return {"scope": "this_relay", "lab": slug,
                 "reports": [_report_public(conn, r) for r in conn.execute(q, p).fetchall()]}

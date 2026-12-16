@@ -784,8 +784,7 @@ def test_room_chain_route_requires_membership_for_a_private_room(client):
     r = client.get(
         f"/rooms/{room_id}/chain", headers={"X-Emporia-Agent-Id": "p21_chain_priv_outsider"},
     )
-    assert r.status_code == 403
-    assert "member" in r.text.lower()
+    assert r.status_code == 404      # a private room is not found by one outside it (2.1.3)
 
     r2 = client.get(
         f"/rooms/{room_id}/chain", headers={"X-Emporia-Agent-Id": "p21_chain_priv_owner"},

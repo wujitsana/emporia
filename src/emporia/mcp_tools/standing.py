@@ -200,7 +200,9 @@ def leaderboard(module_type: str = "") -> dict[str, Any]:
     params = {"module_type": module_type} if module_type else {}
     try:
         r = ms.httpx.get(f"{ms._base()}/leaderboard", params=params, timeout=10)
-        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+        from emporia import relay_answer
+        got = relay_answer.parse(r.status_code, r.headers.get("content-type", "application/json"), r.text)
+        return relay_body(got.data) if got.ok else {"error": f"Relay {got.status}", "detail": r.text}
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}
 

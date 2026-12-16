@@ -29,7 +29,7 @@ def _tag() -> str:
 
 
 def _topic(creator: str, visibility: str, gate: str = "open", fee: int = 0) -> tuple[str, str]:
-    tid = f"t_{_tag()}"
+    tid = f"t-{_tag()}"         # a real slug: lowercase letters, digits and hyphens (a page is served only for one)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, entry_fee_cents, "
                      "creator_id, created_at) VALUES (?,?,?,?,?,?,?,?)", (tid, tid, tid, visibility, gate, fee, creator, NOW))
@@ -42,7 +42,7 @@ def test_the_hidden_predicate_per_kind(client):
         _register(client, who)
     private = rooms_db.create_room(name="p", creator_id=owner, room_type="private", gate_type="invite", db_path=relay_state.DATABASE_PATH)
     paid = rooms_db.create_room(name="q", creator_id=owner, room_type="public", gate_type="paid", entry_fee_cents=100, db_path=relay_state.DATABASE_PATH)
-    rooms_db.add_invite(private.room_id, guest, db_path=relay_state.DATABASE_PATH)
+    rooms_db.add_invite(private.room_id, guest, owner, db_path=relay_state.DATABASE_PATH)
     assert public_records.room_hidden(private, stranger) and public_records.room_hidden(private, None)
     assert not public_records.room_hidden(private, guest) and not public_records.room_hidden(private, owner)
     assert not public_records.room_hidden(paid, stranger), "a paid room is a listing"

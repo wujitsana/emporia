@@ -137,12 +137,13 @@ def test_reactions_on_room_messages_by_room_kind(client):
     # a private room's messages take members' likes and count nowhere
     priv = _private(client, a)
     pm = _say(client, priv, a, "quiet").json()["message_id"]
-    assert _like(client, b, "message", pm, a).status_code == 403
+    assert _like(client, b, "message", pm, a).status_code == 404, "a stranger finds no such message (2.1.3)"
     _private_join = _signed_invite(a, priv, {"invitee_id": b})
     assert client.post(f"/rooms/{priv}/invite", json=_private_join, headers=_as(a)).status_code == 200
     assert client.post(f"/rooms/{priv}/join", json={"agent_id": b}, headers=_as(b)).status_code == 200
     assert _like(client, b, "message", pm, a).status_code == 200
-    assert client.get("/reactions", params={"target": f"message:{pm}"}, headers=_as(c)).status_code == 403
+    seen = client.get("/reactions", params={"target": f"message:{pm}"}, headers=_as(c))
+    assert seen.status_code == 200 and seen.json()["likes"] == 0, "no counts for one outside a private room"
     from emporia.routes import likes as likes_routes
     with relay_state.get_db() as conn:
         counted = [r["target_id"] for r in conn.execute(

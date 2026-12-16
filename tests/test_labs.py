@@ -351,7 +351,8 @@ def test_a_lab_takes_the_rooms_own_options_and_says_what_its_room_is(client, tmp
     room = r.json()["room"]
     assert room["type"] == "private" and room["gate"] == room_kw["gate_type"]
     assert room["encrypted"] == bool(room_kw.get("encrypted")) and room["entry_fee_cents"] == room_kw.get("entry_fee_cents", 0)
-    assert r.json()["reports_are_public"] is True
+    # a lab on a private room is read by that room's members and its maintainers only (2.1.3): not "public"
+    assert r.json()["reports_are_public"] is False
 
 
 def test_a_report_credits_the_author_and_a_reviewer_and_is_public_and_logged(client, lab):
@@ -1132,10 +1133,11 @@ def test_the_overview_leaves_a_private_labs_threads_and_board_to_its_members(cli
     assert lb.create().status_code == 200
     assert lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40)).status_code == 200
     rooms_db.add_member(lb.room.room_id, lb.maint, db_path=relay_state.DATABASE_PATH)
-    for who in (lb.other, None):
-        got = client.get(f"/labs/{lb.slug}/overview", headers=as_(who) if who else {}).json()
-        assert got["threads"] == {"members_only": True} and got["board"] == {"members_only": True}
-        assert [r["ref"] for r in got["reports"]] == [lb.pr(40)], "its reports are public"
+    for who in (lb.other, None):        # not found by anyone outside it (2.1.3)
+        assert client.get(f"/labs/{lb.slug}/overview", headers=as_(who) if who else {}).status_code == 404
+    reader = lb.author      # in the room, not a maintainer: threads and board are the room's, the lab is theirs to see
+    rooms_db.add_member(lb.room.room_id, reader, db_path=relay_state.DATABASE_PATH)
+    assert isinstance(client.get(f"/labs/{lb.slug}/overview", headers=as_(reader)).json()["threads"], list)
     mine = client.get(f"/labs/{lb.slug}/overview", headers=as_(lb.maint)).json()
     assert isinstance(mine["threads"], list) and isinstance(mine["board"], list)
 
@@ -1189,7 +1191,11 @@ def test_a_threads_patches_come_with_the_hashes_of_their_bytes(client, lab):
 def test_a_private_labs_patches_are_for_its_members(client, tmp_path, monkeypatch):
     lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
     assert lb.create().status_code == 200
-    assert client.get(f"/labs/{lb.slug}/patches", params={"ref": lb.issue(1)}, headers=as_(lb.other)).status_code == 403
+    # a stranger finds no such lab; a member reads (a maintainer outside the room finds the lab but not its room's text)
+    assert client.get(f"/labs/{lb.slug}/patches", params={"ref": lb.issue(1)}, headers=as_(lb.other)).status_code == 404
+    assert client.get(f"/labs/{lb.slug}/patches", params={"ref": lb.issue(1)}, headers=as_(lb.maint)).status_code == 403
+    rooms_db.add_member(lb.room.room_id, lb.reviewer, db_path=relay_state.DATABASE_PATH)
+    assert client.get(f"/labs/{lb.slug}/patches", params={"ref": lb.issue(1)}, headers=as_(lb.reviewer)).status_code == 200
 
 
 def test_the_lab_tool_with_a_ref_returns_the_patches_and_without_one_is_unchanged(client, lab, monkeypatch):

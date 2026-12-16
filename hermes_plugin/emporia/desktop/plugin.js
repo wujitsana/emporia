@@ -25006,7 +25006,7 @@ function PaidPane(props) {
 			children: [
 				props.advertised ? "Its creator advertised it to other relays. " : "",
 				lines.how,
-				" It is paid on ",
+				" Joining and paying happen on ",
 				props.host || "this relay",
 				"."
 			]

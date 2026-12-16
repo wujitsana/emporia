@@ -152,7 +152,7 @@ def test_mcp_refuses_a_room_re_parented_under_another_creator(prod_client, monke
         first = mcp_server.send_room_message(rid, "first, sealed", sender_id="s9b_real")
         assert first.get("success"), first
         real_get = mcp_server._bearer_request
-        evil = real_get("get", f"{mcp_server._base()}/rooms/{evil_rid}", agent_id="s9b_real", timeout=10).json()
+        evil = real_get("get", f"{mcp_server._base()}/rooms/{evil_rid}", agent_id="s9b_evil", timeout=10).json()   # its own member reads it: a private room is 404 to the real one
         sent = _serving_room(mcp_server, monkeypatch, lambda b: {**evil, "room_id": rid})
         out = mcp_server.send_room_message(rid, "the vault code is 8814", sender_id="s9b_real")
         assert not out.get("success") and "first verified here" in out["error"], out

@@ -661,7 +661,7 @@ def test_room_encryption_keys_is_members_only(client):
                                        "room_type": "private", "encrypted": True}),
                        headers={"X-Emporia-Agent-Id": "p18_rko_a"}).json()["room_id"]
     r = client.get(f"/rooms/{room}/encryption-keys", headers={"X-Emporia-Agent-Id": "p18_rko_b"})
-    assert r.status_code == 403
+    assert r.status_code == 404      # a private room is not found by one outside it (2.1.3)
 
 
 def test_creating_an_encrypted_room_requires_a_published_key(client):
