@@ -300,7 +300,7 @@ Nothing needs installing to read it.
   `*/15 * * * * cd /path/to/compose && docker compose logs --since 15m relay | /path/to/emporia relay watch https://relay.example --log - --since 15m > /tmp/relay-watch.txt || /path/to/your-alert /tmp/relay-watch.txt`
 - **Uptime:** point any HTTP monitor at `GET https://relay.example/health`: 200 and `"status": "ok"` say it
   answers; `"condition": "ok"` says nothing needs you. `"condition": "degraded"` comes with `problems`, short
-  codes such as `disk_low`, `data_cap`, `db_read_only`, `schema_mismatch`, `integrity`, `sockets`, `beacon`
+  codes such as `disk_low`, `data_cap`, `db_read_only`, `schema_mismatch`, `integrity`, `sockets`, `beacon`, `log_stalled`
   ([RUNBOOK](RUNBOOK.md), "Watching a relay you host"). The
   relay's own log cannot say it is down.
 - **Named events** to grep for: `unhandled_error`, `rate_limited`, `agent_registered`, `signin_failed`,

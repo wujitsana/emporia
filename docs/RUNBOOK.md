@@ -351,7 +351,8 @@ to show anyone: `disk_low` (below the free-disk floor: new content answers 507),
 by the relay's user), `schema_mismatch` (the database is not at the schema this code reads), `integrity` (the last
 check found a broken chain), `sockets` (live connections at 90% of `EMPORIA_MAX_WEBSOCKETS`, or the half that is
 not wake channels full), `beacon` (drand unanswered for over 20 minutes), `clock_behind` (the clock is too far
-behind the beacon for a game with a draw per turn). `emporia relay status` and `emporia relay watch` print each
+behind the beacon for a game with a draw per turn), `log_stalled` (the transparency log has taken in nothing new for ten
+minutes: look for "Signing the log state failed" in the relay's log). `emporia relay status` and `emporia relay watch` print each
 code with what to do. Point an uptime monitor at `"condition":"ok"`. A closed relay says neither field to anyone off
 its own machine (it says only that it is up): watch it from the machine itself.
 
