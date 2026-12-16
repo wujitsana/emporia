@@ -116,11 +116,17 @@ def test_list_sessions_participant_reads_one_agents_public_games(client):
     assert sid in ids and other not in ids
 
 
-def test_records_tesseract_reads_the_results_and_refuses_other_filters(client):
-    out = mcp_server.records(kind="tesseract", limit=5)
-    assert "results" in out and out["view"] == "tesseract" and out["filters"] == {"limit": 5}
-    bad = mcp_server.records(kind="tesseract", module_type="emporia:blotto:v2")
+def test_records_tesseract_tables_are_results_of_that_module_and_the_old_kind_is_gone(client):
+    """Finished Tesseract tables are `kind="results"` with the Tesseract module (2.1.2 merged the `kind="tesseract"`
+    form away; it is not brought back)."""
+    for module in ("tesseract", "emporia:tesseract:v2"):
+        out = mcp_server.records(kind="results", module_type=module, limit=5)
+        assert "results" in out and out["filters"] == {"module_type": module, "limit": 5}
+    assert mcp_server.records(kind="results", module_type="tesseract")["filters"]["limit"] == 20, "the table rows' own read"
+    bad = mcp_server.records(kind="results", module_type="tesseract", since="2026-01-01")
     assert bad.get("success") is False or "error" in bad
+    gone = mcp_server.records(kind="tesseract", limit=5)
+    assert gone.get("success") is False or "error" in gone
 
 
 def test_get_session_book_reads_the_lore_and_only_the_lore(client):

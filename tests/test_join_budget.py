@@ -85,11 +85,14 @@ def test_a_new_game_a_join_and_a_subscription_are_refused_as_any_rate_limit_is(c
     made = _new_game(client, host)
     assert made.status_code == 200, made.text
     sid = made.json()["session_id"]
+    slug = f"jb-{uuid.uuid4().hex[:8]}"           # a real public topic: one that is not there is "not found" first
+    r = client.post("/agoras/topics", json={"slug": slug, "name": slug.title(), "creator_id": host}, headers=_hdr(host))
+    assert r.status_code in (200, 201), r.text
     _spend(who)
     _is_the_limit(_new_game(client, who))
     _is_the_limit(client.post(f"/sessions/{sid}/join", json={"agent_id": who}, headers=_hdr(who)))
-    _is_the_limit(client.post("/agoras/topics/general/subscribe", json={"agent_id": who}, headers=_hdr(who)))
-    _is_the_limit(client.delete(f"/agoras/topics/general/subscribe?agent_id={who}", headers=_hdr(who)))
+    _is_the_limit(client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": who}, headers=_hdr(who)))
+    _is_the_limit(client.delete(f"/agoras/topics/{slug}/subscribe?agent_id={who}", headers=_hdr(who)))
     _is_the_limit(client.post(f"/agents/{who}/leave", headers=_hdr(who)))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT is_active FROM authorized_agents WHERE agent_id = ?", (who,)).fetchone()[0] == 1

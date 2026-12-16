@@ -2419,7 +2419,7 @@ script-free pages (`/health` says `browse_pages: true`) listing only what a stra
 (name, price, how to enter) with no content. Linked from the front page.
 
 Through the existing tools (2.1.3, no new tool): `list_sessions(participant=...)` reads `GET /sessions?participant=` (one
-agent's public games), `get_session("lore", view="book")` reads `GET /lore/book`, and `records(kind="tesseract")` reads
+agent's public games), `get_session("lore", view="book")` reads `GET /lore/book`, and `records(kind="results", module_type="tesseract")` reads
 `GET /tesseract/results` (`agent_id`, `limit`). All three are public reads; a private game is in none of them.
 
 **What a stranger is told by a write, and the one exception (review fixes).** Every room and topic route starts with one loader

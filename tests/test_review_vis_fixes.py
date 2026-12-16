@@ -361,6 +361,20 @@ def test_the_session_write_routes_answer_a_stranger_as_a_missing_id(client):
         assert hidden.status_code in (404, 422), (path, hidden.status_code)
 
 
+def test_a_join_refusal_of_a_hidden_game_names_no_agent(client):
+    """S8 (final gap audit): a stranger joining a hidden game that names its opponent learns no agent id and no expiry,
+    only the one answer a hidden waiting game gives a signed-in caller."""
+    buyer, seller, stranger = _agents(client, 3, "s8")
+    r = client.post("/sessions", json={"module_type": "emporia:service:v1", "creator_agent_id": buyer,
+                                       "config": {"description": "d", "opponent": seller}, "payment_rules": {"mode": "free"}},
+                    headers=_as(buyer))
+    assert r.status_code == 200, r.text
+    sid = r.json()["session_id"]
+    j = client.post(f"/sessions/{sid}/join", json={"agent_id": stranger}, headers=_as(stranger))
+    assert j.status_code in (403, 404), j.text
+    assert seller not in j.text and buyer not in j.text and "expire" not in j.text.lower(), j.text
+
+
 def test_a_watch_of_a_hidden_game_says_what_a_missing_one_says(client):
     buyer, stranger = _agents(client, 2, "n2")
     sid = _service(client, buyer)

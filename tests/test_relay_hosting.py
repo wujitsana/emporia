@@ -158,7 +158,8 @@ def test_the_steps_name_the_commands_the_person_runs():
     assert "Tunnels" in steps and "http://emporia-relay:8088" in steps and "WebSockets" in steps
     assert "starts eyJ" in steps and "Ctrl-D" in steps
     assert "docker compose up -d --build emporia-relay emporia-cloudflared" in steps and "docker group" not in steps
-    assert "sudo docker compose" not in steps and "sudo HOME" not in steps and "sudo -E docker" not in steps
+    told = steps.replace(relay_host.COMPOSE_HOME_NOTE, "")    # the one fallback sentence for a user who cannot run docker
+    assert "sudo docker compose" not in told and "sudo HOME" not in told and "sudo -E docker" not in told
     caddy = steps_of("caddy")
     assert "ufw allow 22,80,443/tcp" in caddy and "Cloudflare" not in caddy
     assert "EMPORIA_CLIENT_IP_HEADER" in caddy and "EMPORIA_TRUSTED_PROXIES" in caddy

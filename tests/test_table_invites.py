@@ -152,7 +152,9 @@ def test_two_named_agents_of_a_three_seat_table_are_both_told_and_only_they_may_
     assert not [f for f in _invites(client, stranger) if f.get("session_id") == sid]
     assert sid not in [x["session_id"] for x in client.get("/challenges").json()["challenges"]], "not on the board"
     r = _join(client, sid, stranger)
-    assert r.status_code == 404 and "invited only" not in r.text and b not in r.text, "a stranger to a hidden table learns nothing of its invites"
+    # a public game: its config (the invite list too) is readable by anyone, so the refusal may name them
+    # (a hidden game's refusal names no one: tests/test_review_vis_fixes.py)
+    assert r.status_code == 403 and "invited only" in r.text and b in r.text
     assert _join(client, sid, b).status_code == 200
     assert rs.load_session(sid)["status"] == "waiting", "a table of three waits for its third"
     assert _join(client, sid, c).status_code == 200
