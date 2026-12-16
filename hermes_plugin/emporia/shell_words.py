@@ -69,6 +69,31 @@ def glob_text(pattern: str) -> str:
     return pattern.replace(WILD, "*")
 
 
+def _substituted(script) -> str | None:
+    """The value of a command substitution of one echo, dirname or basename over literal words (a pure function of the text), else None."""
+    try:
+        if len(script.items) != 1 or len(script.items[0].cmds) != 1:
+            return None
+        cmd = script.items[0].cmds[0]
+        if cmd.assigns or cmd.redirs:
+            return None
+        words = [literal(w) for w in cmd.words]
+    except AttributeError:
+        return None
+    if not words or any(w is None for w in words) or any(w.parts and w.parts[0][0] == "T" and set(w.parts[0][1]) & set("*?[{~") for w in cmd.words):
+        return None
+    name, args = words[0], words[1:]
+    if name == "echo":
+        while args and args[0] in ("-n", "-e", "-E"):
+            args = args[1:]
+        return " ".join(args)
+    if name in ("dirname", "basename") and len(args) == 1 and args[0]:
+        path = args[0].rstrip("/") or "/"
+        head, _, tail = path.rpartition("/")
+        return (head or ("/" if path.startswith("/") else ".")) if name == "dirname" else tail
+    return None
+
+
 # -- items: a word as a list of single characters and atoms ----------------------------------------------------------------
 # ("u", ch) an unquoted literal character; ("q", ch) a quoted or escaped one; ("a", Value) a part that stands for a value;
 # ("x", None) an unknown piece (a pattern atom).
@@ -101,6 +126,8 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
                 items.append(("x", None) if rest and rest[0] == ("O", "flag") else ("a", spelled(homes[name])))
             else:
                 items.append(("x", None))
+        elif kind == "S" and (value := _substituted(part[1])) is not None:
+            items.append(("a", spelled(value)))
         else:                      # S, A, P, X, R, O: a value the text does not spell
             items.append(("x", None))
     return items

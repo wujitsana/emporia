@@ -289,7 +289,7 @@ class Resolver:
         if kind in ("subshell", "coproc"):
             inner = scope.copy()
             for body in group.body:
-                self._walk_script(body, inner, depth, origin, data, False)
+                self._walk_script(body, inner, depth, origin, data, kind == "subshell")      # a subshell runs all of its list, in a copy
             return
         if kind == "funcdef":
             scope.funcs.add(fold(group.name))
@@ -434,7 +434,9 @@ class Resolver:
         texts = structure(argv)
         if name in ("cd", "pushd") and top:
             operands = [w for w in cmd.words[1:] if not (sw.literal(w) or "").startswith("-") or sw.literal(w) == "-"]
-            if operands and len(scope.cwd) < MAX_CWD:
+            if name == "cd" and operands and ("CDPATH" in scope.consts or any(_assign_name(a) == "CDPATH" for a in cmd.assigns)):
+                scope.cwd.append(sw.unspelled(sw.WILD))                  # CDPATH: the folder a relative cd names is searched for
+            elif operands and len(scope.cwd) < MAX_CWD:
                 value = sw.resolve(operands[0], scope.consts, self.homes, True)
                 scope.cwd.append(value if value.known and value.texts != ("-",) else sw.unspelled(sw.WILD))      # cd -: where it was
             elif not operands and len(scope.cwd) < MAX_CWD:

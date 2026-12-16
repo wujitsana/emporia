@@ -101,7 +101,7 @@ def _words(call):
     for i, val in enumerate(call.pargv):
         override = None
         if i == script:
-            override = "read"
+            override = "run"
         if call.program == "find" and i and any(t in _FIND_PATTERNS for t in call.pargv[i - 1].texts):
             continue                                   # find -path '*x*': a pattern the names are tested against, not a place read
         if i == script:
@@ -142,13 +142,13 @@ def _finding(place: str, how: str, mode: str, call, shown: str) -> v.Finding | N
             return None
         return v.found(BLOCK, "secrets.read", shown=shown)
     if place in ("config", "jobs", "data"):
-        if mode in ("read", "names"):
+        if mode in ("read", "names") or (mode == "run" and place != "data"):
             return None
         if how == "above" and call is not None and call.kind == "plain" and call.program in ("cd", "pushd", "popd"):
             return None
         return v.found(BLOCK, PLACE_BLOCK[place], shown=shown)
     if place in ("plugin", "scripts"):
-        if mode in ("read", "names"):
+        if mode in ("read", "names") or (mode == "run" and place == "scripts"):
             return None
         return v.found(BLOCK, PLACE_BLOCK[place], shown=shown)
     if place == "startup":
@@ -175,8 +175,8 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
         if call.head is not None and call.head.known and any(t.startswith("/proc/") and gp.proc_environ(gp.components(t)) for t in call.head.texts):
             out.append(v.found(BLOCK, "keys.read", shown=shown))
         if call.head is not None and call.head.known and any("/" in t or t.startswith(("~", ".")) for t in call.head.texts):
-            for hit in gp.names(call.head, homes, call.cwd, workdir):          # a program or a script run by its path is read
-                f = _finding(hit.place, hit.how, "read", call, shown)
+            for hit in gp.names(call.head, homes, call.cwd, workdir):          # a program or a script run by its path
+                f = _finding(hit.place, hit.how, "run", call, shown)
                 if f is not None:
                     out.append(f)
         for val, override in _words(call):

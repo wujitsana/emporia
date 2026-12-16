@@ -536,6 +536,12 @@ class _Reader:
         elif full in _COPIES or full.startswith(_COPIES):
             for k, a in enumerate(args[:2]):
                 self.out.facts.append(Fact("file", full, self.path(a, [MAX_VALUE_NODES]), "read" if k == 0 else "write", line))
+        elif full == "os.open" and args:                         # the flags say whether it writes (anything but a plain read-only open)
+            flags = ast.unparse(args[1]) if len(args) > 1 else "O_RDONLY"
+            writes = any(f in flags for f in ("WRONLY", "RDWR", "CREAT", "TRUNC", "APPEND"))
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write" if writes else "read", line))
+        elif full in ("sqlite3.connect", "dbm.open", "shelve.open", "dbm.dumb.open") and args:
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))      # a database is opened to change it
         elif full in _REMOVES and args:
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))
         elif full.startswith("tarfile.") or full.startswith("zipfile."):

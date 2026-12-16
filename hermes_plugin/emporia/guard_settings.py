@@ -267,8 +267,8 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
             out.append(v.found(ASK, "runtime.in_turn", key, path))
             if parts[-1][:-3] in MONEY_MODULES:
                 out.append(v.found(BLOCK, "emporia.person_only", shown=path))
-        for val in call.pargv:
-            for t in val.texts:
+        for val in ([call.head] if call.head is not None else []) + ([call.pargv[call.attrs["idx"]]] if call.kind == "python" and call.attrs.get("mode") == "file" and isinstance(call.attrs.get("idx"), int) and call.attrs["idx"] < len(call.pargv) else []):
+            for t in val.texts:                                  # a program or script run from the runtime's own folders (reading them is free)
                 if "plugin-data/emporia/runtime" in t or "site-packages/emporia" in t:
                     out.append(v.found(ASK, "runtime.in_turn", key, t))
     return out

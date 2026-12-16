@@ -19,6 +19,7 @@ slashes are resolved, a relative path starts at the working folder when the call
 from __future__ import annotations
 
 import fnmatch
+import os
 from typing import NamedTuple
 
 try:
@@ -345,17 +346,36 @@ def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") 
             bases = [text]
         else:
             bases = list(dict.fromkeys(b.rstrip("/") + "/" + text if b else "" for b in bases))
+    for b in [b for b in bases if b.startswith("/") and b != workdir][:4]:       # a folder entered through a link is the folder it leads to
+        try:
+            real = os.path.realpath(b)
+        except (OSError, ValueError):
+            continue
+        if real != b:
+            bases.append(real)
     hits: list[Hit] = []
     for base in bases:
         for text in getattr(value, "texts", ()) or ():
             if not text:
                 continue
             hits += _concrete(components(text, base if base.startswith("/") else ""), h, base)
+            if not base and text in _data_names():                  # a runtime file's own name, in a folder the call cannot name
+                hits.append(Hit("data", "hint"))
+            if len(text) < 1024 and ":" in text.strip(":") or "," in text and "=" in text:          # -v SRC:DST, --mount source=SRC,target=DST
+                for piece in text.replace(",", ":").replace("=", ":").split(":"):
+                    if piece.startswith(("/", "~")) and piece != text:
+                        hits += _concrete(components(piece, ""), h, base)
         for pat in getattr(value, "patterns", ()) or ():
             hits += _pattern(pat, h, base)
             if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
                 hits += _bare_glob(pat, h, base)
     return _unique(hits)
+
+
+def _data_names() -> frozenset:
+    """The names of the files the runtime keeps in plugin-data/emporia/ (guard_facts.FILES: folders and patterns left out)."""
+    return frozenset(f["name"] for f in getattr(facts, "FILES", ()) if f.get("folder") == "plugin-data" and not f["name"].endswith("/")
+                     and "<" not in f["name"])
 
 
 def _bare_glob(pat: str, homes: Homes, base: str) -> list[Hit]:
