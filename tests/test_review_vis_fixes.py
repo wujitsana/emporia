@@ -68,10 +68,10 @@ def test_the_join_tool_attempts_the_join_when_the_read_is_404_or_403(client, mon
     for read_code in (403, 404):
         sent.clear()
 
-        def fake(method, url, **kw):
+        def fake(method, url, code=read_code, **kw):
             sent.append((method, url))
             if method == "get":
-                return R(read_code, {"detail": "x"})
+                return R(code, {"detail": "x"})
             return R(200, {"session_id": "s1"})
         monkeypatch.setattr(mcp_server, "_bearer_request", fake)
         monkeypatch.setattr(mcp_server, "_open_games_refusal", lambda aid, mt: None)
