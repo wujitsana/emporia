@@ -128,7 +128,7 @@ class _X402Exact(Rail):
             return ("currency_unsupported",
                     f"x402 only supports currency=usd on this relay (this resource is priced in {ctx.currency})")
         if not ctx.creator_id:
-            return "route_unsupported", "this route has no x402 analogue (e.g. session escrow)"
+            return "route_unsupported", "this route has no x402 analogue"
         if problem := rs._accept_list_problem(ctx.creator_id):
             return "no_shared_network", problem
         return "no_payout_wallet", "no x402 payout wallet is registered for this resource"
