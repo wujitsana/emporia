@@ -122,9 +122,10 @@ def _has_tail(comps: list[str], tail: tuple, folder: bool = True) -> bool:
         return False
     starts = range(len(comps) - n + 1) if folder else (len(comps) - n,)
     for s in starts:
-        if all(_match(comps[s + k], tail[k]) for k in range(n)) and sum(
-                1 for k in range(n) if not _all_wild(comps[s + k]) and (tail[k] != "*" or comps[s + k] == "*")) >= min(2, n):
-            return True
+        if all(_match(comps[s + k], tail[k]) for k in range(n)):
+            known = sum(1 for k in range(n) if not _all_wild(comps[s + k]) and (tail[k] != "*" or comps[s + k] == "*"))
+            if known >= min(2, n) or (known and ".hermes" in tail and comps[s + tail.index(".hermes")] == ".hermes"):
+                return True             # (a star beside a plain .hermes can be the folder that follows it)
     return False
 
 

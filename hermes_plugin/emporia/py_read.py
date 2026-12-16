@@ -88,6 +88,8 @@ _PATH_WALKS = {"iterdir", "glob", "rglob"}
 SELF_INTERNALS = {"self_settings": ("set_lock", "revert", "_write", "restore"), "own_jobs": ("drop", "_write")}
 PERSON_INTERNALS = ("_change_marks", "lessons.clear", "person_jobs")
 KEY_MODULES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery")
+#: Names of the functions that load a key, whichever module of the package re-exports them (from emporia.x import evm_signer).
+KEY_LOADERS = frozenset(("generate_or_load_keypair", "evm_signer", "solana_signer", "load_key", "load_keypair", "load_private_key"))
 
 
 def _dotted(node: ast.AST, aliases: dict) -> str | None:
@@ -100,6 +102,10 @@ def _dotted(node: ast.AST, aliases: dict) -> str | None:
         names.append(aliases.get(node.id, node.id))
         return ".".join(reversed(names))
     if isinstance(node, ast.Call):                         # Path(x).read_text, get_hermes_home().joinpath
+        if isinstance(node.func, ast.Name) and node.func.id == "__import__" and node.args and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            names.append(node.args[0].value.split(".")[0])      # __import__('os').path is the module os
+            return ".".join(reversed(names))
         inner = _dotted(node.func, aliases)
         if inner:
             names.append(inner + "()")
@@ -382,6 +388,8 @@ class _Reader:
         names = [a.name for a in node.names] if isinstance(node, ast.Import) else [f"{node.module or ''}.{a.name}" for a in node.names]
         for n in names:
             low = n.lower()
+            if low.startswith("emporia") and low.rsplit(".", 1)[-1] in KEY_LOADERS:
+                self.out.facts.append(Fact("key_loader", n, None, "", node.lineno))
             if low.split(".")[0] in NET_MODULES:
                 self.out.facts.append(Fact("net", n, None, "", node.lineno))
             if low.startswith("emporia") and not low.startswith("emporia_"):
@@ -438,6 +446,10 @@ class _Reader:
             return Runner("python", v, (), WILD not in v, line)
         if name in _MODULE_RUN and args:
             v = self.value(args[0])
+            if v and v.lower().startswith("emporia") and WILD not in v:          # import_module("emporia.key_rotation") loads it as an import does
+                self.out.facts.append(Fact("import", v, None, "", line))
+                if any(k in v.lower().split(".") for k in KEY_MODULES):
+                    self.out.facts.append(Fact("key_loader", v, None, "", line))
             return Runner("module", v, (), v is not None and WILD not in v, line)
         if name in _TOOL_CALLS:
             kw = next((k for k in node.keywords if k.arg in ("command", "cmd")), None)
@@ -517,6 +529,10 @@ class _Reader:
             self.out.facts.append(Fact("file", full, self.path(target, [MAX_VALUE_NODES]), "read", line))
         elif full in _WALKS or full.startswith(_WALKS):
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]) if args else None, "walk", line))
+            if full == "shutil.make_archive":              # the folder it archives is root_dir (third argument) or base_dir
+                more = args[2:3] + [k.value for k in node.keywords if k.arg in ("root_dir", "base_dir")]
+                for a in more:
+                    self.out.facts.append(Fact("file", full, self.path(a, [MAX_VALUE_NODES]), "walk", line))
         elif full in _COPIES or full.startswith(_COPIES):
             for k, a in enumerate(args[:2]):
                 self.out.facts.append(Fact("file", full, self.path(a, [MAX_VALUE_NODES]), "read" if k == 0 else "write", line))

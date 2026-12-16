@@ -222,7 +222,9 @@ def homes_of(rows=None) -> dict:
     except Exception:  # noqa: BLE001 - no profile to name
         hermes = os.environ.get("HERMES_HOME", "")
     keys = [d for d in (common.setting("EMPORIA_KEYS_DIR"),) if d]
-    return {"HOME": os.path.expanduser("~"), "HERMES_HOME": hermes, "KEYS_DIRS": tuple(keys)}
+    fallback = (hermes.rstrip("/") + "/home/.hermes/keys") if hermes else ""
+    return {"HOME": os.path.expanduser("~"), "HERMES_HOME": hermes, "KEYS_DIRS": tuple(keys),
+            "EMPORIA_KEYS_DIR": keys[0] if keys else fallback}          # the variable names the keys folder, set or not
 
 
 def _own_folder() -> str:
