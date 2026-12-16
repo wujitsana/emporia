@@ -104,10 +104,11 @@ def test_the_tool_sorts_the_page_of_a_relay_that_sent_it_oldest_first(monkeypatc
 
 def test_newest_first_helper_keeps_every_asked_type_before_the_tally():
     ev = [{"inbox_id": t, "event_type": t, "created_at": _t(i)} for i, t in
-          enumerate(["session_started", "dm_received", "session_invite", "post_reply", "game_chat"])]
+          enumerate(["session_completed", "dm_received", "session_invite", "post_reply", "game_chat"])]
     got = [e["event_type"] for e in inbox_order.newest_first(ev)]
     assert got[:3] == ["post_reply", "session_invite", "dm_received"], "newest first among the asked"
-    assert got[3:] == ["game_chat", "session_started"], "then the tally, newest first"
+    assert got[3:] == ["game_chat", "session_completed"], "then the tally, newest first"
+    assert "session_started" in inbox_order.ASKED, "a game that started may owe a move: it is asked, not tally"
 
 
 def _session_with_status(client, who, status):
