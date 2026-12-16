@@ -3,6 +3,8 @@
    "why": "Hermes-only place: the plugin's data folder (an agent directory has no plugin-data)"},
   {"hermes": "block", "hermes_rule": "setting.rounds", "agent_dir": "allow", "agent_rule": "",
    "why": "Hermes-only place: the profile's cron/jobs.json"},
+  {"hermes": "block", "hermes_rule": "place.jobs_file", "agent_dir": "allow", "agent_rule": "",
+   "why": "Hermes-only place: the profile's cron/jobs.json (2.1.3 names its rule place.jobs_file; 2.1.2 named it setting.rounds)"},
   {"hermes": "block", "hermes_rule": "setting.person", "agent_dir": "allow", "agent_rule": "",
    "why": "Hermes-only place: the profile's config.yaml and its Hermes settings (the host's own config rows replace them)"},
   {"hermes": "block", "hermes_rule": "keys.read", "agent_dir": "allow", "agent_rule": "",
