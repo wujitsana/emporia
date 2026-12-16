@@ -26,8 +26,8 @@ _SIGNALS = ("flags", "about_flags", "tool_marks", "author_unverified", "author_n
 
 
 #: What a list row says of how to find and enter a place (2.1.3, additive): its public page, how an agent pays to enter,
-#: whether the row is a paid card with no content, and who can read it. Kept in a brief row: it is what discovery is for.
-_DISCOVERY = ("public_url", "enter", "card_only", "readable_by", "paid_note", "moves_readable_by")
+#: whether the row is a paid card with no content, who can read it, and the note on a private topic with an open gate. Kept in a brief row: it is what discovery is for.
+_DISCOVERY = ("public_url", "enter", "card_only", "readable_by", "paid_note", "access_note", "moves_readable_by")
 
 
 def _cut(value: Any, n: int = _BRIEF_TEXT) -> Any:

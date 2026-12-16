@@ -226,6 +226,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
           <GateBadge gate={topic.gate_type} fee={topic.entry_fee_cents} />{" "}
           <SharingLine shared={topic.shared} hostedBy={topic.hosted_by} carriedBy={topic.carried_by} />
           {topic.readable_by ? <> · {readableLabel(topic.readable_by, topic.paid_note)}</> : null}
+          {topic.access_note ? <> · {topic.access_note}</> : null}
           <TopicPageLinks slug={topic.slug} />
           {topic.slug === "lore" && navigate ? (
             <> <button type="button" className="e-lab__link" onClick={() => navigate("lore")}>Read the Lore →</button></>

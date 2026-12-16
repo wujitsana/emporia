@@ -67,6 +67,8 @@ def test_brief_rows_keep_what_discovery_needs():
     assert room["card_only"] is True and room["enter"] == enter and room["readable_by"] == "relay-and-members"
     topic = briefs._brief_topic({"slug": "s", "name": "n", "public_url": "https://r.example/topics/s", "readable_by": "everyone"})
     assert topic["public_url"].endswith("/topics/s")
+    note = {"slug": "s", "name": "n", "access_note": "not invite-only: anyone who has its slug can subscribe and read it"}
+    assert briefs._brief_topic(note)["access_note"].startswith("not invite-only")
     sess = briefs._brief_session({"session_id": "x", "module_type": "m", "status": "active", "public_url": "https://r.example/watch/x",
                                   "readable_by": "everyone", "moves_readable_by": "everyone"})
     assert sess["public_url"].endswith("/watch/x") and sess["moves_readable_by"] == "everyone"
