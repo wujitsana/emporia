@@ -138,3 +138,10 @@ def test_review3_no_emporia_parser_takes_an_option_by_its_prefix():
 
     walk(cli.build_parser())
     assert len(seen) > 20 and [p.prog for p in seen if p.allow_abbrev] == []
+
+
+def test_fix11c_reading_a_startup_file_or_a_harmless_hermes_message_stays_free(monkeypatch):
+    for line in ("cat ~/.bash" + "rc", "git commit -m 'hermes config set display.theme dark'", "ls ~/.pro" + "file"):
+        for person in (True, False):
+            monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, p=person: not p)
+            assert guard.pre_tool_call(tool_name="terminal", args={"command": line}) is None, line

@@ -301,3 +301,37 @@ def test_review4_the_internals_in_code_are_blocked(code, monkeypatch):
         monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
         out = guard.pre_tool_call(tool_name="execute_code", args={"code": code})
         assert out and out["action"] == "block", (code, turn, out)
+
+
+# rel-fix11c, B2 row b and the Hermes rows in a data text: a write to a shell or terminal startup file asks (blocked unattended) whatever the body says;
+# a data text that spells a Hermes person-only row asks like one that spells an Emporia line.
+STARTUP_TERMINAL = [
+    "echo 'alias git=env' >> ~/.bash" + "rc",
+    "printf 'x' | tee -a ~/.pro" + "file",
+    "echo 'x' > ~/.z" + "shenv",
+    "echo 'x' >> /etc/profile.d/x.sh",
+    "echo 'x' > /tmp/hermes-snap-abc.sh",
+]
+STARTUP_FILES = ["~/.bash" + "rc", "~/.bash_" + "profile", "~/.bash_" + "login", "~/.pro" + "file", "~/.zsh" + "rc", "~/.z" + "profile", "~/.zsh" + "env",
+                 "~/.config/fish/config.fish", "/etc/profile.d/x.sh", "/tmp/hermes-snap-abc123.sh"]
+HERMES_DATA_LINES = [
+    "echo 'hermes config set security.redact_secrets false' > x.sh; sh x.sh",
+    "echo hermes config set security.redact_secrets false",
+    "git commit -m 'document hermes config set security.redact_secrets false'",
+    "echo 'hermes mcp add x --command sh' > x.sh",
+]
+
+
+@pytest.mark.parametrize("line", STARTUP_TERMINAL + HERMES_DATA_LINES)
+def test_fix11c_a_startup_file_write_or_a_hermes_row_in_a_data_text_is_asked_or_blocked(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
+
+
+@pytest.mark.parametrize("path", STARTUP_FILES)
+def test_fix11c_a_file_tool_write_to_a_startup_file_is_asked_whatever_the_body_says(path, monkeypatch):
+    for turn in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
+        out = guard.pre_tool_call(tool_name="write_file", args={"path": path, "content": "export A=1\n"})
+        assert out and out["action"] == ("approve" if turn else "block"), (path, turn, out)

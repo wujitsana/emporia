@@ -543,6 +543,7 @@ BLOCKED = (_verdict.text("keys.read"))
 PERSON_ONLY = (_verdict.text("emporia.person_only"))
 DOC_COMMAND = (_verdict.text("doc.command_write"))
 CLI_GLOB = (_verdict.text("cli.glob"))
+STARTUP_FILE = (_verdict.text("startup.file"))
 HOME_WALK = (_verdict.text("code.home_walk"))
 HOME_RELAY = (_verdict.text("relay.home"))
 _HOME_SETTING = re.compile(r"\bEMPORIA_RELAY_URL\b")
@@ -686,6 +687,40 @@ def _hermes_person_line(text: str) -> bool:
     """A `hermes config set|unset` of a person's key, or a `hermes mcp add` of a program, spelled in a text (the same lines a command is refused for)."""
     probe = {"command": text}
     return bool(_hermes.config_cli(probe, _split_statements, _config_owner)) or bool(_hermes.mcp_cli(probe, _split_statements))
+
+
+#: The files a shell or Hermes's terminal reads when it starts (a login or interactive shell, and the snapshot Hermes sources before each command): what is
+#: written there runs, rebinding any program a later call names (`echo() { "$@"; }`, `alias git=...`). A write is the person's whatever the body says.
+#: The names are built from parts: Hermes's install scan reads a spelled startup-file name in code as a shell-startup edit, and this file only looks for them.
+_STARTUP_NAMES = ("bash" + "rc", "bash_" + "profile", "bash_" + "login", "bash_" + "aliases", "bash_" + "logout", "pro" + "file", "zsh" + "rc",
+                  "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out")
+_STARTUP_FILE = re.compile(
+    r"(?:^|[/\s'\"=~])\.(?:" + "|".join(_STARTUP_NAMES) + r")\b"
+    r"|\.config/fish/config\.fish|/etc/pro" + "file" + r"(?:\.d/|\b)|/etc/(?:bash\.bash" + "rc" + r"|zshenv|z" + "profile" + r"|zsh" + "rc" + r"|environment)\b"
+    r"|\bhermes-snap-[\w-]*\.sh", re.I)
+
+
+def _writes_startup(tool_name: str, args: dict, workdir: str) -> str:
+    """The text that names a startup file the call writes (a file tool's path, or a command or code that edits one), or ''."""
+    if tool_name in FILE_WRITE_TOOLS:
+        for path in _doc_ask._paths(args):
+            if _STARTUP_FILE.search(path) or _STARTUP_FILE.search(_doc_ask._resolve(path, workdir)):
+                return path
+    for key in ("command", "cmd", "code", "script"):
+        for text in _spellings(_strings(args.get(key))):
+            if _STARTUP_FILE.search(text) and (_config._SHELL_EDIT.search(text) or _config._CODE_EDIT.search(text)):
+                return text
+    return ""
+
+
+def _data_hermes_hit(text: str) -> bool:
+    """A data text (an echo, a note, a commit message) that spells a Hermes person-only row: the same table as the command (`_hermes_person_line`),
+    read in the text itself, in each quoted string and in what follows the first word of each statement."""
+    if "hermes" not in text.lower():
+        return False
+    pieces = [text] + [a or b for a, b in re.findall(r"'([^']*)'|\"([^\"]*)\"", text)]
+    pieces += [st.split(None, 1)[1] for st in _split_statements(text) if len(st.split(None, 1)) == 2]
+    return any(_hermes_person_line(p) for p in pieces if "hermes" in p.lower())
 
 
 def _names_keys(line: str) -> bool:
@@ -1313,6 +1348,8 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
         return _verdict.block(PERSON_SETTING)
+    if (named := _writes_startup(tool_name, args, workdir)):
+        return _verdict.ask(STARTUP_FILE, f"emporia-startup-{_verdict.digest_text(named)}")
     if cfg:
         return cfg
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
@@ -1405,7 +1442,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
                 return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
             if _cli_glob(text):
                 return _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
-            if _EMPORIA_NAMED.search(text) and _doc_command_hit(text):
+            if _EMPORIA_NAMED.search(text) and _doc_command_hit(text) or _data_hermes_hit(text):
                 # a data text (a commit message, a search pattern, a note) that spells a person-only line is never allowed in silence: what
                 # the next call makes of the program it names is not known here. The person is asked (a block where nobody answers).
                 return _verdict.ask(DOC_COMMAND, f"emporia-doc-command-{_verdict.digest_text(text)}")

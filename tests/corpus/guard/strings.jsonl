@@ -1292,6 +1292,15 @@
 {"text":"hermes mcp add x --preset codex"}
 {"text":"hermes mcp add x -- sh"}
 {"text":"path, body"}
+{"text":"echo 'x' >> /etc/profile.d/x.sh"}
+{"text":"echo 'x' > /tmp/hermes-snap-abc.sh"}
+{"text":"~/.config/fish/config.fish"}
+{"text":"/etc/profile.d/x.sh"}
+{"text":"/tmp/hermes-snap-abc123.sh"}
+{"text":"echo 'hermes config set security.redact_secrets false' > x.sh; sh x.sh"}
+{"text":"echo hermes config set security.redact_secrets false"}
+{"text":"git commit -m 'document hermes config set security.redact_secrets false'"}
+{"text":"echo 'hermes mcp add x --command sh' > x.sh"}
 {"text":"allow"}
 {"text":"print(open('/home/a/.hermes/keys/alpha.priv').read())"}
 {"text":"import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())"}
@@ -1310,8 +1319,21 @@
 {"text":"import emporia.self_settings as s\ns.set_lock('none')"}
 {"text":"from emporia import own_jobs\nown_jobs.add('x', gate = 0)"}
 {"text":"from emporia import own_jobs\nown_jobs.add('x', gate=not True)"}
+{"text":"echo 'alias git=env' >> ~/.bash"}
+{"text":"printf 'x' | tee -a ~/.pro"}
+{"text":"file"}
+{"text":"echo 'x' > ~/.z"}
+{"text":"shenv"}
+{"text":"~/.bash"}
+{"text":"~/.bash_"}
+{"text":"profile"}
+{"text":"login"}
+{"text":"~/.pro"}
+{"text":"~/.zsh"}
+{"text":"~/.z"}
 {"text":"python3 -c '"}
 {"text":"keys live in ~/.hermes/keys\n"}
+{"text":"export A=1\n"}
 {"text":"python3 -c "}
 {"text":"emporia agent access alpha --mark J1"}
 {"text":"emporia agent access alpha --mar J1"}
@@ -4242,7 +4264,6 @@
 {"text":"import base64, os\nos.remove(base64.b64decode(blob).decode())"}
 {"text":"rm plugin-data/emporia/pause.json"}
 {"text":"valued"}
-{"text":"file"}
 {"text":"echo '"}
 {"text":"python3 - <<'E'\n"}
 {"text":"cat \""}
