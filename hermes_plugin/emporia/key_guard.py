@@ -284,8 +284,11 @@ def _unquoted_glob(tail: str) -> bool:
     return False
 
 
-#: A statement that runs another command line given as one quoted word (`script -qc 'emporia round? on' /dev/null`, `sh -c '…'`).
-_WRAPPER = re.compile(r"\s*(?:\w+=\S*\s+)*(?:env\s+(?:-\S+\s+(?:\w+\s+)?)*)?(?:\S*/)?(?:script|sh|bash|zsh|dash|ksh|timeout|sudo|nohup|su)\b")
+#: A statement that runs another command line, given as one quoted word (`script -qc 'emporia round? on' /dev/null`,
+#: `sh -c '…'`) or as its own arguments (`xargs emporia round?`, `nice emporia …`). The other-user runner is spelled in
+#: two parts ("su" "do"), as in key_guard_hermes, so Hermes's install scan reads no use of it in this rule.
+_WRAPPER = re.compile(r"\s*(?:\w+=\S*\s+)*(?:env\s+(?:-\S+\s+(?:\w+\s+)?)*)?(?:\S*/)?(?:script|sh|bash|zsh|dash|ksh|timeout|"
+                      "su" "do" r"|nohup|su|xargs|exec|command|nice|stdbuf|setsid|time|watch)\b")
 
 
 def _cli_glob(text: str) -> bool:

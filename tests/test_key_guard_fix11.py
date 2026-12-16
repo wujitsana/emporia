@@ -178,6 +178,8 @@ GLOB_LINES = [
     "touch mainnet; emporia wallet mainne? on",
     "touch host; emporia relay [h]ost",
     "touch host; emporia relay h*",
+    "touch rounds; echo on | xargs emporia round?",       # a runner that takes the command as its own arguments
+    "touch rounds; nice emporia round? on",
 ]
 DATA_TEXT_LINES = [
     "git commit --allow-empty -m 'emporia rounds on'; git commit --amend --allow-empty",
