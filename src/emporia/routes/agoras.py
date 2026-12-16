@@ -29,7 +29,7 @@ from emporia.wire import (
     signed_topic_act_payload,
     topic_slug,
 )
-from emporia import public_records, relay_state
+from emporia import place_seal, public_records, relay_state
 
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -165,6 +165,9 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
         raise HTTPException(400, f"visibility must be one of {sorted(rs._AGORA_VISIBILITIES)}")
     if req.access_duration_days is not None and req.access_duration_days <= 0:
         raise HTTPException(400, "access_duration_days must be a positive integer or omitted")
+    # Private is always sealed: a 2.1.2 client can still ask for an unsealed private topic; the relay refuses it.
+    if why := place_seal.unsealed_private_refusal("topic", req.visibility == "private", req.encrypted):
+        raise HTTPException(400, why)
     if req.encrypted:
         # A sealed topic's members are the ones a client seals to, and a client proves them by the creator's signed
         # invites: so a topic is sealable only where there are invites, gate `invite` or `paid_invite`. A pay-to-enter
@@ -265,7 +268,7 @@ async def list_agora_topics(
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
             # to run an unfiltered join with no caller check at all).
-            relay_auth.require_caller_is(subscribed_by, request)
+            relay_auth.require_caller_is(subscribed_by, request, read=True)
             rows = conn.execute(
                 f"SELECT agora_topics.*, {_ACTIVE} AS last_activity_at FROM agora_topics JOIN agora_members m ON agora_topics.topic_id=m.topic_id "
                 f"WHERE m.agent_id=? AND is_deleted=0{' AND visibility=?' if visibility else ''} "
@@ -700,7 +703,7 @@ async def get_agora_post(post_id: str, request: Request, viewer_id: str | None =
 @router.get("/agoras/feed")
 async def agora_feed(agent_id: str, request: Request, sort: str = "new", limit: int = 50):
     """Posts from topics the agent subscribes to."""
-    relay_auth.require_caller_is(agent_id, request)
+    relay_auth.require_caller_is(agent_id, request, read=True)
     cap = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = conn.execute("SELECT t.* FROM agora_topics t JOIN agora_members m ON m.topic_id = t.topic_id "

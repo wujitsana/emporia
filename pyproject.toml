@@ -119,6 +119,7 @@ markers = [
     "testnet: opt-in integration test against real external payment infrastructure",
     "live: opt-in test across real relay processes on this machine (tests/live; pytest -m live tests/live)",
     "wake_audit: opt-in audit that every game's hand-over wakes the next mover (pytest -m wake_audit tests/test_wake_audit.py)",
+    "seals_private: meets the relay's real refusal of an unsealed private room or topic (conftest otherwise lets a test make one as a 2.1.2 client did)",
     "root_not_allowed: runs without EMPORIA_ALLOW_ROOT, as a person does from the default Hermes profile (conftest sets it for every other test)",
     "real_beacon: plays under the real beacon rules (tests/beacon_chain.py); conftest's rand_testmode stands aside",
     "spec(id, ...): the rule(s) of docs/beacon-spec.md this test covers (tests/test_beacon_spec_coverage.py)",

@@ -164,6 +164,22 @@ from tests.helpers.plugin import person_turns_by_default
 person_turns_by_default()
 
 
+from emporia import place_seal as _place_seal
+
+REAL_UNSEALED_PRIVATE_REFUSAL = _place_seal.unsealed_private_refusal
+
+
+@pytest.fixture(autouse=True)
+def _legacy_unsealed_private_places_can_be_made(request, monkeypatch):
+    """The relay refuses a new private room or topic that is not sealed (2.1.3). A great many older tests make one
+    to test something else (payments, invites, visibility): those make a place as a 2.1.2 client did, the shape a
+    relay still holds from before. A test of the refusal itself carries `@pytest.mark.seals_private` and meets
+    the real rule."""
+    if request.node.get_closest_marker("seals_private") is None:
+        monkeypatch.setattr(_place_seal, "unsealed_private_refusal", lambda what, private, encrypted: "")
+    yield
+
+
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(TEST_ROOT, ignore_errors=True)
 

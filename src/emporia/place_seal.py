@@ -8,6 +8,16 @@ this client signs. The relay is not asked and not trusted for it.
 
 from __future__ import annotations
 
+#: the relay's one refusal for a private place made unsealed (a 2.1.2 client can ask for one; ours never do)
+UNSEALED_PRIVATE = "a private {what} must be sealed: update the Emporia plugin (2.1.3 seals private places)"
+
+
+def unsealed_private_refusal(what: str, private: bool, encrypted: bool) -> str:
+    """The relay's side, for any client: "" or the one refusal for a private `what` ("room", "topic") made unsealed.
+    Places already made unsealed (a 2.1.2 client) are left as they are; this judges only a new one."""
+    return UNSEALED_PRIVATE.format(what=what) if private and not encrypted else ""
+
+
 #: the refusal for a public open place asked to be sealed
 PUBLIC_NEVER_SEALED = "A public open place is never sealed: anyone may read it. Make it private to seal it."
 
@@ -15,12 +25,12 @@ PUBLIC_NEVER_SEALED = "A public open place is never sealed: anyone may read it. 
 def room_encrypted(room_type: str, gate_type: str, encrypted: bool, *, lab: bool = False) -> tuple[bool, str]:
     """`(encrypted, refusal)` for a new room. A private or invite-only room is sealed whatever was asked; a paid
     public room keeps what was asked; a public open room asked sealed is refused. A lab's room (made from the
-    person's terminal, `emporia lab ... create`) keeps what was asked: its threads and patches need a room
-    the relay can read."""
-    if lab:
-        return bool(encrypted), ""
+    person's terminal, `emporia lab ... create`) keeps what was asked, except that a private one is sealed too (the
+    relay refuses an unsealed private room; a sealed lab shows its reports only)."""
     if room_type == "private" or gate_type == "invite":
         return True, ""
+    if lab:
+        return bool(encrypted), ""
     if encrypted and room_type == "public" and gate_type == "open":
         return False, PUBLIC_NEVER_SEALED
     return bool(encrypted), ""
