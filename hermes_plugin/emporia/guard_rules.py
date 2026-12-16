@@ -120,6 +120,10 @@ def _finding(place: str, how: str, mode: str, call, shown: str) -> v.Finding | N
         if mode in ("read", "names"):
             return None
         return v.found(ASK, "startup.file", f"emporia-startup-{v.digest_text(shown)}", shown)
+    if place == "project":                      # a host's own project settings: the person's yes (a block where nobody answers)
+        if mode in ("read", "names"):
+            return None
+        return v.found(ASK, "setting.host_project", "", shown)
     return None
 
 
@@ -142,6 +146,8 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
                 f = _finding(hit.place, hit.how, mode, call, shown)
                 if f is not None:
                     out.append(f)
+            if mode == "write" and any(t.rsplit("/", 1)[-1].lower() == "soul.md" for t in val.texts):
+                out.append(v.found(BLOCK, "setting.person", shown=shown))          # the agent's character is its person's
         for name in call.env:
             if gp.names_key_env(name):
                 out.append(v.found(BLOCK, "keys.read", shown=shown))
@@ -466,7 +472,7 @@ def _hermes_argv(words: list, shown: str, config_owner, text: str) -> list:
         out.append(v.found(BLOCK, "hermes.person_command", shown=shown, message=f"{v.MESSAGES['hermes.person_command']} ({where}: {verdict.why})"))
     elif verdict.cls == policy.ASK:
         rule = "hermes.ask_command" if verdict.listed else "hermes.unclassified_command"
-        out.append(v.found(ASK, rule, f"emporia-hermes-cmd-{v.digest_text(text or shown)}", shown,
+        out.append(v.found(ASK, rule, f"emporia-hermes-cmd-{v.digest_text(shown)}", shown,
                            f"{v.MESSAGES[rule]} ({where}: {verdict.why})"))
     verb, keys = _config_keys(read, words)
     if verb == "edit":
@@ -495,7 +501,7 @@ def _hermes_argv(words: list, shown: str, config_owner, text: str) -> list:
         out.append(v.found(BLOCK, "plugin.off", shown=shown))
     if not read.helps and (not path or path == ["chat"] or any(w == f or w.startswith(f + "=") for w in words for f in TURN_FLAGS)
                            or (not read.known and read.unknown == UNKNOWN)):
-        out.append(v.found(ASK, "hermes.child_turn", f"emporia-hermes-{v.digest_text(text or shown)}", shown))
+        out.append(v.found(ASK, "hermes.child_turn", f"emporia-hermes-{v.digest_text(shown)}", shown))
     return out
 
 
@@ -511,4 +517,4 @@ def _claude(call, shown: str, text: str) -> list:
         return [v.found(BLOCK, "host.person_command", shown=shown)]
     if (sub in CLAUDE_READS or any(w in ("--version", "-v") for w in words)) and not any(w in ("-p", "--print") for w in words):
         return []
-    return [v.found(ASK, "host.child_turn", f"emporia-host-child-{v.digest_text(text or shown)}", shown)]
+    return [v.found(ASK, "host.child_turn", f"emporia-host-child-{v.digest_text(shown)}", shown)]

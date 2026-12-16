@@ -42,6 +42,13 @@ except ImportError:                                           # loaded as bare f
 
 WILD = "\x00"
 MAX_CANDIDATES = 512
+#: The place rows to judge by: None is guard_facts.PLACES (Hermes's own hook); a host that is not Hermes sets its own rows (some with
+#: absolute folders, "abs"), as the neutral guard entry does through key_guard.PLACE_ROWS.
+ROWS = None
+
+
+def rows() -> tuple:
+    return facts.PLACES if ROWS is None else ROWS
 GLOB = "*?["
 
 
@@ -138,14 +145,19 @@ class Homes:
                 i = max(k for k, c in enumerate(h) if c == "profiles")
                 roots += [h[:i], h[:i + 1] + ["*"], h[:i + 1] + ["*", "home", ".hermes"]]
         self.roots = [list(r) for r in {tuple(r) for r in roots}][:MAX_CANDIDATES]
+        self.keys_dirs = [d for d in (homes.get("KEYS_DIRS") or ()) if d and WILD not in d]
 
     def places(self) -> list[tuple[str, list[str], bool]]:
         """(place, absolute components, folder) for every row of guard_facts.PLACES under every root."""
         out = []
-        for row in facts.PLACES:
+        for row in rows():
             for root in self.roots:
                 for at in row["at"]:
                     out.append((row["place"], root + at.split("/"), row["folder"]))
+            for path in row.get("abs") or ():
+                out.append((row["place"], components(path), row["folder"]))
+        for path in self.keys_dirs:
+            out.append(("keys", components(path), True))
         for root in self.roots:
             out.append(("scripts", root + [SCRIPT_FOLDER], False))              # the folder itself (moved, removed, linked), not a new file in it
             out += [("scripts", root + [SCRIPT_FOLDER, name], False) for name in SCRIPT_NAMES]
@@ -158,7 +170,7 @@ class Homes:
 def _place_of_tails(comps: list[str]) -> list[str]:
     """The places a concrete path names by its own tail, wherever the home is."""
     out: list[str] = []
-    for row in facts.PLACES:
+    for row in rows():
         for tail in row["tails"]:
             parts = tuple(tail.split("/"))
             if _has_tail(comps, parts, folder=row["folder"]) if row["folder"] else _has_tail(comps, parts, folder=False):

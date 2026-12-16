@@ -144,8 +144,8 @@ def answer_row(guard, tool: str, args: dict, ids) -> tuple[str, str, str, str]:
 
 def record(sha: str, label: str, only: str = "") -> int:
     home = os.environ["HOME"]
-    if not home.startswith("/tmp/claude-10000/parser-probe"):
-        raise SystemExit("run in the throwaway home (HOME under /tmp/claude-10000/parser-probe)")
+    if not home.startswith("/tmp/claude-10000/"):
+        raise SystemExit("run in the throwaway home (HOME under /tmp/claude-10000/)")
     os.environ["EMPORIA_NO_DOTENV"] = "1"
     signal.signal(signal.SIGALRM, _alarm)
     ids = message_ids()

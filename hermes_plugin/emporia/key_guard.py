@@ -40,6 +40,7 @@ try:
     from . import key_guard_shape as _shape
     from . import key_guard_inline as _inline
     from . import key_guard_named as _named
+    from . import guard_judge as _judge
 except ImportError:                                  # loaded as a bare file (tests, tools): the siblings, by path
     def _sibling(name):
         spec = _ilu.spec_from_file_location(f"emporia_{name}", _Path(__file__).with_name(f"{name}.py"))
@@ -61,6 +62,7 @@ except ImportError:                                  # loaded as a bare file (te
     _shape = _sibling("key_guard_shape")
     _inline = _sibling("key_guard_inline")
     _named = _sibling("key_guard_named")
+    _judge = _sibling("guard_judge")
 
 safe_hook = _verdict.safe_hook
 #: What the rules read a shell text with: the one reader (`shell_read`).
@@ -1552,15 +1554,14 @@ def _config_owner(key: str) -> str:
 
 
 def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
-    """The verdict on one call. A call that runs on a terminal (`pty`) has no data statement (`shell_read.with_pty`)."""
-    token = _sr.with_pty(args)
-    try:
-        return _decide_call(tool_name, args, task_id)
-    finally:
-        _sr.reset_pty(token)
+    """The verdict on one call: the whole pipeline (`guard_judge.judge`): read every text of the call, every rule's findings, one combiner."""
+    return _judge.judge(tool_name, args, task_id, PLACE_ROWS)
 
 
-def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
+_decide_call = _decide          # the old name; removed with the dead code in step 10
+
+
+def _decide_call_old(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
     if not isinstance(args, dict):
         return None
     if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
