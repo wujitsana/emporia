@@ -149,3 +149,28 @@ def test_relay_logs_reads_across_the_files_and_says_older_ones_exist(tmp_path, m
     (tmp_path / ".relay.log.1").unlink()
     assert relay.cmd_relay(argparse.Namespace(action="logs", lines=3)) == 0
     assert "no log at" in capsys.readouterr().out
+
+
+def test_a_docker_relays_log_bound_is_read_from_the_relay_folders_env(tmp_path, monkeypatch):
+    monkeypatch.delenv("EMPORIA_RELAY_LOG_MB", raising=False)
+    monkeypatch.delenv("EMPORIA_MAX_DATA_GB", raising=False)
+    (tmp_path / ".env").write_text("EMPORIA_RELAY_LOG_MB=200\nEMPORIA_SEASON=x\n")
+    env = lr.env_for(tmp_path)
+    assert env["EMPORIA_RELAY_LOG_MB"] == "200"
+    from emporia.relay_compose import compose_yaml
+    assert 'max-size: "50m"' in compose_yaml("./x", False, "", env)
+    snippet = relay_host.snippet_yaml("caddy", "/h", "https://example.invalid/r.git", "a" * 40, "relay.example", env)
+    assert 'max-size: "50m", max-file: "4"' in snippet and 'max-size: "10m", max-file: "3"' in snippet   # relay big, small services small
+    # the data cap in the same file bounds it: 1 GB is 51 MB
+    (tmp_path / ".env").write_text("EMPORIA_RELAY_LOG_MB=200\nEMPORIA_MAX_DATA_GB=1\n")
+    assert 'max-size: "12m"' in compose_yaml("./x", False, "", lr.env_for(tmp_path))
+    # no .env value: the command's environment, then the default
+    (tmp_path / ".env").write_text("")
+    monkeypatch.setenv("EMPORIA_RELAY_LOG_MB", "40")
+    assert 'max-size: "10m"' in compose_yaml("./x", False, "", lr.env_for(tmp_path))
+    monkeypatch.delenv("EMPORIA_RELAY_LOG_MB")
+    assert 'max-size: "25m"' in compose_yaml("./x", False, "", lr.env_for(tmp_path))
+    # written files go through the same reader
+    (tmp_path / ".env").write_text("EMPORIA_RELAY_LOG_MB=80\n")
+    relay_host.write_into_compose_files(tmp_path, "caddy", "/h", "https://example.invalid/r.git", "a" * 40, "relay.example")
+    assert 'max-size: "20m", max-file: "4"' in (tmp_path / relay_host.SNIPPET).read_text()

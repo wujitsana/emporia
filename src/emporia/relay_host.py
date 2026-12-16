@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from emporia.log_rotation import DOCKER_MAX_FILE, DOCKER_MAX_SIZE
+from emporia.log_rotation import DOCKER_MAX_FILE, DOCKER_MAX_SIZE, docker_options, env_for
 from emporia.relay_compose import (  # noqa: F401 - the one place the single-file stack is written
     CADDY_IMAGE, INSIDE_URL, LOCAL_PORT, MARK, STACK_GATEWAY, STACK_PROXY_IP, STACK_SUBNET, compose_yaml,
 )
@@ -156,7 +156,8 @@ def install_dir_problem(host_dir: str) -> str:
     return ""
 
 
-def snippet_yaml(front_door: str, host_dir: str, repo_url: str, sha: str, domain: str) -> str:
+def snippet_yaml(front_door: str, host_dir: str, repo_url: str, sha: str, domain: str,
+                 log_env: dict[str, str] | None = None) -> str:
     """The services, volumes and networks to add to the person's compose file.
     `host_dir`: the install folder on the host. The wizard passes DIR_PLACEHOLDER, and the printed
     install step swaps in the real path: nothing here may rely on ${HOME}, which `sudo docker
@@ -164,6 +165,7 @@ def snippet_yaml(front_door: str, host_dir: str, repo_url: str, sha: str, domain
     if front_door not in ("tunnel", "caddy"):
         raise ValueError(f"front door: tunnel or caddy, not {front_door!r}")
     tunnel = front_door == "tunnel"
+    relay_log_size, relay_log_files = docker_options(log_env)     # EMPORIA_RELAY_LOG_MB: the relay's own log bound
     door = f"""
   # Front door: a connector that dials out to Cloudflare. It publishes no port. In the
   # Cloudflare dashboard the tunnel's public hostname {domain} points at http://emporia-relay:8088.
@@ -275,7 +277,7 @@ services:
       retries: 3
     logging:
       driver: json-file
-      options: {{max-size: "10m", max-file: "5"}}
+      options: {{max-size: "{relay_log_size}", max-file: "{relay_log_files}"}}
 {door}
 {"" if tunnel else "volumes:" + chr(10) + "  emporia-caddy-data:" + chr(10) + chr(10)}networks:
   emporia-edge:
@@ -299,7 +301,7 @@ def write_into_compose_files(folder: Path, front_door: str, host_dir: str, repo_
     tunnel's token live in the install folder only."""
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o755)
-    text = snippet_yaml(front_door, host_dir, repo_url, sha, domain)
+    text = snippet_yaml(front_door, host_dir, repo_url, sha, domain, env_for(folder))
     for service, values in (keep or {}).items():
         text = _keep_service_values(text, service, values)
     files = {folder / snippet_name: text}
@@ -658,7 +660,7 @@ def write_files(folder: Path, repo: Path, domain: str, admin: Path | None = None
         r = os.path.relpath(path, folder)
         return r if r.startswith(".") else f"./{r}"
 
-    files = {folder / "compose.yaml": compose_yaml(rel(repo), bool(domain), rel(admin) if admin else "")}
+    files = {folder / "compose.yaml": compose_yaml(rel(repo), bool(domain), rel(admin) if admin else "", env_for(folder))}
     if domain:
         files[folder / "Caddyfile"] = caddyfile(domain)
     return _write(files)

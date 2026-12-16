@@ -65,9 +65,17 @@ def file_bytes(total: int | None = None) -> int:
     return (total_mb()[0] if total is None else total) * MB // LOG_FILES
 
 
-def docker_options() -> tuple[str, str]:
+def docker_options(env: dict[str, str] | None = None) -> tuple[str, str]:
     """(max-size, max-file) for the relay service's json-file driver: the same total, from the same home."""
-    return f"{max(1, total_mb()[0] // LOG_FILES)}m", str(LOG_FILES)
+    return f"{max(1, total_mb(env)[0] // LOG_FILES)}m", str(LOG_FILES)
+
+
+def env_for(folder: Path) -> dict[str, str]:
+    """What a Docker relay's compose file is sized from: the two settings in the relay folder's own .env (the file the
+    compose env_file names, read through `profile_env`), else this command's environment, else the defaults."""
+    from emporia import profile_env
+    held = profile_env.read_names(Path(folder) / ".env", [SIZE_ENV, "EMPORIA_MAX_DATA_GB"])
+    return {**os.environ, **{k: v for k, v in held.items() if v.strip()}}
 
 
 def older(path: Path) -> list[Path]:

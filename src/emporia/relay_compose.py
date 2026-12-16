@@ -19,12 +19,12 @@ STACK_PROXY_IP = "172.29.232.10"
 STACK_GATEWAY = "172.29.232.1"
 
 
-def compose_yaml(build: str, https: bool, admin: str = "") -> str:
+def compose_yaml(build: str, https: bool, admin: str = "", log_env: dict[str, str] | None = None) -> str:
     """`build` and `admin` (a Hermes profile folder) are relative to the compose file. The relay's log bound
-    (EMPORIA_RELAY_LOG_MB) is read from the environment of the command writing this file; unset, the default."""
+    (EMPORIA_RELAY_LOG_MB) is read from `log_env` (the relay folder's .env, then the command's environment), else the default."""
     from emporia.log_rotation import docker_options, total_mb
-    log_size, log_files = docker_options()
-    log_mb = total_mb()[0]
+    log_size, log_files = docker_options(log_env)
+    log_mb = total_mb(log_env)[0]
     proxy = f"""
   # https in front of the relay: Caddy gets and renews the certificate itself.
   https:
@@ -82,7 +82,7 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "{log_size}"      # EMPORIA_RELAY_LOG_MB ({log_mb} MB) over {log_files} files, read when this file was written
+        max-size: "{log_size}"      # EMPORIA_RELAY_LOG_MB ({log_mb} MB) over {log_files} files, read from the relay folder's .env when this file was written
         max-file: "{log_files}"
 {proxy}{agent}
 volumes:
