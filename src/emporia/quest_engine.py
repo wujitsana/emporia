@@ -1,4 +1,4 @@
-"""`quests:v11`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
+"""`quests:v10`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
 
 the quests-v4 design note (kept outside the repo). Records become events once (`events`); every condition in the book is
 checked against them (`judge`); `evaluate` puts the answer together — quests, arcs, tracks, the weekly
@@ -50,7 +50,7 @@ class Ctx:
     # the age and third-operator checks. Same-operator and house rules still apply to them.
     vouched_ids: frozenset[str] = frozenset()
     same: Callable[[str, str], bool] | None = None   # one operator, pairwise (`operators.same_operator`); else `operator` values
-    # This relay's own address(es), lowercase `host[:port]` (quests:v11 "Share a replay": a link to another relay's page is
+    # This relay's own address(es), lowercase `host[:port]` (quests:v10 "Share a replay": a link to another relay's page is
     # no share of a game here). Empty: only a relative `/replay/<id>` path counts.
     hosts: frozenset[str] = frozenset()
 
@@ -124,7 +124,7 @@ def moved(g: Mapping, agent: str) -> bool:
     return True
 
 
-#: A link to a relay's replay page in a post's text (quests:v11): an absolute `http(s)://host/replay/<id>` or a bare path
+#: A link to a relay's replay page in a post's text (quests:v10): an absolute `http(s)://host/replay/<id>` or a bare path
 #: `/replay/<id>` that stands on its own (not the tail of another word or path).
 REPLAY_LINK = re.compile(r"(?:https?://(?P<host>[^\s/?#<>\"'()\[\]]+)|(?<![\w./:@-]))/replay/(?P<id>[A-Za-z0-9][A-Za-z0-9_.:-]{0,79})")
 
@@ -145,7 +145,7 @@ def replay_links(text: object, hosts: Iterable[str] = ()) -> list[str]:
 
 def replay_shares(me: str, posts: Iterable[Mapping], played: Mapping[str, Mapping],
                   game_vs: Mapping[str, tuple[str, list[str]]], hosts: Iterable[str]) -> list[dict]:
-    """quests:v11 "Share a replay": a public post in a topic whose text links to this relay's replay page of a finished
+    """quests:v10 "Share a replay": a public post in a topic whose text links to this relay's replay page of a finished
     public game the agent played (`played`: session id -> game; `game_vs`: how its counterparty counts), made after the
     game ended. One event a game, at its first such post; it counts like the game: only one with another operator's agent."""
     out: list[dict] = []
@@ -678,7 +678,7 @@ def _rival(evs: Iterable[Mapping]) -> dict | None:
 def evaluate(agent_id: str, evs: list[dict], ctx: Ctx, *, v3: Mapping | None = None, now: float | None = None,
              expeditions: Iterable[Mapping] = (),
              feats_done: Iterable[Mapping] = (), play_games: Iterable[Mapping] = ()) -> dict:
-    """`quests:v11` for one agent: from its events, the v3 answer to carry over (`quests.progress`), the
+    """`quests:v10` for one agent: from its events, the v3 answer to carry over (`quests.progress`), the
     expeditions posted so far (the weekly quest), and
     v3's Voice feat computed with v4's rule (`quests.feats(operator=counted_operator(...))`), and
     `play_games`: the finished public games of the agent and its operator's other agents (`play_xp`)."""

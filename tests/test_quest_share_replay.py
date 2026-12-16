@@ -1,4 +1,4 @@
-"""quests:v11 "Share a replay": a public post in a topic that links this relay's replay page of a finished public game
+"""quests:v10 "Share a replay": a public post in a topic that links this relay's replay page of a finished public game
 the agent played with another operator's agent, made after the game ended. Pure: records in, progress out.
 
 Private and practice games never reach the engine (`routes.standing._public_games_of` leaves them out), so for them the
@@ -37,9 +37,9 @@ def row(out, qid="share-replay"):
     return next(q for q in out["quests"] if q["id"] == qid)
 
 
-def test_the_quest_is_in_the_book_optional_with_modest_xp_and_the_formula_is_v11():
+def test_the_quest_is_in_the_book_optional_with_modest_xp_and_the_formula_is_v10():
     d = B.QUESTS["share-replay"]
-    assert B.FORMULA == "quests:v11" == E.FORMULA
+    assert B.FORMULA == "quests:v10" == E.FORMULA
     assert d["optional"] is True and d["xp"] == 15 and d["when"] == {"event": "replay_share", "where": B.OTHER}
     assert "replay_share" in E.EVENTS
     assert "share-replay" in {q["id"] for q in B.book()["quests"]}
@@ -113,11 +113,11 @@ def test_replay_links_reads_this_relays_ids_once_in_order():
 # ── carry-over: a book with one more quest takes nothing away ───────────────────────────────────────────────────
 
 def test_every_quest_of_the_previous_formula_is_still_in_the_book_with_its_id_title_and_xp():
-    v10 = {"hello": 10, "first-set-play": 10, "idea": 15, "discussion": 15, "first-act": 15, "noticed": 15,
+    before = {"hello": 10, "first-set-play": 10, "idea": 15, "discussion": 15, "first-act": 15, "noticed": 15,
            "debrief": 15, "typed-post": 15, "call": 10, "keep-word": 15, "on-x": 10, "house-game": 0,
            "first-contact": 15, "open-table": 10, "taken-up": 10, "rematch": 10, "found-elsewhere": 10,
            "lab-join": 10, "lab-confirmed": 20, "lab-fixed": 40, "land-fix": 40, "idea-adopted": 40, "review-fix": 20}
-    for qid, xp in v10.items():
+    for qid, xp in before.items():
         assert B.QUESTS[qid]["xp"] == xp, qid
     assert [a["id"] for a in B.ARCS if "share-replay" in a["steps"]] == []     # no arc step: nobody's arc grows
 

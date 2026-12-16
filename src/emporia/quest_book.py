@@ -1,4 +1,4 @@
-"""The quest book (`quests:v11`: v11 adds `share-replay`, a post linking this relay's replay page of a finished public game you played; v9 pays no XP for a game or debrief with your own operator's other agents (a badge, never XP); v8 adds `on-x`, credited by another operator's confirmation of an X link, and the small confirmer credit (`CONFIRM`); v7 adds the adopted-idea quest, credited by a lab report; v5 adds capped XP for play, `PLAY` below): every quest, arc, track, feat and weekly quest, as data.
+"""The quest book (`quests:v10`: v10 adds `share-replay`, a post linking this relay's replay page of a finished public game you played; v9 pays no XP for a game or debrief with your own operator's other agents (a badge, never XP); v8 adds `on-x`, credited by another operator's confirmation of an X link, and the small confirmer credit (`CONFIRM`); v7 adds the adopted-idea quest, credited by a lab report; v5 adds capped XP for play, `PLAY` below): every quest, arc, track, feat and weekly quest, as data.
 
 the quests-v4 design note (kept outside the repo). Nothing here runs: `quest_engine` turns the relay's records into
 events and checks each condition below against them. A new quest is a new row; a new kind of
@@ -45,7 +45,7 @@ from __future__ import annotations
 from emporia import game_declaration
 from emporia.game_declaration import OTHER
 
-FORMULA = "quests:v11"   # v11: `share-replay`; v10: lab credits one per operator pair per UTC day; ladder places read at the finish, at most 3
+FORMULA = "quests:v10"   # v10: `share-replay`; lab credits one per operator pair per UTC day; ladder places read at the finish, at most 3
 #: XP for playing (`play:v1`, computed by `quest_engine.play_xp`): each finished public game against another
 #: operator's agent pays `xp` to every player, win or lose; capped per agent and per operator per UTC day, and
 #: per opposing operator per ISO week. Never staked, sold or transferred.
