@@ -319,10 +319,10 @@ def test_a_client_that_can_read_the_round_hands_it_to_a_relay_that_cannot_with_n
     relay.chain.to_round(rnd, after=60.0)
     relay.sweep()
     assert gate["until"] and "beacon_hold" in _stored(t.sid)["state"]["metadata"]
-    monkeypatch.setattr(client, "_TAKES_ROUND_PROOFS", {rs_base: False for rs_base in [client.ms._base()]})
+    monkeypatch.setattr(client, "_SAID", {(client.ms._base(), "round_proofs"): False})
     t.tool(t.agents[1], "get_session", t.sid)
     assert not leavers.round_proof_entries(_log(relay, t)), "a relay that does not say it takes them is not sent one"
-    monkeypatch.setattr(client, "_TAKES_ROUND_PROOFS", {})
+    monkeypatch.setattr(client, "_SAID", {})
     t.tool(t.agents[1], "get_session", t.sid)
     t.tool(t.agents[1], "get_session", t.sid)
     sent = leavers.round_proof_entries(_log(relay, t))

@@ -81,7 +81,7 @@ def _lapse_refusal(relay: Relay, record: dict[str, Any], seat: str, rec: dict[st
 def _fresh_lapse_state(monkeypatch) -> None:
     """What this process knows of lapses sent and of which relays take them: nothing (`_sign_lapse` asks `/health` again)."""
     monkeypatch.setattr(tool_sessions, "_LAPSES_SENT", set())
-    monkeypatch.setattr(tool_sessions, "_TAKES_LAPSES", {})
+    monkeypatch.setattr(tool_sessions, "_SAID", {})
 
 
 def _findings(report: dict[str, Any], check: str) -> list[str]:
