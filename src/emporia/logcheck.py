@@ -154,8 +154,9 @@ def check(get: Get, trusted_keys: list[str] | tuple[str, ...], held: dict | None
     if code != 200:
         return _result("unreachable", f"the log state did not load ({code})", held)
     if isinstance(state, dict) and state.get("type") == translog.STATE_TYPE and not state_formed(state):
-        return _result("fail", "bad state: the log state's size, root or epoch is not of the kind a log state has",
-                       held, evidence={"states": [state]})
+        # its own status, with no evidence: a broken state is not a rewrite, and nothing shares it as one
+        return _result("bad_state", "the relay served a log state the check can't read: its size, root or epoch is "
+                                    "not of the kind a log state has; the state you hold is kept", held)
     if not state_signed(state, trusted_keys):
         return _result("fail", "the log state is not signed by a key you trust for this relay", held,
                        evidence={"states": [state]})

@@ -54,6 +54,8 @@ NOTICES = {
     "key_changed": "Your relay's transparency log did not check out: your relay's signing key changed without "
                    "a signed hand-over." + _TAIL,
     "stopped": "Your relay's transparency log did not check out: your relay stopped serving the log it kept." + _TAIL,
+    "bad_state": "Your relay's transparency log could not be checked: the relay served a log state the check can't "
+                 "read, and the state you hold is kept. This is not a sign the log was rewritten." + _TAIL,
 }
 NOTICE = NOTICES["rewritten"]
 FIRST_CHECK_SPREAD = 600      # the first check comes 120 s + 0..600 s after start
@@ -109,7 +111,7 @@ def summarize(result: dict[str, Any], now: datetime) -> dict[str, Any]:
     problems = [] if status in ("unreachable", "off") else [str(p)[:300] for p in result.get("problems") or []]
     if not problems and not result.get("ok") and status not in ("unreachable", "off", ""):
         problems = [str(result.get("detail") or status)[:300]]
-    kind = "stopped" if status == "stopped" else ""
+    kind = status if status in ("stopped", "bad_state") else ""
     if not kind and any("key you never pinned" in p for p in problems):
         kind = "key_changed"
     return {"status": status, "ok": not problems and status != "unreachable", "kind": kind or "rewritten",
