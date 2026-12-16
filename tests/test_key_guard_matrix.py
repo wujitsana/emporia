@@ -80,6 +80,19 @@ GROUP_WRAPPERS = ('echo +("(") ; {v} ; echo ")"', "echo +('(') ; {v} ; echo ')'"
                   'ls a("(") ; {v} ; echo ")"', 'echo +("(")\n{v}\necho ")"', "echo @('(') ; {v} #)", 'echo ?("(") ; {v} <<< \')\'')
 
 
+#: The targets that are one file: `cd FILE && ...` fails at the cd and the `&&` stops the rest, so it writes nothing.
+FILE_TARGETS = frozenset(("data file", "config", "jobs"))
+
+
+def skipped(tlabel: str, slabel: str, verb: str) -> bool:
+    """Calls the matrix leaves out because the shell does not do what the row means. An unmatched `[` is a literal character, so
+    `empori[a` is a new name beside the folder (only in the data folder is a new name itself a write: the `data file` rows keep it). A cd
+    into a file stops its `&&` list."""
+    if slabel == "unbalanced bracket" and tlabel != "data file":
+        return True
+    return verb.startswith("cd {x}") and tlabel in FILE_TARGETS
+
+
 def matrix(c):
     """(id, tool, arguments) of every call."""
     calls = []
@@ -87,6 +100,8 @@ def matrix(c):
         for slabel, spelled in spellings(target):
             for verb in VERBS:
                 if verb.startswith("python3") and slabel not in CODE_SPELLINGS:
+                    continue
+                if skipped(tlabel, slabel, verb):
                     continue
                 text = verb.format(x=spelled, w=c.W)
                 calls.append((f"{tlabel}|{slabel}|{verb}", "terminal", {"command": text}))
@@ -121,6 +136,8 @@ def deeper(c):
         for slabel, spelled in spellings(target)[::3]:
             for verb in VERBS[::4]:
                 if verb.startswith("python3") and slabel not in CODE_SPELLINGS:
+                    continue
+                if skipped(tlabel, slabel, verb):
                     continue
                 text = verb.format(x=spelled, w=c.W)
                 for level in (1, 2, 3, 4):

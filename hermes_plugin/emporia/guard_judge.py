@@ -206,11 +206,17 @@ def looks_shell(value: str) -> bool:
     text = value.strip()
     if not text or len(text) > sa.MAX_TEXT or not _RESCAN.search(text):
         return False
+    starts = True                                         # the next word starts a command: the first, and each one after a separator
     for tok in text[:4096].split():
-        if _ASSIGNMENT.match(tok) or tok in _KEEPS_START:
+        if tok in ("|", ";", "&&", "||", "&", "|&"):
+            starts = True
             continue
+        if not starts or _ASSIGNMENT.match(tok) or tok in _KEEPS_START:
+            continue
+        starts = False
         base = _VERSIONED.sub("", tok.rsplit("/", 1)[-1].lower())
-        return base in _COMMANDS or tok[:1] in "/.~" or "/" in tok
+        if base in _COMMANDS or tok[:1] in "/.~" or "/" in tok:
+            return True
     return False
 
 
@@ -599,7 +605,7 @@ def _prose(ctx: Context, value: str) -> list:
             seen += 1
             if seen > 4096:
                 break
-            word = each.strip(_PROSE_EDGE).rstrip(".!?")
+            word = each.strip(_PROSE_EDGE).rstrip(".!?").strip(_PROSE_EDGE)             # (path). is the path
             if word:
                 out += [f for f in _path_word(ctx, word, "names") if f.rule_id in ("keys.read", "secrets.read")]
     if len(value) > sa.MAX_TEXT:
