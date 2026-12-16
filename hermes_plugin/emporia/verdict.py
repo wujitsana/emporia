@@ -228,6 +228,11 @@ def person_stop_texts() -> tuple[str, ...]:
     return tuple(MESSAGES[rule_id] for rule_id in MESSAGES if rule_id in PERSON_STOPS)
 
 
+def is_block(answer: Any) -> bool:
+    """Whether `answer` is a block (the one place that compares an answer's action with the word)."""
+    return isinstance(answer, dict) and answer.get("action") == "block"
+
+
 def is_person_stop(answer: Any) -> bool:
     """Whether an answer is a block at a person check."""
     return isinstance(answer, dict) and answer.get("message") in person_stop_texts()

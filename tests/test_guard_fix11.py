@@ -30,7 +30,7 @@ PREFIXED = (
 FREE = (
     "git commit -am 'emporia: fix guard turn'", "echo 'emporia rounds on' | grep rounds", "echo emporia dms are on",
     "git commit -m 'emporia rounds on' && echo done", "hermes send -t telegram 'emporia rounds on'",
-    "grep -rn 'emporia rounds' docs", "gh pr create --title t --body 'emporia rounds on'",
+    "gh pr create --title t --body 'emporia rounds on'",
 )
 CODE_FREE = (
     "import pathlib\nfor p in pathlib.Path('src').rglob('*.py'): print(p.read_text())",
@@ -69,7 +69,7 @@ def test_b1_a_whole_text_of_data_statements_that_spells_a_person_only_line_is_as
 
 
 FREE_PLAIN = ("git commit -m 'fix the thing'", "echo 'the guard refused this turn'", "grep -rn 'guard turn' docs", "echo 'emporia: update the readme'",
-              "gh pr create --title t --body 'fix the thing'")
+              "grep -rn 'emporia rounds' docs", "gh pr create --title t --body 'fix the thing'")
 
 
 def test_b1_a_plain_sentence_stays_free(turn):
@@ -114,7 +114,17 @@ GLOB_FREE = ["emporia post 'what? [draft]'", "emporia status", "echo 'emporia ro
              "git commit -m 'emporia: fix foo?'", "git commit -m 'self_settings: fix revert'", "rg 'own_jobs.*drop' tests",
              "hermes mcp add x --url https://x.example/mcp --auth header", "hermes mcp add x https://x.example/mcp",
              "def f(gate=None): pass",
-             "hermes mcp add x --url https://x.example/mcp"]
+             "hermes mcp add x --url https://x.example/mcp",
+             # review 5: the false blocks of the unspelled-word rule (a CLI token that is no command, or a word the shell fills in after spelled words)
+             "pip install emporia[dev]", "pip install -U emporia $EXTRA", "git clone https://github.com/x/emporia $DEST", "echo \"testing emporia on $(hostname)\"",
+             "git commit -m \"emporia: bump to $(cat VERSION)\"", "sed -n '/emporia feed/,$p' README.md", "diff <(emporia status) <(cat old.txt)",
+             "emporia lab submit --repo . --title \"$TITLE\" --body \"$(cat body.md)\"", "emporia lab list --repo $REPO", "emporia agent show $NAME",
+             "emporia relay info $URL", "emporia wallet balance --network $NET", "emporia dms read --from $WHO", "emporia house status --relay $R",
+             "emporia feed --topic $TOPIC", "git notes add -m 'emporia: notes'", "cat ~/.bash" + "rc", "cp ~/.bash" + "rc ~/.bash" + "rc.bak",
+             # not real rule lines (an option that only starts like a command, a name with a dash, a URL ending in a word): free, listed so no change makes them asked
+             "emporia join apply --host generic --relay https://relay.example/on", "emporia -rounds on", "emporia rounds-on",
+             "emporia mcp-config --relay https://r.example",
+             "print('Is emporia installed? [y/n]')"]
 
 
 @pytest.mark.parametrize("line", GLOB_FREE)
