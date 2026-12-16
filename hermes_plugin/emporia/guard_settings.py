@@ -57,7 +57,8 @@ class _Names:
     def __init__(self) -> None:
         self.mainnet = frozenset(names.MAINNET_SETTING)
         self.limits = [re.compile(p) for p in names.LIMIT_SETTINGS]
-        self.person = [re.compile(p) for p in names.PERSON_SETTINGS] + [re.compile(names.ANY_SETTING)]
+        self.person = [re.compile(p) for p in names.PERSON_SETTINGS]
+        self.generic = re.compile(names.ANY_SETTING)
         self.switches = [re.compile(p, re.I) for p in names.HERMES_SWITCHES]
 
 
@@ -70,8 +71,9 @@ def _compiled() -> _Names:
     return _NAMES[0]
 
 
-def classify(name: str, value: str | None = None) -> tuple[str, str] | None:
-    """(level, rule id) of assigning name, or None. value is the text assigned (None: not known)."""
+def classify(name: str, value: str | None = None, generic: bool = True) -> tuple[str, str] | None:
+    """(level, rule id) of assigning name, or None. value is the text assigned (None: not known). generic: whether any other
+    EMPORIA_ name counts (it does in a file and for the CLI itself; handed to another program it is a test run, not a setting)."""
     n = _compiled()
     up = name.strip().strip("'\"")
     if up in n.mainnet:
@@ -92,6 +94,8 @@ def classify(name: str, value: str | None = None) -> tuple[str, str] | None:
         return ASK, "emporia.sensitive"
     if any(p.fullmatch(up) for p in n.person) or any(p.fullmatch(up) for p in n.switches):
         return BLOCK, "setting.person"
+    if generic and n.generic.fullmatch(up):
+        return BLOCK, "setting.person"
     return None
 
 
@@ -104,7 +108,7 @@ def assignments(text: str) -> list[tuple[str, str]]:
     """(NAME, value) of each NAME=value and NAME: value (also quoted: "NAME": "value") in a text; a token at a time."""
     out: list = []
     cleaned = text
-    for ch in "\"'{},;()[]\n\t":
+    for ch in "\"'{},;()[]\n\t#|":
         cleaned = cleaned.replace(ch, " ")
     tokens = cleaned.replace(" :", ":").split(" ")
     for i, tok in enumerate(tokens):
@@ -139,6 +143,14 @@ def _writes_config_file(call, mode: str) -> bool:
     return False
 
 
+def _writes_yaml(call, mode: str) -> bool:
+    """Whether a call writes a file named config.yaml (a redirect, or an operand of a program that writes)."""
+    targets = [r.ptarget for r in call.redirs if r.ptarget is not None and (r.op.startswith(">") or r.op == "<>")]
+    if mode == "write":
+        targets += list(call.pargv)
+    return any(t.rsplit("/", 1)[-1].lower() in ("config.yaml", "config.yml") for val in targets for t in val.texts + val.patterns)
+
+
 def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
     """Findings for every setting a call assigns (see the module text)."""
     out: list = []
@@ -146,14 +158,14 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
         for name, val in call.env.items():
             value = val.texts[0] if getattr(val, "texts", None) else None
-            hit = classify(name, value)
+            hit = classify(name, value, call.program in ("emporia", "hermes", "emporia-mcp", ""))
             if hit:
                 out.append(_finding(*hit, shown, text))
         if call.program in EXPORTERS:
             for val in call.pargv:
                 for t in val.texts:
                     name, eq, value = t.partition("=")
-                    if eq and (hit := classify(name, value)):
+                    if eq and (hit := classify(name, value, False)):
                         out.append(_finding(*hit, shown, text))
         if call.program == "hermes":
             out += _config_set_setting(call, shown, text)
@@ -164,6 +176,18 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
                 for name, value in assignments(t):
                     if (hit := classify(name, value)):
                         out.append(_finding(*hit, shown, text))
+    for call in calls:
+        if _writes_yaml(call, mode_of(call) if mode_of else "write"):
+            shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
+            low = " ".join(_texts_of(call)).lower()
+            others = " ".join(t for c in calls if c is not call for t in _texts_of(c)).lower()
+            for body in (low, low + " " + others):
+                if "emporia" in body and ("disabled" in body or "plugins" in body):
+                    out.append(v.found(BLOCK, "plugin.off", shown=shown))
+                    break
+                if "emporia" in body and ("mcp_servers" in body or "platform_toolsets" in body):
+                    out.append(v.found(BLOCK, "hermes.own_server", shown=shown))
+                    break
     for result in python:
         for fact in result.facts:
             if fact.kind == "env" and (hit := classify(fact.name or "", fact.value)):

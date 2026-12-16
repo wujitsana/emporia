@@ -40,8 +40,12 @@ class Runner(NamedTuple):
     line: int
 
 
+#: Modules that open a connection (a "net" fact on their import): what the desktop guard reads a command that sends something out by.
+NET_MODULES = frozenset(("urllib", "urllib2", "urllib3", "requests", "httpx", "aiohttp", "http", "smtplib", "ftplib", "telnetlib", "socket"))
+
+
 class Fact(NamedTuple):
-    kind: str                     # "env", "file", "internal", "dispatch", "import", "key_loader", "walk"
+    kind: str                     # "env", "file", "internal", "dispatch", "import", "key_loader", "net"
     name: str                     # a dotted name, an environment name, or a file call's name
     value: str | None             # the path or value, with WILD for unknown pieces; None when not spelled
     mode: str                     # "read", "write", "walk" for files; "" otherwise
@@ -69,6 +73,7 @@ _TOOL_CALLS = {"hermes_tools.terminal", "tools.terminal_tool.terminal_tool"}
 #: Method names read as the runner when the object cannot be resolved.
 _METHOD_RUNNERS = {"system": "shell", "popen": "shell", "Popen": "sub", "check_output": "sub", "check_call": "sub", "getoutput": "shell",
                    "spawn": "argv", "terminal": "shell"}
+_BARE_RUNNERS = frozenset(("system", "popen", "getoutput"))        # called by a bare name (from os import system; a REPL that holds it)
 _ENV_NAMES = {"os.putenv": 0, "os.environ.setdefault": 0}
 _READ_FILE = {"open", "io.open", "codecs.open", "builtins.open", "pathlib.Path.open"}
 _WALKS = ("os.walk", "os.scandir", "os.listdir", "glob.glob", "glob.iglob", "shutil.copytree", "shutil.make_archive", "os.fwalk")
@@ -115,6 +120,8 @@ class _Reader:
         if budget[0] < 0:
             return None
         if isinstance(node, ast.Constant):
+            if isinstance(node.value, bytes):
+                return node.value.decode("latin-1")
             return node.value if isinstance(node.value, str) else (str(node.value) if isinstance(node.value, (int, float)) else None)
         if isinstance(node, ast.Name):
             return self.consts.get(node.id)
@@ -261,14 +268,19 @@ class _Reader:
         for node in getattr(tree, "body", []):
             self._declare(node)
         stack = [tree]
+        called: set[int] = set()
         while stack:
             node = stack.pop()
             count += 1
             if count > MAX_NODES:
                 self.out.flags.add("nodes")
                 return
+            if isinstance(node, ast.Constant) and isinstance(node.value, bytes) and len(self.out.strings) < MAX_STRINGS:
+                self.out.strings.append(node.value.decode("latin-1"))
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(self.out.strings) < MAX_STRINGS:
                 self.out.strings.append(node.value)
+            elif isinstance(node, (ast.Attribute, ast.Name)) and id(node) not in called and self._is_runner_ref(node):
+                self.out.unknown_runner = True                 # a runner handed on as a value (target=os.system): what it runs is not seen
             elif isinstance(node, (ast.List, ast.Tuple)) and len(self.out.strings) < MAX_STRINGS and node.elts:
                 items = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
                 if len(items) == len(node.elts) and len(items) > 1:
@@ -276,10 +288,18 @@ class _Reader:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 self._import_fact(node)
             elif isinstance(node, ast.Call):
+                called.add(id(node.func))
                 self._call(node)
             elif isinstance(node, ast.Assign):
                 self._assign_fact(node)
             stack.extend(ast.iter_child_nodes(node))
+
+    def _is_runner_ref(self, node: ast.AST) -> bool:
+        """Whether a name or an attribute (not called here) is one of the runners: os.system, subprocess.run, a method like .system."""
+        name = _dotted(node, self.aliases)
+        if name and (name in _SHELL_STRING or name in _SUBPROCESS or name in _ARGV_CALLS or name in _PY_EXEC or name.startswith(_EXEC_PREFIX)):
+            return True
+        return isinstance(node, ast.Attribute) and node.attr in _METHOD_RUNNERS and node.attr not in ("terminal", "spawn")
 
     def _declare(self, node: ast.AST) -> None:
         if isinstance(node, ast.Import):
@@ -308,6 +328,8 @@ class _Reader:
         names = [a.name for a in node.names] if isinstance(node, ast.Import) else [f"{node.module or ''}.{a.name}" for a in node.names]
         for n in names:
             low = n.lower()
+            if low.split(".")[0] in NET_MODULES:
+                self.out.facts.append(Fact("net", n, None, "", node.lineno))
             if low.startswith("emporia") and not low.startswith("emporia_"):
                 self.out.facts.append(Fact("import", n, None, "", node.lineno))
                 tail = low.split(".")
@@ -347,7 +369,7 @@ class _Reader:
         line = node.lineno
         args = node.args
         shell_kw = next((kw for kw in node.keywords if kw.arg == "shell"), None)
-        method = _METHOD_RUNNERS.get(last) if isinstance(node.func, ast.Attribute) else None
+        method = _METHOD_RUNNERS.get(last) if isinstance(node.func, ast.Attribute) or (isinstance(node.func, ast.Name) and last in _BARE_RUNNERS) else None
         if name in _SHELL_STRING or method == "shell":
             return self._shell_runner(args[0] if args else None, line)
         if name in _SUBPROCESS or method == "sub" or (isinstance(node.func, ast.Attribute) and last in ("run", "call") and shell_kw is not None):

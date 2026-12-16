@@ -85,7 +85,7 @@ class Call:
     argv the words after the program; pargv the same resolved with the known homes; origin how the call was found
     ("text", "runner", "substitution", "suffix", "embedded", "python", "stdin"); via the wrappers passed through."""
     __slots__ = ("program", "kind", "argv", "pargv", "env", "redirs", "context", "origin", "depth", "shown", "cwd", "via", "data",
-                 "flags", "attrs", "fed", "pattern")
+                 "flags", "attrs", "fed", "pattern", "head")
 
     def __init__(self, program: str, kind: str, argv: tuple, pargv: tuple, env: dict, redirs: tuple, context: str, origin: str,
                  depth: int, shown: str, cwd: tuple, via: tuple = ()) -> None:
@@ -96,6 +96,7 @@ class Call:
         self.attrs: dict = {}
         self.fed = False                     # standard input fed words that are in no argv (xargs)
         self.pattern = ""                    # an unknown command word's pattern
+        self.head = None                     # the command word of the statement, as a path word (a script or a program given by its path)
 
     def __repr__(self) -> str:
         return f"Call({self.program or self.pattern!r}, {self.kind}, {[v.texts or v.patterns for v in self.argv]}, {self.origin})"
@@ -171,6 +172,7 @@ class Resolver:
         self.reading = Reading()
         self.comments_run = (context == LIVE) if comments_run is None else comments_run
         self.candidates = 0
+        self._head = None
 
     # -- entry points
     def read(self, text: str, scope: Scope | None = None, depth: int = 0, origin: str = "text", data: bool = False,
@@ -296,6 +298,7 @@ class Resolver:
             return
         words = cmd.words
         prog = sw.resolve(words[0], scope.consts)
+        self._head = sw.resolve(words[0], scope.consts, self.homes, True)
         argv = tuple(sw.resolve(w, scope.consts) for w in words[1:])
         pargv = tuple(sw.resolve(w, scope.consts, self.homes, True) for w in words[1:])
         local_stdin = stdin_text
@@ -392,6 +395,8 @@ class Resolver:
         if len(self.reading.calls) >= MAX_CALLS:
             self.reading.flags.add("calls")
             return
+        if call.head is None:
+            call.head = self._head
         self.reading.calls.append(call)
 
     def _names(self, word: sa.Word, prog: sw.Value, scope: Scope):
@@ -500,6 +505,9 @@ class Resolver:
             return
         if name == "git":
             self._git(name, base, scope, depth, stdin_text, data, via)
+            return
+        if name == "gh" and len(texts) >= 2 and texts[0] in ("pr", "issue") and texts[1] in ("create", "comment") and gp.gh_text_ok(texts[2:]):
+            self._emit(make("data"))                         # gh pr|issue create|comment: title and body options are text for a person
             return
         if name in ("gh", "hermes", "claude", "emporia") or name == "emporia-mcp":
             self._emit(make("plain"))

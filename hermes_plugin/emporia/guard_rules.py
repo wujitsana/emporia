@@ -135,6 +135,13 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
         shown = call.shown or " ".join(x.text or "" for x in call.argv if x.spelled)
         if call.program == "ps" and _ps_env(call):
             out.append(v.found(BLOCK, "keys.read", shown=shown))
+        if gp.expands_key_env(call.shown or ""):
+            out.append(v.found(BLOCK, "keys.read", shown=shown))
+        if call.head is not None and call.head.known and any("/" in t or t.startswith(("~", ".")) for t in call.head.texts):
+            for hit in gp.names(call.head, homes, call.cwd, workdir):          # a program or a script run by its path is read
+                f = _finding(hit.place, hit.how, "read", call, shown)
+                if f is not None:
+                    out.append(f)
         for val, override in _words(call):
             mode = override or base
             for text in val.texts + val.patterns:
@@ -304,9 +311,12 @@ def emporia_rule(calls, text: str = "") -> list:
     table = _rows()
     under = recorded().get("under", {})
     out: list = []
-    for call in emporia_calls(calls):
+    for call in calls:
+        if call.program not in ("emporia", "hermes"):
+            continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
-        for words in _argv_words(call):
+        argvs = _argv_words(call) if call.program == "emporia" else _plugin_argvs(call)
+        for words in argvs:
             read = tree.read(words, from_root)
             found = False
             for row in table:
@@ -317,7 +327,18 @@ def emporia_rule(calls, text: str = "") -> list:
                     found = True
             if not found and _reaches(read, words, table, under, call):
                 out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
-        out += _access_rule(call, shown)
+        if call.program == "emporia":
+            out += _access_rule(call, shown)
+    return out
+
+
+def _plugin_argvs(call) -> list:
+    """The argv of Emporia's CLI inside a hermes command (hermes emporia ..., any option of hermes before it): the words after `emporia`."""
+    out = []
+    for words in _argv_words(call):
+        read = tree.read(words)
+        if read.unknown[:1] == ("emporia",):
+            out.append(list(read.unknown[1:]))
     return out
 
 
@@ -464,6 +485,8 @@ def hermes_rules(calls, config_owner=config_owner, text: str = "") -> list:
 def _hermes_argv(words: list, shown: str, config_owner, text: str) -> list:
     out: list = []
     read = tree.read(words)
+    if read.unknown[:1] == ("emporia",) and not read.path:           # hermes emporia ...: Emporia's own command, read by its rows
+        return [v.found(BLOCK, "hermes.yolo", shown=shown)] if any(w == "--yolo" or w.startswith("--yolo=") for w in words) else []
     if any(w == "--yolo" or w.startswith("--yolo=") for w in words):
         out.append(v.found(BLOCK, "hermes.yolo", shown=shown))
     verdict = policy.classify(read)

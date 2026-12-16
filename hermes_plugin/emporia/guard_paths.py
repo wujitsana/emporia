@@ -122,8 +122,8 @@ def _has_tail(comps: list[str], tail: tuple, folder: bool = True) -> bool:
         return False
     starts = range(len(comps) - n + 1) if folder else (len(comps) - n,)
     for s in starts:
-        if all(_match(comps[s + k], tail[k]) for k in range(n)) and any(
-                not _all_wild(comps[s + k]) and (tail[k] != "*" or comps[s + k] == "*") for k in range(n)):
+        if all(_match(comps[s + k], tail[k]) for k in range(n)) and sum(
+                1 for k in range(n) if not _all_wild(comps[s + k]) and (tail[k] != "*" or comps[s + k] == "*")) >= min(2, n):
             return True
     return False
 
@@ -289,9 +289,12 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     if WILD not in text and (folded.startswith("/") or base):
         hits += _by_components(components(folded, base if not folded.startswith("/") else ""), homes)
     elif WILD in text:
+        thin = text.startswith(WILD) and sum(1 for c in folded.split("/") if c and not _all_wild(c)) < 2
         for place, absolute, folder in homes.places():
             path = "/" + "/".join(absolute)
             probe = folded if folded.startswith(("/", "*")) else (base + "/" + folded if base else "*/" + folded)
+            if thin and place in ("data", "plugin", "scripts"):
+                continue                                     # $X/emporia: one known word and a leading unknown names no place
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "*" if not probe.endswith("*") else probe)):
                 hits.append(Hit(place, "glob"))
             for k in range(1, len(absolute)):
@@ -299,7 +302,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                     hits.append(Hit(place, "above"))
     comps = [c for c in folded.split("/") if c]
     leading_unknown = comps and (comps[0].startswith("*") or folded.startswith("*"))
-    if leading_unknown or not folded.startswith(("/", "~", ".")):
+    placed = bool(base) and not folded.startswith("*") and not text.startswith(WILD)     # a glob in a known folder was read whole above
+    if (leading_unknown or not folded.startswith(("/", "~", "."))) and not placed:
         if comps:
             for place in _place_of_tails(comps):
                 hits.append(Hit(place, "hint"))
@@ -377,6 +381,27 @@ def names_key_env(text: str) -> bool:
             before = up[at - 1] if at else " "
             after = up[at + len(name)] if at + len(name) < len(up) else " "
             if not (before.isalnum() or before == "_") and not (after.isalnum() or after == "_"):
+                return True
+            at = up.find(name, at + 1)
+    return False
+
+
+def expands_key_env(text: str) -> bool:
+    """Whether a statement expands one of the key environment names (`$NAME`, `${NAME}`, `${env:NAME}`, `${!NAME}`): the value is printed
+    or handed on, as the name spelled in a command's words is."""
+    if "$" not in text:
+        return False
+    up = text.upper()
+    for name in key_env_names():
+        at = up.find(name)
+        while at >= 0:
+            j = at
+            if up[max(0, j - 4):j] == "ENV:":
+                j -= 4
+            while j and up[j - 1] in "{!":
+                j -= 1
+            after = up[at + len(name)] if at + len(name) < len(up) else " "
+            if j and up[j - 1] == "$" and not (after.isalnum() or after == "_"):
                 return True
             at = up.find(name, at + 1)
     return False

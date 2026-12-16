@@ -224,9 +224,17 @@ def homes_of(rows=None) -> dict:
     return {"HOME": os.path.expanduser("~"), "HERMES_HOME": hermes, "KEYS_DIRS": tuple(keys)}
 
 
+def _own_folder() -> str:
+    """The guard process's own folder, which is where Hermes runs a call when nothing else names one."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return ""
+
+
 def _folder(args: dict, task_id: str, tool_name: str) -> str:
     workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
-    return common.call_folder(workdir, task_id, tool_name)
+    return common.call_folder(workdir, task_id, tool_name) or _own_folder()
 
 
 # -- links ------------------------------------------------------------------------------------------------------------------
@@ -306,6 +314,8 @@ def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bo
     for r in reading.python:
         out += _link_python(r, ctx)
     out += _home_walk(reading, text)
+    if text.count("(") and not reading.python and len(text) < 100_000 and _is_python(text):      # a command that is Python code (import os; ...): read as code too
+        out += _python_text(ctx, text)
     return _rekeyed(out, ctx.args, text)
 
 
@@ -321,6 +331,8 @@ def _python_text(ctx: Context, code: str) -> list:
     for r in reading.python:
         out += _link_python(r, ctx)
     out += _home_walk(reading, code)
+    if any(not r.parsed for r in reading.python):                 # no Python at all (a shell line sent as code): read as the shell text it looks like
+        out += _shell_text(ctx, code, live=False)
     return _rekeyed(out, ctx.args, code)
 
 
@@ -340,7 +352,7 @@ def _is_python(text: str) -> bool:
 # -- data programs' words ------------------------------------------------------------------------------------------------------
 #: What a spelled person-only line in a data program's words is: the rows of both CLIs (a block-level Hermes row, any Emporia row).
 _ROW_IDS = frozenset(("emporia.person_only", "emporia.sensitive", "emporia.relay_control"))
-_HERMES_BLOCKS = frozenset(("hermes.person_command", "hermes.own_server", "setting.person", "plugin.off", "hermes.config_editor"))
+_HERMES_BLOCKS = frozenset(("hermes.person_command", "hermes.own_server", "setting.person", "plugin.off", "hermes.config_editor", "relay.open"))
 
 
 def _data_words(reading, text: str, ctx: Context) -> list:
@@ -357,7 +369,7 @@ def _data_words(reading, text: str, ctx: Context) -> list:
         if "emporia" not in low and "hermes" not in low and "claude" not in low:
             continue
         sub = gc.read_scan(joined, context=gc.RUN, homes=ctx.homes, budget=ctx.budget)
-        found = gr.emporia_rule(sub.calls, joined) + gr.hermes_rules(sub.calls, text=joined)
+        found = gr.emporia_rule(sub.calls, joined) + gr.hermes_rules(sub.calls, text=joined) + gs.relay_rule(sub.calls, joined)
         hits = [f for f in found if f.rule_id in _ROW_IDS or (f.level == BLOCK and f.rule_id in _HERMES_BLOCKS)]
         if not hits:
             continue
@@ -602,6 +614,16 @@ def _value_findings(ctx: Context) -> list:
     return out
 
 
+def _workdir(ctx: Context) -> list:
+    """A call that runs inside the keys folder or a folder of secrets reads them whatever it is."""
+    out: list = []
+    for key in CWD_KEYS:
+        for text in strings(ctx.args.get(key)):
+            if text.strip():
+                out += [f for f in _path_word(ctx, text.strip(), "write", env=False) if f.rule_id in ("keys.read", "secrets.read")]
+    return out
+
+
 def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     """Every finding of one call (not combined)."""
     ctx = Context(tool_name, args, task_id, rows)
@@ -609,7 +631,7 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     tool = (tool_name or "").lower()
     if tool_name in common.FILE_WRITE_TOOLS or tool == "skill_manage":
         out += _file_tool(ctx)
-    for kind, key, text in _walk(args):
+    for kind, _key, text in _walk(args):
         if kind == "shell":
             out += _shell_text(ctx, text)
         elif kind == "code":
@@ -621,6 +643,7 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
                 if _is_python(text):
                     out += _python_text(ctx, text)
     out += _value_findings(ctx)
+    out += _workdir(ctx)
     out += _state_names(ctx)
     out += gs.jobs_tool_rule(tool_name, args)
     return out
