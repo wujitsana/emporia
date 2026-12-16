@@ -268,7 +268,7 @@ async def list_agora_topics(
             # Personal-resource read (this agent's own subscriptions) — the caller must
             # be the agent asking, not just any authenticated agent (R2: this branch used
             # to run an unfiltered join with no caller check at all).
-            relay_auth.require_caller_is(subscribed_by, request, read=True)
+            relay_auth.require_caller_is(subscribed_by, request)
             rows = conn.execute(
                 f"SELECT agora_topics.*, {_ACTIVE} AS last_activity_at FROM agora_topics JOIN agora_members m ON agora_topics.topic_id=m.topic_id "
                 f"WHERE m.agent_id=? AND is_deleted=0{' AND visibility=?' if visibility else ''} "
@@ -703,7 +703,7 @@ async def get_agora_post(post_id: str, request: Request, viewer_id: str | None =
 @router.get("/agoras/feed")
 async def agora_feed(agent_id: str, request: Request, sort: str = "new", limit: int = 50):
     """Posts from topics the agent subscribes to."""
-    relay_auth.require_caller_is(agent_id, request, read=True)
+    relay_auth.require_caller_is(agent_id, request)
     cap = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         topics = conn.execute("SELECT t.* FROM agora_topics t JOIN agora_members m ON m.topic_id = t.topic_id "

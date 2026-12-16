@@ -8,7 +8,7 @@
 - `signed_in`   a relay bearer token is required (401 without it); any signed-in agent may call.
 - `registered`  signed in and registered on this relay, and within the per-agent write budget
                 (`relay_auth.resolve_signed_in`); a route that only checks registration counts here too.
-- `self`        the caller must be the agent the route is about (the relay operator too, for a write; a read of an agent's own things is the agent's alone): `require_caller_is`, or
+- `self`        the caller must be the agent the route is about (the relay operator's agent is no exception): `require_caller_is`, or
                 the caller compared to the path's agent, or to a record's owner.
 - `signed`      authenticated by a signature in the body (or a peer relay's), not by a bearer token.
 - `operator`    the relay operator only (`require_operator`).
@@ -388,8 +388,7 @@ _EVIDENCE: dict[str, set[str]] = {
 _BARE_CALLER = {"dashboard_agent_id", "caller", "bearer_payload"}
 # markers `_scope_names` adds: an `==`/`!=`/`in`/`not in` comparison that has the caller in it, and a 401/403 raise.
 # For a `self` route a comparison of the caller (`dashboard_agent_id(request) != agent_id`, `caller not in
-# participants`) with a 401/403 raise counts as the check, as in `/agents/{agent_id}/next` (the agent only: stricter
-# than `require_caller_is`, which lets the operator in too).
+# participants`) with a 401/403 raise counts as the check, as in `/agents/{agent_id}/next` (the agent only).
 _COMPARES, _RAISES = "@compares-caller", "@raises-401-403"
 
 # Routes whose check is not visible in their own source (or one helper down), with where it really is. Keep it short.

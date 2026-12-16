@@ -14,8 +14,6 @@ from emporia import relay_server as rs
 from tests.emporia_helpers import _publish_enc_key, _register_keyed, _signed_room
 from tests.helpers.http import agent_header as _as
 
-pytestmark = pytest.mark.seals_private
-
 REFUSED = "must be sealed: update the Emporia plugin (2.1.3 seals private places)"
 
 

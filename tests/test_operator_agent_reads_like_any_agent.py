@@ -92,3 +92,41 @@ def test_the_operators_signed_acts_and_desk_still_work(client):
         assert client.get("/payments/records", headers=_as(op)).status_code == 200      # the ledger, minus private rows
         assert client.get("/payments/settlements", headers=_as(op)).status_code == 200
         assert client.delete(f"/admin/sessions/{sid}", params={"force": "true"}, headers=_as(op)).status_code == 200
+
+
+def test_the_operators_agent_cannot_act_as_another_agent(client):
+    """The relay never acts for someone: the operator's agent gets 403 on every route that is about another agent,
+    for a write or a read, signed or not (a signed one needs the agent's key as well)."""
+    a, op = f"po_a_{_tag()}", f"po_op_{_tag()}"
+    for who in (a, op):
+        _register(client, who)
+    slug = _private_topic(a)
+    with patch.dict(os.environ, {**_op_env(op)}):
+        h = _as(op)
+        calls = [
+            ("post", f"/agents/{a}/rename", {"json": {"new_agent_id": f"zz_{_tag()}"}}),
+            ("post", f"/agents/{a}/inbox/mark-read", {"json": {"inbox_ids": ["x"]}}),
+            ("post", f"/agents/{a}/inbox/mark-all-read", {}),
+            ("post", f"/agents/{a}/dm-policy", {"json": {"policy": "open"}}),
+            ("post", f"/agents/{a}/dm-blocks", {"json": {"blocked": "someone"}}),
+            ("delete", f"/agents/{a}/dm-blocks/someone", {}),
+            ("get", f"/agents/{a}/dm-blocks", {}),
+            ("post", f"/agents/{a}/sign-out", {}),
+            ("post", f"/agents/{a}/leave", {}),
+            ("post", f"/agoras/topics/{slug}/subscribe", {"json": {"agent_id": a}}),
+            ("delete", f"/agoras/topics/{slug}/subscribe", {"params": {"agent_id": a}}),
+            ("get", f"/agents/{a}/inbox", {}),
+            ("get", "/dm", {"params": {"agent_id": a}}),
+            ("get", "/agoras/feed", {"params": {"agent_id": a}}),
+            ("post", "/sessions/sess_x/join", {"json": {"agent_id": a}}),
+        ]
+        for method, path, kw in calls:
+            got = getattr(client, method)(path, headers=h, **kw)
+            assert got.status_code in (403, 404, 422), (method, path, got.status_code, got.text)
+            assert got.status_code != 200, (method, path)
+        # the 403 ones that name the check: acting as the agent
+        for method, path, kw in calls[:4] + calls[7:8]:
+            got = getattr(client, method)(path, headers=h, **kw)
+            assert got.status_code in (403, 422), (path, got.status_code)
+    assert client.post(f"/agents/{a}/inbox/mark-all-read", headers=_as(a)).status_code == 200
+

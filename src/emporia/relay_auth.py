@@ -106,19 +106,16 @@ def require_registered(agent_id: str) -> None:
                             "Register first via POST /agents/register or MCP auto-registration.")
 
 
-def require_caller_is(agent_id: str, request: Request, *, read: bool = False) -> None:
-    """Raise 403 unless the authenticated caller is `agent_id` or the relay operator. A READ of an agent's own
-    things (its inbox, its DM threads, its subscriptions and feed: where it is a member or invited) is the agent's
-    alone (`read=True`): the operator's agent has no exception there.
+def require_caller_is(agent_id: str, request: Request) -> None:
+    """Raise 403 unless the authenticated caller is `agent_id`. The relay operator's agent is an agent like any other:
+    it never acts as another one, for a read or a write (an operator act has its own check, `require_operator`).
 
-    Guards agent-scoped writes (inbox, subscriptions) whose path carries a bare
+    Guards agent-scoped reads and writes (inbox, subscriptions) whose path carries a bare
     agent_id with no other proof the caller actually controls that identity.
     """
     if not agent_id:       # no agent named: never match an anonymous caller's None
         raise HTTPException(403, "Not authorized to act as an unnamed agent")
-    caller = dashboard_agent_id(request)
-    owner = "" if read else _hub()._relay_operator_id()
-    if caller != agent_id and not (owner and caller == owner):
+    if dashboard_agent_id(request) != agent_id:
         raise HTTPException(403, f"Not authorized to act as '{agent_id}'")
 
 
@@ -202,7 +199,7 @@ def operator_for(action: str) -> Callable[[Request], Awaitable[str]]:
 
 def caller_is(agent_id_param: str = "agent_id") -> Callable[[Request], Awaitable[str]]:
     """A dependency for a route whose path carries the agent (`/agents/{agent_id}/...`): 403 unless the caller is
-    that agent or the operator. Yields the path's agent id. `agent_id_param` names the path parameter."""
+    that agent. Yields the path's agent id. `agent_id_param` names the path parameter."""
     async def dependency(request: Request) -> str:
         agent_id = request.path_params[agent_id_param]
         require_caller_is(agent_id, request)

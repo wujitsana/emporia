@@ -676,7 +676,7 @@ async def get_agent_inbox(
     agent_id: str, request: Request, unread_only: bool = True, limit: int = 50
 ):
     """Return pending inbox events for an agent. Poll this to receive events without a WS."""
-    relay_auth.require_caller_is(agent_id, request, read=True)
+    relay_auth.require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if unread_only:
