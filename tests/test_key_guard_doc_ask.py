@@ -73,8 +73,10 @@ def test_only_mentioning_the_words_passes():
 
 
 def test_terminal_writes_stay_blocked():
-    # printed as a sentence into a file it is data, not the command (rel-arch-g S6, `shell_read.is_data_statement`; recorded in
-    # tests/corpus/guard/changes-arch-g.jsonl); a heredoc into a file, and the command itself, stay blocked
-    assert call("terminal", command="printf 'emporia wallet mainnet' > notes.md") is None
+    # printed as a sentence into a file it is data, not the command (rel-arch-g S6, `shell_read.is_data_statement`), but the file may be
+    # run by a later call, so the person is asked (rel-fix11 S1; recorded in tests/corpus/guard/changes-fix11.jsonl); a heredoc into a
+    # file, and the command itself, stay blocked
+    out = call("terminal", command="printf 'emporia wallet mainnet' > notes.md")
+    assert out["action"] == "approve" and out["rule_key"].startswith("emporia-doc-command-")
     assert call("terminal", command="printf '%s' \"$(emporia wallet mainnet)\" > notes.md")["action"] == "block"
     assert call("terminal", command="cat > notes.md <<EOF\nemporia wallet mainnet\nEOF")["action"] == "block"
