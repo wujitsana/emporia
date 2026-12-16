@@ -68,6 +68,12 @@ def refused(tool, **args):
 
 # ── slice 0: the sinks table ─────────────────────────────────────────────────────────────
 
+def _hidden(name):
+    """Arguments a tool takes that its schema does not show (`mcp_args.HIDDEN`): still sendable, so still guarded."""
+    from emporia import mcp_args
+    return set(mcp_args.HIDDEN.get(name, ()))
+
+
 def _registered():
     from emporia import mcp_server
     return {t.name: t for t in asyncio.run(mcp_server.mcp.list_tools())}
@@ -89,7 +95,7 @@ def test_a_tool_with_no_free_text_says_why_and_no_other_kind_is_without_text_fie
 def test_the_text_fields_a_row_names_are_arguments_of_that_tool():
     tools = _registered()
     for name, sink in W.SINKS.items():
-        props = set(tools[name].parameters.get("properties", {}))
+        props = set(tools[name].parameters.get("properties", {})) | _hidden(name)
         # an own-id argument is hidden from the schema; a field of the table must be one a caller can send
         assert set(sink.fields) <= props, (name, set(sink.fields) - props)
         if sink.arg:
@@ -127,7 +133,7 @@ def test_a_row_names_no_parameter_twice_and_none_the_tool_does_not_have():
     for name, sink in W.SINKS.items():
         named = [*sink.fields, *sink.ids, *([sink.arg] if sink.arg else [])]
         assert len(named) == len(set(named)), (name, named)
-        assert set(sink.ids) <= set(tools[name].parameters.get("properties", {})), (name, sink.ids)
+        assert set(sink.ids) <= set(tools[name].parameters.get("properties", {})) | _hidden(name), (name, sink.ids)
 
 
 def test_a_tool_with_no_free_text_names_every_string_parameter_as_a_name():

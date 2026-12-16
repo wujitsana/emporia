@@ -477,6 +477,16 @@ _TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9:.]{1,16}(?:Z|[+-][0-9]{2}:?[0-9]
 _AUTHOR_HINT = r"(?:#[0-9a-f]{64})?"
 
 
+def _is_ref(text: str) -> bool:
+    """A typed ref in its text form (`kind:id@relay#author`), read by the one parser (`refs.parse`): its id is one token."""
+    from emporia import refs
+    try:
+        refs.parse(text)
+    except ValueError:
+        return False
+    return True
+
+
 def id_shaped(value: Any) -> bool:
     """Whether the value of a name parameter is an id and not free text: a number, a switch, nothing, or one token of the shapes
     above (a list: each of its items). A free string (a tag, a topic, a cursor) that a sealed conversation's words were put
@@ -491,7 +501,7 @@ def id_shaped(value: Any) -> bool:
         return False
     text = value.strip()
     text = text[1:] if text.startswith("@") else text            # a handle
-    return (not text or re.fullmatch(wire._TOPIC_REF.pattern + _AUTHOR_HINT, text) is not None
+    return (not text or re.fullmatch(wire._TOPIC_REF.pattern + _AUTHOR_HINT, text) is not None or _is_ref(text)
             or wire._HOST.fullmatch(text) is not None or re.fullmatch(_TIME, text) is not None
             or re.fullmatch(r"https?://" + wire._HOST.pattern + _URL_PATH, text) is not None)
 
