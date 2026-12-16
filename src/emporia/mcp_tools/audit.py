@@ -27,7 +27,7 @@ def _keep_earlier_verdict(epath: Any, verdict: str) -> None:
             except (OSError, ValueError, AttributeError):
                 before = "unreadable"
             if before != verdict:
-                epath.rename(epath.with_name(f"{epath.stem}.{before}-{int(time.time())}.json"))
+                epath.rename(epath.with_name(f"{epath.stem}.{before}-{time.time_ns() // 1_000_000}.json"))
         older = sorted(epath.parent.glob(f"{epath.stem}.*-*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
         for f in older[EVIDENCE_KEPT:]:
             f.unlink(missing_ok=True)
