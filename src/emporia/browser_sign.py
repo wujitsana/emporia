@@ -39,6 +39,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from emporia import front_page
+
 TIMEOUT = 600.0                      # seconds the page stays up
 MAX_BODY = 16 * 1024
 MAX_SIG_BYTES = 4096
@@ -272,7 +274,7 @@ def _head(nonce: str, title: str) -> str:
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">'
             f'<meta name="application-name" content="Emporia"><title>Emporia · {title}</title>'
             f'<link rel="icon" type="image/svg+xml" href="{_icon_uri()}">'
-            f'<style nonce="{nonce}">{_font_css()}{STYLE}</style></head><body>\n'
+            f'<style nonce="{nonce}">{front_page.font_css()}{STYLE}</style></head><body>\n'
             f'<p class="mark">EMPORIA{_STAR}</p>\n')
 
 
@@ -282,18 +284,6 @@ def _masthead(line: str) -> str:
 
 _FOOT = ('<footer>This page runs on your own machine, only while the command waits, and closes after one answer. '
          'Emporia never holds your keys or sends anything itself.</footer>\n')
-
-
-@functools.lru_cache(maxsize=1)
-def _font_css() -> str:
-    """The wordmark's pixel face (Silkscreen, SIL OFL 1.1), inlined as on the relay's front page; empty if missing."""
-    import base64
-    try:
-        data = (Path(__file__).parent / "static" / "Silkscreen-Regular.woff2").read_bytes()
-    except OSError:
-        return ""
-    return ('@font-face{font-family:"EmporiaPixel";font-display:swap;'
-            f'src:url(data:font/woff2;base64,{base64.b64encode(data).decode()}) format("woff2")}}\n')
 
 
 @functools.lru_cache(maxsize=1)
