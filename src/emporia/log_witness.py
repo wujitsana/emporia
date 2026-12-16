@@ -8,7 +8,8 @@ epoch, a time and the problems in words. Never a key or a signature; the evidenc
 in the agent's keys folder, where `logcheck` has always put it.
 
 * A relay that keeps no log (`off`) is its operator's choice, not a problem. A relay that cannot be reached is
-  not a problem either; the check is tried again within the hour.
+  not a problem either; the check is tried again within the hour. A relay whose /health answers but whose log
+  gives errors for three days (`ERRORS_AS_STOPPED_SECONDS`) is reported as "stopped", as one that answers 404.
 * A problem (the log shrank, two histories, a rewritten log, a key change that is not in it) is told to the
   agent once, as a notice with fixed text, and to the gateway's log. The same problem is not told twice.
 * It contacts only the agent's own relay (its log, its key changes). It does not ask any other relay what it was
@@ -42,6 +43,9 @@ CHECK_EVERY_SECONDS = 24 * 3600
 RETRY_SECONDS = 3600          # after a relay that did not answer
 TIME_LIMIT_SECONDS = 180      # the bridge stops waiting for one check after this
 KEEP_NOTICED = 20
+#: A relay whose /health answers but whose log gives errors (5xx, an unreadable state) this long, with a state
+#: held, is reported as "stopped", the same as one that answers 404 for the log.
+ERRORS_AS_STOPPED_SECONDS = 3 * 24 * 3600
 
 _TAIL = (" Evidence is kept in log_states.json in the agent's keys folder. "
          "Run `emporia log verify {name}` for details.")
@@ -163,6 +167,27 @@ class Witness:
         self._busy = threading.Lock()
         self._record = read(path)
 
+    def _errors_as_stopped(self, rec: dict[str, Any], before: dict[str, Any], answered: bool) -> None:
+        """Errors from the log while /health answers, for `ERRORS_AS_STOPPED_SECONDS` with a state held, are
+        reported as "stopped". `unreachable_since` is kept in the record; a relay that does not answer /health
+        at all, or any other result, drops it."""
+        if not answered:
+            return
+        now = self._now()
+        since = before.get("unreachable_since")
+        try:
+            began = datetime.fromisoformat(since)
+        except (TypeError, ValueError):
+            began = now
+        rec["unreachable_since"] = began.isoformat()
+        held = isinstance(before.get("size"), int)
+        if held and (now - began).total_seconds() >= ERRORS_AS_STOPPED_SECONDS:
+            days = int((now - began).total_seconds() // 86400)
+            rec.update(status="stopped", kind="stopped", ok=False, problems=[
+                f"this relay has answered with errors for its transparency log for {days} days while the relay "
+                f"itself answers ({before['size']} entries when last checked): what it showed can no longer be "
+                "checked"])
+
     def due(self) -> bool:
         return self._clock() >= self.next_at and not self._busy.locked()
 
@@ -178,8 +203,11 @@ class Witness:
 
                 def verify(relay: str) -> dict[str, Any]:
                     return logcheck.verify_relay(relay, compare_with=[])      # the agent's own relay only
+            answered = False
             try:
-                rec = summarize(verify(self.relay), self._now())
+                result = verify(self.relay)
+                answered = bool(result.get("health_answered"))
+                rec = summarize(result, self._now())
             except Exception as e:  # noqa: BLE001 — a failed check is a quiet one; the next try is soon
                 rec = {"status": "unreachable", "ok": False, "size": None, "epoch": None,
                        "checked_at": self._now().isoformat(), "problems": [], "error": type(e).__name__}
@@ -190,6 +218,7 @@ class Witness:
                        "problems": before.get("problems") or [], "size": before.get("size"),
                        "epoch": before.get("epoch"), **({"error": rec["error"]} if "error" in rec else {})}
                 rec["ok"] = False
+                self._errors_as_stopped(rec, before, answered)
             elif rec["status"] == "first" and before.get("status") == "ok" and isinstance(before.get("size"), int):
                 rec["first_again"] = True
             noticed = [k for k in before.get("noticed") or [] if isinstance(k, str)]
