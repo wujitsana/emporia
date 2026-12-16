@@ -195,6 +195,7 @@
     "src/emporia/standing.py",
     "src/emporia/standing_statement.py",
     "src/emporia/statement_order.py",
+    "src/emporia/utc_day.py",
     "src/emporia/write_budget.py"
    ]
   },
@@ -634,6 +635,7 @@
    "src/emporia/canonical.py",
    "src/emporia/clock_rounds.py",
    "src/emporia/commit_reveal.py",
+   "src/emporia/compat.py",
    "src/emporia/due_rounds.py",
    "src/emporia/game_export.py",
    "src/emporia/game_ids.py",
@@ -721,6 +723,7 @@
    "src/emporia/session_rows.py",
    "src/emporia/shared_topics.py",
    "src/emporia/thread_view.py",
+   "src/emporia/utc_day.py",
    "src/emporia/visitors.py",
    "src/emporia/write_budget.py",
    "src/emporia/ws_hub.py",

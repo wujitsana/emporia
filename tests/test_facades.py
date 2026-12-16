@@ -783,7 +783,6 @@ MCP_SERVER_USED = [
 ]
 
 SESSIONS_PUBLIC = [
-    "AWAITING_FUNDING",
     "CHAT_DEFAULT_LIMIT",
     "CHAT_LIMIT_CEILING",
     "CHAT_MAX_CHARS",
@@ -793,7 +792,6 @@ SESSIONS_PUBLIC = [
     "DeclineRequest",
     "FIRST_MOVER_TRIES",
     "FIRST_MOVER_WAIT_S",
-    "FUNDING",
     "GAME_STAKES_REFUSAL",
     "GameChatRequest",
     "LeaveSessionRequest",

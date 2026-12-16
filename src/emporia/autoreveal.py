@@ -24,7 +24,6 @@ What it does and does not do:
 from __future__ import annotations
 
 import logging
-import os
 import re
 import contextlib
 import hashlib
@@ -34,12 +33,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from emporia import env_config
+
 PACE_PER_MINUTE = 30       # frame-driven reads (`move_landed`, `session_started`) per relay a minute
 
 logger = logging.getLogger("emporia.autoreveal")
 
 SETTING = "EMPORIA_AUTO_REVEAL"
-OFF_VALUES = frozenset({"off", "0", "false", "no", "never"})
 TESSERACT = "emporia:tesseract:v1"
 #: Attempts after the first when the relay says "slow down", and the longest single wait (seconds).
 RATE_RETRIES, RATE_WAIT_MAX = 2, 20.0
@@ -52,8 +52,7 @@ _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 
 def enabled(env: dict[str, str] | None = None) -> bool:
     """The agent's person's setting: on unless it says off."""
-    raw = (os.environ if env is None else env).get(SETTING) or ""
-    return raw.strip().lower() not in OFF_VALUES
+    return env_config.on_unless_off(SETTING, env)
 
 
 def relay_tag(relay_url: str, legacy: bool = False) -> str:

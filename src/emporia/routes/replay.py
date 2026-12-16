@@ -29,8 +29,6 @@ from emporia.routes.standing import cached_public
 
 router = APIRouter()
 
-#: what `/health` says so a client shows the page's address (a 2.1.2 relay has no such route and says nothing)
-HEALTH_FLAG = "replay_pages"
 #: a finished record changes rarely, not never (a removed line of table talk, a new entry in a seat's log of its
 #: signing material, a lapse a seat hands in later), so the page is cached for minutes and revalidated by its hash
 CACHE = "public, max-age=300"

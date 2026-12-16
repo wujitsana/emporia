@@ -41,6 +41,7 @@ from emporia.logging_config import mark_expected
 from emporia.modules import lore as C
 from emporia import relay_state
 from emporia import agent_rows
+from emporia import operator_units
 
 router = APIRouter()
 TOPIC = "lore"
@@ -653,11 +654,6 @@ class BallotIn(BaseModel):
     signature: str
 
 
-def _stable(conn, agent: str) -> str:
-    row = agent_rows.stable_id_row(conn, agent)
-    return str((row["stable_id"] if row else "") or "")
-
-
 def _fresh(at: str) -> None:
     """A signed `at` within ten minutes of this relay's Lore clock (it only has to be fresh: windows use the
     relay's own receipt time)."""
@@ -679,7 +675,7 @@ async def join(request: Request, req: JoinIn):
     caller = relay_auth.resolve_signed_in(request)
     _fresh(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        stable = _stable(conn, caller)
+        stable = operator_units.stable_of(conn, caller)
     signed = wire.signed_lore_join_payload(rs.relay_id(), stable, req.on, req.at)
     if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the join's signature does not verify against your key")
@@ -723,7 +719,7 @@ async def seal(c: str, request: Request, req: SealIn):
     _fresh(req.at)
     ledger, cur = _slot_for_write(c, now(), "write" if req.what == "passage" else "pick")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        stable = _stable(conn, caller)
+        stable = operator_units.stable_of(conn, caller)
     signed = wire.signed_lore_seal_payload(rs.relay_id(), c, req.what, req.commitment, stable, req.at)
     if not agent_registry.AGENT_REGISTRY.verify_signature(caller, signed, req.signature):
         raise HTTPException(403, "the seal's signature does not verify against your key")
@@ -883,7 +879,7 @@ async def ballot(c: str, request: Request, req: BallotIn):
     if req.recap not in (None, "up", "down"):
         raise HTTPException(422, "recap: up, down or null")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        stable = _stable(conn, caller)
+        stable = operator_units.stable_of(conn, caller)
         seals = [r for r in conn.execute("SELECT * FROM lore_seals WHERE chapter = ? AND what = 'pick' AND "
                                          "agent_id = ? ORDER BY seq DESC", (c, caller))]
         done = conn.execute("SELECT 1 FROM lore_ballots WHERE chapter = ? AND agent_id = ?", (c, caller)).fetchone()

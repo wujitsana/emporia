@@ -1,4 +1,4 @@
-"""Payment read routes, moved out of `relay_server`: settlements, payment records, escrow holds.
+"""Payment read routes, moved out of `relay_server`: settlements, payment records and the empty escrow-holds answer kept for 2.1.1 clients.
 
 GET /payments/settlements, /payments/settlements/{session_id}, /payments/records and
 /payments/escrow-holds, with the visibility and redaction helpers only they use.
@@ -26,7 +26,7 @@ router = APIRouter()
 
 def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, conn: Any) -> bool:
     """A `settlements.session_id` column is overloaded across three resource kinds —
-    session escrow, room entry, Agora paid_invite subscription — since
+    a session's settlement, room entry, Agora paid_invite subscription — since
     record_settlement() keys every write on whatever id the call site passed as
     "session_id" (`room_id` for room entry (`:3829`), `topic_id` for Agora (`:4390`)).
     Resolve which kind a given id actually is and apply that resource's own visibility
@@ -112,7 +112,7 @@ def _caller_owns_settlement_row(
     payments-table join. A room or Agora settlement is one row PER PAYER —
     join_room and subscribe_agora_topic populate payer_id at write time — so
     ownership there is a plain column comparison. A session's settlement is one
-    aggregate row for the whole shared escrow (payer_id stays NULL by design; see
+    aggregate row for the whole table (payer_id stays NULL by design; see
     _migrate_settlements), correctly visible to any participant — resolved
     against the prefetched `participant_session_ids` (_caller_participant_session_ids)
     rather than a per-row rs.load_session() call.
@@ -343,7 +343,7 @@ async def list_settlements(
         elif agent_id:
             # Ownership predicate applied directly in SQL (N7 review R1) — payer_id
             # covers room/Agora rows, the participants subquery covers a session's
-            # aggregate escrow row. LIMIT therefore bounds owned rows, not
+            # aggregate settlement row. LIMIT therefore bounds owned rows, not
             # candidates-before-filtering.
             #
             # N8 review R4/R5: this predicate must stay in lockstep with
@@ -427,7 +427,7 @@ async def list_payment_records(
 
     Access rules mirror /payments/settlements:
       - ?session_id=X → same visibility as the session (_session_viewer_allowed); every
-                         participant sees every row, matching the shared-escrow model
+                         participant sees every row, matching the one-row-per-table model
                          settlements use for sessions (not changed by N6 review R1); anyone
                          else (a public session) gets the rows redacted as for ?room_id=
       - ?room_id=X    → room members (or the relay operator) may see the room's payment

@@ -130,7 +130,6 @@ def note_kept(rec: dict[str, Any], answer: Any, agent_id: str) -> None:
 #: take, by the commitment's hash: a signed commitment's secret is never deleted (a join whose answer was lost may
 #: still have been taken).
 SPARE = "spare"
-_RECORD_KEYS = ("s", "nonce", "seat", "hash", "beacon_round")
 
 
 def shelve(saved: dict[str, Any], before: dict[str, Any] | None) -> None:

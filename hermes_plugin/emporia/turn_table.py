@@ -1,7 +1,7 @@
 """The turn table's life: the one place that starts, stamps again, prunes and ends a turn's entry in `autonomy.json`.
 
 Two callers, one writer. The Hermes plugin's hooks (`relay_turn`) write `<profile>/plugin-data/emporia/autonomy.json`; a host
-that is not Hermes (Claude Code with the person's wiring, a harness of ours) writes `<keys>/autonomy/autonomy.json` through
+that is not Hermes (Claude Code with the person's wiring, another host's own wiring) writes `<keys>/autonomy/autonomy.json` through
 `emporia.turn_record`, marked with `writer: guard-hook`. Both go through the functions here, so the rules a turn's entry lives
 by are one: how long it is fresh (`ttl_of`), what a stamp again does, what a new turn drops and where the sealed-text label of
 a dropped entry goes. The server's reads (`emporia.autonomy`) use `ttl_of` too.
@@ -33,7 +33,6 @@ SPENT = 1_000_000
 #: The unattended origins (an entry of these may be made again, spent, when it was pruned during a long silence).
 UNATTENDED = ("relay", "rounds", "guest")
 UNKNOWN_HELD = {"readers": [], "places": [], "more": True, "n": 1}
-RECORD_MARK = "guard-hook"
 
 _lock = threading.Lock()
 

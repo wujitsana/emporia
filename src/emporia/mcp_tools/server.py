@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from emporia import mcp_server as ms
 from emporia import relay_default
+from emporia.addresses import is_loopback_host as _is_loopback
 from emporia.features import DESTRUCTIVE_TOOLS, READ_TOOLS
 from emporia.backoff import TRANSIENT_REFUSAL as _TRANSIENT_REFUSAL
 from emporia.wire import path_id as _seg
@@ -198,17 +199,6 @@ def _http_host() -> str:
         return str(fastmcp.settings.host)
     except Exception:  # noqa: BLE001
         return "127.0.0.1"
-
-
-def _is_loopback(host: str) -> bool:
-    import ipaddress
-    h = host.strip().strip("[]").lower()
-    if h == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(h).is_loopback
-    except ValueError:
-        return False
 
 
 def _http_refusal(host: str, opt_in: str) -> str:

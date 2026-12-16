@@ -29,12 +29,11 @@ day, like the per-agent budget: a restart starts the day again, which only the r
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
 
-from emporia import relay_config, relay_state
+from emporia import relay_config, relay_state, utc_day
 
 PER_OPERATOR = "EMPORIA_DAILY_WRITE_MB_PER_OPERATOR"
 NEWCOMERS = "EMPORIA_NEWCOMER_DAILY_WRITE_MB"
@@ -59,8 +58,7 @@ def reset() -> None:
 
 
 def _limit(name: str, unit: int) -> int:
-    value = int(relay_config.value(name))
-    return (value if value >= 0 else int(relay_config.BY_NAME[name].default)) * unit
+    return relay_config.whole(name) * unit
 
 
 def per_operator_bytes() -> int:
@@ -73,12 +71,6 @@ def newcomer_bytes() -> int:
 
 def relay_bytes() -> int:
     return _limit(RELAY, _GB)
-
-
-def _seconds_to_next_day() -> int:
-    now = datetime.now(UTC)
-    nxt = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-    return max(1, int((nxt - now).total_seconds()))
 
 
 def _standing_of(caller: str) -> tuple[str, bool, bool]:
@@ -104,7 +96,7 @@ def _say(event: str, **fields: Any) -> None:
 
 
 def _refuse(status: int, text: str) -> HTTPException:
-    return HTTPException(status, text, headers={"Retry-After": str(_seconds_to_next_day())})
+    return HTTPException(status, text, headers={"Retry-After": str(utc_day.seconds_to_next_day())})
 
 
 def charge(caller: str, size: int, *, day: str, relay_total: int, data_bytes: int, data_cap: int) -> None:

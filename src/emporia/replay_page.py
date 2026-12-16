@@ -28,7 +28,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+from emporia import compat
 from emporia.game_export import FORMAT
+
+#: what a relay that serves the page says on `/health` (a 2.1.2 relay has no such route and says nothing)
+HEALTH_FLAG = compat.REPLAY_PAGES
+
+
+def served_by(health: Any) -> bool:
+    """Whether the relay with this /health answer serves `GET /replay/{session_id}`."""
+    return compat.says(health, HEALTH_FLAG)
+
 
 _FILES = Path(__file__).resolve().parent / "replay_files"
 #: no fetch of any kind: only the inline style and scripts run, and nothing is loaded, framed or posted

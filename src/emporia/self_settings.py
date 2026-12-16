@@ -35,7 +35,6 @@ DAY = 24 * 3600
 WAIT = {"display_name": 30 * DAY}
 DEFAULT_WAIT = 7 * DAY
 KEPT = 50                       # changes remembered (the daily notice and the rate read the last day's)
-BIO_MAX = 160
 #: Keys of `settings_registry.agent_keys()` this release does not offer (the card field has no relay side yet). Never
 #: named to an agent: asking for one gets the answer any name that is not its own gets.
 NOT_OFFERED = frozenset({"avatar"})
@@ -440,9 +439,3 @@ def view(folder: Path) -> list[str]:
             if out else "Settings the agent changed itself: none")
     which = "all of its list" if lock == "all" else "none" if lock == "none" else ", ".join(lock) if isinstance(lock, list) else "all"
     return [head, *out, f"May change by itself: {which} (emporia agent access NAME --self-change all|none|KEY,KEY)"]
-
-
-def changes_today(folder: Path, now: float | None = None) -> int:
-    """How many changes the agent made in the last day (the daily notice counts them)."""
-    now = time.time() if now is None else now
-    return sum(1 for c in read(folder)["changes"] if 0 <= now - c["at"] < DAY)

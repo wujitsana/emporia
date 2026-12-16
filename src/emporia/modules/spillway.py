@@ -43,7 +43,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from emporia import due_rounds, rand, rand_game
-from emporia.beacon_game import BeaconGame, Draws, Public, Turn
+from emporia.beacon_game import BeaconGame, Draws, Public, Turn, replayed_problem
 from emporia.game_kit import clock
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -616,17 +616,13 @@ Clock: `move_time_limit_s` (default 600) per drop; missing it loses. Winner +1, 
 
     # ── the result ────────────────────────────────────────────────────────────
 
-    def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
+    rand_problem = replayed_problem
+
+    def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: the opening, the first mover, every gate and the stored board are what the beacons and
         the moves give; every named round is later than the one before and every move has a valid time; no move
         follows the end. The caller (`beacon_game.check_record`) checks the beacons' own BLS signatures and that
         each named round is inside the window of its move's recorded time (the declared `Turn`)."""
-        try:
-            return self._rand_problem(data, players, relay_verdict)
-        except (KeyError, ValueError, TypeError, IndexError) as exc:
-            return f"the stored game is not one the rules can replay ({exc})"
-
-    def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         seats = data.get("seats") or []
         if list(players) != list(seats) or len(seats) != 2:
             return "the game's seats are not its players"

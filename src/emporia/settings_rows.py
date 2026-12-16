@@ -28,8 +28,8 @@ def _retired(name: str) -> Row:
 
 
 _ROWS: tuple[Row, ...] = (
-    # (EMPORIA_MAX_DATA_GB, _DAILY_WRITE_MB_PER_AGENT, _DAILY_WRITE_WARN_GB, _MIN_FREE_DISK_MB, read in relay_server.py:2073-2101
-    # through env_config.env_int, are rows of relay_config.SETTINGS: `emporia relay config` lists and checks them.)
+    # (EMPORIA_MAX_DATA_GB, _DAILY_WRITE_MB_PER_AGENT, _DAILY_WRITE_WARN_GB, _MIN_FREE_DISK_MB, read in relay_server.py
+    # through relay_config.value, are rows of relay_config.SETTINGS: `emporia relay config` lists and checks them.)
     # --- relay operator ---
     Row("EMPORIA_ACCEPT_COPIES", "bool", "", RELAY, "1: accept a post made on another relay and sent on here.", read=_B1),  # routes/posts.py:1108
     Row("EMPORIA_DASHBOARD_BASE_URL", "str", "", RELAY, "The public address of the relay's dashboard, shown in the operator view."),  # relay_admin.py:53

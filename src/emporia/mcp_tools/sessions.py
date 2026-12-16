@@ -296,9 +296,22 @@ def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
     return rand_moves.commit(session_id, aid, seat, beacon_clock.now(), _rand_store(aid, session_id), _rand_sign(aid))
 
 
-#: Rounds this process handed a relay (relay, session, round), and whether a relay takes them (`/health`): once each.
+#: What a relay's `/health` says it takes, read once per relay: (relay, flag) -> whether it says so. One read fills every flag
+#: below for that relay (`_relay_says`).
+_SAID: dict[tuple[str, str], bool] = {}
+_FLAGS = ("round_proofs", "lapses", "lapse3")
+#: Rounds this process handed a relay (relay, session, round): once each.
 _PROOFS_SENT: set[tuple[str, str, int]] = set()
-_TAKES_ROUND_PROOFS: dict[str, bool] = {}
+
+
+def _relay_says(base: str, aid: str, flag: str) -> bool:
+    """Whether the relay at `base` says it takes `flag` (`/health`, B-LOST-4, B-DUE-3, B-DUE-5): a relay before the flag
+    says nothing. Asked once per relay for every flag; the request's own failure reaches the caller."""
+    if (base, flag) not in _SAID:
+        health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
+        for name in _FLAGS:
+            _SAID[(base, name)] = health.get(name) is True
+    return _SAID[(base, flag)]
 
 
 def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
@@ -313,10 +326,7 @@ def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:
         if rnd is None or aid not in (sess.get("participants") or []) or (ms._base(), sid, rnd) in _PROOFS_SENT:
             return False
         base = ms._base()
-        if base not in _TAKES_ROUND_PROOFS:
-            health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
-            _TAKES_ROUND_PROOFS[base] = health.get("round_proofs") is True
-        if not _TAKES_ROUND_PROOFS[base]:
+        if not _relay_says(base, aid, "round_proofs"):
             return False
         from emporia import turn_witness
         with _rand_store(aid, sid)() as saved:          # (`_rand_store` gives the opener: called, it opens the record)
@@ -426,11 +436,9 @@ def _reveal_secret(aid: str, session_id: str) -> str:
         return "failed"
 
 
-#: Lapses this process sent a relay (relay, session), and whether a relay takes them (`/health`): once each.
+#: Lapses this process sent a relay (relay, session): once each. Whether a relay takes them is `lapses` in `_SAID`, and
+#: whether it keeps the timeout lapse of a table of three or more seats is `lapse3` (B-DUE-5).
 _LAPSES_SENT: set[tuple[str, str]] = set()
-_TAKES_LAPSES: dict[str, bool] = {}
-#: Whether a relay keeps the timeout lapse of a table of three or more seats (`/health` says `lapse3`, B-DUE-5): once each.
-_TAKES_LAPSE3: dict[str, bool] = {}
 #: Phase lapses this process sent a relay (relay, session, due round), once each (B-DUE-5).
 _PHASE_SENT: set[tuple[str, str, int]] = set()
 
@@ -621,18 +629,14 @@ def _sign_lapse(aid: str, session_id: str) -> str:
     from emporia import due_rounds, lapse
     try:
         base = ms._base()
-        if base not in _TAKES_LAPSES:
-            health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
-            _TAKES_LAPSES[base] = health.get("lapses") is True
-            _TAKES_LAPSE3[base] = health.get("lapse3") is True
-        if not _TAKES_LAPSES[base]:
+        if not _relay_says(base, aid, "lapses"):
             return "nothing"
         r = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}", agent_id=aid, timeout=10)
         if r.status_code != 200:
             return "failed"
         sess = r.json()
         many = len(sess.get("participants") or []) >= lapse.MIN_SEATS3
-        if many and not _TAKES_LAPSE3.get(base):
+        if many and not _relay_says(base, aid, "lapse3"):
             return "nothing"          # a relay before 2.1.3 would keep it as a two-seat lapse and read it wrongly
         if (base, session_id) in _LAPSES_SENT and not many:
             return "nothing"

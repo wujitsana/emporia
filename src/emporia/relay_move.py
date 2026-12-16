@@ -6,8 +6,7 @@
 `export` reads EMPORIA_DB_PATH and EMPORIA_KEYS_DIR as the relay does and writes
 OUT_DIR/emporia.sqlite3 (a consistent copy, safe while the relay runs; SQLite's own
 backup, then an integrity check) and OUT_DIR/keys/ with only the relay's own files: its
-identity key and id, key history, session-signing secret, federation pins and escrow
-operator key. A keys directory also holds agents' keys when a Hermes profile shares it;
+identity key and id, key history, session-signing secret and federation pins. A keys directory also holds agents' keys when a Hermes profile shares it;
 those are never copied (an allowlist, not a blocklist). Stop the old relay before
 copying the folder: the identity must not be live on two hosts.
 
@@ -24,8 +23,8 @@ import sys
 from pathlib import Path
 
 DB_NAME = "emporia.sqlite3"
-# The relay's own files in its keys directory: everything `_relay…`, the escrow operator
-# key and the federation pins. Nothing else — an agent's key is not the relay's to move.
+# The relay's own files in its keys directory: everything `_relay…` and the federation pins
+# (an old escrow operator key, if the folder still has one, goes along). Nothing else — an agent's key is not the relay's to move.
 OWN_FILES = ("relay_operator.secp256k1", "federation_peer_pubkeys.json")
 OWN_PREFIX = "_relay"
 

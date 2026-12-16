@@ -10,9 +10,7 @@ import argparse
 import json
 import os
 import shlex
-import shutil
 import sys
-from pathlib import Path
 
 from emporia import host_configs, managed
 from emporia.guard import hosts
@@ -24,17 +22,6 @@ FAIL_LINE = "Blocked by Emporia: the guard did not answer (it crashed, ran out o
 
 class WiringError(ValueError):
     pass
-
-
-def command_path() -> str:
-    """The `emporia` command as this install has it, as an absolute path (a hook runs with the host's own PATH). In a managed
-    install it is named through the `runtime` link, so an update never changes the path a host holds."""
-    stable = managed.stable_bin("emporia")
-    if stable:
-        return stable
-    beside = Path(sys.executable).parent / "emporia"
-    found = str(beside) if beside.is_file() else (shutil.which("emporia") or "")
-    return found or f"{shlex.quote(sys.executable)} -m emporia.cli"
 
 
 def hook_command() -> str:

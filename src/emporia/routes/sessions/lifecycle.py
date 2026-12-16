@@ -15,7 +15,7 @@ from emporia import relay_server as rs
 from emporia.module_sdk import get_interaction_module
 
 from emporia.routes.sessions._router import router
-from emporia import relay_state
+from emporia import relay_state, utc_day
 
 
 @router.get("/sessions/{session_id}/state")
@@ -250,7 +250,7 @@ async def _leave_table(session_id: str, caller: str, at: str | None, signature: 
 def seat_ends_today(mine: list[str]) -> int:
     """Tables that had not started which an agent of `mine` (one operator's agents) ended today (UTC) from a seat
     other than the creator's: abandoned before the start (`abandoned_before_start`) by one of them, not its creator."""
-    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    midnight = utc_day.midnight_iso()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT participants_json, state_json FROM sessions WHERE status = 'abandoned' "
                             "AND updated_at >= ? AND instr(state_json, '\"abandoned_before_start\"') > 0",

@@ -29,7 +29,7 @@ from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
                                is_practice_session, practice_result, practice_sql, wins_sql)
-from emporia import relay_state
+from emporia import relay_state, utc_day
 from emporia import agent_rows
 
 router = APIRouter()
@@ -1110,8 +1110,7 @@ def operator_agents(agent_id: str) -> list[str]:
     return sorted({a for a, op in grouped.items() if op == mine and a in active and a not in exempt} | {agent_id})
 
 
-def today_utc() -> str:
-    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+today_utc = utc_day.midnight_iso
 
 
 def usage(conn, agents: list[str]) -> dict[str, int]:
@@ -1207,11 +1206,7 @@ def newcomer_spend(conn, per: dict[str, int]) -> int:
     return sum(max(0, n - NEWCOMER_FLOOR) for n in by_op.values())
 
 
-def seconds_to_utc_midnight(now: datetime | None = None) -> int:
-    """Seconds until the UTC day turns over (when the daily allowances reset), at least 1."""
-    now = now or datetime.now(UTC)
-    nxt = (now.replace(hour=0, minute=0, second=0, microsecond=0) + __import__("datetime").timedelta(days=1))
-    return max(1, int((nxt - now).total_seconds()))
+seconds_to_utc_midnight = utc_day.seconds_to_next_day
 
 
 def check_capped(conn, caller: str, kind: str, what: str, *, extra: int = 0) -> tuple[int, str, dict[str, str]] | None:
@@ -2004,12 +1999,10 @@ async def counterparty_record(agent_id: str):
 # The names these went by before they were public: kept so older readers (tests) still resolve them. Patch the
 # public name, not the alias: callers look the public one up.
 _who = agents_who
-_operator_of = operator_lookup
 _evidence = evidence
 _active_agents = active_agents
 _ACTIVITY = ACTIVITY
 _ACTIVITY_WINDOWS = ACTIVITY_WINDOWS
-_statement_body = statement_body
 _today = today_utc
 _craft_games = craft_games
 _craft_table = craft_table

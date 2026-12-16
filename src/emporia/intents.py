@@ -1,4 +1,4 @@
-"""The same act asked twice lands once (IDEMP, 2.1.4).
+"""The same act asked twice lands once (IDEMP).
 
 Every creation tool used to mint a fresh nonce inside the call, and the relay's duplicate check is keyed on that
 nonce, so a retry (the answer was lost, the model asked again, the host ran the call again after a crash) made a
@@ -285,11 +285,6 @@ class Act:
                     _save(self._path, data)
         except (OSError, ValueError, TypeError):
             logger.info("could not release an intent reservation", exc_info=True)
-
-
-@contextlib.contextmanager
-def _noop():
-    yield
 
 
 def once(agent: str, relay: str, tool: str, target: Any, meaning: Any) -> Act:

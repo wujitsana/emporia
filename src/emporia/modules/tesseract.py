@@ -34,7 +34,7 @@ from datetime import datetime
 from typing import Any
 
 from emporia import commit_reveal, rand, rand_game, round_gate
-from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn, say_move, tie_log, tie_secrets
+from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, Turn, replayed_problem, say_move, tie_log, tie_secrets
 from emporia.game_kit import clock, leavers, sealed
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
@@ -999,8 +999,8 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
         round that closed with a seat that sealed nothing (`silent`), or with a seat that sealed and never opened
         (`late`), takes its drand round and who was out from the round's deadline, which the relay's clock and the
-        times it recorded decide; nothing a player signed fixes it (B-TURN-6, planned 2.1.4: until then such a
-        record reads unverified, so a signed open the relay took out of the log cannot pass as an honest timeout).
+        times it recorded decide; nothing a player signed fixes it (B-TURN-6): such a record reads unverified, so a signed
+        open the relay took out of the log cannot pass as an honest timeout).
         A table that states the round rule (`metadata.seal_round`) and one that does not read the same. A v2 table's draw
         is fixed by signed data (`round_deadlines`), but a seat that sealed nothing or did not open is still the relay's
         word (it may have refused an honest seat's move, like every timeout), so it reads unverified too (B-TURN-6)."""
@@ -1027,18 +1027,14 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
                         "relay left out of the log reads the same")
         return "; ".join(said)
 
-    def rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
+    rand_problem = replayed_problem
+
+    def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         """verify_session: every seal's round is later than the round before it, every open matches its seal and is
         legal, and the opening, each round's pulses, dark channels, widths and mix, every revealed target and every
         total are what the beacons, the moves and the secrets give: the stored `published` records and the relay's
         verdict are compared with a replay from the stored actions alone. The caller (`beacon_game.check_record`)
         checks that each seal's round is inside the window of its recorded time (the declared `Turn`)."""
-        try:
-            return self._rand_problem(data, players, relay_verdict)
-        except (KeyError, ValueError, TypeError, IndexError) as exc:
-            return f"the stored game is not one the rules can replay ({exc})"
-
-    def _rand_problem(self, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
         if list(players) != list(data.get("seats") or []):
             return "the game's seats are not its players"
         if is_v2(data) != (self.MODULE_TYPE == GAME_ID_V2):

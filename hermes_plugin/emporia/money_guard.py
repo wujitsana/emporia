@@ -139,26 +139,17 @@ def catalog_runtime() -> Path | None:
     return found
 
 
-def _git_head(repo: Path) -> str:
-    """The commit a clone is at, from its .git/HEAD (and the ref file or packed-refs): no subprocess. A `.git`
-    that is a file (a worktree) is not read: "" ."""
-    git = repo / ".git"
-    if not git.is_dir():
-        return ""
+def _swap():
+    """`runtime_swap`, which reads a clone's commit: its neighbor, by path when this file was loaded as a bare file."""
     try:
-        head = (git / "HEAD").read_text().strip()
-        if not head.startswith("ref:"):
-            return head
-        ref = head.split(None, 1)[1]
-        try:
-            return (git / ref).read_text().strip()
-        except OSError:
-            for line in (git / "packed-refs").read_text().splitlines():
-                if line.endswith(" " + ref):
-                    return line.split()[0]
-    except OSError:
-        pass
-    return ""
+        from . import runtime_swap
+        return runtime_swap
+    except ImportError:                              # loaded as a bare file (tests, tools)
+        import importlib.util as _ilu
+        spec = _ilu.spec_from_file_location("emporia_runtime_swap", Path(__file__).with_name("runtime_swap.py"))
+        mod = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
 
 
 def runtime_is_stale() -> bool:
@@ -173,7 +164,7 @@ def runtime_is_stale() -> bool:
     runtime = catalog_runtime()
     if not pinned or runtime is None:
         return False
-    head = _git_head(runtime)
+    head = _swap().head_of(runtime)
     return bool(head) and head != pinned
 
 

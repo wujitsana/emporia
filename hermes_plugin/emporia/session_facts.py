@@ -154,13 +154,6 @@ def fork_origin() -> str:
     return _ask("fork_origin")
 
 
-def hermes_started(session_id: str = "", task_id: str = "") -> bool:
-    """Whether Hermes's latest turn in this session started itself. The record the turn left is read too: a detached
-    fork has no origin of its own, and after the person steers the turn `turn_origin()` is empty though the context still
-    holds the notification's text (so paying stays refused)."""
-    return bool(started_by(session_id, task_id))
-
-
 def started_by(session_id: str = "", task_id: str = "") -> str:
     """What Hermes's latest turn in this session was started by ("" for a turn a person sent): the origin Hermes names
     now, else the one recorded when the turn began (`DELIVERY` for a turn Hermes put into the chat)."""

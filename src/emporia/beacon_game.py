@@ -107,6 +107,15 @@ def creation_key(module: Any, config: dict[str, Any]) -> str | None:
     return d.round_key if not d.when or config.get(d.when) else None
 
 
+def replayed_problem(self: Any, data: dict[str, Any], players: list[str], relay_verdict: dict[str, Any] | None) -> str:
+    """`rand_problem` of a game that replays a stored table in its own `_rand_problem`: a stored game that is not one its
+    rules can replay is a finding, never an error. A class assigns it (`rand_problem = replayed_problem`)."""
+    try:
+        return self._rand_problem(data, players, relay_verdict)
+    except (KeyError, ValueError, TypeError, IndexError) as exc:
+        return f"the stored game is not one the rules can replay ({exc})"
+
+
 class BeaconGame:
     """The defaults of a game that declares its `DRAWS`. List it before `InteractionModule` in the class's bases."""
 

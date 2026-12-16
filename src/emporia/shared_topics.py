@@ -37,10 +37,7 @@ from emporia import adverts, refs, wire
 from emporia import agent_registry
 from emporia.addresses import address, host_of, own_host, same_host, split_address
 from emporia.identity import federation_signable_bytes, normalize_peer_url, verify_raw
-from emporia import relay_state
-
-SHARED_SETTING = "EMPORIA_SHARED_TOPICS"
-CARRY_SETTING = "EMPORIA_CARRY_TOPICS"
+from emporia import relay_state, utc_day
 
 PAGE = 100                    # posts in one page of a topic's feed
 MAX_PAGES_PER_PULL = 20       # a pull stops here and goes on at the next sync
@@ -84,8 +81,7 @@ def enabled() -> bool:
     return bool(rs.FEDERATED_RELAYS) and relay_access.federates() and bool(shared_slugs() or carry_list())
 
 
-def _today() -> str:
-    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+_today = utc_day.midnight_iso
 
 
 def clip(text: Any, n: int) -> str:

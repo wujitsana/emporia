@@ -22,7 +22,7 @@ in the agent's keys folder, where `logcheck` has always put it.
 
 from __future__ import annotations
 
-from emporia import profile_paths
+from emporia import env_config, profile_paths
 import hashlib
 import json
 import os
@@ -36,7 +36,6 @@ from pathlib import Path
 from typing import Any
 
 SETTING = "EMPORIA_LOG_WITNESS"
-OFF_VALUES = frozenset({"off", "0", "false", "no", "never"})
 RECORD = "log_witness.json"
 FIRST_CHECK_SECONDS = 120
 CHECK_EVERY_SECONDS = 24 * 3600
@@ -67,8 +66,7 @@ FRAME_TYPE = "log_check"
 
 def enabled(env: dict[str, str] | None = None) -> bool:
     """The agent's person's setting: on unless it says off."""
-    raw = (os.environ if env is None else env).get(SETTING) or ""
-    return raw.strip().lower() not in OFF_VALUES
+    return env_config.on_unless_off(SETTING, env)
 
 
 def record_path(home: str | Path | None) -> Path | None:

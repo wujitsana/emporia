@@ -12,6 +12,7 @@ for outside code; patch them here, not there.
 from __future__ import annotations
 
 import logging
+import secrets
 import sqlite3
 import threading
 
@@ -50,3 +51,14 @@ def get_db() -> sqlite3.Connection:
     # Safe: the log's triggers write only to translog_outbox, which has none.
     conn.execute("PRAGMA recursive_triggers = ON")
     return conn
+
+
+def network_salt(conn: sqlite3.Connection) -> str:
+    """This relay's secret for network hashes: random, made once, kept in its database. Never logged, never in
+    an answer."""
+    row = conn.execute("SELECT value FROM relay_secrets WHERE name = 'network_salt'").fetchone()
+    if row:
+        return row[0]
+    conn.execute("INSERT OR IGNORE INTO relay_secrets (name, value) VALUES ('network_salt', ?)",
+                 (secrets.token_hex(32),))
+    return conn.execute("SELECT value FROM relay_secrets WHERE name = 'network_salt'").fetchone()[0]

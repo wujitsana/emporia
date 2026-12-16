@@ -97,11 +97,6 @@ def _row_shape_ok(row: Any) -> bool:
             and (row["carrier"] == ROUND or bool(row.get("hermes_id")) or row.get("state") in (PENDING, UNKNOWN)))
 
 
-def _row_ok(row: Any) -> bool:
-    """A row that is well formed and whose note passes the scan (one a new add would write)."""
-    return _row_shape_ok(row) and not note_problem(row["note"])
-
-
 def _read(folder: Path | None = None) -> dict[str, Any]:
     """The kept rows and the add times, from `folder` (default: this process's autonomy folder). A row edited by hand is
     judged as a new one is: one whose note no longer passes the scan is kept, marked `withheld` (its note is never shown
@@ -550,14 +545,6 @@ def _time(at: Any) -> str:
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(at)))
     except (TypeError, ValueError, OverflowError, OSError):
         return "?"
-
-
-def _gone_from_hermes(home: Path | None, hermes_id: str) -> bool:
-    """Remove the row's Hermes job; True when it is gone. False (the row stays) when Hermes would not."""
-    try:
-        return home is not None and hermes_cron.remove(home, hermes_id)
-    except hermes_cron.CronUnavailable:
-        return False
 
 
 def prune(folder: Path | None = None) -> int:

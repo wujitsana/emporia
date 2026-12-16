@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +21,6 @@ from pathlib import Path
 from emporia import managed, release_source, runtime_swap as rs
 from emporia.cli_hints import localize
 
-_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def run_cmd(argv: list[str], cwd: Path | None = None) -> str:
@@ -103,7 +101,7 @@ def cmd(args: argparse.Namespace, *, fetch: Callable[[str], str] = release_sourc
     to = (getattr(args, "to", "") or "").strip().lower()
     try:
         if to:
-            if not _SHA.fullmatch(to):
+            if not release_source.SHA.fullmatch(to):
                 say("update: --to takes a full 40-character commit, never a branch, tag or short sha.")
                 return 2
             if not getattr(args, "any_branch", False) and not release_source.on_main(to, fetch):

@@ -86,7 +86,7 @@ from emporia.agent_registry import (  # noqa: F401  (moved: every name stays her
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
-from emporia import compat, relay_auth, relay_config, relay_state
+from emporia import compat, relay_auth, relay_config, relay_state, utc_day
 
 from emporia.engine import guardrails
 from emporia.engine.guardrails import (
@@ -123,7 +123,6 @@ from emporia import operators
 from emporia import rooms as rooms_db
 from emporia import entitlements
 from emporia import translog
-from emporia.env_config import env_int
 from emporia.logging_config import (
     configure_logging, mark_expected, redact_tokens_in, request_id_ctx,
     request_info_ctx,
@@ -841,7 +840,7 @@ def record_payment(
     thread it from (all three routes that reach this function verify a
     payment via `_verify_and_confirm_payment()` first), so there is no
     legitimate caller left to silently default for, unlike
-    `record_settlement()` (session escrow's aggregate settlement has no
+    `record_settlement()` (a session's aggregate settlement has no
     single `PaymentRef` and stays out of scope this pass).
     """
     from emporia.payments import KNOWN_RAILS
@@ -972,7 +971,7 @@ def _atomic_str(v: Any) -> str | None:
 def record_settlement(settlement: dict[str, Any]) -> None:
     """`payer_id` (N7 review R1/R2) should be set for a room/Agora settlement — one
     row per payer, see join_room/subscribe_agora_topic — and left unset (NULL) for
-    a session's aggregate escrow row, which has no single payer. See
+    a session's aggregate settlement row, which has no single payer. See
     _caller_owns_settlement_row for how reads use this column.
 
     P1a-1 (R2): idempotency runs on `dedupe_key`, not `settlement_id` — a fresh
@@ -1999,10 +1998,9 @@ async def rate_limit(request: Request, call_next):
 # wire.MAX_CONTENT_BYTES — a legitimate request is one content field plus signature,
 # metadata and framing, and some routes (registration with identity claims, x402
 # payment payloads) carry more structure than a message does.
-# P19-7 (L2): env_int() over a raw int(os.getenv(...)) — the raw form crashes the
+# P19-7 (L2): the settings table over a raw int(os.getenv(...)) — the raw form crashes the
 # whole process at import time on a malformed value instead of falling back to
-# the default, and every other EMPORIA_* env var in this codebase already goes
-# through this module (see mcp_server.py).
+# the default (see relay_config.value).
 MAX_REQUEST_BYTES = relay_config.value("EMPORIA_MAX_REQUEST_BYTES")
 
 
@@ -2076,17 +2074,17 @@ def relay_data_bytes() -> int:
 
 def max_data_bytes() -> int:
     """EMPORIA_MAX_DATA_GB, default 40; 0 turns the cap off."""
-    return env_int("MAX_DATA_GB", 40) * 1024 ** 3
+    return relay_config.value("EMPORIA_MAX_DATA_GB") * 1024 ** 3
 
 
 def _daily_write_budget_bytes() -> int:
     """EMPORIA_DAILY_WRITE_MB_PER_AGENT, default 10: the hard cap on one account's content per UTC day."""
-    return env_int("DAILY_WRITE_MB_PER_AGENT", 10) * 1024 * 1024
+    return relay_config.value("EMPORIA_DAILY_WRITE_MB_PER_AGENT") * 1024 * 1024
 
 
 def _daily_write_warn_bytes() -> int:
     """EMPORIA_DAILY_WRITE_WARN_GB, default 2: every agent together, per UTC day. Names an event, refuses nothing."""
-    return env_int("DAILY_WRITE_WARN_GB", 2) * 1024 ** 3
+    return relay_config.value("EMPORIA_DAILY_WRITE_WARN_GB") * 1024 ** 3
 
 
 def _disk_reading() -> tuple[float, float]:
@@ -2110,8 +2108,9 @@ def min_free_disk_mb() -> int:
 
 
 def _require_disk_free() -> None:
-    """507 when the database's filesystem has less free than the floor (`min_free_disk_mb`: EMPORIA_MIN_FREE_DISK_MB,
-    by default the smaller of 15 GB and a fifth of the disk). 0 turns the check off. disk_usage is cached for ~10 s."""
+    """507 when the relay's data is over its cap (`max_data_bytes`: EMPORIA_MAX_DATA_GB; 0 turns that check off), or when the
+    database's filesystem has less free than the floor (`min_free_disk_mb`: EMPORIA_MIN_FREE_DISK_MB, by default the smaller of
+    15 GB and a fifth of the disk; 0 turns that check off). disk_usage is cached for ~10 s."""
     cap = max_data_bytes()
     if cap > 0 and relay_data_bytes() > cap * 0.8 and _DATA_CACHE[2] != _DATA_CACHE[0]:
         _DATA_CACHE[2] = _DATA_CACHE[0]       # once per measurement, not once per write
@@ -2174,7 +2173,7 @@ def _charge_write_bytes(caller: str | None, size: int) -> None:
     _require_disk_free()
     if not caller:
         return
-    day = datetime.now(UTC).strftime("%Y-%m-%d")
+    day = utc_day.day_of()
     seen_day, used = _DAILY_WRITE_BUDGET.get(caller, (day, 0))
     if seen_day != day:
         used = 0
@@ -2591,11 +2590,10 @@ def _network_of(ip: str | None) -> str:
     "" for a private or loopback address or when the hash cannot be made. `emporia relay remove --network-of NAME`
     and the quota speak the same hash, so an operator can follow one network from the log to the agents."""
     from emporia import operators
-    from emporia.routes import agents as agent_routes
     try:
         if not _LOG_SALT:
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                _LOG_SALT.append(agent_routes._network_salt(conn))
+                _LOG_SALT.append(relay_state.network_salt(conn))
         return operators.network_hash(ip, _LOG_SALT[0])
     except Exception:  # noqa: BLE001 - a log field never fails a request
         return ""
@@ -3397,34 +3395,7 @@ async def health(request: Request):
         # P139: lets `emporia doctor` tell a relay running older code than the
         # checkout (restart it) from one that is current.
         "schema_version": SCHEMA_VERSION,
-        # a move sent with an `attempt_key` is made once here: the same key again reads its receipt (move_attempt)
-        "attempt_keys": True,
-        # a player may hand it a drand round's signature (POST /sessions/{id}/round, `emporia:round-proof:v1`): a
-        # client sends that act only to a relay that says so (a 2.1.2 relay has no such route)
-        "round_proofs": True,
-        # 2.1.3 (B-DUE-3): a seat of a finished game may keep its own signed lapse (POST /sessions/{id}/lapse, `emporia:lapse:v1`)
-        # in the table's metadata, so a timeout of that seat reads "ok"; a client sends it only to a relay that says so
-        "lapses": True,
-        # 2.1.3 (B-DUE-5): a seat of a finished table of three or more seats may keep its signed timeout lapse for an act the
-        # rules name as missed by it (kept apart under `lapses3`); a client sends one only to a relay that says so
-        "lapse3": True,
-        # 2.1.3 (B-WITNESS-1): every signed act of a game that draws from the beacon (a move, a reveal, a leave, a
-        # closed-table confirmation, a round proof) may carry `witness` {prev, seen[, sights]}, and a leave of a running
-        # game and the confirmation and round proof are signed with it (`emporia.turn_witness`). A 2.1.2 relay refuses a
-        # payload key its game does not know, so a client sends a witness only where this is true: one flag, one meaning
-        "witness": True,
-        # a finished public game has a read-only page here, `GET /replay/{session_id}` (routes/replay.py): a client
-        # shows that address only for a relay that says so (a 2.1.2 relay has no such route)
-        "replay_pages": True,
-        # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
-        "settings_signing": True,
-        # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move
-        # is taken only while its due round is not published; an end on time stores that round's signature). A client
-        # signs the guard only for a relay that says so
-        "clock_rounds": True,
-        # B-WITNESS-9: true once every supported client signs a witness and a settings claim: a game that draws then takes
-        # no act without a witness and no create or join without a claim. False while a 2.1.2 client is supported.
-        "witness_required": compat.witness_required(),
+        **compat.capabilities(),
         # P291: what it runs beyond the core, the same field as on its card
         "relay_modules": _relay_modules(),
         # P276: DM content older than this many days is erased here (0: kept) — archive before then.
@@ -4093,7 +4064,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     reconciliation. This is a permanent product decision, not an
     oversight the cascade should eventually "finish": the response reports
     exactly how many of each were retained. The `settlements.session_id`
-    column is overloaded (session/room/topic escrow all key off it — see
+    column is overloaded (session, room and topic settlements all key off it — see
     docs/security-log.md's N4-R1) but the `sess_`/`room_`/`tpc_` id prefixes make a
     `WHERE session_id = ?` count on this table unambiguous.
 
