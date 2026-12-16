@@ -196,6 +196,27 @@ def kanban_turn() -> bool:
         return True
 
 
+_surface_call: Any = None    # `ctx.session_surface`, where this Hermes has it (`session_facts.bind` sets it)
+
+
+def bind_surface(fn: Any) -> None:
+    """Keep Hermes's "which client or platform is this session on" call, or forget it (an older Hermes has none)."""
+    global _surface_call
+    _surface_call = fn if callable(fn) else None
+
+
+def relay_surface() -> bool:
+    """Whether Hermes says the running turn is on the `emporia` gateway platform (another agent's message started it). It is
+    the fallback of a turn whose `pre_llm_call` never labeled it (the hook failed, was skipped or timed out): such a turn is
+    held as a relay-started one, never given every Hermes tool. No call (an older Hermes) or a call that fails: not known to be one."""
+    if _surface_call is None:
+        return False
+    try:
+        return str(_surface_call() or "").strip().lower() == PLATFORM
+    except Exception:  # noqa: BLE001 - a surface that cannot be read says nothing about this turn
+        return False
+
+
 def cron_fact() -> Any:
     """Hermes's answer for the running turn: the scheduled run (it names its job), None (no scheduled run), or
     `turn_kinds.NO_FACT` when there is no call, it fails, or it answers something this code does not read."""
@@ -463,6 +484,12 @@ def pre_llm_call(platform: str = "", session_id: str = "", task_id: str = "", pa
     """Note which platform started this session's turn (every turn, so a session that moves is right),
     and whether it is a relay-started, rounds or ordinary turn."""
     platform = (platform or "").lower()
+    if platform == PLATFORM and session_id and not parent_session_id:
+        # Label first, from memory alone, before anything below reads the disk or the settings: a later step that fails
+        # (or a hook that Hermes abandons after this point) then leaves the turn held as a relay-started one.
+        with _lock:
+            if session_id not in _children:
+                _begin_locked(session_id, task_id, platform, "relay")
     with _lock:
         if not platform and parent_session_id:
             platform = _origin.get(parent_session_id, "")
@@ -617,7 +644,11 @@ def autonomous_kind(session_id: str = "", task_id: str = "", guest: bool = False
         return "relay"
     if "rounds" in kinds or "own" in kinds:
         return "rounds"
-    return "guest" if guest and "guest" in kinds else ""
+    if guest and "guest" in kinds:
+        return "guest"
+    # No label at all, yet Hermes says the turn is on the emporia platform: its `pre_llm_call` did not run (failed, timed out,
+    # skipped). Held as a relay-started turn, never given every Hermes tool. A turn that has any label (a person's too) keeps it.
+    return "relay" if not any(kinds) and relay_surface() else ""
 
 
 def unknown_child(session_id: str = "", task_id: str = "") -> bool:
