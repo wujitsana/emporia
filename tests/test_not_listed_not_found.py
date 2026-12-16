@@ -155,3 +155,18 @@ def test_a_private_room_is_not_in_the_list_for_a_stranger(client):
     room = rooms_db.create_room(name="p", creator_id=owner, room_type="private", gate_type="invite", db_path=relay_state.DATABASE_PATH)
     assert room.room_id not in {r["room_id"] for r in client.get("/rooms?limit=200", headers=_as(stranger)).json()["rooms"]}
     assert room.room_id in {r["room_id"] for r in client.get("/rooms?limit=200", headers=_as(owner)).json()["rooms"]}
+
+
+def test_a_public_paid_topic_card_is_for_anyone_with_its_price_and_no_content(client):
+    owner, stranger = f"nl_o_{_tag()}", f"nl_s_{_tag()}"
+    for who in (owner, stranger):
+        _register(client, who)
+    paid, _ = _topic(owner, "public", "paid_invite", 700)
+    seed_post_row(owner, paid, "paid words", NOW)
+    for h in (_as(stranger), {}):
+        card = client.get(f"/agoras/topics/{paid}", headers=h)
+        assert card.status_code == 200, card.text
+        got = card.json()
+        assert got["card_only"] is True and got["entry_fee_cents"] == 700 and got["gate_type"] == "paid_invite"
+        assert "paid words" not in card.text
+        assert client.get(f"/agoras/topics/{paid}/posts", headers=h).status_code == 403

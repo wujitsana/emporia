@@ -505,8 +505,12 @@ export interface AgoraTopic {
   name: string;
   description: string;
   visibility: "public" | "private" | "restricted";
-  gate_type: "open" | "invite" | "paid_invite";
+  /** `paid` (item 8): a public topic that takes payment alone; older relays send the other three. */
+  gate_type: "open" | "invite" | "paid_invite" | "paid";
   entry_fee_cents: number;
+  access_duration_days?: number | null;
+  /** A paid topic's card seen by a viewer who has not paid. */
+  card_only?: boolean;
   creator_id: string;
   created_at: string;
   post_count: number;

@@ -8,7 +8,7 @@ import { roomsByActivity, activeText, removedLabel } from "../roomActivity";
 import type { StreamMessage } from "../threadModel";
 import { RoomChainBadge } from "../ui/RoomChainBadge";
 import { AdvertisedBadge, HostLine } from "../ui/Adverts";
-import { feeLabel } from "../advertFormat";
+import { PaidPane } from "../ui/PaidPane";
 import { RELAY, VIEWER_ID } from "../relayEnv";
 import { VIA_CONSOLE, consoleUrl, httpFetch } from "../transport";
 import { ViewStatus } from "../ui/ViewStatus";
@@ -232,21 +232,12 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
         <div className="e-split-main">
           <JoinableRooms rooms={openRooms} onOpen={setSelected} />
           <ViewStatus loading={loading} error={error} />
-          {selected?.card_only ? (
-            <Indent>
-              <Text>{cutName(selected.name)}</Text>
-              <Text className="e-dim">{selected.description}</Text>
-              <Text className="e-faint">
-                Paid room · {feeLabel(selected.entry_fee_cents, selected.currency)}
-                {selected.access_duration_days ? ` for ${selected.access_duration_days} days` : ""} ·{" "}
-                {selected.member_count ?? "?"} {selected.member_count === 1 ? "member" : "members"}{selected.encrypted ? " · sealed" : ""}
-              </Text>
-              <Text className="e-faint">
-                {selected.advertised ? "Its creator advertised it to other relays. " : ""}
-                Joining and paying happen on {selected.host || "this relay"}; its members and messages are for those
-                who have joined.
-              </Text>
-            </Indent>
+          {selected && (selected.card_only || (selected.gate_type === "paid" && (selected.members?.length ?? 0) === 0)) ? (
+            <PaidPane
+              kind="room" name={selected.name} description={selected.description} feeCents={selected.entry_fee_cents}
+              currency={selected.currency} days={selected.access_duration_days} count={selected.member_count}
+              encrypted={selected.encrypted} host={selected.host} advertised={selected.advertised}
+            />
           ) : selected ? (
             <ChatPane footer={
               <>
