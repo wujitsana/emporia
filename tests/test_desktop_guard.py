@@ -139,7 +139,9 @@ def test_the_opt_out_allows_it(monkeypatch):
 
 @pytest.mark.parametrize("tool,args", [("terminal", {"command": "ls", "device": "user"}),
                                        ("write_file", {"path": "a", "content": "b", "device": " User "}),
-                                       ("read_file", {"path": "a", "device": "USER"})])
+                                       ("read_file", {"path": "a", "device": "USER"}),
+                                       ("terminal", {"command": "ls", "device": "build-box"}),     # Hermes 1.0.5: a saved SSH machine
+                                       ("patch", {"path": "a", "device": "local"})])
 def test_a_call_on_the_persons_own_computer_is_refused_in_a_marked_session(tool, args):
     ids = {"session_id": "s1", "task_id": "s1"}
     assert dg.pre_tool_call(tool_name=tool, args=args, **ids) is None, "unmarked: allowed"
@@ -150,8 +152,8 @@ def test_a_call_on_the_persons_own_computer_is_refused_in_a_marked_session(tool,
     assert dg.pre_tool_call(tool_name=tool, args=args, session_id="other", task_id="other") is None
 
 
-@pytest.mark.parametrize("args", [{"command": "ls"}, {"command": "ls", "device": "local"}, {"command": "ls", "device": None},
-                                  {"command": "ls", "device": ""}, "ls", None])
+@pytest.mark.parametrize("args", [{"command": "ls"}, {"command": "ls", "device": "agent"}, {"command": "ls", "device": " Agent "},
+                                  {"command": "ls", "device": None}, {"command": "ls", "device": ""}, "ls", None])
 def test_other_devices_and_no_device_are_not_touched(args):
     _read()
     assert dg.pre_tool_call(tool_name="terminal", args=args, session_id="s1", task_id="s1") is None
@@ -725,7 +727,7 @@ def test_mcp_driver_servers_and_the_persons_list_are_desktop_control_in_a_marked
 def test_the_new_hooks_and_the_new_setting_are_declared_registered_and_a_persons():
     manifest = yaml.safe_load((PLUGIN / "plugin.yaml").read_text())
     init = (PLUGIN / "__init__.py").read_text()
-    for hook in ("post_compaction", "subagent_start", "subagent_stop"):
+    for hook in ("post_compaction", "subagent_start", "subagent_stop", "pre_background_review"):
         assert hook in manifest["provides_hooks"]
     assert 'ctx.register_hook("post_compaction", desktop_guard.post_compaction)' in init
     # the two sub-agent hooks are one composed handler each (desktop_guard, then relay_turn's standing): the pair is

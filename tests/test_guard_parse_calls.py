@@ -3,6 +3,7 @@ wrappers, paths and runner strings; local constants; defined names; stdin of a p
 program's words) and the bounds. A test of the reading, not of a rule: nothing is judged here."""
 from __future__ import annotations
 
+import gc as pygc
 import time
 
 import pytest
@@ -120,12 +121,19 @@ def test_the_source_holds_no_backquote_and_no_command_substitution_opener():
     ("pipes", lambda n: "echo a | " * (n // 9) + "sh"),
 ])
 def test_the_resolver_reads_in_linear_time(name, make):
-    def best(n):
+    def best(n):                 # the collector paused while it times (a long suite's heap made a gen-2 pass land in one size)
         took = []
-        for _ in range(3):
-            start = time.perf_counter()
-            gc.read(make(n))
-            took.append(time.perf_counter() - start)
+        was = pygc.isenabled()
+        pygc.collect()
+        pygc.disable()
+        try:
+            for _ in range(3):
+                start = time.perf_counter()
+                gc.read(make(n))
+                took.append(time.perf_counter() - start)
+        finally:
+            if was:
+                pygc.enable()
         return min(took)
     sizes = (25_000, 50_000, 100_000)
     took = [best(n) for n in sizes]

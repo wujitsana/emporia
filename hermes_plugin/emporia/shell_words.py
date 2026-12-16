@@ -17,6 +17,8 @@ a whole text; every bound is a count.
 
 from __future__ import annotations
 
+import re
+
 from typing import NamedTuple
 
 WILD = "\x00"                      # stands for an unknown piece inside a pattern
@@ -76,8 +78,18 @@ def _substituted(script) -> str | None:
         if len(script.items) != 1 or len(script.items[0].cmds) != 1:
             return None
         cmd = script.items[0].cmds[0]
-        if cmd.assigns or cmd.redirs:
+        if cmd.assigns:
             return None
+        if cmd.redirs:                     # a substitution of cat over a here-document or a here-string: the text it spells
+            red = cmd.redirs[0]
+            if len(cmd.redirs) != 1 or red.here is None or [literal(w) for w in cmd.words] != ["cat"]:
+                return None
+            if red.here.string is not None:
+                value = literal(red.here.string)
+                return value if value is not None and WILD not in value else None
+            if red.here.parts and any(p[0] in ("S", "V", "A") for p in red.here.parts):
+                return None                # an unquoted here-document with an expansion in it: not spelled
+            return red.here.body.rstrip("\n") if red.here.closed else None
         words = [literal(w) for w in cmd.words]
     except AttributeError:
         return None
@@ -137,6 +149,8 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
                 # every operator form (${H:?}, ${H:-d}, ${H#x}, ${H@Q}, ${!H}) names the home when the variable is set; only
                 # the length form ${#H} is a number (the parser marks it flag, the one operator part it makes)
                 items.append(("x", None) if rest and rest[0] == ("O", "flag") else ("a", spelled(homes[name])))
+            elif rest and (alts := _operate(name, rest, consts, homes, use_homes)) is not None:
+                items.append(("a", Value(_SPELLED if len(alts) == 1 else _FINITE, tuple(alts), ())))
             else:
                 items.append(("x", None))
         elif kind == "S" and (value := _substituted(part[1])) is not None:
@@ -144,6 +158,131 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
         else:                      # S, A, P, X, R, O: a value the text does not spell
             items.append(("x", None))
     return items
+
+
+#: The operators of ${name OP arg} the reading works out on a value the text spells, longest first (red-team 12-16: any operator
+#: on a local constant made it unknown, so k=<keys>; cat ${k%z} passed).
+_OPERATORS = (":-", ":=", ":+", ":?", "%%", "##", "//", "/#", "/%", ",,", "^^", "-", "=", "+", "?", "%", "#", "/", ",", "^", "@", ":")
+_SLICE = re.compile(r"^\s*(-?\d+)\s*(?::\s*(-?\d+)\s*)?$")
+
+
+def _glob_regex(pattern: str) -> str:
+    """A bash pattern (WILD and * any run, ? one character) as a regular expression body."""
+    out = []
+    for c in pattern:
+        out.append(".*" if c in ("*", WILD) else "." if c == "?" else re.escape(c))
+    return "".join(out)
+
+
+def _remove(value: str, op: str, pattern: str) -> str:
+    rx = re.compile(_glob_regex(pattern), re.S)
+    if op in ("#", "##"):
+        ends = range(len(value) + 1) if op == "#" else range(len(value), -1, -1)
+        return next((value[e:] for e in ends if rx.fullmatch(value[:e])), value)
+    starts = range(len(value), -1, -1) if op == "%" else range(len(value) + 1)
+    return next((value[:s] for s in starts if rx.fullmatch(value[s:])), value)
+
+
+def _replace(value: str, op: str, arg: str) -> str:
+    pat, _, rep = arg.partition("/")
+    pat, rep = pat.replace("\x01", "/"), rep.replace("\x01", "/")
+    if not pat:
+        return value
+    body = _glob_regex(pat)
+    rx = re.compile(("^" if op == "/#" else "") + "(?:" + body + ")" + ("$" if op == "/%" else ""), re.S)
+    return rx.sub(lambda _m: rep, value, count=0 if op == "//" else 1)
+
+
+class _Parts(NamedTuple):
+    """A word made of parts (the argument of an operator), read as resolve reads a parsed word."""
+    parts: list
+
+
+def _split_replace(parts: list, consts: dict, homes: dict, use_homes: bool) -> tuple:
+    """The pattern and the replacement of ${name/PAT/REP}: split at the first slash no quote or backslash protects (a quoted
+    slash, ${x//\\// }, belongs to the pattern). Each side's strings; (None, None) when a side is not spelled."""
+    left: list = []
+    right: list | None = None
+    for part in parts:
+        if right is None and part[0] == "T" and "/" in part[1]:
+            before, _, after = part[1].partition("/")
+            left += [("T", before)] if before else []
+            right = [("T", after)] if after else []
+        elif right is None:
+            left.append(part)
+        else:
+            right.append(part)
+    sides = []
+    for side in (left, right or []):
+        v = resolve(_Parts(side), consts, homes, use_homes) if side else Value(_SPELLED, ("",), ())
+        if not v.known:
+            return None, None
+        sides.append([s.replace("/", "\x01") for s in v.texts])
+    return sides[0], sides[1]
+
+
+def _operate(name: str, rest: list, consts: dict, homes: dict, use_homes: bool) -> list[str] | None:
+    """The strings ${name OP arg} can be (WILD for an unknown piece), or None when the reading does not work it out."""
+    def base_of(n):
+        if n in consts:
+            return list(consts[n])
+        if use_homes and n in homes:
+            return [homes[n]]
+        return None
+    if rest == [("O", "indirect")]:                   # ${!n}: the variable n names
+        names = base_of(name)
+        if names and len(names) == 1 and re.fullmatch(r"[A-Za-z_]\w*", names[0]):
+            return base_of(names[0])
+        return None
+    if not rest or rest[0][0] != "T":
+        return None
+    head = rest[0][1]
+    op = next((o for o in _OPERATORS if head.startswith(o)), None)
+    if op is None:
+        return None
+    arg_word = _Parts([("T", head[len(op):])] + list(rest[1:])) if head[len(op):] else _Parts(list(rest[1:]))
+    arg = resolve(arg_word, consts, homes, use_homes) if arg_word.parts else Value(_SPELLED, ("",), ())
+    args = list(arg.texts) if arg.known else list(arg.patterns)
+    base = base_of(name)
+    out: list[str] = []
+    if op in (":-", ":=", "-", "="):
+        if base is None:
+            out = [WILD, *args]                          # set to something not known, or not set: the default
+        else:
+            for b in base:
+                out += args if (b == "" and op.startswith(":")) else [b]
+    elif op in (":+", "+"):
+        out = ["", *args] if base is None else [x for b in base for x in (args if (b != "" or op == "+") else [""])]
+    elif base is None:
+        return None
+    elif op in (":?", "?"):
+        out = base
+    elif op in ("%", "%%", "#", "##"):
+        out = [_remove(b, op, a) for b in base for a in args]
+    elif op in ("/", "//", "/#", "/%"):
+        pat, rep = _split_replace([("T", head[len(op):])] + list(rest[1:]), consts, homes, use_homes)
+        if pat is None:
+            return None
+        out = [_replace(b, op, pa + "/" + r) for b in base for pa in pat for r in rep]
+    elif op in (",,", "^^", ",", "^") and args == [""]:
+        f = {",,": str.lower, "^^": str.upper, ",": lambda s: s[:1].lower() + s[1:], "^": lambda s: s[:1].upper() + s[1:]}[op]
+        out = [f(b) for b in base]
+    elif op == "@" and args and args[0] in ("U", "L", "u", "E", "Q"):
+        f = {"U": str.upper, "L": str.lower, "u": lambda s: s[:1].upper() + s[1:], "E": lambda s: s, "Q": lambda s: "'" + s + "'"}[args[0]]
+        out = [f(b) for b in base]
+    elif op == ":" and len(args) == 1 and (m := _SLICE.match(args[0])):
+        start, length = int(m.group(1)), m.group(2)
+        for b in base:
+            s = start if start >= 0 else max(len(b) + start, 0)
+            if length is None:
+                out.append(b[s:])
+            else:
+                n = int(length)
+                out.append(b[s:s + n] if n >= 0 else b[s:len(b) + n])
+    else:
+        return None
+    out = list(dict.fromkeys(out))
+    return out[:MAX_ALTERNATIVES] if out else None
 
 
 def _find_brace(items: list, start: int) -> tuple[int, int, list[int]] | None:
@@ -325,8 +464,25 @@ def resolve(word, consts: dict | None = None, homes: dict | None = None, use_hom
         items = [("x", None) if it in (("u", "{"), ("u", "}")) else it for it in items]   # quadratic): each brace is an unknown piece
     expanded = _expand(items)
     if expanded is None:
-        pieces = [it for it in items if it != ("u", "{") and it != ("u", "}")]
-        text, _ = _flatten(pieces)
+        # too many to list: each brace group is one unknown piece, the rest of the word stays (red-team 12-16: a brace of 70 names
+        # made <home>/.hermes/{x0,...,keys}/a unknown as a whole)
+        pieces, i = [], 0
+        while i < len(items):
+            found = _find_brace(items, i)
+            if found is None:
+                pieces.extend(items[i:])
+                break
+            open_at, close_at, _commas = found
+            pieces.extend(items[i:open_at])
+            pieces.append(("x", None))
+            i = close_at + 1
+        flat: list = []
+        for it in pieces:                                # a value in it: its one string, or an unknown piece when it has several
+            if it[0] == "a":
+                flat.extend([("q", c) for c in it[1].texts[0]] if len(it[1].texts) == 1 else [("x", None)])
+            else:
+                flat.append(it)
+        text, _ = _flatten(flat)
         return unspelled(text if WILD in text else WILD)
     texts: list[str] = []
     patterns: list[str] = []

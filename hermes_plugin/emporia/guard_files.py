@@ -117,7 +117,7 @@ def _run_findings(reading, text: str, homes: dict | None, workdir: str) -> list:
     out += gs.setting_rule(calls, reading.python, text, gr.mode_of) + gs.internals_rule(reading.python, reading.flags, text)
     out += gs.runtime_rule(calls, reading.python, text) + gs.relay_rule(calls, text) + gs.dispatch_rule(reading.python, text)
     out += gs.jobs_rule(calls, text)
-    if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed"} or any(
+    if reading.flags & {"text", "total", "words", "calls", "nested", "depth", "candidates", "unclosed", "opaque"} or any(
             f.startswith("py-") and f not in ("py-syntax",) for f in reading.flags):
         out.append(v.found(v.ASK, "guard.unread", f"emporia-unread-{v.digest_text(text[:4096])}", "a text the guard could not read to its end"))
     return out

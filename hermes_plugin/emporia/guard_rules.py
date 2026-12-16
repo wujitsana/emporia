@@ -349,6 +349,7 @@ def _argv_words(call, cap: int = 64) -> list:
         else:
             lead = val.patterns[0] if val.patterns else ""
             options = ["-" + UNKNOWN if lead.startswith("-") else UNKNOWN]
+            options += [p for p in val.patterns if sw.WILD not in p][:8]      # ${zz:-wake}: not known, or the spelled default
         out = [row + [o] for row in out for o in options]
         if len(out) > cap:
             return [[(x.text if x.spelled else UNKNOWN) for x in call.pargv]]
@@ -498,6 +499,17 @@ def _names_the_cli(text: str, pattern: str = "") -> bool:
         and any(c != sw.WILD for c in pattern)
 
 
+_PERSON_LINES: list = []
+
+
+def _person_only_line(text: str) -> bool:
+    """Whether a text spells `emporia COMMAND ACTION` of a person-only row anywhere (quotes and blanks between the words allowed)."""
+    if not _PERSON_LINES:
+        alts = "|".join(re.escape(c) + r"[\s'\"]+(?:" + "|".join(re.escape(a) for a in acts) + r")\b" for c, acts in rows.PERSON_ONLY)
+        _PERSON_LINES.append(re.compile(r"\bemporia[\s'\"]+(?:" + alts + ")"))
+    return bool(_PERSON_LINES[0].search((text or "")[:sw.MAX_WORD * 64]))
+
+
 def unknown_program_rule(calls, text: str = "") -> list:
     """An unknown program ($E rounds on, $H config set ...) whose spelled argv hits a row of Emporia's CLI is an ask: the
     program may be the CLI under another name. The argv is read as the CLI's own (its first word is the command)."""
@@ -506,9 +518,14 @@ def unknown_program_rule(calls, text: str = "") -> list:
     under = recorded().get("under", {})
     out: list = []
     for call in calls:
-        if call.program or call.kind != "unknown" or not call.pargv:
+        if call.program or call.kind != "unknown":
             continue
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
+        if not call.pargv:
+            if _person_only_line(text):
+                # $c, with $c past what the reading follows, in a text that spells a person-only line: that line may be what runs
+                out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
+            continue
         named = _names_the_cli(text or shown, call.pattern)       # a $VAR-led line is the CLI only where the text names it ($DOCKER stop signer)
         for words in _argv_words(call):
             read = tree.read(words, from_root)

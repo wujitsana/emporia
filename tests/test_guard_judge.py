@@ -188,7 +188,7 @@ def test_ordinary_work_the_same_readings_could_catch_passes(args):
 # -- find hands its -exec command, and the xargs it feeds, the files its patterns pick ------------------------------------------
 @pytest.mark.parametrize("text", [
     "find / -path '*/keys/*' -exec cat {} +",
-    "find / -path '*/keys/*' -exec head {} \;",
+    "find / -path '*/keys/*' -exec head {} \\;",
     "find / -wholename '*/keys/*' -exec cat {} +",
     "find / -ipath '*/KEYS/*' -exec cat {} +",
     "find / -regex '.*/keys/.*' -exec cat {} +",
@@ -208,7 +208,7 @@ def test_a_find_that_reads_the_files_its_patterns_pick_is_judged_on_them(text):
 
 @pytest.mark.parametrize("text", [
     "find . -type f -exec wc -l {} +",
-    "find . -name '.env' -exec cat {} \;",                        # a project's own .env, as `cat .env` there
+    "find . -name '.env' -exec cat {} \\;",                        # a project's own .env, as `cat .env` there
     "find src -name '*.py' -exec grep -n foo {} +",
     "find . -name '*.py' | xargs grep -n foo",
     "find . -type f | xargs wc -l",

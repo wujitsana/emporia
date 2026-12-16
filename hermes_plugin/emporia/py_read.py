@@ -22,6 +22,7 @@ Bounds are counts: source size, nodes walked, nodes in one string value. Self-co
 from __future__ import annotations
 
 import ast
+import sys
 import warnings
 from typing import NamedTuple
 
@@ -95,6 +96,29 @@ KEY_MODULES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_re
 KEY_LOADERS = frozenset(("generate_or_load_keypair", "evm_signer", "solana_signer", "load_key", "load_keypair", "load_private_key"))
 
 
+#: Calls whose result is text the code does not spell: decoders, decompressors, a download's body.
+_DECODERS = ("b64decode", "b32decode", "b16decode", "a85decode", "b85decode", "urlsafe_b64decode", "decodebytes", "decompress", "fromhex",
+             "unhexlify", "a2b_base64", "a2b_hex", "loads", "urlopen", "read", "get", "decode")
+
+
+def _decoded(node: ast.AST, aliases: dict) -> bool:
+    """Whether an expression runs a decoder or a download (base64.b64decode(...), zlib.decompress(...), urlopen(u).read())."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call):
+            name = _dotted(sub.func, aliases) or (sub.func.attr if isinstance(sub.func, ast.Attribute) else "")
+            last = name.rsplit(".", 1)[-1]
+            if last in _DECODERS and (last not in ("read", "get", "decode", "loads") or name.split(".")[0] in (
+                    "base64", "codecs", "zlib", "gzip", "bz2", "lzma", "binascii", "marshal", "pickle", "urllib", "requests", "httpx")):
+                return True
+    return False
+
+
+def _emporia_code_dir(path: str) -> bool:
+    """A folder that holds Emporia's modules: the plugin's folder (.../emporia) or a source folder with the package (.../src)."""
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    return bool(parts) and (parts[-1] == "emporia" or (parts[-1] == "src" and "emporia" in parts) or "emporia" in parts[-2:])
+
+
 def _dotted(node: ast.AST, aliases: dict) -> str | None:
     """The dotted name an attribute chain stands for, its first name resolved through the imports (None for anything else)."""
     names: list[str] = []
@@ -124,6 +148,7 @@ class _Reader:
         self.consts: dict[str, str] = {}
         self.lists: dict[str, list[str]] = {}
         self.assigned: set[str] = set()
+        self.emporia_path = False                                  # a folder of Emporia's own modules is on the import path
 
     # -- string values
     def value(self, node: ast.AST, budget: list | None = None) -> str | None:
@@ -180,8 +205,30 @@ class _Reader:
             if base in ("os.environ", "environ"):
                 key = self.value(node.slice, budget)
                 return self.homes.get(key, WILD) if key else WILD
-            return None
+            return self._sliced(node, budget)
         return None
+
+    def _sliced(self, node: ast.Subscript, budget: list) -> str | None:
+        """A slice or an index of a string the code spells, a step of minus one too (red-team 12-16: a path spelled backward passed)."""
+        text = self.value(node.value, budget)
+        if text is None:
+            return None
+        def number(n):
+            if n is None:
+                return None
+            if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub) and isinstance(n.operand, ast.Constant):
+                n = ast.Constant(-n.operand.value)
+            return n.value if isinstance(n, ast.Constant) and type(n.value) is int else False
+        if WILD in text:
+            return WILD
+        sl = node.slice
+        if isinstance(sl, ast.Slice):
+            parts = [number(sl.lower), number(sl.upper), number(sl.step)]
+            if False in parts or parts[2] == 0:
+                return WILD
+            return text[parts[0]:parts[1]:parts[2]]
+        k = number(sl)
+        return text[k] if k is not False and k is not None and -len(text) <= k < len(text) else WILD
 
     def _piece(self, node: ast.AST, budget: list) -> str:
         if isinstance(node, ast.Constant):
@@ -367,12 +414,50 @@ class _Reader:
                 if listed is not None:
                     self.lists[name] = listed
             self.assigned.add(name)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id in self.lists:
+            more = self.strings_list(node.value) if isinstance(node.op, ast.Add) else None
+            self.lists[node.target.id] = self.lists[node.target.id] + (more if more is not None else [WILD])
+        elif isinstance(node, ast.Assign) and any(isinstance(x, ast.Subscript) and isinstance(x.value, ast.Name) and x.value.id in self.lists
+                                                  for x in node.targets):
+            for x in node.targets:                                     # a[0] = 'emporia': the list is no longer the one spelled
+                if isinstance(x, ast.Subscript) and isinstance(x.value, ast.Name):
+                    self.lists[x.value.id] = [WILD] * max(1, len(self.lists.get(x.value.id, [])))
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            self._declare_call(node.value)
         elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For)):
             if isinstance(node, ast.For):
                 self._bind_loop(node)
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, ast.stmt):
                     self._declare(child)
+
+    def _declare_call(self, call: ast.Call) -> None:
+        """A statement that is a call and changes what later lines mean: a list grown in place (append, extend, insert: a runner
+        handed the list later runs the grown one), a folder of Emporia's code put on the import path (then a bare import of one of
+        its modules loads Emporia's code)."""
+        func = call.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in self.lists:
+            items = self.lists[func.value.id]
+            if func.attr == "append" and call.args:
+                v = self.value(call.args[0])
+                self.lists[func.value.id] = items + [WILD if v is None else v]
+            elif func.attr == "extend" and call.args:
+                more = self.strings_list(call.args[0])
+                self.lists[func.value.id] = items + (more if more is not None else [WILD])
+            elif func.attr == "insert" and len(call.args) == 2:
+                v, at = self.value(call.args[1]), call.args[0]
+                k = at.value if isinstance(at, ast.Constant) and type(at.value) is int else len(items)
+                grown = list(items)
+                grown.insert(k, WILD if v is None else v)
+                self.lists[func.value.id] = grown
+            elif func.attr not in ("copy", "count", "index"):
+                self.lists[func.value.id] = [WILD] * max(1, len(items))     # pop, remove, sort, clear...: not followed
+            return
+        name = _dotted(func, self.aliases) or ""
+        if name in ("sys.path.insert", "sys.path.append", "site.addsitedir") and call.args:
+            v = self.value(call.args[-1])
+            if v is not None and _emporia_code_dir(v):
+                self.emporia_path = True
 
     def _bind_loop(self, node: ast.For) -> None:
         """for p in glob.glob(PATTERN): p stands for a name of that shape (the pattern text, whose * is any); for f in os.listdir(D): f is
@@ -393,6 +478,9 @@ class _Reader:
 
     def _import_fact(self, node: ast.AST) -> None:
         names = [a.name for a in node.names] if isinstance(node, ast.Import) else [f"{node.module or ''}.{a.name}" for a in node.names]
+        if self.emporia_path:                                      # its modules import by their bare names: agent_wallet is emporia's
+            names = [n if n.lower().startswith("emporia") or n.split(".")[0] in sys.stdlib_module_names else "emporia." + n.lstrip(".")
+                     for n in names]
         for n in names:
             low = n.lower()
             if low.startswith("emporia") and low.rsplit(".", 1)[-1] in KEY_LOADERS:
@@ -450,6 +538,8 @@ class _Reader:
             return self._subprocess(args, shell_kw, node, line)
         if name in _ARGV_CALLS or method == "argv" or (name or "").startswith(_EXEC_PREFIX):
             return self._argv_runner(args, name or "", line)
+        if name in _PY_EXEC and args and _decoded(args[0], self.aliases):
+            self.out.flags.add("opaque")                          # exec(base64.b64decode(...)): a text nobody reading the code can see
         if name in _PY_EXEC and args:
             v = self.value(args[0])
             if v is None:

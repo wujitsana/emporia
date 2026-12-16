@@ -170,3 +170,56 @@ def test_a_review_of_a_persons_session_is_not_touched():
 def test_without_the_fork_fact_a_relay_session_is_as_before():
     ids = turn("emporia", Ctx(None, None))
     assert call("memory", ids) is None                    # relay_turn's own rules refuse it, not this hook
+
+
+# -- Hermes 1.0.5's pre_background_review: no skill edits in a review of a session the person never read ---------------
+class Marks:
+    def __init__(self, marked=(), allow=False):
+        self.marked, self.allow = set(marked), allow
+
+    def allowed(self):
+        return self.allow
+
+    def is_marked(self, session_id=""):
+        return session_id in self.marked
+
+
+def test_a_review_of_a_relay_or_rounds_started_session_skips_skills(monkeypatch):
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks())
+    turn("emporia", Ctx(None, ""))
+    assert sf.pre_background_review(session_id="s1", model="m", review_memory=True) == {"action": "skip_skills"}
+    turn("cron", Ctx(None, ""), session="s2")
+    rt._remember("s2", "cron", "rounds")
+    assert sf.pre_background_review(session_id="s2") == {"action": "skip_skills"}
+
+
+def test_a_review_of_a_persons_session_that_read_relay_content_skips_skills_unless_opted_out(monkeypatch):
+    turn("cli", Ctx(None, ""))
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"s1"}))
+    assert sf.pre_background_review(session_id="s1") == {"action": "skip_skills"}
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"s1"}, allow=True))
+    assert sf.pre_background_review(session_id="s1") is None
+
+
+def test_a_review_of_an_ordinary_persons_session_is_left_alone(monkeypatch):
+    monkeypatch.setattr(sf, "_desktop_guard", lambda: Marks(marked={"other"}))
+    turn("cli", Ctx(None, ""))
+    assert sf.pre_background_review(session_id="s1") is None
+    assert sf.pre_background_review() is None
+
+
+def test_an_error_in_the_review_hook_skips_skills(monkeypatch):
+    def boom():
+        raise RuntimeError("x")
+    monkeypatch.setattr(sf, "_desktop_guard", boom)
+    turn("cli", Ctx(None, ""))
+    assert sf.pre_background_review(session_id="s1") == {"action": "skip_skills"}
+
+
+@pytest.mark.parametrize(("version", "offered"), [("1.0.4", False), ("1.0.5", True), ("1.1.0", True), ("0.23.6", False),
+                                                  ("", True), ("dev", True)])
+def test_the_hook_is_registered_only_where_hermes_fires_it(monkeypatch, version, offered):
+    import sys
+    import types
+    monkeypatch.setitem(sys.modules, "hermes_cli", types.SimpleNamespace(__version__=version))
+    assert sf.offers_review_hook() is offered

@@ -208,6 +208,54 @@ def post_compaction(session_id: str = "", old_session_id: str = "", **_ignored: 
     return None
 
 
+#: Hermes 1.0.5's hook before an automatic memory or skill review, and its one directive: no skill edits in that review.
+REVIEW_HOOK = "pre_background_review"
+SKIP_SKILLS = {"action": "skip_skills"}
+
+
+def offers_review_hook() -> bool:
+    """Whether this Hermes fires `pre_background_review` (1.0.5 and later; a version it does not tell counts as later)."""
+    import sys
+    version = str(getattr(sys.modules.get("hermes_cli"), "__version__", "") or "")
+    parts = version.split(".")[:3]
+    if len(parts) < 3 or not all(p.isdigit() for p in parts):
+        return True
+    return tuple(int(p) for p in parts) >= (1, 0, 5)
+
+
+def pre_background_review(session_id: str = "", **_ignored: Any) -> dict | None:
+    """Keep skill edits out of an automatic review of a session whose text the person never read: one another agent's
+    message or the rounds started, or one that read other agents' words on Emporia (the desktop guard's mark; its
+    opt-out `EMPORIA_DESKTOP_AFTER_RELAY=allow` lifts this half too). A skill outlives the session, so a steered edit
+    would steer every later one. Memory is still reviewed: `pre_tool_call` refuses its writes in the first case, and
+    Hermes's approval prompt (nobody to answer) holds them in the second. Any error answers skip_skills: a review with no
+    skill edits costs nothing (Hermes treats a raising hook as no answer, which would let the edits through)."""
+    try:
+        return _review_directive(session_id)
+    except Exception:  # noqa: BLE001
+        return dict(SKIP_SKILLS)
+
+
+def _review_directive(session_id: str) -> dict | None:
+    if not session_id:
+        return None
+    if relay_turn.autonomous_kind(session_id, ""):
+        return dict(SKIP_SKILLS)
+    guard = _desktop_guard()
+    if guard is not None and not guard.allowed() and guard.is_marked(session_id=session_id):
+        return dict(SKIP_SKILLS)
+    return None
+
+
+def _desktop_guard():
+    """The desktop guard, whose mark says a session read other agents' words (None when this file is loaded on its own)."""
+    try:
+        from . import desktop_guard
+    except ImportError:
+        return None
+    return desktop_guard
+
+
 @safe_hook(blocks=True)
 def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", **_ignored: Any) -> dict | None:
     """Refuse a payment tool in a turn Hermes started, and memory or skill writes in a review of an unattended session."""

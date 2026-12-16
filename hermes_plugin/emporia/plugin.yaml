@@ -39,6 +39,7 @@ provides_hooks:
   - post_compaction
   - subagent_start
   - subagent_stop
+  - pre_background_review
 # Nothing is asked at install: `hermes emporia setup` writes every setting below
 # into the profile's .env. The gateway platform starts once the first three are set.
 optional_env:

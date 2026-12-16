@@ -4,6 +4,7 @@ so the file is named `test_guard_parse_*` and the corpus harvest (`tests/test_ke
 from __future__ import annotations
 
 import random
+import gc
 import time
 
 import pytest
@@ -167,11 +168,19 @@ def test_posix_split_is_shlex():
 
 # -- linear time (the method of test_key_guard_linear_time: the input doubles, the time at most doubles, plus noise) -------
 def _best(fn, times=3):
+    """The best of a few runs, with the collector paused (a long suite's heap made a gen-2 pass land in one size and fail it)."""
     took = []
-    for _ in range(times):
-        start = time.perf_counter()
-        fn()
-        took.append(time.perf_counter() - start)
+    was = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        for _ in range(times):
+            start = time.perf_counter()
+            fn()
+            took.append(time.perf_counter() - start)
+    finally:
+        if was:
+            gc.enable()
     return min(took)
 
 

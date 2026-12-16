@@ -55,6 +55,7 @@ def test_register_adds_the_pattern_and_no_hook_tool_or_capability():
         def turn_client(self): return None
         def session_viewers(self): return None
         def session_source(self): return None
+        session_surface = None                    # read by session_facts.bind (getattr with a default)
         current_cron_execution = None
         def __getattr__(self, name):
             raise AssertionError(f"register() used ctx.{name}")

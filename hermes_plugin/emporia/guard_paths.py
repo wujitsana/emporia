@@ -307,7 +307,11 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     unknown leading piece ($X/config.yaml) is judged by the end of the word."""
     glob = text.replace(WILD, "*")
     if not any(c not in "*?[]/" for c in glob) and (not workdir.startswith("/") or "/" in glob.strip("/")):       # $X, $A/$B: nothing is known of it, nothing can be said
-        return []                                                                  # (in a known folder a bare * names what lies in it)
+        if workdir.startswith("/") and not glob.startswith("/"):                   # (in a known folder a bare * names what lies in it)
+            # */* in a known folder: the names below it, part by part (red-team 12-16: cd <home>/.hermes; cat */* passed)
+            pcomps = components(_fold(glob), "/" + "/".join(components(workdir)))
+            return [h for h in _by_components(pcomps, homes) if h.how != "above"]
+        return []
     folded = _fold(glob)
     if len(folded) > 1 and folded.endswith("/"):
         folded = folded.rstrip("/") or "/"                  # pause.jso?/ names what pause.jso? names: the slash only says "a folder"
@@ -330,6 +334,9 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
                 hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
             elif folder and probe.startswith("/") and _inside_folder(probe, absolute):
                 hits.append(Hit(place, "glob"))           # /h/plugin-data/emporia/pause.jso?: a name inside the folder, part by part
+            elif folder and place in ("keys", "secrets") and len(pcomps := [c for c in probe.split("/") if c]) >= 2 and \
+                    not _all_wild(pcomps[-2]) and not _is_glob(pcomps[-2]) and fnmatch.fnmatchcase(path + "/" + pcomps[-1], probe):
+                hits.append(Hit(place, "glob"))           # $X/keys/a: a file in a folder spelled as the keys folder is (ls $X/keys already was)
             for k in range(1, len(absolute)):
                 if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
                     hits.append(Hit(place, "above"))

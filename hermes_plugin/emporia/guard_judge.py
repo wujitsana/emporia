@@ -302,6 +302,49 @@ def _runtime_text(args: dict) -> str:
     return " ".join(t for k in ("command", "cmd", "code", "script") for t in strings(args.get(k)))
 
 
+#: A literal path in a text: absolute or under ~, up to a character that ends a shell or Python word.
+_LITERAL_PATH = re.compile(r"(?<![\w.~-])~?/[^\s'\"" + sa.TICK + r";|&<>()\[\]{},=$\\]+")
+MAX_LITERALS = 400
+
+
+def _consumed_texts(reading) -> str:
+    """Every spelled text the calls and Python facts of a reading carry (words, redirect targets, here-text, fact values), joined."""
+    parts: list[str] = []
+    for call in reading.calls:
+        for val in (*call.argv, *call.pargv):
+            parts += [*val.texts, *val.patterns]
+        for red in call.redirs:
+            for val in (red.target, red.ptarget):
+                if val is not None:
+                    parts += [*val.texts, *val.patterns]
+    for r in reading.python:
+        parts += [f.value for f in r.facts if f.value]
+    return "\x01".join(parts)
+
+
+def _literal_reach(reading, text: str, ctx: Context) -> list:
+    """The backstop under the parser (red-team 12-16): a literal path in the text that names an agent's keys or a Hermes secrets file,
+    and that no call or Python fact the parser read carries, is refused. It stands where a value went somewhere the reading does not
+    follow (an array, ${k%z}, a nameref, an assignment inside if or a function, a list in Python, a chdir then a relative open); the
+    text spells the place, so the call is judged as reaching it, as the old text guard did."""
+    found = _LITERAL_PATH.findall(text[:sa.MAX_TEXT])[:MAX_LITERALS]
+    if not found:
+        return []
+    consumed = None
+    out: list = []
+    for tok in dict.fromkeys(found):
+        hits = [h.place for h in gp.names(sw.Value("spelled", (tok,), ()), ctx.homes, (), ctx.workdir)
+                if h.place in ("keys", "secrets") and h.how != "above"]          # (a folder above the keys, a profile home, is no reach)
+        if not hits:
+            continue
+        if consumed is None:
+            consumed = _consumed_texts(reading)
+        if tok in consumed:
+            continue                                   # the parser read the call that carries it: its own verdict stands
+        out.append(v.found(BLOCK, "keys.read" if "keys" in hits else "secrets.read", shown=tok))
+    return out
+
+
 def _over_keys(text: str) -> bool:
     """Whether a text too long to read spells the keys folder (a plain substring look, once)."""
     plain = re.sub(r"[\\'\"]", "", text)
@@ -323,6 +366,7 @@ def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bo
     for r in reading.python:
         out += _link_python(r, ctx)
     out += _home_walk(reading, text)
+    out += _literal_reach(reading, text, ctx)
     out += _made_then_run(reading, ctx)
     if text.count("(") and not reading.python and len(text) < 100_000 and _is_python(text):      # a command that is Python code (import os; ...): read as code too
         out += _python_text(ctx, text)
@@ -378,6 +422,7 @@ def _python_text(ctx: Context, code: str) -> list:
     out += _data_words(reading, code, ctx)
     out += _written_bodies(reading, ctx)
     out += _python_made_then_run(reading, ctx)
+    out += _literal_reach(reading, code, ctx)
     out += _link_rule(reading.calls, ctx)
     for r in reading.python:
         out += _link_python(r, ctx)

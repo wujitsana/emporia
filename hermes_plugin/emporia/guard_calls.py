@@ -56,6 +56,7 @@ MAX_CANDIDATES = 256              # embedded-scan candidates of one call
 MAX_CANDIDATE_WORDS = 64          # words read after a candidate
 MAX_LOCAL_NAMES = 64              # local constants
 MAX_LOCAL_VALUES = 8              # values of one constant
+MAX_LOOP_VALUES = 64              # values of a for list (each is read; a list past it leaves the variable unknown)
 MAX_ALIAS_DEPTH = 4
 MAX_WRAP_DEPTH = 16               # wrappers inside wrappers
 MAX_VARIANTS = 256                # argv variants of one call
@@ -182,7 +183,7 @@ class Reading:
 
 class Scope:
     """What the walk knows at one point: local constants, the working folder chain, defined names. Copied for a subshell."""
-    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported", "feed", "bodies", "positional")
+    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported", "feed", "bodies", "positional", "arrays")
 
     def __init__(self) -> None:
         self.consts: dict[str, tuple[str, ...]] = {}
@@ -193,11 +194,12 @@ class Scope:
         self.feed: str | None = None                  # the text a pipe hands the compound command being walked ('ls P | while read f')
         self.bodies: dict[str, tuple] = {}            # a function's body, read again where it is called with its words
         self.positional: tuple[str, ...] | None = None    # $@ when the text spells it (set -- a b; a function's call words)
+        self.arrays: dict[str, tuple[str, ...]] = {}  # a=(x y z) with every item spelled: "${a[@]}" is those words
 
     def copy(self) -> Scope:
         c = Scope()
         c.consts, c.cwd, c.funcs, c.aliases, c.exported = dict(self.consts), list(self.cwd), set(self.funcs), dict(self.aliases), set(self.exported)
-        c.feed, c.bodies, c.positional = self.feed, dict(self.bodies), self.positional
+        c.feed, c.bodies, c.positional, c.arrays = self.feed, dict(self.bodies), self.positional, dict(self.arrays)
         return c
 
 
@@ -226,15 +228,31 @@ def _split_ifs(words: list, consts: dict | None = None) -> list:
         got = getattr(got, "texts", got)
         return got[0] if isinstance(got, (tuple, list)) and len(got) == 1 and isinstance(got[0], str) else None
 
-    seps = one("IFS") or ""
-    seps = "".join(c for c in seps if not c.isspace())
+    # the shell splits an unquoted expansion's value at IFS's characters, white space by default (red-team 12-16: x="wallet backup";
+    # emporia $x was read as one word, so emporia wallet backup passed)
+    seps = one("IFS") if consts and "IFS" in consts else " \t\n"
+    seps = seps or ""
+
+    def text_of(p):
+        if p[0] == "S":                                 # a spelled substitution, unquoted: its printed words are fields too
+            got = sw._substituted(p[1])
+            return got if got and sw.WILD not in got else None
+        if p[1] == "IFS":
+            return None
+        if not p[3]:
+            return one(p[1])
+        alts = sw._operate(p[1], p[3], consts or {}, {}, False) if consts else None
+        return alts[0] if alts and len(alts) == 1 and sw.WILD not in alts[0] else None
 
     def splits(p) -> bool:
-        if p[0] != "V" or p[2] or p[3]:
+        if p[0] not in ("V", "S") or p[2]:
             return False
-        if p[1] == "IFS":
+        if p[0] == "S":
+            value = text_of(p) if seps else None
+            return bool(value and any(c in value for c in seps))
+        if p[1] == "IFS" and not p[3]:
             return True
-        value = one(p[1]) if seps else None
+        value = text_of(p) if seps else None
         return bool(value and any(c in value for c in seps))
 
     if not any(splits(p) for w in words for p in w.parts):
@@ -247,15 +265,15 @@ def _split_ifs(words: list, consts: dict | None = None) -> list:
                 if current:
                     out.append(sa.Word(current))
                 current = []
-                if part[1] != "IFS":
-                    pieces = [x for x in _re.split("[" + _re.escape(seps) + "]", one(part[1]))]
+                if part[0] == "S" or part[1] != "IFS" or part[3]:
+                    pieces = [x for x in _re.split("[" + _re.escape(seps) + "]", text_of(part))]
                     for k, piece in enumerate(pieces):
                         if k:
                             if current:
                                 out.append(sa.Word(current))
                             current = []
-                        if piece:
-                            current.append(("T", piece))
+                        if piece:                    # the field as it is: no tilde, brace or quote reading on an expansion's result
+                            current.append(("Q", piece) if not any(c in piece for c in "*?[") else ("T", piece))
             else:
                 current.append(part)
         if current:
@@ -280,6 +298,38 @@ def _with_positional(words, positional):
                 out.append(sa.Word([("T", " ".join(positional))]))        # "$*": one word
             else:
                 out.extend(sa.Word([("T", p)]) for p in positional)
+        else:
+            out.append(w)
+    return out
+
+
+MAX_ARRAY_ITEMS = 64              # items of an array the reading keeps
+#: Programs whose output is text nobody reading the call can see: decoders, decompressors, downloads.
+OPAQUE_SOURCES = _re.compile(r"(?:^|[\s|;&(=" + chr(96) + r"])(?:base64|base32|basenc|xxd|uudecode|openssl|gpg|gunzip|zcat|xzcat|bzcat|zstdcat|unzip|"
+                             r"curl|wget|fetch|nc|ncat|rev)\b")
+
+
+def _text_of(cmd) -> str:
+    try:
+        return cmd.text[cmd.span[0]:cmd.span[1]]
+    except (AttributeError, TypeError, IndexError):
+        return ""
+
+
+def _opaque_source(shown: str) -> bool:
+    return bool(shown) and bool(OPAQUE_SOURCES.search(shown[:sw.MAX_WORD]))
+
+
+def _with_arrays(words, arrays):
+    """A word that is an array the text spells ("${a[@]}", ${a[1]}, $a) as its items, each a word: every subscript is read as all of
+    them (the parser keeps no subscript), which is never looser than the one item bash picks."""
+    if not arrays:
+        return words
+    out = []
+    for w in words:
+        parts = getattr(w, "parts", None)
+        if parts and len(parts) == 1 and parts[0][0] == "V" and parts[0][1] in arrays and list(parts[0][3]) in ([], [("O", "flag")]):
+            out.extend(sa.Word([("T", x)]) for x in arrays[parts[0][1]])
         else:
             out.append(w)
     return out
@@ -351,6 +401,8 @@ class Resolver:
     def __init__(self, homes: dict | None = None, context: str = RUN, budget: sa.Budget | None = None,
                  comments_run: bool | None = None) -> None:
         self.homes = homes or {}
+        self._allexport = False                         # set -a seen: an assignment alone is an export
+        self._opaque_feed = False                       # the command being read takes a pipe feed whose text is not known
         self._function_reads = 0                        # function bodies read again at their calls, in all (MAX_FUNCTION_READS)
         self._braced: set[int] = set()                  # the alternate reading of a brace command being walked (read once)
         self.context = context
@@ -381,10 +433,15 @@ class Resolver:
     def _walk_pipe(self, pipe: sa.Pipe, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
         single = len(pipe.cmds) == 1
         feed = stdin_text
-        for cmd in pipe.cmds:
+        for i, cmd in enumerate(pipe.cmds):
             inner_top = top and single
             if isinstance(cmd, sa.Simple):
-                self._simple(cmd, scope, depth, origin, data, inner_top, feed)
+                before = pipe.cmds[i - 1] if i > 0 else None       # what a decoder or a download prints is not known (cat F | sh is sh F)
+                self._opaque_feed = feed is None and isinstance(before, sa.Simple) and _opaque_source(_text_of(before))
+                try:
+                    self._simple(cmd, scope, depth, origin, data, inner_top, feed)
+                finally:
+                    self._opaque_feed = False
                 feed = self._output_text(cmd, scope)
             else:
                 scope.feed = feed
@@ -395,6 +452,13 @@ class Resolver:
     def _compound(self, group: sa.Group, scope: Scope, depth: int, origin: str, data: bool, top: bool) -> None:
         for red in group.redirs:
             self._redirect_scripts(red, scope, depth, origin, data)
+        if group.redirs:                                 # { cat; } < F, while ...; done > F: the group's redirects are files read or written,
+            redirs = tuple(self._redirect(r, scope) for r in group.redirs)       # as a bare > F is (red-team 12-16)
+            span = getattr(group, "span", None)
+            text = getattr(group, "text", "") or ""
+            shown = (text[span[0]:span[1]] if span and text else "").strip()[:300]
+            self._head = None
+            self._emit(Call("", "none", (), (), {}, redirs, self.context, origin, depth, shown, tuple(scope.cwd)))
         kind = group.kind
         for word in group.words:
             self._word_scripts(word, scope, depth, origin, data)
@@ -456,7 +520,7 @@ class Resolver:
                 out.extend(v.texts)
                 continue
             out.extend(v.texts)
-            if len(out) > MAX_LOCAL_VALUES:
+            if len(out) > MAX_LOOP_VALUES:
                 return None
         return tuple(dict.fromkeys(out)) if out else None
 
@@ -494,7 +558,7 @@ class Resolver:
 
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
-        words = _with_positional(cmd.words, scope.positional)
+        words = _with_arrays(_with_positional(cmd.words, scope.positional), scope.arrays)
         split = words if id(cmd) in self._braced else _brace_words(words)
         if len(split) != len(words) and id(cmd) not in self._braced:
             # both readings: the words bash makes ({emporia,wallet,backup} alpha) and each expansion as the one word it stood for
@@ -521,6 +585,10 @@ class Resolver:
         shown = cmd.text[cmd.span[0]:cmd.span[1]].strip()[:300]
         if not cmd.words:
             self._assign_only(cmd, scope, env, top)
+            if self._allexport and env:                  # set -a; NAME=1: exported as export NAME=1 is
+                made = tuple(sw.spelled(k + "=" + (v.text if v.spelled else "")) for k, v in env.items())
+                self._emit(Call("export", "plain", made, made, {}, (), self.context, origin, depth, cmd.text[cmd.span[0]:cmd.span[1]].strip()[:300],
+                                tuple(scope.cwd)))
             if redirs:
                 self._emit(Call("", "none", (), (), env, redirs, self.context, origin, depth, shown, tuple(scope.cwd)))
             if env:
@@ -571,6 +639,15 @@ class Resolver:
         return sw.resolve(sa.Word(rest), scope.consts, self.homes, True)
 
     def _assign_only(self, cmd: sa.Simple, scope: Scope, env: dict, top: bool) -> None:
+        for a in cmd.assigns:                                # a=(x y z): an array of spelled items, read where "${a[@]}" stands
+            name = _assign_name(a)
+            items = a.parts[1][1] if len(a.parts) == 2 and a.parts[0][0] == "T" and a.parts[0][1].endswith("=") and a.parts[1][0] == "R" else None
+            spelled = [sw.literal(w) for w in items] if items is not None else None
+            if name and top and spelled is not None and all(s is not None for s in spelled) and len(spelled) <= MAX_ARRAY_ITEMS \
+                    and (name in scope.arrays or len(scope.arrays) < MAX_LOCAL_NAMES):
+                scope.arrays[name] = tuple(spelled)
+            elif name:
+                scope.arrays.pop(name, None)
         appended = {_assign_name(a) for a in cmd.assigns if a.parts and a.parts[0][0] == "T" and "+=" in a.parts[0][1].split("=", 1)[0] + "="}
         for name, value in env.items():
             if name in appended and value.known:             # A+=more: the text after what A held
@@ -621,6 +698,8 @@ class Resolver:
                 scope.consts[n] = (sw.printf_text(texts[2], list(texts[3:]))[0],)
             else:
                 scope.consts.pop(n, None)
+        elif name == "set" and ("-a" in texts or (texts[:2] == ["-o", "allexport"])):
+            self._allexport = True                       # set -a: every later assignment is exported (a setting of the agent's shell)
         elif name == "set" and texts[:1] == ["--"]:
             scope.positional = tuple(texts[1:]) if all(x is not None for x in texts[1:]) else None     # set -- a b: $@ is a b
             _set_numbered(scope)
@@ -637,6 +716,9 @@ class Resolver:
             if any(t in ("-p", "-f") for t in texts if t):
                 scope.funcs.update(fold(t) for t in texts if t and not t.startswith("-"))
         elif name in ("read", "mapfile", "readarray", "getopts"):
+            here = [r for r in (self._redirect(x, scope) for x in cmd.redirs) if r.op in ("<<<", "<<", "<<-") and r.text is not None]
+            if here and name != "getopts" and self._read_here(name, texts, here[-1].text, scope):
+                return
             lines = [x for x in (scope.feed or "").split("\n") if x.strip()] if name == "read" else []
             names = [t for t in texts if t and not t.startswith("-")]
             for k, t in enumerate(names):
@@ -644,6 +726,45 @@ class Resolver:
                     scope.consts[t] = tuple(x.strip() for x in lines)         # each line the pipe hands the loop is one value of the name
                 else:
                     scope.consts.pop(t, None)
+
+    def _read_here(self, name: str, texts: list, text: str, scope: Scope) -> bool:
+        """read NAME... / read -a NAME / mapfile NAME from a here-string or here-document the text spells: the names get what bash
+        gives them (red-team 12-16: read -r f <<< "<keys>/a"; cat "$f" passed). False when the words are not all known."""
+        if any(x is None for x in texts) or sw.WILD in text:
+            for x in texts:
+                if x and not x.startswith("-"):
+                    scope.consts.pop(x, None)
+                    scope.arrays.pop(x, None)
+            return True
+        array, names, i = None, [], 0
+        while i < len(texts):
+            x = texts[i]
+            if x.startswith("-") and len(x) > 1:
+                for j, letter in enumerate(x[1:]):
+                    if letter in ("adnNptui" if name == "read" else "dnOsuCc"):
+                        val = x[j + 2:] or (texts[i + 1] if i + 1 < len(texts) else "")
+                        if not x[j + 2:]:
+                            i += 1
+                        if letter == "a" and name == "read":
+                            array = val
+                        break
+            else:
+                names.append(x)
+            i += 1
+        if name in ("mapfile", "readarray"):
+            target = names[0] if names else "MAPFILE"
+            scope.arrays[target] = tuple(line for line in text.split("\n") if line)[:MAX_ARRAY_ITEMS]
+            return True
+        first = text.split("\n", 1)[0]
+        if array:
+            scope.arrays[array] = tuple(first.split())[:MAX_ARRAY_ITEMS]
+            return True
+        names = names or ["REPLY"]
+        words = first.split(None, len(names) - 1) if len(names) > 1 else [first.strip()]
+        for k, n in enumerate(names):
+            if len(scope.consts) < MAX_LOCAL_NAMES or n in scope.consts:
+                scope.consts[n] = (words[k] if k < len(words) else "",)
+        return True
 
     def _redirect(self, red: sa.Redir, scope: Scope) -> Redirect:
         target = sw.resolve(red.target, scope.consts) if red.target is not None and red.op != "<<" else None
@@ -759,6 +880,8 @@ class Resolver:
             call = make("plain")
             call.attrs["source"] = True
             self._emit(call)
+            if any(not v.known for v in argv[:1]) and _opaque_source(base.shown):
+                self.reading.flags.add("opaque")         # source <(a download): a text nobody can see, asked
             if stdin_text is not None and any(t == "/dev/stdin" or t.endswith("/fd/0") for v in argv for t in v.texts):
                 self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)         # . /dev/stdin <<< 'cmd' runs the text (or any fd 0 path)
             return
@@ -880,9 +1003,18 @@ class Resolver:
         start = inner.start
         word = argv[start]
         rest, prest = argv[start + 1:], pargv[start + 1:]
+        if name == "parallel" and word.known and any(" " in x or "{}" in x for x in word.texts):
+            # parallel 'cat <home>/{}/a' ::: keys: the command is a shell line, run once per item with the item at {} (or after it)
+            cmd_words = (word, *rest)
+            placed, _ = self._placed(name, [], cmd_words, cmd_words, stdin_text)
+            line = " ".join(v.text if v.spelled else (v.texts[0] if v.known else (v.patterns[0] if v.patterns else sw.WILD)) for v in placed)
+            for v in placed[:1]:
+                for x in (v.texts if v.known else v.patterns)[:MAX_LOOP_VALUES]:
+                    self.read(" ".join([x, *line.split(" ")[1:]]) if " " not in x else x + " " + " ".join(
+                        (p.text if p.spelled else sw.WILD) for p in placed[1:]), scope.copy(), depth + 1, "runner", False)
+            return True
         if spec.get("xargs"):
-            fed = self._fed(stdin_text)
-            rest, prest = rest + fed, prest + fed
+            rest, prest = self._placed(name, texts[:start], rest, prest, stdin_text)
         new = Call("", "", rest, prest, env, base.redirs, base.context, base.origin, base.depth, base.shown, base.cwd, via + (name,))
         if not word.known:
             call = self._call("", "unknown", rest, prest, new, via + (name,))
@@ -895,6 +1027,55 @@ class Resolver:
         for t in dict.fromkeys(fold(x) for x in word.texts):
             self._run(t, new, scope, depth, None if spec.get("xargs") else stdin_text, data, wrap + 1, via + (name,))
         return True
+
+    def _placed(self, name: str, own: list, rest: tuple, prest: tuple, stdin_text: str | None) -> tuple[tuple, tuple]:
+        """The words xargs or parallel hands its command: the items put where the replace string stands (xargs -I R, -i, --replace;
+        parallel's {}), else after the words (red-team 12-16: xargs -I% cat <home>/.hermes/%/a passed). parallel's items are the
+        words after ::: (a :::: file is not known), or its input."""
+        repl = None
+        if name == "xargs":
+            for k, x in enumerate(own):
+                if x is None:
+                    continue
+                if x == "-I" and k + 1 < len(own) and own[k + 1]:
+                    repl = own[k + 1]
+                elif x.startswith("-I") and len(x) > 2:
+                    repl = x[2:]
+                elif x == "-i" or x == "--replace":
+                    repl = "{}"
+                elif x.startswith(("-i", "--replace=")):
+                    repl = x.split("=", 1)[1] if x.startswith("--replace=") else x[2:]
+        items = None
+        if name == "parallel":
+            words = structure(rest)
+            for mark in (":::", "::::", ":::+", "::::+"):
+                if mark in words:
+                    cut = words.index(mark)
+                    items = tuple(sw.unspelled(sw.WILD) if mark.startswith("::::") else v for v in rest[cut + 1:] if v.text not in (":::", "::::"))
+                    rest, prest = rest[:cut], prest[:cut]
+                    break
+            repl = "{}" if any(v.known and any("{}" in x or "{.}" in x or "{/}" in x for x in v.texts) for v in rest) else None
+        if items is None:
+            if repl is not None and stdin_text is not None and sw.WILD not in stdin_text:
+                items = tuple(sw.spelled(line.strip()) for line in stdin_text.split("\n") if line.strip())[:64]
+            else:
+                items = self._fed(stdin_text)
+        if repl is None:
+            return rest + items, prest + items
+        fills = [v.text if v.spelled else (v.patterns[0] if v.patterns else sw.WILD) for v in items][:MAX_LOOP_VALUES] or [sw.WILD]
+        def put(values):
+            out = []
+            for v in values:
+                if v.known and any(repl in x for x in v.texts):
+                    made = tuple(dict.fromkeys(x.replace(repl, f) for x in v.texts for f in fills))
+                    out.append(sw.unspelled(*made) if any(sw.WILD in m for m in made) else
+                               sw.Value("spelled" if len(made) == 1 else "finite", made, ()))
+                elif name == "parallel" and v.known and any(s in x for x in v.texts for s in ("{.}", "{/}")):
+                    out.append(sw.unspelled(*(x.replace("{.}", sw.WILD).replace("{/}", sw.WILD) for x in v.texts)))
+                else:
+                    out.append(v)
+            return tuple(out)
+        return put(rest), put(prest)
 
     def _fed(self, stdin_text: str | None) -> tuple:
         """The words a pipe or here-document feeds xargs: spelled words when the feed is spelled, else one unspelled word."""
@@ -951,18 +1132,28 @@ class Resolver:
         self._emit(call)
         if mode == "c":
             value = argv[idx]
+            if not value.known and _opaque_source(base.shown):
+                self.reading.flags.add("opaque")         # sh -c with a download or a decoder substituted: a text nobody can see, asked
             if value.known:
+                inner = scope.copy()                     # sh -c 'emporia wallet $1' _ backup: the words after the line are $0, $1, ...
+                after = argv[idx + 2:] if len(argv) > idx + 1 else ()
+                inner.positional = tuple(v.text for v in after) if all(v.spelled for v in after) else None
+                _set_numbered(inner)
                 for t in value.texts:
                     if stdin_text is not None and sw.WILD not in stdin_text:
                         fill = " ".join(stdin_text.split())
                         t = t.replace("$" + "(cat)", fill).replace(chr(96) + "cat" + chr(96), fill)      # the text the shell reads on its input fills a bare cat substitution
-                    self.read(t, scope.copy(), depth + 1, "runner", False, stdin_text=stdin_text)
+                    self.read(t, inner.copy(), depth + 1, "runner", False, stdin_text=stdin_text)
             else:
                 call.kind = "unknown"
                 self._unknown_words(call, scope, depth, data)
         elif mode == "unknown":
             call.kind = "unknown"
+            if _opaque_source(base.shown):
+                self.reading.flags.add("opaque")         # sh -c or python -c of a substituted download or decoder: a text nobody can see, asked
             self._unknown(call, scope, depth, stdin_text, data)
+        elif mode == "stdin" and stdin_text is None and self._opaque_feed:
+            self.reading.flags.add("opaque")             # a decoder's or a download's output piped into a shell: a text nobody can see, asked
         elif mode == "stdin" and stdin_text is not None:
             if sw.WILD in stdin_text:
                 self._embedded_text(stdin_text, scope, depth, "stdin", data)
@@ -981,6 +1172,8 @@ class Resolver:
                 self.read(t, scope.copy(), depth + 1, "runner", False)
         else:
             call.kind = "unknown"
+            if _opaque_source(base.shown):
+                self.reading.flags.add("opaque")         # eval of what a decoder or a download prints: nobody can see the text, asked
             self._unknown_words(call, scope, depth, data)
 
     def _string_runner(self, name: str, base: Call, scope: Scope, depth: int, data: bool, via: tuple) -> None:
@@ -1128,6 +1321,8 @@ class Resolver:
             self._path_tokens(stdin_text, scope, depth)         # a path fed to code on its input (code that reads stdin and removes what it reads)
         if mode == "c":
             value = argv[idx]
+            if not value.known and _opaque_source(base.shown):
+                self.reading.flags.add("opaque")         # python -c of a substituted decoder: a text nobody can see, asked
             self._python_code(value, call, scope, depth, data)
         elif mode == "c-glued":
             word = structure(argv)[idx] or ""
@@ -1158,6 +1353,8 @@ class Resolver:
             self._python_code(sw.spelled(stdin_text) if sw.WILD not in stdin_text else sw.unspelled(stdin_text), call, scope, depth, data)
         elif mode == "unknown":
             call.kind = "unknown"
+            if _opaque_source(base.shown):
+                self.reading.flags.add("opaque")         # sh -c or python -c of a substituted download or decoder: a text nobody can see, asked
             self._unknown(call, scope, depth, stdin_text, data)
 
     def python_hook(self, code: str, depth: int, scope: Scope, origin: str, data: bool) -> bool:

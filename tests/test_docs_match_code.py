@@ -12,7 +12,7 @@ DOCS = ["README.md", "docs/cli.md", "docs/environment.md", "docs/labs.md", "docs
         "docs/manual-testing.md", "hermes_plugin/emporia/skills/emporia-setup/SKILL.md", "SECURITY.md",
         "skills/dev/emporia-dev/SKILL.md",
         *sorted(str(p.relative_to(REPO)) for p in (REPO / "skills/dev/emporia-dev/references").glob("*.md"))]
-SUBS = {"NAME": "alpha", "ROLE": "marketplace", "VAR": "X", "K": "X", "PATH": "x"}
+SUBS = {"NAME": "alpha", "ROLE": "marketplace", "VAR": "X", "K": "X", "PATH": "x", "STEP": "3"}
 
 
 def _commands() -> list[tuple[str, str]]:

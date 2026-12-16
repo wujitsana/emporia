@@ -41,7 +41,7 @@ VALUES = [
     ("'round?'", "spelled", ("round?",)),
     ("ro$X", "unspelled", ("ro" + WILD,)),
     ("$(x)y", "unspelled", (WILD + "y",)),
-    ("${A:-x}", "unspelled", (WILD,)),
+    ("${A:-x}", "unspelled", (WILD, "x")),                              # not known, or the default it spells
     ("$((1+2))", "unspelled", (WILD,)),
     ("<(x)", "unspelled", (WILD,)),
     ("?(a|b)x", "unspelled", (WILD + "x",)),
@@ -61,7 +61,9 @@ def test_a_local_constant_is_its_value_and_a_finite_one_gives_every_string():
     assert value("$A", {"A": ("rounds",)}).texts == ("rounds",)
     assert value("x$A", {"A": ("a", "b")}).texts == ("xa", "xb")
     assert value("$A", {"A": ("a", "b")}).kind == "finite"
-    assert value("${A:-z}", {"A": ("a",)}).kind == "unspelled"           # an operator: not the constant
+    assert value("${A:-z}", {"A": ("a",)}).texts == ("a",)              # an operator on a constant is worked out (red-team 12-16)
+    assert value("${A%a}", {"A": ("ba",)}).texts == ("b",)
+    assert value("${A//\\//-}", {"A": ("a/b",)}).texts == ("a-b",)       # a quoted slash is the pattern's
     assert value("$B", {"A": ("a",)}).kind == "unspelled"
 
 

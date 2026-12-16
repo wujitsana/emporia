@@ -165,7 +165,10 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
             for val in call.pargv:
                 for t in val.texts:
                     name, eq, value = t.partition("=")
-                    if eq and (hit := classify(name, value, False)):
+                    if t.startswith("-"):
+                        continue
+                    # export NAME=VALUE, and a bare export NAME (a value read in, printf -v, an earlier line): the name decides
+                    if (hit := classify(name, value if eq else None, False)):
                         out.append(_finding(*hit, shown, text))
         if call.program == "hermes":
             out += _config_set_setting(call, shown, text)
