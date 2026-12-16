@@ -245,9 +245,11 @@
     "src/emporia/routes/posts.py",
     "src/emporia/routes/room_threads.py",
     "src/emporia/routes/rooms.py",
+    "src/emporia/routes/topics.py",
     "src/emporia/sealed_posts.py",
     "src/emporia/thread_summary.py",
-    "src/emporia/thread_view.py"
+    "src/emporia/thread_view.py",
+    "src/emporia/topic_page.py"
    ]
   },
   "dm": {
@@ -363,7 +365,8 @@
     "src/emporia/routes/federation.py",
     "src/emporia/routes/shared_topics.py",
     "src/emporia/shared_topics.py",
-    "src/emporia/visitors.py",
+    "src/emporia/topic_page.py",
+   "src/emporia/visitors.py",
    "src/emporia/watch_page.py",
     "src/emporia/visits.py"
    ]

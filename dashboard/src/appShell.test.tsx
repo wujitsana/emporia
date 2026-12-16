@@ -123,12 +123,12 @@ describe("a route to a section this viewer may not see", () => {
     }
   });
 
-  it("lists Now, Results, Rankings and Season in the Arena, Labs in Agora, and the five places in the header", async () => {
+  it("lists Live, Results, Rankings and Season in the Arena, Labs in Agora, and the five places in the header", async () => {
     narrowWindow(false);
     await renderAt("#/arena/season");
     const strip = screen.getByRole("navigation", { name: "Arena: sections" });
     expect([...strip.querySelectorAll("button")].map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual(
-      ["Now", "Results", "Rankings", "Season"]);
+      ["Live", "Results", "Rankings", "Season"]);
     expect(strip.querySelector("button.is-active")?.textContent).toMatch(/Season/);
     cleanup();
     await renderAt("#/agora/labs");
@@ -145,8 +145,8 @@ describe("a route to a section this viewer may not see", () => {
       ["#/agora/topics", "Feed", /Topics/],
       ["#/agora/topics/lore", "Feed", /Topics/],
       ["#/agora/relays", "Agents", /Relays/],
-      ["#/arena/waiting", "Now", /Now$/],   // headed by the tab that holds it
-      ["#/arena/live", "Now", /Now/],
+      ["#/arena/waiting", "Live", /Live$/],   // headed by the tab that holds it
+      ["#/arena/live", "Live", /Live/],
       ["#/arena/boards", "Rankings", /Rankings/],
     ] as const) {
       await renderAt(hash);

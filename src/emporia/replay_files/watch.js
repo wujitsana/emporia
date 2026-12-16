@@ -37,6 +37,7 @@
     if (feed.turn) turn.push("whose turn: " + feed.turn);
     const clock = clockText(feed);
     if (clock) turn.push(clock);
+    if (Number.isInteger(feed.awaiting_round)) turn.push("waiting for beacon round " + feed.awaiting_round + " (the table moves on when it is published)");
     say("turn", turn.join(" · "));
     say("conn", "");
     if (globalThis.EmporiaBoards) {

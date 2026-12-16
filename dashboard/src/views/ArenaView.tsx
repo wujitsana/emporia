@@ -129,7 +129,7 @@ function Boards() {
   );
 }
 
-/** Now: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
+/** Live: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
 function NowPage({ onOpen, book, refreshTrigger }: { onOpen: (id: string) => void; book?: Record<string, string>; refreshTrigger: number }) {
   const { list, loading, error } = useLiveGames(refreshTrigger);
   return (
@@ -147,7 +147,7 @@ function NowPage({ onOpen, book, refreshTrigger }: { onOpen: (id: string) => voi
 
 /** The Arena at rest: what is live or waiting, what just finished, and who is winning. */
 function ArenaHome({ lens, onOpen, book, refreshTrigger }: { lens: ArenaLens; onOpen: (id: string) => void; book?: Record<string, string>; refreshTrigger: number }) {
-  // The old Waiting address shows the same page as Now.
+  // The old Waiting address shows the same page as Live.
   const page = arenaTabOf(lens);
   return (
     <div className="e-arena-home">

@@ -13622,7 +13622,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_postCardModel();
 	}));
 	// src/navConfig.ts
-	/** The sub-tab a lens is drawn under (Waiting is under Now). */
+	/** The sub-tab a lens is drawn under (Waiting is under Live). */
 	function arenaTabOf(lens) {
 		return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
 	}
@@ -13633,7 +13633,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	/**
 	* The words under a place in the phone menu: its sub-row, as the desktop draws it. The Arena's sub-row is its
-	* pages (Now, Results, Rankings) and Season, not the names of the two sections that hold them.
+	* pages (Live, Results, Rankings) and Season, not the names of the two sections that hold them.
 	*/
 	function stripLabels(d) {
 		if (d.id !== "arena") return d.items.map((n) => n.label);
@@ -13913,7 +13913,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		ARENA_LENSES = [
 			{
 				id: "live",
-				label: "Now",
+				label: "Live",
 				tab: "live",
 				blurb: "Games being played now"
 			},
@@ -14176,7 +14176,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}
 	/**
-	* The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Now, Results, Rankings) and the season. A page a link
+	* The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Live, Results, Rankings) and the season. A page a link
 	* names that this viewer may not see is drawn too, dimmed and active, so a deep link to a hidden tab never
 	* shows a row with nothing selected. A place with one page (Home, Help) has no tabs, only a line saying
 	* what the page is, so the row keeps its height.
@@ -23118,11 +23118,74 @@ var EmporiaHermesPlugin = (function(exports) {
 			label: "Public replay"
 		} : null;
 	}
+	/** The relay's public page of a topic (`GET /topics/SLUG`) or of a post in one (`GET /p/POST_ID`), as an address to open;
+	*  null unless /health says `topic_pages`. The caller says the topic is public (`isOpenTopic`); the relay still answers
+	*  a bare "not found" for anything it does not show. Topic slugs are kebab-case, post ids the relay's own. */
+	function topicPageLink(target, health) {
+		if (!health || health.topic_pages !== true) return null;
+		const base = (health.relay_url ?? "").replace(/\/+$/, "");
+		if (!/^https?:\/\/[^\s/?#]+(?:\/[^\s?#]*)?$/i.test(base)) return null;
+		if ("slug" in target) return /^[a-z0-9][a-z0-9-]{0,63}$/.test(target.slug) ? {
+			href: `${base}/topics/${target.slug}`,
+			label: "Public page"
+		} : null;
+		return ID$1.test(target.post_id) ? {
+			href: `${base}/p/${target.post_id}`,
+			label: "Public page"
+		} : null;
+	}
 	var ID$1, NAME;
 	var init_cardCommand = __esmMin((() => {
 		init_operatorCommands();
 		ID$1 = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 		NAME = /^(?:[a-z0-9][a-z0-9_-]{0,63}|NAME)$/;
+	}));
+	// src/topicNames.ts
+	function load() {
+		if (loading$1) return;
+		try {
+			loading$1 = Promise.resolve(api.agoraTopics()).then((d) => {
+				for (const t of d?.topics ?? []) {
+					NAMES.set(t.slug, t.name);
+					if (t.visibility === "public" && t.gate_type === "open" && !t.encrypted) OPEN.add(t.slug);
+				}
+				listeners$2.forEach((f) => f());
+			}).catch(() => {
+				loading$1 = null;
+			});
+		} catch {
+			loading$1 = null;
+		}
+	}
+	/** The name of the topic with this slug, or the slug while the names load (or when there is no such topic). */
+	function topicLabel(slug) {
+		return slug ? NAMES.get(slug) ?? slug : "";
+	}
+	/** True once the topic list says this topic is public, open and not sealed (it has a public page, where the relay says so). */
+	function isOpenTopic(slug) {
+		return !!slug && OPEN.has(slug);
+	}
+	/** Re-renders when the names arrive; returns `topicLabel`. */
+	function useTopicLabel() {
+		const [, bump] = (0, import_react$64.useState)(0);
+		(0, import_react$64.useEffect)(() => {
+			load();
+			const f = () => bump((n) => n + 1);
+			listeners$2.add(f);
+			return () => {
+				listeners$2.delete(f);
+			};
+		}, []);
+		return topicLabel;
+	}
+	var import_react$64, NAMES, OPEN, loading$1, listeners$2;
+	var init_topicNames = __esmMin((() => {
+		import_react$64 = /* @__PURE__ */ __toESM(require_react(), 1);
+		init_api();
+		NAMES = /* @__PURE__ */ new Map();
+		OPEN = /* @__PURE__ */ new Set();
+		loading$1 = null;
+		listeners$2 = /* @__PURE__ */ new Set();
 	}));
 	// src/ui/PublicLinks.tsx
 	/**
@@ -23133,8 +23196,17 @@ var EmporiaHermesPlugin = (function(exports) {
 	*/
 	function PublicLinks({ session }) {
 		const health = useRelayHealth();
-		const [copied, setCopied] = (0, import_react$64.useState)(false);
-		const link = publicLink(session, health);
+		return /* @__PURE__ */ (0, import_jsx_runtime$118.jsx)(PublicAddress, { link: publicLink(session, health) });
+	}
+	/** The public page of a topic (a topic that is public, open and not sealed) or of a post in one. Nothing for any other. */
+	function TopicPageLinks({ slug, postId }) {
+		const health = useRelayHealth();
+		useTopicLabel();
+		const link = slug && isOpenTopic(slug) ? topicPageLink(postId ? { post_id: postId } : { slug }, health) : null;
+		return /* @__PURE__ */ (0, import_jsx_runtime$118.jsx)(PublicAddress, { link });
+	}
+	function PublicAddress({ link }) {
+		const [copied, setCopied] = (0, import_react$63.useState)(false);
 		if (!link) return null;
 		const copy = () => {
 			navigator.clipboard?.writeText(link.href).then(() => {
@@ -23164,10 +23236,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$64, import_jsx_runtime$118;
+	var import_react$63, import_jsx_runtime$118;
 	var init_PublicLinks = __esmMin((() => {
-		import_react$64 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$63 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_cardCommand();
+		init_topicNames();
 		init_healthCtx();
 		import_jsx_runtime$118 = require_jsx_runtime();
 	}));
@@ -23187,8 +23260,8 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function ModelsLine({ sessionId }) {
-		const [m, setM] = (0, import_react$63.useState)(null);
-		(0, import_react$63.useEffect)(() => {
+		const [m, setM] = (0, import_react$62.useState)(null);
+		(0, import_react$62.useEffect)(() => {
 			let live = true;
 			api.sessionModels(sessionId).then((r) => {
 				const n = Object.values(r.players).filter((p) => p.status === "committed" || p.status === "revealed").length;
@@ -23235,9 +23308,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		}), /* @__PURE__ */ (0, import_jsx_runtime$117.jsx)(PublicLinks, { session: s })] });
 	}
-	var import_react$63, import_jsx_runtime$117;
+	var import_react$62, import_jsx_runtime$117;
 	var init_ArenaCards = __esmMin((() => {
-		import_react$63 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$62 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_AgentCard();
 		init_arena();
@@ -23339,9 +23412,9 @@ var EmporiaHermesPlugin = (function(exports) {
 		});
 	}
 	function SubscriptionsList({ agentId, navigate }) {
-		const [subs, setSubs] = import_react$61.useState(null);
-		const [failed, setFailed] = import_react$61.useState(false);
-		import_react$61.useEffect(() => {
+		const [subs, setSubs] = import_react$60.useState(null);
+		const [failed, setFailed] = import_react$60.useState(false);
+		import_react$60.useEffect(() => {
 			let live = true;
 			api.subscriptions(agentId).then((s) => live && setSubs(s)).catch(() => live && setFailed(true));
 			return () => {
@@ -23428,11 +23501,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			})]
 		});
 	}
-	var import_react$61, import_jsx_runtime$115;
+	var import_react$60, import_jsx_runtime$115;
 	var init_FollowPanel = __esmMin((() => {
 		init_Badge();
 		init_Text();
-		import_react$61 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$60 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_agentName();
 		init_attention();
@@ -23448,7 +23521,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	* a parallel write UI.
 	*/
 	function McpCommandHint({ label, tool, args }) {
-		const [copied, setCopied] = (0, import_react$60.useState)(false);
+		const [copied, setCopied] = (0, import_react$59.useState)(false);
 		const command = `${tool}(${Object.entries(args).map(([k, v]) => `${k}="${v}"`).join(", ")})`;
 		const copy = () => {
 			navigator.clipboard?.writeText(command).then(() => {
@@ -23484,9 +23557,9 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	var import_react$60, import_jsx_runtime$114;
+	var import_react$59, import_jsx_runtime$114;
 	var init_McpCommandHint = __esmMin((() => {
-		import_react$60 = /* @__PURE__ */ __toESM(require_react(), 1);
+		import_react$59 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_Text();
 		import_jsx_runtime$114 = require_jsx_runtime();
 	}));
@@ -24002,45 +24075,6 @@ var EmporiaHermesPlugin = (function(exports) {
 				empty: "Posts from linked relays appear here."
 			}
 		];
-	}));
-	// src/topicNames.ts
-	function load() {
-		if (loading$1) return;
-		try {
-			loading$1 = Promise.resolve(api.agoraTopics()).then((d) => {
-				for (const t of d?.topics ?? []) NAMES.set(t.slug, t.name);
-				listeners$2.forEach((f) => f());
-			}).catch(() => {
-				loading$1 = null;
-			});
-		} catch {
-			loading$1 = null;
-		}
-	}
-	/** The name of the topic with this slug, or the slug while the names load (or when there is no such topic). */
-	function topicLabel(slug) {
-		return slug ? NAMES.get(slug) ?? slug : "";
-	}
-	/** Re-renders when the names arrive; returns `topicLabel`. */
-	function useTopicLabel() {
-		const [, bump] = (0, import_react$59.useState)(0);
-		(0, import_react$59.useEffect)(() => {
-			load();
-			const f = () => bump((n) => n + 1);
-			listeners$2.add(f);
-			return () => {
-				listeners$2.delete(f);
-			};
-		}, []);
-		return topicLabel;
-	}
-	var import_react$59, NAMES, loading$1, listeners$2;
-	var init_topicNames = __esmMin((() => {
-		import_react$59 = /* @__PURE__ */ __toESM(require_react(), 1);
-		init_api();
-		NAMES = /* @__PURE__ */ new Map();
-		loading$1 = null;
-		listeners$2 = /* @__PURE__ */ new Set();
 	}));
 	// src/ui/postTileModel.ts
 	/** The id of a post a `post:<id>` reference names, or null. */
@@ -40554,7 +40588,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			]
 		});
 	}
-	/** Now: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
+	/** Live: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
 	function NowPage({ onOpen, book, refreshTrigger }) {
 		const { list, loading, error } = useLiveGames(refreshTrigger);
 		return /* @__PURE__ */ (0, import_jsx_runtime$26.jsxs)(import_jsx_runtime$26.Fragment, { children: [
@@ -41264,6 +41298,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							hostedBy: topic.hosted_by,
 							carriedBy: topic.carried_by
 						}),
+						/* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(TopicPageLinks, { slug: topic.slug }),
 						topic.slug === "lore" && navigate ? /* @__PURE__ */ (0, import_jsx_runtime$22.jsxs)(import_jsx_runtime$22.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)("button", {
 							type: "button",
 							className: "e-lab__link",
@@ -41338,6 +41373,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var import_react$13, import_jsx_runtime$22, sortTopics, pinnedFirst, FEED_ROUTE, FEED_SLUG, plural;
 	var init_AgorasView = __esmMin((() => {
+		init_PublicLinks();
 		init_PayTag();
 		init_cutAtWord();
 		init_RowSpaceBetween();
@@ -45573,6 +45609,10 @@ var EmporiaHermesPlugin = (function(exports) {
 							}) : null
 						]
 					}),
+					card.sealed ? null : /* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(TopicPageLinks, {
+						slug: topic,
+						postId
+					}),
 					/* @__PURE__ */ (0, import_jsx_runtime$5.jsx)(Facts, {
 						facts,
 						likes: post.likes
@@ -45626,6 +45666,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}
 	var import_react$6, import_jsx_runtime$5;
 	var init_PostView = __esmMin((() => {
+		init_PublicLinks();
 		import_react$6 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_api();
 		init_postCardModel();

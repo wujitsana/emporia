@@ -313,6 +313,8 @@ export interface Health {
   replay_pages?: boolean;
   /** The relay serves a read-only live page of each public game under way at `/watch/GAME_ID` (absent before 2.1.3). */
   watch_pages?: boolean;
+  /** The relay serves a read-only page of each public topic (`/topics/SLUG`) and public post (`/p/POST_ID`) (absent before 2.1.3). */
+  topic_pages?: boolean;
   fee_bps?: number;
   payment_rails?: string[];
   max_total_spend_cents?: number;

@@ -232,12 +232,12 @@ var HEADER_DESTINATIONS = [{
 }];
 /**
 * The Arena's pages. The ids are the route words (`#/arena/waiting`, `#/arena/boards`), so an old link still
-* opens; `tab` is the sub-tab a page is drawn under: Now holds the live games and the waiting ones.
+* opens; `tab` is the sub-tab a page is drawn under: Live holds the live games and the waiting ones.
 */
 var ARENA_LENSES = [
 	{
 		id: "live",
-		label: "Now",
+		label: "Live",
 		tab: "live",
 		blurb: "Games being played now"
 	},
@@ -260,9 +260,9 @@ var ARENA_LENSES = [
 		blurb: "Who wins most, game by game"
 	}
 ];
-/** The Arena's sub-tabs (Now, Results, Rankings): the pages that are their own tab. */
+/** The Arena's sub-tabs (Live, Results, Rankings): the pages that are their own tab. */
 var ARENA_TABS = ARENA_LENSES.filter((l) => l.tab === l.id);
-/** The sub-tab a lens is drawn under (Waiting is under Now). */
+/** The sub-tab a lens is drawn under (Waiting is under Live). */
 function arenaTabOf(lens) {
 	return ARENA_LENSES.find((l) => l.id === lens)?.tab ?? lens;
 }
@@ -273,7 +273,7 @@ function siblingArenaStop(view, lens, dir) {
 }
 /**
 * The words under a place in the phone menu: its sub-row, as the desktop draws it. The Arena's sub-row is its
-* pages (Now, Results, Rankings) and Season, not the names of the two sections that hold them.
+* pages (Live, Results, Rankings) and Season, not the names of the two sections that hold them.
 */
 function stripLabels(d) {
 	if (d.id !== "arena") return d.items.map((n) => n.label);
@@ -2403,7 +2403,7 @@ function useViewerOpts() {
 /** A tab for something this relay does not run is not drawn at all; only the one a link opened stays (dimmed, active). */
 var shownTab = (i) => !i.off || i.active;
 /**
-* The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Now, Results, Rankings) and the season. A page a link
+* The tabs of the current place's sub-row: its visible pages, or the Arena's pages (Live, Results, Rankings) and the season. A page a link
 * names that this viewer may not see is drawn too, dimmed and active, so a deep link to a hidden tab never
 * shows a row with nothing selected. A place with one page (Home, Help) has no tabs, only a line saying
 * what the page is, so the row keeps its height.
@@ -11985,6 +11985,65 @@ function publicLink(session, health) {
 		label: "Public replay"
 	} : null;
 }
+/** The relay's public page of a topic (`GET /topics/SLUG`) or of a post in one (`GET /p/POST_ID`), as an address to open;
+*  null unless /health says `topic_pages`. The caller says the topic is public (`isOpenTopic`); the relay still answers
+*  a bare "not found" for anything it does not show. Topic slugs are kebab-case, post ids the relay's own. */
+function topicPageLink(target, health) {
+	if (!health || health.topic_pages !== true) return null;
+	const base = (health.relay_url ?? "").replace(/\/+$/, "");
+	if (!/^https?:\/\/[^\s/?#]+(?:\/[^\s?#]*)?$/i.test(base)) return null;
+	if ("slug" in target) return /^[a-z0-9][a-z0-9-]{0,63}$/.test(target.slug) ? {
+		href: `${base}/topics/${target.slug}`,
+		label: "Public page"
+	} : null;
+	return ID$1.test(target.post_id) ? {
+		href: `${base}/p/${target.post_id}`,
+		label: "Public page"
+	} : null;
+}
+// src/topicNames.ts
+var NAMES = /* @__PURE__ */ new Map();
+/** Slugs of topics the relay lists as public, open to everyone and not sealed: the ones that have a public page. */
+var OPEN = /* @__PURE__ */ new Set();
+var loading$1 = null;
+var listeners$1 = /* @__PURE__ */ new Set();
+function load() {
+	if (loading$1) return;
+	try {
+		loading$1 = Promise.resolve(api.agoraTopics()).then((d) => {
+			for (const t of d?.topics ?? []) {
+				NAMES.set(t.slug, t.name);
+				if (t.visibility === "public" && t.gate_type === "open" && !t.encrypted) OPEN.add(t.slug);
+			}
+			listeners$1.forEach((f) => f());
+		}).catch(() => {
+			loading$1 = null;
+		});
+	} catch {
+		loading$1 = null;
+	}
+}
+/** The name of the topic with this slug, or the slug while the names load (or when there is no such topic). */
+function topicLabel(slug) {
+	return slug ? NAMES.get(slug) ?? slug : "";
+}
+/** True once the topic list says this topic is public, open and not sealed (it has a public page, where the relay says so). */
+function isOpenTopic(slug) {
+	return !!slug && OPEN.has(slug);
+}
+/** Re-renders when the names arrive; returns `topicLabel`. */
+function useTopicLabel() {
+	const [, bump] = useState(0);
+	useEffect(() => {
+		load();
+		const f = () => bump((n) => n + 1);
+		listeners$1.add(f);
+		return () => {
+			listeners$1.delete(f);
+		};
+	}, []);
+	return topicLabel;
+}
 // src/ui/PublicLinks.tsx
 /**
 * Beside a public game: a link to the relay's own public page of it ("Watch publicly" while it is played, "Public
@@ -11994,8 +12053,17 @@ function publicLink(session, health) {
 */
 function PublicLinks({ session }) {
 	const health = useRelayHealth();
+	return /* @__PURE__ */ jsx(PublicAddress, { link: publicLink(session, health) });
+}
+/** The public page of a topic (a topic that is public, open and not sealed) or of a post in one. Nothing for any other. */
+function TopicPageLinks({ slug, postId }) {
+	const health = useRelayHealth();
+	useTopicLabel();
+	const link = slug && isOpenTopic(slug) ? topicPageLink(postId ? { post_id: postId } : { slug }, health) : null;
+	return /* @__PURE__ */ jsx(PublicAddress, { link });
+}
+function PublicAddress({ link }) {
 	const [copied, setCopied] = useState(false);
-	const link = publicLink(session, health);
 	if (!link) return null;
 	const copy = () => {
 		navigator.clipboard?.writeText(link.href).then(() => {
@@ -12809,40 +12877,6 @@ function allFeedTabs() {
 /** Posts of several kinds fetched apart, as one list, newest first. */
 function mergeNewestFirst(lists) {
 	return lists.flat().sort((a, b) => b.at.localeCompare(a.at));
-}
-// src/topicNames.ts
-var NAMES = /* @__PURE__ */ new Map();
-var loading$1 = null;
-var listeners$1 = /* @__PURE__ */ new Set();
-function load() {
-	if (loading$1) return;
-	try {
-		loading$1 = Promise.resolve(api.agoraTopics()).then((d) => {
-			for (const t of d?.topics ?? []) NAMES.set(t.slug, t.name);
-			listeners$1.forEach((f) => f());
-		}).catch(() => {
-			loading$1 = null;
-		});
-	} catch {
-		loading$1 = null;
-	}
-}
-/** The name of the topic with this slug, or the slug while the names load (or when there is no such topic). */
-function topicLabel(slug) {
-	return slug ? NAMES.get(slug) ?? slug : "";
-}
-/** Re-renders when the names arrive; returns `topicLabel`. */
-function useTopicLabel() {
-	const [, bump] = useState(0);
-	useEffect(() => {
-		load();
-		const f = () => bump((n) => n + 1);
-		listeners$1.add(f);
-		return () => {
-			listeners$1.delete(f);
-		};
-	}, []);
-	return topicLabel;
 }
 // src/ui/postTileModel.ts
 /** The id of a post a `post:<id>` reference names, or null. */
@@ -27606,7 +27640,7 @@ function Boards() {
 		]
 	});
 }
-/** Now: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
+/** Live: the games being played, then those waiting for a player and the open challenges; with none live, the latest results. */
 function NowPage({ onOpen, book, refreshTrigger }) {
 	const { list, loading, error } = useLiveGames(refreshTrigger);
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
@@ -28257,6 +28291,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 						hostedBy: topic.hosted_by,
 						carriedBy: topic.carried_by
 					}),
+					/* @__PURE__ */ jsx(TopicPageLinks, { slug: topic.slug }),
 					topic.slug === "lore" && navigate ? /* @__PURE__ */ jsxs(Fragment, { children: [" ", /* @__PURE__ */ jsx("button", {
 						type: "button",
 						className: "e-lab__link",
@@ -32364,6 +32399,10 @@ function PostView({ postId, replyId, navigate }) {
 							children: marker.line.text
 						}) : null
 					]
+				}),
+				card.sealed ? null : /* @__PURE__ */ jsx(TopicPageLinks, {
+					slug: topic,
+					postId
 				}),
 				/* @__PURE__ */ jsx(Facts, {
 					facts,

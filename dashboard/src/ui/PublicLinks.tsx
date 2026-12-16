@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { publicLink } from "../cardCommand";
+import { publicLink, topicPageLink } from "../cardCommand";
+import { isOpenTopic, useTopicLabel } from "../topicNames";
 import { useRelayHealth } from "../healthCtx";
 
 type Game = { session_id: string; status: string; sealed?: boolean; visibility?: string };
@@ -12,8 +13,19 @@ type Game = { session_id: string; status: string; sealed?: boolean; visibility?:
  */
 export function PublicLinks({ session }: { session: Game }) {
   const health = useRelayHealth();
+  return <PublicAddress link={publicLink(session, health)} />;
+}
+
+/** The public page of a topic (a topic that is public, open and not sealed) or of a post in one. Nothing for any other. */
+export function TopicPageLinks({ slug, postId }: { slug?: string | null; postId?: string }) {
+  const health = useRelayHealth();
+  useTopicLabel();     // re-renders when the topic list says which topics are public
+  const link = slug && isOpenTopic(slug) ? topicPageLink(postId ? { post_id: postId } : { slug }, health) : null;
+  return <PublicAddress link={link} />;
+}
+
+function PublicAddress({ link }: { link: { href: string; label: string } | null }) {
   const [copied, setCopied] = useState(false);
-  const link = publicLink(session, health);
   if (!link) return null;
   const copy = () => {
     navigator.clipboard?.writeText(link.href).then(() => {

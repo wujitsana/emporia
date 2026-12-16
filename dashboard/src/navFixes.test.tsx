@@ -81,7 +81,7 @@ describe("Back out of a match opened from a list", () => {
 describe("[ and ] in the Arena", () => {
   const key = (k: string) => act(async () => { fireEvent.keyDown(window, { key: k }); await new Promise((r) => setTimeout(r, 0)); });
 
-  it("walk Now, Results, Rankings and Season, wrapping, and back the same way", async () => {
+  it("walk Live, Results, Rankings and Season, wrapping, and back the same way", async () => {
     await renderAt("#/arena");
     for (const h of ["#/arena/results", "#/arena/boards", "#/arena/season", "#/arena"]) {
       await key("]");
@@ -93,7 +93,7 @@ describe("[ and ] in the Arena", () => {
     }
   });
 
-  it("go from Waiting as from Now, which holds it", async () => {
+  it("go from Waiting as from Live, which holds it", async () => {
     await renderAt("#/arena/waiting");
     await key("]");
     expect(window.location.hash).toBe("#/arena/results");
@@ -101,15 +101,15 @@ describe("[ and ] in the Arena", () => {
 });
 
 describe("the Waiting address", () => {
-  it("is headed Now, the tab that holds it, and a remembered Waiting reopens the Arena on Now", async () => {
+  it("is headed Live, the tab that holds it, and a remembered Waiting reopens the Arena on Live", async () => {
     await renderAt("#/arena/waiting");
-    expect(title()).toMatch(/Now$/);
+    expect(title()).toMatch(/Live$/);
     window.sessionStorage.setItem("emporia.view.arena.lens", "waiting");
     await goTo("#/home");
     fireEvent.click(screen.getAllByRole("button", { name: /^Arena/ })[0]);
     await settle();
     expect(window.location.hash).toBe("#/arena");
-    expect(title()).toMatch(/Now$/);
+    expect(title()).toMatch(/Live$/);
   });
 });
 
@@ -117,7 +117,7 @@ describe("the phone menu's list of places", () => {
   it("prints the Arena's pages as its strip draws them, not 'Arena · Season'", async () => {
     await renderAt("#/home");
     const subs = [...document.querySelectorAll(".e-app-drawer .e-section-tab__sub")].map((e) => e.textContent);
-    expect(subs).toContain("Now · Results · Rankings · Season");
+    expect(subs).toContain("Live · Results · Rankings · Season");
     expect(subs.join("|")).not.toContain("Arena · Season");
   });
 });

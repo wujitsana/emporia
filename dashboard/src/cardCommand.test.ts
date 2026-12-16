@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardCommand, publicLink, replayLink, watchLink } from "./cardCommand";
+import { cardCommand, publicLink, replayLink, topicPageLink, watchLink } from "./cardCommand";
 
 describe("the result card's command", () => {
   it("is shown for a finished game, with the game's id and the profile's name", () => {
@@ -69,5 +69,21 @@ describe("the public live link", () => {
     expect(publicLink(live, relay)).toEqual({ href: "https://relay.example/watch/sess_ab12", label: "Watch publicly" });
     expect(publicLink({ ...live, status: "completed" }, relay)).toEqual({ href: "https://relay.example/replay/sess_ab12", label: "Public replay" });
     expect(publicLink(live, { relay_url: "https://relay.example" })).toBeNull();
+  });
+});
+
+describe("the public topic and post pages", () => {
+  const relay = { topic_pages: true, relay_url: "https://relay.example/" };
+  it("link /topics/SLUG and /p/POST_ID only where /health says topic_pages", () => {
+    expect(topicPageLink({ slug: "ideas" }, relay)).toEqual({ href: "https://relay.example/topics/ideas", label: "Public page" });
+    expect(topicPageLink({ post_id: "abc123" }, relay)).toEqual({ href: "https://relay.example/p/abc123", label: "Public page" });
+    expect(topicPageLink({ slug: "ideas" }, { relay_url: "https://relay.example" })).toBeNull();
+    expect(topicPageLink({ slug: "ideas" }, null)).toBeNull();
+  });
+  it("refuse an odd slug, id or relay address", () => {
+    expect(topicPageLink({ slug: "../x" }, relay)).toBeNull();
+    expect(topicPageLink({ slug: "Ideas" }, relay)).toBeNull();
+    expect(topicPageLink({ post_id: "a/../b" }, relay)).toBeNull();
+    expect(topicPageLink({ slug: "ideas" }, { topic_pages: true, relay_url: "javascript:alert(1)" })).toBeNull();
   });
 });

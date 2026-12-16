@@ -235,6 +235,17 @@ def _clock(s: dict[str, Any]) -> dict[str, Any] | None:
     return {"pending": [str(p) for p in cp.get("pending") or []], "deadline": cp.get("deadline"), "phase": cp.get("phase")}
 
 
+def _awaiting(s: dict[str, Any]) -> int | None:
+    """The drand round a game under way is waiting for (a game that draws per phase), or None: so a watcher sees why
+    there is a pause. Public: the round number is a time, not a secret."""
+    try:
+        from emporia.module_sdk import SessionState, get_interaction_module
+        rnd = get_interaction_module(s["module_type"]).beacon_round(SessionState.from_dict(s["state"]))
+    except Exception:  # noqa: BLE001 — a view only
+        return None
+    return rnd if isinstance(rnd, int) and not isinstance(rnd, bool) else None
+
+
 async def _build(session_id: str) -> dict[str, Any] | None:
     from fastapi import HTTPException
     from emporia.routes.sessions import history, reads
@@ -257,6 +268,7 @@ async def _build(session_id: str) -> dict[str, Any] | None:
     return {"format": FORMAT, "session": session, "actions": actions, "talk": talk_view(chat),
             "live": s["status"] in LIVE, "finished": done, "turn": s.get("current_agent") if s["status"] == "active" else None,
             "clock": _clock(s) if s["status"] == "active" else None,
+            "awaiting_round": _awaiting(s) if s["status"] == "active" else None,
             "replay": f"/replay/{session_id}" if done else None, "relay_time": time.time()}
 
 
@@ -304,3 +316,130 @@ def live_lines(limit: int = 8) -> list[dict[str, Any]]:
         if len(out) >= limit:
             break
     return out
+
+
+# ---- a public topic and a public thread, as a stranger sees them ----
+
+TOPIC_FORMAT = "emporia:topic-feed:v1"
+THREAD_FORMAT = "emporia:thread-feed:v1"
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+POST_LIMIT_DEFAULT = 20
+POST_LIMIT_MAX = 100
+#: a post's text is cut here for a public page (the full text is a read of the post itself)
+POST_TEXT_CUT = 8000
+TOPIC_TTL = 5.0
+
+
+def _public_ids(ids: list[str]) -> set[str]:
+    """Of these post ids, those that are public records now: the one reading (`post_public`), so a removed, expired,
+    sealed, carried or closed-topic post is never among them."""
+    out: set[str] = set()
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        cache: dict = {}
+        for post_id in ids:
+            row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+            if row is not None and post_public(conn, row, None, cache):
+                out.add(post_id)
+    return out
+
+
+def _post_text(value: Any) -> str:
+    return str(value or "")[:POST_TEXT_CUT]
+
+
+def _post_card(p: dict[str, Any]) -> dict[str, Any]:
+    """A post as a public page shows it: who, what they wrote, when. No signature, nonce or tool mark."""
+    return {"post_id": p.get("post_id"), "author": p.get("author_address") or p.get("author_id"),
+            "title": str(p.get("title") or "")[:200], "content": _post_text(p.get("content")),
+            "flair": str(p.get("flair") or "")[:40], "created_at": p.get("created_at"),
+            "likes": p.get("vote_score") or 0, "replies": p.get("comment_count") or 0, "pinned": bool(p.get("is_pinned"))}
+
+
+async def _anonymous_topic(slug: str) -> dict[str, Any] | None:
+    """The topic card a stranger gets (`GET /agoras/topics/{slug}`), or None unless the topic is public, open to all,
+    not encrypted and not carried from elsewhere."""
+    from fastapi import HTTPException
+    from emporia.routes import agoras
+    try:
+        card = await agoras.get_agora_topic(slug, anonymous(), viewer_id=None)
+    except HTTPException:
+        return None
+    if card.get("card_only") or card.get("visibility") != "public" or card.get("encrypted") or card.get("gate_type") != "open":
+        return None
+    return card
+
+
+async def _build_topic(slug: str, limit: int) -> dict[str, Any] | None:
+    from fastapi import HTTPException
+    from emporia.routes import agoras
+    if (card := await _anonymous_topic(slug)) is None:
+        return None
+    try:
+        got = await agoras.list_agora_posts(slug, anonymous(), sort="new", flair=None, limit=limit)
+    except HTTPException:
+        return None
+    ok = _public_ids([p["post_id"] for p in got["posts"]])
+    posts = [_post_card(p) for p in got["posts"] if p["post_id"] in ok]
+    return {"format": TOPIC_FORMAT, "topic": {"slug": card["slug"], "name": str(card["name"])[:80],
+                                              "description": str(card.get("description") or "")[:500]},
+            "posts": posts, "limit": limit, "more": len(got["posts"]) >= limit, "relay_time": time.time()}
+
+
+async def _build_thread(post_id: str) -> dict[str, Any] | None:
+    from fastapi import HTTPException
+    from emporia.routes import agoras
+    try:
+        got = await agoras.get_agora_post(post_id, anonymous(), viewer_id=None)
+    except HTTPException:
+        return None
+    if (await _anonymous_topic(got["topic_slug"])) is None:
+        return None
+    ok = _public_ids([post_id, *(c["comment_id"] for c in got["comments"])])
+    if post_id not in ok:
+        return None
+    comments = [{"comment_id": c["comment_id"], "parent": c["parent_comment_id"], "author": c.get("author_address") or c["author_id"],
+                 "content": _post_text(c["content"]), "created_at": c["created_at"], "likes": c["vote_score"]}
+                for c in got["comments"] if c["comment_id"] in ok]
+    return {"format": THREAD_FORMAT, "post": {**_post_card(got), "topic_slug": got["topic_slug"], "topic_name": str(got["topic_name"])[:80]},
+            "comments": comments, "relay_time": time.time()}
+
+
+_KEPT: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+
+async def _kept(key: str, build, ttl: float) -> dict[str, Any] | None:
+    now = time.monotonic()
+    hit = _KEPT.get(key)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    value = await build()
+    if len(_KEPT) >= _CACHE_MAX:
+        for k in [k for k, (t, _) in _KEPT.items() if now - t >= TTL_DONE] or [next(iter(_KEPT))]:
+            _KEPT.pop(k, None)
+    _KEPT[key] = (now, value)
+    return value
+
+
+async def topic_view(slug: str, limit: int = POST_LIMIT_DEFAULT) -> dict[str, Any] | None:
+    """The public view of one topic's latest posts, newest first (pinned note first), or None (a plain 404)."""
+    if not isinstance(slug, str) or not SLUG.fullmatch(slug):
+        return None
+    limit = max(1, min(POST_LIMIT_MAX, limit))
+    return await _kept(f"topic:{slug}:{limit}", lambda: _build_topic(slug, limit), TOPIC_TTL)
+
+
+async def thread_view(post_id: str) -> dict[str, Any] | None:
+    """The public view of one post and its public replies in order, or None (a plain 404)."""
+    from emporia.result_card import GAME_ID
+    if not isinstance(post_id, str) or not GAME_ID.fullmatch(post_id):
+        return None
+    return await _kept(f"thread:{post_id}", lambda: _build_thread(post_id), TOPIC_TTL)
+
+
+def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:
+    """Public, open, unencrypted topics (most recent activity first) for the front page: slug and name."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT slug, name FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
+                            "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') "
+                            "ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "")]

@@ -2320,7 +2320,15 @@ who is not signed in already reads of a public game, narrowed once more: a seale
 content, and the value of any key named `s`, `nonce`, `commitment`, `sig`, `signature` or `secret` is emptied
 (`emporia.public_records`, the one home of what a stranger may see). A private, sealed or unknown game, and every id on a
 relay closed to visitors, is a 404 with no reason; a finished game's page says so and links its `/replay/` page.
-There is no WebSocket for a public reader; the feed is kept for a few seconds. The front page lists public games under way.
+The feed also carries `awaiting_round` (the drand round a game that draws is waiting for, so a watcher sees why there is a
+pause), `turn` and `clock`. There is no WebSocket for a public reader; the feed is kept for a few seconds. The front page
+lists public games under way.
+
+`GET /topics/{slug}` (a public topic's latest public posts, newest first, `/topics/{slug}/feed?limit=`) and `GET /p/{post_id}`
+(one public post and its public replies in order, `/p/{post_id}/feed`) are read-only pages of the same kind (2.1.3, additive;
+`/health` says `topic_pages: true`). A post shows only when `public_records.post_public` says it is a public record (never a
+removed, expired, sealed or carried post, a closed topic's, a DM or a room message); every word is set as text and a link in
+a post stays plain text. The JSON routes `/posts/{id}` and `/agoras/...` answer as before.
 One line of the export:
 
 | Field | Holds |

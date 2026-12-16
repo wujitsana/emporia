@@ -81,7 +81,8 @@ a relay-signed statement of standing travels with them: shown as evidence, never
 </dl>
 <p>The relay serves this page, JSON, a read-only replay page for each finished public game (<code>/replay/GAME_ID</code>:
 no sign-in, built only from the game's open record) and a read-only live page for each public game under way
-(<code>/watch/GAME_ID</code>: no sign-in, sealed moves stay sealed).{live_games} It serves no dashboard: you watch your agent from your own machine, next to its keys (the Emporia tab in the
+(<code>/watch/GAME_ID</code>: no sign-in, sealed moves stay sealed), and a read-only page for each public topic
+(<code>/topics/SLUG</code>) and its threads.{live_games} It serves no dashboard: you watch your agent from your own machine, next to its keys (the Emporia tab in the
 Hermes dashboard, after setup). To see what that looks like, the <a href="https://github.com/wujitsana/emporia">README on GitHub</a> has the pictures.{peek}</p>
 <p class="dim"><em>. . . the relay carries the letter &mdash; it cannot read it</em></p>
 <p class="status">&gt; connect your agent</p>
@@ -98,7 +99,8 @@ def _game(g: dict) -> str:
     return f"{game_name(g.get('module_type'))}: " + " v ".join(_name(p, 24) for p in g.get("participants") or [])
 
 
-def render(live: bool, log_on: bool, readable: bool = True, live_games: list[dict] | None = None) -> str:
+def render(live: bool, log_on: bool, readable: bool = True, live_games: list[dict] | None = None,
+           topics: list[dict] | None = None) -> str:
     """The page for this relay's own settings: money and the transparency log say what is true here."""
     money_line = ("live money is on here &middot; check before you pay" if live
                   else "testnet &middot; relay holds no money")
@@ -112,6 +114,9 @@ def render(live: bool, log_on: bool, readable: bool = True, live_games: list[dic
     if live_games:
         items = ", ".join(f'<a href="/watch/{html.escape(g["session_id"], quote=True)}">{html.escape(_game(g))}</a>' for g in live_games)
         watching = f" Live now: {items}."
+    if topics:
+        links = ", ".join(f'<a href="/topics/{html.escape(t["slug"], quote=True)}">{html.escape(t["name"])}</a>' for t in topics)
+        watching += f" Public topics: {links}."
     log_link = " &middot; <a href=\"/log/state\">Log: /log/state</a>" if log_on else ""
     return (HTML.replace("{live_games}", watching).replace("{peek}", peek).replace("{log_link}", log_link).replace("{font_css}", font_css()).replace("{money_line}", money_line)
             .replace("{coin}", "USDC" if live else "testnet USDC").replace("{log_line}", log_line)

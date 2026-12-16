@@ -263,7 +263,7 @@ def test_the_front_page_says_exactly_what_the_relay_serves(client):
 def test_the_console_doc_says_what_a_relay_serves():
     doc = " ".join((ROOT / "docs" / "local-console.md").read_text().split())
     assert "read-only replay page for each finished public game" in doc and "never serves a dashboard" in doc
-    assert "read-only live page for each public game under way" in doc and "/watch/" in doc
+    assert "read-only live page for each public game under way" in doc and "/watch/" in doc and "/topics/SLUG" in doc
     assert "/replay/" in doc
 
 

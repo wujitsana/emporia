@@ -65,9 +65,9 @@ describe("the destinations", () => {
     }
   });
 
-  it("give the Arena four pages and three tabs: Waiting is under Now", () => {
-    expect(ARENA_LENSES.map((l) => l.label)).toEqual(["Now", "Waiting", "Results", "Rankings"]);
-    expect(ARENA_TABS.map((l) => l.label)).toEqual(["Now", "Results", "Rankings"]);
+  it("give the Arena four pages and three tabs: Waiting is under Live", () => {
+    expect(ARENA_LENSES.map((l) => l.label)).toEqual(["Live", "Waiting", "Results", "Rankings"]);
+    expect(ARENA_TABS.map((l) => l.label)).toEqual(["Live", "Results", "Rankings"]);
     expect(arenaTabOf("waiting")).toBe("live");
     expect(arenaTabOf("boards")).toBe("boards");
   });
