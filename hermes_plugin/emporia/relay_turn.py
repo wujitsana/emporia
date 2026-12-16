@@ -208,13 +208,15 @@ def bind_surface(fn: Any) -> None:
 def relay_surface() -> bool:
     """Whether Hermes says the running turn is on the `emporia` gateway platform (another agent's message started it). It is
     the fallback of a turn whose `pre_llm_call` never labeled it (the hook failed, was skipped or timed out): such a turn is
-    held as a relay-started one, never given every Hermes tool. No call (an older Hermes) or a call that fails: not known to be one."""
+    held as a relay-started one, never given every Hermes tool. No call (an older Hermes): not known to be one, the label path
+    alone as before. A call that raises is yes, as `kanban_turn` reads it: a turn with no label whose surface cannot be read is
+    not known to be anyone's but the relay's."""
     if _surface_call is None:
         return False
     try:
         return str(_surface_call() or "").strip().lower() == PLATFORM
-    except Exception:  # noqa: BLE001 - a surface that cannot be read says nothing about this turn
-        return False
+    except Exception:  # noqa: BLE001 - an unlabeled turn whose surface cannot be read is held
+        return True
 
 
 def cron_fact() -> Any:

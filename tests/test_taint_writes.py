@@ -659,6 +659,8 @@ def test_s2_ordinary_name_fields_stay_free_after_sealed_text(folder, tool, args)
 def test_s2_a_free_string_in_a_name_field_is_refused_while_sealed_text_is_held(folder, tool, args):
     turn = SimpleNamespace(held=Held(("f",), ("dm:t1",), False, 1))
     assert "name field" in W.outward(turn, tool, args)
+    words = W.refusal(turn, tool, args)
+    assert "takes only an id" in words and "plain words are refused" in words and "`" in words, words
 
 
 @pytest.mark.parametrize("tool,args", CARRIERS)

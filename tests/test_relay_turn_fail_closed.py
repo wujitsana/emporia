@@ -60,10 +60,16 @@ def test_another_surface_is_not_touched(surface):
     assert _terminal("s9") is None
 
 
-def test_no_call_or_a_failing_call_says_nothing():
+def test_no_call_keeps_the_label_path_only():
     assert rt.autonomous_kind("s9", "s9") == "" and _terminal("s9") is None       # an older Hermes: no `session_surface`
+
+
+def test_a_call_that_raises_holds_the_unlabeled_turn_as_a_relay_turn():
     rt.bind_surface(_boom)
-    assert rt.autonomous_kind("s9", "s9") == "" and _terminal("s9") is None
+    assert rt.autonomous_kind("s9", "s9") == "relay"
+    assert _terminal("s9")["action"] == "block"
+    rt.pre_llm_call(platform="cli", session_id="p1", task_id="p1", user_message="hello", sender_id="uid:1")
+    assert rt.autonomous_kind("p1", "p1") == "", "a labeled person's turn keeps its label"
 
 
 def test_a_labeled_person_turn_keeps_its_label_whatever_the_surface_says():

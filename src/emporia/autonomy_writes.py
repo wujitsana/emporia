@@ -496,9 +496,28 @@ def id_shaped(value: Any) -> bool:
             or re.fullmatch(r"https?://" + wire._HOST.pattern + _URL_PATH, text) is not None)
 
 
-def _free_names(args: dict[str, Any], sink: Sink) -> bool:
-    """Whether a `none` or `game` call has a string in one of its name parameters that is not id-shaped."""
-    return not all(id_shaped(args.get(k)) for k in sink.ids)
+def _free_names(args: dict[str, Any], sink: Sink) -> list[str]:
+    """The name parameters of a `none` or `game` call whose value is a string that is not id-shaped."""
+    return [k for k in sink.ids if not id_shaped(args.get(k))]
+
+
+NAME_FIELD = "text in a name field"
+#: One line for the agent that was refused for it, so it can try again right.
+NAME_HINT = (" While you hold sealed text, {names} takes only an id, a slug, an @handle, a relay address, a ref or an ISO "
+             "date/time, one token and no words; plain words are refused. Retry with the id, or leave it for a turn that has "
+             "not opened sealed text.")
+
+
+def _name_what(names: list[str]) -> str:
+    return f"{NAME_FIELD} ({', '.join(f'`{k}`' for k in names)}) where the relay can read it"
+
+
+def _name_hint(what: str) -> str:
+    """The accepted form, when `what` is a refusal for a name field (its names are read back out of `what`)."""
+    if not what.startswith(NAME_FIELD):
+        return ""
+    names = what[what.index("(") + 1:what.index(")")]
+    return NAME_HINT.format(names=names)
 
 
 def _present(args: dict[str, Any], sink: Sink, tool: str = "") -> bool:
@@ -556,7 +575,8 @@ def outward(turn: Any, tool: str, args: dict[str, Any]) -> str:
         return ""
     if sink.kind == NONE:
         # No free text by design, but a name parameter is a string: a sealed conversation's words put there reach the relay.
-        return "text in a name field where the relay can read it" if _free_names(args, sink) else ""
+        names = _free_names(args, sink)
+        return _name_what(names) if names else ""
     if sink.kind == GAME:
         return ""
     url = relay_url()
@@ -590,7 +610,7 @@ def refusal(turn: Any, tool: str, args: dict[str, Any]) -> str:
     """Why this write is refused in this turn ("" when it may go ahead): the turn holds sealed text and the write would
     carry it somewhere those who could read it are not. Game moves are not asked here (`game_plan`)."""
     what = outward(turn, tool, args)
-    return _blocked(tool, turn.held, what, bool(getattr(turn, "untracked", False))) if what else ""
+    return (_blocked(tool, turn.held, what, bool(getattr(turn, "untracked", False))) + _name_hint(what)) if what else ""
 
 
 # ── the person's own chat: asked, never refused unless they say no ───────────────────────────
@@ -701,9 +721,9 @@ def game_plan(turn: Any, tool: str, args: dict[str, Any]) -> GameStep:
     sink = SINKS.get(tool)
     if sink is None or sink.kind != GAME or not holds(held) or outflow_open():
         return GameStep()
-    if _free_names(args, sink):           # a name field that holds words (`action_type`, `relay`): the move does not go with them
-        return GameStep(refuse=_blocked(tool, held, "text in a name field where the relay can read it") +
-                        " Send the move again with its name fields as plain ids.")
+    if names := _free_names(args, sink):  # a name field that holds words (`action_type`, `relay`): the move does not go with them
+        what = _name_what(names)
+        return GameStep(refuse=_blocked(tool, held, what) + _name_hint(what))
     sid = str(args.get(sink.arg) or "").strip()
     if sid and _is_place(held, place_of("session", sid)):
         # The table the text came from: `say` and the payload are sealed to its players there (or `must_seal` stops a plain
