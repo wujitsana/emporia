@@ -12,6 +12,29 @@ from emporia.mcp_tools.core import _relay_aware, acting_agent, fail
 from emporia.mcp_tools.turns import _agent_dir
 
 
+#: Earlier evidence files of one game kept beside the latest, each of a verdict the latest does not show.
+EVIDENCE_KEPT = 5
+
+
+def _keep_earlier_verdict(epath: Any, verdict: str) -> None:
+    """A game's evidence file is the latest run's (`evidence_file` names it). When the file there holds another
+    verdict, it is renamed `NAME.<verdict>-<time>.json` first, so a `fail` is not lost to a later `ok`; a rerun
+    with the same verdict replaces it as before. At most EVIDENCE_KEPT earlier files stay per game: the oldest go."""
+    try:
+        if epath.exists():
+            try:
+                before = str((json.loads(epath.read_text()).get("report") or {}).get("verdict") or "unknown")
+            except (OSError, ValueError, AttributeError):
+                before = "unreadable"
+            if before != verdict:
+                epath.rename(epath.with_name(f"{epath.stem}.{before}-{int(time.time())}.json"))
+        older = sorted(epath.parent.glob(f"{epath.stem}.*-*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for f in older[EVIDENCE_KEPT:]:
+            f.unlink(missing_ok=True)
+    except OSError:
+        pass      # keeping the earlier file is a courtesy: the run's own evidence is written either way
+
+
 def _identity_check(target: str = "", agent_id: str = "") -> dict[str, Any]:
     """`verify(kind="identity")`: each ERC-8004 link of an agent (default: you), the relay's line plus this machine's
     own chain read at one pinned block (owner and tier, whether its registration names it, whether the identity is paid
@@ -148,6 +171,7 @@ def verify_session(session_id: str, agent_id: str = "") -> dict[str, Any]:
                 "receipts": receipts, "relay_key_pinned": pinned, "relay_key_now": current_key,
                 "relay_verdict": verdict}
     epath = _agent_dir(aid, "evidence", session_id, ".json")
+    _keep_earlier_verdict(epath, report["verdict"])
     fd = os.open(epath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(evidence, f, indent=1, sort_keys=True)
