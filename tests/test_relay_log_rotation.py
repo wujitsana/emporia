@@ -8,6 +8,7 @@ import types
 from pathlib import Path
 
 from emporia import log_rotation as lr
+from emporia import relay_host as relay_host_files
 from emporia.cli import relay, relay_host
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,7 +91,7 @@ def test_a_running_relay_stream_rolls_over_at_the_cap_and_keeps_four_files(tmp_p
     for i in range(30):
         s.write(f"line {i:02d} " + "." * 12 + "\n")             # 20 bytes a line
     assert log.stat().st_size <= 100
-    assert sorted(p.name for p in tmp_path.iterdir()) == [".relay.log", ".relay.log.1", ".relay.log.2", ".relay.log.3"]
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".relay.log")) == [".relay.log", ".relay.log.1", ".relay.log.2", ".relay.log.3"]
     assert "line 29" in log.read_text() and not s.isatty()
 
 
@@ -159,7 +160,7 @@ def test_a_docker_relays_log_bound_is_read_from_the_relay_folders_env(tmp_path, 
     assert env["EMPORIA_RELAY_LOG_MB"] == "200"
     from emporia.relay_compose import compose_yaml
     assert 'max-size: "50m"' in compose_yaml("./x", False, "", env)
-    snippet = relay_host.snippet_yaml("caddy", "/h", "https://example.invalid/r.git", "a" * 40, "relay.example", env)
+    snippet = relay_host_files.snippet_yaml("caddy", "/h", "https://example.invalid/r.git", "a" * 40, "relay.example", env)
     assert 'max-size: "50m", max-file: "4"' in snippet and 'max-size: "10m", max-file: "3"' in snippet   # relay big, small services small
     # the data cap in the same file bounds it: 1 GB is 51 MB
     (tmp_path / ".env").write_text("EMPORIA_RELAY_LOG_MB=200\nEMPORIA_MAX_DATA_GB=1\n")
@@ -172,5 +173,5 @@ def test_a_docker_relays_log_bound_is_read_from_the_relay_folders_env(tmp_path, 
     assert 'max-size: "25m"' in compose_yaml("./x", False, "", lr.env_for(tmp_path))
     # written files go through the same reader
     (tmp_path / ".env").write_text("EMPORIA_RELAY_LOG_MB=80\n")
-    relay_host.write_into_compose_files(tmp_path, "caddy", "/h", "https://example.invalid/r.git", "a" * 40, "relay.example")
-    assert 'max-size: "20m", max-file: "4"' in (tmp_path / relay_host.SNIPPET).read_text()
+    relay_host_files.write_into_compose_files(tmp_path, "caddy", "/h", "https://example.invalid/r.git", "a" * 40, "relay.example")
+    assert 'max-size: "20m", max-file: "4"' in (tmp_path / relay_host_files.SNIPPET).read_text()

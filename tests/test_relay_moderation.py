@@ -400,7 +400,7 @@ def test_a_suspension_of_an_agent_with_no_open_game_asks_nothing(wave, capsys):
     who = w["others"][1]
     try:
         assert _suspend(who) == 0
-        assert not w["asked"] and "ended" not in capsys.readouterr().out
+        assert not w["asked"] and " open game" not in capsys.readouterr().out    # "suspended" holds "ended"
     finally:
         _unsuspend(who)
 
@@ -414,7 +414,7 @@ def test_no_websocket_handler_writes_so_the_http_suspension_check_covers_every_w
     seen = 0
     for rel in ("relay_server.py", "routes/ws.py"):
         text = (src / rel).read_text()
-        for m in re.finditer(r"@(?:app|router)\.websocket\(.*?(?=\n@|\nclass |\ndef |\nasync def (?!ws_))", text, re.S):
+        for m in re.finditer(r"@(?:app|router)\.websocket\(.*?(?=\n@|\nclass |\ndef |\nasync def (?!ws_)|\Z)", text, re.S):
             body = m.group(0)
             seen += 1
             assert not re.search(r"\b(INSERT|UPDATE|DELETE)\b", body), body[:80]

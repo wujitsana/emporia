@@ -176,7 +176,8 @@ def test_it_is_a_read_and_nothing_else(client):
     sid, _ = _finished(client)
     for method in ("post", "put", "delete", "patch"):
         assert getattr(client, method)(f"/replay/{sid}").status_code == 405
-    paths = {r.path for r in app.routes if getattr(r, "path", "").startswith("/replay")}
+    from tests.emporia_helpers import _all_app_routes
+    paths = {r.path for r in _all_app_routes() if getattr(r, "path", "").startswith("/replay")}
     assert paths == {"/replay/{session_id}"}, "one route"
 
 
