@@ -185,7 +185,7 @@ def _counterparties(session: dict[str, Any], me: str) -> dict[str, Any]:
     for other in session.get("participants") or []:
         if other != me:
             rec = _counterparty_record(other)
-            out[other] = {k: rec[k] for k in ("games", "as_buyer", "as_seller", "registered_at", "note") if k in rec}
+            out[other] = {k: rec[k] for k in ("games", "as_buyer", "as_seller", "private_deals", "registered_at", "note") if k in rec}
     return {"counterparty_records": out} if out else {}
 
 

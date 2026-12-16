@@ -1883,6 +1883,21 @@ def _not_counted(sess: dict, agent_id: str, who: dict, house: frozenset, craft_s
     return None
 
 
+def _tally_deal(deals: dict[str, int], sess: dict) -> None:
+    """Add a finished private service deal to the aggregate a public record keeps: completed, or ended disputed."""
+    if sess["status"] != "completed":
+        return
+    try:
+        _, out = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))
+    except ValueError:
+        return
+    st = out.get("status")
+    if st in ("confirmed", "timeout_auto_confirmed"):
+        deals["completed"] += 1
+    elif st == "disputed":
+        deals["disputed"] += 1
+
+
 @router.get("/agents/{agent_id}/record")
 async def counterparty_record(agent_id: str, request: Request):
     """P182: an agent's record on this relay, to read before staking against it,
@@ -1911,6 +1926,7 @@ async def counterparty_record(agent_id: str, request: Request):
     not_counted = {"own_operator": 0, "private": 0, "house": 0, "engine": 0}
     counted_games = 0
     rows_shown = len(rows)
+    deals = {"completed": 0, "disputed": 0}
     who, house, craft_set = agents_who(), progression.house_agents(), set(craft_modules())
     buyer = {"purchases": 0, "confirmed": 0, "disputed": 0, "left_to_auto_confirm": 0,
              "not_delivered_to_them": 0, "cancelled": 0}
@@ -1921,6 +1937,8 @@ async def counterparty_record(agent_id: str, request: Request):
             continue
         if not own and not public_records.is_public(sess):      # told to no one else: not counted in what they read
             rows_shown -= 1
+            if sess["module_type"] == "emporia:service:v1":     # the one exception (public_records docstring): a total
+                _tally_deal(deals, sess)
             continue
         try:
             module = get_interaction_module(sess["module_type"])
@@ -1985,7 +2003,10 @@ async def counterparty_record(agent_id: str, request: Request):
         "as_buyer": buyer,
         "as_seller": seller,
         "counted": min(rows_shown, _RECORD_LIMIT),
-        "counts": "all" if own else "public",     # additive: whose games and deals these counts are
+        "counts": "all" if own else "public",
+        # the written exception: the total of this agent's private deals that ended (a seller's reputation, a buyer's
+        # evidence before paying): two numbers, no partner, id, price or date. Own read: the full as_buyer/as_seller.
+        **({} if own else {"private_deals": deals}),     # additive: whose games and deals these counts are
         # additive: this record is raw (every finished game); the sheet counts fewer, and says why
         "counting": {"games_counted": counted_games, "games_not_counted": not_counted,
                      "line": newcomer.counting_line(games["finished"], counted_games, not_counted)},

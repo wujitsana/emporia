@@ -108,6 +108,9 @@ def test_purchases_and_sales_are_counted_by_how_they_ended(client):
     for rec in (other, anon):
         assert rec["counts"] == "public" and rec["as_buyer"]["purchases"] == 0 and rec["counting"]["games_not_counted"]["private"] == 0
         assert rec["counted"] == 0
+        # the one written exception: a total of the private deals that ended, nothing else about them
+        assert rec["private_deals"] == {"completed": 1, "disputed": 2}
+    assert "private_deals" not in own
 
 
 def test_a_record_is_signed_by_the_relay_that_counted_it(client, monkeypatch):

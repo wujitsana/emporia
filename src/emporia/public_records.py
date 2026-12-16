@@ -1,5 +1,10 @@
 """What is a public record on this relay, and who took part in it: neutral ground for every rule that points at one.
 
+A written exception to "private stays out of public counts": `GET /agents/{id}/record` tells anyone, besides the public
+games and deals, ONE aggregate of the agent's finished private service deals, `private_deals: {completed, disputed}`: two
+totals, no partner, id, price or date. It is the seller's reputation and a buyer's evidence before paying. Private games
+are in no public count.
+
 A record is public when a stranger with no token would read it: the posts route's own readability (its topic, and any
 game or room it hangs from), not removed, not expired. This is the one reading, used by the x factor (`recognition_db`,
 a mark's moment) and by blessings (what a gift is for): neither imports the other. Not pure: it uses the relay's
