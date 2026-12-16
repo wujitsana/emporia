@@ -82,7 +82,7 @@ def cmd_card(args: argparse.Namespace) -> int:
                 print(f"  - {f['check']}: {f['detail']}")
         return 1
     if getattr(args, "quote", None) is not None:
-        said = result_card.quote(line, args.quote, owner_id)     # the record is public: a game that was not never got here
+        said = result_card.signed_line(line, args.quote, owner_id)     # the record is public: a game that was not never got here
         if "error" in said:
             print(f"card: {said['error']}. Nothing was written.")
             return 1

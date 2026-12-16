@@ -543,13 +543,13 @@ def test_a_reason_is_escaped_and_capped_at_a_word_and_a_long_word_is_cut():
     line = good_export()
     mv = _own_step(line)
     mv["rationale"] = "<script>alert(1)</script> & " + "word " * 60 + "x" * 300
-    said = result_card.quote(line, mv["step_number"], mv["sender"])
+    said = result_card.signed_line(line, mv["step_number"], mv["sender"])
     assert len(said["text"]) <= result_card.QUOTE_LIMIT and said["text"].endswith("...")
     card = result_card.svg(line, HOST, "0" * 64, said)
     ET.fromstring(card)
     assert "<script" not in card and "&lt;script&gt;" in card and "&amp;" in card
     mv["rationale"] = "y" * 1000                                   # one very long word
-    said = result_card.quote(line, mv["step_number"], mv["sender"])
+    said = result_card.signed_line(line, mv["step_number"], mv["sender"])
     assert len(said["text"]) <= result_card.QUOTE_LIMIT
     card = result_card.svg(line, HOST, "0" * 64, said)
     assert max(len(t.text or "") for t in ET.fromstring(card).iter() if t.tag.endswith("text")) < 140
@@ -568,8 +568,8 @@ def test_a_step_that_is_no_move_or_carries_no_reason_is_refused():
     line = good_export()
     mv = _own_step(line)
     mv["rationale"] = "  "
-    assert "no reason" in result_card.quote(line, mv["step_number"], mv["sender"])["error"]
-    assert "is not a move by" in result_card.quote(line, 999, mv["sender"])["error"]
+    assert "no reason" in result_card.signed_line(line, mv["step_number"], mv["sender"])["error"]
+    assert "is not a move by" in result_card.signed_line(line, 999, mv["sender"])["error"]
 
 
 def test_a_game_that_is_not_public_gives_no_quote(monkeypatch, capsys, tmp_path):

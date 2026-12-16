@@ -13,7 +13,7 @@ Three parts, each pure enough to test alone:
 * `write(...)`: the two files. The replay page is `replay_page.render` (the one renderer of it).
 
 A card holds names and the outcome only: no table talk, no reason, nothing a player wrote beyond its own name,
-unless the person asks for one line (`quote(...)`, `emporia card GAME --quote STEP`): the signed reason of the card
+unless the person asks for one line (`signed_line(...)`, `emporia card GAME --quote STEP`): the signed reason of the card
 owner's own agent at one move, capped and escaped, in one band. Nothing else of what a player wrote reaches a card.
 """
 
@@ -118,7 +118,7 @@ QUOTE_LINE = 84      # characters to one line of the band (the card's width at i
 QUOTE_LINES = 2      # lines the band holds
 
 
-def quote(line: dict[str, Any], step: Any, agent_id: str) -> dict[str, Any]:
+def signed_line(line: dict[str, Any], step: Any, agent_id: str) -> dict[str, Any]:
     """{"text", "step", "agent"} for `--quote STEP`, or {"error": the plain reason}. Only a move signed by `agent_id`
     (the card owner's agent) at `step`, and only the reason it signed with it (`rationale`, public in a public game:
     the line is a public record). Never the table talk, never another seat's words."""
@@ -167,7 +167,7 @@ def _wrap(text: str, width: int = QUOTE_LINE) -> list[str]:
 
 
 def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict[str, Any] | None = None) -> str:
-    """The result card of one export line, as SVG text. `said`: a `quote(...)` answer, drawn as one band (the
+    """The result card of one export line, as SVG text. `said`: a `signed_line(...)` answer, drawn as one band (the
     default is none)."""
     f = replay_page.facts(line)
 
@@ -256,7 +256,7 @@ def file_stem(game_id: str) -> str:
 def write(out_dir: Path, line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
           made_at: str = "", said: dict[str, Any] | None = None) -> dict[str, Any]:
     """Write `<game>.svg` and `<game>.html` into `out_dir` (made if missing). Returns {card, replay, sha256}.
-    `said`: a `quote(...)` answer for the card's band; the replay page never takes it."""
+    `said`: a `signed_line(...)` answer for the card's band; the replay page never takes it."""
     page = replay_page.render(line, relay_host=relay_host, report=report, made_by="the `emporia card` command",
                               made_at=made_at)
     sha = replay_page.record_sha256(replay_page.record_text(line))
