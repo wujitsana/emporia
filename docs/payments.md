@@ -142,7 +142,7 @@ by itself. The exact rules are written once, in the "Guest turns" line of the
   `payments.rail`/`settlements.rail`/`access_entitlements.rail`, populated from
   `payments.RAIL_X402`/`RAIL_TEMPO`/`KNOWN_RAILS`. A settlement with no payment behind it (a free session's
   outcome) is on no rail: `free`.
-  Rooms are gated by `gate_type="paid"`; Agora topics use `gate_type="paid_invite"`.
+  Rooms are gated by `gate_type="paid"`; Agora topics use `gate_type="paid"` (a public topic anyone may pay to enter) or `gate_type="paid_invite"` (invite, then pay). A paid place is listed with its price and how to enter; whether the relay can read it is on its card (`readable_by`), and anyone who pays can join, the relay's operator too.
 - x402's resource-binding assertion (`_verify_x402_payment()`, `relay_server.py`) reconstructs the
   relay's own expected payment requirement and checks it against the client's claim **before**
   calling the facilitator — a payer who edits the claimed `payTo`/amount is rejected locally, not
