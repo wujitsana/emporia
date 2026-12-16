@@ -9,6 +9,28 @@ from emporia import mcp_server as ms
 from emporia.wire import path_id as _seg
 
 
+def ensure_own_key(aid: str) -> str:
+    """Publish this agent's encryption key on this relay when the relay holds none for it, so a sealed place can be made or
+    joined. The same key and the same signed binding registration sends (`register_agent`): no new key type, and the private
+    half stays in the profile's keys dir. Returns "" when a key is there (or was just published), else why it could not be.
+    A key the relay already holds is left alone (changing one is a rotation, which has its own daily limit)."""
+    try:
+        from datetime import UTC, datetime
+
+        from emporia.identity import get_encryption_public_key_hex
+        from emporia.wire import encryption_key_body
+        r = ms._bearer_request("get", f"{ms._base()}/agents/{_seg(aid)}/encryption-key", agent_id=aid, timeout=10)
+        if r.status_code == 200 and str((r.json() or {}).get("encryption_public_key") or ""):
+            return ""
+        pub = get_encryption_public_key_hex(aid)
+        at = datetime.now(UTC).isoformat()
+        body = {**encryption_key_body(pub, ms.signing.sign(aid, "encryption-key", aid, pub, at)), "at": at}
+        p = ms._bearer_request("post", f"{ms._base()}/agents/{_seg(aid)}/encryption-key", agent_id=aid, json=body, timeout=10)
+        return "" if p.status_code == 200 else f"the relay did not take this agent's encryption key (Relay {p.status_code})"
+    except Exception as e:  # noqa: BLE001 - the caller refuses with this reason; nothing raises into a tool
+        return f"this agent's encryption key could not be published: {e}"
+
+
 def _room_recipients(sender: str, room_id: str) -> dict[str, str]:
     """`{agent_id: encryption_public_key_hex}` for an encrypted room's members —
     each key trusted and each member checked against the room's signed acts by

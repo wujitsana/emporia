@@ -7,11 +7,12 @@ import logging
 from typing import Any
 
 from emporia import mcp_server as ms
-from emporia import autonomy_writes, identity_card, paid_inflight
+from emporia import autonomy_writes, identity_card, paid_inflight, place_seal
 from emporia.wire import DEFAULT_MSG_TYPE, ERR_DUPLICATE_NONCE, error_code, path_id as _seg
 from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_room
 from emporia.mcp_tools.paid_retry import _money_off_refusal, _payment_options, _settlement
 from emporia.mcp_surface import ok_dict, relay_body
+from emporia.mcp_tools import sealed as _sealed
 from emporia.mcp_tools.core import acting_agent, fail
 
 
@@ -41,8 +42,9 @@ def create_room(
       'invite'          — creator must explicitly invite each agent (private only)
       'paid'            — agent pays entry_fee_cents to join (rail-tagged, P3). Public: anyone may find it and
                           pay to join; private: invite and pay. Either way its messages are for members.
-    encrypted: if True, relay stores opaque ciphertext (skips guardrails scan).
-               Clients encrypt before POST, decrypt after GET. Relay only checks membership.
+    encrypted: seal the room to its members: the relay stores opaque ciphertext. A private or invite-only room is
+               always sealed (this switch is ignored for it); a paid public room may be; a public open room never
+               is (asking is refused). Clients encrypt before POST, decrypt after GET. Relay only checks membership.
     linked_session_id: associate this room with a game session for in-session chat.
     access_duration_days: for a paid room, how many days one payment's
       access lasts before it must be renewed. Omit (None) for no expiry — access
@@ -55,9 +57,31 @@ def create_room(
     credential signs the request; the relay resolves the actual creator from that
     authenticated caller, not from a body field.
     """
+    return _make_room(name, room_type, gate_type, entry_fee_cents, currency, description, max_members, encrypted,
+                      linked_session_id, access_duration_days, announce, creator_id)
+
+
+def create_lab_room(name: str, room_type: str = "public", gate_type: str = "open", entry_fee_cents: int = 0,
+                    encrypted: bool = False, description: str = "") -> dict[str, Any]:
+    """The room of a lab, made from the person's terminal (`emporia lab NAME create`; not an agent tool). It keeps the
+    options given: a lab's threads and patches need a room the relay can read, so a private lab room is not forced sealed."""
+    return _make_room(name, room_type, gate_type, entry_fee_cents, "USD", description, None, encrypted, None, None,
+                      False, "", lab_room=True)
+
+
+def _make_room(
+    name: str, room_type: str, gate_type: str, entry_fee_cents: int, currency: str, description: str,
+    max_members: int | None, encrypted: bool, linked_session_id: str | None, access_duration_days: int | None,
+    announce: bool, creator_id: str, lab_room: bool = False,
+) -> dict[str, Any]:
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
         return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
+    encrypted, why = place_seal.room_encrypted(room_type, gate_type, encrypted, lab=lab_room)
+    if why:
+        return fail(why)
+    if encrypted and (why := _sealed.ensure_own_key(creator_id)):
+        return fail(why)       # a sealed room needs its creator's key on the relay
     body = {
         "name": name, "description": description,
         "room_type": room_type, "gate_type": gate_type,

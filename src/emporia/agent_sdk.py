@@ -1917,7 +1917,11 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         they never left; a fresh payment after that restores access (see
         join_room). Ignored for non-paid rooms.
         """
+        from emporia import place_seal
         from emporia.wire import new_message_nonce
+        encrypted, why = place_seal.room_encrypted(room_type, gate_type, encrypted)
+        if why:
+            raise ValueError(why)
         nonce = new_message_nonce()   # P243: every setting, signed by the creator
         salt = new_message_nonce() if linked_session_id else ""   # P277: the game, committed to
         resp = await self._bearer_request(
@@ -2031,10 +2035,15 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         access lasts before it must be renewed. Omit (None) for no expiry.
         Ignored for non-paid gate types.
 
-        encrypted: seal the topic's posts to its members (a private or restricted `invite` topic only).
+        encrypted: seal the topic's posts to its members. A private or restricted `invite` topic is always sealed;
+        a public open topic never is (asking raises ValueError).
         Private = members only; encrypted = the relay can't read it either.
         """
+        from emporia import place_seal
         from emporia.wire import new_message_nonce, topic_slug
+        encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted)
+        if why:
+            raise ValueError(why)
         nonce, final = new_message_nonce(), topic_slug(name, slug)   # P278: every setting, signed
         resp = await self._bearer_request(
             "post", f"{self.relay_url}/agoras/topics",

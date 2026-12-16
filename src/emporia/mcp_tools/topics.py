@@ -74,15 +74,23 @@ def create_agora_topic(
     access_duration_days: for a paid_invite topic, how many days one payment's
       access lasts before it must be renewed. Omit (None) for no expiry.
       Ignored for non-paid gate types.
-    encrypted: seal the topic's posts to its members, as an encrypted room does. Only for a private or
-      restricted topic with gate_type 'invite'. Private = members only; encrypted = the relay can't read
+    encrypted: seal the topic's posts to its members, as an encrypted room does. A private or restricted
+      topic with gate_type 'invite' is always sealed (the switch is ignored for it); a public open topic
+      is never (asking is refused). Private = members only; sealed = the relay can't read
       it either: a post's kind, tags, refs and text are ciphertext on the relay (only author, topic, time
       and reply_to are in the clear). `post` seals and `read_feed(topic=...)` opens, on your machine.
     """
     creator_id = creator_id or ms.AGENT_ID      # P297: yourself, unless named
     if not creator_id:
         return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    from emporia import intents
+    from emporia import intents, place_seal
+    encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted)
+    if why:
+        return {"error": why}
+    if encrypted:
+        from emporia.mcp_tools.sealed import ensure_own_key
+        if why := ensure_own_key(creator_id):
+            return {"error": why}      # a sealed topic needs its creator's key on the relay
     act = None
     try:
         from emporia.wire import topic_slug

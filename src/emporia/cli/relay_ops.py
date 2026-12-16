@@ -315,7 +315,7 @@ def _lab_create(profile: Path, agent_id: str, rest: list[str], args: argparse.Na
                 break
     if not room_id:
         r = _as_agent(profile, "import json\nfrom emporia import mcp_server as m\n"
-                      f"print(json.dumps(m.create_room({('lab: ' + name)!r}, {room_args}, "
+                      f"print(json.dumps(m.create_lab_room({('lab: ' + name)!r}, {room_args}, "
                       f"description={('The lab ' + slug + ': ' + ref + '. Each issue or PR has a thread here.')!r})))",
                       EMPORIA_NO_ARCHIVE="1")
         try:
