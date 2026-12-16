@@ -279,6 +279,14 @@ def _glob_comp(pcomp: str, ccomp: str) -> bool:
     return fnmatch.fnmatchcase(ccomp, pcomp)
 
 
+def _inside_folder(probe: str, absolute: list[str]) -> bool:
+    """Whether a pattern names something inside a folder: its leading parts match the folder's, part by part (a star matches one
+    part here; the whole-path match above covers a star that crosses a slash), and it goes deeper."""
+    pcomps = [c for c in probe.split("/") if c]
+    n = len(absolute)
+    return len(pcomps) > n and all(_glob_comp(pcomps[i], absolute[i]) or pcomps[i] == absolute[i] for i in range(n))
+
+
 def _by_components(pcomps: list[str], homes: Homes) -> list[Hit]:
     """A glob with no unknown piece, component by component against every place (no * crosses a slash, none matches a dotfile)."""
     hits: list[Hit] = []
@@ -320,6 +328,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
             elif folder and probe.startswith("/") and "/" in folded.strip("/") and any(c in probe.rsplit("/", 1)[0] for c in "*?[") \
                     and path.count("/") + 1 == probe.rstrip("/").count("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
                 hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
+            elif folder and probe.startswith("/") and _inside_folder(probe, absolute):
+                hits.append(Hit(place, "glob"))           # /h/plugin-data/emporia/pause.jso?: a name inside the folder, part by part
             for k in range(1, len(absolute)):
                 if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
                     hits.append(Hit(place, "above"))
