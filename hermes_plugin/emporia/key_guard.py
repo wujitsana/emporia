@@ -1348,8 +1348,6 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
         return _verdict.block(PERSON_SETTING)
-    if (named := _writes_startup(tool_name, args, workdir)):
-        return _verdict.ask(STARTUP_FILE, f"emporia-startup-{_verdict.digest_text(named)}")
     if cfg:
         return cfg
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
@@ -1400,6 +1398,8 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
     if host_block:
         return host_block
     command_ask = command_ask or host_ask
+    if (named := _writes_startup(tool_name, args, workdir)):     # after every block above: a question never loosens a refusal
+        return _verdict.ask(STARTUP_FILE, f"emporia-startup-{_verdict.digest_text(named)}")
     # a file a `hermes` command writes from an operand (`sessions export PATH`) is judged as a `write_file` of that path
     written, unread = _hermes.written_files(args, _split_statements, workdir)
     for path in written:
