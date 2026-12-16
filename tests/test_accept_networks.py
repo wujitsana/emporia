@@ -308,7 +308,6 @@ def test_an_unset_list_still_holds_its_at_so_an_older_list_cannot_be_replayed(cl
     first = _body(a, [BASE])
     assert client.post(f"/agents/{a}/accept-networks", json=first, headers=hdr).status_code == 200
     assert _set(client, a, []).status_code == 200
-    assert AGENT_REGISTRY.accepts_networks_proof(a) is None
     assert AGENT_REGISTRY.get_accepts_networks(a) is None
     assert client.post(f"/agents/{a}/accept-networks", json=first, headers=hdr).status_code == 409
     assert _profile(client, a)["accepts_networks"] is None

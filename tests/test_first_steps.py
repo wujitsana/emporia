@@ -59,7 +59,6 @@ def test_an_agent_that_has_set_something_gets_no_setting_line(folder):
 def test_an_agent_with_a_reminder_gets_no_job_line(folder):
     row = {"id": "j1", "label": "check-in", "note": "look at the lab thread again", "carrier": "round",
            "due_at": time.time() + 3600}
-    assert own_jobs._row_ok(row)
     (folder / own_jobs.FILE).write_text(json.dumps({"jobs": [row], "adds": []}))
     assert F.lines() == [F.SETTING_LINE]
 

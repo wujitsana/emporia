@@ -97,11 +97,6 @@ def _row_shape_ok(row: Any) -> bool:
             and (row["carrier"] == ROUND or bool(row.get("hermes_id")) or row.get("state") in (PENDING, UNKNOWN)))
 
 
-def _row_ok(row: Any) -> bool:
-    """A row that is well formed and whose note passes the scan (one a new add would write)."""
-    return _row_shape_ok(row) and not note_problem(row["note"])
-
-
 def _read(folder: Path | None = None) -> dict[str, Any]:
     """The kept rows and the add times, from `folder` (default: this process's autonomy folder). A row edited by hand is
     judged as a new one is: one whose note no longer passes the scan is kept, marked `withheld` (its note is never shown

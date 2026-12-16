@@ -973,11 +973,6 @@ class AgentRegistry:
             data = None
         return data if isinstance(data, dict) else None
 
-    def accepts_networks_proof(self, agent_id: str) -> dict[str, Any] | None:
-        """The signed list as stored — `{networks, at, signature}` — or None (also for an unset, empty list)."""
-        data = self.accepts_networks_statement(agent_id) or {}
-        return data if data.get("networks") else None
-
     def set_accepts_networks(self, agent_id: str, networks: list[str], at: str, signature: str) -> None:
         value = json.dumps({"networks": sorted(set(networks)), "at": at, "signature": signature})
         with relay_state.DB_LOCK, relay_state.get_db() as conn:

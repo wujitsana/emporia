@@ -401,13 +401,13 @@ def test_a_held_record_without_a_tag_keeps_its_old_ways_and_one_with_a_tag_is_ke
     soon = int(time.time()) + 5
     try:
         paid_inflight.begin(name, key, payee="0x1", amount=1, ref="n", valid_before=soon, tag="bls_aaaaaaaa")
-        assert paid_inflight.held_tag(name, key) == "bls_aaaaaaaa"
+        assert paid_inflight.held_terms(name, key)[0] == "bls_aaaaaaaa"
         with paid_inflight._held(name):
             entries = paid_inflight._read(name)
             entries[key]["expires"] = 1.0
             paid_inflight._write(name, entries)
         paid_inflight.guard(name, key, "check")                       # run out, but tagged: kept, may be paid again
-        assert paid_inflight.held_tag(name, key) == "bls_aaaaaaaa"
+        assert paid_inflight.held_terms(name, key)[0] == "bls_aaaaaaaa"
         with pytest.raises(paid_inflight.PaymentInFlight, match="bls_aaaaaaaa"):
             paid_inflight.begin(name, key, payee="0x1", amount=1, ref="m", valid_before=soon, tag="bls_bbbbbbbb")
         paid_inflight.begin(name, key, payee="0x1", amount=1, ref="m", valid_before=soon, tag="bls_aaaaaaaa")

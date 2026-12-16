@@ -480,12 +480,6 @@ def held_credential(aid: str, key: str) -> str:
     return str((_read(aid).get(key) or {}).get("tempo") or "")
 
 
-def held_tag(aid: str, key: str) -> str:
-    """The `tag` of the record held for `key` (a blessing's id), whether or not its authorization has run out; "" when
-    nothing is held or the record has none."""
-    return str((_read(aid).get(key) or {}).get("tag") or "")
-
-
 def held_terms(aid: str, key: str) -> tuple[str, int]:
     """(the tag, its cents) of the record held for `key`: what the held payment was for, so a retry can only be that."""
     entry = _read(aid).get(key) or {}
