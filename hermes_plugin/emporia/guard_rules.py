@@ -589,9 +589,16 @@ def _hermes_argv(words: list, shown: str, config_owner, text: str) -> list:
     out: list = []
     read = tree.read(words)
     if read.unknown == "emporia" and not read.path:           # hermes emporia ...: Emporia's own command, read by its rows
-        return [v.found(BLOCK, "hermes.yolo", shown=shown)] if any(w == "--yolo" or w.startswith("--yolo=") for w in words) else []
+        if any(w == "--yolo" or w.startswith("--yolo=") for w in words):
+            return [v.found(BLOCK, "hermes.yolo", shown=shown)]
+        if policy._foreign_profile(read):                      # ... against another profile: the guards that read it are not that profile's
+            return [v.found(ASK, "hermes.ask_command", f"emporia-hermes-cmd-{v.digest_text(shown)}", shown,
+                            f"{v.MESSAGES['hermes.ask_command']} (hermes -p: another profile than this agent's)")]
+        return []
     if any(w == "--yolo" or w.startswith("--yolo=") for w in words):
         out.append(v.found(BLOCK, "hermes.yolo", shown=shown))
+    if any(UNKNOWN in operand for operand in policy.written(read)):       # sessions export $OUT: a file the shell names is written
+        out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(shown)}", shown))
     verdict = policy.classify(read)
     where = ("hermes " + " ".join(verdict.path)).strip()
     if verdict.cls == policy.PERSON:
