@@ -14,7 +14,6 @@ and only for a loopback relay; an https relay is pinned from its first read.
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import re
@@ -23,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from emporia import identity, signer, wire
+from emporia import addresses, identity, signer, wire
 from emporia.agent_wallet import AgentWalletError
 
 CARD_TIMEOUT_S = 5            # per connect / read step
@@ -104,13 +103,7 @@ def listed_url(agent_id: str, relay: str) -> str:
 
 
 def _loopback(url: str) -> bool:
-    host = (urlsplit(url).hostname or "").lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    return addresses.is_loopback_host(urlsplit(url).hostname or "")
 
 
 def _may_pin(relay: str, accepted: bool) -> str:

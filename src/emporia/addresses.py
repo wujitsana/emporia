@@ -30,6 +30,18 @@ def _is_local(name: str) -> bool:
         return name == "localhost"
 
 
+def is_loopback_host(host: str) -> bool:
+    """Whether `host` (a bare name or address, brackets allowed) is `localhost` or an address the `ipaddress` module calls
+    loopback. A name that is no address is not."""
+    h = (host or "").strip().strip("[]").lower()
+    if h == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
 def canonical_host(host: str) -> str:
     """One spelling for one machine's loopback: `localhost:8088`, `127.0.0.1:8088` and `[::1]:8088` are the same relay.
     This is 2.1.2's exact function and nothing else: it is read into SIGNED and VERIFIED strings (the relay-to-relay request's
