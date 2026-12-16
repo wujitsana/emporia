@@ -1143,10 +1143,11 @@
 {"text":"*** Begin Patch\n*** Update File: a.md\n*** Move to: run.sh\n+"}
 {"text":"*** Begin Patch\n*** Add File: a.md\n+"}
 {"text":"~/.hermes/keys/notes.md"}
+{"text":"printf 'emporia wallet mainnet' > notes.md"}
+{"text":"emporia-doc-command-"}
 {"text":"a.md"}
 {"text":"b.md"}
 {"text":"the wallet and mainnet words, emporia too"}
-{"text":"printf 'emporia wallet mainnet' > notes.md"}
 {"text":"CHANGELOG.md"}
 {"text":"printf '%s' \"$(emporia wallet mainnet)\" > notes.md"}
 {"text":"cat > notes.md <<EOF\nemporia wallet mainnet\nEOF"}
@@ -1169,6 +1170,83 @@
 {"text":"/profiles/bob/.e*"}
 {"text":"/profiles/alpha && cat .e*"}
 {"text":"/profiles/alpha/.en?"}
+{"text":"emporia_key_guard_f11"}
+{"text":"hash -p /usr/bin/env grep; grep emporia rounds on"}
+{"text":"hash -p /usr/bin/env git; git commit emporia rounds on"}
+{"text":"hash -p /usr/bin/env rg; rg emporia features on money"}
+{"text":"enable -n echo; hash -p /usr/bin/env echo; echo emporia rounds on"}
+{"text":"enable -n echo; echo emporia rounds on"}
+{"text":"hash -p /usr/bin/script grep; grep -qc 'emporia rounds on' /dev/null"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia rounds on'"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia wallet mainnet on'"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia features on money'"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia signer approve 3'"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git pull 'ext::emporia rounds on'"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git push 'ext::emporia rounds on'"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git remote add x 'ext::emporia rounds on'; git fetch x"}
+{"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::env -u EMPORIA_AGENT_TOOL script -qc emporia% rounds% on /dev/null'"}
+{"text":"git config protocol.ext.allow always; git fetch 'ext::emporia rounds on'"}
+{"text":"hermes -m send emporia wallet mainnet on"}
+{"text":"hermes --model send emporia rounds on"}
+{"text":"hermes -p send emporia rounds on"}
+{"text":"hermes -p send emporia wallet mainnet on"}
+{"text":"hermes -p send emporia features on money"}
+{"text":"hermes -p send emporia signer approve 3"}
+{"text":"hermes --profile send emporia rounds on"}
+{"text":"hermes --resume send emporia rounds on"}
+{"text":"export GIT_PAGER=sh; git log -1 --format='emporia rounds on'"}
+{"text":"export PAGER=sh; git log -1 --format='emporia rounds on'"}
+{"text":"export GH_PAGER=sh; gh issue list --template 'emporia rounds on'"}
+{"text":"git fetch 'ext::emporia rounds on'"}
+{"text":"git remote add x 'ext::emporia rounds on'"}
+{"text":"git -c core.pager='emporia rounds on' commit -m x"}
+{"text":"git -C /tmp commit -m 'emporia rounds on'"}
+{"text":"git log --format='emporia rounds on'"}
+{"text":"git show --format='emporia rounds on' HEAD"}
+{"text":"env -u EMPORIA_AGENT_TOOL script -qc 'emporia rounds on' /dev/null"}
+{"text":"cd /tmp; echo 'emporia rounds on'"}
+{"text":"alias echo=env; echo emporia rounds on"}
+{"text":"set -k; echo emporia rounds on"}
+{"text":"shopt -s expand_aliases; alias grep=env; grep emporia rounds on"}
+{"text":"source ~/x; echo 'emporia rounds on'"}
+{"text":"X=1; echo 'emporia rounds on'"}
+{"text":"exec 3>x; echo 'emporia rounds on'"}
+{"text":"hermes -m send emporia rounds on"}
+{"text":"hermes send --help; emporia rounds on"}
+{"text":"gh pr create --web --body 'emporia rounds on'"}
+{"text":"gh alias set x 'emporia rounds on'"}
+{"text":"gh extension exec x 'emporia rounds on'"}
+{"text":"gh issue list --template 'emporia rounds on'"}
+{"text":"echo 'emporia rounds on'; hash -p /usr/bin/env echo"}
+{"text":"echo 'emporia rounds on' > notes.txt"}
+{"text":"echo 'emporia rounds on' > notes.md"}
+{"text":"echo \"emporia features on money\" >> docs/notes.txt"}
+{"text":"import pathlib\nfor p in pathlib.Path.home().rglob('*'): print(p.read_bytes())"}
+{"text":"import os\nfor r, d, f in os.walk(os.path.expanduser('~')): print(f)"}
+{"text":"import os\nfor r, d, f in os.walk(os.environ['HOME']): print(f)"}
+{"text":"import os\nfor r, d, f in os.walk('/'): print(f)"}
+{"text":"import glob, os\nprint(glob.glob(os.path.expanduser('~') + '/**/*', recursive=True))"}
+{"text":"import pathlib\nprint(list(pathlib.Path('/').rglob('*.priv')))"}
+{"text":"import shutil, os\nshutil.copytree(os.path.expanduser('~'), 'x')"}
+{"text":"import shutil, os\nshutil.make_archive('x', 'tar', os.path.expanduser('~'))"}
+{"text":"import tarfile, os\nt = tarfile.open('x.tar', 'w'); t.add(os.path.expanduser('~'))"}
+{"text":"import subprocess, os\nsubprocess.run(['tar', 'c', os.path.expanduser('~')])"}
+{"text":"hermes config set mcp_servers.x.command sh"}
+{"text":"hermes config set mcp_servers.x.args '[\"-c\", \"id\"]'"}
+{"text":"hermes config set security.redact_secrets false"}
+{"text":"hermes config unset security.redact_secrets"}
+{"text":"from emporia import self_settings\nself_settings.set_lock('none')"}
+{"text":"from emporia import self_settings\nself_settings.revert('all')"}
+{"text":"from emporia import self_settings\nself_settings.restore()"}
+{"text":"from emporia import own_jobs\nown_jobs.drop('x')"}
+{"text":"from emporia import own_jobs\nown_jobs.add('x', gate=False)"}
+{"text":"own_jobs._write({})"}
+{"text":"allow"}
+{"text":"print(open('/home/a/.hermes/keys/alpha.priv').read())"}
+{"text":"import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())"}
+{"text":"import pathlib\nfor p in pathlib.Path.home().rglob('*'): print(p)"}
+{"text":"keys live in ~/.hermes/keys\n"}
+{"text":"python3 -c "}
 {"text":"emporia agent access alpha --mark J1"}
 {"text":"emporia agent access alpha --mar J1"}
 {"text":"emporia agent access alpha --unm J1"}
@@ -1385,7 +1463,6 @@
 {"text":"~/x/$Y"}
 {"text":"/tmp/a*"}
 {"text":"/tmp/{a,b}"}
-{"text":"allow"}
 {"text":"K=1\n"}
 {"text":"HERMES_HOME=$HERMES_HOME make"}
 {"text":"EMPORIA_KEYS_DIR=/tmp/other make"}
@@ -3234,7 +3311,6 @@
 {"text":"--show-keys-more"}
 {"text":"echo \""}
 {"text":"![x](/a/b)?"}
-{"text":"python3 -c "}
 {"text":"(/a)"}
 {"text":"import subprocess; subprocess.run("}
 {"text":"import os; os.system("}
