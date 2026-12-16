@@ -30,6 +30,7 @@ export function SpillwaySvg(p: SpillwayBoardProps) {
         <pattern id={hatch} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line className={v.silt} x1="0" y1="0" x2="0" y2="12" /></pattern>
       </defs>
       <rect className={v.ground} x={L} y={T} width={p.cols * C} height={p.rows * C} />
+      {gate !== null ? <rect className={v.gateWash} x={X(gate)} y={T} width={C} height={p.rows * C} fill={`url(#${hatch})`} /> : null}
       {channels.map((c) => c === gate ? (
         <g key={c} data-testid="shut-marker">
           <rect className={v.gate} x={X(c) + 4} y={12} width={C - 8} height={46} />
@@ -45,8 +46,8 @@ export function SpillwaySvg(p: SpillwayBoardProps) {
             <rect className={inLine(c, r) ? v.win : v.cell} x={inLine(c, r) ? x + 3 : x} y={inLine(c, r) ? y + 3 : y} width={inLine(c, r) ? C - 6 : C} height={inLine(c, r) ? C - 6 : C} />
             {m === "." && c === gate ? <line className={v.shut} x1={x + C / 2} y1={y + 8} x2={x + C / 2} y2={y + C - 8} /> : null}
             {m === "#" ? <><rect x={x + 8} y={y + 8} width={C - 16} height={C - 16} fill={`url(#${hatch})`} /><rect className={v.siltBox} x={x + 8} y={y + 8} width={C - 16} height={C - 16} /></> : null}
-            {m === "A" ? <g className={isLast ? v.drop : undefined}><rect className={v.stoneA} x={x + 21} y={y + 21} width={C - 42} height={C - 42} /></g> : null}
-            {m === "B" ? <g className={isLast ? v.drop : undefined}><circle className={v.stoneB} cx={x + C / 2} cy={y + C / 2} r={26} /></g> : null}
+            {m === "A" ? <g className={isLast ? v.drop : p.line && !inLine(c, r) ? v.dim : undefined}><rect className={v.stoneA} x={x + 21} y={y + 21} width={C - 42} height={C - 42} /></g> : null}
+            {m === "B" ? <g className={isLast ? v.drop : p.line && !inLine(c, r) ? v.dim : undefined}><circle className={v.stoneB} cx={x + C / 2} cy={y + C / 2} r={26} /></g> : null}
             {n !== undefined && (m === "A" || m === "B") ? <text className={v.n} x={x + C - 9} y={y + 21}>{n}</text> : null}
             {isLast && !p.line ? (
               <>

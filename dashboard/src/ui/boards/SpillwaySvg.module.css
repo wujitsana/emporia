@@ -20,12 +20,16 @@
 .rowNo { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
 .gate { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
 .gateWord { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
+/* The shut channel is washed with the silt hatch the whole way down, so the next drop cannot be read into it. */
+.gateWash { opacity: 0.18; pointer-events: none; }
+/* When four in a line decide the game, the other stones step back (a graphic: no text in them). */
+.dim { opacity: 0.5; }
 .shut { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
 .silt { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
 .siltBox { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
 .stoneA { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
 .stoneB { fill: none; stroke: var(--s-line); stroke-width: 9; }
-.n { font-family: var(--s-mono); font-size: 15px; fill: var(--s-faint); text-anchor: end; }
+.n { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
 .win { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
 .winLine { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
 .last { fill: none; stroke: var(--s-line); stroke-width: 3; }

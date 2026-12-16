@@ -36,8 +36,8 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
   const [a, b] = seats;
   const allocOf = (s: BoardSeat & { alloc?: number[] } | undefined) => (s && s.state === "revealed" ? s.alloc : undefined);
   const aa = allocOf(a), bb = allocOf(b);
-  // Bars use 80 % of a half at most; the rest holds the number and the mark at the bar's end.
-  const scale = Math.max(troops / Math.max(1, fields), ...(aa ?? [0]), ...(bb ?? [0]), 1) * 1.25;
+  // The longest bar fills the room its half leaves (the cell keeps a margin for the number and the mark at the bar's end).
+  const scale = Math.max(troops / Math.max(1, fields), ...(aa ?? [0]), ...(bb ?? [0]), 1);
   const weight = (f: number) => weights?.[f] ?? 1;
   const winners = fieldWinners && fieldWinners.length === fields ? fieldWinners : null;
   const points = (s: BoardSeat | undefined) => winners && s ? rows.reduce((n, f) => n + (winners[f] === s.id ? weight(f) : 0), 0) : null;
@@ -55,7 +55,7 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
             : <span className={styles.none}>{s.state === "out" ? "×" : "·"}</span>
         ) : (
           <span className={styles.wrap} style={{ width: `${(100 * (value ?? 0)) / scale}%` } as CSSProperties}>
-            <span className={`${styles.bar} ${left ? styles.barA : styles.barB}${took ? ` ${styles.took}` : ""}`} />
+            <span className={`${styles.bar} ${left ? styles.barA : styles.barB}${took ? ` ${styles.took}` : ""}${winners && winners[f] !== null && !took ? ` ${styles.lost}` : ""}`} />
             <span className={styles.end}>
               <span className={styles.num}>{value}</span>
               {took ? <span className={styles.mark}>◆</span> : null}
@@ -81,9 +81,9 @@ export function BlottoBars({ seats, fields, troops, weights, fieldWinners, round
       <div className={kit.scroll}>
         <div className={styles.grid} aria-hidden>
           <div className={styles.head}>
-            <span className={styles.who}>{a?.winner ? "★ " : ""}{a?.name}</span>
+            <span className={styles.who}><span className={`${kit.markA}${a?.winner ? ` ${kit.champ}` : ""}`}>{a?.winner ? "★ " : ""}{a?.name}</span></span>
             <span />
-            <span className={`${styles.who} ${styles.whoB}`}>{b?.winner ? "★ " : ""}{b?.name}</span>
+            <span className={`${styles.who} ${styles.whoB}`}><span className={`${kit.markB}${b?.winner ? ` ${kit.champ}` : ""}`}>{b?.winner ? "★ " : ""}{b?.name}</span></span>
           </div>
           {rows.map((f) => (
             <div className={styles.row} key={f}>

@@ -65,6 +65,10 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
       {part !== "foot" ? <>
       <div className={kit.scroll}>
         <div className={styles.line} role="img" aria-label={label}>
+          <div className={styles.flags}>
+            {base !== null ? <span className={`${styles.mark} ${styles.base}${v !== null && base <= v ? ` ${styles.left}` : ""}`} style={{ left: at(base) }}><span>base {base}</span></span> : null}
+            {v !== null ? <span className={`${styles.mark} ${styles.pot}${base !== null && v < base ? ` ${styles.left}` : ""}`} style={{ left: at(v) }}><span>V {v}</span></span> : null}
+          </div>
           <div className={styles.lane} style={{ "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) } as CSSProperties}>
             {ticks.map(({ item, row }) => (
               <span key={item.id} className={styles.sig} style={{ left: at(item.at), "--row": row } as CSSProperties}>
@@ -76,8 +80,6 @@ export function AuctionLine({ min = 0, max = 300, bids, sealed = 0, base, over, 
             {[0, 0.25, 0.5, 0.75, 1].map((f) => (
               <span key={f} className={styles.tick} style={{ left: at(min + f * range) }}><span>{Math.round(min + f * range)}</span></span>
             ))}
-            {base !== null ? <span className={`${styles.mark} ${styles.base}`} style={{ left: at(base) }}><span>base {base}</span></span> : null}
-            {v !== null ? <span className={`${styles.mark} ${styles.pot}`} style={{ left: at(v) }}><span>V {v}</span></span> : null}
           </div>
           <div className={styles.lane} style={{ "--rows": Math.max(1, ...pins.map((p) => p.row + 1)) } as CSSProperties}>
             {pins.map(({ item, row }) => (

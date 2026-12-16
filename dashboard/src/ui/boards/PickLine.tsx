@@ -62,6 +62,11 @@ export function PickLine({ min, max, picks, hidden = 0, average, target, draw, p
           </span>
         ))}
       </div>
+      {hidden ? (
+        <p className={styles.sealedRow} aria-hidden>
+          {Array.from({ length: hidden }, (_, i) => <span key={i} className={styles.sealedChip}><span className={styles.sealedWord}>sealed</span></span>)}
+        </p>
+      ) : null}
       {draw ? <p className={kit.foot}>= the closest pick is shared: a draw</p> : null}
       </> : null}
       <TableFold part={part} rules={rules}>
