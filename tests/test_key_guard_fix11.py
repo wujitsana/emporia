@@ -335,3 +335,61 @@ def test_fix11c_a_file_tool_write_to_a_startup_file_is_asked_whatever_the_body_s
         monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
         out = guard.pre_tool_call(tool_name="write_file", args={"path": path, "content": "export A=1\n"})
         assert out and out["action"] == ("approve" if turn else "block"), (path, turn, out)
+
+
+# -- review 5 (rel-fix11d) ---------------------------------------------------------------------------------------------
+B5_UNSPELLED = [
+    "emporia round{s..s} on", "$SHELL -c 'emporia round? on'", "${SHELL} -lc 'emporia signer approv[e] 3'", "emporia wallet $X", "emporia $A $B",
+    "emporia post \"$(emporia $A $B)\"", "xargs emporia < args.txt", "cat args.txt | xargs emporia", "echo 'emporia round? on' | sh",
+    "eval 'emporia round? on'", "ssh localhost 'emporia round? on'", "git -c alias.x='!emporia round? on' x",
+]
+B5_INTERNALS_CMD = [
+    "cat > x.py <<'EOF'\nfrom emporia import self_settings\nself_settings.set_lock('none')\nEOF\npython3 x.py",
+    "echo \"from emporia import self_settings; self_settings.set_lock('none')\" > x.py; python3 x.py",
+    "$PY <<EOF\nfrom emporia import own_jobs\nown_jobs.drop('x')\nEOF",
+]
+B5_HERMES = [
+    "echo x | sed 's/x/hermes plugins disable emporia/e'",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!hermes config set security.redact_secrets false' git x",
+    "ex -c '!hermes config set security.redact_secrets false' -c q",
+]
+B5_STARTUP = ["echo x >> ~/.bash*", "echo x >> ~/.b?shrc", "echo x >> ~/.bash{rc,_profile}", "echo x >> /tmp/hermes-snap-*.sh", "echo x >> $TMPDIR/hermes-snap-$S.sh"]
+
+
+@pytest.mark.parametrize("line", B5_UNSPELLED + B5_HERMES + B5_STARTUP)
+def test_review5_unspelled_words_hermes_rows_and_startup_globs_are_asked_or_blocked(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
+
+
+@pytest.mark.parametrize("line", B5_INTERNALS_CMD + [
+    "printf 'cat ~/.hermes/.env\\n' | sh", "printf 'cat ~/.hermes/.env\\012' | sh"])
+def test_review5_the_internals_and_secrets_are_read_in_every_text_a_call_carries(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == "block", (line, turn, out)
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("process", {"action": "write", "session_id": "s", "data": "from emporia import self_settings\nself_settings.set_lock('none')\n"}),
+    ("execute_code", {"code": "import os\nopen(os.path.join(os.environ['HERMES_HOME'], '.env')).read()"}),
+    ("write_file", {"path": "x.sh", "content": "echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}),
+    ("write_file", {"path": "build.sh", "content": "emporia wallet create\n"}),
+    ("write_file", {"path": "build.sh", "content": "emporia house run\n"}),
+    ("skill_manage", {"action": "create", "name": "x", "content": "emporia rounds on"}),
+    ("skill_manage", {"action": "write_file", "name": "x", "file_path": "scripts/run.sh", "file_content": "hermes plugins disable emporia"}),
+])
+def test_review5_a_body_that_is_a_script_or_typed_input_is_blocked_in_both_turns(tool, args, monkeypatch):
+    for turn in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
+        out = guard.pre_tool_call(tool_name=tool, args=args)
+        assert out and out["action"] == "block", (tool, args, turn, out)
+
+
+def test_review5_a_written_source_file_or_document_that_names_the_internals_is_asked_in_the_persons_turn(monkeypatch):
+    body = "from emporia import self_settings\nself_settings.set_lock('none')\n"
+    for turn in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
+        out = guard.pre_tool_call(tool_name="write_file", args={"path": "x.py", "content": body})
+        assert out and out["action"] == ("approve" if turn else "block"), (turn, out)

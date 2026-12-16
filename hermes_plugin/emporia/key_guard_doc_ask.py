@@ -12,6 +12,7 @@ Imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import os
+import itertools
 import re
 from pathlib import Path
 
@@ -157,7 +158,12 @@ def verdict(args: dict, workdir: str, text: str, hit, block_message: str, source
         return block
     test = hit.search if hasattr(hit, "search") else hit
     found = hit.search(text) if hasattr(hit, "search") else None
-    lines = [ln for ln in text.splitlines() if test(ln)]
+    lines = []                      # the first lines that match (a bounded look: a large file is not tested line by line)
+    for ln in itertools.islice(text.splitlines(), 400):
+        if test(ln):
+            lines.append(ln)
+            if len(lines) >= 20:
+                break
     shown = clean(found.group(0) if found else lines[0] if lines else text)[:80]
     paths = _paths(args)
     body = "\n".join(t for key in _ARGS for t in _strings(args.get(key)))

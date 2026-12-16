@@ -17,6 +17,7 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import bisect
+import fnmatch
 import functools
 import importlib.util as _ilu
 import os
@@ -324,17 +325,18 @@ def _statement_tail(stmt: str, start: int) -> str:
 
 #: What hands a string to another program that runs it as a command line (a shell, `eval`, `xargs`, a remote or locked runner, a code string that starts a
 #: process, an alias that starts with `!`), or a variable standing where the program is. A token of the CLI that is no command word counts only in a
-#: statement that holds one (`pip install emporia[dev]` and a sentence of a document hold none), or when another statement of the text runs strings.
+#: statement that holds one (a package install with extras and a sentence of a document hold none), or when another statement of the text runs strings.
 _RUNNER_SIGNAL = re.compile(
     r"(?:^|[\s;&|(])(?:ba|z|da|k|a|c|tc)?sh\b|\bfish\b|\beval\b|\bexec\b|\bsource\b|\bxargs\b|\bssh\b|\bflock\b|\bionice\b|\btaskset\b"
     r"|\bdoas\b|\bchroot\b|\bnsenter\b|\bunshare\b|\brunuser\b|\bparallel\b|\btmux\b|\bscreen\b|\bwatch\b|\bcoproc\b|\btrap\b|\bsu\b|\bsudo\b"
-    r"|-exec\w*\b|\bscript\s+-\w*c|\s-\w*c\s+['\"$]|os\.system|os\.popen|subprocess|popen|shell\s*=\s*True|\bexec[lv]p?e?\(|\bspawn"
+    r"|-exec\w*\b|\bscript\s+-\w*c|\s-\w*c\s+['\"$]|os\.system|os\.popen|subprocess|popen|shell\s*=\s*True|\bexec[lv]p?e?\(|\bspawn|\benable\b|\bexecvp?e?\b"
     r"|(?:['\"=]|\s)!\S|^\s*[\"']?\$", re.I)
-#: A statement whose command word runs a string or a file (`sh x.sh`, `source x`, `eval …`, a later part of `echo '…' | sh`): the text then runs what others print.
-_SINK_WORD = re.compile(r"(?:^|[\s;&|(])(?:(?:ba|z|da|k|a|c|tc)?sh|fish|eval|exec|source|xargs|\.)(?:\s|$)", re.I)
+#: A statement whose command word runs a string or a file (`sh x.sh`, `source x`, `eval …`, the shell at the end of a pipe): the text then runs what others print.
+_SINK_WORD = re.compile(r"(?:^|[\s;&|(])(?:(?:ba|z|da|k|a|c|tc)?sh|fish|eval|exec|source|xargs|\.)(?:\s|$)|^\s*[\"']?\$", re.I)
 #: A token that only stands inside a substitution or backquotes is a command of its own.
 _SUBSTITUTION_LEAD = re.compile(r"(?:\$\(|<\(|>\(|`)\s*$")
 _BARE_WORD = re.compile(r"[a-z][a-z0-9_-]*")
+_WHICH_LEAD = re.compile(r"(?:\$\(|`)\s*(?:which|command\s+-v|type\s+-p)\s+(?:-\w+\s+)*$")
 _XARGS_LEAD = re.compile(r"\bxargs\b(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s*$")
 #: The first words of the harmless sub-commands of the commands that are also a rule's command word (`agent show`, `template list`).
 _SAFE_SECOND = {"agent": frozenset({"show", "list", "status", "whoami", "info", "describe"}), "template": frozenset({"list"}), "setup": frozenset()}
@@ -343,6 +345,38 @@ _SAFE_SECOND = {"agent": frozenset({"show", "list", "status", "whoami", "info", 
 @functools.cache
 def _rule_pairs() -> tuple:
     return tuple((w, frozenset(a)) for rules in (_PERSON_ONLY, _SENSITIVE, _RELAY_CONTROLS) for w, a in rules)
+
+
+#: Programs that only read or name what they are given (a package to install, a repository to clone, a file to show): a CLI token among their words is a name.
+_NAME_PROGRAMS = frozenset({"pip", "pip3", "pipx", "cd", "ls", "cat", "head", "tail", "wc", "which", "type", "file", "stat", "du", "df",
+                            "mkdir", "rmdir", "touch", "cp", "mv", "rm", "ln", "chmod", "chown", "tar", "zip", "unzip", "curl", "wget", "diff", "cmp", "find",
+                            "ps", "pgrep", "kill", "id", "whoami", "realpath", "readlink", "basename", "dirname"})
+_GIT_NAMING = frozenset({"clone", "commit", "log", "show", "diff", "grep", "notes", "tag", "stash", "checkout", "branch", "add", "remote", "status", "blame"})
+_SED_RUNS = re.compile(r"/[a-z]*e[a-z]*['\"]|(?:^|[\s'\"{;])\d*e\s|system\s*\(|\bgetline\b|\|\s*getline|-i\b|\bw\s", re.I)
+
+
+def _names_only(stmt: str, plumbed: bool = True) -> bool:
+    """Whether the statement's program only reads or names its words (see `_NAME_PROGRAMS`): `git clone`, `pip install`, `sed -n '/x/p'` (a sed or awk
+    program that runs nothing), `npm install`; never with `-c`, `-x`, `exec` or a find action."""
+    words = [w for w in stmt.split() if "=" not in w.split("/", 1)[0] or w.startswith("-")]
+    if not words:
+        return False
+    prog = words[0].rsplit("/", 1)[-1]
+    rest = words[1:]
+    if prog in ("echo", "printf", "grep", "egrep", "fgrep", "rg"):
+        return not plumbed                       # printed to a terminal, not into a file or a pipe
+    if prog == "find":
+        return not any(w in ("-exec", "-execdir", "-ok", "-okdir", "-delete") for w in rest)
+    if prog == "git":
+        sub = next((w for w in rest if not w.startswith("-")), "")
+        return sub in _GIT_NAMING and not any(w == "-c" or w.startswith(("--exec", "-O", "--open-files-in-pager")) for w in rest) and "alias" not in stmt
+    if prog in ("sed", "awk", "gawk"):
+        return not _SED_RUNS.search(stmt)
+    if prog in ("npm", "yarn", "pnpm"):
+        return bool(rest) and rest[0] in ("install", "i", "add", "view", "info", "ls", "list", "uninstall", "remove")
+    if prog in ("python", "python3") and rest[:2] == ["-m", "pip"]:
+        return True
+    return prog in _NAME_PROGRAMS
 
 
 def _relieved(tail: str) -> bool:
@@ -379,7 +413,8 @@ def _cli_glob(text: str, kind: str = "run") -> bool:
     if kind == "doc" or not _EMPORIA_NAMED.search(text) or _sr.inert_text(text):
         return False
     stmts = _split_statements(text)
-    sink = any(_SINK_WORD.search(st) for st in stmts)
+    sink = any(_SINK_WORD.search(st) for st in stmts) or bool(_RUNNER_SIGNAL.search(text))
+    plumbed = bool(re.search(r"[|>]|<<|\btee\b", text))
     for stmt in stmts:
         found = list(_EMPORIA_CLI.finditer(stmt))
         lead = _VARIABLE_CLI.match(stmt)
@@ -388,12 +423,25 @@ def _cli_glob(text: str, kind: str = "run") -> bool:
         for m in found:
             before, after = stmt[m.start() - 1:m.start()], stmt[m.end():m.end() + 1]
             command = _is_command(stmt, m) or bool(_SUBSTITUTION_LEAD.search(stmt[:m.start()]))
+            if not command and before == "/":                 # `$HOME/.hermes/bin/emporia round? on`: a path to the program, at the command position
+                word_start = max(stmt.rfind(" ", 0, m.start()), stmt.rfind("\t", 0, m.start()), stmt.rfind("\n", 0, m.start())) + 1
+                command = bool(_COMMAND_LEAD.fullmatch(stmt, 0, word_start)) and "'" not in stmt[word_start:m.start()]
             if command and kind == "source":
                 continue
             if not command:
-                if not (_RUNNER_SIGNAL.search(stmt) or sink) or before in ("/", ".", "-", "_") or after not in ("", " ", "\t", "'", '"', ";", ")", "\n"):
+                # a token that is no command word is an argument of whatever program stands first (or of a wrapper): it counts unless that program
+                # only reads or names it (`pip install`, `git clone`, `cat`) and nothing in the text hands a string on; never a path or a name with a suffix
+                if before in ("/", ".", "-", "_") or after not in ("", " ", "\t", "'", '"', ";", ")", ",", "`", "\n"):
+                    continue
+                if _names_only(stmt, plumbed) and not (_RUNNER_SIGNAL.search(stmt) or sink):
                     continue
             tail = _statement_tail(stmt, m.end())
+            if not command and after in ("'", '"'):             # an argument list or a string that holds the token as one of its words: the rest of the line
+                tail = stmt[m.end():].split("\n", 1)[0]
+            if _WHICH_LEAD.search(stmt[:m.start()]):         # a which-substitution that yields the CLI: the words follow it
+                closer = "`" if "`" in stmt[:m.start()] and "$(" not in stmt[:m.start()] else ")"
+                tail = _statement_tail(stmt, stmt.find(closer, m.end()) + 1) if closer in stmt[m.end():] else tail
+                command = True
             if _XARGS_LEAD.search(stmt[:m.start()]):
                 return True                                      # the words come from standard input: not spelled here
             if _unspelled(tail, honor_quotes=command) and not (command and _relieved(tail)):
@@ -468,10 +516,15 @@ _HANDED_WORDS = re.compile(r"(?:^|[\s;({])(?:xargs|alias)\s")
 _COMMAND_BEFORE_CLI = frozenset({"plugins"})
 
 
+_LABEL = re.compile(r"\bemporia:", re.I)
+
+
 def _bag_matches(text: str, rules, after_cli: str | None = None, strict: bool = False) -> bool:
     """A rule's command word and one of its action words (anywhere in `text`); the command word must come after the
     CLI token (be in `after_cli`) when that is given, unless it is one that may come before it. `strict`: a word
     inside a one-argument URL or path is not read (see `_QUOTED_PATH`, `_SLASH_WORD`)."""
+    text = _LABEL.sub("label:", text)                       # `emporia: update the readme` is a sentence's label, not the CLI token
+    after_cli = None if after_cli is None else _LABEL.sub("label:", after_cli)
     words = _words(text, strict)
     commands = _words(text if after_cli is None else after_cli, strict, commands=True)
     return any((cmd in commands or cmd in _COMMAND_BEFORE_CLI and cmd in words) and words & actions
@@ -681,53 +734,109 @@ _READS = re.compile(r"\b(?:open|read\w*|cat|cp|copy\w*|tar|zip|rsync|scp|load\w*
 
 def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict | None:
     """The verdict for one text a file-write tool puts in a file: a block, an ask (a document or a source file that only names what it
-    must not hold), or None."""
+    must not hold), or None. A script (neither a document nor a source file) is held to every block the same text gets as a command or as code."""
     asks = None
 
     def held(hit, message: str, reads: bool) -> dict:
         nonlocal asks
         out = _doc_ask.verdict(args, workdir, text, hit, message, source=not reads)
-        if out["action"] != "block":
+        if not _verdict.is_block(out):
             asks = asks or out
         return out
 
+    doc = _doc_ask.is_doc_write(args, workdir)
+    source = not doc and _doc_ask.is_doc_write(args, workdir, _doc_ask.SOURCE_SUFFIXES)
     if not _hermes.own_tool(tool_name):
         if _shape.walks_home(text.lower()):
             return _verdict.block(_hermes.KEYS)            # a walk or archive of the whole home reads the keys: no source-file relief
         refused = _protected("execute_code", {"code": text}, workdir)
         reads = bool(_READS.search(text))
-        if "keys" in refused and (out := held(_names_keys, _hermes.KEYS, reads))["action"] == "block":
+        if "keys" in refused and _verdict.is_block(out := held(_names_keys, _hermes.KEYS, reads)):
             return out
+        if not doc and not source and len(text) < _BODY_LIMIT and (out := _body_block(text, workdir)):
+            return out                                      # a script: every refusal the same text gets as a command or as code
         if _SECRET_FILE.search(text) and _reads_secret(text, workdir):
-            if (out := held(_SECRET_FILE.search, _hermes.SECRETS, reads))["action"] == "block":
+            if _verdict.is_block(out := held(_SECRET_FILE.search, _hermes.SECRETS, reads)):
                 return out
+    # the person's own internals are read in a written body as in every other text: a script is blocked, a document or a source file (Emporia's own
+    # code calls them) is asked about in the person's turn
+    for hit in (_names.SELF_INTERNALS, _names.JOB_GATE_OFF):
+        if hit.search(text) and (hit is _names.SELF_INTERNALS or "own_jobs" in text):
+            out = _doc_ask.verdict(args, workdir, text, hit, PERSON_SETTING, source=True)
+            if _verdict.is_block(out):
+                return out
+            asks = asks or out
     with _sr.without_exemption():                    # no data exemption for a body: the file may be run by another call
         cli = _person_only_cli(text)
-    if cli or _PERSON_SETTINGS_WRITE.search(text) or _hermes_person_line(text):
+        listed = cli or _sensitive_cli(text) or _relay_control(text)
+    if listed or _PERSON_SETTINGS_WRITE.search(text) or _hermes_person_line(text):
         out = _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
-                               PERSON_ONLY if cli else PERSON_SETTING)
-        if out["action"] == "block":
+                               PERSON_ONLY if listed else PERSON_SETTING)
+        if _verdict.is_block(out):
             return out
         asks = asks or out
-    kind = "doc" if _doc_ask.is_doc_write(args, workdir) else "source" if _doc_ask.is_doc_write(args, workdir, _doc_ask.SOURCE_SUFFIXES) else "run"
+    kind = "doc" if doc else "source" if source else "run"
     if _cli_glob(text, kind):
         return asks or _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
     return asks
+
+
+#: A written body longer than this is not run through the command reading a second time (the first readings are linear; this one is the whole pipeline).
+_BODY_LIMIT = 200_000
+
+
+def _body_block(text: str, workdir: str) -> dict | None:
+    """The first block a script's text gets when it is read as a terminal command or as code, or None."""
+    for tool, key in (("terminal", "command"), ("execute_code", "code")):
+        out = _decide_call(tool, {key: text, "workdir": workdir})
+        if _verdict.is_block(out):
+            return out
+    return None
 
 
 def _reads_secret(text: str, workdir: str) -> bool:
     """Whether the call `text` would be, as a command or as code, is refused for Hermes's secrets or the keys (the same reading a call gets)."""
     for tool, key in (("terminal", "command"), ("execute_code", "code")):
         out = _decide_call(tool, {key: text, "workdir": workdir})
-        if out and out.get("action") == "block" and any(m in str(out.get("message")) for m in (_hermes.SECRETS, _hermes.KEYS)):
+        if _verdict.is_block(out) and any(m in str(out.get("message")) for m in (_hermes.SECRETS, _hermes.KEYS)):
             return True
     return False
 
 
+_HERMES_WORD = re.compile(r"hermes", re.I)
+#: Emporia's name followed by a sign (`emporia/e`, `emporia.x`, `emporia_x`): in a plugin-off line it is still the name.
+_EMPORIA_SIGN = re.compile(r"emporia(?=[/._-])", re.I)
+_HERMES_PIECES, _HERMES_CHARS = 40, 20_000
+
+
+def _hermes_lines(text: str) -> str:
+    """The lines a text spells for Hermes: one per place the word `hermes` stands (whatever sign stands before it: `!hermes`, `'hermes`), from that
+    word to the end of its line, once as it is and once cut at the first quote, `;`, `|`, `&`, `)` or backquote with Emporia's name spaced from
+    any sign after it. One pass over the text, bounded: a long text of many mentions costs a fixed number of lines."""
+    lines, size = [], 0
+    for m in _HERMES_WORD.finditer(text):
+        if len(lines) >= _HERMES_PIECES or size >= _HERMES_CHARS:
+            break
+        seg = text[m.start():m.start() + 300].split("\n", 1)[0]
+        cut = _EMPORIA_SIGN.sub("emporia ", re.split(r"['\"`;|&)]", seg, maxsplit=1)[0])
+        for piece in ((seg, cut) if cut != seg else (seg,)):
+            lines.append(piece)
+            size += len(piece)
+    return "\n".join(dict.fromkeys(lines))
+
+
 def _hermes_person_line(text: str) -> bool:
-    """A `hermes config set|unset` of a person's key, or a `hermes mcp add` of a program, spelled in a text (the same lines a command is refused for)."""
-    probe = {"command": text}
-    return bool(_hermes.config_cli(probe, _split_statements, _config_owner)) or bool(_hermes.mcp_cli(probe, _split_statements))
+    """A Hermes line only a person runs, spelled anywhere in `text` (a `config set|unset` of a person's key, a `mcp add` of a program, the plugin-off
+    line): the same tables a command is refused by, read once over `_hermes_lines`."""
+    for body in dict.fromkeys((text, _hermes_lines(text))):       # the whole text (variables, aliases), then each place the word stands
+        if not body:
+            continue
+        probe = {"command": body}
+        if _hermes.config_cli(probe, _split_statements, _config_owner) or _hermes.mcp_cli(probe, _split_statements):
+            return True
+        if "emporia" in body.lower() and _verdict.is_block(_hermes.command_policy(probe, _split_statements)[0]):
+            return True
+    return False
 
 
 #: The files a shell or Hermes's terminal reads when it starts (a login or interactive shell, and the snapshot Hermes sources before each command): what is
@@ -741,27 +850,53 @@ _STARTUP_FILE = re.compile(
     r"|\bhermes-snap-[\w-]*\.sh", re.I)
 
 
+_STARTUP_SAMPLES = tuple("." + n for n in _STARTUP_NAMES) + ("hermes-snap-0.sh",)
+
+
+def _braces(word: str, limit: int = 64) -> list[str]:
+    """`word` with its first brace list or sequence expanded (`.b{ash,}rc`, `{a..b}`), repeatedly, at most `limit` words."""
+    done, todo = [], [word]
+    while todo and len(done) + len(todo) <= limit:
+        w = todo.pop()
+        m = re.search(r"\{([^{}]*)\}", w)
+        if not m:
+            done.append(w)
+            continue
+        items = m.group(1).split(",") if "," in m.group(1) else m.group(1).split("..")
+        todo += [w[:m.start()] + item + w[m.end():] for item in items]
+    return done + todo
+
+
+def _loose_startup(text: str) -> bool:
+    """A word of `text` that spells a startup file by a glob, a brace, a backslash or a variable (`~/.b?shrc`, `~/.bash{rc,_profile}`, `/tmp/hermes-snap-*.sh`)."""
+    for word in re.findall(r"[^\s'\";|&<>()]+", text):
+        base = word.rsplit("/", 1)[-1]
+        if not (set(base) & set("*?[{\\$")):
+            continue
+        base = re.sub(r"\$\{?\w+\}?", "*", base.replace("\\", ""))
+        if sum(ch.isalnum() or ch in "._-" for ch in base) < 3:
+            continue                                     # a word of wildcards and a letter or two names no file
+        if any(fnmatch.fnmatchcase(name, cand.lower()) for cand in _braces(base) for name in _STARTUP_SAMPLES):
+            return True
+    return False
+
+
 def _writes_startup(tool_name: str, args: dict, workdir: str) -> str:
     """The text that names a startup file the call writes (a file tool's path, or a command or code that edits one), or ''."""
     if tool_name in FILE_WRITE_TOOLS:
         for path in _doc_ask._paths(args):
-            if _STARTUP_FILE.search(path) or _STARTUP_FILE.search(_doc_ask._resolve(path, workdir)):
+            if _STARTUP_FILE.search(path) or _STARTUP_FILE.search(_doc_ask._resolve(path, workdir)) or _loose_startup(path):
                 return path
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
-            if _STARTUP_FILE.search(text) and (_config._SHELL_EDIT.search(text) or _config._CODE_EDIT.search(text)):
+            if (_STARTUP_FILE.search(text) or _loose_startup(text)) and (_config._SHELL_EDIT.search(text) or _config._CODE_EDIT.search(text)):
                 return text
     return ""
 
 
 def _data_hermes_hit(text: str) -> bool:
-    """A data text (an echo, a note, a commit message) that spells a Hermes person-only row: the same table as the command (`_hermes_person_line`),
-    read in the text itself, in each quoted string and in what follows the first word of each statement."""
-    if "hermes" not in text.lower():
-        return False
-    pieces = [text] + [a or b for a, b in re.findall(r"'([^']*)'|\"([^\"]*)\"", text)]
-    pieces += [st.split(None, 1)[1] for st in _split_statements(text) if len(st.split(None, 1)) == 2]
-    return any(_hermes_person_line(p) for p in pieces if "hermes" in p.lower())
+    """A text (a data text, a note, a commit message, any command) that spells a Hermes person-only line anywhere: `_hermes_person_line`."""
+    return "hermes" in text.lower() and _hermes_person_line(text)
 
 
 def _names_keys(line: str) -> bool:
@@ -782,7 +917,7 @@ _PLUGIN_OFF = re.compile(_first(r"\bdisabled\b") + r"[^\n]*\bemporia\b(?![._/-])
                         re.I)
 PLUGIN_OFF = (_verdict.text("plugin.off"))
 # Hermes's file tools (tools/file_tools.py): write_file(path, content), patch(path, old_string, new_string | patch).
-_WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "patch")
+_WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "file_content", "patch")
 CONFIG_DOOR = (_verdict.text("hermes.config_door"))
 PERSON_SETTING = (_verdict.text("setting.person"))
 
@@ -938,15 +1073,17 @@ def _loads_keys(key: str, raw: str) -> bool:
 
 
 def _calls_internals(args: dict) -> bool:
-    """Code or a command that calls the functions behind the person's acts (`python -c` into the job marks or the lessons)."""
-    for key in ("command", "cmd", "code", "script"):
+    """Code, a command or typed process input that calls the functions behind the person's acts (the job marks, the lessons, the locks and the job gate).
+    The old three names are read anywhere; the lock and gate calls in EVERY text a call carries (a command with a here-document or a redirected echo
+    writes the code another command runs), but not in a text that only prints or searches and writes nothing (a commit message, a search pattern)."""
+    for key in ("command", "cmd", "code", "script", *_PROCESS_INPUT_ARGS):
         for t in _strings(args.get(key)):
             if _names.INTERNALS.search(t):
                 return True
-            # the person's own settings and jobs: read only as CODE (a commit message or a search pattern that names them is no call)
-            for c in ([t] if key in ("code", "script") else _python_parts(t)):
-                if _names.SELF_INTERNALS.search(c) or "own_jobs" in c and _names.JOB_GATE_OFF.search(c):
-                    return True
+            if not (_names.SELF_INTERNALS.search(t) or "own_jobs" in t and _names.JOB_GATE_OFF.search(t)):
+                continue
+            if key in _PROCESS_INPUT_ARGS or not _sr.is_pure_data(t):
+                return True
     return False
 
 
@@ -1399,7 +1536,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
         return _verdict.block(PERSON_SETTING)
     if "data" in refused:
         return _verdict.block(_hermes.DATA_FOLDER)
-    if tool_name in FILE_WRITE_TOOLS:
+    if tool_name in FILE_WRITE_TOOLS or tool_name == "skill_manage":
         # A script the agent writes could reach the keys or a secrets file when it is run later, or carry what it may not run or set:
         # what a file-write tool puts in a file is held to the same words as a command or code. A document that only shows it, and a
         # source file that only NAMES a path, are asked about in the person's own turn; anything that reads, and every block, wins over an ask.
@@ -1407,7 +1544,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
         for key in _WRITE_ARGS:
             for text in _spellings(_doc_ask.judged(key, _strings(args.get(key)), args, workdir)):
                 found = _written_text(args, workdir, text, tool_name)
-                if found and found["action"] == "block":
+                if _verdict.is_block(found):
                     return found
                 asked = asked or found
         if asked:

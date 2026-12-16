@@ -919,13 +919,31 @@ def _glob_under(real: str, folders) -> bool:
     return any(_glob_lead(real, folder) for folder in folders)
 
 
+#: Code that joins the Hermes home and a secrets file name from parts (a path join, a path object divided by a name).
+_JOIN_NAME = r"['\"](?:auth\.json|\.e" + r"nv)['\"]"
+_JOINED_SECRET = re.compile(r"(?:hermes_home|\.hermes|get_hermes_home)[\s\S]{0,200}?" + _JOIN_NAME
+                            + r"|" + _JOIN_NAME + r"[\s\S]{0,200}?(?:hermes_home|\.hermes\b)", re.I)
+_ESCAPE = re.compile(r"\\(?:[nrtabfv]|x[0-9a-fA-F]{1,2}|[0-7]{1,3}|u[0-9a-fA-F]{4})")
+
+
+def _with_escapes_cut(texts):
+    """Each text, and where it holds a backslash escape (a newline, an octal or hex byte) also the text with every escape read as a space: a path
+    word that an escape ends is still the path."""
+    for text in texts:
+        yield text
+        if "\\" in text and (cut := _ESCAPE.sub(" ", text)) != text:
+            yield cut
+
+
 def names_secret(texts, workdir: str) -> bool:
     """Whether a text names a Hermes home's .env or auth.json (a glob that can match one counts, `.e*` and `auth.*`
     too: the cheap word test lets any glob through to the folder check)."""
     secrets = _secret_files()
-    for text in texts:
+    for text in _with_escapes_cut(texts):
         if ".env" not in text and "auth.json" not in text and not _GLOB.search(text):
             continue
+        if _JOINED_SECRET.search(text):
+            return True
         if _crowded(text):
             return True                              # more working folders than are followed: not read, so refused
         for word, real in _candidates(text, workdir):

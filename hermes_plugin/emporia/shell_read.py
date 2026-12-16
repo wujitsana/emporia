@@ -1303,6 +1303,12 @@ def inert_text(text: str) -> bool:
     return _inert_text(text)
 
 
+def is_pure_data(text: str) -> bool:
+    """Whether `text` only prints or searches and hands nothing on: every statement is a data statement or an inert reader, no file is written and
+    no here-document is read (a pipe into an inert reader is fine)."""
+    return "<<" not in text and _inert_text(text) and not writes_document(text)
+
+
 def is_data_statement(stmt: str, text: str) -> bool:
     """Whether every word after the program of `stmt` is data: the program only prints, files or searches it (`echo`, `printf`, a `git
     commit -m`, a `gh pr create --body`, a `grep PATTERN`, `hermes send`), so a sentence in it that names a command is no command. True

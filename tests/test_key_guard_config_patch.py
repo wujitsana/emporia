@@ -171,7 +171,8 @@ def test_a_command_that_edits_a_config_and_names_emporia_is_refused(command):
 
 # -- still passes ---------------------------------------------------------------------------------------------------
 def test_editing_another_server_or_another_setting_passes(profile):
-    passes("patch", path=str(profile), old_string="args: [some-server]", new_string="args: [other-server]")
+    # rel-fix11d: `args:` of any server is the program it runs (reviews 4 and 5: person-only), so that edit is refused, not passed
+    assert refused("patch", path=str(profile), old_string="args: [some-server]", new_string="args: [other-server]")
     passes("patch", path=str(profile), old_string="  default: some-model", new_string="  default: another-model")
     passes("patch", mode="patch", patch=v4a(profile, " display:", "-  skin: plain", "+  skin: bold"))
     passes("patch", path=str(profile), old_string="disabled: [noisy]", new_string="disabled: [noisy, other]")
