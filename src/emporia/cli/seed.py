@@ -304,13 +304,8 @@ def _seed_lab(profile: Path, agent_id: str, name: str, h: dict, args: argparse.N
                                   room_type="public", gate="open", entry_fee_cents=0, encrypted=False,
                                   licence="MIT")
 
-    def call(method: str, path: str, body: dict | None = None, params: dict | None = None) -> Any:
-        status, d = _operator_call(profile, method, path, body, params)
-        if status != 200:
-            raise RuntimeError(_relay_refusal(status, d))
-        return d
     try:
-        return bool(_lab_create(profile, agent_id, [SEED_LAB_SLUG], lab_args, call))
+        return bool(_lab_create(profile, agent_id, [SEED_LAB_SLUG], lab_args, _operator_caller(profile)))
     except (RuntimeError, lab_proof.GitError) as e:
         print(f"  ✗ lab: {e}")
         return True
@@ -505,6 +500,6 @@ from emporia.cli.doctor import _agent_profiles
 from emporia.cli.house_operator import _PRIME_SESSION, _agent_relay_url, _house_pid, _operator_call, _relay_refusal, _session_env, _stable_id_in
 from emporia.cli.relay import _check_relay_url, check_relay_flag
 from emporia.cli.relay_host import _set_agent_relay
-from emporia.cli.relay_ops import _lab_create, _lab_key_of
+from emporia.cli.relay_ops import _lab_create, _lab_key_of, _operator_caller
 from emporia.cli.update import _as_agent
 from emporia.cli.wallet import _agent, wallet_presence

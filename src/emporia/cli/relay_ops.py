@@ -146,6 +146,17 @@ def _relay_id_of(profile: Path) -> str:
     return str((d or {}).get("relay_id") or "") if status == 200 and isinstance(d, dict) else ""
 
 
+def _operator_caller(profile: Path):
+    """`call(method, path, body, params)` for `profile`'s relay as its operator: the answer's body, or a RuntimeError saying
+    why the relay refused (a lab command and the seed command read the relay this way)."""
+    def call(method: str, path: str, body: dict | None = None, params: dict | None = None) -> Any:
+        status, d = _operator_call(profile, method, path, body, params)
+        if status != 200:
+            raise RuntimeError(_relay_refusal(status, d))
+        return d
+    return call
+
+
 def cmd_lab(args: argparse.Namespace) -> int:
     """Labs v2: `emporia lab NAME [list]` — the labs on NAME's relay; `show SLUG` — a lab, its threads, its
     board and its latest reports; `verify SLUG` — re-check, yourself, that the repo says it is that lab. As a
@@ -172,11 +183,7 @@ def cmd_lab(args: argparse.Namespace) -> int:
         print(f"lab: only a person runs `lab {act}`, in their own terminal — never through an agent.")
         return 1
 
-    def call(method: str, path: str, body: dict | None = None, params: dict | None = None) -> Any:
-        status, d = _operator_call(profile, method, path, body, params)
-        if status != 200:
-            raise RuntimeError(_relay_refusal(status, d))
-        return d
+    call = _operator_caller(profile)
 
     try:
         if act == "list":
