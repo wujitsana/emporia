@@ -6,17 +6,31 @@
   margin: 28px 12px 4px;
   height: calc(40px + var(--rows) * 30px);
 }
-.axis { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }
-.tick { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }
+.axis { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.7; }
+.tick { position: absolute; top: -6px; width: 1px; height: 14px; background: color-mix(in srgb, var(--theme-text) 55%, transparent); }
 .tick > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }
-.mark { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }
+.mark { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed color-mix(in srgb, var(--theme-text) 60%, transparent); }
 .mark > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }
-.target { border-left: 2px solid var(--board-line); opacity: 1; }
+.target { border-left: 3px solid var(--board-line); }
+/* The target is the focal mark: a diamond sits on the axis where the line meets it. */
+.target::before { content: ""; position: absolute; top: 4px; left: -7px; width: 11px; height: 11px; background: var(--board-line); transform: rotate(45deg); }
 .target > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }
 .target.low > span { left: 5px; right: auto; bottom: 16px; }
 
 .pick { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
-.pin { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }
-.label { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
+.pin { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; position: relative; }
+.pin::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; background: var(--theme-text); border-radius: 50%; }
+.label { font-size: 0.78rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
 .winner .pin { background: var(--board-line); opacity: 1; width: 3px; }
+.winner .pin::before { background: var(--board-line); width: 12px; height: 12px; top: -5px; left: -4.5px; }
 .winner .label { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+
+/* Picks not yet opened: hatched chips, one each, never a guess. */
+.sealedRow { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; }
+.sealedChip { font-size: 0.72rem; padding: 3px; border: 1px solid var(--board-rule);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 55%, transparent) 0 1px, transparent 1px 5px); }
+.sealedWord { display: block; padding: 0 8px; background: var(--theme-background); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pick, .mark { transition: left 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+}
