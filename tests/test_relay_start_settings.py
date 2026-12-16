@@ -97,7 +97,7 @@ def test_the_bridges_restart_names_the_same_file(started, tmp_path, monkeypatch)
     monkeypatch.setenv("EMPORIA_DOTENV", str(profile / "agent.env"))
     assert relay.ensure_local_relay("http://localhost:8088") == "started"
     env = state["envs"][0]
-    assert [k for k in env if k.startswith("EMPORIA_")] == ["EMPORIA_DOTENV"] and env["EMPORIA_DOTENV"] == str(profile / ".env")
+    assert [k for k in env if k.startswith("EMPORIA_") and k != "EMPORIA_RELAY_LOG"] == ["EMPORIA_DOTENV"] and env["EMPORIA_DOTENV"] == str(profile / ".env")
     assert "VAULT_ADDR" not in env
     assert _child_reads(env).startswith("season-7|")
 
@@ -114,4 +114,4 @@ def test_from_a_shell_a_persons_own_file_is_kept_and_no_profile_adds_nothing(sta
     monkeypatch.setattr(relay_host, "this_profile", lambda: None)      # a checkout outside Hermes: as before
     state["up"] = False
     assert relay._start_relay(relay._relay_start_env()) == 0
-    assert state["envs"][2] is None
+    assert {k: v for k, v in state["envs"][2].items() if k != "EMPORIA_RELAY_LOG"} == dict(os.environ)   # only the log path added

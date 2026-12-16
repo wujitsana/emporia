@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from emporia.log_rotation import DOCKER_MAX_FILE, DOCKER_MAX_SIZE
 from emporia.relay_compose import (  # noqa: F401 - the one place the single-file stack is written
     CADDY_IMAGE, INSIDE_URL, LOCAL_PORT, MARK, STACK_GATEWAY, STACK_PROXY_IP, STACK_SUBNET, compose_yaml,
 )
@@ -194,7 +195,7 @@ def snippet_yaml(front_door: str, host_dir: str, repo_url: str, sha: str, domain
         condition: service_healthy
     logging:
       driver: json-file
-      options: {{max-size: "10m", max-file: "3"}}
+      options: {{max-size: "{DOCKER_MAX_SIZE}", max-file: "{DOCKER_MAX_FILE}"}}
 """ if tunnel else f"""
   # Front door: Caddy on 80 and 443 gets and renews the certificate. It overwrites
   # X-Forwarded-For with the address it saw (Caddyfile), and is the only address the relay
@@ -226,7 +227,7 @@ def snippet_yaml(front_door: str, host_dir: str, repo_url: str, sha: str, domain
         condition: service_healthy
     logging:
       driver: json-file
-      options: {{max-size: "10m", max-file: "3"}}
+      options: {{max-size: "{DOCKER_MAX_SIZE}", max-file: "{DOCKER_MAX_FILE}"}}
 """
     header = "cf-connecting-ip" if tunnel else "x-forwarded-for"
     return f"""{MARK} — re-running it rewrites this file.
