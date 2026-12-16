@@ -1054,6 +1054,18 @@ def _config_door(args: dict) -> bool:
     return False
 
 
+#: Any MCP server's `command`, `args` or `env`, or a whole server entry: what `hermes config set|unset` writes there runs outside every guard here
+#: (review2 N2). Only the command line: editing another server's other keys, or its entry in a file, is no row (Emporia's own server is a row).
+_MCP_EXEC = re.compile(r"mcp_servers\.[^.]+(?:\.(?:command|args|env)(?:\.|$)|$)")
+
+
+def _config_owner(key: str) -> str:
+    """`_config.KEYS.owner`, and a person-only key for the code-run keys of any MCP server."""
+    owner = _config.KEYS.owner(key)
+    clean = key.replace("\\", "").strip().strip("'\"").strip(".").lower()
+    return owner or ("person" if _MCP_EXEC.match(clean) else "")
+
+
 def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None:
     """The verdict on one call. A call that runs on a terminal (`pty`) has no data statement (`shell_read.with_pty`)."""
     token = _sr.with_pty(args)
@@ -1093,7 +1105,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
     # (`guard_facts.CONFIG_KEYS`), the same rows the file and terminal edits below are judged by.
     if _config_door(args):
         return _verdict.block(CONFIG_DOOR)
-    if (cli := _hermes.config_cli(args, _split_statements, _config.KEYS.owner)):
+    if (cli := _hermes.config_cli(args, _split_statements, _config_owner)):
         return _verdict.block({"emporia": _hermes.EMPORIA_SERVER, "edit": _hermes.CONFIG_EDITOR}.get(cli, PERSON_SETTING))
     # A file tool or a command that changes Emporia's server entry or turns the plugin off in a config.yaml, judged by
     # what the file would hold (a patch of only `enabled: false` names neither).

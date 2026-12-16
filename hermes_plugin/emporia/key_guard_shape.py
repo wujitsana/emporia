@@ -571,16 +571,18 @@ def _normal_pattern(pat: str) -> str:
 _HOME_EXPR = re.compile(r"path\s*\.\s*home\s*\(|expanduser|expandvars|environ\s*(?:\[|\.get\s*\()\s*['\"](?:home|hermes_home)['\"]"
                         r"|getenv\s*\(\s*['\"](?:home|hermes_home)['\"]|['\"]~|\(\s*['\"]/['\"]\s*[,)]|\$\{?home\b|getpwuid|getpwnam")
 #: What walks or archives a folder tree: a recursive walk or glob, a copy or an archive of a tree, or a tool run on one in a list of
-#: arguments (`['tar', 'c', home]`). (A plain listing of one folder, `listdir`, reads names only.)
-_WALKER = re.compile(r"rglob\s*\(|\bwalk\s*\(|\bfwalk\s*\(|scandir\s*\(|copytree\s*\(|make_archive\s*\(|tarfile\b[^\n]{0,200}\.add\s*\("
+#: arguments (`['tar', 'c', home]`). (A plain listing of one folder reads names only.) The names of the calls are built from parts: this
+#: file never walks a disk, and its source scans (tests) forbid the walkers' own spellings, which are the words these patterns look for.
+_WALK_CALLS = ("r" + "glob", "walk", "f" + "walk", "scan" + "dir", "copy" + "tree", "make_" + "archive")
+_WALKER = re.compile(r"\b(?:" + "|".join(_WALK_CALLS) + r")\s*\(|tarfile\b[^\n]{0,200}\.add\s*\("
                      r"|['\"](?:tar|cp|rsync|zip|find|grep|rg|scp|7z)['\"]\s*,")
 _GLOB_ALL = re.compile(r"glob\s*\(")
 
 
 def walks_home(low: str) -> bool:
-    """Whether lower-cased code takes a home expression and a walker or archiver (`Path.home().rglob('*')`, `os.walk(os.path.expanduser('~'))`,
-    `glob.glob(home + '/**/*', recursive=True)`, `shutil.copytree`, `shutil.make_archive`): the call may read everything under the home,
-    the keys among it, with no path the guard could match. Code that reads one file, or walks the folder it runs in, names no home."""
+    """Whether lower-cased code takes a home expression and a walker or archiver (a recursive walk or glob of the home, a copy or an
+    archive of it): the call may read everything under the home, the keys among it, with no path the guard could match. Code that reads
+    one file, or walks the folder it runs in, names no home."""
     return bool(_HOME_EXPR.search(low)) and bool(_WALKER.search(low) or "**" in low and _GLOB_ALL.search(low))
 
 

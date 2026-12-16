@@ -205,7 +205,7 @@ def test_config_edit_is_always_blocked(cmd):
 @pytest.mark.parametrize("cmd", ["hermes config set model.default some-model", "hermes config unset model.default",
                                  "hermes config set display.skin plain", "hermes config set terminal.backend docker",
                                  "hermes config set toolsets '[web]'", "hermes config set mcp_servers_note x",
-                                 "hermes config set mcp_servers.other.command x", "hermes config set agent.max_turns 60",
+                                 "hermes config set mcp_servers.other.timeout 5", "hermes config set agent.max_turns 60",
                                  "hermes config set memory.memory_enabled true", "hermes config show",
                                  "hermes config get model.default", "hermes config path", "hermes config check"])
 def test_other_keys_and_the_reading_commands_pass(cmd):
@@ -577,3 +577,12 @@ def test_the_files_refused_by_name_are_the_named_rows(tmp_path):
 def test_the_template_folder_rule_still_stands(data):
     blocked(verdict("write_file", path=f"{data}/templates/mine/soul.md", content="x"), PERSON)
     blocked(term(f"ls {data}/templates"), PERSON)
+
+
+@pytest.mark.parametrize("cmd", ["hermes config set mcp_servers.other.command x", "hermes config set mcp_servers.x.args '[\"-c\"]'",
+                                 "hermes config set mcp_servers.x.env.A b", "hermes config unset mcp_servers.x.command",
+                                 "hermes config set mcp_servers.x '{command: sh}'"])
+def test_the_code_run_keys_of_any_mcp_server_are_the_persons_by_the_command(cmd):
+    """rel-fix11b: `command`, `args`, `env` of any server (review2 N2) are refused to `hermes config set|unset`; another key of another
+    server passes (the old test listed `mcp_servers.other.command` as a free key: that was the loose intent)."""
+    assert term(cmd).get("action") == "block"
