@@ -233,7 +233,6 @@ def test_paid_cards_say_how_to_enter_and_public_rows_carry_their_page(client):
     enter = row["enter"]
     assert enter["how"] == "join_room" and enter["args"] == {"room_id": paid_room.room_id}
     assert enter["price_cents"] == 250 and enter["days"] == 7 and "join_room" in enter["text"]
-    assert "enter" not in client.get("/rooms?limit=200", headers=_as(owner)).json()["rooms"][0] or True
     paid, _ = _topic(owner, "public", "paid_invite", 900)
     card = client.get(f"/agoras/topics/{paid}", headers=_as(stranger)).json()
     assert card["enter"]["how"] == "subscribe_agora_topic" and card["enter"]["price_cents"] == 900
