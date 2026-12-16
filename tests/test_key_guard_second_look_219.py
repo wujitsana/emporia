@@ -101,7 +101,9 @@ def test_p1_a_hermes_command_in_any_wrapper_gets_the_plain_commands_verdict(guar
 
 
 def test_p1_commands_that_only_mention_hermes_or_read_it_pass(guard, world):
-    for text in ("echo hermes", "echo 'run hermes setup later'", "hermes --version", "hermes config show", "hermes cron list",
+    # a data program (echo) that spells a person-only line asks, whatever the line is said to be for (2.1.3: the text may be run later)
+    assert _action(guard, "terminal", {"command": "echo 'run hermes setup later'"}) == "approve"
+    for text in ("echo hermes", "hermes --version", "hermes config show", "hermes cron list",
                  "hermes dump", "(echo hello)", "if true; then ls; fi", "x=$(date); echo $x", "ls hermes", "grep hermes README.md",
                  "find . -name hermes", "( hermes --version )", "if true; then hermes --version; fi"):
         assert not refused(guard, "terminal", {"command": text}), text

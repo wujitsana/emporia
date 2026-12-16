@@ -1029,6 +1029,23 @@ class Parser:
                 continue
             if c in "<>" and t.startswith("(", self.i + 1):
                 pass
+            elif c == "(" and seen_word and self.i and t[self.i - 1] not in " \t\n;&|(<>=" and _plain(simple.words[-1]):
+                # print('x'), f(x): a parenthesis glued to a plain word is a syntax error in a shell (a call in some other language's text),
+                # never a subshell: its body runs nothing. Read past the matching close without reading it as commands.
+                depth, j = 0, self.i
+                while j < self.n:
+                    ch = t[j]
+                    if ch in "'\"":
+                        end = t.find(ch, j + 1)
+                        j = self.n if end < 0 else end + 1
+                        continue
+                    depth += (ch == "(") - (ch == ")")
+                    j += 1
+                    if depth <= 0:
+                        break
+                self.flags.add("syntax")
+                self.i = j
+                continue
             elif c in _OPS:
                 break
             word = self.read_word()

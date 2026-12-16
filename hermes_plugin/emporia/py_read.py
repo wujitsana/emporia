@@ -508,7 +508,15 @@ class _Reader:
             self.out.unknown_runner = True
             return Runner("unknown", None, (), False, line)
         listed = None
-        if name.startswith("os.exec") or name.startswith("os.spawn") or name.startswith("os.posix_spawn"):
+        tail = name.rsplit(".", 1)[-1]
+        if tail.startswith(("execl", "spawnl")) and len(args) > (3 if tail.startswith("spawn") else 2):
+            # execl*/spawnl*: the words follow as arguments (path, then argv from its first word; spawn* has a mode first; *e has an env last)
+            words = args[(2 if tail.startswith("spawn") else 1):]
+            if tail.endswith("e"):
+                words = words[:-1]
+            vals = [self.value(a) for a in words]
+            listed = [v if v is not None else WILD for v in vals]
+        elif name.startswith("os.exec") or name.startswith("os.spawn") or name.startswith("os.posix_spawn"):
             for a in reversed(args):
                 listed = self.strings_list(a)
                 if listed is not None:

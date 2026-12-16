@@ -414,6 +414,14 @@ class Resolver:
                     text = " ".join(v.text for v in vals[1:] if not v.text.startswith("-")).replace("\\n", "\n")
                     self.read(text, scope.copy(), depth + 1, "stdin", False)
 
+    def _group_runs(self, words, scope: Scope, depth: int) -> None:
+        """A command word that is an extended glob group (`!(hermes setup)`) is a command a shell without the option never runs and one
+        that reads groups (zsh, or bash after a shopt) may: its body is read as a command line too, so a person-only line inside asks."""
+        first = words[0] if words else None
+        for part in (first.parts if first is not None and hasattr(first, "parts") else ()):
+            if part[0] == "X" and len(part[1]) > 2 and part[1].startswith("(") and part[1].endswith(")"):
+                self.read(part[1][1:-1], scope.copy(), depth + 1, "stdin", False)
+
     def _redirect_scripts(self, red: sa.Redir, scope: Scope, depth: int, origin: str, data: bool) -> None:
         if red.target is not None:
             self._word_scripts(red.target, scope, depth, origin, data)
@@ -423,6 +431,7 @@ class Resolver:
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
         cmd.words = _split_ifs(cmd.words, scope.consts)
+        self._group_runs(cmd.words, scope, depth)
         for word in (*cmd.assigns, *cmd.words):
             self._word_scripts(word, scope, depth, origin, data)
         for red in cmd.redirs:
