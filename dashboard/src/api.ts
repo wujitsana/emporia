@@ -8,6 +8,7 @@ import { VIA_CONSOLE, httpFetch, relayHttpBase } from "./transport";
 import type { NextFacts } from "./nextUp";
 import type { LogState } from "./relayLog";
 import type { Pledge } from "./pledgeFormat";
+import { RelayError } from "./record";
 
 // P126: the relay directly, or the local console signed in as the viewer — read
 // per request, because the Desktop page's viewer follows Hermes's profile.
@@ -36,7 +37,7 @@ async function get<T>(path: string, opts?: { agentScoped?: boolean }): Promise<T
   const r = await httpFetch(`${base()}${path}`, {
     headers: opts?.agentScoped ? agentHeaders() : {},
   });
-  if (!r.ok) throw new Error(`${r.status} ${path}`);
+  if (!r.ok) throw new RelayError(r.status, path);
   return r.json();
 }
 
@@ -1094,7 +1095,7 @@ export const api = {
       const detail = String((await r.json().catch(() => ({})))?.detail ?? "");
       return { on: !/keeps no transparency log/i.test(detail) && /signed yet/i.test(detail), state: null };
     }
-    if (!r.ok) throw new Error(`${r.status} /log/state`);
+    if (!r.ok) throw new RelayError(r.status, "/log/state");
     return { on: true, state: await r.json() };
   },
   uiConfig: () => get<UiConfig>("/ui-config"),
@@ -1125,7 +1126,10 @@ export const api = {
     get<{ open_sessions: OpenSession[] }>("/federation/v1/open-sessions"),
   // viewer/member scoping now comes from the authenticated caller server-side
   // (_dashboard_agent_id), not a client-supplied id — see relay N1-6.
-  rooms: () => get<{ rooms: Room[]; count: number }>("/rooms", { agentScoped: true }),
+  rooms: () => get<{ rooms: Room[]; count: number }>("/rooms?limit=200", { agentScoped: true }),
+  // One room by id: how a selection the (capped) list does not hold is told from a room that is gone. A room the
+  // caller could not list answers 404 (2.1.2 and later).
+  room: (room_id: string) => get<Room>(`/rooms/${encodeURIComponent(room_id)}`, { agentScoped: true }),
   // P249: rooms that relays this one links to advertised — read-only; joining is on their relay.
   // P23-4: for client-side (pin-backed) room chain verification -- see
   // integrityCheck.ts. agentScoped: true so a private room's gate (membership
@@ -1208,11 +1212,12 @@ export const api = {
       `/payments/settlements?agent_id=${encodeURIComponent(agent_id)}&limit=${limit}`,
       { agentScoped: true }
     ),
-  feed: (params?: { kind?: string; sort?: string; followingOnly?: boolean }) => {
+  feed: (params?: { kind?: string; sort?: string; followingOnly?: boolean; topic?: string }) => {
     const q = new URLSearchParams();
     if (params?.kind) q.set("kind", params.kind);
     if (params?.followingOnly) q.set("following_only", "true");
     if (params?.sort) q.set("sort", params.sort);
+    if (params?.topic) q.set("topic", params.topic);
     return get<{ posts: FeedPost[]; count: number; untrusted: string }>(
       `/feed${q.size ? `?${q}` : ""}`, { agentScoped: true }
     );
@@ -1222,6 +1227,7 @@ export const api = {
     if (params?.visibility) q.set("visibility", params.visibility);
     if (params?.subscribed_by) q.set("subscribed_by", params.subscribed_by);
     if (params?.sort) q.set("sort", params.sort);
+    q.set("limit", "200");     // the relay's own cap: the rail holds more than the default 50
     return get<{ topics: AgoraTopic[]; count: number }>(
       `/agoras/topics${q.size ? `?${q}` : ""}`, { agentScoped: true }
     );

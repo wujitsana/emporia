@@ -1,4 +1,5 @@
 import { useRelayCtx } from "./relayCtx";
+import { statusOf } from "./record";
 
 /** The settings read's failure in a sentence: sentence case, the status in parentheses, no "Error:" prefix. */
 export function settingsReadError(error: string): string {
@@ -29,7 +30,7 @@ export function useFriendlyError(): (error: string) => string {
  */
 export function friendlyError(error: string, viewer?: ErrorViewer): string {
   // "Error: 500 /payments/records?mine=1": the status in words, never the request path.
-  const status = /^(?:Error:\s*)?(\d{3})\s+\//.exec(error)?.[1];
+  const status = statusOf(error)?.toString();
   // The console answers 502 when the relay did not answer at all (a relay's own failure is a 500).
   if (status === "502" || status === "503" || status === "504") return CANT_REACH;
   if (status === "404") return NOT_FOUND;

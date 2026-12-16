@@ -4,6 +4,7 @@
  * never as a link or markup. Nothing here counts anything: no total, rank or sort but time.
  */
 import { httpFetch, relayHttpBase } from "./transport";
+import { statusOf } from "./record";
 
 /** A moment a mark or an omen points at: its record, what kind it is, and who is in it. */
 export interface MomentRef { ref: string; kind: string; in_it: string[] }
@@ -54,7 +55,7 @@ export const recognitionApi = {
 
 /** A relay that does not run it (404) or is older than the route: one calm line, never an error. */
 export function notThere(error: string | null | undefined): boolean {
-  return !!error && /\b404\b/.test(error);
+  return statusOf(error) === 404;
 }
 
 // ── words ─────────────────────────────────────────────────────────────────────────────────────────────

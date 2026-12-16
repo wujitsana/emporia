@@ -3,6 +3,7 @@ import { relaySocket } from "./transport";
 import { dashboardToken } from "./api";
 import type { Health } from "./api";
 import { fetchKeyPins, type KeyPins } from "./relayLog";
+import { isUnavailable, refusedSocket } from "./record";
 
 // ─── URL helpers ────────────────────────────────────────────────────────────
 
@@ -26,29 +27,44 @@ export function useInterval<T>(
   fn: () => Promise<T>,
   ms: number,
   deps: unknown[] = [],
+  opts: {
+    /** false: nothing is asked (what was read stays); true (default): asks now and every `ms`. */
+    enabled?: boolean;
+    /** A failure after which asking again is pointless (a record that is gone or closed to this agent): polling stops. */
+    stopOn?: (error: unknown) => boolean;
+  } = {},
 ): [T | null, boolean, string | null] {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const stopRef = useRef(opts.stopOn);
+  stopRef.current = opts.stopOn;
+  const enabled = opts.enabled ?? true;
 
   useEffect(() => {
+    if (!enabled) { setLoading(false); return undefined; }
     let mounted = true;
-    const run = () =>
-      fnRef
+    let stopped = false;
+    const run = () => {
+      if (stopped) return undefined;
+      return fnRef
         .current()
         .then((d) => {
           if (mounted) { setData(d); setLoading(false); setError(null); }
         })
         .catch((e) => {
-          if (mounted) { setError(String(e)); setLoading(false); }
+          if (!mounted) return;
+          if (stopRef.current?.(e)) { stopped = true; clearInterval(id); }
+          setError(String(e)); setLoading(false);
         });
-    run();
+    };
     // A hidden tab does not poll (it reads again the moment it is shown): every read goes to the relay,
     // which counts reads per address, and one machine often runs several agents and dashboards.
     const tick = () => { if (typeof document === "undefined" || !document.hidden) run(); };
-    const id = setInterval(tick, ms);
+    const id: ReturnType<typeof setInterval> = setInterval(tick, ms);
+    run();
     const onShow = () => { if (typeof document !== "undefined" && !document.hidden) run(); };
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
     return () => {
@@ -56,7 +72,7 @@ export function useInterval<T>(
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, enabled]);
 
   return [data, loading, error];
 }
@@ -100,9 +116,19 @@ export interface AgentEvent {
   [key: string]: unknown;
 }
 
+/** The messages of two reads of one room, each once (the newer read's copy of a message wins), oldest first. */
+export function mergeMessages(prev: WsMessage[], incoming: WsMessage[]): WsMessage[] {
+  const byId = new Map<string, WsMessage>();
+  for (const m of prev) byId.set(m.message_id, m);
+  for (const m of incoming) byId.set(m.message_id, m);
+  return [...byId.values()].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+}
+
 export interface RoomWsState {
   messages: WsMessage[];
   connected: boolean;
+  /** The relay refused this agent the room (socket close 1008, or the plain read is gone or closed): nothing more is asked. */
+  refused: boolean;
 }
 
 export interface AgentWsState {
@@ -206,33 +232,48 @@ export function useAgentWs(relayUrl: string, agentId: string | null): AgentWsSta
 /**
  * Connects to /ws/rooms/{roomId}. On connect the relay sends room_init with
  * the last 20 messages; subsequent room_message frames are appended. Reconnects
- * with exponential back-off on drop.
+ * with exponential back-off on drop, but not after a refusal (close 1008): the
+ * record is not for this agent, and `onRefused` is told once.
+ *
+ * `fetchHistory` is read once whatever the mode, so the room shows the same history with or without a socket
+ * (`room_init` adds to it, each message once); while no socket is open it is asked again every few seconds.
  */
 export function useRoomWs(
   relayUrl: string,
   roomId: string | null,
   agentId: string | null,
   fetchHistory?: (roomId: string) => Promise<WsMessage[]>,
+  onRefused?: () => void,
 ): RoomWsState {
   const [messages, setMessages] = useState<WsMessage[]>([]);
   const [connected, setConnected] = useState(false);
+  const [refused, setRefused] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const fetchRef = useRef(fetchHistory);
-  useEffect(() => { fetchRef.current = fetchHistory; });
+  const refusedRef = useRef(onRefused);
+  useEffect(() => { fetchRef.current = fetchHistory; refusedRef.current = onRefused; });
 
   // P236: the messages by plain request whenever the socket is not open. In a
   // Hermes profile other than the one the dashboard was launched as, Hermes
   // refuses a plugin's websockets ("does not carry websockets yet"), so a room
   // opened there showed no messages at all.
   useEffect(() => {
-    if (!roomId || connected || !fetchRef.current) return;
+    if (!roomId || refused || !fetchRef.current) return;
     const lifetime = new AbortController();
+    let id: ReturnType<typeof setInterval> | undefined;
     const load = () => fetchRef.current?.(roomId)
-      .then((m) => { if (!lifetime.signal.aborted) setMessages(m); }).catch(() => {});
+      .then((m) => { if (!lifetime.signal.aborted) setMessages((prev) => mergeMessages(prev, m)); })
+      .catch((e: unknown) => {
+        // A room that is gone or closed to this agent is not asked about again.
+        if (lifetime.signal.aborted || !isUnavailable(e)) return;
+        if (id) clearInterval(id);
+        setMessages([]); setRefused(true); refusedRef.current?.();
+      });
     load();
-    const id = setInterval(load, 5_000);
-    return () => { lifetime.abort(); clearInterval(id); };
-  }, [roomId, connected]);
+    // The history is read once whatever the mode (so both show the same room); it is asked again only while no socket is open.
+    if (!connected) id = setInterval(load, 5_000);
+    return () => { lifetime.abort(); if (id) clearInterval(id); };
+  }, [roomId, connected, refused]);
 
   // P24-5 (W5, F2): clear unconditionally on every roomId change, not just
   // the falsy transition -- otherwise a room->room switch renders the old
@@ -246,10 +287,11 @@ export function useRoomWs(
     setPrevTarget(target);
     setMessages([]);
     setConnected(false);
+    setRefused(false);
   }
 
   useEffect(() => {
-    if (!roomId) {
+    if (!roomId || refused) {
       return;
     }
 
@@ -273,16 +315,21 @@ export function useRoomWs(
       wsRef.current = ws;
 
       ws.onopen = () => { setConnected(true); retryMs = 1_000; };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         setConnected(false);
         wsRef.current = null;
+        // The relay's policy refusal: not asked again (a normal drop reconnects).
+        if (!isClosed() && refusedSocket(ev?.code)) {
+          lifetime.abort(); setMessages([]); setRefused(true); refusedRef.current?.();
+          return;
+        }
         if (!isClosed()) setTimeout(connect, (retryMs = Math.min(retryMs * 2, 30_000)));
       };
       ws.onmessage = (e) => {
         const frame = JSON.parse(e.data);
         if (frame.type === "room_init") {
-          // relay sends full recent history on connect — use as source of truth
-          setMessages(frame.messages ?? []);
+          // The frame is the last 20; the older lines the plain read gave stay (the same history in both modes).
+          setMessages((prev) => mergeMessages(prev, frame.messages ?? []));
         } else if (frame.type === "room_message") {
           setMessages((prev) => [...prev, frame]);
         }
@@ -302,10 +349,10 @@ export function useRoomWs(
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [relayUrl, roomId, agentId]);
+  }, [relayUrl, roomId, agentId, refused]);
 
   // Watch only: the dashboard never sends on a room's socket (no `send` here, review pass 2).
-  return { messages, connected };
+  return { messages, connected, refused };
 }
 
 // ─── Sender pubkeys ──────────────────────────────────────────────────────────

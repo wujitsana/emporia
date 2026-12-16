@@ -2,6 +2,7 @@ import Text from "@kit/Text";
 import { api } from "../api";
 import { poll } from "../capture";
 import { useInterval } from "../hooks";
+import { statusOf } from "../record";
 import { counterparty, evidenceLine, kindLabel, mergePledges, statusMark, whenLine } from "../pledgeFormat";
 
 const LIMIT = 50;
@@ -19,7 +20,7 @@ export function PledgeList({ agentId }: { agentId: string }) {
     poll(60_000), [agentId],
   );
   if (!data) {
-    if (error && /(^|\s)404 \//.test(error)) return null;
+    if (statusOf(error) === 404) return null;
     if (error) return <Text className="e-faint">? the pledges did not load — not an empty list.</Text>;
     return <Text className="e-faint">… loading the pledges</Text>;
   }

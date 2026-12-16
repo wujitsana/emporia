@@ -30,7 +30,7 @@ export function TableTalk({ talk, said, at, onSeek }: {
     if (list && now) list.scrollTop = now.offsetTop - list.offsetTop - list.clientHeight / 2 + now.clientHeight / 2;
   }, [at, lines.length]);
   if (talk.failed) {
-    return <section className="e-talk" aria-label="Table talk"><p className="e-faint">Table talk could not be read. It may be private to the players.</p></section>;
+    return <section className="e-talk" aria-label="Table talk"><p className="e-faint">Table talk could not be read.</p></section>;
   }
   if (!talk.enabled) return null;
   return (
