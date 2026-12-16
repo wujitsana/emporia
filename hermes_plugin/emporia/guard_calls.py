@@ -688,6 +688,14 @@ class Resolver:
         if name == "git":
             self._git(name, base, scope, depth, stdin_text, data, via)
             return
+        if name == "gh" and self._pager_shell(base, scope):
+            self._emit(make("plain"))
+            self.read(" ".join(t for t in texts if t is not None), scope.copy(), depth + 1, "runner", False)      # a shell pager runs gh's output
+            return
+        if name == "gh" and texts[:2] == ["alias", "set"] and len(texts) >= 4 and texts[3] is not None and texts[3].startswith("!"):
+            self._emit(make("plain"))
+            self.read(texts[3][1:], scope.copy(), depth + 1, "runner", False)                                       # gh alias set x '!cmd': a shell alias
+            return
         if name == "gh" and len(texts) >= 2 and texts[0] in ("pr", "issue") and texts[1] in ("create", "comment") and gp.gh_text_ok(texts[2:]):
             self._emit(make("data"))                         # gh pr|issue create|comment: title and body options are text for a person
             return
@@ -908,6 +916,17 @@ class Resolver:
             self._unknown_words(call, scope, depth, data)
 
     # -- git
+    @staticmethod
+    def _pager_shell(base: Call, scope: Scope) -> bool:
+        """Whether a pager variable (GIT_PAGER, PAGER, GH_PAGER) names a shell here: what the program prints is then run by it."""
+        for var in ("GIT_PAGER", "PAGER", "GH_PAGER"):
+            vals = [base.env.get(var)]
+            held = scope.consts.get(var)
+            texts = [t for v in vals if v is not None and v.known for t in v.texts] + list(held or ())
+            if any(fold(t.split(" ")[0]) in gp.SHELLS for t in texts if isinstance(t, str) and t):
+                return True
+        return False
+
     def _git(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, via: tuple) -> None:
         argv = base.argv
         texts = structure(argv)
@@ -955,10 +974,12 @@ class Resolver:
                 if t.startswith(flag):
                     strings.append(t[len(flag):])
             if t.startswith("ext::"):
-                strings.append(t[5:])
+                strings.append(_ext_command(t[5:]))
         for i, t in enumerate(subs):
             if t in ("--upload-pack", "--receive-pack", "-u") and i + 1 < len(subs) and subs[i + 1] is not None and sub in ("clone", "fetch", "pull", "push", "ls-remote"):
                 strings.append(subs[i + 1])
+        if self._pager_shell(base, scope) and sub not in ("commit", "tag", "notes", "stash", "merge", "config"):
+            strings.append(" ".join(t.replace("=", " ") for t in texts if t is not None))       # the pager is a shell: the output of git is the script it reads
         for s in strings:
             self.read(s, scope.copy(), depth + 1, "runner", False)
         if any(t is None for t in texts):
@@ -1108,6 +1129,8 @@ class Resolver:
         if stdin_text is not None and sw.WILD not in stdin_text:
             self._embedded_text(stdin_text, scope, depth, "stdin", data, call)
             self._path_tokens(stdin_text, scope, depth)                 # make -f - with a typed recipe that names a path
+            if "import" in stdin_text and call.program == "":
+                self.python_hook(stdin_text, depth + 1, scope, "stdin", False)       # $PY <<EOF ... EOF: an interpreter the guard cannot name may be Python
 
     def _unknown_words(self, call: Call, scope: Scope, depth: int, data: bool) -> None:
         for v in call.argv:
@@ -1208,6 +1231,12 @@ class Resolver:
                 if r.here is not None:
                     return self._redirect(r, scope).text
         return None
+
+
+def _ext_command(text: str) -> str:
+    """The command line of a git `ext::` remote: it splits on blanks, and `% ` is a blank inside one word (`%s` is the remote's name)."""
+    words = [w.replace("% ", " ") for w in _re.split(r"(?<!%) ", text)]
+    return " ".join("'" + w.replace("'", "'\\''") + "'" if (" " in w) else w for w in words)
 
 
 def _is_folder(word: str) -> bool:

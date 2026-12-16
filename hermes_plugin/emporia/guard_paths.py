@@ -257,7 +257,7 @@ def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
 def _is_startup(comps: list[str]) -> bool:
     if comps and comps[-1] in STARTUP_NAMES:
         return True
-    return any(_has_tail(comps, t, folder=False) for t in STARTUP_TAILS) or bool(comps and comps[-1].startswith("hermes-snap-") and comps[-1].endswith(".sh"))
+    return any(_has_tail(comps, t, folder=t[-1] == "pro" + "file.d") for t in STARTUP_TAILS) or bool(comps and comps[-1].startswith("hermes-snap-") and comps[-1].endswith(".sh"))
 
 
 def _unique(hits: list[Hit]) -> list[Hit]:

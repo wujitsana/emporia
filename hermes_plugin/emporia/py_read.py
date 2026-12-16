@@ -426,6 +426,11 @@ class _Reader:
         runner = self._runner(node, name, last)
         if runner is not None:
             self.out.runners.append(runner)
+        if last == "main" and name and name.split(".")[0] in ("emporia", "hermes_cli") and node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
+            words = [self.value(e) for e in node.args[0].elts]                  # emporia.cli.main(["rounds", "on"]) is `emporia rounds on`
+            listed = tuple(w if w is not None else WILD for w in words)
+            program = "emporia" if name.startswith("emporia") else "hermes"
+            self.out.runners.append(Runner("argv", None, (program, *listed), WILD not in "".join(listed), line))
         self._facts(node, name, last)
         self._internals(node, name, line)
         for kw in node.keywords:
@@ -559,6 +564,10 @@ class _Reader:
         elif full.startswith("tarfile.") or full.startswith("zipfile."):
             if args:
                 self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "read", line))
+        elif isinstance(node.func, ast.Attribute) and last in ("add", "extractall") and args and full not in ("os.add",):
+            target = self.path(args[0], [MAX_VALUE_NODES])                  # tarfile.open(...).add(PATH): the folder is archived
+            if target is not None:
+                self.out.facts.append(Fact("file", last, target, "walk", line))
         elif isinstance(node.func, ast.Attribute) and last in _PATH_READS | _PATH_WRITES:
             base = self.path(node.func.value, [MAX_VALUE_NODES])
             if base is not None:
