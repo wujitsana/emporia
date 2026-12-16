@@ -257,6 +257,8 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
             elif fact.kind == "file" and fact.value is not None and fact.value.startswith("/proc/") and gp.proc_environ(gp.components(fact.value)):
                 out.append(v.found(BLOCK, "keys.read", shown=fact.value))              # a process's environment holds the keys it was handed
             elif fact.kind == "file" and fact.value is not None:
+                if fact.mode == "write" and fact.value.rsplit("/", 1)[-1].lower() == "soul.md":
+                    out.append(v.found(BLOCK, "setting.person", shown=fact.value))        # the character file is the person's, written from code too
                 has_wild = sw.WILD in fact.value
                 val = sw.Value("unspelled" if has_wild else "spelled", () if has_wild else (fact.value,), (fact.value,) if has_wild else ())
                 mode = {"read": "read", "walk": "read", "write": "write"}.get(fact.mode, "write")
