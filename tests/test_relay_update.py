@@ -228,6 +228,26 @@ def test_a_checkout_with_its_own_changes_is_refused(tmp_path):
     assert not any("systemctl stop" in c for c in fk.cmds())
 
 
+@pytest.mark.parametrize("name", ["runtime", "runtime-0123456789ab"])
+def test_a_service_whose_code_is_the_plugins_runtime_is_stopped_and_nothing_changes(tmp_path, name):
+    """Catalog rule 3: the plugin's runtime moves only with a plugin update, never by `relay update`."""
+    fk = Sim(tmp_path)
+    repo = tmp_path / "profile" / "plugin-data" / "emporia" / name
+    (repo / ".git").mkdir(parents=True)
+    assert fk.go(repo=repo) == 1
+    out = fk.out()
+    assert "the Hermes plugin's runtime" in out and "hermes plugins update emporia" in out and "Nothing was changed" in out
+    assert not any("systemctl stop" in c or "checkout" in c or "fetch" in c for c in fk.cmds())
+
+
+def test_the_plugin_runtime_rule_names_only_that_folder_shape(tmp_path):
+    assert ru.is_plugin_runtime(tmp_path / "p" / "plugin-data" / "emporia" / "runtime")
+    assert ru.is_plugin_runtime(tmp_path / "p" / "plugin-data" / "emporia" / "runtime-abc")
+    for other in ("emporia", "emporia-relay/runtime", "plugin-data/other/runtime", "plugin-data/emporia/code"):
+        assert not ru.is_plugin_runtime(tmp_path / other)
+    assert not ru.is_plugin_runtime(None) and not ru.is_plugin_runtime("")
+
+
 def test_already_at_the_commit_does_nothing(tmp_path):
     fk = Sim(tmp_path, head=NEW)
     assert fk.go() == 0

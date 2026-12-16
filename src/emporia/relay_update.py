@@ -95,6 +95,20 @@ class Stop(Exception):
     """A problem: the message says what, and that nothing was changed or what state the relay is in."""
 
 
+def is_plugin_runtime(folder: Path | str | None) -> bool:
+    """`folder` is the Hermes plugin's runtime (`<profile>/plugin-data/emporia/runtime`, or the `runtime-<sha12>` folder
+    its link names), with the link followed too. The same rule as `cli_hints.via_plugin`, written here because this
+    file runs standalone with the standard library alone. The plugin's runtime moves only with a plugin update."""
+    if not folder:
+        return False
+    p = Path(folder).expanduser()
+    for q in (p, p.resolve()):
+        if (q.name == "runtime" or q.name.startswith("runtime-")) and q.parent.name == "emporia" \
+                and q.parent.parent.name == "plugin-data":
+            return True
+    return False
+
+
 def _unit_fields(text: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for line in text.splitlines():
@@ -196,6 +210,10 @@ class ServiceBackend:
         self.env_file = Path(fields["EnvironmentFile"]) if fields.get("EnvironmentFile") else o.folder / ".env"
         if self.repo is None:
             self.repo = Path(fields["WorkingDirectory"]) if fields.get("WorkingDirectory") else None
+        if is_plugin_runtime(self.repo):
+            raise Stop(f"{self.repo} is the Hermes plugin's runtime: its code moves only with a plugin update "
+                       f"(`hermes plugins update emporia`, then `hermes emporia update`), never by `emporia relay "
+                       f"update`, so the plugin keeps running the release it was installed with. Nothing was changed")
         if self.repo is None or not io.exists(self.repo / ".git"):
             raise Stop(f"the service's code is not a git checkout ({self.repo}); pass its folder with --repo")
         c.say(f"   folder {o.folder}, code {self.repo}, service user {self.user or '?'}")
