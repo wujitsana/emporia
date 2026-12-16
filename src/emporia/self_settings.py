@@ -436,9 +436,3 @@ def view(folder: Path) -> list[str]:
             if out else "Settings the agent changed itself: none")
     which = "all of its list" if lock == "all" else "none" if lock == "none" else ", ".join(lock) if isinstance(lock, list) else "all"
     return [head, *out, f"May change by itself: {which} (emporia agent access NAME --self-change all|none|KEY,KEY)"]
-
-
-def changes_today(folder: Path, now: float | None = None) -> int:
-    """How many changes the agent made in the last day (the daily notice counts them)."""
-    now = time.time() if now is None else now
-    return sum(1 for c in read(folder)["changes"] if 0 <= now - c["at"] < DAY)

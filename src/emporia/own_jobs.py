@@ -552,14 +552,6 @@ def _time(at: Any) -> str:
         return "?"
 
 
-def _gone_from_hermes(home: Path | None, hermes_id: str) -> bool:
-    """Remove the row's Hermes job; True when it is gone. False (the row stays) when Hermes would not."""
-    try:
-        return home is not None and hermes_cron.remove(home, hermes_id)
-    except hermes_cron.CronUnavailable:
-        return False
-
-
 def prune(folder: Path | None = None) -> int:
     """Settle the ledger against Hermes's job list: drop the rows of timed jobs Hermes no longer holds (a one-shot that ran, a
     job the person removed in Hermes); give a pending or unconfirmed row the id of the job Hermes made under its name, or drop

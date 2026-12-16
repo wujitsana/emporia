@@ -7,18 +7,11 @@ state to this one, so anything that reads a Hermes profile asks `inside_hermes()
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from emporia import profile_paths
 
 #: The file `emporia agent init` leaves in a key directory: its presence means a non-Hermes agent lives there.
 AGENT_MARKER = "agent.json"
-
-
-def is_agent_dir(env: os._Environ | dict | None = None) -> bool:
-    """Whether `EMPORIA_KEYS_DIR` holds an `emporia agent init` agent (a non-Hermes one)."""
-    keys = (os.environ if env is None else env).get("EMPORIA_KEYS_DIR", "").strip()
-    return bool(keys) and (Path(keys).expanduser() / AGENT_MARKER).is_file()
 
 
 def inside_hermes(env: os._Environ | dict | None = None) -> bool:

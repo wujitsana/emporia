@@ -209,10 +209,6 @@ def is_ask(answer: Any) -> bool:
     return isinstance(answer, dict) and answer.get("action") == ASK
 
 
-def is_block(answer: Any) -> bool:
-    return isinstance(answer, dict) and answer.get("action") == BLOCK
-
-
 def person_stop_texts() -> tuple[str, ...]:
     """The messages that mean a person check, in the order of the table."""
     return tuple(MESSAGES[rule_id] for rule_id in MESSAGES if rule_id in PERSON_STOPS)

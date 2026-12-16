@@ -57,10 +57,6 @@ SIGHTS_MAX = 8               # heads a witness may list besides `prev`
 _KEPT = 64                   # heads a client keeps a first sight of
 
 
-def is_head(value: Any) -> bool:
-    return value == GENESIS or rand.is_hex(value, 32)
-
-
 def is_round(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 

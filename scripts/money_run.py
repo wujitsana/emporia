@@ -224,10 +224,6 @@ def link_tx(tx: str) -> str:
     return f"{EXPLORER}/tx/{tx}"
 
 
-def link_addr(addr: str) -> str:
-    return f"{EXPLORER}/address/{addr}"
-
-
 def requirement_from(result: dict[str, Any]) -> dict[str, Any]:
     """The Base Sepolia `accepts` entry of a payment_required answer, or Refused if there is none."""
     accepts = (((result.get("detail") or {}).get("x402") or {}).get("accepts")) or []

@@ -287,11 +287,6 @@ class Act:
             logger.info("could not release an intent reservation", exc_info=True)
 
 
-@contextlib.contextmanager
-def _noop():
-    yield
-
-
 def once(agent: str, relay: str, tool: str, target: Any, meaning: Any) -> Act:
     """The act for this ask: a new one (fresh nonce and time), a resend of one that may not have landed (its nonce and
     time again), or one that landed inside `REPEAT_WINDOW_S` (`done`). Use as a context manager. The lookup is done
