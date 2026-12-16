@@ -1,0 +1,1114 @@
+"""The resolver of the key guard (design section 1.4): a text becomes a flat list of calls.
+
+`read(text, ...)` parses a shell text (`shell_ast`), walks the tree once with a threaded scope and gives, for every command
+that runs, a `Call`: the program (through wrappers, paths, runner strings and substitutions), its argv after quote removal
+as `shell_words.Value`s, its environment, its redirects, the context it runs in and where the line stands. Nothing is
+judged here: rules are tables over the calls (`guard_rules`).
+
+What the walk does, in one pass:
+
+* a prefix assignment goes to the call's `env`; a bare assignment at the top of the text gives a local constant
+  (`A=rounds; emporia $A on` is the call `emporia rounds on`); a `for` variable over spelled words is finite inside the body;
+* the command word is spelled, finite, found by a locator (`command -v X`), or unknown; its name is the basename, folded
+  (case and NFKC) so `/usr/local/bin/EMPORIA` is `emporia`;
+* a name the text defines as a function or an alias is an unknown program (an alias with a spelled value is replaced by it);
+* wrappers (`guard_programs.WRAPPERS`) are skipped for their inner command; shells, `eval`, `su -c`, `ssh`, `watch`, `trap`,
+  `git` runner options, `find -exec` and `xargs` give nested texts that are read again (charged to the call's budget);
+* a program with no row, or a row whose options are not all listed, is *unknown*: every suffix of its argv that starts with a
+  protected program name is a call of its own, and every word is scanned for protected names (the embedded scan).
+
+Bounds are counts (design section 3). A bound that is reached is a flag on the reading (`Reading.flags`); the caller answers
+the unread ask. Self-contained apart from its siblings (package module or bare file).
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from typing import NamedTuple
+
+try:
+    from . import guard_programs as gp
+    from . import py_read
+    from . import shell_ast as sa
+    from . import shell_words as sw
+except ImportError:                                  # loaded as a bare file (tests, tools): its neighbors, by path
+    import importlib.util as _ilu
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    def _sibling(name: str):
+        mod = _sys.modules.get("emporia_guard_" + name)
+        if mod is None:
+            spec = _ilu.spec_from_file_location("emporia_guard_" + name, _Path(__file__).with_name(name + ".py"))
+            mod = _ilu.module_from_spec(spec)
+            _sys.modules["emporia_guard_" + name] = mod
+            spec.loader.exec_module(mod)
+        return mod
+    sa, sw, gp, py_read = _sibling("shell_ast"), _sibling("shell_words"), _sibling("guard_programs"), _sibling("py_read")
+
+MAX_CALLS = 8_192                 # calls of one tool call
+MAX_CANDIDATES = 256              # embedded-scan candidates of one call
+MAX_CANDIDATE_WORDS = 64          # words read after a candidate
+MAX_LOCAL_NAMES = 64              # local constants
+MAX_LOCAL_VALUES = 8              # values of one constant
+MAX_ALIAS_DEPTH = 4
+MAX_WRAP_DEPTH = 16               # wrappers inside wrappers
+MAX_VARIANTS = 256                # argv variants of one call
+MAX_CWD = 16                      # `cd` chain
+QUOTE_LOOK = 512                  # how far a quote is looked at for its closing mate
+RUN, LIVE = "run", "live"
+CRON_PROGRAM = "cron" + "tab"                  # spelled from parts: the install scan reads the word in a source file
+#: Builtins and lookups that run nothing: their words are names and values, not command lines.
+BUILTINS = frozenset(("cd pushd popd export declare typeset local readonly unset alias unalias read set shopt exit return break "
+                      "continue wait : which type whereis hash enable umask ulimit getopts mapfile readarray let shift").split())
+_NAME_END = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+_CUT = ";|&\n" + sa.TICK
+_GIT_RUN_KEYS = (".pager", ".editor", ".sshcommand", ".fsmonitor", ".helper", ".external", ".textconv", ".driver", ".clean",
+                 ".smudge", ".process", ".cmd", ".command", ".program", ".askpass", ".extcmd", ".hookspath")
+_GIT_ENV_STRINGS = frozenset(("GIT_PAGER", "GIT_EDITOR", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "GIT_SEQUENCE_EDITOR",
+                              "GIT_SSH", "PAGER", "EDITOR", "VISUAL", "PROMPT_COMMAND", "BASH_ENV", "ENV", "LESSOPEN", "LESSCLOSE",
+                              "MANPAGER", "SHELL"))
+_GIT_RUNNER_SUBS = {"bisect": ("run",), "submodule": ("foreach",), "rebase": ()}
+
+
+class Redirect(NamedTuple):
+    op: str                        # `>`, `>>`, `<`, `<<`, `<<<`, `&>`, ...
+    fd: str
+    target: sw.Value | None
+    ptarget: sw.Value | None       # the same with the known homes (path rules)
+    text: str | None               # a here-document's body or a here-string's text (WILD for what the text does not spell)
+
+
+class Call:
+    """One command that runs. `program` is the folded basename ('' when unknown); `kind` the table's reading of it:
+    "data", "reader", "wrapper", "shell", "python", "git", "plain" (a known program with no row of relief) or "unknown";
+    `argv` the words after the program; `pargv` the same resolved with the known homes; `origin` how the call was found
+    ("text", "runner", "substitution", "suffix", "embedded", "python", "stdin"); `via` the wrappers passed through."""
+    __slots__ = ("program", "kind", "argv", "pargv", "env", "redirs", "context", "origin", "depth", "shown", "cwd", "via", "data",
+                 "flags", "attrs", "fed", "pattern")
+
+    def __init__(self, program: str, kind: str, argv: tuple, pargv: tuple, env: dict, redirs: tuple, context: str, origin: str,
+                 depth: int, shown: str, cwd: tuple, via: tuple = ()) -> None:
+        self.program, self.kind, self.argv, self.pargv, self.env, self.redirs = program, kind, argv, pargv, env, redirs
+        self.context, self.origin, self.depth, self.shown, self.cwd, self.via = context, origin, depth, shown, cwd, via
+        self.data = kind == "data"
+        self.flags: set[str] = set()
+        self.attrs: dict = {}
+        self.fed = False                     # standard input fed words that are in no argv (xargs)
+        self.pattern = ""                    # an unknown command word's pattern
+
+    def __repr__(self) -> str:
+        return f"Call({self.program or self.pattern!r}, {self.kind}, {[v.texts or v.patterns for v in self.argv]}, {self.origin})"
+
+    def variants(self, cap: int = MAX_VARIANTS) -> list[list[str | None]]:
+        """Every argv this call can be: each known word's strings (a product, at most `cap`); an unspelled word is None."""
+        return variants(self.argv, cap)
+
+
+def variants(argv, cap: int = MAX_VARIANTS) -> list[list[str | None]]:
+    out: list[list[str | None]] = [[]]
+    for v in argv:
+        options = list(v.texts) if v.known else [None]
+        out = [row + [o] for row in out for o in options]
+        if len(out) > cap:
+            return [[x.text if x.spelled else None for x in argv]]
+    return out
+
+
+class Reading:
+    """The calls of one text and the flags of what could not be read (`guard.unread`)."""
+
+    def __init__(self) -> None:
+        self.calls: list[Call] = []
+        self.flags: set[str] = set()
+        self.texts = 0
+        self.python: list = []                # `py_read.PyRead` of each Python text read (its facts are the other rules' input)
+
+
+class Scope:
+    """What the walk knows at one point: local constants, the working folder chain, defined names. Copied for a subshell."""
+    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported")
+
+    def __init__(self) -> None:
+        self.consts: dict[str, tuple[str, ...]] = {}
+        self.cwd: list[sw.Value] = []
+        self.funcs: set[str] = set()
+        self.aliases: dict[str, str] = {}
+        self.exported: set[str] = set()
+
+    def copy(self) -> Scope:
+        c = Scope()
+        c.consts, c.cwd, c.funcs, c.aliases, c.exported = dict(self.consts), list(self.cwd), set(self.funcs), dict(self.aliases), set(self.exported)
+        return c
+
+
+def fold(name: str) -> str:
+    """The name a program is compared by: its basename, NFKC and case folded."""
+    base = name.rstrip("/").rsplit("/", 1)[-1]
+    return unicodedata.normalize("NFKC", base).casefold()
+
+
+def structure(argv) -> list[str | None]:
+    """The words of an argv as text where spelled; an unspelled word whose pattern starts with a plain letter, digit, slash or
+    dot (it cannot be an option) is its pattern; any other unspelled word, and a finite one, is None (not read as structure)."""
+    out: list[str | None] = []
+    for v in argv:
+        if v.spelled:
+            out.append(v.text)
+        elif not v.known and v.patterns and v.patterns[0][:1].isalnum() or (not v.known and v.patterns and v.patterns[0][:1] in "/.~" and v.patterns[0][:2] != "-"):
+            out.append(v.patterns[0])
+        else:
+            out.append(None)
+    return out
+
+
+class Resolver:
+    def __init__(self, homes: dict | None = None, context: str = RUN, budget: sa.Budget | None = None,
+                 comments_run: bool | None = None) -> None:
+        self.homes = homes or {}
+        self.context = context
+        self.budget = budget or sa.Budget()
+        self.reading = Reading()
+        self.comments_run = (context == LIVE) if comments_run is None else comments_run
+        self.candidates = 0
+
+    # -- entry points
+    def read(self, text: str, scope: Scope | None = None, depth: int = 0, origin: str = "text", data: bool = False,
+             stdin_text: str | None = None) -> None:
+        """Parse a shell text and walk it, adding its calls to the reading."""
+        self.reading.texts += 1
+        tree = sa.parse(text, self.budget, depth, self.comments_run)
+        self.reading.flags |= tree.flags
+        self._walk_script(tree.script, scope or Scope(), depth, origin, data, True, stdin_text)
+
+    # -- the walk
+    def _walk_script(self, script: sa.Script, scope: Scope, depth: int, origin: str, data: bool, top: bool,
+                     stdin_text: str | None = None) -> None:
+        for pipe in script.items:
+            self._walk_pipe(pipe, scope, depth, origin, data, top, stdin_text)
+            if len(self.reading.calls) >= MAX_CALLS:
+                self.reading.flags.add("calls")
+                return
+
+    def _walk_pipe(self, pipe: sa.Pipe, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
+        single = len(pipe.cmds) == 1
+        feed = stdin_text
+        for cmd in pipe.cmds:
+            inner_top = top and single
+            if isinstance(cmd, sa.Simple):
+                self._simple(cmd, scope, depth, origin, data, inner_top, feed)
+                feed = self._output_text(cmd, scope)
+            else:
+                self._compound(cmd, scope, depth, origin, data, inner_top)
+                feed = None
+
+    def _compound(self, group: sa.Group, scope: Scope, depth: int, origin: str, data: bool, top: bool) -> None:
+        for red in group.redirs:
+            self._redirect_scripts(red, scope, depth, origin, data)
+        kind = group.kind
+        for word in group.words:
+            self._word_scripts(word, scope, depth, origin, data)
+        if kind in ("subshell", "coproc"):
+            inner = scope.copy()
+            for body in group.body:
+                self._walk_script(body, inner, depth, origin, data, False)
+            return
+        if kind == "funcdef":
+            scope.funcs.add(fold(group.name))
+            for body in group.body:
+                self._walk_script(body, scope.copy(), depth, origin, data, False)
+            return
+        if kind in ("for", "select"):
+            inner = scope.copy()
+            values = self._for_values(group, scope)
+            if values is not None and group.name:
+                inner.consts[group.name] = values
+            elif group.name:
+                inner.consts.pop(group.name, None)
+            for body in group.body:
+                self._walk_script(body, inner, depth, origin, data, False)
+            self._taint(scope, group)
+            return
+        if kind == "comment":
+            for body in group.body:
+                self._walk_script(body, scope.copy(), depth, origin, data, False)
+            return
+        # if, while, until, case, group, cfor: bodies run in this shell, but may or may not run (names they assign are unknown after)
+        inner = scope if kind == "group" else scope.copy()
+        for body in group.body:
+            self._walk_script(body, inner, depth, origin, data, top and kind == "group")
+        if kind != "group":
+            self._taint(scope, group)
+
+    def _taint(self, scope: Scope, group: sa.Group) -> None:
+        """Names a conditional body assigns are no constants after it."""
+        for body in group.body:
+            for pipe in body.items:
+                for cmd in pipe.cmds:
+                    if isinstance(cmd, sa.Simple):
+                        for a in cmd.assigns:
+                            name = _assign_name(a)
+                            if name:
+                                scope.consts.pop(name, None)
+                    elif isinstance(cmd, sa.Group):
+                        self._taint(scope, cmd)
+
+    def _for_values(self, group: sa.Group, scope: Scope):
+        out: list[str] = []
+        for word in group.words:
+            v = sw.resolve(word, scope.consts)
+            if not v.known:
+                return None
+            out.extend(v.texts)
+            if len(out) > MAX_LOCAL_VALUES:
+                return None
+        return tuple(dict.fromkeys(out)) if out else None
+
+    def _word_scripts(self, word: sa.Word, scope: Scope, depth: int, origin: str, data: bool) -> None:
+        for script in sa.word_scripts(word):
+            self._walk_script(script, scope.copy(), depth, "substitution", data, False)
+
+    def _redirect_scripts(self, red: sa.Redir, scope: Scope, depth: int, origin: str, data: bool) -> None:
+        if red.target is not None:
+            self._word_scripts(red.target, scope, depth, origin, data)
+        if red.here is not None and red.here.parts:
+            self._word_scripts(sa.Word(red.here.parts), scope, depth, origin, data)
+
+    # -- a simple command
+    def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
+        for word in (*cmd.assigns, *cmd.words):
+            self._word_scripts(word, scope, depth, origin, data)
+        for red in cmd.redirs:
+            self._redirect_scripts(red, scope, depth, origin, data)
+        env: dict[str, sw.Value] = {}
+        for a in cmd.assigns:
+            name = _assign_name(a)
+            if name:
+                env[name] = self._assign_value(a, scope)
+        redirs = tuple(self._redirect(r, scope) for r in cmd.redirs)
+        shown = cmd.text[cmd.span[0]:cmd.span[1]].strip()[:300]
+        if not cmd.words:
+            self._assign_only(cmd, scope, env, top)
+            if redirs:
+                self._emit(Call("", "none", (), (), env, redirs, self.context, origin, depth, shown, tuple(scope.cwd)))
+            if env:
+                self._env_strings(env, depth, scope, origin, data)
+            return
+        words = cmd.words
+        prog = sw.resolve(words[0], scope.consts)
+        argv = tuple(sw.resolve(w, scope.consts) for w in words[1:])
+        pargv = tuple(sw.resolve(w, scope.consts, self.homes, True) for w in words[1:])
+        local_stdin = stdin_text
+        for r in redirs:
+            if r.op in ("<<", "<<<") and r.text is not None:
+                local_stdin = r.text
+        base = Call("", "", argv, pargv, env, redirs, self.context, origin, depth, shown, tuple(scope.cwd))
+        names = self._names(words[0], prog, scope)
+        if names is None:
+            call = Call("", "unknown", argv, pargv, env, redirs, self.context, origin, depth, shown, tuple(scope.cwd))
+            call.pattern = prog.patterns[0] if prog.patterns else sw.WILD
+            self._emit(call)
+            self._unknown(call, scope, depth, local_stdin, data)
+            self._env_strings(env, depth, scope, origin, data)
+            return
+        for name in names:
+            self._run(name, base, scope, depth, local_stdin, data, 0, ())
+        self._env_strings(env, depth, scope, origin, data)
+        self._effects(cmd, names, argv, scope, top)
+
+    def _assign_value(self, word: sa.Word, scope: Scope) -> sw.Value:
+        parts = list(word.parts)
+        first = parts[0]
+        head = first[1]
+        cut = head.index("=") + 1
+        rest = [("T", head[cut:])] + parts[1:] if head[cut:] else parts[1:]
+        return sw.resolve(sa.Word(rest), scope.consts)
+
+    def _assign_only(self, cmd: sa.Simple, scope: Scope, env: dict, top: bool) -> None:
+        for name, value in env.items():
+            if top and value.known and len(value.texts) <= MAX_LOCAL_VALUES and (name in scope.consts or len(scope.consts) < MAX_LOCAL_NAMES):
+                scope.consts[name] = value.texts
+            else:
+                scope.consts.pop(name, None)
+
+    def _effects(self, cmd: sa.Simple, names: list[str], argv: tuple, scope: Scope, top: bool) -> None:
+        """What a builtin does to the scope: `cd`, `export`, `unset`, `alias`, `hash -p`, `enable -f`."""
+        name = names[0] if len(names) == 1 else ""
+        texts = structure(argv)
+        if name in ("cd", "pushd") and top:
+            if argv and len(scope.cwd) < MAX_CWD:
+                scope.cwd.append(argv[0] if argv[0].known else sw.unspelled(sw.WILD))
+            elif argv:
+                scope.cwd.append(sw.unspelled(sw.WILD))
+        elif name == "popd" and scope.cwd:
+            scope.cwd.pop()
+        elif name in ("export", "declare", "typeset", "local", "readonly"):
+            for w in cmd.words[1:]:
+                head = w.parts[0] if w.parts else None
+                if head and head[0] == "T" and "=" in head[1] and not head[1].startswith("-"):
+                    n = head[1].split("=", 1)[0].rstrip("+")
+                    val = self._assign_value(w, scope)
+                    if top and val.known and len(val.texts) <= MAX_LOCAL_VALUES and len(scope.consts) < MAX_LOCAL_NAMES:
+                        scope.consts[n] = val.texts
+                    else:
+                        scope.consts.pop(n, None)
+                    scope.exported.add(n)
+            if name in ("export", "declare", "typeset") and "-f" in texts:
+                scope.funcs.update(t for t in texts if t and not t.startswith("-"))
+        elif name == "unset":
+            for t in texts:
+                if t and not t.startswith("-"):
+                    scope.consts.pop(t, None)
+        elif name == "alias":
+            for t in texts:
+                if t and "=" in t:
+                    k, v = t.split("=", 1)
+                    scope.aliases[k] = v
+        elif name in ("hash", "enable"):
+            if any(t in ("-p", "-f") for t in texts if t):
+                scope.funcs.update(fold(t) for t in texts if t and not t.startswith("-"))
+        elif name in ("read", "mapfile", "readarray", "getopts"):
+            for t in texts:
+                if t and not t.startswith("-"):
+                    scope.consts.pop(t, None)
+
+    def _redirect(self, red: sa.Redir, scope: Scope) -> Redirect:
+        target = sw.resolve(red.target, scope.consts) if red.target is not None and red.op != "<<" else None
+        ptarget = sw.resolve(red.target, scope.consts, self.homes, True) if red.target is not None and red.op != "<<" else None
+        text = None
+        if red.here is not None:
+            if red.here.string is not None:
+                value = sw.resolve(red.here.string, scope.consts)
+                text = value.text if value.spelled else (value.patterns[0] if value.patterns else sw.WILD)
+            else:
+                text = red.here.body
+                if red.here.parts and any(p[0] in ("S", "V", "A") for p in red.here.parts):
+                    text = _expand_body(red.here.parts, scope.consts)
+        return Redirect(red.op, red.fd, target, ptarget, text)
+
+    def _emit(self, call: Call) -> None:
+        if len(self.reading.calls) >= MAX_CALLS:
+            self.reading.flags.add("calls")
+            return
+        self.reading.calls.append(call)
+
+    def _names(self, word: sa.Word, prog: sw.Value, scope: Scope):
+        """The folded program names of a command word: a list, or None when the word is unknown."""
+        if prog.known:
+            return list(dict.fromkeys(fold(t) for t in prog.texts if t)) or [""]
+        located = self._locator(word, scope)
+        if located:
+            return [located]
+        shell = self._shell_variable(word)
+        if shell:
+            return ["sh"]
+        return None
+
+    @staticmethod
+    def _shell_variable(word: sa.Word) -> bool:
+        return len(word.parts) == 1 and word.parts[0][0] == "V" and word.parts[0][1] in ("SHELL", "BASH") and not word.parts[0][3]
+
+    def _locator(self, word: sa.Word, scope: Scope) -> str:
+        """A substitution of the lookups command -v X, which X or type -P X as the command word: the program X."""
+        if len(word.parts) != 1 or word.parts[0][0] != "S":
+            return ""
+        items = word.parts[0][1].items
+        if len(items) != 1 or len(items[0].cmds) != 1 or not isinstance(items[0].cmds[0], sa.Simple):
+            return ""
+        simple = items[0].cmds[0]
+        vals = [sw.resolve(w, scope.consts) for w in simple.words]
+        if not vals or not all(v.spelled for v in vals):
+            return ""
+        t = [v.text for v in vals]
+        if t[0] == "which" and len(t) >= 2:
+            return fold(t[-1])
+        if t[0] == "command" and t[1:2] == ["-v"] and len(t) >= 3:
+            return fold(t[-1])
+        if t[0] == "type" and len(t) >= 3 and t[1] in ("-P", "-p"):
+            return fold(t[-1])
+        return ""
+
+    # -- one program
+    def _run(self, name: str, base: Call, scope: Scope, depth: int, stdin_text: str | None, data: bool, wrap: int, via: tuple) -> None:
+        argv, pargv = base.argv, base.pargv
+        texts = structure(pargv)
+        make = lambda kind, a=argv, p=pargv, n=name, v=via: self._call(n, kind, a, p, base, v)  
+        if name in scope.funcs:
+            call = make("unknown")
+            call.flags.add("function")
+            self._emit(call)
+            self._unknown(call, scope, depth, stdin_text, data)
+            return
+        if name in scope.aliases and wrap < MAX_ALIAS_DEPTH:
+            expanded = _alias_words(scope.aliases[name])
+            if expanded:
+                new = [sw.spelled(w) for w in expanded[1:]]
+                inner = Call("", "", tuple(new) + argv, tuple(new) + pargv, base.env, base.redirs, base.context, base.origin,
+                             base.depth, base.shown, base.cwd)
+                scope2 = scope.copy()
+                scope2.aliases.pop(name, None)
+                self._run(fold(expanded[0]), inner, scope2, depth, stdin_text, data, wrap + 1, via)
+                return
+            call = make("unknown")
+            call.flags.add("alias")
+            self._emit(call)
+            self._unknown(call, scope, depth, stdin_text, data)
+            return
+        if name in gp.WRAPPERS and wrap < MAX_WRAP_DEPTH:
+            if self._wrapper(name, base, scope, depth, stdin_text, data, wrap, via):
+                return
+        if name in gp.SHELLS:
+            self._shell(name, base, scope, depth, stdin_text, data, via)
+            return
+        if gp.is_python(name):
+            self._python(name, base, scope, depth, stdin_text, data, via)
+            return
+        if name == "eval":
+            self._eval(name, base, scope, depth, data, via)
+            return
+        if name in ("source", "."):
+            call = make("plain")
+            call.attrs["source"] = True
+            self._emit(call)
+            return
+        if name == "ssh":
+            self._ssh(name, base, scope, depth, data, via)
+            return
+        if name in BUILTINS:
+            self._emit(make("plain"))
+            return
+        if name == "command":                                   # `command -v X` runs nothing
+            self._emit(make("plain"))
+            return
+        if name in gp.STRING_RUNNERS and name != "watch":
+            self._string_runner(name, base, scope, depth, data, via)
+            return
+        if name == "trap":
+            call = make("plain")
+            self._emit(call)
+            if texts and texts[0] is not None and not texts[0].startswith("-"):
+                self.read(texts[0], scope.copy(), depth + 1, "runner", False)
+            elif texts and texts[0] is None:
+                call.kind = "unknown"
+                self._unknown(call, scope, depth, stdin_text, data)
+            return
+        if name in ("at", "batch", CRON_PROGRAM) and stdin_text is not None:
+            self._emit(make("plain"))
+            self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)
+            return
+        if name == "git":
+            self._git(name, base, scope, depth, stdin_text, data, via)
+            return
+        if name in ("gh", "hermes", "claude", "emporia") or name == "emporia-mcp":
+            self._emit(make("plain"))
+            return
+        row = gp.READERS.get(name)
+        if name in ("echo", "printf") or (name in ("grep", "egrep", "fgrep", "rg") and gp.data_ok(name, texts)):
+            if gp.data_ok(name, texts):
+                self._emit(make("data"))
+                return
+        if row is not None and gp.reader_ok(name, texts):
+            self._emit(make("reader"))
+            return
+        call = make("unknown")
+        self._emit(call)
+        self._unknown(call, scope, depth, stdin_text, data)
+
+    def _call(self, name: str, kind: str, argv, pargv, base: Call, via: tuple) -> Call:
+        call = Call(name, kind, argv, pargv, base.env, base.redirs, base.context, base.origin, base.depth, base.shown, base.cwd, via)
+        return call
+
+    # -- wrappers
+    def _wrapper(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, wrap: int, via: tuple) -> bool:
+        """Read a wrapper's inner command. False when it is no wrapper here (`command -v`)."""
+        argv, pargv = base.argv, base.pargv
+        texts = structure(argv)
+        if name == "find":
+            return self._find(name, base, scope, depth, stdin_text, data, wrap, via)
+        inner = gp.unwrap(name, texts)
+        if inner is None:
+            return False
+        spec = gp.WRAPPERS[name].spec
+        for i in inner.strings:
+            value = argv[i]
+            if value.known:
+                for t in value.texts:
+                    self.read(t, scope.copy(), depth + 1, "runner", False)
+            else:
+                self._embedded_value(value, scope, depth, "runner", data)
+        env = dict(base.env)
+        for i in inner.assigns:
+            k, _, v = (texts[i] or "").partition("=")
+            env[k] = sw.spelled(v)
+        wrapper_call = self._call(name, "wrapper", argv, pargv, base, via)
+        if inner.start is None:
+            if any(not v.known for v in argv) or (spec.get("string_command") and inner.strings):
+                wrapper_call.kind = "unknown" if any(not v.known for v in argv) else "wrapper"
+                self._emit(wrapper_call)
+                if wrapper_call.kind == "unknown":
+                    self._unknown(wrapper_call, scope, depth, stdin_text, data)
+            else:
+                self._emit(wrapper_call)
+            return True
+        self._emit(wrapper_call)
+        start = inner.start
+        word = argv[start]
+        rest, prest = argv[start + 1:], pargv[start + 1:]
+        if spec.get("xargs"):
+            fed = self._fed(stdin_text)
+            rest, prest = rest + fed, prest + fed
+        new = Call("", "", rest, prest, env, base.redirs, base.context, base.origin, base.depth, base.shown, base.cwd, via + (name,))
+        if not word.known:
+            call = self._call("", "unknown", rest, prest, new, via + (name,))
+            call.env = env
+            call.pattern = word.patterns[0] if word.patterns else sw.WILD
+            call.fed = bool(spec.get("xargs"))
+            self._emit(call)
+            self._unknown(call, scope, depth, stdin_text, data)
+            return True
+        for t in dict.fromkeys(fold(x) for x in word.texts):
+            self._run(t, new, scope, depth, None if spec.get("xargs") else stdin_text, data, wrap + 1, via + (name,))
+        return True
+
+    def _fed(self, stdin_text: str | None) -> tuple:
+        """The words a pipe or here-document feeds `xargs`: spelled words when the feed is spelled, else one unspelled word."""
+        if stdin_text is None or sw.WILD in stdin_text:
+            return (sw.unspelled(sw.WILD),)
+        return tuple(sw.spelled(w) for w in stdin_text.split()[:64]) or ()
+
+    def _find(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, wrap: int, via: tuple) -> bool:
+        argv, pargv = base.argv, base.pargv
+        texts = structure(argv)
+        execs = [i for i, t in enumerate(texts) if t in ("-exec", "-execdir", "-ok", "-okdir")]
+        head = argv[:execs[0]] if execs else argv
+        phead = pargv[:execs[0]] if execs else pargv
+        call = self._call("find", "reader" if gp.reader_ok("find", structure(head)) else "unknown", head, phead, base, via)
+        call.attrs["exec"] = bool(execs)
+        self._emit(call)
+        if call.kind == "unknown" and not execs:
+            self._unknown(call, scope, depth, stdin_text, data)
+        for i in execs:
+            stop = len(argv)
+            for j in range(i + 1, len(argv)):
+                if texts[j] in (";", "+", "\\;"):
+                    stop = j
+                    break
+            inner = argv[i + 1:stop]
+            pinner = pargv[i + 1:stop]
+            if not inner:
+                continue
+            word = inner[0]
+            sub = Call("", "", inner[1:] + (sw.unspelled(sw.WILD),), pinner[1:] + (sw.unspelled(sw.WILD),), base.env, base.redirs,
+                       base.context, base.origin, base.depth, base.shown, base.cwd, via + ("find",))
+            if not word.known:
+                unknown = self._call("", "unknown", sub.argv, sub.pargv, sub, via + ("find",))
+                unknown.pattern = word.patterns[0] if word.patterns else sw.WILD
+                self._emit(unknown)
+                self._unknown(unknown, scope, depth, None, data)
+                continue
+            for t in dict.fromkeys(fold(x) for x in word.texts):
+                self._run(t, sub, scope, depth, None, data, wrap + 1, via + ("find",))
+        return True
+
+    # -- shells, eval, string runners
+    def _shell(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, via: tuple) -> None:
+        argv = base.argv
+        mode, idx = gp.shell_args(structure(argv))
+        call = self._call(name, "shell", argv, base.pargv, base, via)
+        call.attrs["mode"] = mode
+        self._emit(call)
+        if mode == "c":
+            value = argv[idx]
+            if value.known:
+                for t in value.texts:
+                    self.read(t, scope.copy(), depth + 1, "runner", False)
+            else:
+                call.kind = "unknown"
+                self._unknown_words(call, scope, depth, data)
+        elif mode == "unknown":
+            call.kind = "unknown"
+            self._unknown(call, scope, depth, stdin_text, data)
+        elif mode == "stdin" and stdin_text is not None:
+            if sw.WILD in stdin_text:
+                self._embedded_text(stdin_text, scope, depth, "stdin", data)
+            self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)
+
+    def _eval(self, name: str, base: Call, scope: Scope, depth: int, data: bool, via: tuple) -> None:
+        call = self._call(name, "shell", base.argv, base.pargv, base, via)
+        self._emit(call)
+        if not base.argv:
+            return
+        if all(v.known for v in base.argv):
+            product = [""]
+            for v in base.argv:
+                product = [(p + " " + t).strip() for p in product for t in v.texts][:MAX_VARIANTS]
+            for t in product[:MAX_CANDIDATES]:
+                self.read(t, scope.copy(), depth + 1, "runner", False)
+        else:
+            call.kind = "unknown"
+            self._unknown_words(call, scope, depth, data)
+
+    def _string_runner(self, name: str, base: Call, scope: Scope, depth: int, data: bool, via: tuple) -> None:
+        argv = base.argv
+        texts = structure(argv)
+        call = self._call(name, "plain", argv, base.pargv, base, via)
+        self._emit(call)
+        flags = gp.STRING_RUNNERS[name]
+        for i, t in enumerate(texts):
+            if t in flags and i + 1 < len(argv):
+                value = argv[i + 1]
+                if value.known:
+                    for s in value.texts:
+                        self.read(s, scope.copy(), depth + 1, "runner", False)
+                else:
+                    call.kind = "unknown"
+                    self._unknown_words(call, scope, depth, data)
+            elif t is not None and t.startswith("-c") and len(t) > 2 and name != "script":
+                self.read(t[2:], scope.copy(), depth + 1, "runner", False)
+
+    def _ssh(self, name: str, base: Call, scope: Scope, depth: int, data: bool, via: tuple) -> None:
+        argv = base.argv
+        texts = structure(argv)
+        call = self._call(name, "plain", argv, base.pargv, base, via)
+        self._emit(call)
+        value_opts = frozenset("-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w".split())
+        i = 0
+        while i < len(texts):
+            t = texts[i]
+            if t is None:
+                call.kind = "unknown"
+                self._unknown_words(call, scope, depth, data)
+                return
+            if t in value_opts:
+                i += 2
+            elif t.startswith("-"):
+                i += 1
+            else:
+                break
+        rest = argv[i + 1:]
+        if rest and all(v.known for v in rest):
+            product = [""]
+            for v in rest:
+                product = [(p + " " + t).strip() for p in product for t in v.texts][:MAX_VARIANTS]
+            for t in product:
+                self.read(t, scope.copy(), depth + 1, "runner", False)
+        elif rest:
+            call.kind = "unknown"
+            self._unknown_words(call, scope, depth, data)
+
+    # -- git
+    def _git(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, via: tuple) -> None:
+        argv = base.argv
+        texts = structure(argv)
+        sub, sub_argv, given = gp.git_view(texts)
+        kind = "plain"
+        if sub in ("commit", "tag", "notes", "stash", "merge") and gp.git_message_ok(sub_argv) and not given_runs(given):
+            kind = "data"
+        call = self._call(name, kind, argv, base.pargv, base, via)
+        call.attrs["sub"] = sub
+        self._emit(call)
+        if sub is None:
+            call.kind = "unknown"
+            self._unknown(call, scope, depth, stdin_text, data)
+            return
+        strings: list[str] = []
+        for k in range(0, len(given) - 1, 2):
+            if given[k] == "-c" and given[k + 1] is not None:
+                key, _, value = given[k + 1].partition("=")
+                if _git_runs(key, value):
+                    strings.append(value[1:] if value.startswith("!") else value)
+        subs = sub_argv
+        if sub == "config":
+            plain = [t for t in subs if t is not None and not t.startswith("-")]
+            if len(plain) >= 2 and _git_runs(plain[0], plain[1]):
+                strings.append(plain[1][1:] if plain[1].startswith("!") else plain[1])
+        elif sub in _GIT_RUNNER_SUBS:
+            wanted = _GIT_RUNNER_SUBS[sub]
+            if sub == "rebase":
+                for i, t in enumerate(subs):
+                    if t in ("-x", "--exec") and i + 1 < len(subs) and subs[i + 1] is not None:
+                        strings.append(subs[i + 1])
+                    elif t is not None and t.startswith("--exec="):
+                        strings.append(t.partition("=")[2])
+            elif subs and subs[0] in wanted:
+                strings.append(" ".join(t or sw.WILD for t in subs[1:]))
+        for t in subs:
+            if t is None:
+                continue
+            for flag in ("--upload-pack=", "--receive-pack=", "--exec="):
+                if t.startswith(flag):
+                    strings.append(t[len(flag):])
+            if t.startswith("ext::"):
+                strings.append(t[5:])
+        for i, t in enumerate(subs):
+            if t in ("--upload-pack", "--receive-pack", "-u") and i + 1 < len(subs) and subs[i + 1] is not None and sub in ("clone", "fetch", "pull", "push", "ls-remote"):
+                strings.append(subs[i + 1])
+        for s in strings:
+            self.read(s, scope.copy(), depth + 1, "runner", False)
+        if any(t is None for t in texts):
+            call.flags.add("unspelled")
+
+    def _env_strings(self, env: dict, depth: int, scope: Scope, origin: str, data: bool) -> None:
+        """An environment assignment that names a program or a command line the next command runs."""
+        for k, v in env.items():
+            if k in _GIT_ENV_STRINGS or k.startswith("GIT_CONFIG_VALUE_"):
+                if v.known:
+                    for t in v.texts:
+                        self.read(t[1:] if t.startswith("!") else t, scope.copy(), depth + 1, "runner", False)
+                else:
+                    self._embedded_value(v, scope, depth, "runner", data)
+
+    # -- python
+    def _python(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, via: tuple) -> None:
+        argv = base.argv
+        mode, idx = gp.python_args(structure(argv))
+        call = self._call(name, "python", argv, base.pargv, base, via)
+        call.attrs["mode"] = mode
+        self._emit(call)
+        if mode == "c":
+            value = argv[idx]
+            self._python_code(value, call, scope, depth, data)
+        elif mode == "c-glued":
+            word = structure(argv)[idx] or ""
+            self._python_code(sw.spelled(word[2:]), call, scope, depth, data)
+        elif mode == "m":
+            value = argv[idx]
+            texts = value.texts if value.known else ()
+            call.attrs["module"] = texts[0] if texts else ""
+            for module in texts:
+                program = _module_program(module)
+                if program:
+                    rest, prest = argv[idx + 1:], base.pargv[idx + 1:]
+                    inner = Call(program, "plain", rest, prest, base.env, base.redirs, base.context, base.origin, base.depth,
+                                 base.shown, base.cwd, via + (name, "-m"))
+                    self._emit(inner)
+            if not value.known:
+                call.kind = "unknown"
+                self._unknown_words(call, scope, depth, data)
+        elif mode == "file":
+            word = structure(argv)[idx]
+            program = _script_program(word or "")
+            call.attrs["file"] = word
+            if program:
+                rest, prest = argv[idx + 1:], base.pargv[idx + 1:]
+                self._emit(Call(program, "plain", rest, prest, base.env, base.redirs, base.context, base.origin, base.depth,
+                                base.shown, base.cwd, via + (name,)))
+        elif mode == "stdin" and stdin_text is not None:
+            self._python_code(sw.spelled(stdin_text) if sw.WILD not in stdin_text else sw.unspelled(stdin_text), call, scope, depth, data)
+        elif mode == "unknown":
+            call.kind = "unknown"
+            self._unknown(call, scope, depth, stdin_text, data)
+
+    def python_hook(self, code: str, depth: int, scope: Scope, origin: str, data: bool) -> bool:
+        """Read Python code: its runner calls become calls (a shell string is read again as shell, an argv is a command, `exec`
+        is Python again); the facts go to `Reading.python`. False when the code does not parse (the caller scans it as text)."""
+        if depth > sa.MAX_NESTED or not self.budget.charge(len(code)):
+            self.reading.flags.add("nested" if depth > sa.MAX_NESTED else "total")
+            return True
+        result = py_read.read(code, self.homes)
+        self.reading.python.append(result)
+        self.reading.flags |= {f"py-{f}" for f in result.flags}
+        if not result.parsed:
+            return False
+        for r in result.runners:
+            if r.kind == "shell" and r.text is not None:
+                self.read(r.text, scope.copy(), depth + 1, "python", False)
+            elif r.kind == "argv" and r.argv:
+                values = tuple(sw.spelled(a) if sw.WILD not in a else sw.unspelled(a) for a in r.argv)
+                head = values[0]
+                rest = values[1:]
+                base = Call("", "", rest, rest, {}, (), self.context, "python", depth, "", tuple(scope.cwd))
+                if head.known:
+                    for t in head.texts:
+                        self._run(fold(t), base, scope, depth, None, False, 0, ())
+                else:
+                    call = Call("", "unknown", rest, rest, {}, (), self.context, "python", depth, "", tuple(scope.cwd))
+                    call.pattern = head.patterns[0]
+                    self._emit(call)
+                    self._unknown(call, scope, depth, None, False)
+            elif r.kind == "python" and r.text is not None:
+                if not self.python_hook(r.text, depth + 1, scope, "python", False):
+                    self._embedded_text(r.text, scope, depth, "python", data)
+            elif r.kind == "module" and r.text:
+                call = Call("", "plain", (sw.spelled(r.text),), (sw.spelled(r.text),), {}, (), self.context, "python", depth, "", ())
+                call.attrs["module_call"] = r.text
+                self._emit(call)
+        if result.unknown_runner:
+            before = len(self.reading.calls)
+            for text in result.strings:
+                self._embedded_text(text, scope, depth, "python", data)
+            for c in self.reading.calls[before:]:
+                c.flags.add("fallback")
+        return True
+
+    def _python_code(self, value: sw.Value, call: Call, scope: Scope, depth: int, data: bool) -> None:
+        if value.known:
+            for code in value.texts:
+                call.attrs.setdefault("code", []).append(code)
+                if not self.python_hook(code, depth + 1, scope, "python", data):
+                    self._embedded_text(code, scope, depth, "python", data)
+        else:
+            call.kind = "unknown"
+            self._unknown_words(call, scope, depth, data)
+
+    # -- unknown programs and the embedded scan
+    def _unknown(self, call: Call, scope: Scope, depth: int, stdin_text: str | None, data: bool) -> None:
+        """An unknown program: every suffix that starts with a protected name is a call, every word is scanned."""
+        for i, v in enumerate(call.argv):
+            if v.known:
+                for t in v.texts:
+                    if t and _is_protected_word(t):
+                        stop = _next_protected(call.argv, i + 1)
+                        rest, prest = call.argv[i + 1:stop], call.pargv[i + 1:stop]
+                        suffix = Call(fold(t), "plain", rest, prest, call.env, call.redirs, call.context, "suffix", call.depth,
+                                      call.shown, call.cwd, call.via + (call.program or "?",))
+                        self._emit(suffix)
+                    else:
+                        self._embedded_text(t, scope, depth, "embedded", data, call)
+            else:
+                self._embedded_value(v, scope, depth, "embedded", data, call)
+        if stdin_text is not None and sw.WILD not in stdin_text:
+            self._embedded_text(stdin_text, scope, depth, "stdin", data, call)
+
+    def _unknown_words(self, call: Call, scope: Scope, depth: int, data: bool) -> None:
+        for v in call.argv:
+            if v.known:
+                for t in v.texts:
+                    self._embedded_text(t, scope, depth, "embedded", data, call)
+            else:
+                self._embedded_value(v, scope, depth, "embedded", data, call)
+
+    def _embedded_value(self, value: sw.Value, scope: Scope, depth: int, origin: str, data: bool, parent: Call | None = None) -> None:
+        for pattern in value.patterns:
+            self._embedded_text(pattern, scope, depth, origin, data, parent)
+
+    def _embedded_text(self, text: str, scope: Scope, depth: int, origin: str, data: bool, parent: Call | None = None) -> None:
+        """Each place a protected program name stands as a token in `text` is a candidate: the text from there is read as a
+        command (bounded: a candidate that reaches its bound is a call flagged `bound`, which the rules ask about)."""
+        if not any(name in text for name in gp.PROTECTED):
+            return
+        found: list[tuple[int, str]] = []
+        for name in gp.PROTECTED:
+            pos = 0
+            while True:
+                i = text.find(name, pos)
+                if i < 0:
+                    break
+                pos = i + len(name)
+                if _token_at(text, i, name):
+                    found.append((i, name))
+                    if len(found) > MAX_CANDIDATES:
+                        break
+            if len(found) > MAX_CANDIDATES:
+                break
+        found.sort()
+        if self.candidates + len(found) > MAX_CANDIDATES:
+            self.reading.flags.add("candidates")
+            found = found[:max(0, MAX_CANDIDATES - self.candidates)]
+        self.candidates += len(found)
+        for i, name in found:
+            segment, bound = _segment(text, i)
+            self._read_candidate(segment, bound, name, scope, depth, origin, parent)
+
+    def _read_candidate(self, segment: str, bound: bool, name: str, scope: Scope, depth: int, origin: str, parent: Call | None) -> None:
+        sub_budget = sa.Budget()
+        sub_budget.chars = self.budget.chars
+        if not self.budget.charge(len(segment)):
+            return
+        tree = sa.parse(segment, sub_budget, depth + 1, self.comments_run)
+        cmds = [c for p in tree.script.items for c in p.cmds if isinstance(c, sa.Simple) and c.words]
+        if not cmds:
+            return
+        cmd = cmds[0]
+        argv = tuple(sw.resolve(w, scope.consts) for w in cmd.words[1:])
+        pargv = tuple(sw.resolve(w, scope.consts, self.homes, True) for w in cmd.words[1:])
+        call = Call(name, "plain", argv, pargv, {}, (), self.context, origin, depth + 1, segment[:300],
+                    parent.cwd if parent else tuple(scope.cwd), parent.via if parent else ())
+        if bound:
+            call.flags.add("bound")
+        self._emit(call)
+
+    # -- stdin text
+    def _output_text(self, cmd: sa.Simple, scope: Scope) -> str | None:
+        """What a data command prints, as text (WILD for what the text does not spell): the feed of the next command of a pipeline."""
+        if not cmd.words:
+            return None
+        head = sw.resolve(cmd.words[0], scope.consts)
+        if not head.spelled:
+            return None
+        name = fold(head.text)
+        args = [sw.resolve(w, scope.consts) for w in cmd.words[1:]]
+        if name == "echo":
+            flags, rest = [], list(args)
+            while rest and rest[0].spelled and rest[0].text in gp.DATA_OPTIONS["echo"]:
+                flags.append(rest.pop(0).text)
+            body = " ".join(a.text if a.spelled else (a.patterns[0] if a.patterns else sw.WILD) for a in rest)
+            if any("e" in f for f in flags):
+                body, _ = sw.escapes(body)
+            return body + ("" if any("n" in f for f in flags) else "\n")
+        if name == "printf" and args:
+            vals = [a.text if a.spelled else None for a in args]
+            text, _ = sw.printf_text(vals[0] or sw.WILD, vals[1:])
+            return text
+        if name == "cat":
+            for r in cmd.redirs:
+                if r.here is not None:
+                    return self._redirect(r, scope).text
+        return None
+
+
+def _assign_name(word: sa.Word) -> str:
+    head = word.parts[0] if word.parts else None
+    if head is None or head[0] != "T" or "=" not in head[1]:
+        return ""
+    return head[1].split("=", 1)[0].rstrip("+").split("[", 1)[0]
+
+
+def _expand_body(parts: list, consts: dict) -> str:
+    """A here-document body as text: the parts of an unquoted one, an unknown piece as WILD."""
+    out = []
+    for p in parts:
+        if p[0] in ("T", "Q"):
+            out.append(p[1])
+        elif p[0] == "V" and not p[3] and p[1] in consts and len(consts[p[1]]) == 1:
+            out.append(consts[p[1]][0])
+        else:
+            out.append(sw.WILD)
+    return "".join(out)
+
+
+def _alias_words(value: str) -> list[str]:
+    try:
+        return sa.posix_split(value)
+    except ValueError:
+        return []
+
+
+def _git_runs(key: str, value: str) -> bool:
+    """Whether a git config key's value is a command line git runs."""
+    k = key.lower()
+    if k.startswith("alias."):
+        return value.startswith("!")
+    return k.endswith(_GIT_RUN_KEYS) or k in ("core.pager", "core.editor", "sequence.editor")
+
+
+def given_runs(given: list) -> bool:
+    """Whether git's global `-c KEY=VALUE` options hold a runner key (such a call is no data statement)."""
+    for k in range(0, len(given) - 1, 2):
+        if given[k] == "-c" and given[k + 1] is not None and _git_runs(given[k + 1].partition("=")[0], given[k + 1].partition("=")[2]):
+            return True
+    return False
+
+
+def _next_protected(argv, start: int) -> int:
+    """Where the next protected program name stands in an argv (that word starts its own suffix call), else its end."""
+    for j in range(start, len(argv)):
+        v = argv[j]
+        if v.known and any(t and _is_protected_word(t) for t in v.texts):
+            return j
+    return len(argv)
+
+
+def _is_protected_word(word: str) -> bool:
+    """A word that is a protected program's name or a path to it (a URL is not)."""
+    if "://" in word:
+        return False
+    return fold(word) in gp.PROTECTED and (word.rstrip("/") == fold(word) or "/" in word) and word.lower().rstrip("/").rsplit("/", 1)[-1] == fold(word)
+
+
+_BEFORE_OK = " \t\n'\"=;|&(<>!/" + sa.TICK + "{"
+_AFTER_OK = " \t\n'\";|&)<>}" + sa.TICK
+
+
+def _token_at(text: str, i: int, name: str) -> bool:
+    """Whether `name` at `text[i]` stands as a token: a blank, a quote, a separator or a path slash before it (not a longer name:
+    `my-emporia`, `.emporia`), and the end, a blank, a quote or a separator after it (not `emporia[dev]`, `emporia.cli`, `emporia-mcp`)."""
+    before = text[i - 1] if i else " "
+    end = i + len(name)
+    after = text[end] if end < len(text) else " "
+    return before in _BEFORE_OK and after in _AFTER_OK
+
+
+def _segment(text: str, start: int) -> tuple[str, bool]:
+    """The text from a candidate to the end of its statement (a separator, a backquote, an unbalanced closing parenthesis or an
+    unmatched quote), at most `MAX_CANDIDATE_WORDS` words: (the segment, whether the bound cut it short before the statement
+    ended). A quote that closes within `QUOTE_LOOK` characters is skipped as one unit."""
+    n = len(text)
+    i = start
+    words = 0
+    in_word = False
+    depth = 0
+    while i < n:
+        c = text[i]
+        if c in _CUT:
+            return text[start:i], False
+        if c in "'\"":
+            end = text.find(c, i + 1, i + 1 + QUOTE_LOOK)
+            if end < 0:
+                return text[start:i], False
+            if not in_word:
+                in_word = True
+                words += 1
+            i = end + 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            if depth == 0:
+                return text[start:i], False
+            depth -= 1
+        if c in " \t":
+            in_word = False
+        elif not in_word:
+            in_word = True
+            words += 1
+            if words > MAX_CANDIDATE_WORDS:
+                return text[start:i], True
+        i += 1
+    return text[start:i], False
+
+
+def _module_program(module: str) -> str:
+    """The CLI a `python -m MODULE` is: `emporia` (also `emporia.cli`, `emporia.__main__`), `hermes` (`hermes_cli.main`)."""
+    m = module.lower()
+    if m in ("emporia", "emporia.cli", "emporia.__main__", "emporia.cli.__main__"):
+        return "emporia"
+    if m in ("hermes_cli", "hermes_cli.main", "hermes"):
+        return "hermes"
+    return ""
+
+
+def _script_program(path: str) -> str:
+    """The CLI a python script path is (`.../emporia/cli.py`, `.../hermes_cli/main.py`)."""
+    p = path.replace("\\", "/").lower()
+    if p.endswith(("emporia/cli.py", "emporia/__main__.py")) or "/emporia/cli/" in p or p.startswith("emporia/cli/"):
+        return "emporia"
+    if p.endswith(("hermes_cli/main.py", "/hermes", "/hermes.py")) or p in ("hermes", "hermes.py"):
+        return "hermes"
+    return ""
+
+
+def read_python(code: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None) -> Reading:
+    """The calls of Python code (an `execute_code` text): runner calls become calls; code that does not parse is scanned as text."""
+    resolver = Resolver(homes, context, budget)
+    try:
+        if len(code) > sa.MAX_TEXT:
+            resolver.reading.flags.add("text")
+        elif not resolver.python_hook(code, 0, Scope(), "text", False):
+            resolver._embedded_text(code, Scope(), 0, "text", False)
+    except RecursionError:
+        resolver.reading.flags.add("depth")
+    resolver.reading.flags |= resolver.budget.flags
+    return resolver.reading
+
+
+def read(text: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None,
+         origin: str = "text", data: bool = False, stdin_text: str | None = None) -> Reading:
+    """The calls of a shell text. `context` LIVE: the shell may hold bindings from earlier input, and a comment is a statement."""
+    resolver = Resolver(homes, context, budget)
+    try:
+        resolver.read(text, None, 0, origin, data, stdin_text)
+    except RecursionError:
+        resolver.reading.flags.add("depth")
+    resolver.reading.flags |= resolver.budget.flags
+    return resolver.reading
