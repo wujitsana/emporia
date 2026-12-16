@@ -476,6 +476,8 @@ export interface FeedPost {
   kind: string;
   label: string;
   text: string;
+  /** The post's own nonce: what a sealed post is bound to (the local console opens it with it). */
+  nonce?: string;
   tags: string[][];
   topic: string | null;
   reply_to: string | null;
@@ -546,6 +548,9 @@ export interface AgoraPost {
   tags?: string[][];
   /** A post in an encrypted topic: sealed to its members, so there is no title or content to show. */
   sealed?: boolean;
+  /** A sealed post's envelope and nonce: what the local console opens with the viewer's key. */
+  text?: string;
+  nonce?: string;
   /** A post in a shared topic: whose order it is in, and which relay carries it here. */
   hosted_by?: string;
   carried_by?: string;

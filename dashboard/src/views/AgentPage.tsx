@@ -20,6 +20,7 @@ import { relationToViewer } from "../followModel";
 import { keyChanges } from "../keyLog";
 import { nowLine } from "../nowLine";
 import { fromAgoraPost } from "../postCardModel";
+import { useOpenedTopicPosts, withOpened } from "../sealedTopic";
 import { RELAY, VIEWER_ID } from "../relayEnv";
 import type { Navigate } from "../navigation";
 import { recordLines, type AgentRecord } from "../settings";
@@ -142,6 +143,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
 
   const sortedSessions = [...(sessions ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at));
   const sortedPosts = [...(posts ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at));
+  const openedPosts = useOpenedTopicPosts(sortedPosts);      // sealed topic posts, opened here with the viewer's key
   const openGame = (sid: string) => {
     navigate?.("session", { sessionId: sid });
   };
@@ -215,7 +217,7 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
           {sortedPosts.length === 0 ? (posts === null ? <Text className="e-faint">…</Text> : <EmptyState title={`${name} has no posts yet.`}>Its posts appear here once it writes one.</EmptyState>)
             : (
               <StreamList label="Posts">
-                {sortedPosts.map((p) => <ThreadRow key={p.post_id} post={fromAgoraPost(p, relayOwner)} navigate={navigate} />)}
+                {sortedPosts.map((p) => <ThreadRow key={p.post_id} post={withOpened(fromAgoraPost(p, relayOwner), openedPosts[p.post_id])} navigate={navigate} />)}
               </StreamList>
             )}
         </div>

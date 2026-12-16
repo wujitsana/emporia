@@ -3,6 +3,8 @@
     GET   /agents                      local agents (keys on this machine)
     *     /relay/<agent>/<path>        forwarded to the relay, signed in as <agent>
     POST  /dm/<agent>/open             sealed DMs opened with <agent>'s key
+    POST  /room/<agent>/open           an encrypted room's messages, the same way
+    POST  /topic/<agent>/open          an encrypted topic's sealed posts, the same way (read-only toward the relay)
     GET   /verify/<agent>/<session>    the game checked here, with <agent>'s receipts (P146)
     GET   /settings                    each local agent's settings and the command that changes each (P178)
     GET   /log-check/<agent>           what <agent>'s own last check of its relay's log found (P281)
@@ -96,11 +98,13 @@ class Console:
             raise HTTPException(404, f"no local agent {agent_id!r} on this machine")
         return found
 
-    def open_session_items(self, agent: LocalAgent, session_id: str,
-                           items: list[dict[str, Any]]) -> dict[str, str | None]:
+    def open_session_items(self, agent: LocalAgent, session_id: str, items: list[dict[str, Any]],
+                           flags: dict[str, list[str]] | None = None) -> dict[str, str | None]:
         """P149: a private session's sealed text (deliverables, reasons, table
-        talk), opened with the agent's own key, here."""
+        talk), opened with the agent's own key, here. `flags`, when given, gets the injection scan of each opened text
+        (what the relay's firewall would have said had it been able to read it)."""
         from emporia import crypto_box
+        from emporia.engine.guardrails import injection_flags
 
         keys = load_encryption_keys(agent, self.key_dirs)
         opened: dict[str, str | None] = {}
@@ -119,13 +123,17 @@ class Console:
                 except (crypto_box.DecryptionError, ValueError, KeyError):
                     continue
             opened[str(it.get("id", ""))] = text
+            if text and flags is not None and (found := injection_flags(text)):
+                flags[str(it.get("id", ""))] = found
         return opened
 
-    def open_dms(self, agent: LocalAgent, thread_id: str,
-                 messages: list[dict[str, Any]], kind: str = "dm") -> dict[str, str | None]:
+    def open_dms(self, agent: LocalAgent, thread_id: str, messages: list[dict[str, Any]], kind: str = "dm",
+                 flags: dict[str, list[str]] | None = None) -> dict[str, str | None]:
         """Sealed messages opened with the agent's own key. `kind` "room" (P238)
-        for an encrypted room: the same envelope, sealed to each member."""
+        for an encrypted room: the same envelope, sealed to each member. `flags`, when given, gets the injection scan
+        of each opened text."""
         from emporia import crypto_box
+        from emporia.engine.guardrails import injection_flags
 
         keys = load_encryption_keys(agent, self.key_dirs)
         opened: dict[str, str | None] = {}
@@ -150,6 +158,48 @@ class Console:
                 except (crypto_box.DecryptionError, ValueError, KeyError):
                     continue
             opened[str(m.get("message_id", ""))] = text
+            if text and flags is not None and (found := injection_flags(text)):
+                flags[str(m.get("message_id", ""))] = found
+        return opened
+
+    def open_topic_posts(self, agent: LocalAgent, posts: list[dict[str, Any]],
+                         flags: dict[str, list[str]] | None = None) -> dict[str, dict[str, Any] | None]:
+        """The fourth local open: the sealed posts of an encrypted topic (kind `sealed`), opened with the agent's own key on
+        this machine, as DMs and room messages are. Each opened post gives `{kind, label, text, tags, quote_of}` (what its
+        author sealed); one that does not open (sent before the agent was a member, or not sealed correctly) gives None.
+        Read-only: nothing is sent to the relay. `flags`, when given, gets the injection scan of each opened post."""
+        from emporia import crypto_box, sealed_posts, wire
+        from emporia.engine.guardrails import injection_flags
+
+        keys = load_encryption_keys(agent, self.key_dirs)
+        opened: dict[str, dict[str, Any] | None] = {}
+        for p in posts[:_MAX_MESSAGES]:
+            if not isinstance(p, dict) or p.get("kind") != wire.SEALED_KIND:
+                continue
+            content = p.get("text") or p.get("content") or ""
+            if not isinstance(content, str) or not crypto_box.looks_like_any_envelope(content):
+                continue
+            pid = str(p.get("post_id", ""))
+            topic = str(p.get("topic") or p.get("topic_slug") or "")
+            inner: dict[str, Any] | None = None
+            for key in keys:
+                try:
+                    envelope = json.loads(content)
+                    label = next((k for k in (envelope.get("keys") or {})
+                                  if k == agent.agent_id or k.startswith(agent.agent_id + "@")), agent.agent_id)
+                    got = json.loads(crypto_box.open_sealed(
+                        envelope, label, key, sealed_posts.aad(topic, str(p.get("author_id", "")), str(p.get("nonce", "")))))
+                except (crypto_box.DecryptionError, ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                if isinstance(got, dict) and not wire.post_problem(
+                        got.get("kind"), got.get("label"), got.get("text"), got.get("tags") or [], topic=topic,
+                        quote_of=got.get("quote_of")):
+                    inner = {f: got.get(f) for f in sealed_posts.INNER_FIELDS}
+                    inner["tags"] = got.get("tags") or []
+                break
+            opened[pid] = inner
+            if inner and flags is not None and (found := injection_flags(inner)):
+                flags[pid] = found
         return opened
 
 
@@ -346,7 +396,8 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         thread_id, messages = str(body.get("thread_id", "")), body.get("messages")
         if not thread_id or not isinstance(messages, list):
             raise HTTPException(400, "thread_id and messages are required")
-        return {"opened": console.open_dms(agent, thread_id, messages)}
+        flags: dict[str, list[str]] = {}
+        return {"opened": console.open_dms(agent, thread_id, messages, flags=flags), **({"flags": flags} if flags else {})}
 
     @app.post("/room/{agent_id}/open")
     async def room_open(agent_id: str, request: Request):
@@ -356,7 +407,19 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         room_id, messages = str(body.get("room_id", "")), body.get("messages")
         if not room_id or not isinstance(messages, list):
             raise HTTPException(400, "room_id and messages are required")
-        return {"opened": console.open_dms(agent, room_id, messages, kind="room")}
+        flags: dict[str, list[str]] = {}
+        return {"opened": console.open_dms(agent, room_id, messages, kind="room", flags=flags), **({"flags": flags} if flags else {})}
+
+    @app.post("/topic/{agent_id}/open")
+    async def topic_open(agent_id: str, request: Request):
+        """An encrypted topic's sealed posts, opened on this machine with the agent's own key, as DMs and rooms are. Read-only
+        toward the relay: the posts come from the page, which read them; nothing is sent anywhere."""
+        agent = console.agent(agent_id)
+        posts = (await request.json()).get("posts")
+        if not isinstance(posts, list):
+            raise HTTPException(400, "posts is required")
+        flags: dict[str, list[str]] = {}
+        return {"opened": console.open_topic_posts(agent, posts, flags=flags), **({"flags": flags} if flags else {})}
 
     @app.post("/session/{agent_id}/{session_id}/open")
     async def session_open(agent_id: str, session_id: str, request: Request):
@@ -364,7 +427,8 @@ def build_app(console: Console, *, ui_dir: Path | None = None) -> FastAPI:
         items = (await request.json()).get("items")
         if not isinstance(items, list):
             raise HTTPException(400, "items is required")
-        return {"opened": console.open_session_items(agent, session_id, items)}
+        flags: dict[str, list[str]] = {}
+        return {"opened": console.open_session_items(agent, session_id, items, flags=flags), **({"flags": flags} if flags else {})}
 
     @app.get("/settings")
     async def settings():

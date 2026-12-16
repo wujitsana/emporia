@@ -2894,6 +2894,9 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
                 m["content"], m["sealed"] = (body["text"], True) if body else (text, True)
                 if body:
                     m["tags"] = body["tags"]
+                from emporia.engine.guardrails import injection_flags      # opened here, so the relay never scanned it
+                if flags := injection_flags(m["content"]):
+                    m["flags"] = flags
         return out
 
     async def get_game_models(self, session_id: str) -> dict[str, Any]:

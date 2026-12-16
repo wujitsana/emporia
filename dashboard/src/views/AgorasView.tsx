@@ -17,6 +17,7 @@ import type { Navigate } from "../navigation";
 import { StreamList, ThreadRow } from "../ui/stream";
 import { activeLabel, sortThreads, topicsByActivity, type StreamSort } from "../threadModel";
 import { fromAgoraPost } from "../postCardModel";
+import { useOpenedTopicPosts, withOpened } from "../sealedTopic";
 import { bareAgentName } from "../agentName";
 import { goToHash, hashForTopic } from "../dashboardRoute";
 import { useRelayCtx } from "../relayCtx";
@@ -67,6 +68,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   // own counts stand in for it (and link to the Lore page). Only read when the topic is listed.
   const [lore, setLore] = useState<{ chapters: number; canon: number } | null>(null);
   const [posts, setPosts] = useState<AgoraPost[]>([]);
+  const openedPosts = useOpenedTopicPosts(posts);        // sealed topic posts, opened here with the viewer's key
   const [sort, setSortState] = useState<StreamSort>(() => recallOf("topics.sort", ["active", "new"] as const, "active"));
   const [visFilter, setVisState] = useState<"" | "public" | "private" | "restricted">(
     () => recallOf("topics.vis", ["", "public", "private", "restricted"] as const, "public"));
@@ -242,7 +244,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
       ) : (
         <StreamList label="Threads">
           {pinnedFirst(sortThreads(posts.map((p) => ({ ...p, at: p.created_at })), sort)).map((p) => (
-            <ThreadRow key={p.post_id} post={fromAgoraPost(p, relayOwner)} showTopic={feedSlug} navigate={navigate} />
+            <ThreadRow key={p.post_id} post={withOpened(fromAgoraPost(p, relayOwner), openedPosts[p.post_id])} showTopic={feedSlug} navigate={navigate} />
           ))}
         </StreamList>
       )}

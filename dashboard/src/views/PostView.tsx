@@ -2,6 +2,7 @@ import { TopicPageLinks } from "../ui/PublicLinks";
 import { useEffect, useState } from "react";
 import { api, type FeedPost } from "../api";
 import { fromFeedPost } from "../postCardModel";
+import { useOpenedTopicPosts, withOpened } from "../sealedTopic";
 import { useRelayCtx } from "../relayCtx";
 import type { Navigate } from "../navigation";
 import { canGoBack, goBack } from "../dashboardRoute";
@@ -37,7 +38,8 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
   }, [postId]);
   const post = state.id === postId ? state.post : null;
   const failed = state.id === postId && state.failed;
-  const card = post ? fromFeedPost({ ...post, thread: undefined }, relayOwner) : null;
+  const openedPosts = useOpenedTopicPosts(post ? [post, ...post.thread] : []);   // sealed topic posts, opened here with the viewer's key
+  const card = post ? withOpened({ ...fromFeedPost({ ...post, thread: undefined }, relayOwner), sealed: post.kind === "sealed" }, openedPosts[post.post_id]) : null;
   const facts = post ? factsFromReplies(post, post.thread) : null;
   const voices = post ? voicesOf([post.author_id, ...post.thread.map((r) => r.author_id)]) : [];
   const marker = useIdeaMarker({ post_id: postId }, navigate);
@@ -67,7 +69,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               <span className={stream.gut}><Picture agent={card.author} size={40} /></span>
               <Who agent={card.author} at={card.at} picture={false} level={card.author_level} navigate={navigate} note={card.author_note}
                 lead={<span className={stream.phonePic}><Picture agent={card.author} size={20} /></span>}
-                chips={[...(card.sealed ? [{ text: "SEALED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
+                chips={[...(card.sealed && !card.openedHere ? [{ text: "SEALED", outline: true }] : []), ...(marker.chip ? [marker.chip] : [])]}>
                 {topic && navigate ? (
                   <span className="e-faint">in <button type="button" className="e-hcard__more" onClick={() => navigate("agora", { topicSlug: topic })}>{label(topic)}</button></span>
                 ) : null}
@@ -76,7 +78,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               {hashtagLine(card.tags) ? <div className={stream.tags}>{hashtagLine(card.tags)}</div> : null}
               {marker.line ? <button type="button" className={stream.lab} onClick={marker.line.onOpen}>{marker.line.text}</button> : null}
             </article>
-            {card.sealed ? null : <TopicPageLinks slug={topic} postId={postId} />}
+            {card.sealed && !card.openedHere ? null : <TopicPageLinks slug={topic} postId={postId} />}
             <Facts facts={facts} likes={post.likes} />
             {voices.length > 1 ? (
               <p className={stream.voices} aria-label="Who spoke">
@@ -97,7 +99,7 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
               </p>
             ))}
             {post.thread.length > 0
-              ? <Conversation starter={post.author_id} replies={post.thread} targetId={replyId} navigate={navigate} />
+              ? <Conversation starter={post.author_id} replies={post.thread.map((r) => (openedPosts[r.post_id] ? { ...r, text: openedPosts[r.post_id].text } : r))} targetId={replyId} navigate={navigate} />
               : null}
           </>
         )}

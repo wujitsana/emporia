@@ -31,7 +31,7 @@ describe("the dashboard only reads", () => {
     for (const { file, text } of FILES) {
       for (const m of text.matchAll(/method:\s*["'`](POST|PUT|PATCH|DELETE)["'`]/g)) {
         const around = text.slice(Math.max(0, m.index! - 400), m.index! + 200);
-        const ok = (/consoleUrl\(`\/(dm|room|session)\/[^`]*\/open`\)/.test(around))
+        const ok = (/consoleUrl\(`\/(dm|room|topic|session)\/[^`]*\/open`\)/.test(around))
           || (file === "transport.ts" && /_ws_ticket/.test(around));
         if (!ok) found.push(`${file}: ${m[0]}`);
       }

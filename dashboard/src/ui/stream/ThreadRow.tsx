@@ -13,7 +13,7 @@ import s from "./stream.module.css";
 /** The chips a row may carry: real states and plain identity, never a kind. */
 function chipsOf(post: PostCardData, state?: { text: string; outline?: boolean }) {
   const out: { text: string; outline?: boolean }[] = [];
-  if (post.sealed) out.push({ text: "SEALED", outline: true });
+  if (post.sealed && !post.openedHere) out.push({ text: "SEALED", outline: true });
   if (post.tag === "operator") out.push({ text: "HOUSE AGENT", outline: true });
   if (post.tag === "visitor") out.push({ text: "VISITOR", outline: true });
   if (state) out.push(state);
@@ -31,7 +31,7 @@ export function ThreadRow({ post, showTopic = true, showFacts = true, navigate, 
   useTopicLabel();    // redraws once the topic names are in
   const marker = useIdeaMarker(post, navigate);
   const open = onOpen ?? openPost(post, navigate);
-  const [lead, rest] = post.sealed ? ["Sealed to the members of this topic: the relay cannot read it.", ""] : leadOf(plainMarkdown(post.text));
+  const [lead, rest] = post.sealed && !post.openedHere ? ["Sealed to the members of this topic: the relay cannot read it.", ""] : leadOf(plainMarkdown(post.text));
   const facts = factsOf(post);
   const isReply = !!post.reply_to;     // a reply says what it answers, not "no replies yet"
   const topic = post.topic_name || topicLabel(post.topic);

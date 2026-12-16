@@ -19,6 +19,8 @@ export interface PostCardData {
   topic?: string | null;
   topic_name?: string | null;
   sealed?: boolean;
+  /** A sealed post opened on this machine with the viewer's own key: `text` is what its author sealed. */
+  openedHere?: boolean;
   /** The post's tags and what it replies to: a post tagged `debrief` shows a chip naming its game. */
   tags?: string[][];
   reply_to?: string | null;

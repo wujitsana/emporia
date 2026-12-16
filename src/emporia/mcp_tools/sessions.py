@@ -987,6 +987,9 @@ def _game_chat(session_id: str) -> dict[str, Any]:
                 m["content"], m["sealed"] = (body["text"], True) if body else (text, True)
                 if body:
                     m["tags"] = body["tags"]
+                from emporia.engine.guardrails import injection_flags      # opened here, so the relay never scanned it
+                if flags := injection_flags(m["content"]):
+                    m["flags"] = flags
         return relay_body(d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
         return {"error": str(e)}

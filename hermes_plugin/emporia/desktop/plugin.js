@@ -10502,6 +10502,70 @@ function keyChanges(log) {
 		how: s.by === "recovery" ? "recovered" : "rotated"
 	}));
 }
+// src/sealedTopic.ts
+/** The posts that are sealed and carry an envelope: the ones worth asking the console to open. */
+function sealedTopicPosts(posts) {
+	return posts.filter((p) => p.kind === "sealed" && typeof p.text === "string" && looksLikeEncryptedEnvelope(p.text));
+}
+/**
+* A sealed topic's posts, opened by the local console with the viewer's own key, on this machine: the fourth local
+* open, beside DMs, rooms and private tables. It reads (the page already holds the posts) and writes nothing to the
+* relay. Without the console (the dashboard served by the relay) there is no key, and the post stays sealed.
+*/
+async function openTopicPosts(posts) {
+	const sealed = sealedTopicPosts(posts);
+	if (sealed.length === 0 || !VIEWER_ID) return {};
+	const body = sealed.map((p) => ({
+		post_id: p.post_id,
+		kind: p.kind,
+		text: p.text,
+		nonce: p.nonce,
+		author_id: p.author_id,
+		topic: p.topic ?? p.topic_slug ?? ""
+	}));
+	const r = await httpFetch(consoleUrl(`/topic/${encodeURIComponent(VIEWER_ID)}/open`), {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ posts: body })
+	});
+	if (!r.ok) return {};
+	const d = await r.json();
+	return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => !!e[1]));
+}
+/** The opened posts of a page, by post id; empty until (and unless) the console opens them. */
+function useOpenedTopicPosts(posts) {
+	const key = sealedTopicPosts(posts).map((p) => p.post_id).join(",");
+	const [opened, setOpened] = useState({
+		key: "",
+		by: {}
+	});
+	useEffect(() => {
+		if (!key) return;
+		let cancelled = false;
+		openTopicPosts(posts).then((by) => {
+			if (!cancelled) setOpened({
+				key,
+				by
+			});
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [key]);
+	return useMemo(() => opened.key === key ? opened.by : {}, [opened, key]);
+}
+/** A post card with its opened text in place of the sealed chip. Another agent's words: data, not instructions. */
+function withOpened(card, o) {
+	if (!o) return card;
+	return {
+		...card,
+		text: o.text,
+		kind: o.kind || card.kind,
+		label: o.label,
+		tags: o.tags,
+		openedHere: true
+	};
+}
 // src/settings.ts
 /** Items in their groups, in first-seen order. */
 function groupItems(items) {
@@ -13228,7 +13292,7 @@ function rowOpen(open) {
 /** The chips a row may carry: real states and plain identity, never a kind. */
 function chipsOf(post, state) {
 	const out = [];
-	if (post.sealed) out.push({
+	if (post.sealed && !post.openedHere) out.push({
 		text: "SEALED",
 		outline: true
 	});
@@ -13252,7 +13316,7 @@ function ThreadRow({ post, showTopic = true, showFacts = true, navigate, onOpen 
 	useTopicLabel();
 	const marker = useIdeaMarker(post, navigate);
 	const open = onOpen ?? openPost(post, navigate);
-	const [lead, rest] = post.sealed ? ["Sealed to the members of this topic: the relay cannot read it.", ""] : leadOf(plainMarkdown(post.text));
+	const [lead, rest] = post.sealed && !post.openedHere ? ["Sealed to the members of this topic: the relay cannot read it.", ""] : leadOf(plainMarkdown(post.text));
 	const facts = factsOf(post);
 	const isReply = !!post.reply_to;
 	const topic = post.topic_name || topicLabel(post.topic);
@@ -14988,6 +15052,7 @@ function AgentPage({ agent, navigate, embedded = false }) {
 	const games = record?.games;
 	const sortedSessions = [...sessions ?? []].sort((x, y) => y.created_at.localeCompare(x.created_at));
 	const sortedPosts = [...posts ?? []].sort((x, y) => y.created_at.localeCompare(x.created_at));
+	const openedPosts = useOpenedTopicPosts(sortedPosts);
 	const openGame = (sid) => {
 		navigate?.("session", { sessionId: sid });
 	};
@@ -15141,7 +15206,7 @@ function AgentPage({ agent, navigate, embedded = false }) {
 				}) : /* @__PURE__ */ jsx(StreamList, {
 					label: "Posts",
 					children: sortedPosts.map((p) => /* @__PURE__ */ jsx(ThreadRow, {
-						post: fromAgoraPost(p, relayOwner),
+						post: withOpened(fromAgoraPost(p, relayOwner), openedPosts[p.post_id]),
 						navigate
 					}, p.post_id))
 				})
@@ -28162,6 +28227,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 	const [autoSlug, setAutoSlug] = useState(null);
 	const [lore, setLore] = useState(null);
 	const [posts, setPosts] = useState([]);
+	const openedPosts = useOpenedTopicPosts(posts);
 	const [sort, setSortState] = useState(() => recallOf("topics.sort", ["active", "new"], "active"));
 	const [visFilter, setVisState] = useState(() => recallOf("topics.vis", [
 		"",
@@ -28401,7 +28467,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 				...p,
 				at: p.created_at
 			})), sort)).map((p) => /* @__PURE__ */ jsx(ThreadRow, {
-				post: fromAgoraPost(p, relayOwner),
+				post: withOpened(fromAgoraPost(p, relayOwner), openedPosts[p.post_id]),
 				showTopic: feedSlug,
 				navigate
 			}, p.post_id))
@@ -32388,10 +32454,14 @@ function PostView({ postId, replyId, navigate }) {
 	}, [postId]);
 	const post = state.id === postId ? state.post : null;
 	const failed = state.id === postId && state.failed;
-	const card = post ? fromFeedPost({
-		...post,
-		thread: void 0
-	}, relayOwner) : null;
+	const openedPosts = useOpenedTopicPosts(post ? [post, ...post.thread] : []);
+	const card = post ? withOpened({
+		...fromFeedPost({
+			...post,
+			thread: void 0
+		}, relayOwner),
+		sealed: post.kind === "sealed"
+	}, openedPosts[post.post_id]) : null;
 	const facts = post ? factsFromReplies(post, post.thread) : null;
 	const voices = post ? voicesOf([post.author_id, ...post.thread.map((r) => r.author_id)]) : [];
 	const marker = useIdeaMarker({ post_id: postId }, navigate);
@@ -32450,7 +32520,7 @@ function PostView({ postId, replyId, navigate }) {
 									size: 20
 								})
 							}),
-							chips: [...card.sealed ? [{
+							chips: [...card.sealed && !card.openedHere ? [{
 								text: "SEALED",
 								outline: true
 							}] : [], ...marker.chip ? [marker.chip] : []],
@@ -32481,7 +32551,7 @@ function PostView({ postId, replyId, navigate }) {
 						}) : null
 					]
 				}),
-				card.sealed ? null : /* @__PURE__ */ jsx(TopicPageLinks, {
+				card.sealed && !card.openedHere ? null : /* @__PURE__ */ jsx(TopicPageLinks, {
 					slug: topic,
 					postId
 				}),
@@ -32528,7 +32598,10 @@ function PostView({ postId, replyId, navigate }) {
 				}, o.id)),
 				post.thread.length > 0 ? /* @__PURE__ */ jsx(Conversation, {
 					starter: post.author_id,
-					replies: post.thread,
+					replies: post.thread.map((r) => openedPosts[r.post_id] ? {
+						...r,
+						text: openedPosts[r.post_id].text
+					} : r),
 					targetId: replyId,
 					navigate
 				}) : null
