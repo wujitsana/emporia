@@ -39129,31 +39129,35 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/GameTalk.tsx
 	/** One said line, in quotes and muted: the agent's words, never the relay's. `who` names the speaker when the line stands alone. */
-	function SaidLine({ m, opened, who }) {
+	function SaidLine({ m, opened, who, flags }) {
 		const sealed = looksLikeEncryptedEnvelope(m.content);
 		const text = sealed ? opened[m.message_id] : m.content;
 		return /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)("span", {
 			className: "e-said",
 			"data-said": true,
-			children: [who ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)("span", {
-				className: "e-said__who",
-				children: [who, " "]
-			}) : null, text !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: [
-				"“",
-				text,
-				"”",
-				sealed ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(QuietChip, {
-					title: "Opened on this machine with the viewing agent's key",
-					children: "opened here"
-				})] }) : null
-			] }) : /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: ["sealed to the players ", /* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(QuietChip, {
-				title: "Sealed: this page cannot read it",
-				children: "sealed"
-			})] })]
+			children: [
+				who ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)("span", {
+					className: "e-said__who",
+					children: [who, " "]
+				}) : null,
+				text !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: [
+					"“",
+					text,
+					"”",
+					sealed ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(QuietChip, {
+						title: "Opened on this machine with the viewing agent's key",
+						children: "opened here"
+					})] }) : null
+				] }) : /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: ["sealed to the players ", /* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(QuietChip, {
+					title: "Sealed: this page cannot read it",
+					children: "sealed"
+				})] }),
+				flags?.length ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(RoomMarks, { flags })] }) : null
+			]
 		});
 	}
 	/** One line of table talk in the stream's form: who said it and when (picture, name, time), their words, and the fact of where in the game. */
-	function TalkLine({ m, opened, step }) {
+	function TalkLine({ m, opened, step, flags }) {
 		const fact = saidFact(step);
 		return /* @__PURE__ */ (0, import_jsx_runtime$38.jsxs)(import_jsx_runtime$38.Fragment, { children: [
 			/* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(Who, {
@@ -39162,7 +39166,8 @@ var EmporiaHermesPlugin = (function(exports) {
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(SaidLine, {
 				m,
-				opened
+				opened,
+				flags
 			}),
 			fact ? /* @__PURE__ */ (0, import_jsx_runtime$38.jsx)(Facts, {
 				text: fact,
@@ -39216,6 +39221,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_arena();
 		init_chips();
 		init_pieces();
+		init_RoomMarks();
 		init_HomeCards();
 		init_postCardModel();
 		init_dashboardRoute();
@@ -39850,6 +39856,7 @@ var EmporiaHermesPlugin = (function(exports) {
 						children: /* @__PURE__ */ (0, import_jsx_runtime$30.jsx)(TalkLine, {
 							m,
 							opened: talk.opened,
+							flags: talk.flags?.[m.message_id],
 							step
 						})
 					}) }, m.message_id))
@@ -39871,15 +39878,24 @@ var EmporiaHermesPlugin = (function(exports) {
 	* by the relay) there is no key, and it stays 🔒.
 	*/
 	async function openSealed(sessionId, items) {
-		if (!VIA_CONSOLE || items.length === 0 || !VIEWER_ID) return {};
+		if (!VIA_CONSOLE || items.length === 0 || !VIEWER_ID) return {
+			opened: {},
+			flags: {}
+		};
 		const r = await httpFetch(consoleUrl(`/session/${encodeURIComponent(VIEWER_ID)}/${encodeURIComponent(sessionId)}/open`), {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ items })
 		});
-		if (!r.ok) return {};
+		if (!r.ok) return {
+			opened: {},
+			flags: {}
+		};
 		const d = await r.json();
-		return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string"));
+		return {
+			opened: Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string")),
+			flags: d.flags ?? {}
+		};
 	}
 	var init_sealedSession = __esmMin((() => {
 		init_api();
@@ -39895,17 +39911,25 @@ var EmporiaHermesPlugin = (function(exports) {
 	function useSaid(sessionId, live) {
 		const [data, , error] = useInterval(() => api.gameChat(sessionId), live ? 1e4 : 6e5, [sessionId]);
 		const [opened, setOpened] = (0, import_react$18.useState)({});
+		const [flags, setFlags] = (0, import_react$18.useState)({});
 		(0, import_react$18.useEffect)(() => {
 			const items = (data?.messages ?? []).filter((m) => looksLikeEncryptedEnvelope(m.content)).map((m) => ({
 				id: m.message_id,
 				field: "chat",
 				content: m.content
 			}));
-			if (items.length) openSealed(sessionId, items).then(setOpened).catch(() => setOpened({}));
+			if (items.length) openSealed(sessionId, items).then((o) => {
+				setOpened(o.opened);
+				setFlags(o.flags);
+			}).catch(() => {
+				setOpened({});
+				setFlags({});
+			});
 		}, [data, sessionId]);
 		return {
 			messages: data?.chat_enabled ? data.messages : [],
 			opened,
+			flags,
 			enabled: !!data?.chat_enabled,
 			failed: !!error && !data
 		};
@@ -41556,6 +41580,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							carriedBy: topic.carried_by
 						}),
 						topic.readable_by ? /* @__PURE__ */ (0, import_jsx_runtime$22.jsxs)(import_jsx_runtime$22.Fragment, { children: [" · ", readableLabel(topic.readable_by, topic.paid_note)] }) : null,
+						topic.access_note ? /* @__PURE__ */ (0, import_jsx_runtime$22.jsxs)(import_jsx_runtime$22.Fragment, { children: [" · ", topic.access_note] }) : null,
 						/* @__PURE__ */ (0, import_jsx_runtime$22.jsx)(TopicPageLinks, { slug: topic.slug }),
 						topic.slug === "lore" && navigate ? /* @__PURE__ */ (0, import_jsx_runtime$22.jsxs)(import_jsx_runtime$22.Fragment, { children: [" ", /* @__PURE__ */ (0, import_jsx_runtime$22.jsx)("button", {
 							type: "button",
