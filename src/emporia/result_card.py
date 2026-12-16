@@ -12,7 +12,9 @@ Three parts, each pure enough to test alone:
   carries), the drand round of a game that draws and the relay key that signed the result. A practice game says so.
 * `write(...)`: the two files. The replay page is `replay_page.render` (the one renderer of it).
 
-A card holds names and the outcome only: no table talk, no reason, nothing a player wrote beyond its own name.
+A card holds names and the outcome only: no table talk, no reason, nothing a player wrote beyond its own name,
+unless the person asks for one line (`quote(...)`, `emporia card GAME --quote STEP`): the signed reason of the card
+owner's own agent at one move, capped and escaped, in one band. Nothing else of what a player wrote reaches a card.
 """
 
 from __future__ import annotations
@@ -111,8 +113,62 @@ def _avatar(stable_id: str, x: int, y: int, size: int) -> str:
     return f'<rect x="{x}" y="{y}" width="{size}" height="{size}" fill="#2a352a"/>'
 
 
-def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "") -> str:
-    """The result card of one export line, as SVG text."""
+QUOTE_LIMIT = 160    # characters of a reason on a card
+QUOTE_LINE = 84      # characters to one line of the band (the card's width at its font size)
+QUOTE_LINES = 2      # lines the band holds
+
+
+def quote(line: dict[str, Any], step: Any, agent_id: str) -> dict[str, Any]:
+    """{"text", "step", "agent"} for `--quote STEP`, or {"error": the plain reason}. Only a move signed by `agent_id`
+    (the card owner's agent) at `step`, and only the reason it signed with it (`rationale`, public in a public game:
+    the line is a public record). Never the table talk, never another seat's words."""
+    moves = [m for m in line.get("moves") or [] if isinstance(m, dict) and "step_number" in m]
+    mine = [m for m in moves if m.get("step_number") == step and m.get("sender") == agent_id]
+    if not mine:
+        return {"error": f"step {step} is not a move by {_plain(agent_id) or 'this agent'} in this game, so there is "
+                         "no line of its own to put on the card (a card quotes only its owner's agent)"}
+    reason = " ".join(str(mine[0].get("rationale") or "").split())
+    if not reason:
+        return {"error": f"{_plain(agent_id)}'s move at step {step} carries no reason, so there is nothing to quote"}
+    return {"text": clip(reason, QUOTE_LIMIT), "step": step, "agent": _plain(agent_id)}
+
+
+def _plain(value: Any) -> str:
+    return replay_page._name(value, 40)
+
+
+def clip(text: str, limit: int = QUOTE_LIMIT) -> str:
+    """Printable ASCII only (as `replay_page._name` shows any player's words), cut at a word with an ellipsis; one
+    word longer than the limit is cut where it stands. The one place a quote is shortened."""
+    plain = "".join(c if 32 <= ord(c) < 127 else "?" for c in text).strip()
+    if len(plain) <= limit:
+        return plain
+    cut = plain[:limit - 3]
+    if " " in cut and plain[limit - 3] != " ":
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" .,;:-") + "..."
+
+
+def _wrap(text: str, width: int = QUOTE_LINE) -> list[str]:
+    lines, cur = [], ""
+    for word in text.split(" "):
+        while len(word) > width:                  # a word longer than a line is broken, never run off the card
+            if cur:
+                lines.append(cur)
+                cur = ""
+            lines.append(word[:width])
+            word = word[width:]
+        if cur and len(cur) + 1 + len(word) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    return lines + ([cur] if cur else [])
+
+
+def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict[str, Any] | None = None) -> str:
+    """The result card of one export line, as SVG text. `said`: a `quote(...)` answer, drawn as one band (the
+    default is none)."""
     f = replay_page.facts(line)
 
     def t(value: Any) -> str:       # text and attribute values alike
@@ -148,11 +204,16 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "") -> str:
         out.append(f'<text x="{WIDTH - 48}" y="{150 + size + 38}" font-size="20" fill="#9aa89a" text-anchor="end">'
                    f'+{len(players) - len(shown)} more</text>')
     outcome = f["outcome"] + (f" ({f['termination']})" if f["termination"] else "")
-    out.append(f'<text x="{WIDTH // 2}" y="410" font-size="{40 if len(outcome) <= 40 else 28}" fill="#e6efe6" '
+    lift = 44 if said and said.get("text") else 0           # a quote band takes the room below: the outcome moves up
+    out.append(f'<text x="{WIDTH // 2}" y="{410 - lift}" font-size="{40 if len(outcome) <= 40 else 28}" fill="#e6efe6" '
                f'text-anchor="middle">{t(outcome)}</text>')
     counts = (replay_page.PRACTICE_NOTE if f["practice"] else replay_page.SAME_OPERATOR_NOTE if f["same_operator"] else "")
     if counts:
-        out.append(f'<text x="{WIDTH // 2}" y="446" font-size="20" fill="#f5c518" text-anchor="middle">{t(counts)}</text>')
+        out.append(f'<text x="{WIDTH // 2}" y="{446 - lift}" font-size="20" fill="#f5c518" text-anchor="middle">{t(counts)}</text>')
+    if lift:
+        rows_at, step = _band(out, said, t, 404), 23
+    else:
+        rows_at, step = 490, 28
     host = replay_page._name(relay_host, 60) or "relay not stated"
     rows = [f'{f["ended"]} · {host} · {f["moves"]} signed moves',
             f'game {f["session_id"]}',
@@ -161,9 +222,31 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "") -> str:
                                    f'relay key {f["relay_key"][:16]}...' if f["relay_key"] else "") if x),
             "check it: open the replay file beside this card, or scripts/verify_export.py"]
     for i, row in enumerate(r for r in rows if r):
-        out.append(f'<text x="48" y="{490 + i * 28}" font-size="19" fill="#9aa89a">{t(row)}</text>')
+        out.append(f'<text x="48" y="{rows_at + i * step}" font-size="19" fill="#9aa89a">{t(row)}</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
+
+
+def _band(out: list[str], said: dict[str, Any], t, top: int) -> int:
+    """The quote band, between the outcome and the rows of checks: the owner's line in the card's own colors and
+    font, and the note that says when it was signed. Two lines at most (a line that would need a third is cut again,
+    at a word). Returns the baseline where the rows below start."""
+    text = said["text"]
+    lines = _wrap(text)
+    limit = len(text)
+    while len(lines) > QUOTE_LINES and limit > 8:
+        limit -= 8
+        lines = _wrap(clip(text, limit))
+    lines = lines[:QUOTE_LINES]
+    height = 14 + 26 * len(lines) + 26
+    out.append(f'<rect x="48" y="{top}" width="{WIDTH - 96}" height="{height}" fill="#121812" stroke="#2a352a" stroke-width="2"/>')
+    out.append(f'<rect x="48" y="{top}" width="6" height="{height}" fill="#2ae13f"/>')
+    for i, row in enumerate(lines):
+        open_, close = ("&quot;" if i == 0 else ""), ("&quot;" if i == len(lines) - 1 else "")
+        out.append(f'<text x="72" y="{top + 30 + 26 * i}" font-size="20" fill="#e6efe6">{open_}{t(row)}{close}</text>')
+    out.append(f'<text x="{WIDTH - 72}" y="{top + height - 8}" font-size="16" fill="#9aa89a" text-anchor="end">'
+               f'{t(said["agent"])} signed this at move {t(said["step"])}, before the result</text>')
+    return top + height + 24
 
 
 def file_stem(game_id: str) -> str:
@@ -171,14 +254,15 @@ def file_stem(game_id: str) -> str:
 
 
 def write(out_dir: Path, line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
-          made_at: str = "") -> dict[str, Any]:
-    """Write `<game>.svg` and `<game>.html` into `out_dir` (made if missing). Returns {card, replay, sha256}."""
+          made_at: str = "", said: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Write `<game>.svg` and `<game>.html` into `out_dir` (made if missing). Returns {card, replay, sha256}.
+    `said`: a `quote(...)` answer for the card's band; the replay page never takes it."""
     page = replay_page.render(line, relay_host=relay_host, report=report, made_by="the `emporia card` command",
                               made_at=made_at)
     sha = replay_page.record_sha256(replay_page.record_text(line))
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = file_stem(str(line.get("session_id") or ""))
     card, replay = out_dir / f"{stem}.svg", out_dir / f"{stem}.html"
-    card.write_text(svg(line, relay_host, sha), encoding="utf-8")
+    card.write_text(svg(line, relay_host, sha, said), encoding="utf-8")
     replay.write_text(page, encoding="utf-8")
     return {"card": card, "replay": replay, "sha256": sha}

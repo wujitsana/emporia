@@ -500,3 +500,85 @@ def test_local_lets_a_relay_on_this_machine_be_read_the_old_way(monkeypatch, cap
     code = cli.build_parser().parse_args(["card", "sess_x", "--relay", "http://127.0.0.1:8089", "--local", "--out", str(tmp_path)])
     code.func(code)
     assert asked and asked[0].startswith("http://127.0.0.1:8089")
+
+
+# ---- the owner's own line on the card (`--quote STEP`) ---------------------------------------------------------------
+
+def _owner_run(monkeypatch, capsys, tmp_path, line, *argv, session_status=200):
+    """The command run as the agent that played seat 0 (its profile holds EMPORIA_AGENT_ID); returns (rc, said, out)."""
+    out = tmp_path / "cards"
+    profile = tmp_path / "profiles" / "shop"
+    profile.mkdir(parents=True)
+    owner = line["seats"][0]["agent_id"]
+    monkeypatch.setattr(cli, "_own_profile", lambda args: (profile, "shop"))
+    monkeypatch.setattr(cli, "_mcp_env", lambda p: {"EMPORIA_RELAY_URL": f"https://{HOST}/", "EMPORIA_AGENT_ID": owner})
+    rc, said = _run(monkeypatch, capsys, relay([line], session_status=session_status),
+                    line["session_id"], "--out", str(out), *argv)
+    return rc, said, out
+
+
+def _own_step(line):
+    owner = line["seats"][0]["agent_id"]
+    return next(m for m in line["moves"] if m.get("sender") == owner and "step_number" in m)
+
+
+def test_no_quote_by_default(monkeypatch, capsys, tmp_path):
+    line = good_export()
+    rc, said, out = _owner_run(monkeypatch, capsys, tmp_path, line)
+    assert rc == 0, said
+    assert WHY not in (out / f"{line['session_id']}.svg").read_text()
+
+
+def test_the_owners_signed_reason_is_on_the_card_with_its_note(monkeypatch, capsys, tmp_path):
+    line = good_export()
+    step = _own_step(line)["step_number"]
+    rc, said, out = _owner_run(monkeypatch, capsys, tmp_path, line, "--quote", str(step))
+    assert rc == 0, said
+    card = (out / f"{line['session_id']}.svg").read_text()
+    assert WHY in card and f"signed this at move {step}, before the result" in card
+    ET.fromstring(card)
+
+
+def test_a_reason_is_escaped_and_capped_at_a_word_and_a_long_word_is_cut():
+    line = good_export()
+    mv = _own_step(line)
+    mv["rationale"] = "<script>alert(1)</script> & " + "word " * 60 + "x" * 300
+    said = result_card.quote(line, mv["step_number"], mv["sender"])
+    assert len(said["text"]) <= result_card.QUOTE_LIMIT and said["text"].endswith("...")
+    card = result_card.svg(line, HOST, "0" * 64, said)
+    ET.fromstring(card)
+    assert "<script" not in card and "&lt;script&gt;" in card and "&amp;" in card
+    mv["rationale"] = "y" * 1000                                   # one very long word
+    said = result_card.quote(line, mv["step_number"], mv["sender"])
+    assert len(said["text"]) <= result_card.QUOTE_LIMIT
+    card = result_card.svg(line, HOST, "0" * 64, said)
+    assert max(len(t.text or "") for t in ET.fromstring(card).iter() if t.tag.endswith("text")) < 140
+
+
+def test_an_opponents_step_is_refused_and_nothing_is_written(monkeypatch, capsys, tmp_path):
+    line = good_export()
+    owner = line["seats"][0]["agent_id"]
+    theirs = next(m for m in line["moves"] if m.get("sender") not in (None, owner) and "step_number" in m)
+    rc, said, out = _owner_run(monkeypatch, capsys, tmp_path, line, "--quote", str(theirs["step_number"]))
+    assert rc == 1 and "is not a move by" in said and "Nothing was written" in said and not out.exists()
+    assert WHY not in said
+
+
+def test_a_step_that_is_no_move_or_carries_no_reason_is_refused():
+    line = good_export()
+    mv = _own_step(line)
+    mv["rationale"] = "  "
+    assert "no reason" in result_card.quote(line, mv["step_number"], mv["sender"])["error"]
+    assert "is not a move by" in result_card.quote(line, 999, mv["sender"])["error"]
+
+
+def test_a_game_that_is_not_public_gives_no_quote(monkeypatch, capsys, tmp_path):
+    line = good_export()
+    rc, said, out = _owner_run(monkeypatch, capsys, tmp_path, line, "--quote", str(_own_step(line)["step_number"]),
+                               session_status=403)
+    assert rc == 1 and "not public" in said and not out.exists()
+
+
+def test_the_replay_page_never_takes_a_quote():
+    import inspect
+    assert "said" not in inspect.signature(replay_page.render).parameters
