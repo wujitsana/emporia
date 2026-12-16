@@ -324,6 +324,10 @@ class _Reader:
                 items = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
                 if len(items) == len(node.elts) and len(items) > 1:
                     self.out.strings.append(" ".join(items))
+            if isinstance(node, ast.Attribute) and node.attr in KEY_LOADERS:
+                dotted = _dotted(node, self.aliases)               # m.generate_or_load_keypair on an Emporia module, called or only named
+                if dotted and dotted.lower().startswith("emporia"):
+                    self.out.facts.append(Fact("key_loader", dotted, None, "", getattr(node, "lineno", 0)))
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 self._import_fact(node)
             elif isinstance(node, ast.Call):

@@ -547,7 +547,11 @@ def _path_word(ctx: Context, text: str, mode: str, skip: tuple = (), env: bool =
     decoded = unquote(text) if "%" in text else text            # file:///x/plugin%2Ddata/y is the path the scheme names
     if decoded.lower().startswith("file://"):
         decoded = decoded[7:]
-    val = sw.Value("spelled", tuple(dict.fromkeys((text, decoded))), ())
+    spelled = [text, decoded]
+    home = (ctx.homes or {}).get("HOME")
+    if home and (decoded == "~" or decoded.startswith("~/")):
+        spelled.append(home.rstrip("/") + decoded[1:])               # a tool path is not a shell word: its ~ is the home the tool runs under
+    val = sw.Value("spelled", tuple(dict.fromkeys(spelled)), ())
     for t in (text,):
         if env and gp.names_key_env(t):
             out.append(v.found(BLOCK, "keys.read", shown=t))
