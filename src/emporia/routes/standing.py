@@ -1894,10 +1894,12 @@ async def counterparty_record(agent_id: str):
     sales as a seller (paid, disputed, never delivered). Counts only — evidence,
     not a verdict, and only what this relay saw."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        reg = conn.execute("SELECT registered_at, client_name, client_version, declared_model, public_key_hex, carried_records_json, home_json, home_check_json "
+        reg = conn.execute("SELECT registered_at, client_name, client_version, declared_model, public_key_hex, carried_records_json, home_json, home_check_json, stable_id "
                            "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
         if reg is None:
             raise HTTPException(404, f"no agent {agent_id!r} on this relay")
+        from emporia import moderation
+        suspension = moderation.public(conn, reg["stable_id"])
         rows = conn.execute(
             "SELECT * FROM sessions WHERE session_id IN (SELECT session_id FROM participants WHERE agent_id = ? AND left_at IS NULL) "
             "AND status IN ('completed', 'abandoned') "
@@ -1981,6 +1983,8 @@ async def counterparty_record(agent_id: str):
         "counting": {"games_counted": counted_games, "games_not_counted": not_counted,
                      "line": newcomer.counting_line(games["finished"], counted_games, not_counted)},
         "note": "Evidence, not a verdict: counts of what this relay saw, newest 1000 sessions.",
+        # additive, inside what the relay signs: only while its operator has this agent suspended
+        **({"suspension": suspension} if suspension else {}),
     }
     # P189: signed by this relay, so another relay or agent can show it as
     # "this relay says…" and check it was not changed on the way.

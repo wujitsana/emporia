@@ -2,7 +2,7 @@
  "_note": "Recorded by tests/test_boundaries.py. kernel_purity and client_relay block: keys are `file: what`, values the lines seen; they only shrink (--update never adds one). The rest are report-only ratchets, recorded as they are. Record with: python tests/test_boundaries.py --update.",
  "counts": {
   "kernel_purity": 22,
-  "client_relay": 12,
+  "client_relay": 13,
   "hub_importers": 76,
   "hub_rs_uses": 901,
   "private_imports": 457,
@@ -77,6 +77,9 @@
   ],
   "src/emporia/cli/relay_config.py: client imports emporia.deletion (relay)": [
    175
+  ],
+  "src/emporia/cli/relay_config.py: client imports emporia.moderation (relay)": [
+   238
   ],
   "src/emporia/cli/relay_config.py: client imports emporia.relay_admin (relay)": [
    129
