@@ -7,21 +7,14 @@ idea posts it implemented (`routes/labs.py`), and the relay credits their author
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from emporia import ideas, labs, progression
 from emporia import relay_server as rs
-from emporia.logging_config import mark_expected
 from emporia import relay_state
+from emporia.routes.labs import _on
 
 router = APIRouter()
-
-
-def _on() -> None:
-    from emporia import relay_modules
-    if why := relay_modules.off_because("labs", "reports"):
-        mark_expected()   # a switched-off module is a normal answer, not a client error
-        raise HTTPException(404, why)
 
 
 def adopted_ideas() -> list[dict]:
