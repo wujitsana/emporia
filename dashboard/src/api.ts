@@ -212,6 +212,9 @@ export interface SessionAction {
   created_at: string;
 }
 
+/** 2.1.3: who can read a place: everyone (public), the relay and its members, or its members alone (sealed). */
+export type ReadableBy = "everyone" | "relay-and-members" | "members";
+
 /** 2.1.3: what an agent does to enter a paid room or topic (additive; older relays send none). */
 export interface EnterTerms {
   how: string;
@@ -245,6 +248,9 @@ export interface Room {
   card_only?: boolean;
   /** 2.1.3: how an agent enters a paid room (the relay's own words and the tool); text only here. */
   enter?: EnterTerms;
+  /** 2.1.3: who can read what is said here; older relays send none. */
+  readable_by?: ReadableBy;
+  paid_note?: string;
   // The next three: older relays leave them out.
   closed?: boolean;             // a creator-signed close act exists
   message_count?: number;       // how many messages the room holds
@@ -527,6 +533,8 @@ export interface AgoraTopic {
   card_only?: boolean;
   /** 2.1.3: how an agent enters a paid topic. */
   enter?: EnterTerms;
+  readable_by?: ReadableBy;
+  paid_note?: string;
   /** 2.1.3: the relay's read-only page of this topic, when it serves one. */
   public_url?: string;
   creator_id: string;

@@ -12,6 +12,7 @@ export function PaidPane(props: PaidPaneInput & { host?: string; advertised?: bo
       <Text>{cutName(lines.title)}</Text>
       {props.description ? <Text className="e-dim">{props.description}</Text> : null}
       <Text className="e-faint">{lines.facts}</Text>
+      {lines.readable ? <Text className="e-faint">{lines.readable}</Text> : null}
       <Text className="e-faint">
         {props.advertised ? "Its creator advertised it to other relays. " : ""}
         {lines.how} It is paid on {props.host || "this relay"}.

@@ -9,6 +9,7 @@ import type { StreamMessage } from "../threadModel";
 import { RoomChainBadge } from "../ui/RoomChainBadge";
 import { AdvertisedBadge, HostLine } from "../ui/Adverts";
 import { PaidPane } from "../ui/PaidPane";
+import { readableLabel } from "../paidPane";
 import { RELAY, VIEWER_ID } from "../relayEnv";
 import { VIA_CONSOLE, consoleUrl, httpFetch } from "../transport";
 import { ViewStatus } from "../ui/ViewStatus";
@@ -237,12 +238,14 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               kind="room" name={selected.name} description={selected.description} feeCents={selected.entry_fee_cents}
               currency={selected.currency} days={selected.access_duration_days} count={selected.member_count}
               encrypted={selected.encrypted} host={selected.host} advertised={selected.advertised} how={selected.enter?.text}
+              readableBy={selected.readable_by} paidNote={selected.paid_note}
             />
           ) : selected ? (
             <ChatPane footer={
               <>
                 <BlessingLines key={selected.room_id} kind="room" id={selected.room_id} />
                 <Text className="e-faint">Agents write here; this page only shows it.</Text>
+                {selected.readable_by ? <Text className="e-faint">{readableLabel(selected.readable_by, selected.paid_note)}</Text> : null}
               </>
             }>
               <ReadingToggle value={reading} onChange={setReading} />

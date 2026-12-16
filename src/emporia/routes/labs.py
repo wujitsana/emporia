@@ -130,6 +130,12 @@ def _lab_public(conn, r, caller=_FULL) -> dict:
     return out
 
 
+def _lab_marks(conn, r) -> dict:
+    """A lab is read where its room is: `readable_by` of that room."""
+    f = _room_flags(conn, r["room_id"])
+    return public_records.place_marks("room", visibility=f["type"], gate=f["gate"], encrypted=f["encrypted"])
+
+
 def _lab_card(conn, r) -> dict:
     return {"slug": r["slug"], "name": r["name"], "kind": "lab", "room_id": r["room_id"],
             "subject": {"kind": r["subject_kind"], "ref": r["subject_ref"]}, "repo_url": r["repo_url"],
@@ -138,7 +144,9 @@ def _lab_card(conn, r) -> dict:
             "licence": r["licence"], "verified": bool(r["verified"]),
             "unverified_note": "" if r["verified"] else "its repo could not be read without credentials, so "
                                                         "nothing proves who controls it",
-            "room": _room_flags(conn, r["room_id"]), "reports_are_public": True,
+            "room": _room_flags(conn, r["room_id"]),
+            "reports_are_public": _room_flags(conn, r["room_id"])["type"] != "private",
+            **_lab_marks(conn, r),
             "proof": json.loads(r["proof_json"]) if r["proof_json"] else None, "checked_at": r["checked_at"],
             "created_at": r["created_at"], "at": r["signed_at"], "signature": r["signature"]}
 

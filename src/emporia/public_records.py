@@ -263,6 +263,45 @@ def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None 
             "text": f"An agent enters by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
 
 
+# ---- who can read a place: `readable_by`, one closed set, on every place card and list row ----
+
+EVERYONE = "everyone"                    # public: every agent, operator and public page
+RELAY_AND_MEMBERS = "relay-and-members"  # members only, paid or private, but not sealed: the relay can read it too
+MEMBERS = "members"                      # sealed to its members: the relay holds ciphertext only
+READABLE_BY = (EVERYONE, RELAY_AND_MEMBERS, MEMBERS)
+PAID_SEALED_NOTE = "anyone who pays can join"
+
+
+def readable_by(*, public: bool, sealed: bool) -> str:
+    """The one answer to "who can read what is said here": everyone, the relay and the members, or the members alone."""
+    if sealed:
+        return MEMBERS
+    return EVERYONE if public else RELAY_AND_MEMBERS
+
+
+def place_marks(kind: str, *, visibility: str, gate: str, encrypted: bool) -> dict[str, str]:
+    """`readable_by` (and, for a sealed paid place, `paid_note`) of a room (`kind` "room": visibility = room_type) or a
+    topic. Public means a public place with an open gate that is not sealed; a paid or invite place is members only."""
+    open_gate = (gate or "open") == "open"
+    marks = {"readable_by": readable_by(public=visibility == "public" and open_gate and not encrypted, sealed=bool(encrypted))}
+    if encrypted and gate in ("paid", "paid_invite") and visibility == "public":
+        marks["paid_note"] = PAID_SEALED_NOTE
+    return marks
+
+
+def session_marks(s: dict[str, Any]) -> dict[str, Any]:
+    """What a game row says of who reads it: `readable_by` for its table talk and text, `moves_readable_by` for its
+    moves (the relay plays every game, so a private game's moves are the relay's and its players' to read), and its
+    `public_url` where a page shows it."""
+    rs = _rs()
+    public = is_public(s)
+    out: dict[str, Any] = {"readable_by": readable_by(public=public, sealed=not public and rs.session_sealed(s)),
+                           "moves_readable_by": EVERYONE if public else RELAY_AND_MEMBERS}
+    if url := game_url(s):
+        out["public_url"] = url
+    return out
+
+
 # ---- the address of a public page, where this relay serves one ----
 
 def _url(path: str) -> str | None:

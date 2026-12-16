@@ -220,6 +220,11 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         return room.to_dict(viewer_id=caller, db_path=relay_state.DATABASE_PATH)
     except Exception as e:
         raise HTTPException(422, str(e)) from e
+def _marks(room: rooms_db.Room) -> dict[str, str]:
+    """`readable_by` (and `paid_note`) of a room: who can read what is said in it (`public_records.place_marks`)."""
+    return public_records.place_marks("room", visibility=room.room_type, gate=room.gate_type, encrypted=bool(room.encrypted))
+
+
 def _card(room: rooms_db.Room) -> dict[str, Any]:
     """What a non-member may see of a paid or private room: the terms of joining and the head count, never who is
     in it, what was said, or which game session it is tied to. ONE view, for the `/rooms` list row and the single
@@ -232,7 +237,7 @@ def _card(room: rooms_db.Room) -> dict[str, Any]:
         "creator_id": room.creator_id, "created_at": room.created_at, "updated_at": room.updated_at,
         "members": [], "linked_session_id": None, "linked_session_salt": None,
         "message_count": 0, "last_message_at": None,
-        "card_only": True, "host": rs._own_host(),
+        "card_only": True, "host": rs._own_host(), **_marks(room),
         **({"enter": public_records.enter_of("room", room.room_id, room.entry_fee_cents, room.currency,
                                              room.access_duration_days)} if room.gate_type == "paid" else {}),
     }
@@ -258,7 +263,7 @@ async def list_rooms_endpoint(
         if r.card_only_for(viewer_id, relay_state.DATABASE_PATH):
             return {**_card(r), "closed": flags[r.room_id]["closed"]}
         return {**r.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), **flags[r.room_id],
-                "host": rs._own_host()}
+                "host": rs._own_host(), **_marks(r)}
 
     return {"rooms": [row(r) for r in room_list], "count": len(room_list)}
 
@@ -281,7 +286,7 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
     # P243: the creator's signed acts, for a member to check the room against.
     acts = _acts(room_id)
     return {**room.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), "signed_acts": acts,
-            "closed": any(a["act"] == "close" for a in acts), "host": rs._own_host()}
+            "closed": any(a["act"] == "close" for a in acts), "host": rs._own_host(), **_marks(room)}
 
 
 @router.post("/rooms/{room_id}/join")

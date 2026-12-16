@@ -232,6 +232,12 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     }
 
 
+def _marks(row) -> dict[str, str]:
+    """`readable_by` (and `paid_note`) of a topic row (`public_records.place_marks`)."""
+    return public_records.place_marks("topic", visibility=row["visibility"], gate=row["gate_type"] or "open",
+                                      encrypted=bool(row["encrypted"]))
+
+
 def _sealed_cap() -> int:
     from emporia.crypto_box import MAX_ENCRYPTED_ROOM_MEMBERS
     return MAX_ENCRYPTED_ROOM_MEMBERS
@@ -294,7 +300,7 @@ async def list_agora_topics(
             "last_activity_at": r["last_activity_at"],
             "flair_options": json.loads(r["flair_options"] or "[]"),
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
-            **({"public_url": u} if (u := public_records.topic_url(r)) else {}),
+            **({"public_url": u} if (u := public_records.topic_url(r)) else {}), **_marks(r),
             **({"enter": public_records.enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])}
                if _enterable(r) else {}),
         })
@@ -313,7 +319,7 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
             "flair_options": json.loads(row["flair_options"] or "[]"),
             "access_duration_days": row["access_duration_days"],
             "host": rs._own_host(), "encrypted": bool(row["encrypted"]), **shared_topics.topic_flags(row),
-            **({"public_url": u} if (u := public_records.topic_url(row)) else {}),
+            **({"public_url": u} if (u := public_records.topic_url(row)) else {}), **_marks(row),
             **({"enter": public_records.enter_of("topic", row["slug"], row["entry_fee_cents"], None, row["access_duration_days"])}
                if _enterable(row) else {}),
         }

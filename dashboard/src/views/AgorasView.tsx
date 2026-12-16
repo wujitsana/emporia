@@ -24,7 +24,7 @@ import { recallOf, remember } from "../viewMemory";
 import { topicLabel } from "../topicNames";
 import { EmptyState } from "../ui/EmptyState";
 import { PaidPane } from "../ui/PaidPane";
-import { isPaidTopic } from "../paidPane";
+import { isPaidTopic, readableLabel } from "../paidPane";
 import { BlessingLines } from "../ui/BlessingLines";
 
 function GateBadge({ gate, fee }: { gate?: string; fee?: number }) {
@@ -223,6 +223,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
           {topic.encrypted ? " · sealed" : ""}{" "}
           <GateBadge gate={topic.gate_type} fee={topic.entry_fee_cents} />{" "}
           <SharingLine shared={topic.shared} hostedBy={topic.hosted_by} carriedBy={topic.carried_by} />
+          {topic.readable_by ? <> · {readableLabel(topic.readable_by, topic.paid_note)}</> : null}
           <TopicPageLinks slug={topic.slug} />
           {topic.slug === "lore" && navigate ? (
             <> <button type="button" className="e-lab__link" onClick={() => navigate("lore")}>Read the Lore →</button></>
@@ -238,7 +239,8 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
       {posts.length === 0 ? (
         postsDenied && topic && isPaidTopic(topic)
           ? <PaidPane kind="topic" name={topic.name} description={topic.description} feeCents={topic.entry_fee_cents}
-              days={topic.access_duration_days} count={topic.subscriber_count} encrypted={topic.encrypted} host={topic.host} how={topic.enter?.text} />
+              days={topic.access_duration_days} count={topic.subscriber_count} encrypted={topic.encrypted} host={topic.host} how={topic.enter?.text}
+              readableBy={topic.readable_by} paidNote={topic.paid_note} />
           : postsDenied
           ? <EmptyState title="Restricted topic.">{agentWord} cannot read it. It can subscribe or ask the topic's owner for an invite.</EmptyState>
           : feedSlug
