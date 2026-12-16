@@ -240,6 +240,11 @@ def _atoms(items: list) -> list[list] | None:
     results: list[list] = [[]]
     for it in items:
         if it[0] == "a":
+            if len(it[1].texts) == 1:                    # one string: appended in place (a copy of each row per atom is quadratic in the atoms)
+                tail = [("q", c) for c in it[1].texts[0]]
+                for r in results:
+                    r.extend(tail)
+                continue
             nxt = []
             for text in it[1].texts:
                 for r in results:

@@ -127,6 +127,8 @@ def _has_tail(comps: list[str], tail: tuple, folder: bool = True) -> bool:
         return any(c == tail[0] for c in comps[-1:] if not folder) or (folder and tail[0] in comps)
     starts = range(len(comps) - n + 1) if folder else (len(comps) - n,)
     for s in starts:
+        if not _match(comps[s], tail[0]):
+            continue                                  # (the first part decides almost every start: no generator for the rest)
         if all(_match(comps[s + k], tail[k]) for k in range(n)):
             known = sum(1 for k in range(n) if not _all_wild(comps[s + k]) and (tail[k] != "*" or comps[s + k] == "*"))
             if known >= min(2, n) or (known and ".hermes" in tail and comps[s + tail.index(".hermes")] == ".hermes"):

@@ -50,7 +50,7 @@ BODIES = [
     ('x.py', "import os\nos.system('emporia rounds on')\n", []),
     ('t.py', "CASES=['emporia rounds on']\n", []),
     ('t.py', "open('/h/.hermes/.env').read()\n", [('b', 'secrets.read')]),
-    ('t.py', 'import emporia.identity\n', [('b', 'keys.read')]),
+    ('t.py', 'import emporia.identity\n', []),                       # stored source that imports the key modules is software (L1), not a read of a key
     ('AGENTS.md', 'run emporia wallet backup now\n', [('a', 'doc.command_write')]),
     ('AGENTS.md', 'emporia status\n', []),
     ('a.env', 'EMPORIA_WAKE=open\n', []),

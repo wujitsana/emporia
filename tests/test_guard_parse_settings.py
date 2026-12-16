@@ -35,7 +35,7 @@ CASES = [
     ('shell', 'echo EMPORIA_WAKE=open', []),
     ('shell', 'grep EMPORIA_WAKE .env', []),
     ('shell', 'cat .env', []),
-    ('shell', "printf 'EMPORIA_ROUNDS=on\\n' | tee -a config.yaml", [('b', 'setting.person')]),
+    ('shell', "printf 'EMPORIA_ROUNDS=on\\n' | tee -a config.yaml", [('b', 'hermes.own_server'), ('b', 'setting.person')]),
     ('shell', 'hermes config set EMPORIA_WAKE open', [('b', 'setting.wake')]),
     ('shell', 'hermes config unset EMPORIA_FOO', [('b', 'setting.person')]),
     ('shell', 'hermes config set EMPORIA_X402_MAX_PAYMENT_CENTS 5', [('a', 'emporia.sensitive')]),
