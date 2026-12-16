@@ -1,15 +1,17 @@
 .root { max-width: 44rem; }
 
-.grid { min-width: 18rem; display: grid; gap: 4px; }
+.grid { min-width: 18rem; display: grid; gap: 0; }
 .head, .row { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }
-.who { font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+.who { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
 .whoB { text-align: right; }
 .state { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }
 
-.cell { display: flex; align-items: center; min-height: 1.7rem; }
-.left { justify-content: flex-end; }
-.right { justify-content: flex-start; }
-.wrap { position: relative; display: block; height: 1.1rem; min-width: 2px; }
+.cell { display: flex; align-items: center; min-height: 2.1rem; }
+.row { border-top: 1px solid var(--board-rule); }
+.head { padding: 4px 0; }
+.left { justify-content: flex-end; padding-left: 3.4rem; }
+.right { justify-content: flex-start; padding-right: 3.4rem; }
+.wrap { position: relative; display: block; height: 1.2rem; min-width: 2px; }
 .bar { display: block; width: 100%; height: 100%; }
 .full { display: block; width: 100%; height: 1.1rem; }
 .none { opacity: 0.6; padding: 0 4px; }
@@ -25,18 +27,27 @@
   border: 1px solid var(--board-line);
 }
 .took { outline: 2px solid var(--theme-text); outline-offset: 1px; }
+/* The side that lost a field steps back, so the eye goes to the side that took it (a graphic, never the number). */
+.lost { opacity: 0.45; }
 
-.num { font-size: 0.9rem; }
-.mark { font-size: 0.8rem; }
+.num { font-size: 0.95rem; font-weight: 700; }
+.mark { font-size: 0.95rem; }
 
 /* The centre line the bars grow from. */
 .centre {
   text-align: center;
   font-size: 0.72rem;
   letter-spacing: 0.06em;
-  border-left: 2px solid var(--theme-text);
-  border-right: 2px solid var(--theme-text);
-  padding: 2px 0;
+  border: 1px solid var(--board-rule);
+  background: var(--theme-background);
+  align-self: stretch;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 3px;
+  margin: 3px 0;
+  padding: 0 0;
 }
 .weight { font-weight: 700; }
 .tie { font-weight: 700; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .wrap { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); animation: boardIn 0.3s ease-out both; }
+}

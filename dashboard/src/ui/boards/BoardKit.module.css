@@ -59,3 +59,25 @@
 .fold { margin-top: 6px; }
 .foldSummary { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
 .foldSummary:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
+
+/* Player marks, drawn by CSS so the text a screen reader gets is unchanged: the first player is a solid square,
+   the second a hatched one (the same fill as their bars and cells). The name always sits beside the mark. */
+.markA::before, .markB::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.45em;
+  vertical-align: baseline;
+  border: 1px solid var(--board-line);
+  box-sizing: border-box;
+}
+.markA::before { background: var(--board-line); }
+.markB::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+
+/* The winner's name: a filled chip (the star stays in the text). */
+.champ { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
+
+/* A step change moves the drawing instead of cutting: only when the viewer allows motion (capture mode turns
+   every transition off in dashboard.css). */
+@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }
