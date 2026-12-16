@@ -52,14 +52,14 @@ def test_an_invitee_may_read_the_signed_terms_of_the_room_it_is_asked_into(clien
         _register_keyed(client, a)
     room_id = client.post("/rooms", json=_signed_room("pb_host", {
         "name": "pb invite room", "room_type": "private", "gate_type": "invite"}), headers=_as("pb_host")).json()["room_id"]
-    assert client.get(f"/rooms/{room_id}", headers=_as("pb_invitee")).status_code == 403
+    assert client.get(f"/rooms/{room_id}", headers=_as("pb_invitee")).status_code == 404     # not invited yet: not there
     assert client.post(f"/rooms/{room_id}/invite", json=_signed_invite("pb_host", room_id, {
         "invitee_id": "pb_invitee", "invited_by": "pb_host"}), headers=_as("pb_host")).status_code == 200
     seen = client.get(f"/rooms/{room_id}", headers=_as("pb_invitee")).json()
     assert seen["card_only"] and [a["act"] for a in seen["signed_acts"]] == ["create"]
     assert "members" not in seen
     assert payee.room_terms(seen, identity.get_public_key_hex("pb_host"))[0] == {"pb_host"}
-    assert client.get(f"/rooms/{room_id}", headers=_as("pb_stranger")).status_code == 403
+    assert client.get(f"/rooms/{room_id}", headers=_as("pb_stranger")).status_code == 404     # a stranger: not there
 
 
 def test_the_payee_must_be_one_of_the_agents_expected():

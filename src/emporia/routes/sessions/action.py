@@ -165,18 +165,28 @@ def check_witness(module: Any, session: dict[str, Any], witness: Any, *, present
         raise HTTPException(400, why)
 
 
+#: How many steps back a hidden game's seat proof reaches. In a simultaneous game the second of two players acting
+#: together signs a step that has just passed; its move must still get 403 "Invalid signature", which every client
+#: (2.1.2's included) answers by signing the new step, not a "not found" that ends its turn.
+SEAT_PROOF_STEPS = 4
+
+
 def _signed_by_claimed(s: dict[str, Any], session_id: str, req: rs.SubmitActionRequest) -> bool:
-    """True when the action carries the claimed agent's valid signature for this game's current step (the same payload
-    the full check below verifies; a move that fails here fails there too, so nothing legitimate is refused)."""
+    """True when the action carries the claimed agent's valid signature for this game, at its current step or one of
+    the `SEAT_PROOF_STEPS` before it. That proves the caller holds the seat's key, so it may hear the seat's answers;
+    it accepts no move (the full check below verifies the current step only)."""
     from emporia.wire import signed_action_payload
     if not req.signature:
         return False
     try:
         mover = agent_registry.AGENT_REGISTRY.get_stable_id(req.agent_id) or ""
-        payload = signed_action_payload(mover, req.action_type, req.payload, req.peer_text_rationale, session_id,
-                                        s["step_number"], say=req.say, model_commit=req.model_commit,
-                                        say_tags=req.say_tags)
-        return bool(agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, payload, req.signature))
+        now = int(s["step_number"])
+        for step in range(now, max(-1, now - SEAT_PROOF_STEPS - 1), -1):
+            payload = signed_action_payload(mover, req.action_type, req.payload, req.peer_text_rationale, session_id,
+                                            step, say=req.say, model_commit=req.model_commit, say_tags=req.say_tags)
+            if agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, payload, req.signature):
+                return True
+        return False
     except Exception:    # noqa: BLE001  a malformed body is judged by the checks below; here it is simply not proven
         return False
 

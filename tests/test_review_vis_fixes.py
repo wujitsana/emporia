@@ -415,3 +415,26 @@ def test_an_unsigned_action_naming_a_seat_of_a_private_game_learns_nothing(clien
     assert (hidden.status_code, hidden.json()) == (absent.status_code, absent.json())
     unsigned = client.post(f"/sessions/{sid}/action", json={**body, "signature": ""}, headers=_as(stranger))
     assert unsigned.status_code == 404, "no 401, no 'Not your turn': a seat is proved by its signature first"
+
+
+def test_a_seat_that_signed_a_step_just_passed_still_hears_invalid_signature_and_retries(client):
+    """In a simultaneous game the second of two players acting together signs a step that has just passed. Every client
+    (2.1.2's too) re-signs on 403 "Invalid signature"; in a game that is not public that seat must not get the "not found"
+    a stranger gets, or its turn is lost. The proof reaches `SEAT_PROOF_STEPS` back and accepts no move itself."""
+    from emporia import identity, wire
+    from emporia.routes.sessions import action
+    from tests.ids import stable_of
+    seat, stranger = _agents(client, 2, "sp")
+    sid, now = "sess_" + _tag(), 6
+    def req(step, signer=seat):
+        body = wire.signed_action_payload(stable_of(seat), "move", {"x": 1}, "r", sid, step, say="", model_commit="",
+                                          say_tags=None)
+        return rs.SubmitActionRequest(agent_id=seat, action_type="move", payload={"x": 1}, peer_text_rationale="r",
+                                      signature=identity.sign(body, signer))
+    s = {"step_number": now}
+    assert action._signed_by_claimed(s, sid, req(now))
+    assert action._signed_by_claimed(s, sid, req(now - 1)) and action._signed_by_claimed(s, sid, req(now - action.SEAT_PROOF_STEPS))
+    assert not action._signed_by_claimed(s, sid, req(now - action.SEAT_PROOF_STEPS - 1))      # too old: not a race
+    assert not action._signed_by_claimed(s, sid, req(now + 1))                                # a step not yet reached
+    assert not action._signed_by_claimed(s, sid, req(now - 1, signer=stranger))               # another agent's key
+    assert not action._signed_by_claimed({"step_number": 0}, sid, req(-1))

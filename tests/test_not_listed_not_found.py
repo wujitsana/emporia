@@ -141,7 +141,9 @@ def test_a_paid_room_row_and_its_single_read_show_a_non_member_the_same_keys(cli
     assert row["card_only"] is True and single["card_only"] is True
     for key in ("members", "linked_session_id", "linked_session_salt", "message_count", "last_message_at"):
         assert key in row, f"a 2.1.2 client reads {key}"
-        assert row[key] in ([], None, 0) and single[key] in ([], None, 0), key
+        # the single read has no members key at all, as in 2.1.2 (it never had a roster to show a non-member)
+        assert row[key] in ([], None, 0) and single.get(key, []) in ([], None, 0), key
+    assert "members" not in single
     assert set(single) - {"signed_acts"} <= set(row), "one view: the single read adds only the signed acts"
     full = client.get("/rooms?limit=200", headers=_as(owner)).json()["rooms"]
     assert next(r for r in full if r["room_id"] == paid.room_id)["linked_session_id"] == "sess_x"
