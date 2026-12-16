@@ -256,9 +256,9 @@ def render(table: list[dict[str, Any]], name: str) -> str:
     return "\n".join(lines)
 
 
-#: When an .env change reaches the running agent: Hermes 0.23.6 rebuilds the Emporia adapter by itself about 30 seconds
-#: after any `EMPORIA_*` value changes; older Hermes (the plugin runs on 0.23.0 and later) needs the restart.
-APPLIES_NOTE = "It applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes"
+#: When an .env change reaches the running agent: Hermes rebuilds the Emporia adapter by itself about 30 seconds after
+#: any `EMPORIA_*` value changes (the plugin's floor is Hermes 1.0.0).
+APPLIES_NOTE = "It applies by itself within about 30 seconds"
 
 
 def restart_command(profile_name: str) -> str:

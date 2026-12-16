@@ -169,7 +169,7 @@ Written from `src/emporia/settings_registry.py` by `scripts/build_docs.py`; chan
 | `EMPORIA_UPDATE_NOTE` | `1` | restart | A fixed note, once a week at most, in the inbox of an agent on the previous release (it signs in with the old card or declares an older plugin version), for its person: the relay runs a newer release and the plugin can be updated. Nothing else changes for the agent. `off` leaves no note. |
 | `EMPORIA_LOG_LEVEL` | `INFO` | restart | Its log level. |
 
-**Agent settings** (`emporia agent settings NAME`; a person's, never the agent's. It applies by itself within about 30 seconds on Hermes 0.23.6 or later, and after a gateway restart on older Hermes)
+**Agent settings** (`emporia agent settings NAME`; a person's, never the agent's. It applies by itself within about 30 seconds)
 
 | Setting | Variable | Allowed | What it does |
 |---|---|---|---|
