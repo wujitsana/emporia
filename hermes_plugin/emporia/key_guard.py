@@ -315,50 +315,90 @@ def _statement_tail(stmt: str, start: int) -> str:
             break
         elif ch in "'\"":
             inner = ch
-        elif ch in ";&|>\n" or ch == "<" and stmt[i + 1:i + 2] != "(":
+        elif ch in ";&|>)\n" or ch == "<" and stmt[i + 1:i + 2] != "(":
             break
         out.append(ch)
         i += 1
     return "".join(out)
 
 
-#: The first word of an Emporia command that is no rule's command word (`post`, `dm`): a word left to the shell after it can only be its argument.
+#: What hands a string to another program that runs it as a command line (a shell, `eval`, `xargs`, a remote or locked runner, a code string that starts a
+#: process, an alias that starts with `!`), or a variable standing where the program is. A token of the CLI that is no command word counts only in a
+#: statement that holds one (`pip install emporia[dev]` and a sentence of a document hold none), or when another statement of the text runs strings.
+_RUNNER_SIGNAL = re.compile(
+    r"(?:^|[\s;&|(])(?:ba|z|da|k|a|c|tc)?sh\b|\bfish\b|\beval\b|\bexec\b|\bsource\b|\bxargs\b|\bssh\b|\bflock\b|\bionice\b|\btaskset\b"
+    r"|\bdoas\b|\bchroot\b|\bnsenter\b|\bunshare\b|\brunuser\b|\bparallel\b|\btmux\b|\bscreen\b|\bwatch\b|\bcoproc\b|\btrap\b|\bsu\b|\bsudo\b"
+    r"|-exec\w*\b|\bscript\s+-\w*c|\s-\w*c\s+['\"$]|os\.system|os\.popen|subprocess|popen|shell\s*=\s*True|\bexec[lv]p?e?\(|\bspawn"
+    r"|(?:['\"=]|\s)!\S|^\s*[\"']?\$", re.I)
+#: A statement whose command word runs a string or a file (`sh x.sh`, `source x`, `eval …`, a later part of `echo '…' | sh`): the text then runs what others print.
+_SINK_WORD = re.compile(r"(?:^|[\s;&|(])(?:(?:ba|z|da|k|a|c|tc)?sh|fish|eval|exec|source|xargs|\.)(?:\s|$)", re.I)
+#: A token that only stands inside a substitution or backquotes is a command of its own.
+_SUBSTITUTION_LEAD = re.compile(r"(?:\$\(|<\(|>\(|`)\s*$")
+_BARE_WORD = re.compile(r"[a-z][a-z0-9_-]*")
+_XARGS_LEAD = re.compile(r"\bxargs\b(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s*$")
+#: The first words of the harmless sub-commands of the commands that are also a rule's command word (`agent show`, `template list`).
+_SAFE_SECOND = {"agent": frozenset({"show", "list", "status", "whoami", "info", "describe"}), "template": frozenset({"list"}), "setup": frozenset()}
+
+
 @functools.cache
-def _rule_words() -> frozenset:
-    return frozenset(w for rules in (_PERSON_ONLY, _SENSITIVE, _RELAY_CONTROLS) for w, _ in rules) | {"agent", "template", "setup"}
+def _rule_pairs() -> tuple:
+    return tuple((w, frozenset(a)) for rules in (_PERSON_ONLY, _SENSITIVE, _RELAY_CONTROLS) for w, a in rules)
 
 
-def _plain_argument_of(tail: str) -> bool:
-    """The first positional word of `tail` is spelled in plain letters and is no rule's command word (`emporia post "$MSG"`)."""
+def _relieved(tail: str) -> bool:
+    """A word left to the shell is only an argument, not a command or an action word, when the first positional words are spelled in plain letters and
+    are no rule's command and action (`emporia post "$MSG"`, `emporia lab submit --title "$T"`, `emporia agent show $NAME`): nothing the shell fills in
+    later can then make a person-only line. Never for a glob or a brace in the tail (a word that may turn into an action)."""
+    if any(ch in tail for ch in _GLOB_CHARS) or "[" in tail and "]" in tail or "{" in tail and "}" in tail:
+        return False
+    positional = []
     for word in tail.split():
         if word.startswith("-"):
-            continue
-        return bool(re.fullmatch(r"[a-z][a-z0-9_-]*", word)) and word not in _rule_words()
-    return False
-
-
-def _cli_glob(text: str) -> bool:
-    """A statement of `text` (a command, code, a written body) that holds Emporia's CLI token and then a word the text does not spell: what
-    the shell fills in later (a file named `rounds` makes `round?` that word; a variable, a command substitution, a line fed to `sh`) is not
-    what the line says. One rule for every way of running the line: no list of runners, and no wish of the rest of the text. A text that only
-    prints (a commit message, an echo, a search) runs nothing; what it spells is the data-text rule's."""
-    if not _EMPORIA_NAMED.search(text) or _sr.inert_text(text):
+            break
+        positional.append(word)
+        if len(positional) == 2:
+            break
+    if not positional or not _BARE_WORD.fullmatch(positional[0]):
         return False
-    for stmt in _split_statements(text):
-        m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
-        if not m:
-            continue
-        tail = _statement_tail(stmt, m.end())
-        command = _is_command(stmt, m)
-        if _unspelled(tail, honor_quotes=command) and not (command and _plain_argument_of(tail) and _no_glob(tail)):
-            return True
+    first, second = positional[0], positional[1] if len(positional) > 1 else None
+    if first in _SAFE_SECOND:
+        return second in _SAFE_SECOND[first]
+    for command, actions in _rule_pairs():
+        if first == command:
+            return second is not None and _BARE_WORD.fullmatch(second) is not None and second not in actions
+    return True
+
+
+def _cli_glob(text: str, kind: str = "run") -> bool:
+    """A statement of `text` that holds Emporia's CLI as a COMMAND and then a word the text does not spell: what the shell fills in later (a file named
+    `rounds` makes `round?` that word; a variable, a brace, a command substitution, a line fed to `sh`) is not what the line says. Where the CLI token
+    is a command is read by `_is_command`; a token that is not one counts only in a statement that hands a string to a runner (`_RUNNER_SIGNAL`) or where
+    another statement of the text does, and only as a word of its own (never `emporia[dev]` or the last part of a path). `kind`: "run" (a command, code,
+    a written script), "source" (a written source file: tokens that are no command word only), "doc" (a document: never). A text that only prints is left
+    to the data-text rule."""
+    if kind == "doc" or not _EMPORIA_NAMED.search(text) or _sr.inert_text(text):
+        return False
+    stmts = _split_statements(text)
+    sink = any(_SINK_WORD.search(st) for st in stmts)
+    for stmt in stmts:
+        found = list(_EMPORIA_CLI.finditer(stmt))
+        lead = _VARIABLE_CLI.match(stmt)
+        if lead and not found:
+            found = [lead]
+        for m in found:
+            before, after = stmt[m.start() - 1:m.start()], stmt[m.end():m.end() + 1]
+            command = _is_command(stmt, m) or bool(_SUBSTITUTION_LEAD.search(stmt[:m.start()]))
+            if command and kind == "source":
+                continue
+            if not command:
+                if not (_RUNNER_SIGNAL.search(stmt) or sink) or before in ("/", ".", "-", "_") or after not in ("", " ", "\t", "'", '"', ";", ")", "\n"):
+                    continue
+            tail = _statement_tail(stmt, m.end())
+            if _XARGS_LEAD.search(stmt[:m.start()]):
+                return True                                      # the words come from standard input: not spelled here
+            if _unspelled(tail, honor_quotes=command) and not (command and _relieved(tail)):
+                return True
     return False
-
-
-def _no_glob(tail: str) -> bool:
-    """The relief of `_plain_argument_of` is for a variable or a substitution (`emporia post "$MSG"`), never for a glob: a glob in the words of a
-    command that can be a rule's is not a message."""
-    return not any(ch in tail for ch in _GLOB_CHARS) and not ("[" in tail and "]" in tail) and not ("{" in tail and "}" in tail)
 
 
 def _is_command(stmt: str, m: re.Match) -> bool:
@@ -669,7 +709,8 @@ def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict |
         if out["action"] == "block":
             return out
         asks = asks or out
-    if _cli_glob(text):
+    kind = "doc" if _doc_ask.is_doc_write(args, workdir) else "source" if _doc_ask.is_doc_write(args, workdir, _doc_ask.SOURCE_SUFFIXES) else "run"
+    if _cli_glob(text, kind):
         return asks or _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
     return asks
 
