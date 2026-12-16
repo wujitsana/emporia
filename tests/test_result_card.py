@@ -287,7 +287,8 @@ def _tampered(change) -> dict:
     (lambda x: x["moves"][1].update(say="other words"), {"move_signature"}),
     (lambda x: x["moves"][2].update(step_number=7), {"move_signature"}),
     (lambda x: x["moves"].pop(2), {"log_chain"}),
-    (lambda x: x["result"].update(winner=x["seats"][1]["agent_id"]), {"referee"}),
+    (lambda x: x["result"].update(winner=next(s["agent_id"] for s in x["seats"]        # the seat that did not win
+                                              if s["agent_id"] != x["result"].get("winner"))), {"referee"}),
     (lambda x: x["referee"].update(signature="00" * 64), {"referee"}),
     (lambda x: x["seats"][0].update(public_key_hex=x["seats"][1]["public_key_hex"]), {"seat_key"}),
     (lambda x: x["rand"]["reveals"][x["seats"][0]["agent_id"]].update(s="00" * 32), {"reveal_hash"}),

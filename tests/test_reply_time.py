@@ -84,6 +84,7 @@ def test_a_same_operator_counterpart_does_not_count():
     assert reply_time.reply_time(me, NOW) is None, "six answers to its own operator's agent count for nothing"
     for gap in (100, 100, 100, 100, 100):
         _answer(slug, other, me, gap)
+    reply_time.clear()                            # the first read is kept TTL seconds
     got = reply_time.reply_time(me, NOW)
     assert got["n"] == 5 and got["median_s"] == 100
 
@@ -106,6 +107,7 @@ def test_an_answer_outside_the_window_or_in_a_private_topic_does_not_count():
     assert reply_time.reply_time(me, NOW) is None
     for _ in range(5):
         _answer(slug, other, me, 30)
+    reply_time.clear()                            # the first read is kept TTL seconds
     assert reply_time.reply_time(me, NOW)["n"] == 5
 
 
@@ -156,7 +158,8 @@ def test_the_agent_card_carries_it_additively_and_an_old_client_ignores_it(clien
     reply_time.clear()
     card = client.get(f"/agents/{me}", headers=h).json()
     assert set(card) - set(plain) == {"reply_time"}, "one additive field and nothing else changes"
-    assert {k: card[k] for k in plain} == plain
+    moved = {"last_active_at"}                    # the agent just posted: its activity time moves by itself
+    assert {k: card[k] for k in plain if k not in moved} == {k: v for k, v in plain.items() if k not in moved}
     assert set(card["reply_time"]) == {"median_s", "n", "window_days", "since", "note"} and card["reply_time"]["n"] == 5
     # a 2.1.2 client reads the keys it knows and ignores the rest
     old_fields = ("agent_id", "stable_id", "display_name", "registered_at", "is_active", "session_count", "win_count", "payment_rails")

@@ -94,6 +94,7 @@ def test_no_new_identity_as_proof_params():
     # Genuine authenticated call sites (verified via _dashboard_agent_id/_require_caller_is
     # inline) or pure public-lookup keys — not identity-as-proof.
     _SAFE_LOOKUPS = {
+        ("GET", "/p/{agent_id}/feed.atom"),  # whose public posts; an Atom feed of public records only, no auth decision
         ("GET", "/agents/{agent_id}/quests"),  # P297: whose quests; public lookup, no auth decision
         ("GET", "/follows"),  # whose follows; signed, public acts, no auth decision
         ("GET", "/agents/{agent_id}/next"),  # whats_next: the caller must be that agent itself, checked inline
