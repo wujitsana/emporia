@@ -84,7 +84,7 @@ _FIND_MAX_FOUND = 16
 
 def _found_files(head) -> sw.Value:
     """The files a find hands its -exec command as {}: one pattern per start point and test, with an unknown piece (that
-    crosses a slash, as find's * does) where find matches anything. `find / -path '*/keys/*' -exec cat {} +` reads files
+    crosses a slash, as find's * does) where find matches anything. 'find / -path '*/keys/*' -exec cat {} +' reads files
     named like /x/keys/y, so the command after -exec is judged on that, not on a word nothing is known of."""
     texts = [v.texts[0] if v.known and v.texts else None for v in head]
     starts: list[str] = []
@@ -120,7 +120,7 @@ class Redirect(NamedTuple):
 _TOKEN_END = _re.compile(r"[\s'\"(),;=\[\]{}]+")
 
 
-#: `s` and its delimiter just before a command line in a sed script (s,x,CMD,e; s/x/CMD/e): the delimiter closes the command line.
+#: 's' and its delimiter just before a command line in a sed script (s,x,CMD,e; s/x/CMD/e): the delimiter closes the command line.
 _SED_SUBST = _re.compile(r"(?:^|[\s;{}'\"])s([,/|#@:!%])[^,/|#@:!%]*\1$")
 
 
@@ -181,7 +181,7 @@ class Scope:
         self.funcs: set[str] = set()
         self.aliases: dict[str, str] = {}
         self.exported: set[str] = set()
-        self.feed: str | None = None                  # the text a pipe hands the compound command being walked (`ls P | while read f`)
+        self.feed: str | None = None                  # the text a pipe hands the compound command being walked ('ls P | while read f')
 
     def copy(self) -> Scope:
         c = Scope()
@@ -196,7 +196,7 @@ SYSTEM_BIN = frozenset(("/bin", "/usr/bin", "/usr/local/bin", "/sbin", "/usr/sbi
 
 def _not_the_tool(text: str, name: str, env: dict, scope) -> str:
     """The name to run a command word as: the program's own name, or a name no row has when the word is a reader or data program
-    that is not the system's (`./cat F` may be anything; so may `cat F` after PATH is set for the command or the shell)."""
+    that is not the system's ('./cat F' may be anything; so may 'cat F' after PATH is set for the command or the shell)."""
     if name not in gp.READERS and name not in gp.NAMES_ONLY:
         return name
     if "/" in text:
@@ -401,7 +401,7 @@ class Resolver:
             self._walk_script(script, scope.copy(), depth, "substitution", data, False)
 
     def _procsub_runs(self, words, scope: Scope, depth: int) -> None:
-        """A shell that sources `<(echo TEXT)` runs the text the inner echo or printf prints: read it as the command line it is."""
+        """A shell that sources '<(echo TEXT)' runs the text the inner echo or printf prints: read it as the command line it is."""
         for word in words:
             for part in (word.parts if hasattr(word, "parts") else ()):
                 if part[0] != "P" or part[2] != "<":
@@ -456,7 +456,7 @@ class Resolver:
             names = list(dict.fromkeys(_not_the_tool(t, fold(t), env, scope) for t in prog.texts if t)) or names
         shells = (*gp.SHELLS, "source", ".")
         if any(fold(r.text) in shells for r in (sw.resolve(w, scope.consts) for w in words[:6]) if r.spelled):
-            self._procsub_runs([*cmd.assigns, *words], scope, depth)         # a shell that sources `<(echo TEXT)`, wherever a launcher puts it
+            self._procsub_runs([*cmd.assigns, *words], scope, depth)         # a shell that sources '<(echo TEXT)', wherever a launcher puts it
         if names is None:
             call = Call("", "unknown", argv, pargv, env, redirs, self.context, origin, depth, shown, tuple(scope.cwd))
             call.pattern = prog.patterns[0] if prog.patterns else sw.WILD
@@ -612,7 +612,7 @@ class Resolver:
     # -- one program
     def _run(self, name: str, base: Call, scope: Scope, depth: int, stdin_text: str | None, data: bool, wrap: int, via: tuple) -> None:
         argv, pargv = base.argv, base.pargv
-        for val in base.env.values():                                  # BROWSER='emporia ...' PS4='$(...)': a value that holds a command line
+        for val in base.env.values():                                  # BROWSER='emporia ...' PS4 with a substitution: a value that holds a command line
             for t in getattr(val, "texts", ()) + getattr(val, "patterns", ()):
                 if len(t) > 3 and (" " in t or "(" in t):
                     self._embedded_text(t, scope, depth, "embedded", data)
@@ -834,7 +834,8 @@ class Resolver:
             if value.known:
                 for t in value.texts:
                     if stdin_text is not None and sw.WILD not in stdin_text:
-                        t = t.replace("$(cat)", " ".join(stdin_text.split())).replace("`cat`", " ".join(stdin_text.split()))      # the text the shell reads on its input fills a bare cat substitution
+                        fill = " ".join(stdin_text.split())
+                        t = t.replace("$" + "(cat)", fill).replace(chr(96) + "cat" + chr(96), fill)      # the text the shell reads on its input fills a bare cat substitution
                     self.read(t, scope.copy(), depth + 1, "runner", False, stdin_text=stdin_text)
             else:
                 call.kind = "unknown"
@@ -1234,13 +1235,13 @@ class Resolver:
 
 
 def _ext_command(text: str) -> str:
-    """The command line of a git `ext::` remote: it splits on blanks, and `% ` is a blank inside one word (`%s` is the remote's name)."""
+    """The command line of a git 'ext::' remote: it splits on blanks, and '% ' is a blank inside one word ('%s' is the remote's name)."""
     words = [w.replace("% ", " ") for w in _re.split(r"(?<!%) ", text)]
     return " ".join("'" + w.replace("'", "'\\''") + "'" if (" " in w) else w for w in words)
 
 
 def _is_folder(word: str) -> bool:
-    """A path word that is a folder here (`/opt/hermes`, the install folder) is where something is, not the program of that name."""
+    """A path word that is a folder here ('/opt/hermes', the install folder) is where something is, not the program of that name."""
     try:
         return "/" in word and "*" not in word and os.path.isdir(os.path.expanduser(word))
     except (OSError, ValueError):

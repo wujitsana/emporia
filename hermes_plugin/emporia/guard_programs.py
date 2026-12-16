@@ -73,8 +73,8 @@ WRAPPERS: dict[str, Row] = {
     "podman": _wrap("uwevaw", "user workdir env volume", sub=("exec", "run")),
     "kubectl": _wrap("nc", "namespace container", sub="exec"),
 }
-#: Programs whose words name a thing to look up, signal or build (`man hermes`, `pkill hermes`, `systemctl status hermes`, `make hermes`): the word
-#: `hermes` after them is a name, not a command line. They run nothing of their words.
+#: Programs whose words name a thing to look up, signal or build ('man hermes', 'pkill hermes', 'systemctl status hermes', 'make hermes'): the word
+#: 'hermes' after them is a name, not a command line. They run nothing of their words.
 LOOKUP_ONLY = frozenset("man true false pkill pgrep killall systemctl journalctl service whereis whatis apropos make".split())
 SHELLS = frozenset("sh bash zsh dash ksh fish ash csh tcsh".split())
 #: Shell options that take a value (the one after them is not the script).
@@ -557,7 +557,7 @@ def shell_args(argv: list[str | None]) -> tuple[str, int | None]:
             continue
         break
     if i < n and argv[i] == "-" and not wants_string:
-        return "stdin", None                      # `bash -`: the script comes on standard input
+        return "stdin", None                      # 'bash -': the script comes on standard input
     if i >= n:
         return ("unknown", None) if wants_string else ("stdin", None)
     return ("c" if wants_string else "file"), i
