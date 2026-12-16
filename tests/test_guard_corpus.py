@@ -194,7 +194,7 @@ def _arch_g_loosened() -> frozenset:
     """The rows rel-arch-g listed as deliberately looser, each with its reason (changes-arch-g.jsonl): B4 `key_guard_shape.UNREAD` (text the guard
     cannot read to its end is asked of the person in the person's own turn, which these rows are read as, and blocked in every other turn), B4
     (a text that names no protected place) and S6 (`shell_read.is_data_statement`: a printf or echo of data). Nothing else may loosen."""
-    rows = [json.loads(line) for name in ("changes-arch-g.jsonl", "changes-fix4.jsonl", "changes-fix11.jsonl", "changes-fix11b.jsonl")
+    rows = [json.loads(line) for name in ("changes-arch-g.jsonl", "changes-fix4.jsonl", "changes-fix11.jsonl", "changes-fix11b.jsonl", "changes-fix11c.jsonl")
             for line in (gc.CORPUS / name).read_text(encoding="utf-8").splitlines() if line.strip()]
     return frozenset(r["id"] for r in rows if RANK[r["to"]] < RANK[r["from"]] and r["reason"].startswith(("B4", "S6", "S1 ")))
 
