@@ -17,6 +17,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+from tests.helpers import guard_rows
 
 from emporia.cli.parser import build_parser
 
@@ -78,13 +79,8 @@ def paths(parser: argparse.ArgumentParser, path: tuple[str, ...] = ()):
 
 def guard_set(command: str) -> str | None:
     """The one list of the guard `command` is in (person-only first, as the guard asks), else None."""
-    if guard._person_only_cli(command):
-        return "person-only"
-    if guard._sensitive_cli(command):
-        return "ask"
-    if guard._relay_control(command):
-        return "relay control"
-    return None
+    kind = guard_rows.cli_class(command)
+    return {"person_only": "person-only", "sensitive": "ask", "relay_control": "relay control"}.get(kind)
 
 
 ALL = sorted(set(paths(build_parser())))

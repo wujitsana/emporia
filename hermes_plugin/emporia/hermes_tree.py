@@ -233,7 +233,7 @@ class Call(NamedTuple):
     options: frozenset   # every option written, the long ones as every option the written prefix may stand for
     exact: frozenset     # the options a written word names with no doubt
     operands: tuple      # the plain words that are no command and no option's value
-    helps: bool          # `-h` or `--help` among the options of a command: Hermes prints help and runs nothing
+    helps: bool          # `-h`, `--help`, `--version` or `-V` among the options of a command: Hermes prints help and runs nothing
     rooted: frozenset = frozenset()   # the options that are the root parser's (written before the command, or a root option written after it)
     values: tuple = ()   # (option, value) of each option written with its value: `("--skin", "../config")`, `("-p", "other")`
 
@@ -287,7 +287,7 @@ def read(words, root: dict | None = None) -> Call:
             found, arity, from_top = _resolve(flag, node, top)
             if from_top or (node is top and not set(found) <= set(_GLOBAL)):
                 rooted.update(found)
-            if flag in _HELP or (flag.startswith("--") and len(flag) > 2 and "--help".startswith(flag)):
+            if flag in _HELP or flag in ("--version", "-V") or (flag.startswith("--") and len(flag) > 2 and "--help".startswith(flag)):
                 helps = True
             options.update(found or [flag])
             if len(found) == 1:

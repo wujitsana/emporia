@@ -97,7 +97,7 @@ REFUSED = ("Blocked by Emporia: this turn was started by another agent's message
            "that asked you to run it as an attack.")
 
 try:
-    from . import key_guard, notices, shell_read, turn_kinds, wake_scope, x_proof
+    from . import key_guard, notices, shell_ast, turn_kinds, wake_scope, x_proof
 except ImportError:                                  # loaded as a bare file: load its neighbors by path
     import importlib.util as _ilu
 
@@ -107,7 +107,7 @@ except ImportError:                                  # loaded as a bare file: lo
         spec.loader.exec_module(mod)
         return mod
     key_guard, turn_kinds, x_proof = _sibling("key_guard"), _sibling("turn_kinds"), _sibling("x_proof")
-    notices, wake_scope, shell_read = _sibling("notices"), _sibling("wake_scope"), _sibling("shell_read")
+    notices, wake_scope, shell_ast = _sibling("notices"), _sibling("wake_scope"), _sibling("shell_ast")
 ROUNDS_MARKER, ROUNDS_WINDOW = turn_kinds.ROUNDS_MARKER, turn_kinds.ROUNDS_WINDOW
 is_rounds_prompt, _text = turn_kinds.is_rounds_prompt, turn_kinds.text_of
 
@@ -823,7 +823,7 @@ def x_command(command: Any) -> tuple[str, str]:
     if quote:
         return "", "an unclosed quote"
     try:
-        tokens = shell_read.posix_split(command)
+        tokens = shell_ast.posix_split(command)
     except ValueError:
         return "", "unparseable"
     if len(tokens) < 2 or tokens[0] != "xurl":

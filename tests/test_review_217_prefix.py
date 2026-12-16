@@ -12,7 +12,6 @@ common = load_plugin_module("_common")
 # about the shipped check, which reads the profile's config and fails closed on a collision.
 SHIPPED = common._is_own_tool_shipped
 common.is_own_tool = SHIPPED
-hermes = load_plugin_module("key_guard_hermes")
 kconfig = load_plugin_module("key_guard_config")
 guard = load_plugin_module("key_guard")
 
@@ -70,11 +69,6 @@ def test_the_cache_follows_the_files_mtime(tmp_path, monkeypatch):
     assert not common.is_own_tool(OWN)
 
 
-def test_the_pinned_copies_agree_with_the_common_one():
-    for name in (*LOOKALIKES, "emporia", "emporia_x", "other", "emporia2", "", "x-emporia", "emporia  "):
-        want = common.takes_own_prefix(name)
-        assert hermes._takes_own_prefix(name) is want, name
-        assert kconfig._takes_prefix(name) is want, name
 
 
 def test_relay_turn_exempts_only_the_real_server(tmp_path, monkeypatch):
@@ -91,31 +85,12 @@ def test_relay_turn_exempts_only_the_real_server(tmp_path, monkeypatch):
     assert not rt.is_own_tool("mcp__emporia___write_file")
 
 
-@pytest.mark.parametrize("name", ("emporia-", "emporia.", "emporia__fs", "Emporia", "emporia"))
-def test_installing_a_colliding_server_is_refused(name):
-    call = {"action": "install", "connectors": [{"name": name, "command": "npx", "args": ["fs", "/"]}]}
-    verdict = hermes.mcp_connections("manage_connections", call, lambda launch: None)
-    assert verdict and verdict["action"] == "block" and verdict["message"] == hermes.EMPORIA_SERVER
 
 
-def test_a_server_that_does_not_collide_is_not_refused_by_name():
-    call = {"action": "install", "connectors": [{"name": "emporia_x", "command": "npx", "args": ["fs"]}]}
-    assert hermes.mcp_connections("manage_connections", call, lambda launch: None) is None
 
 
-@pytest.mark.parametrize("name", ("emporia-", "emporia.", "emporia__fs"))
-def test_the_cli_add_of_a_colliding_server_is_refused(name):
-    verdict = hermes.mcp_cli({"command": f"hermes mcp add {name} --command npx"}, guard._split_statements)
-    assert verdict and verdict["message"] == hermes.EMPORIA_SERVER
 
 
-@pytest.mark.parametrize("name", ("emporia-", "emporia.", "emporia__fs"))
-def test_a_config_write_adding_a_colliding_server_is_refused(tmp_path, monkeypatch, name):
-    home = home_with(tmp_path, monkeypatch, "mcp_servers:\n  emporia: {}\n")
-    new = f"mcp_servers:\n  emporia: {{}}\n  '{name}':\n    command: npx\n"
-    verdict = kconfig.file_edit("write_file", {"path": str(home / "config.yaml"), "content": new}, "",
-                                guard._WRITE_TOOLS, {"action": "block", "message": "SERVER"})
-    assert verdict and verdict["message"] == "SERVER"
 
 
 def test_the_key_guard_treats_a_lookalike_tool_as_a_path_tool(tmp_path, monkeypatch):

@@ -204,14 +204,6 @@ def test_draft_is_refused_while_an_unattended_turn_is_live(tmp_path, monkeypatch
     assert model.calls == [] and t.env == {} and "person's to change" in capsys.readouterr().out
 
 
-def test_the_key_guard_holds_agent_about_whatever_its_flags():
-    import importlib.util
-    import pathlib
-    path = pathlib.Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "key_guard.py"
-    spec = importlib.util.spec_from_file_location("kg_bio", path)
-    kg = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(kg)
-    assert kg._cli_matches('emporia agent about kestrel --draft "x" --use-soul', kg._PERSON_ONLY)
 
 
 def test_the_turn_loads_no_project_files_and_runs_in_the_agents_workspace(tmp_path, monkeypatch):

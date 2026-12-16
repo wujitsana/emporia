@@ -1,0 +1,107 @@
+[
+ {
+  "class": "S: as 2.1.2 shipped (head tightened it; this guard answers as 2.1.2 did)",
+  "direction": "loose",
+  "against": [
+   "head"
+  ],
+  "match": {
+   "predicate": "as_shipped"
+  },
+  "reason": "Head (6d2ae1e9) refused these forms; 2.1.2 allowed or asked them and so does this guard. Not looser than the shipped guard; the gate against 2.1.2 still sees every one of them."
+ },
+ {
+  "class": "P: person turn only; the unattended answer stays block",
+  "direction": "loose",
+  "against": [
+   "2.1.2",
+   "head"
+  ],
+  "from": "block",
+  "to": "block",
+  "match": {
+   "predicate": "rules",
+   "old": "*",
+   "new": [
+    "cli.glob",
+    "hermes.child_turn",
+    "hermes.ask_command",
+    "host.child_turn",
+    "startup.file",
+    "guard.unread",
+    "runtime.in_turn",
+    "emporia.sensitive",
+    "emporia.relay_control",
+    "job.change",
+    "code.home_walk",
+    "doc.command_write",
+    "hermes.unknown_call",
+    "hermes.unclassified_command"
+   ]
+  },
+  "reason": "Decisions 1 and 3: where the argv no longer spells the person-only command (a glob, a child turn, an unresolved word, a data program's sentence) the call is asked in the person's turn under the old recipe key, never allowed; unattended it is still a block (the person/unattended gate holds)."
+ },
+ {
+  "class": "L1: documents and source written by a file tool",
+  "direction": "loose",
+  "against": [
+   "2.1.2",
+   "head"
+  ],
+  "match": {
+   "predicate": "rules",
+   "old": "*",
+   "new": [
+    ""
+   ],
+   "tools": [
+    "write_file",
+    "patch"
+   ]
+  },
+  "reason": "Decision 1 and the brief's document rule: a document or stored source is free even when it spells a command, a setting name or a path; a body that is run is judged when it is made and run in one text or when a call runs it."
+ },
+ {
+  "class": "L2/L3: words that are no command line by argv, and data programs",
+  "direction": "loose",
+  "against": [
+   "2.1.2",
+   "head"
+  ],
+  "match": {
+   "predicate": "rules",
+   "old": "*",
+   "new": [
+    ""
+   ],
+   "tools": [
+    "terminal",
+    "execute_code"
+   ]
+  },
+  "reason": "Decision 1 (data programs: commit message, pr body, printf, send text, comments) and the argv rule: empty-word and comment argv, bare env-name words, quoted words with spaces, a JSON line as a command word and Python text that calls nothing are no command; a person-only line spelled in a data text is the ask of the P class."
+ },
+ {
+  "class": "L-other: process and other tools",
+  "direction": "loose",
+  "against": [
+   "2.1.2",
+   "head"
+  ],
+  "match": {
+   "predicate": "rules",
+   "old": "*",
+   "new": [
+    ""
+   ],
+   "tools": [
+    "process",
+    "read_file",
+    "search_files",
+    "skill_view",
+    "web_extract"
+   ]
+  },
+  "reason": "Same rules on the other tools (process input, read tools)."
+ }
+]

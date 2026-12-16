@@ -70,15 +70,6 @@ def test_setup_cli_home_falls_back_the_same_way(monkeypatch, tmp_path):
     assert MODULES["setup_cli"].hermes_home() == tmp_path
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("a; b && c || d | e\nf & g", ("a", "b", "c", "d", "e", "f", "g")),
-    ('sh -c "cd x; emporia wallet"', ('sh -c "cd x; emporia wallet"',)),
-    ("emporia $(echo wallet) mainnet; ls", ("emporia $(echo wallet) mainnet", "ls")),
-    ("cmd 2>&1 | tee", ("cmd 2>&1", "tee")),
-])
-def test_the_statement_splitter(text, expected):
-    split = _attr(MODULES["key_guard"], "_split_statements", "split_statements")
-    assert tuple(s.strip(" \n") for s in split(text)) == expected
 
 
 def test_the_two_money_tool_lists_keep_their_relation():

@@ -5,9 +5,9 @@ Rows only. No imports, no functions, no patterns: what reads a row builds what i
 
 * The key guard builds its config rules from `CONFIG_KEYS` (`key_guard_config.build`): `hermes config set|unset`,
   a file tool's edit of a profile's `config.yaml` and a terminal edit of one are all judged against the same rows.
-* The key guard's rule for a protected place reads `PLACES` (`key_guard_shape.places`): a terminal, code or file
+* The key guard's rule for a protected place reads `PLACES` (`guard_paths`): a terminal, code or file
   call that names one is refused unless it is a simple reader. Its older file-name rule reads `FILES`
-  (`key_guard_hermes.named_files`), and so do the files a row gives to the agent (`key_guard_hermes.agent_writable`).
+  (`guard_paths`, `guard_judge`), and so do the files a row gives to the agent (`guard_paths`).
 * The README's list of files written is generated from `FILES` (`scripts/build_readme_files.py`), and a test fails
   when the code names a file that has no row (`tests/test_readme_names_every_file.py`).
 * A test runs setup's own config writers and fails when one writes a key that is no `setup: True` row

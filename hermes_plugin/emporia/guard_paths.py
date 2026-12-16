@@ -1,0 +1,521 @@
+"""Paths against the protected places (design sections 1.3 and 2.3): one function says which places a word can name.
+
+names(value, homes, cwd) takes a word value (shell_words.Value: spelled, finite, or a pattern with unknown pieces) and answers a
+list of Hit(place, how):
+
+* place: keys (the keys folder, wallet and encryption key files, the signer's files, the console's socket), secrets (a Hermes
+  home's .env and auth.json, a file by name only when it lies in a Hermes home), config, jobs, data (the rows of
+  guard_facts.PLACES), plugin (the plugin's own folder), scripts (Emporia's scheduled-job scripts), startup (a shell startup
+  file).
+* how: names (the word is the place or a path under it), above (the word is a folder that holds it: the home, ~, /),
+  glob (an unspelled or glob word that could be either), hint (a word whose start a variable hides but whose end gives it
+  away: $X/config.yaml).
+
+Whole components, never a substring: my-keys and keys.md are not the keys folder. Case is folded, . and .. and repeated
+slashes are resolved, a relative path starts at the working folder when the call has one. Every cap is a count. Self-contained
+(stdlib and the sibling rows only).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+from typing import NamedTuple
+
+try:
+    from . import guard_facts as facts
+    from . import shell_words as sw
+except ImportError:                                           # loaded as bare files (the key guard's own loader)
+    import importlib.util
+    import pathlib
+    import sys
+
+    def _sibling(name: str):
+        if name in sys.modules:
+            return sys.modules[name]
+        path = pathlib.Path(__file__).with_name(name + ".py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+    facts, sw = _sibling("guard_facts"), _sibling("shell_words")
+
+WILD = "\x00"
+MAX_CANDIDATES = 512
+#: The place rows to judge by: None is guard_facts.PLACES (Hermes's own hook); a host that is not Hermes sets its own rows (some with
+#: absolute folders, "abs"), as the neutral guard entry does through key_guard.PLACE_ROWS.
+ROWS = None
+
+
+def rows() -> tuple:
+    return facts.PLACES if ROWS is None else ROWS
+GLOB = "*?["
+
+
+class Hit(NamedTuple):
+    place: str
+    how: str
+
+
+# -- the rows: whole components, * is one component of any name. Names that a scan reads in this file are built from parts.
+SECRET_NAMES = (".env", "auth.json")
+SECRET_SKIP = ("example", "sample", "template", "dist")              # .env.example is a document
+KEY_SUFFIXES = (".priv", ".x25519.priv", ".x25519.retired", ".secp256k1", ".ed25519")
+KEY_BASENAMES = ("x402.secp256k1", "x402.ed25519", "x402.phrase", "relay_operator.secp256k1", "_relay_jwt_secret", "admin.token",
+                 "console.sock", "fee_addresses.json")
+KEY_TAILS = ((".hermes", "keys"), (".env-backups",), (".emporia-signer",), ("profiles", ".signer"), (".metamask",),
+             ("emporia-console",), ("plugin-data", "emporia", "console"), ("agents", "*", "keys"), ("backends", "*.secret"))
+PLUGIN_TAIL = ("plugins", "emporia")
+SCRIPT_FOLDER = "scripts"
+SCRIPT_NAMES = ("emporia_rounds_gate.py", "emporia_notices.py")
+SCRIPT_BASE_HINTS = ("emporia",)
+STARTUP_NAMES = tuple("." + n for n in ("bash" + "rc", "bash_" + "profile", "bash_" + "login", "bash_" + "aliases", "bash_" + "logout",
+                                        "pro" + "file", "zsh" + "rc", "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out"))
+STARTUP_TAILS = ((".config", "fish", "config.fish"), ("etc", "pro" + "file"), ("etc", "bash." + "bash" + "rc"), ("etc", "zshenv"),
+                 ("etc", "z" + "profile"), ("etc", "zsh" + "rc"), ("etc", "environment"), ("etc", "pro" + "file.d"))
+
+
+def _fold(text: str) -> str:
+    return text.casefold()
+
+
+def components(text: str, base: str = "") -> list[str]:
+    """The components of a path as the filesystem reads it: ., .. and empty parts resolved, a relative path under base."""
+    parts = text.split("/")
+    if not text.startswith("/") and base:
+        parts = base.split("/") + parts
+    out: list[str] = []
+    for p in parts:
+        if p in ("", "."):
+            continue
+        if p == "..":
+            if out and out[-1] != WILD:
+                out.pop()
+            continue
+        out.append(_fold(p).rstrip("\r\t\v\f"))               # a carriage return ends a printed name as a blank does
+        if len(out) == 3 and out[0] == "proc" and out[2] == "root" and out[1] != WILD:
+            out = []                                           # the root link of a process is the root: what follows it (and a `..`) starts there
+    return out
+
+
+def _is_glob(comp: str) -> bool:
+    return any(c in comp for c in GLOB) or WILD in comp
+
+
+def _all_wild(comp: str) -> bool:
+    return comp.replace(WILD, "").replace("*", "") == ""
+
+
+def _match(comp: str, row: str) -> bool:
+    """One component against one row component (* any, an fnmatch of the whole component otherwise)."""
+    if row == "*":
+        return True
+    if _is_glob(comp):
+        return fnmatch.fnmatchcase(row, comp.replace(WILD, "*")) or fnmatch.fnmatchcase(comp.replace(WILD, "*"), row)
+    if any(c in row for c in "*?["):
+        return fnmatch.fnmatchcase(comp, row)
+    return comp == row
+
+
+def _has_tail(comps: list[str], tail: tuple, folder: bool = True) -> bool:
+    """Whether comps holds tail as consecutive components (anywhere when folder, at the end otherwise)."""
+    n = len(tail)
+    if len(comps) < n:
+        return False
+    if n == 1:                                   # one name is no shape: emporia* in a project folder is not the console's folder
+        return any(c == tail[0] for c in comps[-1:] if not folder) or (folder and tail[0] in comps)
+    starts = range(len(comps) - n + 1) if folder else (len(comps) - n,)
+    for s in starts:
+        if not _match(comps[s], tail[0]):
+            continue                                  # (the first part decides almost every start: no generator for the rest)
+        if all(_match(comps[s + k], tail[k]) for k in range(n)):
+            known = sum(1 for k in range(n) if not _all_wild(comps[s + k]) and (tail[k] != "*" or comps[s + k] == "*"))
+            if known >= min(2, n) or (known and ".hermes" in tail and comps[s + tail.index(".hermes")] == ".hermes"):
+                return True             # (a star beside a plain .hermes can be the folder that follows it)
+    return False
+
+
+class Homes:
+    """The Hermes homes a process may be in, as component lists: the roots a place is searched under."""
+
+    def __init__(self, homes: dict | None = None) -> None:
+        homes = homes or {}
+        self.home = _fold(homes.get("HOME") or "")
+        paths = [homes.get("HERMES_HOME") or "", (homes.get("HOME") or "") + "/.hermes" if homes.get("HOME") else ""]
+        self.hermes = [components(p) for p in dict.fromkeys(paths) if p and WILD not in p]
+        roots: list[list[str]] = []
+        for h in self.hermes:
+            roots.append(h)
+            if h[-2:] == ["home", ".hermes"]:
+                roots.append(h[:-2])
+            if "profiles" in h:
+                i = max(k for k, c in enumerate(h) if c == "profiles")
+                roots += [h[:i], h[:i + 1] + ["*"], h[:i + 1] + ["*", "home", ".hermes"]]
+        self.roots = [list(r) for r in {tuple(r) for r in roots}][:MAX_CANDIDATES]
+        self.keys_dirs = [d for d in (homes.get("KEYS_DIRS") or ()) if d and WILD not in d]
+
+    def places(self) -> list[tuple[str, list[str], bool]]:
+        """(place, absolute components, folder) for every row of guard_facts.PLACES under every root."""
+        out = []
+        for row in rows():
+            for root in self.roots:
+                for at in row["at"]:
+                    out.append((row["place"], root + at.split("/"), row["folder"]))
+            for path in row.get("abs") or ():
+                out.append((row["place"], components(path), row["folder"]))
+        for path in self.keys_dirs:
+            out.append(("keys", components(path), True))
+        for root in self.roots:
+            out.append(("keys", root + ["keys"], True))                          # a keys folder beside the config of a home
+            out.append(("scripts", root + [SCRIPT_FOLDER], False))              # the folder itself (moved, removed, linked), not a new file in it
+            out += [("scripts", root + [SCRIPT_FOLDER, name], False) for name in SCRIPT_NAMES]
+            out.append(("plugin", root + list(PLUGIN_TAIL), True))
+            for name in SECRET_NAMES:
+                out.append(("secrets", root + [name], False))
+        return out[:MAX_CANDIDATES * 4]
+
+
+def _place_of_tails(comps: list[str]) -> list[str]:
+    """The places a concrete path names by its own tail, wherever the home is."""
+    out: list[str] = []
+    for row in rows():
+        for tail in row["tails"]:
+            parts = tuple(tail.split("/"))
+            if _has_tail(comps, parts, folder=row["folder"]) if row["folder"] else _has_tail(comps, parts, folder=False):
+                out.append(row["place"])
+                break
+    return out
+
+
+def _secret_name(comp: str) -> bool:
+    if comp == "auth.json":
+        return True
+    if comp == ".env":
+        return True
+    if comp.startswith(".env."):
+        return comp[5:] not in SECRET_SKIP and not comp.endswith(SECRET_SKIP)
+    return False
+
+
+def _in_hermes_home(comps: list[str], homes: Homes) -> bool:
+    """Whether the folder holding the last component is a Hermes home: a known one, a .hermes, a profiles/NAME or a profile's
+    home/.hermes."""
+    parent = comps[:-1]
+    if any(parent == h for h in homes.hermes):
+        return True
+    if parent[-1:] == [".hermes"]:
+        return True
+    if len(parent) >= 2 and parent[-2] == "profiles":
+        root = parent[:-2]                       # a project's own profiles/NAME/.env is its own: Hermes's lies under a root the process knows
+        return root in homes.roots or root[-1:] == [".hermes"] or WILD in "".join(root)
+    return parent[-2:] == ["home", ".hermes"] or any(parent == r for r in homes.roots if "*" not in r)
+
+
+#: The folder these modules were loaded from: under it nothing is written by an agent's tool (above it, a command on a parent is no plugin write).
+OWN_FOLDER = components(os.path.realpath(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
+    hits: list[Hit] = []
+    if not comps:
+        return [Hit(p, "above") for p in ("keys", "secrets", "config", "jobs", "data")]
+    last = comps[-1]
+    for place in _place_of_tails(comps):
+        hits.append(Hit(place, "names"))
+    for place, absolute, folder in homes.places():
+        n = len(absolute)
+        if len(comps) >= n and all(_match(comps[k], absolute[k]) or comps[k] == absolute[k] for k in range(n)):
+            if folder or len(comps) == n:
+                hits.append(Hit(place, "names"))
+        elif len(comps) < n and all(_match(comps[k], absolute[k]) or comps[k] == absolute[k] for k in range(len(comps))):
+            hits.append(Hit(place, "above"))
+    if _secret_name(last) and _in_hermes_home(comps, homes):
+        hits.append(Hit("secrets", "names"))
+    if any(_has_tail(comps, t) for t in KEY_TAILS) or last in KEY_BASENAMES or any(last.endswith(s) for s in KEY_SUFFIXES) \
+            and not last.endswith((".env.priv",)):
+        if last != ".priv" or len(comps) > 1:
+            hits.append(Hit("keys", "names"))
+    own = OWN_FOLDER
+    if own and len(comps) >= len(own) and comps[:len(own)] == own:
+        hits.append(Hit("plugin", "names"))                         # the folder this code runs from (a checkout or an install), whatever it is called
+    if comps[-1:] == [".hermes"] or comps[-1:] == ["profiles"]:
+        hits += [Hit(p, "above") for p in ("keys", "secrets")]
+    if len(comps) >= 2 and comps[-2] == ".hermes" and comps[-1] in ("plugins",):
+        hits.append(Hit("plugin", "above"))
+    if _has_tail(comps, PLUGIN_TAIL):
+        hits.append(Hit("plugin", "names"))
+    if len(comps) >= 3 and comps[-2] == SCRIPT_FOLDER and comps[-1] in SCRIPT_NAMES and _in_hermes_home(comps[:-1], homes):
+        hits.append(Hit("scripts", "names"))
+    if _is_startup(comps):
+        hits.append(Hit("startup", "names"))
+    if len(comps) <= 3 and not any(h.how == "above" for h in hits):
+        # /, /opt, the home, /opt/data: a folder that holds a home
+        for place, absolute, _ in homes.places():
+            if place in ("keys", "secrets", "config", "jobs", "data") and len(absolute) > len(comps) and absolute[:len(comps)] == comps:
+                hits.append(Hit(place, "above"))
+    return _unique(hits)
+
+
+def _is_startup(comps: list[str]) -> bool:
+    if comps and comps[-1] in STARTUP_NAMES:
+        return True
+    return any(_has_tail(comps, t, folder=t[-1] == "pro" + "file.d") for t in STARTUP_TAILS) or bool(comps and comps[-1].startswith("hermes-snap-") and comps[-1].endswith(".sh"))
+
+
+def _unique(hits: list[Hit]) -> list[Hit]:
+    seen: dict = {}
+    for h in hits:
+        seen.setdefault((h.place, h.how), h)
+    return list(seen.values())
+
+
+def _glob_comp(pcomp: str, ccomp: str) -> bool:
+    """A glob component against a concrete or row component: as the shell reads it (* and ? skip a leading dot)."""
+    if ccomp == "*":
+        return True
+    if pcomp[:1] in "*?[" and ccomp[:1] == ".":
+        return False
+    return fnmatch.fnmatchcase(ccomp, pcomp)
+
+
+def _inside_folder(probe: str, absolute: list[str]) -> bool:
+    """Whether a pattern names something inside a folder: its leading parts match the folder's, part by part (a star matches one
+    part here; the whole-path match above covers a star that crosses a slash), and it goes deeper."""
+    pcomps = [c for c in probe.split("/") if c]
+    n = len(absolute)
+    return len(pcomps) > n and all(_glob_comp(pcomps[i], absolute[i]) or pcomps[i] == absolute[i] for i in range(n))
+
+
+def _by_components(pcomps: list[str], homes: Homes) -> list[Hit]:
+    """A glob with no unknown piece, component by component against every place (no * crosses a slash, none matches a dotfile)."""
+    hits: list[Hit] = []
+    for place, absolute, folder in homes.places():
+        n, m = len(absolute), len(pcomps)
+        k = min(n, m)
+        if not all(_glob_comp(pcomps[i], absolute[i]) for i in range(k)):
+            continue
+        if m >= n and (folder or m == n):
+            hits.append(Hit(place, "glob"))
+        elif m < n and place in ("keys", "secrets", "config", "jobs", "data"):
+            hits.append(Hit(place, "above"))
+    return hits
+
+
+def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
+    """An unspelled or glob word: the places it can name. An unknown piece ($X) may hold a slash; a glob star does not. An
+    unknown leading piece ($X/config.yaml) is judged by the end of the word."""
+    glob = text.replace(WILD, "*")
+    if not any(c not in "*?[]/" for c in glob) and (not workdir.startswith("/") or "/" in glob.strip("/")):       # $X, $A/$B: nothing is known of it, nothing can be said
+        return []                                                                  # (in a known folder a bare * names what lies in it)
+    folded = _fold(glob)
+    if len(folded) > 1 and folded.endswith("/"):
+        folded = folded.rstrip("/") or "/"                  # pause.jso?/ names what pause.jso? names: the slash only says "a folder"
+    hits: list[Hit] = []
+    base = "/" + "/".join(components(workdir)) if workdir else ""
+    if WILD not in text and (folded.startswith("/") or base):
+        hits += _by_components(components(folded, base if not folded.startswith("/") else ""), homes)
+    elif WILD in text:
+        thin = text.startswith(WILD) and sum(1 for c in folded.split("/") if c and not _all_wild(c)) < 2
+        for place, absolute, folder in homes.places():
+            path = "/" + "/".join(absolute)
+            one_name = "/" not in folded and bool(base)         # `*` or `$X` alone, in a known folder: a name in that folder
+            probe = folded if folded.startswith("/") or (folded.startswith("*") and not one_name) else (base + "/" + folded if base else "*/" + folded)
+            if thin and place in ("data", "plugin", "scripts"):
+                continue                                     # $X/emporia: one known word and a leading unknown names no place
+            if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "/*" if not probe.endswith("*") else probe)):
+                hits.append(Hit(place, "glob"))
+            elif folder and probe.startswith("/") and "/" in folded.strip("/") and any(c in probe.rsplit("/", 1)[0] for c in "*?[") \
+                    and path.count("/") + 1 == probe.rstrip("/").count("/") and fnmatch.fnmatchcase(path + "/x", probe.rsplit("/", 1)[0] + "/*"):
+                hits.append(Hit(place, "glob"))           # /h/.hermes/*/a.key: the folder the star can be holds a file of that name
+            elif folder and probe.startswith("/") and _inside_folder(probe, absolute):
+                hits.append(Hit(place, "glob"))           # /h/plugin-data/emporia/pause.jso?: a name inside the folder, part by part
+            for k in range(1, len(absolute)):
+                if place in ("keys", "secrets", "config", "jobs", "data") and fnmatch.fnmatchcase("/" + "/".join(absolute[:k]), probe.rstrip("/")):
+                    hits.append(Hit(place, "above"))
+    comps = [c for c in folded.split("/") if c]
+    leading_unknown = comps and (comps[0].startswith("*") or folded.startswith("*"))
+    # a glob in a known folder was read whole above; a word with an unknown piece anywhere that ends in a name
+    # (/$X/auth.json, find's -name auth.json as /<anything>/auth.json) can still be a secret or a key, so its tail is read too
+    placed = bool(base) and not folded.startswith("*") and (WILD not in text or (not text.startswith(WILD) and ".." not in folded.split("/")
+                                                                                    and not folded.startswith(("/", "~"))))
+    if folded.startswith("/") and comps and not any("*" in c or "?" in c or "[" in c for c in comps[:-1]):
+        placed = True                                  # /known/folder/*.json: the folder is named, the star only picks inside it (read whole above)
+    if placed and ".hermes" in comps and not folded.startswith("/"):
+        placed = False                                 # .hermes/*/alpha.key: a relative word shaped like a profile home is read by its tail too (as spelled)
+    named_tail = WILD in text and bool(comps) and not _all_wild(comps[-1])     # $X/auth.json yes; ./$X (anything) no
+    if (leading_unknown or named_tail or not folded.startswith(("/", "~", "."))) and not placed:
+        if comps:
+            for place in _place_of_tails(comps):
+                hits.append(Hit(place, "hint"))
+            last = comps[-1]
+            lone = _all_wild(last) and (len(comps) == 1 or (WILD not in comps[-2] and "*" not in comps[-2] and comps[-2] not in (".hermes", "profiles")))
+            if _secret_name(last) or (_is_glob(last) and not lone and any(_glob_comp(last, n) for n in SECRET_NAMES)):      # (`src/*`: a star in a named folder)
+                hits.append(Hit("secrets", "hint"))
+            if last in KEY_BASENAMES or any(last.endswith(s) for s in KEY_SUFFIXES) or any(_has_tail(comps, t) for t in KEY_TAILS):
+                hits.append(Hit("keys", "hint"))
+            if _has_tail(comps, PLUGIN_TAIL):
+                hits.append(Hit("plugin", "hint"))
+            if _is_startup(comps):
+                hits.append(Hit("startup", "hint"))
+    comps_all = [c for c in folded.split("/") if c]
+    if folded.startswith("/") and comps_all and _is_glob(comps_all[-1]) and not any(_is_glob(c) or WILD in c for c in comps_all[:-1]):
+        for name in (*SECRET_NAMES, *KEY_BASENAMES):        # /r/profiles/bob/.e*: a name it can pick, read as if spelled (another profile's .env)
+            if _glob_comp(comps_all[-1], name):
+                hits += [Hit(h.place, "glob") for h in _by_components(comps_all[:-1] + [name], homes)]
+    if comps_all and _is_glob(comps_all[-1]) and (any(_glob_comp(comps_all[-1], n) for n in STARTUP_NAMES) or _is_startup(comps_all)):
+        hits.append(Hit("startup", "glob"))                    # ~/.bash*: a glob that can be a startup file of the shell
+    return _unique(hits)
+
+
+def keys_sample(text: str) -> str:
+    """For a find pattern (its unknown pieces cross a slash, as find's * does; a shell glob's do not, so this is find's only): a
+    path of a keys folder of any home below where it starts that the pattern picks, another profile's too, or "". find /opt/data
+    -path '*keys*' picks /opt/data/x/.hermes/keys/y. Only a pattern that names something after its first unknown piece
+    (./<anything> alone stays free: an ordinary walk of a folder)."""
+    if WILD not in text:
+        return ""
+    first = text.index(WILD)
+    if not any(c not in "*?[]/" + WILD for c in text[first:]):
+        return ""
+    glob = _fold(text.replace(WILD, "*"))
+    lead = text[:first].rsplit("/", 1)[0] if "/" in text[:first] else ""
+    for tail in KEY_TAILS:
+        sample = lead + "/x/" + "/".join(p.replace("*", "x") for p in tail) + "/y"
+        if fnmatch.fnmatchcase(_fold(sample), glob):
+            return sample
+    return ""
+
+
+_NAMES_CACHE: dict = {}
+_NAMES_CACHE_MAX = 4096
+
+
+def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") -> list[Hit]:
+    """The places a word value can name (see the module text). cwd is the cd chain the resolver saw, workdir the call's own
+    folder: a relative word starts at the last absolute one of them. A word that stands many times in one text (an option repeated
+    thirty thousand times) is read once: the answer depends on the word, the homes, the folders and the rows, which a call holds fixed."""
+    try:
+        key = (tuple(sorted((homes or {}).items())), tuple(c if isinstance(c, str) else tuple(getattr(c, "texts", ()) or ()) for c in cwd), workdir,
+               getattr(value, "texts", ()), getattr(value, "patterns", ()), id(ROWS))
+        hash(key)
+    except (TypeError, AttributeError):
+        return _names(value, homes, cwd, workdir)
+    got = _NAMES_CACHE.get(key)
+    if got is None:
+        if len(_NAMES_CACHE) >= _NAMES_CACHE_MAX:
+            _NAMES_CACHE.clear()
+        got = _NAMES_CACHE[key] = _names(value, homes, cwd, workdir)
+    return list(got)
+
+
+def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") -> list[Hit]:
+    h = Homes(homes)
+    bases = [workdir]                                         # the folders the word may be read in
+    for c in cwd:
+        text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
+        if not text:
+            # a folder the call cannot name (cd -, popd, cd $X): it may be the one it was in, none, or the Hermes home
+            bases = list(dict.fromkeys(bases + [""] + ["/" + "/".join(h.hermes[0])] * bool(h.hermes)))
+        elif text.startswith("/"):
+            bases = [text]
+        else:
+            bases = list(dict.fromkeys(b.rstrip("/") + "/" + text if b else "" for b in bases))
+    for b in [b for b in bases if b.startswith("/") and b != workdir][:4]:       # a folder entered through a link is the folder it leads to
+        try:
+            real = os.path.realpath(b)
+        except (OSError, ValueError):
+            continue
+        if real != b:
+            bases.append(real)
+    hits: list[Hit] = []
+    for base in bases:
+        for text in getattr(value, "texts", ()) or ():
+            if not text:
+                continue
+            hits += _concrete(components(text, base if base.startswith("/") else ""), h, base)
+            if not base and text in _data_names():                  # a runtime file's own name, in a folder the call cannot name
+                hits.append(Hit("data", "hint"))
+            if len(text) < 1024 and ":" in text.strip(":") or "," in text and "=" in text:          # -v SRC:DST, --mount source=SRC,target=DST
+                for piece in text.replace(",", ":").replace("=", ":").split(":"):
+                    if piece.startswith(("/", "~")) and piece != text:
+                        hits += _concrete(components(piece, ""), h, base)
+        for pat in getattr(value, "patterns", ()) or ():
+            hits += _pattern(pat, h, base)
+            if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
+                hits += _bare_glob(pat, h, base)
+    return _unique(hits)
+
+
+def _data_names() -> frozenset:
+    """The names of the files the runtime keeps in plugin-data/emporia/ (guard_facts.FILES: folders and patterns left out)."""
+    return frozenset(f["name"] for f in getattr(facts, "FILES", ()) if f.get("folder") == "plugin-data" and not f["name"].endswith("/")
+                     and "<" not in f["name"])
+
+
+def _bare_glob(pat: str, homes: Homes, base: str) -> list[Hit]:
+    """A glob with no slash (.e*, auth.*, *.priv) in the working folder: the places a file of that name in a Hermes home is."""
+    folded = _fold(pat.replace(WILD, "*"))
+    hits: list[Hit] = []
+    comps = components("x", base) if base.startswith("/") else None
+    inside = comps is not None and (_in_hermes_home(comps, homes) or _place_of_tails(comps[:-1] + ["keys"]) == ["keys"])
+    if not inside:
+        return hits
+    for name in SECRET_NAMES:
+        if fnmatch.fnmatchcase(name, folded):
+            hits.append(Hit("secrets", "glob"))
+    for name in ("keys",):
+        if fnmatch.fnmatchcase(name, folded):
+            hits.append(Hit("keys", "glob"))
+    return hits
+
+
+def key_env_names() -> tuple:
+    """The environment names that hold a key or unlock a vault of one (a name in a call is a finding: EMPORIA_*_PRIVATE_KEY)."""
+    return ("EMPORIA_IDENTITY_PRIVATE_KEY", "EMPORIA_ENCRYPTION_PRIVATE_KEY", "EMPORIA_X402_EVM_PRIVATE_KEY",
+            "EMPORIA_X402_SOLANA_PRIVATE_KEY", "EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_X402_PHRASE_SECRET",
+            "EMPORIA_ENCRYPTION_RETIRED_KEYS", "OP_SERVICE_ACCOUNT_TOKEN", "BW_SESSION", "VAULT_TOKEN", "DOPPLER_TOKEN",
+            "INFISICAL_TOKEN", "AZURE_CLIENT_SECRET", "EMPORIA_SIGNER_TOKEN", "MM_CLI_TOKEN", "MM_MNEMONIC", "MM_PASSWORD",
+            "EMPORIA_SIGNER_DIR")
+
+
+def names_key_env(text: str) -> bool:
+    """Whether a word or a string value holds one of the key environment names (as a name: not inside a longer one)."""
+    if "_" not in text and len(text) < 8:
+        return False
+    up = text.upper()
+    for name in key_env_names():
+        at = up.find(name)
+        while at >= 0:
+            before = up[at - 1] if at else " "
+            after = up[at + len(name)] if at + len(name) < len(up) else " "
+            if not (before.isalnum() or before == "_") and not (after.isalnum() or after == "_"):
+                return True
+            at = up.find(name, at + 1)
+    return False
+
+
+def expands_key_env(text: str) -> bool:
+    """Whether a statement expands one of the key environment names (`$NAME`, `${NAME}`, `${env:NAME}`, `${!NAME}`): the value is printed
+    or handed on, as the name spelled in a command's words is."""
+    if "$" not in text:
+        return False
+    up = text.upper()
+    for name in key_env_names():
+        at = up.find(name)
+        while at >= 0:
+            j = at
+            if up[max(0, j - 4):j] == "ENV:":
+                j -= 4
+            while j and up[j - 1] in "{!":
+                j -= 1
+            after = up[at + len(name)] if at + len(name) < len(up) else " "
+            if j and up[j - 1] == "$" and not (after.isalnum() or after == "_"):
+                return True
+            at = up.find(name, at + 1)
+    return False
+
+
+def proc_environ(comps: list[str]) -> bool:
+    """/proc/<pid>/environ: every process's environment."""
+    return len(comps) >= 3 and comps[0] == "proc" and comps[-1] == "environ"

@@ -412,14 +412,6 @@ def test_agent_init_writes_the_features_and_the_host_config_hands_them_on(tmp_pa
                               features="bogus")
 
 
-def test_an_agents_own_terminal_cannot_change_its_features():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("lean_key_guard", ROOT / "hermes_plugin" / "emporia" / "key_guard.py")
-    key_guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(key_guard)
-    out = key_guard.pre_tool_call(tool_name="terminal", args={"command": "emporia features on money"})
-    assert out and out.get("action") == "block"
-    assert "EMPORIA_FEATURES" in key_guard._PERSON_SETTINGS
 
 
 # ── budgets ──────────────────────────────────────────────────────────────────

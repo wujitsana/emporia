@@ -47,7 +47,3 @@ def test_the_active_profiles_own_keys_folder_is_guarded(alpha):
     assert out.get("action") == "block"
 
 
-def test_the_home_variable_is_the_active_profiles(alpha):
-    shape = load_plugin_module("key_guard_shape", "emporia_active_shape_{name}")
-    homes, _roots = shape._homes()
-    assert str(alpha.home) in homes and str(alpha.other) not in homes

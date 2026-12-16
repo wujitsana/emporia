@@ -6,7 +6,7 @@
 
 The corpus is data once written: tests read the files, and a new guard test string or row that is not in them fails
 `tests/test_guard_corpus.py`, so the person reviewing a change sees the new rows in the diff. Rewriting the corpus
-means the baselines (`scripts/build_guard_baseline.py`) are recorded again for the new rows.
+means the oracle (`scripts/guard_oracle.py`) is recorded again for the new rows.
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def build(base: Path) -> dict[str, list[dict]]:
     add("w15", "w15", "plain", [(n, t, a, "") for n, t, a in w15.non_literal_calls() + w15.variable_calls() + w15.command_word_calls()],
         refuse)
     # A quoted word that is no Hermes command (`hermes 'ba*'`) is no call of the backup command, and the command policy
-    # (hermes_policy) asks about a `hermes` word it has no row for: these three are listed in changes-allow.jsonl.
+    # (hermes_policy) asks about a `hermes` word it has no row for: these three are listed in `tests/corpus/guard/classes.json`.
     asks = ("free|hermes 'ba*'", 'free|hermes "{backup,}"', "free|hermes '$x'")
     add("w15", "w15free", "plain", [(n, t, a, "") for n, t, a in w15.free_calls()],
         lambda r: "ASK" if r[0] in asks else "ALLOW")

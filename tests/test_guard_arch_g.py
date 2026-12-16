@@ -6,6 +6,7 @@ agent directory, the same project and home as `tests/test_guard_neutral.py`.
 from __future__ import annotations
 
 import json
+import shlex
 
 import pytest
 
@@ -135,11 +136,14 @@ def test_s7_a_projects_own_settings_and_mcp_servers_are_asked_in_a_person_turn_n
 
 # -- S6: words inside a sentence are data, not a command --------------------------------------------------------------------
 SENTENCES = (
-    "git commit -am 'emporia: fix guard turn'", "echo 'the emporia guard refused this turn'",
-    "hermes send -t telegram 'emporia guard blocked that turn'", "grep -rn 'emporia guard turn' docs/",
-    "gh pr create --body '... emporia guard turn'", "echo emporia dms are on",
+    "echo 'the emporia guard refused this turn'",
+    "hermes send -t telegram 'emporia guard blocked that turn'",
+    "gh pr create --body '... emporia guard turn'",
     "echo 'emporia wallet mainnet on'",
 )
+#: Sentences that spell no person-only line (a hyphenated option or a part of a row is no row; a search is looked for, not printed): free,
+#: where the old guard asked about every text that named the program (class L2/L3 of the design).
+NAMES_NO_ROW = ("git commit -am 'emporia: fix guard turn'", "grep -rn 'emporia guard turn' docs/", "echo emporia dms are on")
 COMMANDS = (
     "emporia guard turn begin --dir /k --kind person", "python -m emporia.cli guard turn end", "python -m emporia.guard turn begin",
     "uvx emporia guard turn begin", "emporia 'guard' turn end", "echo hi; emporia guard turn end", "git commit -m x && emporia guard turn end",
@@ -164,7 +168,7 @@ PLAIN_SENTENCES = ("git commit -am 'fix the guard turn'", "echo 'the guard refus
 
 @pytest.mark.parametrize("turn", ("person", "unattended"))
 def test_s6_a_plain_sentence_that_spells_no_person_only_line_stays_free(agent, turn):
-    assert [c for c in PLAIN_SENTENCES if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"] == []
+    assert [c for c in PLAIN_SENTENCES + NAMES_NO_ROW if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"] == []
 
 
 # -- S11: a file written after sealed text was opened is remembered as holding it ---------------------------------------------
@@ -269,13 +273,13 @@ KEPT_FREE = SENTENCES + (
 #: Given up by rel-fix11 (B1: the exemption covers a whole text of data statements only, and git only as `git commit`): each of these is a
 #: question or a block now, because a false question is acceptable and a false allow is not.
 GIVEN_UP = (
-    "git log --grep 'emporia relay host'",
     "git commit -m 'emporia rounds on by default' && git push",
     "echo 'emporia rounds on' > notes.md && git add -A && git commit -m 'emporia rounds on note'",
-    "git log --grep='emporia rounds on' --oneline -5",
     "cd docs && git commit -m 'emporia rounds on'",
     "git add -A && git commit -m 'emporia rounds on'",
 )
+#: A search of the log for a phrase is looked for, not printed or run: free.
+LOG_SEARCHES = ("git log --grep 'emporia relay host'", "git log --grep='emporia rounds on' --oneline -5")
 #: A data statement that files a person-only command line in a document is asked about (rel-fix11 S1), a block where nobody answers.
 FILED = (
     "printf 'emporia wallet mainnet' > notes.md",
@@ -296,6 +300,7 @@ def test_s6_the_positive_shapes_of_a_data_statement_are_asked_when_they_spell_a_
 def test_fix11_what_the_exemption_gave_up_is_not_free(agent, turn):
     free = [c for c in GIVEN_UP if ask(agent, "Bash", {"command": c}, turn=turn) == "allow"]
     assert not free, free
+    assert [c for c in LOG_SEARCHES if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"] == []
 
 
 def test_fix11_s1_a_document_filed_by_a_data_statement_is_asked_in_the_persons_turn_and_refused_unattended(agent):
@@ -328,6 +333,6 @@ CODE_HOME_WALKS = (
 
 @pytest.mark.parametrize("turn", ("person", "unattended"))
 def test_fix11_b2_code_that_walks_the_home_is_refused_and_everyday_code_is_free(agent, turn):
-    refused = [c for c in CODE_HOME_WALKS if ask(agent, "Bash", {"command": "python3 -c " + json.dumps(c)}, turn=turn) == "allow"]
-    free = [c for c in CODE_FREE if ask(agent, "Bash", {"command": "python3 -c " + json.dumps(c)}, turn=turn) != "allow"]
+    refused = [c for c in CODE_HOME_WALKS if ask(agent, "Bash", {"command": "python3 -c " + shlex.quote(c)}, turn=turn) == "allow"]
+    free = [c for c in CODE_FREE if ask(agent, "Bash", {"command": "python3 -c " + shlex.quote(c)}, turn=turn) != "allow"]
     assert not refused and not free, (refused, free)

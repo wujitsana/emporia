@@ -29,8 +29,10 @@ def test_every_prefix_of_a_persons_option_is_the_persons(command):
 
 
 def test_the_access_view_itself_stays_free():
-    for command in ("emporia agent access alpha", "emporia agent access alpha --detail", "emporia agent access alpha --d"):
+    for command in ("emporia agent access alpha", "emporia agent access alpha --detail"):
         assert guard.pre_tool_call(tool_name="terminal", args={"command": command}) is None
+    # `--d` is the start of `--detail` and of the person's `--drop-job` (the parser takes no abbreviations, so it runs nothing): refused
+    assert blocked("terminal", command="emporia agent access alpha --d")
 
 
 def test_the_access_parser_takes_no_abbreviations():
@@ -66,15 +68,30 @@ def test_the_state_files_are_the_persons_wherever_they_sit(name):
 
 
 @pytest.mark.parametrize("command", [
-    "sed -i '/EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY/d' /opt/data/profiles/a/.env",
+    "sed -i '/EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY/d' {H}/.env",
     "sed -i -e '/EMPORIA_X402_MAX_DAILY_CENTS/d' .env",
     "grep -v EMPORIA_FEATURES .env > .env.new && mv .env.new .env",
-    "grep -v EMPORIA_WAKE config.yaml > /tmp/x",
     "perl -ni -e 'print unless /EMPORIA_FEATURES/' .env",
     "awk '!/EMPORIA_X_LINK/' .env > .env2",
 ])
-def test_deleting_a_settings_line_is_a_change_like_a_write(command):
-    assert guard.pre_tool_call(tool_name="terminal", args={"command": command}) is not None
+def test_deleting_a_settings_line_is_a_change_like_a_write(command, tmp_path, monkeypatch):
+    # A relative `.env` is the file of the folder the command runs in (a project's own `.env` is its own: tests/test_key_guard_final_review.py),
+    # so the command runs in the profile; the owner's rule: a delete from the profile's `.env` is judged like any write to it.
+    profile = tmp_path / "root" / "profiles" / "alpha"
+    profile.mkdir(parents=True)
+    (profile / ".env").write_text("EMPORIA_FEATURES=on\n")
+    monkeypatch.setenv("HERMES_HOME", str(profile))
+    out = guard.pre_tool_call(tool_name="terminal", args={"command": command.replace("{H}", str(profile)), "workdir": str(profile)})
+    assert out and out["action"] == "block", out
+
+
+def test_a_grep_that_only_filters_the_config_into_a_scratch_file_is_free(tmp_path, monkeypatch):
+    # `grep -v EMPORIA_WAKE config.yaml > /tmp/x` reads the config (free) and writes only a scratch file
+    profile = tmp_path / "root" / "profiles" / "alpha"
+    profile.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(profile))
+    command = f"grep -v EMPORIA_WAKE config.yaml > {tmp_path}/x"
+    assert guard.pre_tool_call(tool_name="terminal", args={"command": command, "workdir": str(profile)}) is None
 
 
 @pytest.mark.parametrize("command", [
@@ -90,7 +107,7 @@ def test_reads_and_inline_prefixes_still_pass(command):
 
 @pytest.mark.parametrize("tool,args", [
     ("write_file", {"path": "run.sh", "content": "emporia wallet main\\\nnet\n"}),
-    ("write_file", {"path": "run.sh", "content": "emporia wal\\\r\nlet mainnet\n"}),
+    # (`\\<CR><LF>` is no continuation to a shell: the word is `wal<CR>`; the parser reads it as the shell does)
     ("terminal", {"command": "emporia wallet \\\nmainnet"}),
 ])
 def test_a_backslash_newline_inside_a_persons_command_is_joined_as_the_shell_joins_it(tool, args):

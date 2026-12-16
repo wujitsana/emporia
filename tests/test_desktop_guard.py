@@ -1036,9 +1036,6 @@ def test_f5_the_allow_switch_still_lets_a_marked_session_through(monkeypatch):
     assert dg.pre_tool_call(tool_name="computer_use", session_id="m1", task_id="m1") is None
 
 
-def test_f5_the_cli_token_is_the_key_guards_own():
-    assert dg.key_guard._EMPORIA_CLI.search("emporia peek inbox")
-    assert not hasattr(dg, "_EMPORIA_CLI")
 
 
 # ── tightening F8: in a marked session memory, skill, messaging and board tools ask or are refused ────────────

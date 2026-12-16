@@ -250,7 +250,7 @@ def guard(config):
 ])
 def test_a_terminal_change_of_a_cron_key_is_the_persons(guard, command):
     out = guard.pre_tool_call("terminal", {"command": command}) or {}
-    assert out.get("action") == "block" and out["message"] in (guard.PERSON_SETTING, guard._hermes.CONFIG_EDITOR), out
+    assert out.get("action") == "block" and out["message"] in (guard.PERSON_SETTING, guard.CONFIG_EDITOR), out
 
 
 def test_a_file_edit_of_a_cron_key_is_the_persons(guard, config):

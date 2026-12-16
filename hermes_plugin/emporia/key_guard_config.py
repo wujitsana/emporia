@@ -7,7 +7,7 @@ is judged by what the file would *be*: the current file is read (Hermes's config
 is applied in memory, both are parsed with a safe YAML loader (ruamel.yaml, else PyYAML), and the call is refused when Emporia's server entry or its
 place in the plugin lists differs. The same changes by a terminal command (`sed -i`, `yq -i`, `tee`, a redirect, a
 python snippet that writes the file) are refused when the statement names a config.yaml and `mcp_servers`, `emporia`
-or `enabled`. A speed bump, as the CLI form is (`key_guard_hermes.mcp_cli`): a path built at run time is not read.
+or `enabled`. A speed bump, as the CLI form is (`guard_connections`): a path built at run time is not read.
 
 Fail closed, for a Hermes profile's config.yaml only: an edit whose result cannot be computed (a hunk that matches
 nowhere, an addition with no anchor, a tool shape not known here, neither ruamel.yaml nor PyYAML) or cannot be parsed while the current
@@ -445,7 +445,7 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
               paths: list[str] | None = None) -> dict | None:
     """The block for a file-write tool whose result changes Emporia's entries (`blocked`) or the person's own keys
     (`person`, default `blocked`) in a config.yaml, else None. `paths`: the tool's path arguments under any name
-    (`key_guard_shape.paths_of`: `filename`, `destination`, `paths`, nested ones); by default `path` and `file_path`."""
+    (`guard_judge.paths_of`: `filename`, `destination`, `paths`, nested ones); by default `path` and `file_path`."""
     person = person or blocked
     if tool_name not in file_tools:
         return None
@@ -453,12 +453,16 @@ def file_edit(tool_name: str, args: dict, workdir: str, file_tools, blocked: dic
     paths = _own_paths(args) if paths is None else list(paths)
     try:
         effects = []
+        patch = args.get("patch")
+        v4a = isinstance(patch, str) and "***" in patch
+        own = set(_own_paths(args))
         for path in paths:
+            if v4a and path not in own:
+                continue                                 # a path the v4a patch names is read with its hunks below
             real = _real(path, workdir)
             if _NAME.search(path.strip()) or _NAME.search(real):     # by its name, or where a link leads
                 effects.append((real, _simple(args, real)))
-        patch = args.get("patch")
-        if isinstance(patch, str) and "***" in patch:
+        if v4a:
             effects += list(_v4a(patch, workdir))
         elif isinstance(patch, str) and patch.strip() and any(_NAME.search(p.strip()) or _NAME.search(_real(p, workdir))
                                                                for p in paths):

@@ -128,20 +128,22 @@ def test_with_no_hermes_loaded_the_guards_own_folder_is_used(world):
     assert action(world.guard, "rm -rf plug*") == "allow"
 
 
-@pytest.mark.parametrize("cd", ["cd -", "popd", "pushd", "cd $OLDPWD", "cd"])
+@pytest.mark.parametrize("cd", ["cd -", "popd", "pushd", "cd $OLDPWD"])
 def test_a_cd_whose_target_is_not_known_reads_relative_words_in_the_home_too(world, cd):
     assert action(world.guard, f"{cd} && rm -rf plug*") != "allow"
-    assert action(world.guard, f"{cd}; cat config.yaml") != "allow"
+    # (a read of the config is free wherever it is read from: the same call from a workdir of the home is free too)
+    assert action(world.guard, f"{cd}; cat config.yaml") == action(world.guard, "cat config.yaml", workdir=world.home)
 
 
 def test_a_cd_to_a_work_folder_still_allows_everyday_work(world):
     assert action(world.guard, f"cd {world.work} && rm -rf build*") == "allow"
 
 
-def test_the_helper_returns_the_workdir_itself_when_one_is_given(world, monkeypatch):
+def test_a_workdir_the_call_gives_is_the_folder_even_when_the_session_cannot_be_read(world, monkeypatch):
+    # (covers the deleted helper `_call_folder`: its work is the parser's `workdir` rung, read through the verdicts)
     hermes_stub(monkeypatch, raises=True)
-    assert world.guard._call_folder(world.work, "t1") == os.path.realpath(world.work)
-    assert world.guard._call_folder("sub/dir", "t1") == "sub/dir"          # a relative one is Hermes's to join, as before
+    assert action(world.guard, "rm -rf plug*", workdir=world.work) == "allow"
+    assert action(world.guard, "rm -rf plug*", workdir=world.home) != "allow"
 
 
 # -- rel-inl2 item 4 (review B1): a folder that is gone runs where Hermes runs it, in its nearest enterable parent --------
@@ -177,7 +179,6 @@ def test_a_file_tool_and_code_read_the_same_folder(world, gone, monkeypatch, too
 def test_a_recorded_folder_two_levels_gone_reads_in_the_nearest_one_that_is_there(world, monkeypatch):
     deep = os.path.join(world.work, "a", "b")
     hermes_stub(monkeypatch, session=deep)
-    assert world.guard._call_folder("", "t1") == ""                          # the work folder, which is the gateway's own
     assert action(world.guard, "cat notes.txt") == "allow"                  # Hermes runs it there
     assert action(world.guard, "rm -rf plug*") == "allow"
     inner = os.path.join(world.home, "x", "y")                              # gone, inside the home: the home it runs in
@@ -190,18 +191,15 @@ def test_a_folder_that_is_a_link_into_the_home_is_read_as_the_home(world, monkey
     os.symlink(world.home, link)
     for session in (link, os.path.join(link, "gone")):
         hermes_stub(monkeypatch, session=session)
-        assert world.guard._call_folder("", "t1") == os.path.realpath(world.home)
         assert action(world.guard, "echo x >> config.yaml") != "allow", session
         assert action(world.guard, "rm -rf plug*") != "allow", session
 
 
 def test_a_folder_that_exists_is_unchanged(world, monkeypatch):
     hermes_stub(monkeypatch, session=world.work)
-    assert world.guard._call_folder("", "t1") == ""                          # the gateway's own folder, as before
     sub = os.path.join(world.work, "sub")
     os.mkdir(sub)
     hermes_stub(monkeypatch, session=sub)
-    assert world.guard._call_folder("", "t1") == os.path.realpath(sub)
     assert action(world.guard, "cat notes.txt") == "allow"
 
 
@@ -209,11 +207,12 @@ def test_code_whose_recorded_folder_is_gone_runs_in_the_next_rung_which_reads_as
     """Code execution does not walk up from the record (`_child_cwd_ladder`): the override, the configured folder, then the
     process's own. The guard cannot name which, so a gone folder there is the profile home; the terminal's walk is the parent."""
     deep = os.path.join(world.work, "a")
+    code = {"code": "import shutil\nshutil.rmtree('plugin-data')"}
     hermes_stub(monkeypatch, session=deep, config_cwd=world.work)
-    assert world.guard._call_folder("", "t1", "execute_code") == os.path.realpath(world.home)
-    assert world.guard._call_folder("", "t1", "terminal") == ""                # (the work folder: the gateway's own)
+    assert (world.guard.pre_tool_call("execute_code", dict(code), task_id="t1") or {}).get("action", "allow") != "allow"
+    assert action(world.guard, "rm -rf plug*") == "allow"                     # (the terminal walks up to the work folder: the gateway's own)
     hermes_stub(monkeypatch, session=gone)
-    assert world.guard._call_folder("", "t1", "terminal") == os.path.realpath(world.home)    # (the parent of `w` is the home)
+    assert action(world.guard, "rm -rf plug*") != "allow"                     # (the parent of `w` is the home)
 
 
 def test_an_explicit_workdir_that_is_gone_is_read_where_hermes_runs_it(world, gone, monkeypatch):

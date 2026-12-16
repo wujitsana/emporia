@@ -1,0 +1,795 @@
+"""The whole pipeline of the key guard: one tool call in, one answer out (design sections 1.1 and 2.2).
+
+judge(tool, args) turns a call into texts by the shape of the tool (this is the only place that knows tool shapes), reads each text
+with the one parser (guard_calls), lets every rule module look at what was read, and hands every finding to verdict.combine, the only
+place an answer is made. No rule here returns an answer and none sees another rule's findings.
+
+    terminal command/cmd/argv       a shell text (run; live on a terminal)
+    execute_code code/script        Python
+    process data/input              typed into a running process: a shell text (live) and Python when it parses
+    file tools, skill_manage        the target path (path rules), then the written body by the file's kind (guard_files)
+    any other value                 a path word (read for a reader tool, written for any other), a command line under an odd name is read
+    manage_connections, setup_mcp   structured (guard_connections)
+    the job tool                    structured (guard_settings.jobs_tool_rule)
+
+Self-contained (the sibling modules only).
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+from urllib.parse import unquote
+import shlex
+import warnings
+
+try:
+    from . import _common as common
+    from . import guard_calls as gc
+    from . import guard_connections as gcn
+    from . import guard_facts as facts
+    from . import guard_files as gf
+    from . import guard_paths as gp
+    from . import guard_programs as progs
+    from . import guard_rules as gr
+    from . import guard_settings as gs
+    from . import key_guard_config as config
+    from . import shell_ast as sa
+    from . import shell_words as sw
+    from . import verdict as v
+except ImportError:                                           # loaded as bare files (the key guard's own loader)
+    import importlib.util
+    import pathlib
+    import sys
+
+    def _sibling(name: str):
+        if name in sys.modules:
+            return sys.modules[name]
+        path = pathlib.Path(__file__).with_name(name + ".py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+    common, gc, gcn, facts, gf, gp = (_sibling(n) for n in ("_common", "guard_calls", "guard_connections", "guard_facts", "guard_files", "guard_paths"))
+    progs, gr, gs, config, sa, sw, v = (_sibling(n) for n in ("guard_programs", "guard_rules", "guard_settings", "key_guard_config",
+                                                              "shell_ast", "shell_words", "verdict"))
+
+BLOCK, ASK = v.BLOCK, v.ASK
+FILE_WRITE_TOOLS, PROCESS_TOOLS = common.FILE_WRITE_TOOLS, common.PROCESS_TOOLS
+SHELL_KEYS = frozenset({"command", "cmd", "argv"})
+CODE_KEYS = frozenset({"code", "script"})
+CWD_KEYS = frozenset({"workdir", "cwd"})
+PROCESS_KEYS = ("data", "input")
+CONTENT_KEYS = frozenset({"content", "text", "new_string", "new_str", "old_string", "old_str", "file_text", "patch", "data",
+                          "input", "body", "message", "description", "title", "prompt", "query", "pattern", "regex"})
+WRITE_ARGS = ("content", "text", "new_string", "new_str", "file_text", "file_content", "patch")
+READ_ARGS = frozenset(("command", "cmd", "path", "file_path", "paths", "code", "script", "pattern", "glob", "directory", "dir", "target", "query"))
+MAX_VALUES = 2048              # argument values of one tool call read one by one
+MAX_ARG_DEPTH = 8              # maps and lists of a tool call read one by one; what lies deeper is unread
+MAX_PATH = 4096                # characters of a value read as one path
+MAX_LINKS = 128                # paths followed through links for one call
+MAX_PATHS = 8                  # file paths of one write whose body is judged
+DEEP = "\x00deep"
+
+#: Hermes's own file-reading tools and the reading tools of the reference filesystem MCP server under the name Hermes gives them. A tool
+#: is a reader only by its exact name: a name pattern let a "reader" with an output argument through (review S-4).
+READ_TOOLS = frozenset({"read_file", "search_files"} | {"mcp__filesystem__" + name for name in (
+    "read_file", "read_text_file", "read_media_file", "read_multiple_files", "list_directory",
+    "list_directory_with_sizes", "directory_tree", "search_files", "get_file_info", "list_allowed_directories")})
+#: Tools of READ_TOOLS that list names and never contents: they may be aimed at a folder holding the keys.
+NAMES_ONLY_TOOLS = frozenset("mcp__filesystem__" + name for name in (
+    "list_directory", "list_directory_with_sizes", "directory_tree", "get_file_info", "list_allowed_directories"))
+#: Hermes's own tools whose arguments are text for a person or a model, not paths: a value of theirs with a blank in it is prose. A
+#: single word is still read as a path, and a MEDIA: path in it as a file sent.
+TEXT_TOOLS = frozenset(("memory", "send_message", "clarify", "delegate_task", "todo"))
+_MEDIA = re.compile(r"MEDIA:\s*(`[^`\n]+`|\"[^\"\n]+\"|'[^'\n]+'|\S+)", re.I)
+_MEDIA_QUOTES = "`\"'"
+_PROSE_EDGE = "`\"'*_,;:()[]{}<>"
+MAX_MEDIA_TAGS = 64
+
+_INTERPRETERS = frozenset(("python ipython pypy node nodejs deno bun ruby irb perl php lua rscript julia osascript tclsh groovy jshell awk gawk "
+                           "mawk nawk sh bash zsh dash ksh fish eval").split())
+_COMMANDS = frozenset(("rm mv cp ln touch mkdir rmdir chmod chown chgrp dd tee truncate shred unlink install patch rsync scp curl wget git tar "
+                       "zip unzip gzip gunzip bzip2 xz make su" "do doas env nohup xargs exec command builtin source eval cd pushd popd export "
+                       "unset set rclone sqlite3 vi vim nano ed ex emacs pip pip3 npm npx yarn uv hermes").split()) | frozenset(progs.READERS) | _INTERPRETERS
+_RESCAN = re.compile(r"[\s;|&()<>'\"" + sa.TICK + "]")
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
+_VERSIONED = re.compile(r"[\d.]+$")
+_KEEPS_START = frozenset(("if", "then", "else", "elif", "do", "while", "until", "!", "{", "(", "time", "command", "builtin", "exec"))
+
+_PATCH_PATHS = re.compile(r"\*\*\*\s*+(?:Update|Add|Delete|Move\s+to|Move\s+File)"
+                          r"\s*+(?::?+\s*+(?:File:)?+\s*+(?=[^\n])|:?+\s*+(?=File:\n*\Z)|(?=:\n*\Z))([^\n]+)", re.I)
+_TEMPLATES_DIR = re.compile(r"\bplugin-data/emporia/templates\b")
+_KEY_SPOTS = (".hermes/keys", ".emporia-signer", "/.metamask", ".env-backups", "plugin-data/emporia/console", "emporia-console")
+
+
+# -- the one argument walker -------------------------------------------------------------------------------------------------
+def _dump(args) -> str:
+    try:
+        return json.dumps(args, ensure_ascii=False, default=str)
+    except (ValueError, RecursionError, TypeError):
+        return ""
+
+
+def _command_texts(value):
+    """A command argument's texts: a string, or a list of words (`cmd: ["rm", "x"]`) as the one line it runs as."""
+    if isinstance(value, (list, tuple)) and value and all(isinstance(x, str) for x in value):
+        yield " ".join(shlex.quote(x) for x in value)
+    else:
+        for _, text in _values(value):
+            yield text
+
+
+def _values(args, depth: int = 0, key: str = ""):
+    """(argument name, value) of every string a tool call carries, at any depth (the name is the nearest map key)."""
+    if isinstance(args, str):
+        yield key, args
+    elif depth > MAX_ARG_DEPTH:
+        yield DEEP, _dump(args)
+    elif isinstance(args, dict):
+        for k, x in args.items():
+            yield from _values(x, depth + 1, str(k))
+    elif isinstance(args, (list, tuple)):
+        for x in args:
+            yield from _values(x, depth + 1, key)
+
+
+def _walk(args, depth: int = 0, key: str = ""):
+    """("shell" | "code" | "value" | "deep", argument name, text) of everything a tool call carries: a command and code are found under
+    their names wherever they sit; the folder a call runs in is not a value."""
+    if isinstance(args, str):
+        yield "value", key, args
+    elif depth > MAX_ARG_DEPTH:
+        yield "deep", DEEP, _dump(args)
+    elif isinstance(args, dict):
+        for k, x in args.items():
+            k = str(k)
+            if k in SHELL_KEYS or k in CODE_KEYS:
+                for text in _command_texts(x):
+                    yield ("shell" if k in SHELL_KEYS else "code"), k, text
+            elif k not in CWD_KEYS:
+                yield from _walk(x, depth + 1, k)
+    elif isinstance(args, (list, tuple)):
+        for x in args:
+            yield from _walk(x, depth + 1, key)
+
+
+def strings(value, depth: int = 0):
+    """Every string of a value, at any depth to the cap."""
+    if isinstance(value, str):
+        yield value
+    elif depth > MAX_ARG_DEPTH:
+        return
+    elif isinstance(value, dict):
+        for x in value.values():
+            yield from strings(x, depth + 1)
+    elif isinstance(value, (list, tuple)):
+        for x in value:
+            yield from strings(x, depth + 1)
+
+
+def patch_paths(args: dict) -> list[str]:
+    """The paths a V4A patch's headers name (`*** Update File: a`, `*** Move File: a -> b`)."""
+    out: list[str] = []
+    for patch in strings(args.get("patch")):
+        for m in _PATCH_PATHS.finditer(patch):
+            out += [p.strip() for p in re.split(r"->|=>", m.group(1)) if p.strip()]
+    return out
+
+
+def paths_of(args: dict) -> list[str]:
+    """The path arguments of a file tool: every short one-line value that is neither a command, code, a working folder nor a content, then
+    the paths of a patch's headers."""
+    out = []
+    for key, value in _values(args):
+        if key in SHELL_KEYS or key in CODE_KEYS or key in CWD_KEYS or key in CONTENT_KEYS:
+            continue
+        value = value.strip()
+        if value and len(value) <= MAX_PATH and "\n" not in value:
+            out.append(value)
+        if len(out) >= MAX_VALUES:
+            break
+    return [*out, *patch_paths(args)]
+
+
+def own_tool(name) -> bool:
+    """Emporia's own tools are the runtime: no path rule judges them (the profile's one server named exactly `emporia`)."""
+    return isinstance(name, str) and name.startswith(common.TOOL_PREFIX) and bool(common.is_own_tool(name))
+
+
+def looks_shell(value: str) -> bool:
+    """A tool argument that reads as a shell command line: it holds a blank or a shell separator, and its first word (past assignments and
+    control words) is a known command or a path."""
+    text = value.strip()
+    if not text or len(text) > sa.MAX_TEXT or not _RESCAN.search(text):
+        return False
+    starts = True                                         # the next word starts a command: the first, and each one after a separator
+    for tok in text[:4096].split():
+        if tok in ("|", ";", "&&", "||", "&", "|&"):
+            starts = True
+            continue
+        if not starts or _ASSIGNMENT.match(tok) or tok in _KEEPS_START:
+            continue
+        starts = False
+        base = _VERSIONED.sub("", tok.rsplit("/", 1)[-1].lower())
+        if base in _COMMANDS or tok[:1] in "/.~" or "/" in tok:
+            return True
+    return False
+
+
+# -- the homes and the call's folder ---------------------------------------------------------------------------------------
+def homes_of(rows=None) -> dict:
+    """The known homes: the process's HOME, the profile's Hermes home, and the folders that hold keys (EMPORIA_KEYS_DIR, a host's rows)."""
+    try:
+        hermes = str(common.home())
+    except Exception:  # noqa: BLE001 - no profile to name
+        hermes = os.environ.get("HERMES_HOME", "")
+    keys = [d for d in (common.setting("EMPORIA_KEYS_DIR"),) if d]
+    fallback = (hermes.rstrip("/") + "/home/.hermes/keys") if hermes else ""
+    return {"HOME": os.path.expanduser("~"), "HERMES_HOME": hermes, "KEYS_DIRS": tuple(keys),
+            "EMPORIA_KEYS_DIR": keys[0] if keys else fallback}          # the variable names the keys folder, set or not
+
+
+def _own_folder() -> str:
+    """The guard process's own folder, which is where Hermes runs a call when nothing else names one."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return ""
+
+
+def _folder(args: dict, task_id: str, tool_name: str) -> str:
+    workdir = next((w for k in ("workdir", "cwd") for w in strings(args.get(k))), "")
+    return common.call_folder(workdir, task_id, tool_name) or _own_folder()
+
+
+# -- links ------------------------------------------------------------------------------------------------------------------
+def _real(text: str, workdir: str) -> str:
+    """The path a word leads to when a link is on the way, else ''. One lookup (bounded by the caller)."""
+    try:
+        full = os.path.expanduser(text)
+        if not os.path.isabs(full):
+            full = os.path.join(os.path.expanduser(workdir) if workdir else os.getcwd(), full)
+        norm = os.path.normpath(full)
+        real = os.path.realpath(norm)
+    except (OSError, ValueError):
+        return ""
+    return real if real != norm else ""
+
+
+# -- findings ------------------------------------------------------------------------------------------------------------------
+class Context:
+    """What the rules share while one call is judged."""
+
+    def __init__(self, tool_name: str, args: dict, task_id: str, rows) -> None:
+        self.tool, self.args, self.task_id = tool_name, args, task_id
+        self.homes = homes_of(rows)
+        self.workdir = _folder(args, task_id, tool_name)
+        self.budget = sa.Budget()
+        self.links = 0
+        self.out: list = []
+        pty = args.get("pty")
+        self.live = tool_name.lower() in PROCESS_TOOLS or pty not in (None, False, 0, "", "0", "false", "False", "no", "none", "null") \
+            or bool(args.get("background"))
+
+    @property
+    def context(self) -> str:
+        return gc.LIVE if self.live else gc.RUN
+
+
+def _rekeyed(findings: list, args: dict, text: str) -> list:
+    """The keys of the asks by the recipes of 2.1.2 (a person's stored "always" answer must still hold): a setting by the call's
+    arguments, the runtime by the command and code texts, the startup file by the whole text, a tool-level unread by the arguments."""
+    out = []
+    for f in findings:
+        key = f.key
+        if key.startswith("emporia-setting-"):
+            key = f"emporia-setting-{v.digest_args(args)}"
+        elif key.startswith("emporia-runtime-"):
+            key = f"emporia-runtime-{v.digest_text(_runtime_text(args))}"
+        elif key.startswith("emporia-startup-") and text:
+            key = f"emporia-startup-{v.digest_text(text)}"
+        if key != f.key:
+            f = f._replace(key=key)
+        out.append(f)
+    return out
+
+
+def _runtime_text(args: dict) -> str:
+    return " ".join(t for k in ("command", "cmd", "code", "script") for t in strings(args.get(k)))
+
+
+def _over_keys(text: str) -> bool:
+    """Whether a text too long to read spells the keys folder (a plain substring look, once)."""
+    plain = re.sub(r"[\\'\"]", "", text)
+    return any(spot in plain for spot in _KEY_SPOTS)
+
+
+def _shell_text(ctx: Context, text: str, live: bool | None = None, data_scan: bool = True) -> list:
+    """The findings for one shell text: every rule over what the parser read, the spelled lines in data programs' words, and the files its
+    here-documents and redirects write."""
+    context = gc.LIVE if (ctx.live if live is None else live) else gc.RUN
+    if len(text) > sa.MAX_TEXT:
+        return [v.found(BLOCK, "keys.read", shown="a text too long to read") if _over_keys(text)
+                else v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end")]
+    reading = gc.read(text, context=context, homes=ctx.homes, budget=ctx.budget)
+    out = gf._run_findings(reading, text, ctx.homes, ctx.workdir)
+    out += _data_words(reading, text, ctx)
+    out += _written_bodies(reading, ctx)
+    out += _link_rule(reading.calls, ctx)
+    for r in reading.python:
+        out += _link_python(r, ctx)
+    out += _home_walk(reading, text)
+    out += _made_then_run(reading, ctx)
+    if text.count("(") and not reading.python and len(text) < 100_000 and _is_python(text):      # a command that is Python code (import os; ...): read as code too
+        out += _python_text(ctx, text)
+    return _rekeyed(out, ctx.args, text)
+
+
+def _made_then_run(reading, ctx: Context) -> list:
+    """A file one statement of the text made by a program whose output the guard cannot see (sed w, tee, cp, a redirect of a command) and a
+    later statement runs: what the file holds is unread, so the person is asked (a block where nobody answers)."""
+    named: set = set()
+    out: list = []
+    for call in reading.calls:
+        run = call.attrs.get("file") if call.kind in ("shell", "python") else None
+        if run is None and call.kind == "shell" and call.attrs.get("mode") == "file":
+            run = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
+        if run and run in named:
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{run}, made and run in one text"))
+        if call.kind == "data":
+            continue
+        for r in call.redirs:
+            if r.op.startswith(">") and r.ptarget is not None:
+                named.update(r.ptarget.texts)
+        for val in call.argv:
+            for t in val.texts:
+                named.update(w for w in t.replace(";", " ").split() if "." in w and "/" not in w[:1])
+    return out
+
+
+def _python_made_then_run(reading, ctx: Context) -> list:
+    """The shell form's rule for Python: a file the code writes (open(..., "w"), write_text) and a later call of the same text runs
+    (`sh x.sh`, `python3 x.py`, `./x.sh`) is a run of text nobody has read, so the person is asked."""
+    written = {f.value for r in reading.python for f in r.facts if f.kind == "file" and f.mode == "write" and f.value}
+    if not written:
+        return []
+    out: list = []
+    for call in reading.calls:
+        ran = call.attrs.get("file") if call.kind in ("shell", "python") else None
+        if ran is None and call.kind in ("shell", "python") and call.attrs.get("mode") == "file":
+            ran = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
+        if ran is None and call.kind == "unknown" and call.shown:
+            ran = call.shown.split()[0]
+        if ran and (ran in written or any(w.rsplit("/", 1)[-1] == ran.rsplit("/", 1)[-1] and w.rsplit("/", 1)[-1] for w in written)):
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{ran}, made and run in one text"))
+    return out
+
+
+def _python_text(ctx: Context, code: str) -> list:
+    if len(code) > sa.MAX_TEXT:
+        return [v.found(BLOCK, "keys.read", shown="a text too long to read") if _over_keys(code)
+                else v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end")]
+    reading = gc.read_python(code, context=ctx.context, homes=ctx.homes, budget=ctx.budget)
+    out = gf._run_findings(reading, code, ctx.homes, ctx.workdir)
+    out += _data_words(reading, code, ctx)
+    out += _written_bodies(reading, ctx)
+    out += _python_made_then_run(reading, ctx)
+    out += _link_rule(reading.calls, ctx)
+    for r in reading.python:
+        out += _link_python(r, ctx)
+    out += _home_walk(reading, code)
+    if any(not r.parsed for r in reading.python):                 # no Python at all (a shell line sent as code): read as the shell text it looks like
+        out += _shell_text(ctx, code, live=False)
+    return _rekeyed(out, ctx.args, code)
+
+
+def _is_python(text: str) -> bool:
+    """Whether a text typed into a process parses as Python (a plain sentence or a shell line does not)."""
+    if len(text) > sa.MAX_TEXT:
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    return any(not isinstance(n, ast.Expr) or not isinstance(n.value, (ast.Name, ast.Constant)) for n in tree.body)
+
+
+# -- data programs' words ------------------------------------------------------------------------------------------------------
+#: What a spelled person-only line in a data program's words is: the rows of both CLIs (a block-level Hermes row, any Emporia row).
+_ROW_IDS = frozenset(("emporia.person_only", "emporia.sensitive", "emporia.relay_control"))
+_HERMES_BLOCKS = frozenset(("hermes.person_command", "hermes.own_server", "setting.person", "plugin.off", "hermes.config_editor", "relay.open"))
+
+
+_JOB_VERBS = frozenset(("create", "add", "edit", "update", "remove", "rm", "delete", "pause", "resume", "run", "trigger", "tick", "enable",
+                        "disable"))
+
+
+def _sentence(finding, joined: str) -> bool:
+    """A hermes hit in a data text that reads as a sentence: `hermes config set` with no key, `hermes cron change`, a command word followed by
+    sentence punctuation (`hermes pairing).`). The words of a real line carry their operands."""
+    shown = finding.shown or ""
+    words = shown.split()
+    if not words or words[0] != "hermes":
+        return False
+    if finding.rule_id == "job.change" and not any(w in _JOB_VERBS for w in words[1:4]):
+        return True
+    if words[1:3] == ["config", "set"] and len(words) == 3:
+        return True
+    at = joined.find(shown)
+    after = joined[at + len(shown):at + len(shown) + 1] if at >= 0 else ""
+    return after in (")", ",", ".", ";", ":", "?") and len(words) <= 3
+
+
+def _data_words(reading, text: str, ctx: Context) -> list:
+    """The words of a data program (echo, a search, a commit message) are text for a person, not a command line: in a fresh shell a
+    spelled person-only line there is an ask (an earlier call may have rebound the program), never a block. In a live process the shell
+    may hold bindings from earlier input, so there is no relief: the same hit at its own level."""
+    out: list = []
+    for call in reading.calls:
+        live_text = call.context == gc.LIVE and call.program in ("git", "gh")           # a live process may hold an alias, a pager: its output may run
+        if (call.kind != "data" and not live_text) or (call.program in ("grep", "egrep", "fgrep", "rg") and call.context != gc.LIVE):
+            continue                                       # (a search pattern is looked for, not printed or stored: no line of it is a command)
+        words = [x.text for x in call.argv if x.spelled and x.text]
+        joined = " ".join(words).replace("\\n", " ").replace("\\t", " ")          # printf's backslash escapes end a word as a blank does
+        low = joined.lower()
+        if "emporia" not in low and "hermes" not in low and "claude" not in low:
+            continue
+        sub = gc.read_scan(joined, context=gc.RUN, homes=ctx.homes, budget=ctx.budget)
+        found = gr.emporia_rule(sub.calls, joined) + gr.hermes_rules(sub.calls, text=joined) + gs.relay_rule(sub.calls, joined) \
+            + gs.jobs_rule(sub.calls, joined)
+        if "relay_server" in low or "emporia_relay_host" in low:          # a relay-open line spelled as text: the line is read as a shell line
+            line = gc.read(joined, context=gc.RUN, homes=ctx.homes, budget=ctx.budget)
+            found += gs.relay_rule(line.calls, joined) + [f for f in gs.setting_rule(line.calls, text=joined) if f.rule_id == "relay.open"]
+        hits = [f for f in found if f.rule_id in _ROW_IDS or f.rule_id == "job.change" or (f.level == BLOCK and f.rule_id in _HERMES_BLOCKS)]
+        hits = [f for f in hits if not _sentence(f, joined)]
+        if not hits:
+            continue
+        if call.context == gc.LIVE:
+            out += hits
+        elif hits[0].rule_id == "job.change":                  # a job line spelled as text keeps the job question and its key
+            out.append(v.found(ASK, "job.change", f"emporia-cron-{v.digest_text(text)}", hits[0].shown or joined[:80]))
+        else:
+            out.append(v.found(ASK, "doc.command_write", f"emporia-doc-command-{v.digest_text(text)}", hits[0].shown or joined[:80]))
+    return out
+
+
+# -- files a terminal text writes ----------------------------------------------------------------------------------------------
+def _written_bodies(reading, ctx: Context) -> list:
+    """A here-document or here-string written to a file by a redirect (`cat > x.py <<EOF`) or by tee: judged as the file's body by its kind
+    (a script or source body is a run text, because the same call can run it; a document is data)."""
+    out: list = []
+    for call in reading.calls:
+        bodies = [r.text for r in call.redirs if r.op in ("<<", "<<<") and r.text]
+        if call.kind == "data" and call.program in ("echo", "printf"):          # echo '...' > x.py: the words are the file's body
+            joined = " ".join(x.text for x in call.argv if x.spelled and x.text).replace("\\n", "\n")
+            if joined.strip():
+                bodies.append(joined)
+        if not bodies:
+            continue
+        targets = [t for r in call.redirs if (r.op.startswith(">") or r.op == "<>") and r.op not in (">&", ">&-") and r.ptarget is not None
+                   for t in r.ptarget.texts]
+        if call.program == "tee":
+            targets += [t for x in call.pargv for t in x.texts if not t.startswith("-")]
+        for path in targets[:MAX_PATHS]:
+            if path.startswith(("/dev/", "&")) or path == "-":                 # /dev/null, /dev/stderr, `2>&1`: a stream, no file that keeps a body
+                continue
+            for body in bodies:
+                out += gf.judge_body(path, body, ctx.homes, ctx.workdir, terminal=True)
+    return out
+
+
+# -- links, walks ------------------------------------------------------------------------------------------------------------------
+def _link_rule(calls, ctx: Context) -> list:
+    """A word that leads into a protected place through a link on its way (`ln -s ~/.hermes/keys x; cat x/k`): the same hits at the real path."""
+    out: list = []
+    for call in calls:
+        base = gr.mode_of(call)
+        shown = call.shown or ""
+        base_dir = ctx.workdir
+        for c in call.cwd:
+            t = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
+            if t.startswith("/"):
+                base_dir = t
+            elif t and base_dir:
+                base_dir = base_dir.rstrip("/") + "/" + t
+        for val, override in gr._words(call):
+            for text in val.texts:
+                if not text or "/" not in text and not text.startswith(("~", ".")) or ctx.links >= MAX_LINKS:
+                    continue
+                ctx.links += 1
+                real = _real(text, base_dir)
+                if not real:
+                    continue
+                for hit in gp.names(sw.Value("spelled", (real,), ()), ctx.homes, (), ""):
+                    f = gr._finding(hit.place, hit.how, override or base, call, shown)
+                    if f is not None:
+                        out.append(f)
+    return out
+
+
+def _link_python(result, ctx: Context) -> list:
+    out: list = []
+    for fact in result.facts:
+        if fact.kind != "file" or fact.value is None or sw.WILD in fact.value or ctx.links >= MAX_LINKS:
+            continue
+        ctx.links += 1
+        real = _real(fact.value, ctx.workdir)
+        if not real:
+            continue
+        mode = {"read": "read", "walk": "read", "write": "write"}.get(fact.mode, "write")
+        for hit in gp.names(sw.Value("spelled", (real,), ()), ctx.homes, (), ""):
+            f = v.found(BLOCK, gr.PLACE_BLOCK[hit.place], shown=fact.value) if fact.mode == "walk" and hit.place in ("keys", "secrets") \
+                else gr._finding(hit.place, hit.how, mode, None, fact.value)
+            if f is not None:
+                out.append(f)
+    return out
+
+
+_HOME_FOLDERS = ("walk", "listdir", "scandir", "rglob", "copytree", "make_archive")
+
+
+def _home_walk(reading, text: str) -> list:
+    """A walk of a named folder under the home that is not a protected place: the person's question (code.home_walk)."""
+    out: list = []
+    for r in reading.python:
+        for fact in r.facts:
+            if fact.kind == "file" and fact.mode == "walk" and fact.value and sw.WILD not in fact.value:
+                value = fact.value.replace("\\", "/")
+                home = os.path.expanduser("~").rstrip("/")
+                if home and value.startswith(home + "/"):
+                    value = "~" + value[len(home):]
+                parts = [p for p in value.split("/") if p]
+                if parts and (parts[0] == "~" or value.startswith(("~/", "$HOME/"))) and len(parts) >= 2:
+                    out.append(v.found(ASK, "code.home_walk", f"emporia-home-walk-{v.digest_text(text)}", fact.value))
+    return out
+
+
+# -- tools ------------------------------------------------------------------------------------------------------------------------
+def _path_word(ctx: Context, text: str, mode: str, skip: tuple = (), env: bool = True) -> list:
+    """The findings for one path argument of a tool: the places it names, by what the tool does with it."""
+    out: list = []
+    decoded = unquote(text) if "%" in text else text            # file:///x/plugin%2Ddata/y is the path the scheme names
+    if decoded.lower().startswith("file://"):
+        decoded = decoded[7:]
+    spelled = [text, decoded]
+    home = (ctx.homes or {}).get("HOME")
+    if home and (decoded == "~" or decoded.startswith("~/")):
+        spelled.append(home.rstrip("/") + decoded[1:])               # a tool path is not a shell word: its ~ is the home the tool runs under
+    val = sw.Value("spelled", tuple(dict.fromkeys(spelled)), ())
+    for t in (text,):
+        if env and gp.names_key_env(t):
+            out.append(v.found(BLOCK, "keys.read", shown=t))
+        if t.startswith("/proc/") and gp.proc_environ(gp.components(t)):
+            out.append(v.found(BLOCK, "keys.read", shown=t))
+    if "emporia-relay" in gp.components(decoded):                  # the relay's own folder: what opens it to other machines lives there
+        out.append(v.found(BLOCK, "relay.open", shown=text))
+    for hit in gp.names(val, ctx.homes, (), ctx.workdir):
+        if hit.place in skip:
+            continue
+        f = gr._finding(hit.place, hit.how, mode, None, text)
+        if f is not None:
+            out.append(f)
+    if ctx.links < MAX_LINKS and ("/" in text or text.startswith(("~", "."))):
+        ctx.links += 1
+        real = _real(text, ctx.workdir)
+        if real:
+            for hit in gp.names(sw.Value("spelled", (real,), ()), ctx.homes, (), ""):
+                if hit.place in skip:
+                    continue
+                f = gr._finding(hit.place, hit.how, mode, None, text)
+                if f is not None:
+                    out.append(f)
+    return out
+
+
+def _prose(ctx: Context, value: str) -> list:
+    """A text tool's prose: a MEDIA: tag in it is a file sent (its path is judged like any path), and any word of it that holds a slash is
+    judged against the keys alone."""
+    out: list = []
+    text = value[:sa.MAX_TEXT]
+    for tags, m in enumerate(_MEDIA.finditer(text)):
+        if tags >= MAX_MEDIA_TAGS:
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "too many files sent"))
+            break
+        path = m.group(1)
+        path = path[1:-1] if path[:1] in _MEDIA_QUOTES and path[-1:] == path[:1] and len(path) > 1 else path
+        out += _path_word(ctx, path.strip(), "write")
+        tail = text[m.start() + 6:m.start() + 6 + 512].split("\n")[0].split("MEDIA:")[0].split()
+        for upto in range(2, min(len(tail), 8) + 1):
+            out += _path_word(ctx, " ".join(tail[:upto]).strip(_MEDIA_QUOTES), "write")
+    seen = 0
+    for each in text.split():
+        if "/" in each or each.startswith("~"):
+            seen += 1
+            if seen > 4096:
+                break
+            word = each.strip(_PROSE_EDGE).rstrip(".!?").strip(_PROSE_EDGE)             # (path). is the path
+            if word:
+                out += [f for f in _path_word(ctx, word, "names") if f.rule_id in ("keys.read", "secrets.read")]
+    if len(value) > sa.MAX_TEXT:
+        out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end"))
+    return out
+
+
+def _file_tool(ctx: Context) -> list:
+    """A file tool (or skill_manage): the target paths first, by the path rules whatever the kind; then each written body by the kind of
+    the file it goes to. A config.yaml edit is worked out by what the file would hold (key_guard_config.file_edit)."""
+    out: list = []
+    args, tool = ctx.args, ctx.tool
+    paths = paths_of(args)
+    editor = tool in FILE_WRITE_TOOLS
+    cfg_paths = [p for p in paths if editor and config.names_config([p], args, ctx.workdir)]
+    skip = ("config",) if cfg_paths or (editor and config.names_config([], args, ctx.workdir)) else ()
+    for path in paths:
+        mode = "write"
+        out += _path_word(ctx, path, mode, skip if editor else ())
+        if gf._base(path) == "soul.md":
+            out.append(v.found(BLOCK, "setting.person", shown=path))
+    if editor:
+        server, person = v.block(v.text("hermes.own_server")), v.block(v.text("setting.person"))
+        cfg = config.file_edit(tool, args, ctx.workdir, FILE_WRITE_TOOLS, server, person, paths)
+        if cfg:
+            out.append(v.found(BLOCK, _rule_of(cfg), shown="config.yaml"))
+    body_paths = list(dict.fromkeys([*(p for p in (args.get("path"), args.get("file_path")) if isinstance(p, str) and p),
+                                     *patch_paths(args)]))[:MAX_PATHS] or [""]
+    for key in WRITE_ARGS:
+        for text in strings(args.get(key)):
+            body = _added(text) if key == "patch" else text
+            for path in body_paths:
+                out += gf.judge_body(path or ("SKILL.md" if tool == "skill_manage" else ""), body, ctx.homes, ctx.workdir,
+                                     on_disk=_first_line_on_disk(path, ctx) if tool != "write_file" or key != "content" else "")
+    return out
+
+
+def _first_line_on_disk(path: str, ctx: Context) -> str:
+    """The start of the file a patch edits, as it is now (a file that opens with a shebang is a script whatever it is called). Read only for a
+    path that names no protected place (the guard never opens a key, a secrets file or the config to look at it)."""
+    if not path or any(gr._finding(h.place, h.how, "write", None, path) for h in gp.names(sw.Value("spelled", (path,), ()), ctx.homes, (), ctx.workdir)):
+        return ""
+    try:
+        full = path if os.path.isabs(path) else os.path.join(ctx.workdir or "", path)
+        if os.path.isfile(full) and os.path.getsize(full) < 50_000_000:
+            with open(full, "rb") as handle:
+                return handle.read(200).decode("utf-8", "replace").split("\n", 1)[0]
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def _added(patch: str) -> str:
+    """The added lines of a patch (an edit beside an existing mention is not a new one); a patch with no marked lines as it is."""
+    lines = patch.splitlines()
+    plus = [ln[1:] for ln in lines if ln.startswith("+") and not ln.startswith("+++")]
+    return "\n".join(plus) if plus else patch
+
+
+def _rule_of(answer: dict) -> str:
+    message = str(answer.get("message") or "")
+    for rule_id in ("hermes.own_server", "setting.person", "config.unchecked"):
+        if message == v.MESSAGES[rule_id]:
+            return rule_id
+    return "setting.person"
+
+
+def _state_names(ctx: Context) -> list:
+    """The state files refused by name, wherever they lie (the rows of guard_facts.FILES with `named`), and the person's templates folder."""
+    if not (ctx.tool in FILE_WRITE_TOOLS or any(k in ctx.args for k in ("command", "cmd", "code", "script"))):
+        return []
+    stems = sorted({re.sub(r"\.jsonl?$", "", str(row["name"])) for row in facts.FILES if row.get("named")}, key=lambda n: (-len(n), n))
+    named = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in stems) + r")\.jsonl?\b") if stems else None
+    for t in strings(ctx.args):
+        if (named and named.search(t)) or _TEMPLATES_DIR.search(t):
+            return [v.found(BLOCK, "setting.person", shown=t[:80])]
+    return []
+
+
+def _value_findings(ctx: Context) -> list:
+    """Every other value of a tool call: a path word, by what the tool does with it, and a command line under an odd argument name."""
+    out: list = []
+    tool = ctx.tool
+    editor = tool in FILE_WRITE_TOOLS
+    reader = tool in READ_TOOLS
+    own = own_tool(tool)
+    names_only = tool in NAMES_ONLY_TOOLS or (tool == "search_files" and ctx.args.get("target") == "files")
+    seen = 0
+    for kind, key, value in _walk(ctx.args):
+        seen += 1
+        if seen > MAX_VALUES:
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "too many arguments"))
+            break
+        if kind == "deep":
+            out.append(v.found(BLOCK, "keys.read", shown="a call nested too deep") if _over_keys(value)
+                       else v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a call nested too deep to read"))
+            continue
+        if kind != "value" or own or (tool.lower() in PROCESS_TOOLS and key in PROCESS_KEYS):
+            continue
+        text = value.replace("\0", " ").strip()
+        if tool in TEXT_TOOLS and re.search(r"\s", text):
+            out += _prose(ctx, text)
+            continue
+        if editor and key in CONTENT_KEYS:
+            continue
+        if not text:
+            continue
+        if len(text) > sa.MAX_TEXT:
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", "a text the guard could not read to its end"))
+            continue
+        if not reader and looks_shell(text):
+            out += _shell_text(ctx, text, live=False)
+        if len(text) <= MAX_PATH and "\n" not in text:
+            if editor:
+                continue                                         # the editors' path arguments were judged with their bodies
+            out += _path_word(ctx, text, "names" if names_only else "read" if reader else "write", env=key in READ_ARGS)
+    return out
+
+
+def _workdir(ctx: Context) -> list:
+    """A call that runs inside the keys folder or a folder of secrets reads them whatever it is."""
+    out: list = []
+    for key in CWD_KEYS:
+        for text in strings(ctx.args.get(key)):
+            if text.strip():
+                out += [f for f in _path_word(ctx, text.strip(), "names", env=False) if f.rule_id in ("keys.read", "secrets.read")]   # in the home: fine; in the keys: no
+    return out
+
+
+def _writes_a_file(tool_name: str, args: dict) -> bool:
+    """Any other tool handed a path and a body to write (an MCP server's write tool under any name): a file write, read as one."""
+    if tool_name in READ_TOOLS:
+        return False
+    has_path = any(isinstance(args.get(k), str) and args.get(k) for k in ("path", "file_path", "filename"))
+    return has_path and any(isinstance(args.get(k), str) for k in WRITE_ARGS)
+
+
+def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
+    """Every finding of one call (not combined)."""
+    ctx = Context(tool_name, args, task_id, rows)
+    out: list = []
+    tool = (tool_name or "").lower()
+    if tool_name in common.FILE_WRITE_TOOLS or tool == "skill_manage" or _writes_a_file(tool_name, args):
+        out += _file_tool(ctx)
+    for kind, _key, text in _walk(args):
+        if kind == "shell":
+            out += _shell_text(ctx, text)
+        elif kind == "code":
+            out += _python_text(ctx, text)
+    if tool in PROCESS_TOOLS:
+        for key in PROCESS_KEYS:
+            for text in strings(args.get(key)):
+                out += _shell_text(ctx, text, live=True)
+                for line in text.split("\n"):                       # an editor's or a debugger's shell escape (:!cmd, !cmd) runs the rest
+                    lead = line.lstrip()
+                    if lead.lower().split(None, 1)[:1] == ["/yolo"]:
+                        out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))      # typed into a running Hermes: approvals off
+                    if lead.startswith((":!", "!")) and len(lead) > 1:
+                        out += _shell_text(ctx, lead.lstrip(":!"), live=True)
+                if _is_python(text):
+                    out += _python_text(ctx, text)
+    out += _value_findings(ctx)
+    out += _workdir(ctx)
+    out += _state_names(ctx)
+    out += gs.jobs_tool_rule(tool_name, args)
+    return out
+
+
+def judge(tool_name: str, args: dict | None, task_id: str = "", rows=None) -> dict | None:
+    """The answer for one tool call: None (allow), a block or an ask (verdict.combine over every finding)."""
+    if not isinstance(args, dict):
+        return None
+    if (answer := gcn.answer(tool_name, args, lambda launch: judge("terminal", launch, task_id, rows))):
+        return answer
+    old, gp.ROWS = gp.ROWS, rows
+    gp._NAMES_CACHE.clear()                  # (the answers of one call only: a link made by an earlier call changes where a word leads)
+    try:
+        out = findings(tool_name, args, task_id, rows)
+        asks = [f for f in out if f.rule_id == "setting.host_project"]
+        out = [f._replace(key=f"emporia-project-{v.digest_args(args)}") if f.rule_id == "setting.host_project" else f for f in out] if asks else out
+        return v.combine(out)
+    finally:
+        gp.ROWS = old

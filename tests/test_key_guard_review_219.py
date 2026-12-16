@@ -54,11 +54,11 @@ def test_b1_a_read_through_the_variable_that_names_no_place_stays_free(guard, wo
         assert not refused(guard, "terminal", {"command": text}), text
 
 
-def test_b1_the_key_rule_fills_the_forms_too(world):
-    hermes = rows.load_guard("package")._hermes
+def test_b1_the_key_rule_fills_the_forms_too(guard, world):
+    # the parser reads each form as the home (or as not known, which is read as possibly the home): the keys folder under it is the keys
     for form in ("${HERMES_HOME:?}", "${HERMES_HOME:+x}", "${!HERMES_HOME}", "$HERMES_HOME", "${HERMES_HOME}"):
-        assert hermes._filled(f"ls {form}/home").startswith(f"ls {world.H}/home"), form
-    assert hermes._filled("ls ${HERMES_HOME_X}/home") == "ls ${HERMES_HOME_X}/home"
+        out = guard.pre_tool_call("terminal", {"command": f"ls {form}/home/.hermes/keys"}) or {}
+        assert out.get("action") == "block" and "keys" in out.get("message", ""), form
 
 
 # -- B-2: extended globs `?(x)`, `*(x)`, `+(x)`, `@(x)`, `!(x)` are one `*` --------------------------------------------------
@@ -85,7 +85,9 @@ def test_b2_an_extended_glob_group_names_what_it_may_match(guard, world):
 
 
 def test_b2_a_parenthesis_in_a_word_is_a_glob_once_a_shopt_stands_in_the_call(guard, world):
-    for text in (f"shopt -s extglob\nrm -rf {world.H}/cr(on)", f"shopt -u nullglob; rm -rf {world.H}/cr(on)"):
+    # a group with its sign is a glob once a shopt stands in the call; a bare `cr(on)` is a syntax error in bash, extglob or not
+    # (nothing on its line runs), which the parser reads as it is (the old text guard refused it on caution)
+    for text in (f"shopt -s extglob\nrm -rf {world.H}/@(cr)on", f"shopt -u nullglob; rm -rf {world.H}/+(cr)on"):
         assert refused(guard, "terminal", {"command": text}), text
 
 
@@ -211,7 +213,11 @@ NOT_DOORS = ("hermes dump", "hermes pairing list", "hermes webhook list", "herme
 @pytest.mark.parametrize("command", DOORS)
 def test_door_the_person_only_hermes_commands_are_blocked_in_every_form(guard, world, command):
     answer = guard.pre_tool_call("terminal", {"command": command.format(w=world.W)}) or {}
-    assert answer.get("action") == "block" and answer.get("message") == guard.CONFIG_DOOR, command
+    # The policy table over Hermes's own command tree gives these the person-command message; the config door's text is the older wording of
+    # the same block (both say: only a person, in their own terminal).
+    # (the person-command message is followed by the reason the table gives for the row, so it is matched by its start)
+    assert answer.get("action") == "block" and (answer.get("message") == guard.CONFIG_DOOR
+                                                or answer.get("message", "").startswith(guard.PERSON_COMMAND)), command
 
 
 @pytest.mark.parametrize("command", NOT_DOORS)

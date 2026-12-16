@@ -1,0 +1,455 @@
+"""What a shell word means: its value, as far as the text spells it (design section 1.3).
+
+resolve(word, consts, homes) turns a shell_ast.Word into a Value:
+
+* spelled   every part is a literal after quote removal: one string.
+* finite    literals, braces and finite constants that give at most 64 strings; each one is judged.
+* unspelled anything else (a glob, a substitution, arithmetic, a parameter nothing assigned, an oversized brace list). It
+            keeps patterns: the literal pieces with WILD for each unknown piece.
+
+consts maps a name to the tuple of strings a local assignment gave it; homes maps HOME, HERMES_HOME, PWD to the
+hook process's values (used only when use_homes is set: path rules). Also here: the evaluation of printf and
+echo -e text, and the brace expansion the shell does on an unquoted word.
+
+Self-contained: imports nothing from Emporia (loaded as a package module or a bare file). No regular expression runs over
+a whole text; every bound is a count.
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+WILD = "\x00"                      # stands for an unknown piece inside a pattern
+MAX_ALTERNATIVES = 64              # brace results a word may have
+MAX_WORD = 4_096                   # characters of a word matched as a path or a CLI word
+MAX_BRACE_DEPTH = 16
+MAX_BRACE_WORD = 512               # characters of a word that is brace-expanded
+_SPELLED, _FINITE, _UNSPELLED = "spelled", "finite", "unspelled"
+
+
+class Value(NamedTuple):
+    kind: str                       # "spelled", "finite" or "unspelled"
+    texts: tuple[str, ...]          # the strings of a spelled or finite value
+    patterns: tuple[str, ...]       # the patterns of an unspelled value (WILD for each unknown piece)
+
+    @property
+    def spelled(self) -> bool:
+        return self.kind == _SPELLED
+
+    @property
+    def known(self) -> bool:
+        """Spelled or finite: every string it can be is in texts."""
+        return self.kind != _UNSPELLED
+
+    @property
+    def text(self) -> str:
+        """The one string of a spelled value (the first of a finite one; '' for an unspelled one)."""
+        return self.texts[0] if self.texts else ""
+
+    @property
+    def any_pattern(self) -> tuple[str, ...]:
+        """The strings to match against: texts when known, else patterns."""
+        return self.texts if self.known else self.patterns
+
+
+def spelled(text: str) -> Value:
+    return Value(_SPELLED, (text,), ())
+
+
+def unspelled(*patterns: str) -> Value:
+    return Value(_UNSPELLED, (), tuple(patterns) or (WILD,))
+
+
+def has_wild(text: str) -> bool:
+    return WILD in text
+
+
+def glob_text(pattern: str) -> str:
+    """A pattern with WILD as the glob sign *, for fnmatch."""
+    return pattern.replace(WILD, "*")
+
+
+def _substituted(script) -> str | None:
+    """The value of a command substitution of one echo, printf, dirname or basename over literal words (a pure function of the
+    text), else None."""
+    try:
+        if len(script.items) != 1 or len(script.items[0].cmds) != 1:
+            return None
+        cmd = script.items[0].cmds[0]
+        if cmd.assigns or cmd.redirs:
+            return None
+        words = [literal(w) for w in cmd.words]
+    except AttributeError:
+        return None
+    if not words or any(w is None for w in words) or any(w.parts and w.parts[0][0] == "T" and set(w.parts[0][1].lstrip("~") if w.parts[0][1][:2] in ("~", "~/") or w.parts[0][1] == "~" else w.parts[0][1]) & set("*?[{~") for w in cmd.words):
+        return None
+    name, args = words[0], words[1:]
+    if name == "echo":
+        while args and args[0] in ("-n", "-e", "-E"):
+            args = args[1:]
+        return " ".join(args)
+    if name == "printf":                   # a substitution of printf her%s mes: what it prints, less the newlines it drops
+        if args[:1] == ["--"]:
+            args = args[1:]
+        if args and not args[0].startswith("-"):
+            return printf_text(args[0], list(args[1:]))[0].rstrip("\n")
+        return None
+    if name == "find" and args and not args[0].startswith("-"):
+        roots = [a for a in args[:next((i for i, a in enumerate(args) if a.startswith(("-", "!", "("))), len(args))] if a]
+        if roots:
+            return " ".join(r.rstrip("/") + "/" + WILD for r in roots)      # the names find prints lie under the folders it walks
+    if name in ("dirname", "basename") and len(args) == 1 and args[0]:
+        path = args[0].rstrip("/") or "/"
+        head, _, tail = path.rpartition("/")
+        return (head or ("/" if path.startswith("/") else ".")) if name == "dirname" else tail
+    return None
+
+
+# -- items: a word as a list of single characters and atoms ----------------------------------------------------------------
+# ("u", ch) an unquoted literal character; ("q", ch) a quoted or escaped one; ("a", Value) a part that stands for a value;
+# ("x", None) an unknown piece (a pattern atom).
+def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
+    items: list = []
+    for index, part in enumerate(word.parts):
+        kind = part[0]
+        if kind == "T":
+            text = part[1]
+            if text[-1:] in ("+", "@", "!") and index + 1 < len(word.parts) and word.parts[index + 1][0] == "X":
+                text = text[:-1]                          # +(x), @(x), !(x): the sign belongs to the group, which is one unknown piece
+            if index == 0 and text.startswith("~"):
+                slash = text.find("/")
+                user = text[1:slash] if slash >= 0 else text[1:]
+                home = homes.get("HOME") if use_homes and not user else None
+                if home is not None:
+                    items.append(("a", spelled(home)))
+                else:
+                    items.append(("x", None))
+                text = text[slash:] if slash >= 0 else ""
+            items.extend(("u", c) for c in text)
+        elif kind == "Q":
+            items.extend(("q", c) for c in part[1])
+        elif kind == "V":
+            name, rest = part[1], part[3]
+            if not rest and name in consts:
+                value = consts[name]
+                items.append(("a", Value(_SPELLED if len(value) == 1 else _FINITE, tuple(value), ())))
+            elif use_homes and name in homes and name not in consts:
+                # every operator form (${H:?}, ${H:-d}, ${H#x}, ${H@Q}, ${!H}) names the home when the variable is set; only
+                # the length form ${#H} is a number (the parser marks it flag, the one operator part it makes)
+                items.append(("x", None) if rest and rest[0] == ("O", "flag") else ("a", spelled(homes[name])))
+            else:
+                items.append(("x", None))
+        elif kind == "S" and (value := _substituted(part[1])) is not None:
+            items.append(("a", spelled(value)))
+        else:                      # S, A, P, X, R, O: a value the text does not spell
+            items.append(("x", None))
+    return items
+
+
+def _find_brace(items: list, start: int) -> tuple[int, int, list[int]] | None:
+    """(open, close, top-level comma positions) of the first unquoted {...} at or after start whose body has a top-level
+    comma or a .. (a brace expansion), else None."""
+    n = len(items)
+    i = start
+    while i < n:
+        if items[i] == ("u", "{"):
+            depth, j, commas = 1, i + 1, []
+            while j < n and depth:
+                it = items[j]
+                if it == ("u", "{"):
+                    depth += 1
+                elif it == ("u", "}"):
+                    depth -= 1
+                elif it == ("u", ",") and depth == 1:
+                    commas.append(j)
+                j += 1
+            if not depth:
+                body = items[i + 1:j - 1]
+                if commas or _sequence(body) is not None or _has_dots(body):
+                    return i, j - 1, commas
+            i += 1
+            continue
+        i += 1
+    return None
+
+
+def _has_dots(body: list) -> bool:
+    return any(body[k] == ("u", ".") and body[k + 1:k + 2] == [("u", ".")] for k in range(len(body) - 1))
+
+
+def _sequence(body: list) -> list[str] | None:
+    """The strings of a sequence body (1..3, a..e, 01..10, 1..9..2) or None (not one, or past the cap)."""
+    if any(it[0] != "u" for it in body):
+        return None
+    text = "".join(it[1] for it in body)
+    parts = text.split("..")
+    if len(parts) not in (2, 3) or not all(parts):
+        return None
+    try:
+        step = int(parts[2]) if len(parts) == 3 else 1
+        lo, hi = int(parts[0]), int(parts[1])
+    except ValueError:
+        if len(parts[0]) == 1 and len(parts[1]) == 1 and parts[0].isalpha() and parts[1].isalpha():
+            lo, hi = ord(parts[0]), ord(parts[1])
+            try:
+                step = int(parts[2]) if len(parts) == 3 else 1
+            except ValueError:
+                return None
+            step = abs(step) or 1
+            rng = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
+            return [chr(c) for c in rng] if len(rng) <= MAX_ALTERNATIVES else []
+        return None
+    step = abs(step) or 1
+    rng = range(lo, hi + 1, step) if lo <= hi else range(lo, hi - 1, -step)
+    if len(rng) > MAX_ALTERNATIVES:
+        return []
+    pad = max(len(parts[0]), len(parts[1])) if (parts[0].lstrip("-").startswith("0") and len(parts[0].lstrip("-")) > 1) or \
+        (parts[1].lstrip("-").startswith("0") and len(parts[1].lstrip("-")) > 1) else 0
+    return [str(c).zfill(pad) if pad else str(c) for c in rng]
+
+
+def _expand(items: list, depth: int = 0) -> list[list] | None:
+    """The brace expansions of an item list (each a list of items), or None when there are more than the cap."""
+    found = _find_brace(items, 0) if depth <= MAX_BRACE_DEPTH else None
+    if found is None:
+        return [items]
+    lo, hi, commas = found
+    body = items[lo + 1:hi]
+    prefix, suffix = items[:lo], items[hi + 1:]
+    if commas:
+        cuts = [lo] + commas + [hi]
+        alts = [items[cuts[k] + 1:cuts[k + 1]] for k in range(len(cuts) - 1)]
+    else:
+        seq = _sequence(body)
+        if seq is None:                                     # dots, but no sequence: a literal brace word
+            rest = _expand(suffix, depth + 1)
+            if rest is None:
+                return None
+            return [prefix + [items[lo]] + body + [items[hi]] + r for r in rest]
+        if not seq:
+            return None
+        alts = [[("u", c) for c in s] for s in seq]
+    out: list[list] = []
+    tails = _expand(suffix, depth + 1)
+    if tails is None:
+        return None
+    for alt in alts:
+        for expanded in _expand(alt, depth + 1) or []:
+            for tail in tails:
+                out.append(prefix + expanded + tail)
+                if len(out) > MAX_ALTERNATIVES:
+                    return None
+    return out
+
+
+def _atoms(items: list) -> list[list] | None:
+    """Replace each ("a", finite Value) by its strings (a product), capped; None past the cap."""
+    results: list[list] = [[]]
+    for it in items:
+        if it[0] == "a":
+            if len(it[1].texts) == 1:                    # one string: appended in place (a copy of each row per atom is quadratic in the atoms)
+                tail = [("q", c) for c in it[1].texts[0]]
+                for r in results:
+                    r.extend(tail)
+                continue
+            nxt = []
+            for text in it[1].texts:
+                for r in results:
+                    nxt.append(r + [("q", c) for c in text])
+            results = nxt
+            if len(results) > MAX_ALTERNATIVES:
+                return None
+        else:
+            for r in results:
+                r.append(it)
+    return results
+
+
+def _glob_end(items: list, i: int) -> int:
+    """Where an unquoted bracket class that starts at items[i] ends (past its ]), or -1 when none closes it."""
+    j = i + 1
+    if j < len(items) and items[j] in (("u", "!"), ("u", "^")):
+        j += 1
+    if j < len(items) and items[j] == ("u", "]"):
+        j += 1
+    while j < len(items):
+        if items[j] in (("u", "["), ("q", "[")) and j + 1 < len(items) and items[j + 1][1] in ":.=":
+            mark = items[j + 1][1]                       # [:alpha:], [.x.], [=x=]: a class inside the class, closed by its own mark and ]
+            k = j + 2
+            while k + 1 < len(items) and not (items[k][1] == mark and items[k + 1] == ("u", "]")):
+                k += 1
+            if k + 1 < len(items):
+                j = k + 2
+                continue
+        if items[j] == ("u", "]"):
+            return j + 1
+        j += 1
+    return -1
+
+
+def _flatten(items: list) -> tuple[str, bool]:
+    """(the text of an item list with WILD for each unknown piece or glob, whether anything was unknown)."""
+    out: list[str] = []
+    unknown = False
+    i, n = 0, len(items)
+    while i < n:
+        kind, c = items[i]
+        if kind == "x" or c == WILD or (kind == "u" and c in "*?"):
+            out.append(WILD)
+            unknown = True
+        elif kind == "u" and c == "[":
+            end = _glob_end(items, i)
+            if end > 0:
+                out.append(WILD)
+                unknown = True
+                i = end
+                continue
+            out.append(c)
+        else:
+            out.append(c)
+        i += 1
+    text = "".join(out)
+    while WILD + WILD in text:
+        text = text.replace(WILD + WILD, WILD)
+    return text, unknown
+
+
+def resolve(word, consts: dict | None = None, homes: dict | None = None, use_homes: bool = False) -> Value:
+    """The value of a word (see the module text). A word longer than MAX_WORD characters keeps its text
+    (the callers match only its first MAX_WORD characters and still read it as a runner string); one with braces past
+    MAX_BRACE_WORD characters has each brace as an unknown piece."""
+    consts = consts or {}
+    homes = homes or {}
+    items = _items(word, consts, homes, use_homes)
+    if len(items) > MAX_BRACE_WORD and ("u", "{") in items:               # an oversized brace word is not expanded (the cost is
+        items = [("x", None) if it in (("u", "{"), ("u", "}")) else it for it in items]   # quadratic): each brace is an unknown piece
+    expanded = _expand(items)
+    if expanded is None:
+        pieces = [it for it in items if it != ("u", "{") and it != ("u", "}")]
+        text, _ = _flatten(pieces)
+        return unspelled(text if WILD in text else WILD)
+    texts: list[str] = []
+    patterns: list[str] = []
+    for alt in expanded:
+        flat = _atoms(alt)
+        if flat is None:
+            return unspelled(WILD)
+        for one in flat:
+            text, unknown = _flatten(one)
+            (patterns if unknown else texts).append(text)
+    if patterns:
+        return Value(_UNSPELLED, (), tuple(dict.fromkeys(patterns + texts))[:MAX_ALTERNATIVES])
+    texts = list(dict.fromkeys(texts))
+    return Value(_SPELLED if len(texts) == 1 else _FINITE, tuple(texts), ())
+
+
+def literal(word) -> str | None:
+    """The text of a word of literal parts only (quotes removed, no brace or glob looked at), else None."""
+    out = []
+    for p in word.parts:
+        if p[0] not in ("T", "Q"):
+            return None
+        out.append(p[1])
+    return "".join(out)
+
+
+# -- printf and echo -e -----------------------------------------------------------------------------------------------------
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "v": "\v", "f": "\f", "b": "\b", "e": "\x1b", "E": "\x1b", "\\": "\\"}
+_HEX = "0123456789abcdefABCDEF"
+
+
+def _escape_at(text: str, i: int) -> tuple[str, int, bool]:
+    """(the text, the next position, whether \\c cut the output) of the backslash escape that starts at text[i]."""
+    n = len(text)
+    if i + 1 >= n:
+        return "\\", i + 1, False
+    d = text[i + 1]
+    if d == "c":
+        return "", n, True
+    if d in _ESCAPES:
+        return _ESCAPES[d], i + 2, False
+    if d in "01234567":
+        j, digits = i + 2, d
+        while j < n and len(digits) < (4 if d == "0" else 3) and text[j] in "01234567":
+            digits += text[j]
+            j += 1
+        return chr(int(digits, 8) & 0xFF), j, False
+    if d in "xuU":
+        width = {"x": 2, "u": 4, "U": 8}[d]
+        j, digits = i + 2, ""
+        while j < n and len(digits) < width and text[j] in _HEX:
+            digits += text[j]
+            j += 1
+        if digits:
+            code = int(digits, 16)
+            return (chr(code) if 0 < code < 0x110000 else ""), j, False
+    return "\\" + d, i + 2, False
+
+
+def escapes(text: str) -> tuple[str, bool]:
+    """text with backslash escapes evaluated as printf (and echo -e) do: (the result, whether a \\c cut it short)."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] != "\\":
+            out.append(text[i])
+            i += 1
+            continue
+        piece, i, cut = _escape_at(text, i)
+        out.append(piece)
+        if cut:
+            return "".join(out), True
+    return "".join(out), False
+
+
+def printf_text(fmt: str, args: list[str | None]) -> tuple[str, bool]:
+    """What printf FMT ARGS... prints, as far as the text spells it: (text with WILD for an unknown argument, whether it is
+    complete). args holds None for an argument the text does not spell. The format is reused while arguments remain."""
+    out: list[str] = []
+    complete = True
+    used = 0
+    first = True
+    while first or used < len(args):
+        first = False
+        consumed_here = used
+        i, n = 0, len(fmt)
+        stop = False
+        while i < n and not stop:
+            c = fmt[i]
+            if c == "\\":
+                piece, i, stop = _escape_at(fmt, i)
+                out.append(piece)
+            elif c == "%":
+                j = i + 1
+                while j < n and fmt[j] in "-+ #0123456789.*":
+                    j += 1
+                conv = fmt[j] if j < n else ""
+                i = j + 1
+                if conv == "%":
+                    out.append("%")
+                elif conv in "sbcdiouxXeEfgGq":
+                    arg = args[used] if used < len(args) else ""
+                    used += 1
+                    if arg is None:
+                        out.append(WILD)
+                        complete = False
+                    elif conv == "b":
+                        text, cut = escapes(arg)
+                        out.append(text)
+                        stop = cut
+                    elif conv == "c":
+                        out.append(arg[:1])
+                    elif conv in "diouxXeEfgG":
+                        out.append(arg if conv in "di" else WILD)
+                        complete = complete and conv in "di"
+                    else:
+                        out.append(arg)
+                else:
+                    out.append(WILD)
+                    complete = False
+            else:
+                out.append(c)
+                i += 1
+        if stop or used == consumed_here:
+            break
+    return "".join(out), complete

@@ -344,9 +344,13 @@ def test_a_free_command_that_writes_its_operand_cannot_write_a_guarded_file(guar
 
 
 def test_a_written_operand_the_shell_builds_is_asked_and_a_plain_one_passes(guard, home, tmp_path):
-    for command in ("hermes sessions export $OUT", "hermes sessions export out*.json", "hermes skills snapshot export `pwd`/x"):
+    for command in ("hermes sessions export $OUT", "hermes sessions export out*.json"):
         assert answer(guard, command, True) == "ASK", command
         assert answer(guard, command, False) == "BLOCK", command
+    # a command substitution is read as a command of its own (`pwd` run for its output), and the word it builds is judged by the parser:
+    # <folder>/x names no guarded file, so it is a word the shell builds, asked as $OUT is (it was a block through a too-wide folder match)
+    assert answer(guard, "hermes skills snapshot export `pwd`/x", True) == "ASK"
+    assert answer(guard, "hermes skills snapshot export `pwd`/x", False) == "BLOCK"
     for command in (f"hermes sessions export {tmp_path}/s.jsonl", "hermes sessions export -", "hermes skills snapshot export -",
                     "hermes sessions export --help", "hermes sessions export out.jsonl --format md"):
         assert answer(guard, command, False) == "ALLOW", command

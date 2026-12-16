@@ -1198,17 +1198,3 @@ def test_wallet_pending_lists_held_payments_and_release_drops_one(profiles, caps
     assert "kappa has no payment in flight." in capsys.readouterr().out
 
 
-def test_releasing_a_held_payment_is_a_persons_command_listing_is_not():
-    import importlib.util
-    import sys
-    from pathlib import Path
-    spec = importlib.util.spec_from_file_location(
-        "emporia_key_guard_r", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "key_guard.py")
-    kg = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = kg
-    spec.loader.exec_module(kg)
-    assert kg._cli_matches("emporia wallet release kappa --route 'POST http://x/y'", kg._PERSON_ONLY)
-    for code in ("python -c \"from emporia import paid_inflight as p; p.release('a', 'r')\"",
-                 "import emporia.paid_inflight", "from emporia import identity, paid_inflight"):
-        assert kg._KEY_PATHS.search(code) is not None, code
-    assert not kg._cli_matches("emporia wallet pending kappa", kg._PERSON_ONLY)

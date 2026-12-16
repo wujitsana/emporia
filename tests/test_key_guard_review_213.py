@@ -86,7 +86,9 @@ def test_write_file_adding_hooks_or_the_hook_timeout_is_the_persons(profile):
 
 def test_the_v4a_patch_of_the_approvals_is_the_persons(profile):
     patch = f"*** Begin Patch\n*** Update File: {profile}\n@@\n-  mode: manual\n+  mode: off\n*** End Patch"
-    blocked(verdict("patch", mode="patch", patch=patch), PERSON)
+    # the answer is a block either way: the person's setting, or (when the edit cannot be worked out in memory) the unchecked-config text
+    out = verdict("patch", mode="patch", patch=patch)
+    assert out.get("action") == "block" and out["message"] in (PERSON, guard.CONFIG_UNCHECKED), out
 
 
 @pytest.mark.parametrize("old,new", [("default: some-model", "default: another-model"),

@@ -4,8 +4,7 @@ A write to a profile's `.env` or `config.yaml` (or `hermes config set`) that nam
 person's: a deny-list of names missed each new setting, and identity names (the agent id, the keys folder, a key
 source that is a command) were open. The exceptions are `AGENT_WRITABLE` (none today) and the settings that wait for
 the person's yes (`LIMIT_SETTINGS`, `MAINNET_SETTING` is the person's alone). The relay's own settings are written on
-the relay host by its person; the guard never tells that apart by content, only by the files it names (a relay's
-folder is `key_guard._RELAY_FOLDER`), so an agent profile gets no relay setting from an agent's tool either.
+the relay host by its person; the guard never tells that apart by content, only by the files it names (a relay's own folder), so an agent profile gets no relay setting from an agent's tool either.
 
 Also here: the files whose writes are the person's (SOUL.md, the agent's character). A later settings registry
 generates these lists. Imports nothing from Emporia and nothing from the rest of the plugin.
@@ -62,33 +61,9 @@ except ImportError:                                  # loaded as a bare file (te
     _first = _fsmod.first_on_line
 
 
-#: The agent's character: a file only its person writes (a starter is written by `emporia template`).
-CHARACTER_FILE = re.compile(r"(?:^|[/\s'\"=<>])SOUL\.md\b", re.I)
-#: Hermes's patch mode (V4A) names its files in headers inside one `patch` argument.
-def _patch_header(verbs: str, word: str) -> str:
-    """`*** VERB WORD:` with any spaces between, tried once for a line: the line's first one that sits on one line,
-    and one split over a line end where it is (its last part starts a line, so there is one for a line)."""
-    gap, cut = r"[^\S\n]", r"[^\S\n]*+\n\s*+"
-    return ("(?:" + _first(rf"\*\*\*{gap}*+(?:{verbs}){gap}++{word}:") + "|" + rf"\*\*\*{cut}(?:{verbs})\s++{word}:"
-            + "|" + rf"\*\*\*{gap}*+(?:{verbs}){cut}{word}:)")
-
-
-CHARACTER_PATCH = re.compile("(?:" + _patch_header("Update|Add|Delete|Move", "File") + "|" + _patch_header("Move", "to")
-                             + r")[^\n]*soul\.md", re.I)
 #: A command that names the character file and writes it (a redirect, tee, sed -i, mv, cp, rm, truncate, code that opens it).
 CHARACTER_WRITE = re.compile(r">|\btee\b|" + _first(r"\bsed\b") + r"[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bwrite_bytes\b|\bpatch\b|\bperl\b|\bsh\b|\bbash\b"
                              r"|\bshutil\b|\bos\.(?:replace|rename)\b|\brename\b|\bcurl\b|\bwget\b|\brsync\b")
-#: The functions behind the person's acts (job marks, forgetting lessons): never called from an agent's code or shell.
-INTERNALS = re.compile(r"\b_change_marks\b|\blessons\.clear\b|\bperson_jobs\b")
-#: 2.1.3: what the agent chose for itself is locked, put back or rewritten only by the person's command. Read in CODE only (the dotted call, an
-#: imported name, an alias: a name and one of the functions within a short reach of each other), never in a commit message or a search pattern.
-SELF_INTERNALS = re.compile(r"\bself_settings\b[\s\S]{0,200}?\b(?:set_lock|revert|_write|restore)\b"
-                            r"|\bown_jobs\b[\s\S]{0,200}?\b(?:drop|_write)\b")
-#: A call that adds a job with its gate switched off (`add(…, gate=False)`, `gate = 0`, `gate=not True`), in code that names `own_jobs`.
-JOB_GATE_OFF = re.compile(r"\badd\w*\s*\([^)]{0,300}?\bgate\s*=\s*(?:False|0|None|not\b)")
-#: `emporia agent access NAME` options that are the person's, by any prefix argparse would accept (--m, --mar, --u, --c...).
-#: (Tried once a line, as `_shell.first_pair_on_line`: `agent access` on one line at the line's first, or split over a line end.)
-ACCESS_ACTS = re.compile("(?:" + _first(r"\bagent[^\S\n]++access\b") + r"|\bagent[^\S\n]*+\n\s*+access\b)[^\n]*\s--[muc]", re.I)
 #: A command that removes or rewrites lines of a config file: dropping a setting's line restores its default.
 DELETE_VERB = re.compile(_first(r"\bsed\b") + r"[^\n]*\s-\w*i|" + _first(r"\bgrep\b") + r"[^\n]*\s-\w*v|" + _first(r"\bperl\b")
                          + r"[^\n]*\s-\w*i|\bawk\b|\b(?:rm|mv|truncate|shred)\b")

@@ -101,7 +101,9 @@ def test_p1_a_hermes_command_in_any_wrapper_gets_the_plain_commands_verdict(guar
 
 
 def test_p1_commands_that_only_mention_hermes_or_read_it_pass(guard, world):
-    for text in ("echo hermes", "echo 'run hermes setup later'", "hermes --version", "hermes config show", "hermes cron list",
+    # a data program (echo) that spells a person-only line asks, whatever the line is said to be for (2.1.3: the text may be run later)
+    assert _action(guard, "terminal", {"command": "echo 'run hermes setup later'"}) == "approve"
+    for text in ("echo hermes", "hermes --version", "hermes config show", "hermes cron list",
                  "hermes dump", "(echo hello)", "if true; then ls; fi", "x=$(date); echo $x", "ls hermes", "grep hermes README.md",
                  "find . -name hermes", "( hermes --version )", "if true; then hermes --version; fi"):
         assert not refused(guard, "terminal", {"command": text}), text
@@ -181,8 +183,3 @@ def test_s3_prose_with_other_paths_and_punctuation_passes_and_is_read_in_bounded
     assert time.perf_counter() - start < 3.0
 
 
-def test_s1_one_helper_reads_a_long_option_by_prefix_and_with_a_value(guard):
-    has = guard._hermes.has_long
-    assert has(["--show-keys"], "--show-keys") and has(["--show-k"], "--show-keys") and has(["--s=1"], "--show-keys")
-    assert not has(["--x"], "--show-keys") and not has(["--"], "--show-keys") and not has(["-s"], "--show-keys")
-    assert not has(["--show-keys-more"], "--show-keys")

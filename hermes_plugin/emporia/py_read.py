@@ -1,0 +1,628 @@
+"""The Python path of the key guard (design section 1.7): code becomes runner texts and facts, with stdlib ast.
+
+read(code, homes) parses the code inside one try (a SyntaxError, RecursionError, MemoryError or ValueError is the
+"code that does not parse" answer, never an allow), then walks it once with an explicit stack. It reports:
+
+* runners: every call that runs something. A shell string (os.system, subprocess with a shell), an argv (subprocess
+  with a list, os.exec*, os.spawn*, pty.spawn, asyncio and pexpect), Python again (exec, eval, compile) and
+  modules (runpy, import_module). Each carries the text it runs as far as the code spells it: pieces the code builds
+  from names it cannot follow are WILD (see shell_words), and complete says whether any is.
+* facts: environment writes, file calls with their path and mode (read, write, walk), imports, the internals the person
+  alone calls (by their resolved dotted name), registry dispatch.
+* strings: every string constant and list of string constants, for the fallback that judges them when a runner call's
+  argument is a value the walk cannot follow.
+
+A string that reaches no runner is data: a list of command strings in a test is free. Names are resolved through the
+module's imports (from emporia import self_settings as s makes s.set_lock the dotted name
+emporia.self_settings.set_lock); a method with a runner's name on an object that cannot be resolved is read as the runner.
+
+Bounds are counts: source size, nodes walked, nodes in one string value. Self-contained (stdlib only).
+"""
+
+from __future__ import annotations
+
+import ast
+import warnings
+from typing import NamedTuple
+
+WILD = "\x00"                     # an unknown piece of a string (the same sign shell_words uses)
+MAX_SOURCE = 262_144
+MAX_NODES = 200_000
+MAX_VALUE_NODES = 64
+MAX_STRINGS = 4_096
+
+
+class Runner(NamedTuple):
+    kind: str                     # "shell", "argv", "python", "module", "unknown"
+    text: str | None              # the shell string or code; None for argv
+    argv: tuple                   # the argv strings (WILD for unknown), for kind "argv"
+    complete: bool                # no unknown piece in what it runs
+    line: int
+
+
+#: Modules that open a connection (a "net" fact on their import): what the desktop guard reads a command that sends something out by.
+NET_MODULES = frozenset(("urllib", "urllib2", "urllib3", "requests", "httpx", "aiohttp", "http", "smtplib", "ftplib", "telnetlib", "socket"))
+
+
+class Fact(NamedTuple):
+    kind: str                     # "env", "file", "internal", "dispatch", "import", "key_loader", "net"
+    name: str                     # a dotted name, an environment name, or a file call's name
+    value: str | None             # the path or value, with WILD for unknown pieces; None when not spelled
+    mode: str                     # "read", "write", "walk" for files; "" otherwise
+    line: int
+
+
+class PyRead:
+    def __init__(self) -> None:
+        self.runners: list[Runner] = []
+        self.facts: list[Fact] = []
+        self.strings: list[str] = []
+        self.parsed = False
+        self.unknown_runner = False          # a runner call whose argument the walk could not follow
+        self.flags: set[str] = set()
+
+
+_SHELL_STRING = {"os.system", "os.popen", "commands.getoutput", "commands.getstatusoutput", "subprocess.getoutput",
+                 "subprocess.getstatusoutput", "asyncio.create_subprocess_shell", "pexpect.run", "pty.spawn_shell"}
+_SUBPROCESS = {"subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "subprocess.Popen"}
+_ARGV_CALLS = {"asyncio.create_subprocess_exec", "pexpect.spawn", "pty.spawn", "os.posix_spawn", "os.posix_spawnp"}
+_EXEC_PREFIX = ("os.exec", "os.spawn")
+_PY_EXEC = {"exec", "eval", "compile", "builtins.exec", "builtins.eval", "builtins.compile"}
+_MODULE_RUN = {"runpy.run_module", "runpy.run_path", "importlib.import_module", "__import__", "builtins.__import__"}
+_TOOL_CALLS = {"hermes_tools.terminal", "tools.terminal_tool.terminal_tool"}
+#: Method names read as the runner when the object cannot be resolved.
+_METHOD_RUNNERS = {"system": "shell", "popen": "shell", "Popen": "sub", "check_output": "sub", "check_call": "sub", "getoutput": "shell",
+                   "spawn": "argv", "terminal": "shell"}
+_BARE_RUNNERS = frozenset(("system", "popen", "getoutput"))        # called by a bare name (from os import system; a REPL that holds it)
+_ENV_NAMES = {"os.putenv": 0, "os.environ.setdefault": 0}
+_READ_FILE = {"open", "io.open", "codecs.open", "builtins.open", "pathlib.Path.open"}
+_WALKS = ("os.walk", "os.scandir", "os.listdir", "glob.glob", "glob.iglob", "shutil.copytree", "shutil.make_archive", "os.fwalk")
+_COPIES = ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree", "shutil.move", "os.rename", "os.replace", "os.symlink",
+           "os.link", "shutil.copymode")
+#: Calls that remove or change the file or folder of their first argument.
+_REMOVES = frozenset(("os.remove", "os.unlink", "os.rmdir", "os.removedirs", "shutil.rmtree", "os.mkdir", "os.makedirs", "os.chmod",
+                      "os.chown", "os.lchown", "os.truncate", "os.utime", "shutil.chown", "os.chflags", "os.mkfifo"))
+#: Hermes's own writers of config.yaml and of the secrets file, called as functions.
+_CONFIG_WRITERS = frozenset(("save_config", "update_config", "write_config", "remove_config_value"))
+_ENV_WRITERS = frozenset(("save_env_value", "set_env_value", "remove_env_value", "save_env", "write_env"))
+_PATH_READS = {"read_text", "read_bytes", "open", "iterdir", "glob", "rglob", "exists", "stat", "is_file", "is_dir"}
+_PATH_WRITES = {"write_text", "write_bytes", "unlink", "rename", "replace", "symlink_to", "hardlink_to", "touch", "mkdir", "rmdir", "chmod"}
+_PATH_WALKS = {"iterdir", "glob", "rglob"}
+SELF_INTERNALS = {"self_settings": ("set_lock", "revert", "_write", "restore"), "own_jobs": ("drop", "_write")}
+PERSON_INTERNALS = ("_change_marks", "lessons.clear", "person_jobs")
+KEY_MODULES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery", "console")
+#: Names of the functions that load a key, whichever module of the package re-exports them (from emporia.x import evm_signer).
+KEY_LOADERS = frozenset(("generate_or_load_keypair", "evm_signer", "solana_signer", "load_key", "load_keypair", "load_private_key"))
+
+
+def _dotted(node: ast.AST, aliases: dict) -> str | None:
+    """The dotted name an attribute chain stands for, its first name resolved through the imports (None for anything else)."""
+    names: list[str] = []
+    while isinstance(node, ast.Attribute):
+        names.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        names.append(aliases.get(node.id, node.id))
+        return ".".join(reversed(names))
+    if isinstance(node, ast.Call):                         # Path(x).read_text, get_hermes_home().joinpath
+        if isinstance(node.func, ast.Name) and node.func.id == "__import__" and node.args and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            names.append(node.args[0].value.split(".")[0])      # __import__('os').path is the module os
+            return ".".join(reversed(names))
+        inner = _dotted(node.func, aliases)
+        if inner:
+            names.append(inner + "()")
+            return ".".join(reversed(names))
+    return None
+
+
+class _Reader:
+    def __init__(self, homes: dict, out: PyRead) -> None:
+        self.homes = homes
+        self.out = out
+        self.aliases: dict[str, str] = {}
+        self.consts: dict[str, str] = {}
+        self.lists: dict[str, list[str]] = {}
+        self.assigned: set[str] = set()
+
+    # -- string values
+    def value(self, node: ast.AST, budget: list | None = None) -> str | None:
+        """The string a node evaluates to (WILD for an unknown piece), None when it is no string expression at all."""
+        budget = budget if budget is not None else [MAX_VALUE_NODES]
+        budget[0] -= 1
+        if budget[0] < 0:
+            return None
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, bytes):
+                return node.value.decode("latin-1")
+            return node.value if isinstance(node.value, str) else (str(node.value) if isinstance(node.value, (int, float)) else None)
+        if isinstance(node, ast.Name):
+            return self.consts.get(node.id)
+        if isinstance(node, ast.JoinedStr):
+            return "".join(self._piece(v, budget) for v in node.values)
+        if isinstance(node, ast.BinOp):
+            if isinstance(node.op, ast.Add):
+                left, right = self.value(node.left, budget), self.value(node.right, budget)
+                if left is None and right is None:
+                    return None
+                return (WILD if left is None else left) + (WILD if right is None else right)
+            if isinstance(node.op, ast.Mod):
+                fmt = self.value(node.left, budget)
+                if fmt is None:
+                    return None
+                args = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+                values = [self.value(a, budget) for a in args]
+                out, k = [], 0
+                i = 0
+                while i < len(fmt):
+                    if fmt[i] == "%" and i + 1 < len(fmt):
+                        spec = fmt[i + 1]
+                        if spec == "%":
+                            out.append("%")
+                        else:
+                            v = values[k] if k < len(values) else None
+                            out.append(WILD if v is None else v)
+                            k += 1
+                        i += 2
+                        continue
+                    out.append(fmt[i])
+                    i += 1
+                return "".join(out)
+            if isinstance(node.op, ast.Div):                      # Path(a) / b
+                left, right = self.path(node.left, budget), self.value(node.right, budget)
+                if left is not None:
+                    return left.rstrip("/") + "/" + (WILD if right is None else right)
+            return None
+        if isinstance(node, ast.Call):
+            return self._call_value(node, budget)
+        if isinstance(node, ast.Subscript):
+            base = _dotted(node.value, self.aliases)
+            if base in ("os.environ", "environ"):
+                key = self.value(node.slice, budget)
+                return self.homes.get(key, WILD) if key else WILD
+            return None
+        return None
+
+    def _piece(self, node: ast.AST, budget: list) -> str:
+        if isinstance(node, ast.Constant):
+            return str(node.value)
+        if isinstance(node, ast.FormattedValue):
+            v = self.value(node.value, budget)
+            return WILD if v is None or node.format_spec is not None else v
+        return WILD
+
+    def path(self, node: ast.AST, budget: list) -> str | None:
+        """A Path-valued expression (Path.home(), Path(x), get_hermes_home()) as the path string it names."""
+        if isinstance(node, ast.Call):
+            name = _dotted(node.func, self.aliases) or ""
+            if name.endswith("Path.home"):
+                return self.homes.get("HOME", WILD)
+            if name.endswith("get_hermes_home") or name.endswith("hermes_home"):
+                return self.homes.get("HERMES_HOME", WILD)
+            if name.rsplit(".", 1)[-1] in ("Path", "PurePath", "PosixPath") and node.args:
+                return self.value(node.args[0], budget)
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("expanduser", "resolve", "absolute") and not node.args:
+                inner = self.path(node.func.value, budget)
+                if inner is not None and node.func.attr == "expanduser" and inner.startswith("~"):
+                    home = self.homes.get("HOME")
+                    return (home + inner[1:]) if home else inner
+                return inner
+        return self.value(node, budget)
+
+    def _call_value(self, node: ast.Call, budget: list) -> str | None:
+        name = _dotted(node.func, self.aliases) or ""
+        last = node.func.attr if isinstance(node.func, ast.Attribute) else name.rsplit(".", 1)[-1]
+        if last == "format" and isinstance(node.func, ast.Attribute):
+            fmt = self.value(node.func.value, budget)
+            if fmt is None:
+                return None
+            values = [self.value(a, budget) for a in node.args]
+            out, k, i = [], 0, 0
+            while i < len(fmt):
+                if fmt[i] == "{":
+                    j = fmt.find("}", i)
+                    if j < 0:
+                        out.append(fmt[i:])
+                        break
+                    v = values[k] if k < len(values) else None
+                    out.append(WILD if v is None else v)
+                    k += 1
+                    i = j + 1
+                    continue
+                out.append(fmt[i])
+                i += 1
+            return "".join(out)
+        if last == "join" and isinstance(node.func, ast.Attribute) and node.args:
+            if name in ("os.path.join", "posixpath.join", "path.join"):
+                parts = [self.path(a, budget) if k == 0 else self.value(a, budget) for k, a in enumerate(node.args)]
+                return "/".join(p.rstrip("/") if k < len(parts) - 1 else p for k, p in enumerate(WILD if q is None else q for q in parts))
+            sep = self.value(node.func.value, budget)
+            seq = node.args[0]
+            if sep is not None and isinstance(seq, (ast.List, ast.Tuple)):
+                items = [self.value(e, budget) for e in seq.elts]
+                return sep.join(WILD if v is None else v for v in items)
+            return None
+        if name in ("os.path.expanduser", "expanduser", "path.expanduser", "os.path.expandvars", "expandvars") and node.args:
+            v = self.value(node.args[0], budget)
+            if v is not None and v.startswith("~"):
+                return self.homes.get("HOME", WILD) + v[1:]
+            return v
+        if name.endswith("Path.home"):
+            return self.homes.get("HOME", WILD)
+        if name.endswith(("get_hermes_home", "hermes_home")):
+            return self.homes.get("HERMES_HOME", WILD)
+        if name in ("os.getenv", "os.environ.get", "environ.get") and node.args:
+            key = self.value(node.args[0], budget)
+            default = self.value(node.args[1], budget) if len(node.args) > 1 else None
+            return self.homes.get(key, default if default is not None else WILD) if key else WILD
+        if last in ("joinpath", "with_name") and isinstance(node.func, ast.Attribute):
+            base = self.path(node.func.value, budget)
+            if base is not None:
+                parts = [self.value(a, budget) for a in node.args]
+                return "/".join([base.rstrip("/")] + [WILD if p is None else p for p in parts])
+        if name.rsplit(".", 1)[-1] in ("Path", "PurePath", "PosixPath") and node.args:
+            return self.path(node, budget)
+        if last in ("strip", "lower", "upper", "rstrip", "lstrip", "replace") and isinstance(node.func, ast.Attribute):
+            inner = self.value(node.func.value, budget)
+            if inner is None:
+                return None
+            if WILD in inner:
+                return WILD
+            args = [self.value(a, budget) for a in node.args]
+            if node.keywords or any(a is None or WILD in a for a in args):
+                return WILD                                          # a method of a string the code builds: the result is not spelled
+            try:
+                return str(getattr(inner, last)(*args))
+            except (TypeError, ValueError):
+                return WILD
+        return None
+
+    def strings_list(self, node: ast.AST, depth: int = 0) -> list[str] | None:
+        """The strings of a list or tuple expression: a literal, a name assigned one list once, a sum of two lists, a starred part."""
+        if depth > 8:
+            return None
+        if isinstance(node, (ast.List, ast.Tuple)):
+            out: list[str] = []
+            for e in node.elts:
+                if isinstance(e, ast.Starred):
+                    inner = self.strings_list(e.value, depth + 1)
+                    out.extend(inner if inner is not None else [WILD])
+                    continue
+                v = self.value(e)
+                out.append(WILD if v is None else v)
+            return out
+        if isinstance(node, ast.Name):
+            return self.lists.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self.strings_list(node.left, depth + 1), self.strings_list(node.right, depth + 1)
+            if left is not None and right is not None:
+                return left + right
+        return None
+
+    # -- the walk
+    def run(self, tree: ast.AST) -> None:
+        count = 0
+        stack = [tree]
+        # pass 1: imports and module constants
+        for node in getattr(tree, "body", []):
+            self._declare(node)
+        stack = [tree]
+        called: set[int] = set()
+        while stack:
+            node = stack.pop()
+            count += 1
+            if count > MAX_NODES:
+                self.out.flags.add("nodes")
+                return
+            if isinstance(node, ast.Constant) and isinstance(node.value, bytes) and len(self.out.strings) < MAX_STRINGS:
+                self.out.strings.append(node.value.decode("latin-1"))
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(self.out.strings) < MAX_STRINGS:
+                self.out.strings.append(node.value)
+            elif isinstance(node, (ast.Attribute, ast.Name)) and id(node) not in called and self._is_runner_ref(node):
+                self.out.unknown_runner = True                 # a runner handed on as a value (target=os.system): what it runs is not seen
+            elif isinstance(node, (ast.List, ast.Tuple)) and len(self.out.strings) < MAX_STRINGS and node.elts:
+                items = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                if len(items) == len(node.elts) and len(items) > 1:
+                    self.out.strings.append(" ".join(items))
+            if isinstance(node, ast.Attribute) and node.attr in KEY_LOADERS:
+                dotted = _dotted(node, self.aliases)               # m.generate_or_load_keypair on an Emporia module, called or only named
+                if dotted and dotted.lower().startswith("emporia"):
+                    self.out.facts.append(Fact("key_loader", dotted, None, "", getattr(node, "lineno", 0)))
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                self._import_fact(node)
+            elif isinstance(node, ast.Call):
+                called.add(id(node.func))
+                self._call(node)
+            elif isinstance(node, ast.Assign):
+                self._assign_fact(node)
+            stack.extend(ast.iter_child_nodes(node))
+
+    def _is_runner_ref(self, node: ast.AST) -> bool:
+        """Whether a name or an attribute (not called here) is one of the runners: os.system, subprocess.run, a method like .system."""
+        name = _dotted(node, self.aliases)
+        if name and (name in _SHELL_STRING or name in _SUBPROCESS or name in _ARGV_CALLS or name in _PY_EXEC or name.startswith(_EXEC_PREFIX)):
+            return True
+        return isinstance(node, ast.Attribute) and node.attr in _METHOD_RUNNERS and node.attr not in ("terminal", "spawn")
+
+    def _declare(self, node: ast.AST) -> None:
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                self.aliases[(a.asname or a.name).split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+                if a.asname:
+                    self.aliases[a.asname] = a.name
+        elif isinstance(node, ast.ImportFrom):
+            module = ("." * (node.level or 0)) + (node.module or "")
+            for a in node.names:
+                self.aliases[a.asname or a.name] = f"{module}.{a.name}".lstrip(".")
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            v = self.value(node.value)
+            if name in self.assigned:                                  # assigned twice: not a constant
+                self.consts.pop(name, None)
+                self.lists.pop(name, None)
+            elif v is not None and WILD not in v:
+                self.consts[name] = v
+            else:
+                listed = self.strings_list(node.value)
+                if listed is not None:
+                    self.lists[name] = listed
+            self.assigned.add(name)
+        elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For)):
+            if isinstance(node, ast.For):
+                self._bind_loop(node)
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.stmt):
+                    self._declare(child)
+
+    def _bind_loop(self, node: ast.For) -> None:
+        """for p in glob.glob(PATTERN): p stands for a name of that shape (the pattern text, whose * is any); for f in os.listdir(D): f is
+        any name. Anything else the loop walks leaves its variable unknown."""
+        if not (isinstance(node.target, ast.Name) and isinstance(node.iter, ast.Call)):
+            return
+        name = _dotted(node.iter.func, self.aliases) or ""
+        if node.target.id in self.assigned:
+            self.consts.pop(node.target.id, None)
+            return
+        if name in ("glob.glob", "glob.iglob") and node.iter.args:
+            v = self.value(node.iter.args[0])
+            if v is not None and WILD not in v:
+                self.consts[node.target.id] = v
+        elif name in ("os.listdir", "os.scandir"):
+            self.consts[node.target.id] = "*"
+        self.assigned.add(node.target.id)
+
+    def _import_fact(self, node: ast.AST) -> None:
+        names = [a.name for a in node.names] if isinstance(node, ast.Import) else [f"{node.module or ''}.{a.name}" for a in node.names]
+        for n in names:
+            low = n.lower()
+            if low.startswith("emporia") and low.rsplit(".", 1)[-1] in KEY_LOADERS:
+                self.out.facts.append(Fact("key_loader", n, None, "", node.lineno))
+            if low.split(".")[0] in NET_MODULES:
+                self.out.facts.append(Fact("net", n, None, "", node.lineno))
+            if low.startswith("emporia") and not low.startswith("emporia_"):
+                self.out.facts.append(Fact("import", n, None, "", node.lineno))
+                tail = low.split(".")
+                if any(k in tail for k in KEY_MODULES) or any(t in ("identity", "agent_wallet", "key_source") for t in tail):
+                    self.out.facts.append(Fact("key_loader", n, None, "", node.lineno))
+
+    def _assign_fact(self, node: ast.Assign) -> None:
+        for t in node.targets:
+            if isinstance(t, ast.Subscript):
+                self._env_store(t, node.value)
+
+    def _env_store(self, node: ast.Subscript, value_node: ast.AST | None = None) -> None:
+        base = _dotted(node.value, self.aliases)
+        if base in ("os.environ", "environ"):
+            key = self.value(node.slice)
+            value = self.value(value_node) if value_node is not None else None
+            self.out.facts.append(Fact("env", key or WILD, value, "write", node.lineno))
+
+    def _call(self, node: ast.Call) -> None:
+        name = _dotted(node.func, self.aliases)
+        line = node.lineno
+        last = (name or "").rsplit(".", 1)[-1]
+        if isinstance(node.func, ast.Attribute) and name is None:
+            last = node.func.attr
+        runner = self._runner(node, name, last)
+        if runner is not None:
+            self.out.runners.append(runner)
+        if last == "main" and name and name.split(".")[0] in ("emporia", "hermes_cli") and node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
+            words = [self.value(e) for e in node.args[0].elts]                  # emporia.cli.main(["rounds", "on"]) is `emporia rounds on`
+            listed = tuple(w if w is not None else WILD for w in words)
+            program = "emporia" if name.startswith("emporia") else "hermes"
+            self.out.runners.append(Runner("argv", None, (program, *listed), WILD not in "".join(listed), line))
+        self._facts(node, name, last)
+        self._internals(node, name, line)
+        for kw in node.keywords:
+            if kw.arg == "env" and isinstance(kw.value, ast.Dict):
+                for k, v in zip(kw.value.keys, kw.value.values, strict=False):
+                    key = self.value(k) if k is not None else None
+                    self.out.facts.append(Fact("env", key or WILD, self.value(v), "write", line))
+
+    def _runner(self, node: ast.Call, name: str | None, last: str) -> Runner | None:
+        line = node.lineno
+        args = node.args
+        shell_kw = next((kw for kw in node.keywords if kw.arg == "shell"), None)
+        method = _METHOD_RUNNERS.get(last) if isinstance(node.func, ast.Attribute) or (isinstance(node.func, ast.Name) and last in _BARE_RUNNERS) else None
+        if name in _SHELL_STRING or method == "shell":
+            return self._shell_runner(args[0] if args else None, line)
+        if name in _SUBPROCESS or method == "sub" or (isinstance(node.func, ast.Attribute) and last in ("run", "call") and shell_kw is not None):
+            return self._subprocess(args, shell_kw, node, line)
+        if name in _ARGV_CALLS or method == "argv" or (name or "").startswith(_EXEC_PREFIX):
+            return self._argv_runner(args, name or "", line)
+        if name in _PY_EXEC and args:
+            v = self.value(args[0])
+            if v is None:
+                self.out.unknown_runner = True
+                return Runner("unknown", None, (), False, line)
+            return Runner("python", v, (), WILD not in v, line)
+        if name in _MODULE_RUN and args:
+            v = self.value(args[0])
+            if v and v.lower().startswith("emporia") and WILD not in v:          # import_module("emporia.key_rotation") loads it as an import does
+                self.out.facts.append(Fact("import", v, None, "", line))
+                if any(k in v.lower().split(".") for k in KEY_MODULES):
+                    self.out.facts.append(Fact("key_loader", v, None, "", line))
+            return Runner("module", v, (), v is not None and WILD not in v, line)
+        if name in _TOOL_CALLS:
+            kw = next((k for k in node.keywords if k.arg in ("command", "cmd")), None)
+            return self._shell_runner(kw.value if kw is not None else (args[0] if args else None), line)
+        if name in ("tools.registry.registry.dispatch", "registry.dispatch") or (last in ("dispatch", "get_entry", "handler") and name and "registry" in name) \
+                or last == "handle_function_call":
+            self.out.facts.append(Fact("dispatch", name or last, None, "", line))
+        return None
+
+    def _shell_runner(self, arg: ast.AST | None, line: int) -> Runner:
+        v = self.value(arg) if arg is not None else None
+        if v is None:
+            self.out.unknown_runner = True
+            return Runner("unknown", None, (), False, line)
+        return Runner("shell", v, (), WILD not in v, line)
+
+    def _subprocess(self, args: list, shell_kw: ast.keyword | None, node: ast.Call, line: int) -> Runner:
+        first = args[0] if args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+        head = (self.strings_list(first) or [""])[0].rsplit("/", 1)[-1] if first is not None else ""
+        for kw in node.keywords:                                           # input= text goes to the program's stdin: a shell reads it
+            if kw.arg == "input" and head in ("sh", "bash", "zsh", "dash", "ksh", "busybox"):
+                typed = self.value(kw.value)
+                if typed is not None:
+                    self.out.runners.append(Runner("shell", typed, (), WILD not in typed, line))
+        shell = shell_kw is not None and not (isinstance(shell_kw.value, ast.Constant) and not shell_kw.value.value)
+        if first is None:
+            self.out.unknown_runner = True
+            return Runner("unknown", None, (), False, line)
+        listed = self.strings_list(first)
+        if listed is not None:
+            if shell and listed:
+                return Runner("shell", listed[0], (), WILD not in listed[0], line)
+            return Runner("argv", None, tuple(listed), WILD not in "".join(listed), line)
+        v = self.value(first)
+        if v is None:
+            self.out.unknown_runner = True
+            return Runner("unknown", None, (), False, line)
+        if shell:
+            return Runner("shell", v, (), WILD not in v, line)
+        return Runner("argv", None, (v,), WILD not in v, line)
+
+    def _argv_runner(self, args: list, name: str, line: int) -> Runner:
+        if not args:
+            self.out.unknown_runner = True
+            return Runner("unknown", None, (), False, line)
+        listed = None
+        tail = name.rsplit(".", 1)[-1]
+        if tail.startswith(("execl", "spawnl")) and len(args) > (3 if tail.startswith("spawn") else 2):
+            # execl*/spawnl*: the words follow as arguments (path, then argv from its first word; spawn* has a mode first; *e has an env last)
+            words = args[(2 if tail.startswith("spawn") else 1):]
+            if tail.endswith("e"):
+                words = words[:-1]
+            vals = [self.value(a) for a in words]
+            listed = [v if v is not None else WILD for v in vals]
+        elif name.startswith("os.exec") or name.startswith("os.spawn") or name.startswith("os.posix_spawn"):
+            for a in reversed(args):
+                listed = self.strings_list(a)
+                if listed is not None:
+                    break
+            if listed is None:
+                v = self.value(args[1] if name.startswith("os.spawn") and len(args) > 1 else args[0])
+                listed = [v if v is not None else WILD] + [WILD]
+        else:
+            first = self.value(args[0])
+            rest = []
+            for a in args[1:]:
+                lst = self.strings_list(a)
+                rest.extend(lst if lst is not None else [self.value(a) or WILD])
+            listed = [first if first is not None else WILD, *rest]
+            if first is None:
+                self.out.unknown_runner = True
+        return Runner("argv", None, tuple(listed), WILD not in "".join(listed), line)
+
+    def _facts(self, node: ast.Call, name: str | None, line_or_last) -> None:
+        line = node.lineno
+        args = node.args
+        full = name or ""
+        last = full.rsplit(".", 1)[-1] if full else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+        if full in _READ_FILE and args:
+            mode = self.value(args[1]) if len(args) > 1 else next((self.value(k.value) for k in node.keywords if k.arg == "mode"), "r")
+            writes = mode is not None and any(c in mode for c in "wax+")
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write" if writes else "read", line))
+        elif last in ("load_dotenv", "dotenv_values") and (args or any(k.arg == "dotenv_path" for k in node.keywords)):
+            target = args[0] if args else next(k.value for k in node.keywords if k.arg == "dotenv_path")
+            self.out.facts.append(Fact("file", full, self.path(target, [MAX_VALUE_NODES]), "read", line))
+        elif full in _WALKS or full.startswith(_WALKS):
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]) if args else None, "walk", line))
+            if full == "shutil.make_archive":              # the folder it archives is root_dir (third argument) or base_dir
+                more = args[2:3] + [k.value for k in node.keywords if k.arg in ("root_dir", "base_dir")]
+                for a in more:
+                    self.out.facts.append(Fact("file", full, self.path(a, [MAX_VALUE_NODES]), "walk", line))
+        elif full in _COPIES or full.startswith(_COPIES):
+            for k, a in enumerate(args[:2]):
+                self.out.facts.append(Fact("file", full, self.path(a, [MAX_VALUE_NODES]), "read" if k == 0 else "write", line))
+        elif full == "os.open" and args:                         # the flags say whether it writes (anything but a plain read-only open)
+            flags = ast.unparse(args[1]) if len(args) > 1 else "O_RDONLY"
+            writes = any(f in flags for f in ("WRONLY", "RDWR", "CREAT", "TRUNC", "APPEND"))
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write" if writes else "read", line))
+        elif full in ("sqlite3.connect", "dbm.open", "shelve.open", "dbm.dumb.open") and args:
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))      # a database is opened to change it
+        elif last in ("set_config_value", "set_config") and args and (self.value(args[0]) or WILD) is not None:
+            self.out.facts.append(Fact("config_key", full or last, self.value(args[0]) or WILD, "write", line))     # one key: its owner decides
+        elif last in _CONFIG_WRITERS or last in _ENV_WRITERS:      # hermes_cli.config.save_config(c): the config (or .env) of the profile
+            home = self.homes.get("HERMES_HOME") or WILD
+            self.out.facts.append(Fact("file", full or last, home.rstrip("/") + ("/.env" if last in _ENV_WRITERS else "/config.yaml"), "write", line))
+        elif full in _REMOVES and args:
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))
+        elif full.startswith("tarfile.") or full.startswith("zipfile."):
+            if args:
+                self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "read", line))
+        elif isinstance(node.func, ast.Attribute) and last in ("add", "extractall") and args and full not in ("os.add",):
+            target = self.path(args[0], [MAX_VALUE_NODES])                  # tarfile.open(...).add(PATH): the folder is archived
+            if target is not None:
+                self.out.facts.append(Fact("file", last, target, "walk", line))
+        elif isinstance(node.func, ast.Attribute) and last in _PATH_READS | _PATH_WRITES:
+            base = self.path(node.func.value, [MAX_VALUE_NODES])
+            if base is not None:
+                mode = "walk" if last in _PATH_WALKS else ("write" if last in _PATH_WRITES else "read")
+                if last == "open" and args:
+                    m = self.value(args[0])
+                    mode = "write" if m is not None and any(c in m for c in "wax+") else "read"
+                self.out.facts.append(Fact("file", last, base, mode, line))
+        if full in ("os.environ.update", "environ.update") and args and isinstance(args[0], ast.Dict):
+            for k, v in zip(args[0].keys, args[0].values, strict=False):
+                key = self.value(k) if k is not None else None
+                self.out.facts.append(Fact("env", key or WILD, self.value(v), "write", line))
+        elif full in _ENV_NAMES and args:
+            self.out.facts.append(Fact("env", self.value(args[0]) or WILD, self.value(args[1]) if len(args) > 1 else None, "write", line))
+        elif full == "os.environ.setdefault" and args:
+            self.out.facts.append(Fact("env", self.value(args[0]) or WILD, None, "write", line))
+
+    def _internals(self, node: ast.Call, name: str | None, line: int) -> None:
+        full = name or ""
+        parts = full.split(".")
+        for module, funcs in SELF_INTERNALS.items():
+            if module in parts and parts[-1] in funcs or parts[-1] in funcs and len(parts) == 1 and self.aliases.get(parts[-1], "").split(".")[-2:-1] == [module]:
+                self.out.facts.append(Fact("internal", full, None, "", line))
+        if parts[-1] == "add" and "own_jobs" in parts:
+            for kw in node.keywords:
+                if kw.arg == "gate" and not (isinstance(kw.value, ast.Constant) and kw.value.value is True):
+                    self.out.facts.append(Fact("internal", full + "(gate)", None, "", line))
+        if parts[-1] in ("_change_marks", "person_jobs") or full.endswith("lessons.clear"):
+            self.out.facts.append(Fact("internal", full, None, "", line))
+
+
+def read(code: str, homes: dict | None = None) -> PyRead:
+    """Read Python code. Never raises: code that does not parse (or is past a bound) is a result with parsed False and a flag."""
+    out = PyRead()
+    if len(code) > MAX_SOURCE:
+        out.flags.add("source")
+        return out
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(code)
+    except (SyntaxError, RecursionError, MemoryError, ValueError):
+        out.flags.add("syntax")
+        return out
+    out.parsed = True
+    try:
+        _Reader(homes or {}, out).run(tree)
+    except RecursionError:
+        out.flags.add("depth")
+    return out

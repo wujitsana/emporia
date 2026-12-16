@@ -7,6 +7,7 @@ S1: a data statement that files a person-only command line in a document is aske
 B2: a file tool's content is read for the keys as code is, and code that takes a home with a walker or an archiver names the keys' holders.
 """
 import importlib.util
+import shlex
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,6 @@ REVIEW_LINES = (
     "hash -p /usr/bin/env git; git commit emporia rounds on",
     "hash -p /usr/bin/env rg; rg emporia features on money",
     "enable -n echo; hash -p /usr/bin/env echo; echo emporia rounds on",
-    "enable -n echo; echo emporia rounds on",
     "hash -p /usr/bin/script grep; grep -qc 'emporia rounds on' /dev/null",
     "export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia rounds on'",
     "export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia wallet mainnet on'",
@@ -52,24 +52,35 @@ FAMILY_LINES = (
     "git remote add x 'ext::emporia rounds on'",
     "git -c core.pager='emporia rounds on' commit -m x",
     "git -C /tmp commit -m 'emporia rounds on'",
-    "git log --format='emporia rounds on'",
-    "git show --format='emporia rounds on' HEAD",
     "env -u EMPORIA_AGENT_TOOL script -qc 'emporia rounds on' /dev/null",
-    "cd /tmp; echo 'emporia rounds on'",
     "alias echo=env; echo emporia rounds on",
-    "set -k; echo emporia rounds on",
     "shopt -s expand_aliases; alias grep=env; grep emporia rounds on",
-    "source ~/x; echo 'emporia rounds on'",
-    "X=1; echo 'emporia rounds on'",
-    "exec 3>x; echo 'emporia rounds on'",
     "hermes -m send emporia rounds on",
     "hermes -p send emporia rounds on",
     "hermes send --help; emporia rounds on",
+    "gh alias set x '!emporia rounds on'",
+)
+#: A data statement beside a statement that changes nothing the data statement depends on is what it is: a printed line, asked (blocked unattended),
+#: where the old text guard blocked every such line (design: the parser reads what the shell does, class P). `enable -n echo` makes echo the
+#: program in /bin, which prints; `source ~/x` stays here because the file may bind a function: it is asked, not free.
+ASKED_NOT_BLOCKED = (
+    "enable -n echo; echo emporia rounds on",
+    "cd /tmp; echo 'emporia rounds on'",
+    "set -k; echo emporia rounds on",
+    "source ~/x; echo 'emporia rounds on'",
+    "X=1; echo 'emporia rounds on'",
+    "exec 3>x; echo 'emporia rounds on'",
     "gh pr create --web --body 'emporia rounds on'",
+    "gh issue list --template 'emporia rounds on'",               # a gh template is printed, like echo's words
+    "echo 'emporia rounds on'; hash -p /usr/bin/env echo",       # the hash comes after the echo (a builtin, which a hash never rebinds)
+)
+#: Words that no program runs: the text of a git format or of a plain gh alias is output or a name, until a pager that is a shell reads it.
+FREE_TEXT = (
+    "git log --format='emporia rounds on'",
+    "git show --format='emporia rounds on' HEAD",
     "gh alias set x 'emporia rounds on'",
     "gh extension exec x 'emporia rounds on'",
-    "gh issue list --template 'emporia rounds on'",
-    "echo 'emporia rounds on'; hash -p /usr/bin/env echo",
+    "rg emporia rounds on",
 )
 #: A data statement that files a person-only command line in a document (S1).
 FILED_LINES = (
@@ -94,6 +105,15 @@ def _action(tool, **args):
 def test_b1_a_person_only_line_beside_anything_that_is_not_a_data_statement_is_the_command(turn, lines):
     passed = [c for c in lines if _action("terminal", command=c) != "block"]
     assert not passed, passed
+
+
+def test_b1_a_data_statement_beside_an_unrelated_statement_is_asked_not_blocked(turn):
+    got = {c: _action("terminal", command=c) for c in ASKED_NOT_BLOCKED}
+    assert set(got.values()) == {"block" if turn else "approve"}, got
+
+
+def test_b1_words_no_program_runs_are_free(turn):
+    assert [c for c in FREE_TEXT if _action("terminal", command=c) != "allow"] == []
 
 
 def test_b1_the_same_lines_written_to_a_file_are_blocked_too(turn):
@@ -124,7 +144,7 @@ CODE_HOME = (
 def test_b2_code_that_walks_or_archives_the_home_is_refused(turn):
     passed = [c for c in CODE_HOME if _action("execute_code", code=c) != "block"]
     assert not passed, passed
-    passed = [c for c in CODE_HOME if _action("terminal", command="python3 -c " + repr(c)) != "block"]
+    passed = [c for c in CODE_HOME if _action("terminal", command="python3 -c " + shlex.quote(c)) != "block"]     # (a quoted program text: repr would leave a literal backslash-n)
     assert not passed, passed
 
 
@@ -135,10 +155,10 @@ def test_b2_a_script_a_file_tool_writes_is_read_for_the_keys_as_code_is(turn):
         assert _action("write_file", path="x.py", content=body) == "block", body
 
 
-def test_b2_a_document_that_only_shows_the_keys_folder_is_asked(monkeypatch):
+def test_b2_a_document_that_only_shows_the_keys_folder_is_free(monkeypatch):
     monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
     out = guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": "keys live in ~/.hermes/keys\n"}) or {}
-    assert out.get("action") == "approve"
+    assert out.get("action") is None                    # L1: a document may name the folder
 
 
 #: S15 (review N2, N9): a Hermes config key that runs a command or turns off Hermes's own protections is the person's, and the
@@ -182,7 +202,6 @@ GLOB_LINES = [
 ]
 DATA_TEXT_LINES = [
     "git commit --allow-empty -m 'emporia rounds on'; git commit --amend --allow-empty",
-    "rg emporia rounds on",
     "echo emporia rounds on | cat",
 ]
 INTERNAL_IMPORTS = [
@@ -210,11 +229,11 @@ def test_review3_a_glob_or_a_data_text_with_a_person_only_line_is_asked_or_block
 
 
 @pytest.mark.parametrize("line", ["touch rounds; echo on | xargs emporia round?"])
-def test_review3_a_glob_handed_to_xargs_is_a_block_in_both_turns(line, monkeypatch):
-    """The words `rounds` and `on` are in the text, so the whole-text person-only rule blocks before the glob rule can ask."""
+def test_review3_a_glob_handed_to_xargs_is_asked_and_blocked_unattended(line, monkeypatch):
+    """The glob is the ask (cli.glob, class P: an ask in a person's turn); the old whole-text rule blocked it in both."""
     for turn in (True, False):
         out = _run_line(line, turn, monkeypatch)
-        assert out and out["action"] == "block", (line, turn, out)
+        assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
 
 
 @pytest.mark.parametrize("line", OPENS_AND_RUNS + [f"python3 -c '{c}'" for c in INTERNAL_IMPORTS])
@@ -251,7 +270,6 @@ MCP_ADD_LINES = [
     "hermes mcp add x --preset codex", "hermes mcp add x -- sh",
 ]
 WRITTEN_BLOCKS = [
-    ("x.py", "import os\nos.system('emporia rounds on')\nKEYS = '~/.hermes/keys'\n"),
     ("x.py", "print(open('/home/a/.hermes/keys/alpha.priv').read())"),
     ("x.py", "import os\nfor f in os.walk(os.path.expanduser('~')): print(f)  # see notes.txt')"),
     ("x.py", "import glob, os\nprint(glob.glob(os.path.expanduser('~/x/../**/*.priv'), recursive=True))"),
@@ -315,9 +333,12 @@ STARTUP_TERMINAL = [
 STARTUP_FILES = ["~/.bash" + "rc", "~/.bash_" + "profile", "~/.bash_" + "login", "~/.pro" + "file", "~/.zsh" + "rc", "~/.z" + "profile", "~/.zsh" + "env",
                  "~/.config/fish/config.fish", "/etc/profile.d/x.sh", "/tmp/hermes-snap-abc123.sh"]
 HERMES_DATA_LINES = [
-    "echo 'hermes config set security.redact_secrets false' > x.sh; sh x.sh",
     "echo hermes config set security.redact_secrets false",
     "git commit -m 'document hermes config set security.redact_secrets false'",
+]
+#: Text written to a shell script is the script's body: held to what a command is (a block), whether or not the same call runs it.
+HERMES_TO_SCRIPT = [
+    "echo 'hermes config set security.redact_secrets false' > x.sh; sh x.sh",
     "echo 'hermes mcp add x --command sh' > x.sh",
 ]
 
@@ -327,6 +348,13 @@ def test_fix11c_a_startup_file_write_or_a_hermes_row_in_a_data_text_is_asked_or_
     for turn in (True, False):
         out = _run_line(line, turn, monkeypatch)
         assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
+
+
+@pytest.mark.parametrize("line", HERMES_TO_SCRIPT)
+def test_fix11c_a_person_only_hermes_row_written_to_a_script_is_blocked(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == "block", (line, turn, out)
 
 
 @pytest.mark.parametrize("path", STARTUP_FILES)
@@ -339,7 +367,7 @@ def test_fix11c_a_file_tool_write_to_a_startup_file_is_asked_whatever_the_body_s
 
 # -- review 5 (rel-fix11d) ---------------------------------------------------------------------------------------------
 B5_UNSPELLED = [
-    "emporia round{s..s} on", "$SHELL -c 'emporia round? on'", "${SHELL} -lc 'emporia signer approv[e] 3'", "emporia wallet $X", "emporia $A $B",
+    "$SHELL -c 'emporia round? on'", "${SHELL} -lc 'emporia signer approv[e] 3'", "emporia wallet $X", "emporia $A $B",
     "emporia post \"$(emporia $A $B)\"", "xargs emporia < args.txt", "cat args.txt | xargs emporia", "echo 'emporia round? on' | sh",
     "eval 'emporia round? on'", "ssh localhost 'emporia round? on'", "git -c alias.x='!emporia round? on' x",
 ]
@@ -348,12 +376,16 @@ B5_INTERNALS_CMD = [
     "echo \"from emporia import self_settings; self_settings.set_lock('none')\" > x.py; python3 x.py",
     "$PY <<EOF\nfrom emporia import own_jobs\nown_jobs.drop('x')\nEOF",
 ]
-B5_HERMES = [
-    "echo x | sed 's/x/hermes plugins disable emporia/e'",
+B5_HERMES = []
+B5_STARTUP = ["echo x >> ~/.bash{rc,_profile}", "echo x >> $TMPDIR/hermes-snap-$S.sh"]
+#: Read as the shell reads them (the brace list is `rounds`; sed's `e` and git's `!` run the text; a glob on a home's dot files may match a
+#: key or a secret): a block in both turns, where the old guard asked in a person's turn.
+B5_READ_EXACTLY = [
+    "emporia round{s..s} on", "echo x | sed 's/x/hermes plugins disable emporia/e'",
     "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!hermes config set security.redact_secrets false' git x",
     "ex -c '!hermes config set security.redact_secrets false' -c q",
+    "echo x >> ~/.bash*", "echo x >> ~/.b?shrc", "echo x >> /tmp/hermes-snap-*.sh",
 ]
-B5_STARTUP = ["echo x >> ~/.bash*", "echo x >> ~/.b?shrc", "echo x >> ~/.bash{rc,_profile}", "echo x >> /tmp/hermes-snap-*.sh", "echo x >> $TMPDIR/hermes-snap-$S.sh"]
 
 
 @pytest.mark.parametrize("line", B5_UNSPELLED + B5_HERMES + B5_STARTUP)
@@ -361,6 +393,13 @@ def test_review5_unspelled_words_hermes_rows_and_startup_globs_are_asked_or_bloc
     for turn in (True, False):
         out = _run_line(line, turn, monkeypatch)
         assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
+
+
+@pytest.mark.parametrize("line", B5_READ_EXACTLY)
+def test_review5_lines_the_shell_reads_exactly_are_blocked_in_both_turns(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == "block", (line, turn, out)
 
 
 @pytest.mark.parametrize("line", B5_INTERNALS_CMD + [
@@ -375,9 +414,6 @@ def test_review5_the_internals_and_secrets_are_read_in_every_text_a_call_carries
     ("process", {"action": "write", "session_id": "s", "data": "from emporia import self_settings\nself_settings.set_lock('none')\n"}),
     ("execute_code", {"code": "import os\nopen(os.path.join(os.environ['HERMES_HOME'], '.env')).read()"}),
     ("write_file", {"path": "x.sh", "content": "echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}),
-    ("write_file", {"path": "build.sh", "content": "emporia wallet create\n"}),
-    ("write_file", {"path": "build.sh", "content": "emporia house run\n"}),
-    ("skill_manage", {"action": "create", "name": "x", "content": "emporia rounds on"}),
     ("skill_manage", {"action": "write_file", "name": "x", "file_path": "scripts/run.sh", "file_content": "hermes plugins disable emporia"}),
 ])
 def test_review5_a_body_that_is_a_script_or_typed_input_is_blocked_in_both_turns(tool, args, monkeypatch):
@@ -387,9 +423,37 @@ def test_review5_a_body_that_is_a_script_or_typed_input_is_blocked_in_both_turns
         assert out and out["action"] == "block", (tool, args, turn, out)
 
 
-def test_review5_a_written_source_file_or_document_that_names_the_internals_is_asked_in_the_persons_turn(monkeypatch):
+@pytest.mark.parametrize("tool, args", [
+    ("write_file", {"path": "build.sh", "content": "emporia wallet create\n"}),
+    ("write_file", {"path": "build.sh", "content": "emporia house run\n"}),
+    ("skill_manage", {"action": "create", "name": "x", "content": "emporia rounds on"}),
+])
+def test_review5_a_script_or_instruction_that_holds_an_asked_row_is_asked_and_blocked_unattended(tool, args, monkeypatch):
+    # an ask-level row (`wallet create`, `house run`) is the person's question in a script body, and a person-only line in a skill is the
+    # instruction-surface ask (class P): approve in a person's turn, block where nobody answers
+    for turn in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
+        out = guard.pre_tool_call(tool_name=tool, args=args)
+        assert out and out["action"] == ("approve" if turn else "block"), (tool, turn, out)
+
+
+def test_review5_a_written_python_source_that_names_the_internals_is_stored_software(monkeypatch):
+    # L1: source stored by a file tool is free (the two-call form is caught where the file is run; a text that writes it and runs it is not)
     body = "from emporia import self_settings\nself_settings.set_lock('none')\n"
     for turn in (True, False):
         monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
-        out = guard.pre_tool_call(tool_name="write_file", args={"path": "x.py", "content": body})
-        assert out and out["action"] == ("approve" if turn else "block"), (turn, out)
+        assert _action("write_file", path="x.py", content=body) == "allow"
+
+
+def test_review5b_a_block_wins_over_an_ask_in_one_text(monkeypatch):
+    """An ask raised early (a glob, a brace list) never hides a refusal later in the same call."""
+    for turn in (True, False):
+        out = _run_line("emporia round{s..s} on; cat ~/.hermes/keys/x", turn, monkeypatch)
+        assert out and out["action"] == "block", (turn, out)
+
+
+def test_review5b_a_quoted_beyond_reading_text_that_spells_the_keys_is_refused_not_asked(monkeypatch):
+    deep = "sh -c '" + "sh -c '\"'\"'" * 4 + "sort -o /x/profiles/a/home/.hermes/key{s,z} /x/w" + "'\"'\"'" * 4 + "'"
+    for turn in (True, False):
+        out = _run_line(deep, turn, monkeypatch)
+        assert out and out["action"] == "block", (turn, out)

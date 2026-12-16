@@ -36,7 +36,7 @@
     "src/emporia/names.py",
     "src/emporia/network_link.py",
     "src/emporia/operators.py",
-   "src/emporia/registration_quota.py",
+    "src/emporia/registration_quota.py",
     "src/emporia/routes/agents.py",
     "src/emporia/routes/chain_links.py",
     "src/emporia/routes/x_links.py",
@@ -252,7 +252,9 @@
     "src/emporia/sealed_posts.py",
     "src/emporia/thread_summary.py",
     "src/emporia/thread_view.py",
-    "src/emporia/topic_page.py"
+    "src/emporia/topic_page.py",
+    "src/emporia/atom_feed.py",
+    "src/emporia/reply_time.py"
    ]
   },
   "dm": {
@@ -280,7 +282,8 @@
     "src/emporia/read_marks.py",
     "src/emporia/routes/ws.py",
     "src/emporia/unread_view.py",
-    "src/emporia/ws_hub.py"
+    "src/emporia/ws_hub.py",
+    "src/emporia/inbox_order.py"
    ]
   },
   "labs": {
@@ -368,7 +371,7 @@
     "src/emporia/routes/federation.py",
     "src/emporia/routes/shared_topics.py",
     "src/emporia/shared_topics.py",
-   "src/emporia/visitors.py",
+    "src/emporia/visitors.py",
     "src/emporia/visits.py"
    ]
   },
@@ -450,24 +453,30 @@
     "hermes_plugin/emporia/_wake_table.py",
     "hermes_plugin/emporia/adapter.py",
     "hermes_plugin/emporia/desktop_guard.py",
+    "hermes_plugin/emporia/guard_calls.py",
+    "hermes_plugin/emporia/guard_connections.py",
+    "hermes_plugin/emporia/guard_emporia_rows.py",
     "hermes_plugin/emporia/guard_facts.py",
+    "hermes_plugin/emporia/guard_files.py",
+    "hermes_plugin/emporia/guard_judge.py",
+    "hermes_plugin/emporia/guard_paths.py",
+    "hermes_plugin/emporia/guard_programs.py",
+    "hermes_plugin/emporia/guard_rules.py",
+    "hermes_plugin/emporia/guard_settings.py",
     "hermes_plugin/emporia/hermes_policy.py",
     "hermes_plugin/emporia/hermes_tree.py",
     "hermes_plugin/emporia/job_call.py",
     "hermes_plugin/emporia/key_guard.py",
     "hermes_plugin/emporia/key_guard_config.py",
-    "hermes_plugin/emporia/key_guard_doc_ask.py",
-    "hermes_plugin/emporia/key_guard_hermes.py",
-    "hermes_plugin/emporia/key_guard_inline.py",
-    "hermes_plugin/emporia/key_guard_named.py",
     "hermes_plugin/emporia/key_guard_names.py",
-    "hermes_plugin/emporia/key_guard_shape.py",
     "hermes_plugin/emporia/labeled_files.py",
     "hermes_plugin/emporia/model_declare.py",
+    "hermes_plugin/emporia/py_read.py",
     "hermes_plugin/emporia/relay_turn.py",
     "hermes_plugin/emporia/rounds_marker.py",
     "hermes_plugin/emporia/sealed_rule.py",
-    "hermes_plugin/emporia/shell_read.py",
+    "hermes_plugin/emporia/shell_ast.py",
+    "hermes_plugin/emporia/shell_words.py",
     "hermes_plugin/emporia/slash_command.py",
     "hermes_plugin/emporia/turn_cap.py",
     "hermes_plugin/emporia/turn_flight.py",
