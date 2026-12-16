@@ -119,7 +119,7 @@ def _words(call):
             override = "run"
         if call.program == "find" and i and any(t in _FIND_PATTERNS for t in call.pargv[i - 1].texts):
             continue                                   # find -path '*x*': a pattern the names are tested against, not a place read
-        if i == script or i == archive:
+        if i in (script, archive):
             pass
         elif call.program in WRITERS:
             override = "write"

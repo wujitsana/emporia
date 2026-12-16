@@ -804,7 +804,7 @@ class Resolver:
             if value.known:
                 for t in value.texts:
                     if stdin_text is not None and sw.WILD not in stdin_text:
-                        t = t.replace("$(cat)", " ".join(stdin_text.split())).replace("`cat`", " ".join(stdin_text.split()))      # echo F | sh -c 'rm $(cat)'
+                        t = t.replace("$(cat)", " ".join(stdin_text.split())).replace("`cat`", " ".join(stdin_text.split()))      # the text the shell reads on its input fills a bare cat substitution
                     self.read(t, scope.copy(), depth + 1, "runner", False, stdin_text=stdin_text)
             else:
                 call.kind = "unknown"
@@ -961,7 +961,7 @@ class Resolver:
         call.attrs["idx"] = idx
         self._emit(call)
         if stdin_text is not None and mode != "stdin" and sw.WILD not in stdin_text:
-            self._path_tokens(stdin_text, scope, depth)         # echo PATH | python -c '...os.remove(sys.stdin.read())': a path it is fed
+            self._path_tokens(stdin_text, scope, depth)         # a path fed to code on its input (code that reads stdin and removes what it reads)
         if mode == "c":
             value = argv[idx]
             self._python_code(value, call, scope, depth, data)

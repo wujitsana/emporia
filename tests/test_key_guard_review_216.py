@@ -211,7 +211,7 @@ def b1_free_rows(c):
 def strict_rows(c):
     """Rows that were free while the rule worked out what a command does, and are refused by the grammar: each names
     the folder or the config and is not a simple reader. A read is one plain reader away (`cat`, `grep -r`, `ls -R`)."""
-    P, W, C, H = c.P, c.W, c.C, c.H
+    P, W, H = c.P, c.W, c.H
     t = lambda cmd: ("terminal", {"command": cmd})
     folder = [
         ("strict: zip a file out", *t(f"zip {W}/a.zip {P}/logs/bridge.log")),
