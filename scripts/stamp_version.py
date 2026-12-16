@@ -1,6 +1,6 @@
 """Write the one version into every file that must carry it as a literal.
 
-    python scripts/stamp_version.py 2.1.4      # set the source and every literal copy
+    python scripts/stamp_version.py 2.1.3      # set the source and every literal copy
     python scripts/stamp_version.py            # print what each place says now
 
 The source is `src/emporia/__init__.py` (`__version__`). The copies that cannot import it are `pyproject.toml`,

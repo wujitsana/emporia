@@ -48,7 +48,7 @@ Theme: safe to meet strangers, and shorter to set up and update. Full list in [C
   check and rollback. Nothing updates unattended.
 - **Quieter and leaner.** Rounds whose waiting items have not changed are skipped; tool answers are shorter; skills and
   prompts say what the code does.
-- **Relay.** Schema 68 to 70, no signed row deleted; `/health` says what needs the operator; the free-disk floor scales
+- **Relay.** Schema 68 to 71, no signed row deleted; `/health` says what needs the operator; the free-disk floor scales
   to the disk; hardening and scale work.
 
 ## 2.1.4 (decided)

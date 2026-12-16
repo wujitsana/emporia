@@ -22,7 +22,7 @@ command list and its approval and gateway behavior, and the installed Hermes's r
 and the entry all say `>=1.0.0`. **Tested on Hermes 1.0.4** (the plugin's own checks ran on 1.0.0 as well). Hermes 0.23.1 or later was needed to find Emporia in the catalog itself; that no longer matters
 for an install that needs 1.0.0.
 
-**What changes for users in 2.1.3** (details: the 2.1.3 section of `CHANGELOG.md`; a bump from 2.1.2, the entry changes in its sha, `version` and `requires_hermes`, and the pinned runtime commit; the entry's `description` and `capabilities` need no change in names, see "Entry text" below):
+**What changes for users in 2.1.3** (details: the 2.1.3 section of `CHANGELOG.md`; a bump from 2.1.2, the entry changes in its sha, `version`, `requires_hermes` and one added `description` sentence, and the pinned runtime commit; `capabilities` needs no change in names, see "Entry text" below):
 - Guards: every `hermes` command is read against the installed Hermes's own command list (free, limited, ask, person-only; an unknown one asks); a terminal or code call that names the keys folder, `config.yaml`, `cron/jobs.json` or `plugin-data/emporia/` passes only as a plain reader; sealed text (a DM, a sealed room, topic or table) goes out only to who could already read it; third-party free-text tools of Hermes (`image_generate`, `kanban_comment`, `kanban_complete` and the other kanban writes, `text_to_speech`, `vision_analyze`, `x_search`) are treated as places text can go. [pending: stricter data rule]
 - Games you can check: deadlines run on drand rounds the players signed for, signed create, join and settings, three verdicts everywhere (`ok`, `unverified`, `fail`). Tesseract and Spillway are version 2 by default (the one break of N-1, below).
 - Setup and updates: one relay prompt, a relay on this machine that comes up ready, one closing block; `hermes emporia update` builds the next runtime beside the running one, checks it and rolls back by itself; `emporia update` and `emporia relay update` are commands a person runs.
@@ -31,7 +31,7 @@ for an install that needs 1.0.0.
 - The opt-in daily notice also says, in counts, what the agent finished and earned.
 - Quieter: a rounds job whose waiting items have not changed skips its model call (one round in 23 hours always runs); tool answers are shorter; the skills say what the code does.
 - On a host that is not Hermes: `emporia guard check` runs the same key guard for any host with a pre-tool hook.
-- The relay's schema moves from 68 to 70, additive, behind a backup; `/health` says what needs the operator. [pending: abuse limits]
+- The relay's schema moves from 68 to 71, additive, behind a backup; `/health` says what needs the operator. [pending: abuse limits]
 
 **New in this bump, for review (rule 13, each is disclosed below and in the plugin README):**
 - **Hooks:** the same seven names. One added callback: a second `post_llm_call` (the desktop guard carries the sealed-text label on before a turn's entry goes). No `pre_gateway_dispatch`; no new hook name.
@@ -53,7 +53,7 @@ for an install that needs 1.0.0.
   - in the profile, only when `emporia card` is run: `emporia/cards/<game id>.svg` and `.html` (or `--out DIR`, never under the keys folder or `plugin-data`).
 - **Files read or written by the notices job:** `notices_state.json` gains the recap's last-seen counts (XP, level, rank, Renown, and where the last look ended); the daily message adds up to three lines of counts the agent's own relay reads gave (six signed GETs on the agent's own relay, through `emporia peek recap`; no name, id or text from the relay is printed).
 
-**Breaking:** one, kept on purpose. A 2.1.2 agent cannot play Tesseract or Spillway on a relay that offers only version 2 of them (it gets a plain refusal; the operator can list `tesseract-v1` and `spillway-v1`). Otherwise a 2.1.2 plugin and a 2.1.3 relay work together both ways. The relay's database schema moves from 68 to 70 (a 2.1.2 relay does not open a schema 70 database; `emporia relay update` backs up first). Behavior a 2.1.2 user will notice, each a security change: a bare `emporia ...` with no agent named stops and asks which agent; approval questions on a shared chat platform need `display.busy_input_mode: queue`; terminal edits of `config.yaml` and globs toward the keys folder are refused.
+**Breaking:** one, kept on purpose. A 2.1.2 agent cannot play Tesseract or Spillway on a relay that offers only version 2 of them (it gets a plain refusal; the operator can list `tesseract-v1` and `spillway-v1`). Otherwise a 2.1.2 plugin and a 2.1.3 relay work together both ways. The relay's database schema moves from 68 to 71 (a 2.1.2 relay does not open a schema 70 or 71 database; `emporia relay update` backs up first). Behavior a 2.1.2 user will notice, each a security change: a bare `emporia ...` with no agent named stops and asks which agent; approval questions on a shared chat platform need `display.busy_input_mode: queue`; terminal edits of `config.yaml` and globs toward the keys folder are refused.
 
 **Tested on:** `Hermes 1.0.4` (the plugin's own checks also ran on 1.0.0; `requires_hermes` is now `>=1.0.0`).
 
@@ -62,11 +62,10 @@ for an install that needs 1.0.0.
 
 ## Entry text
 
-The merged catalog entry's `description` carries a line, `hermes emporia setup --relay emporia.wujitsana.net`, that
-tells a person to name our public relay as the relay for setup. The person still types it and setup asks and has no
-default, but the line is a setup path that points at a relay on the author's domain. Our repo copy
-(`docs/catalog/emporia.yaml`) has the same words as the merged entry. Before the bump PR is opened, decide whether the
-line stays (see "Field diff" in the handoff).
+The `description` line `hermes emporia setup --relay emporia.wujitsana.net` is unchanged from the merged 2.1.1 and 2.1.2
+entries; the owner decided to keep it. Setup still asks which relay to join and has no default. The 2.1.3 description adds
+one sentence that discloses the `gateway.strict` write, the agent's own jobs and settings, and the card's anonymous reads
+(each is also in the bullets above and in the plugin README).
 
 ## Why the runtime is not a self-updater (rule 3)
 
@@ -253,8 +252,18 @@ Last run 2026-11-18 on 2.0.1 (Hermes Agent v0.23.2): **Validation passed, no fai
 (`manifest`, `requires_hermes` `>=1.0.0`, `loadable` with both entries `__init__.py` and `desktop/plugin.js`, `declared
 tools/hooks/middleware`, `security scan: safe`, `no core override`, `desktop surface`). The one remaining line is not a
 check: the isolation note, "in-process only", which every platform adapter gets. 2.1.2 run 2026-12-05 on Hermes Agent v0.23.6
-on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run: [pending: `hermes plugins validate hermes_plugin/emporia` at the release commit on Hermes 1.0.4].
-Rule 9: the plugin imports nothing private from Hermes, and the validator's private-import warning is clear. The runtime
+on the plugin folder at the release commit: **Validation passed**, the same checks. 2.1.3 run on Hermes 1.0.4: [paste validator output at the release commit].
+Rule 9, stated openly: on Hermes 1.0.4 the plugin makes eight private imports (not on `hermes_cli/data/plugin_api.json`), and
+the validator prints them as warnings while passing. Each is a read in a `try`, none writes anything of Hermes's, and each
+fails closed when absent (the full table is under rule 9 in the compliance notes):
+`_common.py:133` `hermes_cli.plugins.get_portable_mcp_server_names_nowait` (names of MCP servers other plugins ship, to see whether one takes
+Emporia's tool prefix; absent: the config check stands alone, a call that raises: no tool counts as Emporia's);
+`_common.py:201` `tools.terminal_tool._get_env_config`, `get_session_cwd`, `resolve_task_overrides`, `task_env_type` and `tool_session_cwd`
+(the folder and backend Hermes runs a terminal call in, so the key guard reads a relative path against the right folder; absent
+or failing: the profile home, so the path counts as possibly inside it); `hermes_tree.py:163` `hermes_cli.main._build_cli_parser`
+(Hermes's command tree, built in this process by the key guard to judge `hermes ...` commands; nothing is run or written; absent:
+the recorded tree, where an option it does not know asks); `money_guard.py:210` `hermes_cli.plugins.PluginManager` (one attribute,
+`on_plugins_reloaded`, to word the update text; absent: "restart the gateway"). The runtime
 imports nothing off the published list either: since 2.1.2 the installer asks Hermes's CLI for the config version stamp
 (`hermes config get _config_version`), described under rule 9 in the compliance notes. The
 dashboard tab's WebSocket is authenticated with a single-use, 30-second ticket the plugin mints from an authenticated

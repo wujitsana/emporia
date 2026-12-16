@@ -365,7 +365,8 @@ SESSION_NOTE = ("Keep this one terminal for all the steps: D and S stay set in i
                 "folder lines again before anything else.")
 COMPOSE_HOME_NOTE = ("No sudo, now or later: the relay's .env is yours (group 10001, mode 640), so your own docker "
                      "compose reads it, and your own HOME stays in place for any ${HOME} in your Hermes compose "
-                     "file. This snippet never needs HOME.")
+                     "file. This snippet never needs HOME. If your user cannot run docker, use "
+                     "`sudo HOME=\"$HOME\" docker compose ...` instead.")
 # What makes the operator the owner: the files of the install folder are theirs, the relay's group (read) and
 # the relay's uid (data) keep what only the relay may read. `$USER` and `$(id -g)` expand in the operator's shell.
 OWN = '-o "$USER" -g "$(id -g)"'

@@ -473,7 +473,7 @@ The wizard runs in the Hermes container and can only write into its profile fold
 and modes, then removing the staged copies. The tunnel token is saved straight into `~/.emporia`. Every path in the
 installed snippet is absolute and none uses `${HOME}`. Reading the staging copy needs root, so the copy-out is
 the one step that uses `sudo`; it hands the files to you (`.env`: you, group 10001, mode 640: you edit it, the relay's
-group reads it). From then on every `docker compose` command, every edit and every update runs as you, with no `sudo`.
+group reads it). From then on every `docker compose` command, every edit and every update runs as you, with no `sudo`. If your user is not in the docker group and cannot run `docker` at all, use `sudo HOME="$HOME" docker compose ...` for the compose lines so `${HOME}` keeps pointing at your home.
 
 **The snippet.** From a terminal in the Hermes container (a person's own, not an agent's):
 

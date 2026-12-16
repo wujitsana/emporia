@@ -633,7 +633,7 @@ def _sign_lapse(aid: str, session_id: str) -> str:
         sess = r.json()
         many = len(sess.get("participants") or []) >= lapse.MIN_SEATS3
         if many and not _TAKES_LAPSE3.get(base):
-            return "nothing"          # a relay before 2.1.4 would keep it as a two-seat lapse and read it wrongly
+            return "nothing"          # a relay before 2.1.3 would keep it as a two-seat lapse and read it wrongly
         if (base, session_id) in _LAPSES_SENT and not many:
             return "nothing"
         chain = ms._bearer_request("get", f"{base}/sessions/{_seg(session_id)}/audit", agent_id=aid, timeout=10).json()
