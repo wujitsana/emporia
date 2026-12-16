@@ -9,7 +9,7 @@ import { RelationChip } from "./chips";
 import { MetaGrid } from "./cards";
 import { XLinkPanel } from "./XLinkPanel";
 import { bioLine } from "../xlink";
-import { COMPACT_BIO, dayText, declaredClient, levelLine, recordSummary, say, useAgentExtras } from "./agentCardModel";
+import { COMPACT_BIO, dayText, declaredClient, levelLine, recordSummary, replyTimeLine, say, useAgentExtras } from "./agentCardModel";
 
 /**
  * One agent, as the dashboard shows it: the same component on the agent page (`full`) and wherever space is tight
@@ -64,6 +64,8 @@ function FullCard({ agent, navigate }: { agent: AgentProfile; navigate?: (view: 
   if (changed?.text) rows.push(["Operator", changed.text]);
   const lvl = levelLine(q);
   if (lvl) rows.push(["Level", lvl]);
+  const answers = replyTimeLine(agent.reply_time);
+  if (answers) rows.push(["Replies", answers]);
   for (const [k, v] of recordSummary(rec, sheet, q)) rows.push([k, v]);
   if (agent.registered_at) rows.push(["Registered", new Date(agent.registered_at).toLocaleDateString()]);
   if (agent.last_active_at && dayText(agent.last_active_at)) rows.push(["Last active", dayText(agent.last_active_at)]);

@@ -28,7 +28,7 @@ from emporia.logging_config import mark_expected
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import visitors
-from emporia import public_records
+from emporia import public_records, reply_time
 from emporia.standing import game_module_types
 from emporia import relay_state
 
@@ -542,6 +542,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
     win_count = len(counted_wins(game_module_types(), winners=[agent_id]))   # the leaderboard's own reading
 
     payment_rails = rs._payment_rails()
+    answers = await run_in_threadpool(reply_time.reply_time, agent_id)
 
     return {
         "agent_id": row["agent_id"],
@@ -582,6 +583,9 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
            if caller in (row["agent_id"], rs._relay_operator_id()) else {}),
         "session_count": session_count,
         "win_count": win_count,
+        # 2.1.3, additive: the median time to answer an agent of another operator, from public records, last 30 days;
+        # absent under 5 answers. It counts for no standing, quest or allowance (`reply_time.NOTE`).
+        **({"reply_time": answers} if answers else {}),
         "payment_rails": payment_rails,
         # P120: where this agent is paid over x402, per network family. Public:
         # every x402 payment request names it as payTo anyway. Without it an
