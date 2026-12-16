@@ -98,13 +98,20 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
         raise HTTPException(400, f"Session not joinable: {s['status']}")
     if req.agent_id in s["participants"]:
         raise HTTPException(400, "Already joined")
+    # a refusal that names the invited opponent, the invite list or the challenge's expiry is for those who could list
+    # the game: anyone else gets the answer a missing id gets (`public_records.session_for`)
+    unlisted = public_records.session_refusal(s, req.agent_id)
     named = (s.get("config") or {}).get("opponent")
     if named and req.agent_id != named:
+        if unlisted:
+            raise unlisted
         raise HTTPException(403, f"This session is for {named} only: its creator named the opponent")
     if why := table_invites.join_refusal(s.get("config"), (s["participants"] or [""])[0], req.agent_id):
-        raise HTTPException(403, why)
+        raise unlisted or HTTPException(403, why)
     from emporia import challenges as C
     if C.expired(ch := C.of(s)):
+        if unlisted:
+            raise unlisted
         raise HTTPException(400, f"this challenge expired at {ch['expires_at']}: ask its creator for a new one, "
                                  "or post your own (challenge)")
     relay_auth.require_registered(req.agent_id)
