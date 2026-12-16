@@ -1,20 +1,20 @@
-"""The Python path of the key guard (design section 1.7): code becomes runner texts and facts, with stdlib `ast`.
+"""The Python path of the key guard (design section 1.7): code becomes runner texts and facts, with stdlib ast.
 
-`read(code, homes)` parses the code inside one try (a SyntaxError, RecursionError, MemoryError or ValueError is the
+read(code, homes) parses the code inside one try (a SyntaxError, RecursionError, MemoryError or ValueError is the
 "code that does not parse" answer, never an allow), then walks it once with an explicit stack. It reports:
 
-* `runners`: every call that runs something. A shell string (`os.system`, `subprocess` with a shell), an argv (`subprocess`
-  with a list, `os.exec*`, `os.spawn*`, `pty.spawn`, asyncio and pexpect), Python again (`exec`, `eval`, `compile`) and
-  modules (`runpy`, `import_module`). Each carries the text it runs as far as the code spells it: pieces the code builds
-  from names it cannot follow are `WILD` (see `shell_words`), and `complete` says whether any is.
-* `facts`: environment writes, file calls with their path and mode (read, write, walk), imports, the internals the person
+* runners: every call that runs something. A shell string (os.system, subprocess with a shell), an argv (subprocess
+  with a list, os.exec*, os.spawn*, pty.spawn, asyncio and pexpect), Python again (exec, eval, compile) and
+  modules (runpy, import_module). Each carries the text it runs as far as the code spells it: pieces the code builds
+  from names it cannot follow are WILD (see shell_words), and complete says whether any is.
+* facts: environment writes, file calls with their path and mode (read, write, walk), imports, the internals the person
   alone calls (by their resolved dotted name), registry dispatch.
-* `strings`: every string constant and list of string constants, for the fallback that judges them when a runner call's
+* strings: every string constant and list of string constants, for the fallback that judges them when a runner call's
   argument is a value the walk cannot follow.
 
 A string that reaches no runner is data: a list of command strings in a test is free. Names are resolved through the
-module's imports (`from emporia import self_settings as s` makes `s.set_lock` the dotted name
-`emporia.self_settings.set_lock`); a method with a runner's name on an object that cannot be resolved is read as the runner.
+module's imports (from emporia import self_settings as s makes s.set_lock the dotted name
+emporia.self_settings.set_lock); a method with a runner's name on an object that cannot be resolved is read as the runner.
 
 Bounds are counts: source size, nodes walked, nodes in one string value. Self-contained (stdlib only).
 """
@@ -25,7 +25,7 @@ import ast
 import warnings
 from typing import NamedTuple
 
-WILD = "\x00"                     # an unknown piece of a string (the same sign `shell_words` uses)
+WILD = "\x00"                     # an unknown piece of a string (the same sign shell_words uses)
 MAX_SOURCE = 262_144
 MAX_NODES = 200_000
 MAX_VALUE_NODES = 64
@@ -91,7 +91,7 @@ def _dotted(node: ast.AST, aliases: dict) -> str | None:
     if isinstance(node, ast.Name):
         names.append(aliases.get(node.id, node.id))
         return ".".join(reversed(names))
-    if isinstance(node, ast.Call):                         # `Path(x).read_text`, `get_hermes_home().joinpath`
+    if isinstance(node, ast.Call):                         # Path(x).read_text, get_hermes_home().joinpath
         inner = _dotted(node.func, aliases)
         if inner:
             names.append(inner + "()")
@@ -172,7 +172,7 @@ class _Reader:
         return WILD
 
     def path(self, node: ast.AST, budget: list) -> str | None:
-        """A Path-valued expression (`Path.home()`, `Path(x)`, `get_hermes_home()`) as the path string it names."""
+        """A Path-valued expression (Path.home(), Path(x), get_hermes_home()) as the path string it names."""
         if isinstance(node, ast.Call):
             name = _dotted(node.func, self.aliases) or ""
             if name.endswith("Path.home"):
@@ -470,7 +470,7 @@ class _Reader:
 
 
 def read(code: str, homes: dict | None = None) -> PyRead:
-    """Read Python code. Never raises: code that does not parse (or is past a bound) is a result with `parsed` False and a flag."""
+    """Read Python code. Never raises: code that does not parse (or is past a bound) is a result with parsed False and a flag."""
     out = PyRead()
     if len(code) > MAX_SOURCE:
         out.flags.add("source")

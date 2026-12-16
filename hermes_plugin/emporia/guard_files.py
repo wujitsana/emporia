@@ -1,11 +1,11 @@
 """File kinds and the judging of a written body (design section 1.6, step 7).
 
-`kind(path, first_line, on_disk)` says what a file is, and `judge_body(...)` what its text is held to when a file tool (or a terminal
+kind(path, first_line, on_disk) says what a file is, and judge_body(...) what its text is held to when a file tool (or a terminal
 text) writes it. The target path is judged first, by the path rules, whatever the kind.
 
     script       runs: held to what a command (or code) with the same text is held to, at the same level
-    instruction  an agent reads it as instructions: a spelled person-only line is an ask (`doc.command_write`)
-    data         `.env` and its kin: the setting rows on `NAME=value` lines; a config of command lines is a script
+    instruction  an agent reads it as instructions: a spelled person-only line is an ask (doc.command_write)
+    data         .env and its kin: the setting rows on NAME=value lines; a config of command lines is a script
     source       code that is stored: only the reads of keys and secrets and the walks of a home are judged (Python)
     document     free: a README, a note, a changelog may spell a person-only line
 
@@ -148,8 +148,8 @@ def _ask_doc(findings: list, path: str, body: str) -> list:
 
 def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "", first_line: str = "", on_disk: str = "",
                terminal: bool = False) -> list:
-    """The findings for a file's body (the target path's own findings come from `target_findings`). `terminal`: a text a terminal
-    writes: script and source bodies are `run` texts, because the same call can run them; a document stays data."""
+    """The findings for a file's body (the target path's own findings come from target_findings). terminal: a text a terminal
+    writes: script and source bodies are run texts, because the same call can run them; a document stays data."""
     if not body:
         return []
     k = kind(path, first_line or body[:200], on_disk)

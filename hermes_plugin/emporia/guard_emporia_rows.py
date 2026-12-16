@@ -1,12 +1,12 @@
-"""The rows of Emporia's own CLI the key guard judges (the content of `key_guard._PERSON_ONLY`, `_SENSITIVE`, `_RELAY_CONTROLS`,
-`ACCESS_ACTS`, `_TEMPLATE_CMD` and `_RELAY_MODULES`, moved here unchanged and now data only).
+"""The rows of Emporia's own CLI the key guard judges (the content of key_guard._PERSON_ONLY, _SENSITIVE, _RELAY_CONTROLS,
+ACCESS_ACTS, _TEMPLATE_CMD and _RELAY_MODULES, moved here unchanged and now data only).
 
-A row is `(command, actions, level, rule_id)`: the command word, the words that make it that kind of command, who answers
-(`block`: only the person; `ask`: the person's yes), and the rule id whose message the answer carries. `scripts/record_emporia_tree.py`
-reads these rows against the recorded command tree of the runtime's parser (`emporia_tree.json`) and writes where each action word
-stands (`path`, `option`, `operand`, `value`, `self` or `bag`); `guard_rules.EMPORIA_ROWS` is that table, one row per action.
+A row is (command, actions, level, rule_id): the command word, the words that make it that kind of command, who answers
+(block: only the person; ask: the person's yes), and the rule id whose message the answer carries. scripts/record_emporia_tree.py
+reads these rows against the recorded command tree of the runtime's parser (emporia_tree.json) and writes where each action word
+stands (path, option, operand, value, self or bag); guard_rules.EMPORIA_ROWS is that table, one row per action.
 
-`hermes plugins disable emporia` (turning the plugin off) is a row of the Hermes side (`guard_rules.hermes_rules`), not of Emporia's CLI.
+hermes plugins disable emporia (turning the plugin off) is a row of the Hermes side (guard_rules.hermes_rules), not of Emporia's CLI.
 
 No imports, no functions: a row is read by whatever needs it.
 """
@@ -54,9 +54,9 @@ SENSITIVE = (
 
 RELAY_CONTROL = (("house", ("run", "start", "stop")), ("operator", ("snapshot", "expedition")))
 
-#: Any operand but these after the command: `template NAME` (only `template` and `template list` are an agent's) and
-#: `relay modules` in every form but `list`.
+#: Any operand but these after the command: template NAME (only template and template list are an agent's) and
+#: relay modules in every form but list.
 ANY_BUT = (("template", ("list",), "block", "emporia.person_only"), ("modules", ("list",), "ask", "emporia.sensitive"))
 
-#: `agent access ... --m|--u|--c` (an option that starts with one of these, after the word `access`): person-only.
+#: agent access ... --m|--u|--c (an option that starts with one of these, after the word access): person-only.
 ACCESS_PREFIXES = ("--m", "--u", "--c")

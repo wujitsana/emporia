@@ -1,15 +1,15 @@
 """What a shell word means: its value, as far as the text spells it (design section 1.3).
 
-`resolve(word, consts, homes)` turns a `shell_ast.Word` into a `Value`:
+resolve(word, consts, homes) turns a shell_ast.Word into a Value:
 
 * spelled   every part is a literal after quote removal: one string.
 * finite    literals, braces and finite constants that give at most 64 strings; each one is judged.
 * unspelled anything else (a glob, a substitution, arithmetic, a parameter nothing assigned, an oversized brace list). It
-            keeps patterns: the literal pieces with `WILD` for each unknown piece.
+            keeps patterns: the literal pieces with WILD for each unknown piece.
 
-`consts` maps a name to the tuple of strings a local assignment gave it; `homes` maps `HOME`, `HERMES_HOME`, `PWD` to the
-hook process's values (used only when `use_homes` is set: path rules). Also here: the evaluation of `printf` and
-`echo -e` text, and the brace expansion the shell does on an unquoted word.
+consts maps a name to the tuple of strings a local assignment gave it; homes maps HOME, HERMES_HOME, PWD to the
+hook process's values (used only when use_homes is set: path rules). Also here: the evaluation of printf and
+echo -e text, and the brace expansion the shell does on an unquoted word.
 
 Self-contained: imports nothing from Emporia (loaded as a package module or a bare file). No regular expression runs over
 a whole text; every bound is a count.
@@ -38,7 +38,7 @@ class Value(NamedTuple):
 
     @property
     def known(self) -> bool:
-        """Spelled or finite: every string it can be is in `texts`."""
+        """Spelled or finite: every string it can be is in texts."""
         return self.kind != _UNSPELLED
 
     @property
@@ -65,7 +65,7 @@ def has_wild(text: str) -> bool:
 
 
 def glob_text(pattern: str) -> str:
-    """A pattern with WILD as the glob sign `*`, for fnmatch."""
+    """A pattern with WILD as the glob sign *, for fnmatch."""
     return pattern.replace(WILD, "*")
 
 
@@ -105,8 +105,8 @@ def _items(word, consts: dict, homes: dict, use_homes: bool) -> list:
 
 
 def _find_brace(items: list, start: int) -> tuple[int, int, list[int]] | None:
-    """(open, close, top-level comma positions) of the first unquoted `{...}` at or after `start` whose body has a top-level
-    comma or a `..` (a brace expansion), else None."""
+    """(open, close, top-level comma positions) of the first unquoted {...} at or after start whose body has a top-level
+    comma or a .. (a brace expansion), else None."""
     n = len(items)
     i = start
     while i < n:
@@ -136,7 +136,7 @@ def _has_dots(body: list) -> bool:
 
 
 def _sequence(body: list) -> list[str] | None:
-    """The strings of a sequence body (`1..3`, `a..e`, `01..10`, `1..9..2`) or None (not one, or past the cap)."""
+    """The strings of a sequence body (1..3, a..e, 01..10, 1..9..2) or None (not one, or past the cap)."""
     if any(it[0] != "u" for it in body):
         return None
     text = "".join(it[1] for it in body)
@@ -201,7 +201,7 @@ def _expand(items: list, depth: int = 0) -> list[list] | None:
 
 
 def _atoms(items: list) -> list[list] | None:
-    """Replace each `("a", finite Value)` by its strings (a product), capped; None past the cap."""
+    """Replace each ("a", finite Value) by its strings (a product), capped; None past the cap."""
     results: list[list] = [[]]
     for it in items:
         if it[0] == "a":
@@ -219,7 +219,7 @@ def _atoms(items: list) -> list[list] | None:
 
 
 def _glob_end(items: list, i: int) -> int:
-    """Where an unquoted bracket class that starts at `items[i]` ends (past its `]`), or -1 when none closes it."""
+    """Where an unquoted bracket class that starts at items[i] ends (past its ]), or -1 when none closes it."""
     j = i + 1
     if j < len(items) and items[j] in (("u", "!"), ("u", "^")):
         j += 1
@@ -260,9 +260,9 @@ def _flatten(items: list) -> tuple[str, bool]:
 
 
 def resolve(word, consts: dict | None = None, homes: dict | None = None, use_homes: bool = False) -> Value:
-    """The value of a word (see the module text). A word longer than `MAX_WORD` characters keeps its text
-    (the callers match only its first `MAX_WORD` characters and still read it as a runner string); one with braces past
-    `MAX_BRACE_WORD` characters has each brace as an unknown piece."""
+    """The value of a word (see the module text). A word longer than MAX_WORD characters keeps its text
+    (the callers match only its first MAX_WORD characters and still read it as a runner string); one with braces past
+    MAX_BRACE_WORD characters has each brace as an unknown piece."""
     consts = consts or {}
     homes = homes or {}
     items = _items(word, consts, homes, use_homes)
@@ -304,7 +304,7 @@ _HEX = "0123456789abcdefABCDEF"
 
 
 def _escape_at(text: str, i: int) -> tuple[str, int, bool]:
-    """(the text, the next position, whether `\\c` cut the output) of the backslash escape that starts at `text[i]`."""
+    """(the text, the next position, whether \\c cut the output) of the backslash escape that starts at text[i]."""
     n = len(text)
     if i + 1 >= n:
         return "\\", i + 1, False
@@ -332,7 +332,7 @@ def _escape_at(text: str, i: int) -> tuple[str, int, bool]:
 
 
 def escapes(text: str) -> tuple[str, bool]:
-    """`text` with backslash escapes evaluated as printf (and `echo -e`) do: (the result, whether a `\\c` cut it short)."""
+    """text with backslash escapes evaluated as printf (and echo -e) do: (the result, whether a \\c cut it short)."""
     out: list[str] = []
     i, n = 0, len(text)
     while i < n:
@@ -348,8 +348,8 @@ def escapes(text: str) -> tuple[str, bool]:
 
 
 def printf_text(fmt: str, args: list[str | None]) -> tuple[str, bool]:
-    """What `printf FMT ARGS...` prints, as far as the text spells it: (text with WILD for an unknown argument, whether it is
-    complete). `args` holds None for an argument the text does not spell. The format is reused while arguments remain."""
+    """What printf FMT ARGS... prints, as far as the text spells it: (text with WILD for an unknown argument, whether it is
+    complete). args holds None for an argument the text does not spell. The format is reused while arguments remain."""
     out: list[str] = []
     complete = True
     used = 0

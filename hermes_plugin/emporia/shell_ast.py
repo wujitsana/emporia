@@ -4,25 +4,25 @@ A text goes in; a tree comes out. No rule tokenizes shell text itself. The gramm
 bash -c): lists and pipelines, simple commands with prefix assignments and redirects, here-documents and here-strings,
 the compound commands, function definitions, and words as a list of parts (literal, quoted, parameter, command
 substitution, arithmetic, process substitution, extended glob group). What the parser cannot read it keeps as an opaque
-part and records in `Tree.flags`; it never raises and never guesses a quote closed.
+part and records in Tree.flags; it never raises and never guesses a quote closed.
 
 Parts of a word are tuples:
 
     ("T", text)                  unquoted text, as typed: glob signs, braces and a leading tilde are still in it
     ("Q", text)                  text with its quotes or escapes removed (nothing in it expands)
-    ("V", name, quoted, rest)    a parameter; `rest` is the parts after its name inside the braces (an operator, a default)
-    ("S", script, quoted)        a command substitution; `script` is a nested Script
-    ("A", parts, quoted)         arithmetic; `parts` holds the substitutions inside it
+    ("V", name, quoted, rest)    a parameter; rest is the parts after its name inside the braces (an operator, a default)
+    ("S", script, quoted)        a command substitution; script is a nested Script
+    ("A", parts, quoted)         arithmetic; parts holds the substitutions inside it
     ("P", script, sign)          a process substitution, sign "<" or ">"
     ("X", text)                  an extended glob group (a unit of an unknown pattern)
     ("R", words)                 the elements of an array assignment
     ("O", reason)                opaque: the text the parser could not close or read
 
 Bounds are counts (design section 3): a nesting depth, the characters and words of one text, and the budget a whole call
-shares (`Budget`). A bound that is reached ends the reading with a flag; the rest of the text is one opaque part.
+shares (Budget). A bound that is reached ends the reading with a flag; the rest of the text is one opaque part.
 
 Linear time: one cursor moves forward and no construct is read twice, except the two bounded look-aheads (a double
-parenthesis scans at most `ARITH_SCAN` characters to see whether it closes with a double parenthesis).
+parenthesis scans at most ARITH_SCAN characters to see whether it closes with a double parenthesis).
 
 Self-contained: imports nothing from Emporia (loaded as a package module or a bare file). The source holds no literal
 backquote and no literal command substitution opener (Hermes's install scan reads one in a source file as a subshell).
@@ -91,7 +91,7 @@ class Word:
 
 
 class Here:
-    """A here-document (`body`, the text between the lines) or a here-string (`string`, a Word)."""
+    """A here-document (body, the text between the lines) or a here-string (string, a Word)."""
     __slots__ = ("tag", "quoted", "strip", "body", "closed", "parts", "string")
 
     def __init__(self, tag: str, quoted: bool, strip: bool) -> None:
@@ -100,7 +100,7 @@ class Here:
 
 
 class Redir:
-    """`op` is `<`, `>`, `>>`, `>|`, `<>`, `&>`, `&>>`, `<&`, `>&`, `<<`, `<<-` or `<<<`; `target` a Word or None."""
+    """op is <, >, >>, >|, <>, &>, &>>, <&, >&, <<, <<- or <<<; target a Word or None."""
     __slots__ = ("fd", "op", "target", "here")
 
     def __init__(self, fd: str, op: str, target, here=None) -> None:
@@ -108,7 +108,7 @@ class Redir:
 
 
 class Simple:
-    """One simple command. `span` is where it stands in `text` (for the line a finding shows)."""
+    """One simple command. span is where it stands in text (for the line a finding shows)."""
     __slots__ = ("assigns", "words", "redirs", "span", "text")
 
     def __init__(self, text: str) -> None:
@@ -120,9 +120,9 @@ class Simple:
 
 
 class Group:
-    """A compound command. `kind`: subshell, group, if, while, until, for, cfor, case, select, dbl, arith, coproc, funcdef,
-    comment. `body`: the Scripts inside (conditions and bodies, in order); `words`: a for list, a case word and its
-    patterns, the words of a double bracket; `name`: a function's or a loop variable's."""
+    """A compound command. kind: subshell, group, if, while, until, for, cfor, case, select, dbl, arith, coproc, funcdef,
+    comment. body: the Scripts inside (conditions and bodies, in order); words: a for list, a case word and its
+    patterns, the words of a double bracket; name: a function's or a loop variable's."""
     __slots__ = ("kind", "body", "words", "redirs", "name", "span")
 
     def __init__(self, kind: str) -> None:
@@ -135,7 +135,7 @@ class Group:
 
 
 class Pipe:
-    """A pipeline: its commands in order, whether `!` negates it, and whether `|&` or `|` joined them."""
+    """A pipeline: its commands in order, whether ! negates it, and whether |& or | joined them."""
     __slots__ = ("cmds", "negate")
 
     def __init__(self) -> None:
@@ -144,7 +144,7 @@ class Pipe:
 
 
 class Script:
-    """A list of pipelines with the separators after each (`;`, `&`, `&&`, `||`, newline)."""
+    """A list of pipelines with the separators after each (;, &, &&, ||, newline)."""
     __slots__ = ("items", "seps", "text")
 
     def __init__(self, text: str) -> None:
@@ -154,8 +154,8 @@ class Script:
 
 
 class Tree:
-    """The result of reading one text: the script, the text, and the flags (`unclosed`, `depth`, `words`, `text`, `total`,
-    `nested`) of whatever could not be read."""
+    """The result of reading one text: the script, the text, and the flags (unclosed, depth, words, text, total,
+    nested) of whatever could not be read."""
     __slots__ = ("script", "text", "flags")
 
     def __init__(self, script: Script, text: str, flags: set) -> None:
@@ -223,9 +223,9 @@ class Parser:
         return Word(parts)
 
     def _parts(self, stop: str, mode: str) -> list:
-        """The parts of a word. `mode`: "w" a command word (ends at a blank or an operator), "d" the inside of double quotes
+        """The parts of a word. mode: "w" a command word (ends at a blank or an operator), "d" the inside of double quotes
         (ends at the quote), "h" a here-document body (to the end), "b" the inside of a parameter's braces (ends at the
-        closing brace). `stop` is unused but kept for the callers' readability."""
+        closing brace). stop is unused but kept for the callers' readability."""
         t, n = self.t, self.n
         parts: list = []
         buf: list[str] = []
@@ -494,8 +494,8 @@ class Parser:
         return [("Q" if quoted else "T", "$")]
 
     def _arith_end(self, start: int) -> int:
-        """Where the double parenthesis whose body starts at `start` closes with two parentheses in a row (-1: it does not,
-        so the text is a command substitution that opens a subshell). Looks at most `ARITH_SCAN` characters."""
+        """Where the double parenthesis whose body starts at start closes with two parentheses in a row (-1: it does not,
+        so the text is a command substitution that opens a subshell). Looks at most ARITH_SCAN characters."""
         t = self.t
         stop = min(self.n, start + ARITH_SCAN)
         depth = 0
@@ -560,7 +560,7 @@ class Parser:
 
     # -- redirects
     def _redirect(self, fd: str) -> Redir | None:
-        """A redirect whose operator starts at the cursor (`fd` already read), or None when the cursor is on none."""
+        """A redirect whose operator starts at the cursor (fd already read), or None when the cursor is on none."""
         t, i = self.t, self.i
         for op in ("<<<", "<<-", "&>>", "<<", ">>", ">|", "<>", "<&", ">&", "&>", "<", ">"):
             if t.startswith(op, i):
@@ -596,7 +596,7 @@ class Parser:
 
     def _fill_heredocs(self) -> None:
         """At a line end: read each pending here-document's body (the lines up to its tag; a tag that never comes takes the
-        rest of the text and leaves `closed` False)."""
+        rest of the text and leaves closed False)."""
         t, n = self.t, self.n
         for here in self.pending:
             lines: list[str] = []
@@ -618,7 +618,7 @@ class Parser:
 
     # -- commands
     def parse_script(self, stop: str) -> Script:
-        """A list of commands up to a closing parenthesis (`stop` is ")": not consumed), or a reserved closer word, or the end."""
+        """A list of commands up to a closing parenthesis (stop is ")": not consumed), or a reserved closer word, or the end."""
         script = Script(self.t)
         while True:
             self._skip_separators(script)
@@ -816,7 +816,7 @@ class Parser:
         return ""
 
     def _body(self, closer: str) -> Script:
-        """Commands up to the reserved word `closer` (consumed). A word is a closer only where a command could start."""
+        """Commands up to the reserved word closer (consumed). A word is a closer only where a command could start."""
         script = self.parse_script("")
         word = self._peek_word()
         if word == closer:
@@ -1040,7 +1040,7 @@ class Parser:
                 simple.assigns.append(word)
                 continue
             if not seen_word and not simple.assigns and not simple.redirs:
-                # `name ( )` is a function definition
+                # name ( ) is a function definition
                 plain = _plain(word)
                 if plain and self._function_paren():
                     return self._function_body(word, start)
@@ -1052,7 +1052,7 @@ class Parser:
         return simple
 
     def _function_paren(self) -> bool:
-        """Whether `( )` follows at the cursor (a function definition's parentheses): consumed when so."""
+        """Whether ( ) follows at the cursor (a function definition's parentheses): consumed when so."""
         t = self.t
         j = self.i
         while j < self.n and t[j] in _BLANK:
@@ -1116,7 +1116,7 @@ def parse(text: str, budget: Budget | None = None, depth: int = 0, comments_run:
 
 
 def posix_split(text: str) -> list[str]:
-    """`shlex.split` of a text, exactly (a ValueError for an open quote): for a caller that wants the words of a command
+    """shlex.split of a text, exactly (a ValueError for an open quote): for a caller that wants the words of a command
     line as a POSIX shell reads them."""
     return shlex.split(text)
 

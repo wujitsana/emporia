@@ -1,16 +1,16 @@
 """The rules of the key guard that read what a call sets or starts (design section 2.3, step 6): the setting rule, the internals rows, the
 runtime rows, relay-open, dispatch and the job rows. Each takes the calls (and the Python results) the resolver read and returns
-`verdict.Finding`s; none returns an answer.
+verdict.Findings; none returns an answer.
 
-* `setting_rule`: a setting of `key_guard_names` (the person's, the mainnet switch, the wake modes, the limits, Hermes's own
-  switches, the relay's) assigned in a call's `env`, an `export`, a Python environment write, a `hermes config set`, or a line a call
+* setting_rule: a setting of key_guard_names (the person's, the mainnet switch, the wake modes, the limits, Hermes's own
+  switches, the relay's) assigned in a call's env, an export, a Python environment write, a hermes config set, or a line a call
   writes into an env-kind or config file. A pure read is no finding: a read is no assignment in the tree.
-* `internals_rule`: the functions behind the person's acts, called from Python (by their resolved dotted name).
-* `runtime_rule`: Emporia's runtime loaded or started inside a turn (an import, `-m emporia.X`, `emporia-mcp`, a package script).
-* `relay_rule`: opening a relay to other machines (`relay_server --host`, `docker` or `systemctl` over the relay's name, the relay's
+* internals_rule: the functions behind the person's acts, called from Python (by their resolved dotted name).
+* runtime_rule: Emporia's runtime loaded or started inside a turn (an import, -m emporia.X, emporia-mcp, a package script).
+* relay_rule: opening a relay to other machines (relay_server --host, docker or systemctl over the relay's name, the relay's
   folder as a word).
-* `dispatch_rule`: Hermes's tool registry called from code.
-* `jobs_rule`, `jobs_tool_rule`: a scheduled job made or changed (`hermes cron ...`, the job tool).
+* dispatch_rule: Hermes's tool registry called from code.
+* jobs_rule, jobs_tool_rule: a scheduled job made or changed (hermes cron ..., the job tool).
 
 Self-contained (the sibling modules only). Names a scan reads are built from parts.
 """
@@ -52,7 +52,7 @@ RELAY_OPEN_NAMES = frozenset(("EMPORIA_RELAY_ACCESS", "EMPORIA_RELAY_MEMBERS", "
 
 
 class _Names:
-    """The setting names of `key_guard_names`, compiled once (a name is matched whole: never a regex over a text)."""
+    """The setting names of key_guard_names, compiled once (a name is matched whole: never a regex over a text)."""
 
     def __init__(self) -> None:
         self.mainnet = frozenset(names.MAINNET_SETTING)
@@ -71,7 +71,7 @@ def _compiled() -> _Names:
 
 
 def classify(name: str, value: str | None = None) -> tuple[str, str] | None:
-    """(level, rule id) of assigning `name`, or None. `value` is the text assigned (None: not known)."""
+    """(level, rule id) of assigning name, or None. value is the text assigned (None: not known)."""
     n = _compiled()
     up = name.strip().strip("'\"")
     if up in n.mainnet:
@@ -101,7 +101,7 @@ def _finding(level: str, rule_id: str, shown: str, text: str):
 
 
 def assignments(text: str) -> list[tuple[str, str]]:
-    """(NAME, value) of each `NAME=value` and `NAME: value` (also quoted: `"NAME": "value"`) in a text; a token at a time."""
+    """(NAME, value) of each NAME=value and NAME: value (also quoted: "NAME": "value") in a text; a token at a time."""
     out: list = []
     cleaned = text
     for ch in "\"'{},;()[]\n\t":
@@ -127,7 +127,7 @@ def _texts_of(call) -> list[str]:
 
 
 def _writes_config_file(call, mode: str) -> bool:
-    """Whether a call writes a file named `.env` or `config.yaml` (by a redirect, or as an operand of a program that writes)."""
+    """Whether a call writes a file named .env or config.yaml (by a redirect, or as an operand of a program that writes)."""
     targets = [r.ptarget for r in call.redirs if r.ptarget is not None and (r.op.startswith(">") or r.op == "<>")]
     if mode == "write":
         targets += list(call.pargv)
@@ -158,7 +158,7 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
         if call.program == "hermes":
             out += _config_set_setting(call, shown, text)
     if any(_writes_config_file(c, mode_of(c) if mode_of else "write") for c in calls):
-        for call in calls:                                      # a text another statement pipes in (`printf 'X=1' | tee .env`) counts too
+        for call in calls:                                      # a text another statement pipes in (printf 'X=1' | tee .env) counts too
             shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
             for t in _texts_of(call):
                 for name, value in assignments(t):
@@ -172,7 +172,7 @@ def setting_rule(calls, python=(), text: str = "", mode_of=None) -> list:
 
 
 def _config_set_setting(call, shown: str, text: str) -> list:
-    """`hermes config set NAME VALUE` / `unset NAME` where NAME is an Emporia or Hermes setting (Hermes writes it to the profile's .env)."""
+    """hermes config set NAME VALUE / unset NAME where NAME is an Emporia or Hermes setting (Hermes writes it to the profile's .env)."""
     words = [t for val in call.pargv for t in val.texts[:1]]
     for i, w in enumerate(words):
         if w == "config" and words[i + 1:i + 2] and words[i + 1] in ("set", "unset") and words[i + 2:i + 3]:
@@ -209,8 +209,8 @@ def dispatch_rule(python, text: str = "") -> list:
 
 
 def runtime_rule(calls, python=(), text: str = "") -> list:
-    """Emporia's own code loaded into what a call runs: an import in Python, `-m emporia.X` (any module but the CLI's own),
-    `emporia-mcp`, a script of the package: the person's yes, nobody else's."""
+    """Emporia's own code loaded into what a call runs: an import in Python, -m emporia.X (any module but the CLI's own),
+    emporia-mcp, a script of the package: the person's yes, nobody else's."""
     out: list = []
     key = f"emporia-runtime-{v.digest_text(text)}"
     for r in python:
@@ -235,7 +235,7 @@ def runtime_rule(calls, python=(), text: str = "") -> list:
 
 
 def relay_rule(calls, text: str = "") -> list:
-    """Opening a relay to other machines: `relay_server --host X` (X not local), `docker` or `systemctl` over the relay's name; and
+    """Opening a relay to other machines: relay_server --host X (X not local), docker or systemctl over the relay's name; and
     the relay's folder named as a word."""
     out: list = []
     for call in calls:
@@ -260,7 +260,7 @@ def relay_rule(calls, text: str = "") -> list:
 
 # -- jobs -----------------------------------------------------------------------------------------------------------------
 def jobs_rule(calls, text: str = "") -> list:
-    """A scheduled job made or changed by `hermes cron ...`: an Emporia job is never the agent's (a block); any other is the person's yes."""
+    """A scheduled job made or changed by hermes cron ...: an Emporia job is never the agent's (a block); any other is the person's yes."""
     out: list = []
     for call in calls:
         if call.program != "hermes":

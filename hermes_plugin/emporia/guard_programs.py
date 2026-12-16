@@ -2,18 +2,18 @@
 their options. No rule lives here and nothing is judged.
 
 The default is conservative: a program with no row, or a row whose options are not all listed, is an *unknown program*, and
-`guard_calls` judges every protected line in its words as if it ran. Only a data or reader row grants relief, and each lists
+guard_calls judges every protected line in its words as if it ran. Only a data or reader row grants relief, and each lists
 every option it holds for. A missing runner row therefore costs a false ask, never a silent allow.
 
 Kinds of row:
 
-* WRAPPER   skips its own options and operands; the rest of its argv is another command (`env`, `nohup`, `timeout`, ...).
-* SHELL     runs a shell string (`-c`), a file, or its standard input.
-* PYTHON    runs code (`-c`, `-`, standard input), a module (`-m`) or a file.
-* DATA      its arguments are text for a person (`echo`, `printf`, a search, a commit message): listed options only.
-* READER    reads the files it is given, and nothing runs: listed options only (`cat`, `ls`, `grep`, ...).
+* WRAPPER   skips its own options and operands; the rest of its argv is another command (env, nohup, timeout, ...).
+* SHELL     runs a shell string (-c), a file, or its standard input.
+* PYTHON    runs code (-c, -, standard input), a module (-m) or a file.
+* DATA      its arguments are text for a person (echo, printf, a search, a commit message): listed options only.
+* READER    reads the files it is given, and nothing runs: listed options only (cat, ls, grep, ...).
 
-`argv` here is a list of `str | None`: the spelled text of a word, None for a word the text does not spell.
+argv here is a list of str | None: the spelled text of a word, None for a word the text does not spell.
 
 Self-contained: imports nothing from Emporia (loaded as a package module or a bare file).
 """
@@ -60,7 +60,7 @@ WRAPPERS: dict[str, Row] = {
                                     "on-active on-calendar on-boot", assign=False),
     "watch": _wrap("ndn", "interval", string_command=True),
     "xargs": _wrap("aEeIiLnPdsl", "arg-file eof replace max-lines max-args max-procs delimiter max-chars", xargs=True),
-    "find": _wrap(),                                   # read by its own grammar (`find_exec`)
+    "find": _wrap(),                                   # read by its own grammar (find_exec)
     "parallel": _wrap("jSatNn", "jobs sshlogin arg-file", xargs=True),
     "uvx": _wrap("p", "python from with"),
     "npx": _wrap("p", "package call"),
@@ -172,7 +172,7 @@ _FIND_LEAD = frozenset(("-L", "-H", "-P"))
 _TAR_LETTERS = frozenset("czjJvf")
 
 # -- data programs ------------------------------------------------------------------------------------------------------
-#: echo and printf: their words are text. echo takes -n -e -E; printf no option but `--`.
+#: echo and printf: their words are text. echo takes -n -e -E; printf no option but --.
 DATA_OPTIONS = {"echo": frozenset({"-n", "-e", "-E", "-ne", "-en", "-nE", "-En", "-eE", "-Ee"}), "printf": frozenset()}
 #: git commit and tag, notes, stash message options; gh text options.
 GIT_MESSAGE_OPTS = frozenset({"-m", "--message", "-F", "--file", "-a", "--all", "-s", "--signoff", "-q", "--quiet", "-v", "--verbose",
@@ -266,7 +266,7 @@ def _find_ok(args: list[str | None]) -> bool:
 
 
 def tar_file(args: list[str | None]) -> tuple[str | None, bool]:
-    """(the archive file, ok) of `tar` in create mode with only `c z j J v f`, `--create`, `-f FILE`, `--file=FILE`, and plain
+    """(the archive file, ok) of tar in create mode with only c z j J v f, --create, -f FILE, --file=FILE, and plain
     member names; (None, False) for anything else."""
     create, out, i, n = False, None, 0, len(args)
     while i < n:
@@ -302,7 +302,7 @@ def tar_file(args: list[str | None]) -> tuple[str | None, bool]:
 
 
 def _sed_address(script: str, i: int) -> int:
-    """The position after a sed address at `script[i]` (a number, `$`, or `/regex/`), or -1 when none stands there."""
+    """The position after a sed address at script[i] (a number, $, or /regex/), or -1 when none stands there."""
     if i < len(script) and script[i].isdigit():
         while i < len(script) and script[i].isdigit():
             i += 1
@@ -322,7 +322,7 @@ def _sed_address(script: str, i: int) -> int:
 
 
 def _sed_print_only(script: str) -> bool:
-    """A sed script that only prints: an optional address (`N`, `$`, `/re/`, or two with a comma, `N,+M` too) and `p`."""
+    """A sed script that only prints: an optional address (N, $, /re/, or two with a comma, N,+M too) and p."""
     i = _sed_address(script, 0)
     i = 0 if i < 0 else i
     if script[i:i + 1] == ",":
@@ -337,7 +337,7 @@ def _sed_print_only(script: str) -> bool:
 
 
 def reader_ok(name: str, argv: list[str | None]) -> bool:
-    """Whether `name argv` is a plain reader by its row: only the listed options, and its own small check passes. (The path
+    """Whether name argv is a plain reader by its row: only the listed options, and its own small check passes. (The path
     rule decides what the operands name.)"""
     row = READERS.get(name)
     if row is None:
@@ -371,8 +371,8 @@ def reader_ok(name: str, argv: list[str | None]) -> bool:
 
 
 def data_ok(name: str, argv: list[str | None]) -> bool:
-    """Whether `name argv` is a data statement: echo with its three flags, printf with no flag but `--`, a search by its reader
-    row (`grep`, `rg`)."""
+    """Whether name argv is a data statement: echo with its three flags, printf with no flag but --, a search by its reader
+    row (grep, rg)."""
     if name == "echo":
         i = 0
         while i < len(argv) and argv[i] is not None and argv[i] in DATA_OPTIONS["echo"]:
@@ -389,7 +389,7 @@ def data_ok(name: str, argv: list[str | None]) -> bool:
 
 def git_view(argv: list[str | None]) -> tuple[str | None, list[str | None], list[str | None]]:
     """(the subcommand, its argv, the global options' values) of a git command line; the subcommand is None when a word before it
-    is not spelled. Global options before the subcommand: `-C DIR`, `-c K=V`, `--git-dir=X`, `--no-pager`, ..."""
+    is not spelled. Global options before the subcommand: -C DIR, -c K=V, --git-dir=X, --no-pager, ..."""
     i = 0
     given: list[str | None] = []
     while i < len(argv):
@@ -410,7 +410,7 @@ def git_view(argv: list[str | None]) -> tuple[str | None, list[str | None], list
 
 
 def git_message_ok(sub_argv: list[str | None]) -> bool:
-    """`git commit` (or `tag`, `notes add`, `stash push`) with message options only: every option is listed."""
+    """git commit (or tag, notes add, stash push) with message options only: every option is listed."""
     i = 0
     while i < len(sub_argv):
         w = sub_argv[i]
@@ -438,7 +438,7 @@ def git_message_ok(sub_argv: list[str | None]) -> bool:
 
 
 def gh_text_ok(sub_argv: list[str | None]) -> bool:
-    """`gh pr|issue create|comment` with title and body options only."""
+    """gh pr|issue create|comment with title and body options only."""
     i = 0
     while i < len(sub_argv):
         w = sub_argv[i]
@@ -457,12 +457,12 @@ def gh_text_ok(sub_argv: list[str | None]) -> bool:
 # -- wrappers: where the inner command starts ---------------------------------------------------------------------------
 class Inner(NamedTuple):
     start: int | None                  # index of the inner program word in argv (None: not found, or not spelled)
-    strings: tuple[int, ...]           # indexes of words that are shell strings (`env -S`, `watch`, `su -c`)
-    assigns: tuple[int, ...]           # indexes of NAME=value words skipped on the way (`env A=1 cmd`)
+    strings: tuple[int, ...]           # indexes of words that are shell strings (env -S, watch, su -c)
+    assigns: tuple[int, ...]           # indexes of NAME=value words skipped on the way (env A=1 cmd)
 
 
 def _sub_ok(row: Row, argv: list[str | None], start: int) -> int | None:
-    """For a wrapper that runs only under a sub-command (`uv run`, `docker exec`): the index after the sub-command word, or None."""
+    """For a wrapper that runs only under a sub-command (uv run, docker exec): the index after the sub-command word, or None."""
     sub = row.spec["sub"]
     if not sub:
         return start
@@ -480,7 +480,7 @@ def _sub_ok(row: Row, argv: list[str | None], start: int) -> int | None:
 
 
 def unwrap(name: str, argv: list[str | None]) -> Inner | None:
-    """Where a wrapper's inner command starts. None when `name` is no wrapper (or `command -v`/`-V`, which runs nothing)."""
+    """Where a wrapper's inner command starts. None when name is no wrapper (or command -v/-V, which runs nothing)."""
     row = WRAPPERS.get(name)
     if row is None:
         return None
@@ -513,7 +513,7 @@ def unwrap(name: str, argv: list[str | None]) -> Inner | None:
                 i += 2
             elif w.startswith("--") or len(w) == 2:
                 i += 1
-            else:                                          # a cluster or `-nVALUE`: the value is glued on, or flags are bundled
+            else:                                          # a cluster or -nVALUE: the value is glued on, or flags are bundled
                 i += 2 if w[:2] in short and len(w) == 2 else 1
             continue
         if spec["assign"] and "=" in w and w.partition("=")[0].replace("_", "a").isalnum() and not w[0].isdigit():
@@ -530,7 +530,7 @@ def unwrap(name: str, argv: list[str | None]) -> Inner | None:
 
 def shell_args(argv: list[str | None]) -> tuple[str, int | None]:
     """How a shell's argv names what it runs: ("c", index of the string), ("file", index of the script) or ("stdin", None).
-    `-s` and no operands read standard input."""
+    -s and no operands read standard input."""
     i, n = 0, len(argv)
     wants_string = False
     while i < n:

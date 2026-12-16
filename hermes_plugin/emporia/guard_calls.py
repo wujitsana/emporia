@@ -1,23 +1,23 @@
 """The resolver of the key guard (design section 1.4): a text becomes a flat list of calls.
 
-`read(text, ...)` parses a shell text (`shell_ast`), walks the tree once with a threaded scope and gives, for every command
-that runs, a `Call`: the program (through wrappers, paths, runner strings and substitutions), its argv after quote removal
-as `shell_words.Value`s, its environment, its redirects, the context it runs in and where the line stands. Nothing is
-judged here: rules are tables over the calls (`guard_rules`).
+read(text, ...) parses a shell text (shell_ast), walks the tree once with a threaded scope and gives, for every command
+that runs, a Call: the program (through wrappers, paths, runner strings and substitutions), its argv after quote removal
+as shell_words.Values, its environment, its redirects, the context it runs in and where the line stands. Nothing is
+judged here: rules are tables over the calls (guard_rules).
 
 What the walk does, in one pass:
 
-* a prefix assignment goes to the call's `env`; a bare assignment at the top of the text gives a local constant
-  (`A=rounds; emporia $A on` is the call `emporia rounds on`); a `for` variable over spelled words is finite inside the body;
-* the command word is spelled, finite, found by a locator (`command -v X`), or unknown; its name is the basename, folded
-  (case and NFKC) so `/usr/local/bin/EMPORIA` is `emporia`;
+* a prefix assignment goes to the call's env; a bare assignment at the top of the text gives a local constant
+  (A=rounds; emporia $A on is the call emporia rounds on); a for variable over spelled words is finite inside the body;
+* the command word is spelled, finite, found by a locator (command -v X), or unknown; its name is the basename, folded
+  (case and NFKC) so /usr/local/bin/EMPORIA is emporia;
 * a name the text defines as a function or an alias is an unknown program (an alias with a spelled value is replaced by it);
-* wrappers (`guard_programs.WRAPPERS`) are skipped for their inner command; shells, `eval`, `su -c`, `ssh`, `watch`, `trap`,
-  `git` runner options, `find -exec` and `xargs` give nested texts that are read again (charged to the call's budget);
+* wrappers (guard_programs.WRAPPERS) are skipped for their inner command; shells, eval, su -c, ssh, watch, trap,
+  git runner options, find -exec and xargs give nested texts that are read again (charged to the call's budget);
 * a program with no row, or a row whose options are not all listed, is *unknown*: every suffix of its argv that starts with a
   protected program name is a call of its own, and every word is scanned for protected names (the embedded scan).
 
-Bounds are counts (design section 3). A bound that is reached is a flag on the reading (`Reading.flags`); the caller answers
+Bounds are counts (design section 3). A bound that is reached is a flag on the reading (Reading.flags); the caller answers
 the unread ask. Self-contained apart from its siblings (package module or bare file).
 """
 
@@ -54,7 +54,7 @@ MAX_LOCAL_VALUES = 8              # values of one constant
 MAX_ALIAS_DEPTH = 4
 MAX_WRAP_DEPTH = 16               # wrappers inside wrappers
 MAX_VARIANTS = 256                # argv variants of one call
-MAX_CWD = 16                      # `cd` chain
+MAX_CWD = 16                      # cd chain
 QUOTE_LOOK = 512                  # how far a quote is looked at for its closing mate
 RUN, LIVE = "run", "live"
 CRON_PROGRAM = "cron" + "tab"                  # spelled from parts: the install scan reads the word in a source file
@@ -72,7 +72,7 @@ _GIT_RUNNER_SUBS = {"bisect": ("run",), "submodule": ("foreach",), "rebase": ()}
 
 
 class Redirect(NamedTuple):
-    op: str                        # `>`, `>>`, `<`, `<<`, `<<<`, `&>`, ...
+    op: str                        # >, >>, <, <<, <<<, &>, ...
     fd: str
     target: sw.Value | None
     ptarget: sw.Value | None       # the same with the known homes (path rules)
@@ -80,10 +80,10 @@ class Redirect(NamedTuple):
 
 
 class Call:
-    """One command that runs. `program` is the folded basename ('' when unknown); `kind` the table's reading of it:
+    """One command that runs. program is the folded basename ('' when unknown); kind the table's reading of it:
     "data", "reader", "wrapper", "shell", "python", "git", "plain" (a known program with no row of relief) or "unknown";
-    `argv` the words after the program; `pargv` the same resolved with the known homes; `origin` how the call was found
-    ("text", "runner", "substitution", "suffix", "embedded", "python", "stdin"); `via` the wrappers passed through."""
+    argv the words after the program; pargv the same resolved with the known homes; origin how the call was found
+    ("text", "runner", "substitution", "suffix", "embedded", "python", "stdin"); via the wrappers passed through."""
     __slots__ = ("program", "kind", "argv", "pargv", "env", "redirs", "context", "origin", "depth", "shown", "cwd", "via", "data",
                  "flags", "attrs", "fed", "pattern")
 
@@ -101,7 +101,7 @@ class Call:
         return f"Call({self.program or self.pattern!r}, {self.kind}, {[v.texts or v.patterns for v in self.argv]}, {self.origin})"
 
     def variants(self, cap: int = MAX_VARIANTS) -> list[list[str | None]]:
-        """Every argv this call can be: each known word's strings (a product, at most `cap`); an unspelled word is None."""
+        """Every argv this call can be: each known word's strings (a product, at most cap); an unspelled word is None."""
         return variants(self.argv, cap)
 
 
@@ -116,13 +116,13 @@ def variants(argv, cap: int = MAX_VARIANTS) -> list[list[str | None]]:
 
 
 class Reading:
-    """The calls of one text and the flags of what could not be read (`guard.unread`)."""
+    """The calls of one text and the flags of what could not be read (guard.unread)."""
 
     def __init__(self) -> None:
         self.calls: list[Call] = []
         self.flags: set[str] = set()
         self.texts = 0
-        self.python: list = []                # `py_read.PyRead` of each Python text read (its facts are the other rules' input)
+        self.python: list = []                # py_read.PyRead of each Python text read (its facts are the other rules' input)
 
 
 class Scope:
@@ -332,7 +332,7 @@ class Resolver:
                 scope.consts.pop(name, None)
 
     def _effects(self, cmd: sa.Simple, names: list[str], argv: tuple, scope: Scope, top: bool) -> None:
-        """What a builtin does to the scope: `cd`, `export`, `unset`, `alias`, `hash -p`, `enable -f`."""
+        """What a builtin does to the scope: cd, export, unset, alias, hash -p, enable -f."""
         name = names[0] if len(names) == 1 else ""
         texts = structure(argv)
         if name in ("cd", "pushd") and top:
@@ -479,7 +479,7 @@ class Resolver:
         if name in BUILTINS:
             self._emit(make("plain"))
             return
-        if name == "command":                                   # `command -v X` runs nothing
+        if name == "command":                                   # command -v X runs nothing
             self._emit(make("plain"))
             return
         if name in gp.STRING_RUNNERS and name != "watch":
@@ -522,7 +522,7 @@ class Resolver:
 
     # -- wrappers
     def _wrapper(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, wrap: int, via: tuple) -> bool:
-        """Read a wrapper's inner command. False when it is no wrapper here (`command -v`)."""
+        """Read a wrapper's inner command. False when it is no wrapper here (command -v)."""
         argv, pargv = base.argv, base.pargv
         texts = structure(argv)
         if name == "find":
@@ -573,7 +573,7 @@ class Resolver:
         return True
 
     def _fed(self, stdin_text: str | None) -> tuple:
-        """The words a pipe or here-document feeds `xargs`: spelled words when the feed is spelled, else one unspelled word."""
+        """The words a pipe or here-document feeds xargs: spelled words when the feed is spelled, else one unspelled word."""
         if stdin_text is None or sw.WILD in stdin_text:
             return (sw.unspelled(sw.WILD),)
         return tuple(sw.spelled(w) for w in stdin_text.split()[:64]) or ()
@@ -802,8 +802,8 @@ class Resolver:
             self._unknown(call, scope, depth, stdin_text, data)
 
     def python_hook(self, code: str, depth: int, scope: Scope, origin: str, data: bool) -> bool:
-        """Read Python code: its runner calls become calls (a shell string is read again as shell, an argv is a command, `exec`
-        is Python again); the facts go to `Reading.python`. False when the code does not parse (the caller scans it as text)."""
+        """Read Python code: its runner calls become calls (a shell string is read again as shell, an argv is a command, exec
+        is Python again); the facts go to Reading.python. False when the code does not parse (the caller scans it as text)."""
         if depth > sa.MAX_NESTED or not self.budget.charge(len(code)):
             self.reading.flags.add("nested" if depth > sa.MAX_NESTED else "total")
             return True
@@ -885,8 +885,8 @@ class Resolver:
             self._embedded_text(pattern, scope, depth, origin, data, parent)
 
     def _embedded_text(self, text: str, scope: Scope, depth: int, origin: str, data: bool, parent: Call | None = None) -> None:
-        """Each place a protected program name stands as a token in `text` is a candidate: the text from there is read as a
-        command (bounded: a candidate that reaches its bound is a call flagged `bound`, which the rules ask about)."""
+        """Each place a protected program name stands as a token in text is a candidate: the text from there is read as a
+        command (bounded: a candidate that reaches its bound is a call flagged bound, which the rules ask about)."""
         if not any(name in text for name in gp.PROTECTED):
             return
         found: list[tuple[int, str]] = []
@@ -995,7 +995,7 @@ def _git_runs(key: str, value: str) -> bool:
 
 
 def given_runs(given: list) -> bool:
-    """Whether git's global `-c KEY=VALUE` options hold a runner key (such a call is no data statement)."""
+    """Whether git's global -c KEY=VALUE options hold a runner key (such a call is no data statement)."""
     for k in range(0, len(given) - 1, 2):
         if given[k] == "-c" and given[k + 1] is not None and _git_runs(given[k + 1].partition("=")[0], given[k + 1].partition("=")[2]):
             return True
@@ -1023,8 +1023,8 @@ _AFTER_OK = " \t\n'\";|&)<>}" + sa.TICK
 
 
 def _token_at(text: str, i: int, name: str) -> bool:
-    """Whether `name` at `text[i]` stands as a token: a blank, a quote, a separator or a path slash before it (not a longer name:
-    `my-emporia`, `.emporia`), and the end, a blank, a quote or a separator after it (not `emporia[dev]`, `emporia.cli`, `emporia-mcp`)."""
+    """Whether name at text[i] stands as a token: a blank, a quote, a separator or a path slash before it (not a longer name:
+    my-emporia, .emporia), and the end, a blank, a quote or a separator after it (not emporia[dev], emporia.cli, emporia-mcp)."""
     before = text[i - 1] if i else " "
     end = i + len(name)
     after = text[end] if end < len(text) else " "
@@ -1033,8 +1033,8 @@ def _token_at(text: str, i: int, name: str) -> bool:
 
 def _segment(text: str, start: int) -> tuple[str, bool]:
     """The text from a candidate to the end of its statement (a separator, a backquote, an unbalanced closing parenthesis or an
-    unmatched quote), at most `MAX_CANDIDATE_WORDS` words: (the segment, whether the bound cut it short before the statement
-    ended). A quote that closes within `QUOTE_LOOK` characters is skipped as one unit."""
+    unmatched quote), at most MAX_CANDIDATE_WORDS words: (the segment, whether the bound cut it short before the statement
+    ended). A quote that closes within QUOTE_LOOK characters is skipped as one unit."""
     n = len(text)
     i = start
     words = 0
@@ -1071,7 +1071,7 @@ def _segment(text: str, start: int) -> tuple[str, bool]:
 
 
 def _module_program(module: str) -> str:
-    """The CLI a `python -m MODULE` is: `emporia` (also `emporia.cli`, `emporia.__main__`), `hermes` (`hermes_cli.main`)."""
+    """The CLI a python -m MODULE is: emporia (also emporia.cli, emporia.__main__), hermes (hermes_cli.main)."""
     m = module.lower()
     if m in ("emporia", "emporia.cli", "emporia.__main__", "emporia.cli.__main__"):
         return "emporia"
@@ -1081,7 +1081,7 @@ def _module_program(module: str) -> str:
 
 
 def _script_program(path: str) -> str:
-    """The CLI a python script path is (`.../emporia/cli.py`, `.../hermes_cli/main.py`)."""
+    """The CLI a python script path is (.../emporia/cli.py, .../hermes_cli/main.py)."""
     p = path.replace("\\", "/").lower()
     if p.endswith(("emporia/cli.py", "emporia/__main__.py")) or "/emporia/cli/" in p or p.startswith("emporia/cli/"):
         return "emporia"
@@ -1091,7 +1091,7 @@ def _script_program(path: str) -> str:
 
 
 def read_python(code: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None) -> Reading:
-    """The calls of Python code (an `execute_code` text): runner calls become calls; code that does not parse is scanned as text."""
+    """The calls of Python code (an execute_code text): runner calls become calls; code that does not parse is scanned as text."""
     resolver = Resolver(homes, context, budget)
     try:
         if len(code) > sa.MAX_TEXT:
@@ -1123,7 +1123,7 @@ def read_scan(text: str, *, context: str = RUN, homes: dict | None = None, budge
 
 def read(text: str, *, context: str = RUN, homes: dict | None = None, budget: sa.Budget | None = None,
          origin: str = "text", data: bool = False, stdin_text: str | None = None) -> Reading:
-    """The calls of a shell text. `context` LIVE: the shell may hold bindings from earlier input, and a comment is a statement."""
+    """The calls of a shell text. context LIVE: the shell may hold bindings from earlier input, and a comment is a statement."""
     resolver = Resolver(homes, context, budget)
     try:
         resolver.read(text, None, 0, origin, data, stdin_text)

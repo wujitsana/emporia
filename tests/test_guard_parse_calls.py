@@ -51,7 +51,8 @@ CALLS = [
     ("env -S 'emporia rounds on'", 'emporia[plain] rounds on <runner>; env[wrapper] -S emporia rounds on'),
     ('watch -n 5 emporia status', 'emporia[plain] <runner>; watch[wrapper] -n 5 emporia status'),
     ('timeout 5 $E rounds on', 'timeout[wrapper] 5 ~* rounds on; ?*[unknown] rounds on'),
-    ('bash -c "emporia $A $B"', 'bash[unknown] -c ~emporia * *; emporia[plain] \x00 \x00 <embedded>'),
+    # the outer shell fills $A and $B in: inside the runner string they are unknown words (reach), never literal text
+    ('bash -c "emporia $A $B"', 'bash[unknown] -c ~emporia * *; emporia[plain] ~* ~* <embedded>'),
     ('echo x | bash -s', 'echo[data] x; bash[shell] -s; x[unknown] <stdin>'),
     ('set -e; export E=rounds; emporia $E on', 'set[plain] -e; export[plain] E=rounds; emporia[plain] rounds on'),
     ('f() { emporia rounds on; }; f', 'emporia[plain] rounds on; f[unknown] !function'),

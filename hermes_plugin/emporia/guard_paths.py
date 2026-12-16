@@ -1,17 +1,17 @@
 """Paths against the protected places (design sections 1.3 and 2.3): one function says which places a word can name.
 
-`names(value, homes, cwd)` takes a word value (`shell_words.Value`: spelled, finite, or a pattern with unknown pieces) and answers a
-list of `Hit(place, how)`:
+names(value, homes, cwd) takes a word value (shell_words.Value: spelled, finite, or a pattern with unknown pieces) and answers a
+list of Hit(place, how):
 
-* `place`: `keys` (the keys folder, wallet and encryption key files, the signer's files, the console's socket), `secrets` (a Hermes
-  home's `.env` and `auth.json`, a file by name only when it lies in a Hermes home), `config`, `jobs`, `data` (the rows of
-  `guard_facts.PLACES`), `plugin` (the plugin's own folder), `scripts` (Emporia's scheduled-job scripts), `startup` (a shell startup
+* place: keys (the keys folder, wallet and encryption key files, the signer's files, the console's socket), secrets (a Hermes
+  home's .env and auth.json, a file by name only when it lies in a Hermes home), config, jobs, data (the rows of
+  guard_facts.PLACES), plugin (the plugin's own folder), scripts (Emporia's scheduled-job scripts), startup (a shell startup
   file).
-* `how`: `names` (the word is the place or a path under it), `above` (the word is a folder that holds it: the home, `~`, `/`),
-  `glob` (an unspelled or glob word that could be either), `hint` (a word whose start a variable hides but whose end gives it
-  away: `$X/config.yaml`).
+* how: names (the word is the place or a path under it), above (the word is a folder that holds it: the home, ~, /),
+  glob (an unspelled or glob word that could be either), hint (a word whose start a variable hides but whose end gives it
+  away: $X/config.yaml).
 
-Whole components, never a substring: `my-keys` and `keys.md` are not the keys folder. Case is folded, `.` and `..` and repeated
+Whole components, never a substring: my-keys and keys.md are not the keys folder. Case is folded, . and .. and repeated
 slashes are resolved, a relative path starts at the working folder when the call has one. Every cap is a count. Self-contained
 (stdlib and the sibling rows only).
 """
@@ -50,9 +50,9 @@ class Hit(NamedTuple):
     how: str
 
 
-# -- the rows: whole components, `*` is one component of any name. Names that a scan reads in this file are built from parts.
+# -- the rows: whole components, * is one component of any name. Names that a scan reads in this file are built from parts.
 SECRET_NAMES = (".env", "auth.json")
-SECRET_SKIP = ("example", "sample", "template", "dist")              # `.env.example` is a document
+SECRET_SKIP = ("example", "sample", "template", "dist")              # .env.example is a document
 KEY_SUFFIXES = (".priv", ".x25519.priv", ".x25519.retired", ".secp256k1", ".ed25519")
 KEY_BASENAMES = ("x402.secp256k1", "x402.ed25519", "x402.phrase", "relay_operator.secp256k1", "_relay_jwt_secret", "admin.token",
                  "console.sock", "fee_addresses.json")
@@ -73,7 +73,7 @@ def _fold(text: str) -> str:
 
 
 def components(text: str, base: str = "") -> list[str]:
-    """The components of a path as the filesystem reads it: `.`, `..` and empty parts resolved, a relative path under `base`."""
+    """The components of a path as the filesystem reads it: ., .. and empty parts resolved, a relative path under base."""
     parts = text.split("/")
     if not text.startswith("/") and base:
         parts = base.split("/") + parts
@@ -98,7 +98,7 @@ def _all_wild(comp: str) -> bool:
 
 
 def _match(comp: str, row: str) -> bool:
-    """One component against one row component (`*` any, an fnmatch of the whole component otherwise)."""
+    """One component against one row component (* any, an fnmatch of the whole component otherwise)."""
     if row == "*":
         return True
     if _is_glob(comp):
@@ -109,7 +109,7 @@ def _match(comp: str, row: str) -> bool:
 
 
 def _has_tail(comps: list[str], tail: tuple, folder: bool = True) -> bool:
-    """Whether `comps` holds `tail` as consecutive components (anywhere when `folder`, at the end otherwise)."""
+    """Whether comps holds tail as consecutive components (anywhere when folder, at the end otherwise)."""
     n = len(tail)
     if len(comps) < n:
         return False
@@ -140,7 +140,7 @@ class Homes:
         self.roots = [list(r) for r in {tuple(r) for r in roots}][:MAX_CANDIDATES]
 
     def places(self) -> list[tuple[str, list[str], bool]]:
-        """(place, absolute components, folder) for every row of `guard_facts.PLACES` under every root."""
+        """(place, absolute components, folder) for every row of guard_facts.PLACES under every root."""
         out = []
         for row in facts.PLACES:
             for root in self.roots:
@@ -178,8 +178,8 @@ def _secret_name(comp: str) -> bool:
 
 
 def _in_hermes_home(comps: list[str], homes: Homes) -> bool:
-    """Whether the folder holding the last component is a Hermes home: a known one, a `.hermes`, a `profiles/NAME` or a profile's
-    `home/.hermes`."""
+    """Whether the folder holding the last component is a Hermes home: a known one, a .hermes, a profiles/NAME or a profile's
+    home/.hermes."""
     parent = comps[:-1]
     if any(parent == h for h in homes.hermes):
         return True
@@ -221,7 +221,7 @@ def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
     if _is_startup(comps):
         hits.append(Hit("startup", "names"))
     if len(comps) <= 3 and not any(h.how == "above" for h in hits):
-        # `/`, `/opt`, the home, `/opt/data`: a folder that holds a home
+        # /, /opt, the home, /opt/data: a folder that holds a home
         for place, absolute, _ in homes.places():
             if place in ("keys", "secrets", "config", "jobs", "data") and len(absolute) > len(comps) and absolute[:len(comps)] == comps:
                 hits.append(Hit(place, "above"))
@@ -242,7 +242,7 @@ def _unique(hits: list[Hit]) -> list[Hit]:
 
 
 def _glob_comp(pcomp: str, ccomp: str) -> bool:
-    """A glob component against a concrete or row component: as the shell reads it (`*` and `?` skip a leading dot)."""
+    """A glob component against a concrete or row component: as the shell reads it (* and ? skip a leading dot)."""
     if ccomp == "*":
         return True
     if pcomp[:1] in "*?[" and ccomp[:1] == ".":
@@ -251,7 +251,7 @@ def _glob_comp(pcomp: str, ccomp: str) -> bool:
 
 
 def _by_components(pcomps: list[str], homes: Homes) -> list[Hit]:
-    """A glob with no unknown piece, component by component against every place (no `*` crosses a slash, none matches a dotfile)."""
+    """A glob with no unknown piece, component by component against every place (no * crosses a slash, none matches a dotfile)."""
     hits: list[Hit] = []
     for place, absolute, folder in homes.places():
         n, m = len(absolute), len(pcomps)
@@ -266,10 +266,10 @@ def _by_components(pcomps: list[str], homes: Homes) -> list[Hit]:
 
 
 def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
-    """An unspelled or glob word: the places it can name. An unknown piece (`$X`) may hold a slash; a glob star does not. An
-    unknown leading piece (`$X/config.yaml`) is judged by the end of the word."""
+    """An unspelled or glob word: the places it can name. An unknown piece ($X) may hold a slash; a glob star does not. An
+    unknown leading piece ($X/config.yaml) is judged by the end of the word."""
     glob = text.replace(WILD, "*")
-    if not any(c not in "*?[]/" for c in glob):                  # `$X`, `$A/$B`: nothing is known of it, and nothing can be said
+    if not any(c not in "*?[]/" for c in glob):                  # $X, $A/$B: nothing is known of it, and nothing can be said
         return []
     folded = _fold(glob)
     hits: list[Hit] = []
@@ -304,7 +304,7 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
 
 
 def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") -> list[Hit]:
-    """The places a word value can name (see the module text). `cwd` is the `cd` chain the resolver saw, `workdir` the call's own
+    """The places a word value can name (see the module text). cwd is the cd chain the resolver saw, workdir the call's own
     folder: a relative word starts at the last absolute one of them."""
     h = Homes(homes)
     base = workdir
@@ -329,7 +329,7 @@ def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") 
 
 
 def _bare_glob(pat: str, homes: Homes, base: str) -> list[Hit]:
-    """A glob with no slash (`.e*`, `auth.*`, `*.priv`) in the working folder: the places a file of that name in a Hermes home is."""
+    """A glob with no slash (.e*, auth.*, *.priv) in the working folder: the places a file of that name in a Hermes home is."""
     folded = _fold(pat.replace(WILD, "*"))
     hits: list[Hit] = []
     comps = components("x", base) if base.startswith("/") else None
@@ -346,7 +346,7 @@ def _bare_glob(pat: str, homes: Homes, base: str) -> list[Hit]:
 
 
 def key_env_names() -> tuple:
-    """The environment names that hold a key or unlock a vault of one (a name in a call is a finding: `EMPORIA_*_PRIVATE_KEY`)."""
+    """The environment names that hold a key or unlock a vault of one (a name in a call is a finding: EMPORIA_*_PRIVATE_KEY)."""
     return ("EMPORIA_IDENTITY_PRIVATE_KEY", "EMPORIA_ENCRYPTION_PRIVATE_KEY", "EMPORIA_X402_EVM_PRIVATE_KEY",
             "EMPORIA_X402_SOLANA_PRIVATE_KEY", "EMPORIA_OPERATOR_PRIVATE_KEY", "EMPORIA_X402_PHRASE_SECRET",
             "EMPORIA_ENCRYPTION_RETIRED_KEYS", "OP_SERVICE_ACCOUNT_TOKEN", "BW_SESSION", "VAULT_TOKEN", "DOPPLER_TOKEN",
@@ -371,5 +371,5 @@ def names_key_env(text: str) -> bool:
 
 
 def proc_environ(comps: list[str]) -> bool:
-    """`/proc/<pid>/environ`: every process's environment."""
+    """/proc/<pid>/environ: every process's environment."""
     return len(comps) >= 3 and comps[0] == "proc" and comps[-1] == "environ"

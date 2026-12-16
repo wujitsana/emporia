@@ -1,8 +1,8 @@
 """The rule functions of the key guard (design section 2): each takes what the resolver read and returns Findings. A rule never
-returns an answer and never sees another rule's findings; `verdict.combine` is the only place an answer is made.
+returns an answer and never sees another rule's findings; verdict.combine is the only place an answer is made.
 
-Step 4 holds the path rule (keys, secrets, the places of `guard_facts.PLACES`, the plugin's files, the scheduled-job scripts,
-startup files, `/proc/*/environ`, `ps e`, key environment names, key loaders). The CLI rows, the setting rule, the internals and
+Step 4 holds the path rule (keys, secrets, the places of guard_facts.PLACES, the plugin's files, the scheduled-job scripts,
+startup files, /proc/*/environ, ps e, key environment names, key loaders). The CLI rows, the setting rule, the internals and
 the runtime rows are added to this file in the steps that follow.
 
 Self-contained (the sibling modules only).
@@ -52,8 +52,8 @@ ARCHIVERS = frozenset(("tar", "zip", "7z", "rsync", "scp", "cp", "make_archive")
 
 
 def mode_of(call) -> str:
-    """How a call's operands are used: `read` for a reader or a data program in a fresh shell (the text is only looked at),
-    `write` for anything else (an unknown program can do anything with a path it is given)."""
+    """How a call's operands are used: read for a reader or a data program in a fresh shell (the text is only looked at),
+    write for anything else (an unknown program can do anything with a path it is given)."""
     if call.program in progs.NAMES_ONLY:
         return "names"
     if call.kind == "reader":
@@ -65,14 +65,14 @@ def mode_of(call) -> str:
     return "write"
 
 
-#: Programs that copy or send: the sources are read, the last operand (or the `-t` one) is written.
+#: Programs that copy or send: the sources are read, the last operand (or the -t one) is written.
 COPIERS = frozenset(("cp", "rsync", "scp", "install"))
 #: Programs whose every operand is written, moved or removed.
 WRITERS = frozenset(("tee", "mv", "ln", "rm", "unlink", "rmdir", "touch", "truncate", "shred", "mkdir", "chmod", "chown", "dd"))
 
 
 def _words(call):
-    """(value, mode-override) of every word a call carries: its operands, the value after an option's `=`, redirect targets."""
+    """(value, mode-override) of every word a call carries: its operands, the value after an option's =, redirect targets."""
     last = max((i for i, val in enumerate(call.pargv) if not any(t.startswith("-") for t in val.texts)), default=-1)
     after_t = False
     for i, val in enumerate(call.pargv):
@@ -153,7 +153,7 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
 
 
 def _ps_env(call) -> bool:
-    """`ps e`, `ps eww`, `ps auxe`: BSD options with an `e` list every process's environment (`ps -e` lists processes only)."""
+    """ps e, ps eww, ps auxe: BSD options with an e list every process's environment (ps -e lists processes only)."""
     for val in call.pargv[:1]:
         if not val.known:
             return True
@@ -164,7 +164,7 @@ def _ps_env(call) -> bool:
 
 
 def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
-    """Findings from the facts of the Python code a call carried (`py_read`): file calls on a place, key environment names, key
+    """Findings from the facts of the Python code a call carried (py_read): file calls on a place, key environment names, key
     loaders. A string that only names a place is data and is no finding here."""
     out: list = []
     for result in results:
@@ -193,7 +193,7 @@ _RECORDED: dict = {}
 
 
 def recorded() -> dict:
-    """The recorded tree, `how` and `under` of `emporia_tree.json` (an empty tree when it cannot be read: every row is a bag)."""
+    """The recorded tree, how and under of emporia_tree.json (an empty tree when it cannot be read: every row is a bag)."""
     if not _RECORDED:
         try:
             _RECORDED.update(json.loads(Path(__file__).with_name(TREE_FILE).read_text(encoding="utf-8")))
@@ -206,7 +206,7 @@ LEVEL_OF = {"emporia.person_only": BLOCK, "emporia.sensitive": ASK, "emporia.rel
 
 
 def _rows() -> list:
-    """`EMPORIA_ROWS`: `(command, action, level, how)`, `level` the rule id (`LEVEL_OF` says block or ask), `how` as recorded."""
+    """EMPORIA_ROWS: (command, action, level, how), level the rule id (LEVEL_OF says block or ask), how as recorded."""
     out = []
     how = recorded().get("how", {})
     for rule_id, table in (("emporia.person_only", rows.PERSON_ONLY), ("emporia.sensitive", rows.SENSITIVE),
@@ -215,14 +215,14 @@ def _rows() -> list:
             for action in actions:
                 out.append((command, action, rule_id, how.get(command, {}).get(action, "bag")))
                 for piece, where in recorded().get("pieces", {}).get(command, {}).get(action, []):
-                    out.append((command, piece, rule_id, where))          # `rotate` is also `rotate-key`
+                    out.append((command, piece, rule_id, where))          # rotate is also rotate-key
     for command, _except, _level, rule_id in rows.ANY_BUT:
         out.append((command, "*", rule_id, how.get(command, {}).get("*", "bag")))
     return out
 
 
 def _kinds(how: str) -> dict:
-    """`how` (`a+b@0,1`) as {kind: positions or None}; positions of one kind are united."""
+    """how (a+b@0,1) as {kind: positions or None}; positions of one kind are united."""
     out: dict = {}
     for part in how.split("+"):
         kind, _, at = part.partition("@")
@@ -237,8 +237,8 @@ def _kinds(how: str) -> dict:
 
 
 def _argv_words(call, cap: int = 64) -> list:
-    """The argv of a call as lists of words: finite words enumerated (at most `cap` argvs), each unspelled word `UNKNOWN`
-    (`-` and `UNKNOWN` when it starts with a dash: an option that is not spelled)."""
+    """The argv of a call as lists of words: finite words enumerated (at most cap argvs), each unspelled word UNKNOWN
+    (- and UNKNOWN when it starts with a dash: an option that is not spelled)."""
     out: list = [[]]
     for val in call.pargv:
         if val.known:
@@ -253,7 +253,7 @@ def _argv_words(call, cap: int = 64) -> list:
 
 
 def emporia_calls(calls):
-    """The calls that run Emporia's CLI (`emporia`, `python -m emporia`, a path to it): `program == "emporia"`."""
+    """The calls that run Emporia's CLI (emporia, python -m emporia, a path to it): program == "emporia"."""
     return [c for c in calls if c.program == "emporia"]
 
 
@@ -317,7 +317,7 @@ def emporia_rule(calls, text: str = "") -> list:
 
 def _reaches(read, words: list, table: list, under: dict, call) -> bool:
     """The reach rule: an unspelled word is an ask when some row could still hit given the spelled words. At a path position
-    (`emporia $A $B`, `emporia round? on`) yes; at an operand, an option or an option's value only when a row of this leaf has
+    (emporia $A $B, emporia round? on) yes; at an operand, an option or an option's value only when a row of this leaf has
     that kind of action there."""
     if not any(UNKNOWN in w for w in words):
         return False
@@ -344,18 +344,18 @@ def _reaches(read, words: list, table: list, under: dict, call) -> bool:
 
 
 def _access_rule(call, shown: str) -> list:
-    """`agent access ... --m|--u|--c`: widening who may use the agent, the person's alone."""
+    """agent access ... --m|--u|--c: widening who may use the agent, the person's alone."""
     words = [w for val in call.pargv for w in val.texts] if all(val.known for val in call.pargv) else []
     low = [w.lower() for w in words]
     if "access" in low and any(w.startswith(rows.ACCESS_PREFIXES) for w in low):
         return [v.found(BLOCK, "emporia.person_only", "", shown)]
     if "access" in [x.text for x in call.pargv if x.spelled] and any(not x.known for x in call.pargv):
-        return [v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(shown)}", shown)]          # `agent access x $A`: an option it hides
+        return [v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(shown)}", shown)]          # agent access x $A: an option it hides
     return []
 
 
 def unknown_program_rule(calls, text: str = "") -> list:
-    """An unknown program (`$E rounds on`, `$H config set ...`) whose spelled argv hits a row of Emporia's CLI is an ask: the
+    """An unknown program ($E rounds on, $H config set ...) whose spelled argv hits a row of Emporia's CLI is an ask: the
     program may be the CLI under another name. The argv is read as the CLI's own (its first word is the command)."""
     from_root = recorded()["tree"]
     table = _rows()
@@ -390,7 +390,7 @@ CLAUDE_READS = frozenset(("doctor", "update", "--version", "-v", "--help", "-h",
 
 
 def _url_only_add(rest: list) -> bool:
-    """The words after `mcp add NAME` are only a URL server's options (`--url http...`, `--auth oauth|header`, or one http(s) target)."""
+    """The words after mcp add NAME are only a URL server's options (--url http..., --auth oauth|header, or one http(s) target)."""
     i = 0
     while i < len(rest):
         w = rest[i]
@@ -405,7 +405,7 @@ def _url_only_add(rest: list) -> bool:
 
 
 def _config_keys(read, words: list) -> tuple:
-    """(verb, keys) of `config set|unset KEY`, `config edit` and `tools enable|disable`: the keys the call writes (`UNKNOWN`: not known)."""
+    """(verb, keys) of config set|unset KEY, config edit and tools enable|disable: the keys the call writes (UNKNOWN: not known)."""
     path = tuple(read.path)
     if path == ("config", "edit"):
         return "edit", []
@@ -419,9 +419,9 @@ def _config_keys(read, words: list) -> tuple:
 
 
 def config_owner(key: str) -> str:
-    """Whose a dotted key of Hermes's `config.yaml` is, by the rows of `guard_facts.CONFIG_KEYS`: "emporia", "person" or "". A key, anything
-    under it, a parent of it and a whole section that holds it count (`*` is one part of any name); any MCP server's `command`, `args`,
-    `env` or whole entry is the person's. Emporia's own keys come before the person's."""
+    """Whose a dotted key of Hermes's config.yaml is, by the rows of guard_facts.CONFIG_KEYS: "emporia", "person" or "". A key, anything
+    under it, a parent of it and a whole section that holds it count (* is one part of any name); any MCP server's command, args,
+    env or whole entry is the person's. Emporia's own keys come before the person's."""
     parts = key.replace("\\", "").strip().strip("'\"").strip(".").lower().split(".")
     found = ""
     for row in facts.CONFIG_KEYS:
@@ -437,8 +437,8 @@ def config_owner(key: str) -> str:
 
 
 def hermes_rules(calls, config_owner=config_owner, text: str = "") -> list:
-    """Findings for every `hermes` call: the policy table (person-only is a block, ask is an ask), the config owner rows, Emporia's MCP
-    server, turning the plugin off, `--yolo`, a command that starts another turn; and the host's `claude` launcher the same way."""
+    """Findings for every hermes call: the policy table (person-only is a block, ask is an ask), the config owner rows, Emporia's MCP
+    server, turning the plugin off, --yolo, a command that starts another turn; and the host's claude launcher the same way."""
     out: list = []
     for call in calls:
         shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
