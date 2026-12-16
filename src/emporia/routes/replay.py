@@ -31,12 +31,6 @@ router = APIRouter()
 CACHE = "public, max-age=300"
 
 
-def headers(board: bool = False) -> dict[str, str]:
-    """The answer's headers (`public_page.answer` sets them; kept here for the tests that read them)."""
-    return {**public_page.SECURITY, "Content-Security-Policy": replay_page.header_policy(board=board),
-            "X-Frame-Options": "DENY", "Cache-Control": CACHE}
-
-
 def page_of(session_id: str, board: dict | None = None) -> str | None:
     """The page of this game, or None when the relay shows no such record to a reader who is not signed in.
     `board`: the public view of the game (`public_records.live_view`), which the page draws."""

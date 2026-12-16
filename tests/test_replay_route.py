@@ -190,7 +190,7 @@ def test_it_is_a_read_and_nothing_else(client):
         assert getattr(client, method)(f"/replay/{sid}").status_code == 405
     from tests.emporia_helpers import _all_app_routes
     paths = {r.path for r in _all_app_routes() if getattr(r, "path", "").startswith("/replay")}
-    assert paths == {"/replay/{session_id}"}, "one route"
+    assert paths == {"/replay/{session_id}", "/replay-assets/boards.js"}, "the page and its one bundle"
 
 
 def test_it_is_rate_limited_as_every_anonymous_read(monkeypatch):
@@ -237,7 +237,7 @@ def test_hostile_table_talk_and_a_hostile_name_stay_text(client, monkeypatch):
     assert "</script" not in board_data and "<img" not in board_data and "alert(1)</script>" not in board_data
     assert "<img" not in body and "alert(1)</script>" not in body
     assert "&quot;&gt;&lt;img src=x onerror=alert(3)&gt;" in body, "the name is escaped where the heading shows it"
-    assert set(_policy(r)["script-src"].split()) == {_sha(s) for s in _inline(body, "script")}, \
+    assert set(_policy(r)["script-src"].split()) == {_sha(s) for s in _inline(body, "script")} | {f"'{replay_page.boards_sri()}'"}, \
         "and the policy still names only the page's own inline scripts (and the one served bundle)"
 
 

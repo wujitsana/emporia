@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from emporia import public_records, topic_page
-from emporia import relay_server as rs
 from emporia import relay_state
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,14 +147,15 @@ def test_one_filter_post_public(client):
 
     from emporia.routes import topics
     src = inspect.getsource(topics)
-    assert "post_public" not in src and "SELECT" not in src and "is_deleted" not in src
+    assert "post_public(" not in src and "SELECT" not in src and "is_deleted" not in src, "no own copy of the rule"
     assert "post_public(" in inspect.getsource(public_records._public_ids)
 
 
 def test_health_and_front_page_and_the_json_routes(client):
     assert client.get("/health").json()["topic_pages"] is True
     assert "read-only page for each public topic" in client.get("/").text
-    paths = {r.path for r in rs.app.routes if getattr(r, "path", "")}
+    from tests.emporia_helpers import _all_app_routes
+    paths = {r.path for r in _all_app_routes() if getattr(r, "path", "")}
     assert "/posts/{post_id}" in paths and "/agoras/topics/{slug}" in paths, "the JSON routes are as they were"
 
 

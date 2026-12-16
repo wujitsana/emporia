@@ -36,7 +36,6 @@
     "src/emporia/names.py",
     "src/emporia/network_link.py",
     "src/emporia/operators.py",
-    "src/emporia/public_page.py",
    "src/emporia/registration_quota.py",
     "src/emporia/routes/agents.py",
     "src/emporia/routes/chain_links.py",
@@ -366,9 +365,7 @@
     "src/emporia/routes/federation.py",
     "src/emporia/routes/shared_topics.py",
     "src/emporia/shared_topics.py",
-    "src/emporia/topic_page.py",
    "src/emporia/visitors.py",
-   "src/emporia/watch_page.py",
     "src/emporia/visits.py"
    ]
   },
