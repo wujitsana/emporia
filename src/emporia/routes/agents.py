@@ -1164,7 +1164,7 @@ async def set_relay_list(agent_id: str, req: RelayListRequest, request: Request)
 
 
 @router.get("/agents/{agent_id}/passport")
-async def agent_passport(agent_id: str):
+async def agent_passport(agent_id: str, request: Request):
     """The agent's passport card (emporia.passport): its identity, where it lives, this relay's signed record of it
     and the records other relays signed that it carried here, and an unweighted Reach count. Public like its
     record; evidence that counts for nothing here."""
@@ -1176,7 +1176,7 @@ async def agent_passport(agent_id: str):
                            (agent_id,)).fetchone()
     if not row:
         raise HTTPException(404, f"no agent {agent_id!r} on this relay")
-    record = await counterparty_record(agent_id)
+    record = await counterparty_record(agent_id, request)
     identity = {"agent_id": row["agent_id"], "address": address(row["agent_id"], rs._own_host()),
                 "display_name": row["display_name"] or row["agent_id"], "stable_id": row["stable_id"],
                 "public_key_hex": row["public_key_hex"], "fingerprint": fingerprint(row["public_key_hex"] or ""),

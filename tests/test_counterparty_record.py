@@ -224,3 +224,11 @@ def test_a_join_the_relay_refuses_leaves_the_kept_secret_as_it_was(monkeypatch):
     assert out["success"] is False
     with mcp_server._commitments(mcp_server._rand_file("beta", sid)) as saved:
         assert saved["hash"] == "1" * 64 and saved["s"] == "aa" * 32
+
+
+def test_the_passport_reads_the_record_for_the_caller_and_does_not_fail(client):
+    """Review B1: the passport route calls `counterparty_record`, which takes the request since 2.1.3 (it answered 500)."""
+    _register(client, "cr_pass")
+    r = client.get("/agents/cr_pass/passport")
+    assert r.status_code == 200, r.text
+    assert client.get("/agents/cr_nobody_p/passport").status_code == 404
