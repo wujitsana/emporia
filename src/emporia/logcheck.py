@@ -41,13 +41,26 @@ CLIENT_FILE = "log_states.json"
 PEER_FILE = "_peer_log_states.json"
 
 
+def _whole(value: Any) -> bool:
+    """A whole number: an int, and a bool is not one here."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def state_formed(state: Any) -> bool:
+    """A log state with the fields a check reads, each of the type it reads: a whole `size`, a text `root`, and an
+    `epoch` that is absent (a 2.1.2 state without one) or whole. A signed state that is not shaped so would raise
+    in the comparison, which a caller records as "unreachable" and so never reports."""
+    return (isinstance(state, dict) and _whole(state.get("size")) and isinstance(state.get("root"), str)
+            and ("epoch" not in state or _whole(state["epoch"])))
+
+
 def state_signed(state: Any, trusted_keys: list[str] | tuple[str, ...]) -> bool:
-    """A log state, signed by one of the relay keys trusted for this relay."""
+    """A log state, signed by one of the relay keys trusted for this relay, and well formed (`state_formed`)."""
     from emporia.identity import verify_raw
     if not isinstance(state, dict) or state.get("type") != translog.STATE_TYPE:
         return False
     key = state.get("relay_public_key") or ""
-    if key not in trusted_keys or not isinstance(state.get("size"), int) or not isinstance(state.get("root"), str):
+    if key not in trusted_keys or not state_formed(state):
         return False
     return verify_raw(translog.state_bytes(state), state.get("signature") or "", key)
 
@@ -140,6 +153,9 @@ def check(get: Get, trusted_keys: list[str] | tuple[str, ...], held: dict | None
         return _result("off", "this relay keeps no transparency log", held)
     if code != 200:
         return _result("unreachable", f"the log state did not load ({code})", held)
+    if isinstance(state, dict) and state.get("type") == translog.STATE_TYPE and not state_formed(state):
+        return _result("fail", "bad state: the log state's size, root or epoch is not of the kind a log state has",
+                       held, evidence={"states": [state]})
     if not state_signed(state, trusted_keys):
         return _result("fail", "the log state is not signed by a key you trust for this relay", held,
                        evidence={"states": [state]})
@@ -459,6 +475,8 @@ def verify_relay(relay: str, get_for: Callable[[str], Get] = fetch_getter,
             "the relay signs with a key you never pinned, and no signed hand-over leads to it"],
             "detail": "relay key changed"}
     out = check_and_keep(relay, get, trusted)
+    if out["status"] == "unreachable":
+        out["health_answered"] = True       # the relay answered /health; only its log did not (log_witness reads this)
     problems = [out["detail"]] if not out["ok"] else []
     state = out.get("state")
     if out["status"] in ("ok", "first", "new_log") and state:
