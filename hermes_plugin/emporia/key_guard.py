@@ -816,7 +816,7 @@ def _reads_secret(text: str, workdir: str) -> bool:
 _HERMES_WORD = re.compile(r"hermes", re.I)
 #: Emporia's name followed by a sign (`emporia/e`, `emporia.x`, `emporia_x`): in a plugin-off line it is still the name.
 _EMPORIA_SIGN = re.compile(r"emporia(?=[/._-])", re.I)
-_HERMES_PIECES, _HERMES_CHARS = 40, 20_000
+_HERMES_PIECES, _HERMES_CHARS = 12, 4_000
 
 
 def _hermes_lines(text: str) -> str:
