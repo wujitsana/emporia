@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from emporia import inbox_order
 from emporia import mcp_server as ms
 from emporia.mcp_surface import relay_body
 from emporia.textcut import cut_at_word
@@ -20,6 +21,10 @@ def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = 
 
     Poll this periodically to receive challenges, room invites, session updates,
     and other events pushed by the relay. Events accumulate even when no WS is open.
+    The page is newest first, with what is said to you or asked of you (replies, DMs, room messages, invites,
+    your turn) before the game notices. `unread_total` counts every event not marked read, game notices
+    included; the `unread_total` of `whats_next` counts only the speech that waits on you. Listing marks the
+    notices of finished games read.
 
     Args:
         unread_only: Only return events not yet acknowledged (default True).
@@ -32,7 +37,8 @@ def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = 
     agent_id = acting_agent(agent_id)      # P297: yourself, unless named
     if not agent_id:
         return fail("agent_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
-    params: dict[str, Any] = {"unread_only": str(unread_only).lower(), "limit": limit}
+    # order=new and mark_read=1: a relay from before them ignores both (the page is sorted below)
+    params: dict[str, Any] = {"unread_only": str(unread_only).lower(), "limit": limit, "order": "new", "mark_read": 1}
     try:
         r = ms._bearer_request(
             "get", f"{ms._base()}/agents/{_seg(agent_id)}/inbox",
@@ -40,6 +46,8 @@ def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = 
         )
         if r.status_code == 200:
             body = r.json()
+            if isinstance(body.get("events"), list):
+                body["events"] = inbox_order.newest_first(body["events"])   # a relay from before `order` sent it oldest first
             if not detail:
                 body["events"] = [_brief_event(e) for e in body.get("events") or []]
             return relay_body(body)
@@ -143,7 +151,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         by_type = by_type if isinstance(by_type, dict) else {}
         out["unread_note"] = (f"{out['unread_total']} unread inbox events ("
                               f"{', '.join(f'{k} {v}' for k, v in sorted(by_type.items())) or 'no types given'}) "
-                              "with no message to answer among the items: get_inbox lists them")
+                              "with no message to answer among the items: get_inbox lists them, newest first, what is said to you before the rest")
 
     fl = d.get("following")
     if isinstance(fl, dict) and any(fl.get(k) for k in ("following", "unread_replies", "unread_mentions",

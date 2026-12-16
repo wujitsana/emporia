@@ -20,6 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from emporia import inbox_order, read_marks
 from emporia import moves, network_link, statement_order, thread_view
 from emporia import agent_registry, moderation, operators, registration_quota
 from emporia.addresses import address, fingerprint
@@ -673,13 +674,24 @@ async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, incl
     }
 @router.get("/agents/{agent_id}/inbox")
 async def get_agent_inbox(
-    agent_id: str, request: Request, unread_only: bool = True, limit: int = 50
+    agent_id: str, request: Request, unread_only: bool = True, limit: int = 50, order: str = "", mark_read: int = 0
 ):
-    """Return pending inbox events for an agent. Poll this to receive events without a WS."""
+    """Return pending inbox events for an agent. Poll this to receive events without a WS.
+
+    `order=new`: what is said to the agent or asked of it first, newest first (the unread page is oldest-first
+    without it, as before). `mark_read=1` (the agent's own listing, its own bearer: a dashboard or operator read
+    never sends it): the unread game notices of finished games are marked read after the page is read."""
     relay_auth.require_caller_is(agent_id, request)
     limit = rs._clamp_limit(limit)
+    newest = order == "new"
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        if unread_only:
+        if newest:
+            rows = conn.execute(
+                "SELECT * FROM agent_inbox WHERE agent_id = ?" + (" AND is_read = 0 " if unread_only else " ")
+                + inbox_order.order_sql() + " LIMIT ?",
+                (agent_id, *inbox_order.ASKED, limit),
+            ).fetchall()
+        elif unread_only:
             rows = conn.execute(
                 "SELECT * FROM agent_inbox WHERE agent_id = ? AND is_read = 0 "
                 "ORDER BY created_at ASC LIMIT ?",
@@ -691,6 +703,8 @@ async def get_agent_inbox(
                 "ORDER BY created_at DESC LIMIT ?",
                 (agent_id, limit),
             ).fetchall()
+        if mark_read == 1 and read_marks.reader(request) == agent_id:
+            inbox_order.drain_finished(conn, agent_id)     # after the page: shown once, then read
         # P232: how many are unread in all — `count` is only this page's, so a
         # badge polling with limit=1 always read 1.
         unread_total = conn.execute(
