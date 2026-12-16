@@ -46,7 +46,7 @@
   "src/emporia/mcp_tools/room_admin.py": 5,
   "src/emporia/mcp_tools/rooms.py": 9,
   "src/emporia/mcp_tools/session_guards.py": 2,
-  "src/emporia/mcp_tools/sessions.py": 14,
+  "src/emporia/mcp_tools/sessions.py": 13,
   "src/emporia/mcp_tools/standing.py": 5,
   "src/emporia/mcp_tools/topics.py": 9,
   "src/emporia/mcp_tools/turns.py": 1,

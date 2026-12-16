@@ -74,12 +74,13 @@ def test_the_registration_days_delete_is_the_one_named_exception_and_only_drops_
 
 def test_the_exception_stays_a_counter_it_keeps_no_row_of_a_past_day_for_a_network(monkeypatch):
     from emporia import registration_quota as RQ
-    days = iter(["2026-12-14", "2026-12-15"])
-    monkeypatch.setattr(RQ, "day_of", lambda: next(days))
+    today = ["2026-12-14"]                    # a count reads the day more than once: a current day, not a script of reads
+    monkeypatch.setattr(RQ, "day_of", lambda: today[0])
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("DELETE FROM registration_days WHERE day IN ('2026-12-14', '2026-12-15') AND network = 'x'")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         RQ.count(conn, "x")
+        today[0] = "2026-12-15"
         RQ.count(conn, "x")
         rows = {(r["day"], r["network"]) for r in conn.execute("SELECT day, network FROM registration_days")}
     assert ("2026-12-14", "x") not in rows and ("2026-12-15", "x") in rows

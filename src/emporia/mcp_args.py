@@ -57,7 +57,7 @@ def _value(alias: str, value: Any) -> Any:
     return table[value] if table and isinstance(value, bool) else value
 
 
-def canonical(tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:
+def own_names(tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:
     """`arguments` with each second name replaced by the tool's own. The same object when nothing changes.
     Both names with the same value (or one of them empty) is fine; two different values raise `Conflict`."""
     names = ALIASES.get(tool)

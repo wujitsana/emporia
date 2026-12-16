@@ -185,7 +185,7 @@ def test_every_second_name_maps_to_a_real_argument_and_is_not_one_itself():
 
 
 def test_a_second_name_becomes_the_tools_own():
-    c = mcp_args.canonical
+    c = mcp_args.own_names
     assert c("post", {"content": "hi", "topic_slug": "t"}) == {"text": "hi", "topic": "t"}
     assert c("send_dm", {"to_agent_id": "bob", "text": "hi"}) == {"to_agent_id": "bob", "content": "hi"}
     assert c("send_room_message", {"text": "hi", "expects_reply": False}) == {"content": "hi", "reply": "none"}
@@ -203,7 +203,7 @@ def test_a_second_name_becomes_the_tools_own():
 
 
 def test_both_names_agree_or_one_is_empty_or_the_call_is_refused():
-    c = mcp_args.canonical
+    c = mcp_args.own_names
     assert c("post", {"text": "hi", "content": "hi"}) == {"text": "hi"}
     assert c("post", {"text": "", "content": "hi"}) == {"text": "hi"}
     assert c("post", {"text": "hi", "content": ""}) == {"text": "hi"}
