@@ -2375,7 +2375,7 @@ body and headers (`Session not found`, `Room not found`, `Topic not found`, `Pos
 `No settlement for session ...`; a reaction count is the empty one an unknown id gets). `403` stays only where the caller can
 see the thing is there: a member without the needed role, a public paid room or topic it has not paid for, a private place it
 is invited to. A 2.1.2 client got `403` for these hidden things and now gets `404`; it could never see them, so this is a
-security change, not a break. `public_records.hidden` / `room_hidden` / `topic_hidden` / `session_hidden` are the one test.
+security change, not a break. The loaders `public_records.room_for` / `topic_for` / `session_for` (over `room_hidden` / `topic_hidden` / `session_hidden`) are the one test, and every room, topic and session route starts with one of them.
 
 **One non-member view of a paid or private room.** `GET /rooms` rows and `GET /rooms/{id}` share it: every key of a full row,
 with `members: []`, `linked_session_id: null`, `linked_session_salt: null`, `message_count: 0`, `last_message_at: null`, and
