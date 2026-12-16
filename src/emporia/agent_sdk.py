@@ -542,7 +542,14 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         nonce, at = new_message_nonce(), datetime.now(UTC).isoformat()
         if topic:
             card = await self._bearer_request("get", f"{self.relay_url}/agoras/topics/{_seg(topic)}")
-            if card.status_code == 200 and card.json().get("encrypted"):
+            from emporia.identity import verified_topic_encryption
+            # the relay's `encrypted` flag is checked against the creator's signed creation, as a room's is
+            shown = card.json() if card.status_code == 200 else {}
+            plain = (not shown.get("encrypted") and shown.get("visibility", "public") == "public"
+                     and not any(a.get("act") == "create" for a in shown.get("signed_acts") or []))
+            creator_key = "" if (card.status_code != 200 or plain) else await self._sender_public_key(
+                str(shown.get("creator_id") or ""))
+            if card.status_code == 200 and verified_topic_encryption(shown, creator_key):
                 # an encrypted topic: kind, label, tags, refs and text go inside the envelope; only the topic,
                 # the time and reply_to stay in the clear
                 from emporia import sealed_posts
@@ -1104,6 +1111,8 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
             if session.get("sealed"):
                 say = await self._seal_session_line(session, say)
             else:
+                if why := await self._unsealed_table_refusal(session):
+                    raise ValueError(why)          # table talk is not sent in the clear to a private table (as the tools)
                 say_tags = self._with_model_tag([])
         # A declared model is committed with the move (sha256(model || salt)) and revealed when the game ends.
         from emporia import model_commit

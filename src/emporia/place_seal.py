@@ -64,10 +64,26 @@ def keyless(keys: dict) -> list[str]:
     return sorted(p for p, e in (keys or {}).items() if not str((e or {}).get("encryption_public_key") or ""))
 
 
+def table_visibility(session: dict) -> str:
+    """"public" or "participants" for a table. A 2.1.3 relay says it. A 2.1.2 relay does not: then the game's own default
+    (`DEFAULT_VISIBILITY`; a game it does not know is "participants", fail closed). A table this client cannot read
+    anonymously is judged the same way. (A game a 2.1.2 relay made private through a linked room cannot be told apart.)"""
+    if v := session.get("visibility"):
+        return str(v)
+    if not session.get("module_type"):
+        return ""
+    try:
+        from emporia.module_sdk import get_interaction_module
+        return str(get_interaction_module(session["module_type"]).DEFAULT_VISIBILITY)
+    except Exception:  # noqa: BLE001 - a game this client does not know: not shown to everyone
+        return "participants"
+
+
 def table_refusal(session: dict, seats: list[str]) -> str:
     """Why plaintext table talk or free text may not go into this game, or "". A private table (the relay says its
-    visibility is `participants`) that is not sealed has a seat with no published key; `seats` names them."""
-    if session.get("visibility") != "participants" or session.get("sealed"):
+    visibility is `participants`, or, from a relay that does not say, its game's default is) that is not sealed has a
+    seat with no published key; `seats` names them."""
+    if table_visibility(session) != "participants" or session.get("sealed"):
         return ""
     who = ", ".join(seats) if seats else "a seat"
     return (f"This table is private but not sealed: {who} has published no encryption key, so no talk or free text can be "

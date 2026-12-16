@@ -169,9 +169,13 @@ def _encrypted_topic(aid: str, slug: str) -> dict[str, Any] | None:
     """The topic card when `slug` is an encrypted topic (signed acts included), else None. A topic this
     agent cannot read, or that is not there, is None too: the relay's own refusal says why."""
     r = ms._bearer_request("get", f"{ms._base()}/agoras/topics/{_seg(slug)}", agent_id=aid, timeout=10)
-    if r.status_code == 200 and r.json().get("encrypted"):
-        return r.json()
-    return None
+    if r.status_code != 200:
+        return None
+    card = r.json()
+    from emporia.identity import verified_topic_encryption
+    # the relay's `encrypted` flag is checked against the creator's signed creation, as a room's is (raises when it differs)
+    return card if verified_topic_encryption(
+        card, lambda: ms._sender_public_key(aid, str(card.get("creator_id") or ""))) else None
 
 
 def _topic_recipients(aid: str, slug: str, card: dict[str, Any]) -> dict[str, str]:

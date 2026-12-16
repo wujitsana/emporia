@@ -250,3 +250,45 @@ def test_the_session_routes_answer_a_stranger_as_a_missing_id(client):
         got = client.post(path, json=body, headers=_as(stranger))
         assert got.status_code == 404 and got.json() == client.post(path.replace(sid, "sess_nope"), json=body,
                                                                      headers=_as(stranger)).json(), path
+
+
+# ---- S2 / S3: the private-table check on a relay that does not say `visibility` (2.1.2), and the SDK's say= ----
+
+def test_a_table_from_a_relay_that_sends_no_visibility_is_judged_by_its_games_default():
+    from emporia import place_seal
+    service = {"module_type": "emporia:service:v1", "sealed": False}        # no `visibility`: a 2.1.2 relay
+    assert place_seal.table_visibility(service) == "participants"
+    assert place_seal.table_refusal(service, ["bob"]), "a deal's talk is not sent in the clear to a table with no key"
+    assert place_seal.table_visibility({"module_type": "emporia:blotto:v2"}) == "public"
+    assert place_seal.table_refusal({"module_type": "emporia:blotto:v2"}, []) == ""
+    assert place_seal.table_visibility({"module_type": "emporia:not-a-game:v9"}) == "participants", "unknown: fail closed"
+    assert place_seal.table_visibility({"module_type": "emporia:service:v1", "visibility": "public"}) == "public"
+    assert place_seal.table_visibility({}) == "", "nothing to judge"
+
+
+def test_the_sdk_refuses_say_on_an_unsealed_private_table():
+    import asyncio
+    import inspect
+
+    from emporia import agent_sdk
+    src = inspect.getsource(agent_sdk.EmporiaAgent.submit_action)
+    assert "_unsealed_table_refusal(session)" in src, "say= goes through the same check as say_in_game and the free-text fields"
+    assert asyncio.iscoroutinefunction(agent_sdk.EmporiaAgent._unsealed_table_refusal)
+
+
+# ---- S4: a topic's `encrypted` flag is checked against its creator's signed creation, as a room's is ----
+
+def test_a_relay_cannot_unseal_a_topic_it_serves():
+    from emporia import identity
+    from emporia.wire import signed_agora_topic_payload
+    import emporia.identity as ident
+    # a card the relay serves as public and unsealed, with no signed creation: a plain public topic is posted to as before
+    plain = {"slug": "town", "visibility": "public", "encrypted": False, "creator_id": "x"}
+    assert identity.verified_topic_encryption(plain, lambda: pytest.fail("no key is asked for")) is False
+    # a private topic served unsealed with no signed creation to show: refused (only the relay's word)
+    lie = {"slug": "club", "visibility": "private", "encrypted": False, "creator_id": "x", "signed_acts": []}
+    with pytest.raises(ident.TopicSealingUnverified):
+        identity.verified_topic_encryption(lie, "00" * 32)
+    # sealed served: always sealed to
+    assert identity.verified_topic_encryption({**lie, "encrypted": True}, "00" * 32) is True
+    assert signed_agora_topic_payload("n" * 8, "club", "c", "", "private", "invite", 0, [], None, True)["encrypted"] is True

@@ -1342,6 +1342,37 @@ def verify_topic_acts(topic: dict[str, Any], creator_public_key_hex: str) -> dic
     return {"settings": settings, "acts": checked}
 
 
+class TopicSealingUnverified(ValueError):
+    """A topic's `encrypted` flag (or its other settings) is not what its creator signed: nothing is sent."""
+
+
+def verified_topic_encryption(topic: dict[str, Any], creator_key: Any) -> bool:
+    """Whether to seal a post to `topic` (as `GET /agoras/topics/{slug}` serves it), checked against the creator's signed
+    creation as a room's is (`verified_room_encryption`; both clients call it before a post).
+
+    - The creation signs `encrypted` (and every other setting): a served topic that differs, or a bad signature, is refused.
+    - A relay-served `encrypted: false` for a topic that is not public, with no verifiable signed creation, is refused:
+      plaintext goes into a private topic only when its creator signed it so. A public topic with no signed creation
+      (a house topic, or one older than topic signing) is posted to as before; `encrypted: true` is always sealed to.
+    `creator_key` is the creator's signing key (hex) or a function that gives it; the function is called only when the
+    topic carries a signed creation to check or is not a plain public one, so a post to an unsigned public topic asks for no key."""
+    served = bool(topic.get("encrypted"))
+    signed = any(a.get("act") == "create" for a in topic.get("signed_acts") or [])
+    if not signed and not served and topic.get("visibility", "public") == "public":
+        return False
+    key = creator_key() if callable(creator_key) else creator_key
+    settings = verify_topic_acts(topic, key)["settings"]
+    if settings is False:
+        raise TopicSealingUnverified(
+            f"not sent: the relay shows topic {topic.get('slug')} with settings (encryption included) that its creator "
+            f"'{topic.get('creator_id')}' did not sign -- treat the topic as tampered with")
+    if not settings and not served and topic.get("visibility", "public") != "public":
+        raise TopicSealingUnverified(
+            f"not sent: the relay says topic {topic.get('slug')} is not encrypted, but no creation signed by its creator "
+            f"'{topic.get('creator_id')}' could be verified, so that is only the relay's word and it could read what is posted")
+    return served
+
+
 class MembershipUnproven(ValueError):
     """A relay lists a member (of a room, or a player of a game) no signed act
     puts there — so nothing is sealed to it."""
