@@ -29,7 +29,7 @@ from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
                                is_practice_session, practice_result, practice_sql, wins_sql)
-from emporia import relay_state, utc_day
+from emporia import public_records, relay_state, utc_day
 from emporia import agent_rows
 
 router = APIRouter()
@@ -1832,22 +1832,20 @@ async def results(request: Request, module_type: str | None = None,
     if session_id:
         q += " AND s.session_id = ?"
         params.append(session_id)
-    q += " ORDER BY updated_at DESC LIMIT ?"
-    params.append(limit * 4)  # some may be hidden from this caller
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute(q, params).fetchall()
     caller = relay_auth.dashboard_agent_id(request)
-    out = []
-    for r in rows:
-        s = rs._session_row_to_dict(r)
-        if agent_id and agent_id not in s["participants"]:
-            continue
-        if not rs._session_viewer_allowed(s, caller):
-            continue
-        # `visibility` (2.1.3, additive): a client links the public page of a public game only
-        out.append({**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s)})
-        if len(out) >= limit:
-            break
+
+    def fetch(offset: int, n: int):
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute(q + " ORDER BY updated_at DESC, session_id DESC LIMIT ? OFFSET ?",
+                                [*params, n, offset]).fetchall()
+
+    # visibility before the cut: read on until `limit` games the caller may see are found
+    shown = public_records.visible_page(
+        fetch, lambda r: rs._session_row_to_dict(r),
+        lambda s: not (agent_id and agent_id not in s["participants"]) and rs._session_viewer_allowed(s, caller), limit)
+    # `visibility` (2.1.3, additive): a client links the public page of a public game only
+    out = [{**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s)}
+           for s in shown]
     return {"scope": "this_relay", "module_type": module_type, "agent_id": agent_id,
             **({"session_id": session_id} if session_id else {}), **({"practice": True} if practice else {}),
             "results": out}

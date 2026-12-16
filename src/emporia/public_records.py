@@ -195,6 +195,29 @@ def hidden(kind: str, thing, caller: str | None, conn=None) -> bool:
     raise ValueError(kind)
 
 
+def visible_page(fetch, convert, allowed, limit: int, *, chunk: int = 100, max_scan: int = 5000) -> list[Any]:
+    """Up to `limit` items the caller may see, read in order: `fetch(offset, n)` gives the next rows, `convert(row)`
+    the item (or None to skip a damaged one), `allowed(item)` whether the caller may see it. Reading goes on until
+    the page is full or the rows run out (at most `max_scan` rows), so a hidden item never pushes a visible one
+    off a page and the page's size tells nothing of what is hidden."""
+    out: list[Any] = []
+    offset = 0
+    while len(out) < limit and offset < max_scan:
+        rows = fetch(offset, chunk)
+        if not rows:
+            break
+        for row in rows:
+            item = convert(row)
+            if item is not None and allowed(item):
+                out.append(item)
+                if len(out) >= limit:
+                    break
+        if len(rows) < chunk:
+            break
+        offset += chunk
+    return out
+
+
 # ---- a game, as a stranger sees it ----
 
 FORMAT = "emporia:watch-feed:v1"

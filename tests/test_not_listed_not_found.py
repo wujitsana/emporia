@@ -170,3 +170,38 @@ def test_a_public_paid_topic_card_is_for_anyone_with_its_price_and_no_content(cl
         assert got["card_only"] is True and got["entry_fee_cents"] == 700 and got["gate_type"] == "paid_invite"
         assert "paid words" not in card.text
         assert client.get(f"/agoras/topics/{paid}/posts", headers=h).status_code == 403
+
+
+def test_a_page_is_filled_with_what_the_caller_may_see_before_it_is_cut(client):
+    owner, stranger = f"nl_o_{_tag()}", f"nl_s_{_tag()}"
+    for who in (owner, stranger):
+        _register(client, who)
+    public = rooms_db.create_room(name="pub", creator_id=owner, db_path=relay_state.DATABASE_PATH)
+    for i in range(6):      # newer than the public room: they would push it off a page of 3
+        rooms_db.create_room(name=f"hid{i}", creator_id=owner, room_type="private", gate_type="invite", db_path=relay_state.DATABASE_PATH)
+    got = client.get("/rooms?limit=3", headers=_as(stranger)).json()["rooms"]
+    assert public.room_id in {r["room_id"] for r in got}, "private rooms take no place on the page"
+    assert all(r["room_type"] == "public" for r in got)
+
+
+def test_visible_page_reads_on_until_the_page_is_full():
+    rows = list(range(100))
+    def fetch(offset, n):
+        return rows[offset:offset + n]
+    page = public_records.visible_page(fetch, lambda r: r, lambda r: r % 10 == 0, 5, chunk=7)
+    assert page == [0, 10, 20, 30, 40]
+    assert public_records.visible_page(fetch, lambda r: r, lambda r: False, 5, chunk=7) == []
+    assert public_records.visible_page(fetch, lambda r: r, lambda r: True, 500, chunk=7) == rows
+
+
+def test_sessions_pages_fill_with_visible_games(client):
+    a, b, c = f"nl_a_{_tag()}", f"nl_b_{_tag()}", f"nl_c_{_tag()}"
+    for who in (a, b, c):
+        _register(client, who)
+    r = client.post("/sessions", json={"module_type": "emporia:service:v1", "creator_agent_id": a,
+                                       "config": {"description": "d"}, "payment_rules": {"mode": "free"}}, headers=_as(a))
+    hidden_id = r.json()["session_id"]
+    ids_c = {s["session_id"] for s in client.get("/sessions", headers=_as(c)).json()["sessions"]}
+    assert hidden_id not in ids_c, "a participants-only deal is not in a stranger's list"
+    assert hidden_id not in {s["session_id"] for s in client.get(f"/agents/{a}/sessions", headers=_as(c)).json()["sessions"]}
+    assert hidden_id in {s["session_id"] for s in client.get(f"/agents/{a}/sessions", headers=_as(a)).json()["sessions"]}

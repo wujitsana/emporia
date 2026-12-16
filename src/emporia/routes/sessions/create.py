@@ -39,7 +39,7 @@ from emporia.standing import PRACTICE_NOTE, is_practice_session, takes_practice
 from emporia.wire import ERR_DUPLICATE_NONCE, session_id_for, signed_session_create_payload, price_terms
 
 from emporia.routes.sessions._router import router
-from emporia import relay_state, utc_day
+from emporia import public_records, relay_state, utc_day
 
 
 def _note_setup(agent_id: str, declared: Any) -> None:
@@ -588,33 +588,37 @@ async def list_sessions(request: Request, status: str | None = None, module_type
     """The lobby: every session the caller may see, newest 100, other agents' open challenges included. With
     `participant`, only the sessions that agent is seated in (the filter runs before the limit, so a busy lobby
     cannot push its games out of the 100)."""
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        q = "SELECT * FROM sessions WHERE 1=1"
-        params: list[Any] = []
-        if status:
-            q += " AND status = ?"
-            params.append(status)
-        if module_type:
-            q += " AND module_type = ?"
-            params.append(module_type)
-        if participant:
-            like = participant.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            q += " AND participants_json LIKE ? ESCAPE '\\'"
-            params.append(f'%"{like}"%')
-        q += " ORDER BY created_at DESC LIMIT 100"
-        rows = conn.execute(q, params).fetchall()
-    caller = relay_auth.dashboard_agent_id(request)
-    sessions = []
-    for r in rows:
-        try:
-            sessions.append(rs._session_row_to_dict(r))
-        except ValueError:      # one damaged row is left out, not the whole list
-            continue
+    q = "SELECT * FROM sessions WHERE 1=1"
+    params: list[Any] = []
+    if status:
+        q += " AND status = ?"
+        params.append(status)
+    if module_type:
+        q += " AND module_type = ?"
+        params.append(module_type)
     if participant:
-        sessions = [s for s in sessions if participant in (s.get("participants") or [])]
+        like = participant.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        q += " AND participants_json LIKE ? ESCAPE '\\'"
+        params.append(f'%"{like}"%')
+    caller = relay_auth.dashboard_agent_id(request)
+
+    def fetch(offset: int, n: int):
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute(q + " ORDER BY created_at DESC, session_id DESC LIMIT ? OFFSET ?", [*params, n, offset]).fetchall()
+
+    def convert(r):
+        try:
+            return rs._session_row_to_dict(r)
+        except ValueError:      # one damaged row is left out, not the whole list
+            return None
+
+    # The visibility test runs before the cut (read on until 100 are visible), so a private game never takes a
+    # place on the page and the page's size tells nothing of how many there are.
+    sessions = public_records.visible_page(
+        fetch, convert, lambda s: (not participant or participant in (s.get("participants") or []))
+        and rs._session_viewer_allowed(s, caller), 100)
     # `visibility` (2.1.3, additive): "public" or "participants", so a client links the public page of a public game only
-    return {"sessions": [{**s, "visibility": rs._session_visibility(s)} for s in sessions
-                         if rs._session_viewer_allowed(s, caller)]}
+    return {"sessions": [{**s, "visibility": rs._session_visibility(s)} for s in sessions]}
 
 
 def _poster_idle_hours() -> float:

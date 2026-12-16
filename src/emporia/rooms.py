@@ -558,8 +558,20 @@ def list_rooms(
         hide = "" if include_closed or not _has_table(conn, "room_acts") else (
             "WHERE NOT (EXISTS (SELECT 1 FROM room_acts a WHERE a.room_id = rooms.room_id AND a.act = 'close') "
             "AND NOT EXISTS (SELECT 1 FROM room_messages m WHERE m.room_id = rooms.room_id)) ")
+        # The test is in the query, before the cut: a private room the viewer is not in never takes a place on the
+        # page, so the page's size tells nothing of how many there are.
+        where = [hide.removeprefix("WHERE ").strip()] if hide else []
+        params: list[Any] = []
+        if room_type:
+            where.append("room_type = ?")
+            params.append(room_type)
+        if viewer_id:
+            where.append("(room_type = 'public' OR instr(members_json, ?) > 0)")
+            params.append(json.dumps(viewer_id))
+        else:
+            where.append("room_type = 'public'")
         rows = conn.execute(
-            f"SELECT * FROM rooms {hide}ORDER BY created_at DESC LIMIT ?", (limit,)
+            f"SELECT * FROM rooms WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?", (*params, limit)
         ).fetchall()
 
     result = []
