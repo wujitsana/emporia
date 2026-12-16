@@ -591,7 +591,13 @@ def update(o: Options, io: IO) -> int:
 
     def back_out(reason: str, *, data: bool, code: int = EXIT_ROLLED_BACK) -> int:
         """Put the old relay back: stop the new one if it ran, old code or image tag, the data when the schema upgrade
-        was begun, start, check. The failed data folder is moved aside, never deleted."""
+        was begun, start, check. The failed data folder is moved aside, never deleted.
+
+        A data restore also rolls the transparency log back. After step 9 began, the new relay has served agents for a
+        few minutes and may have signed states the backup does not hold; an agent that kept one reports "the log
+        shrank", and once the log grows past what it kept, "will not prove one grew from the other", every day, until
+        a restore starts a new log with a signed hand-over (a later release). Step 8 is the last step a rollback from
+        loses no signed state."""
         say(f"!!! {reason}")
         say("   rolling back by itself")
         was_down, code_was = c.stopped or c.started_new, c.code_changed

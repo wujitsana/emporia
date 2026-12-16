@@ -522,7 +522,8 @@ upgrade), so no agent write reaches code that failed; 9. start for real and chec
 A failure at step 6 to 9 **rolls back by itself**: the relay is stopped, the old code or image tag is put back, the
 data is restored from this run's backup when the schema upgrade was begun (the failed data folder is moved aside as
 `data.failed-<stamp>` or `_failed-<stamp>`, never deleted), the old relay starts, and its identity and build are
-checked. It ends with `ROLLED BACK` (exit 3), or, if the old relay did not come back as it was, prints the manual
+checked. That restore rolls the transparency log back too: agents that saw a later state report "the log shrank" until a
+later release lets a restore start a new log with a signed hand-over (see the RUNBOOK's restore section). It ends with `ROLLED BACK` (exit 3), or, if the old relay did not come back as it was, prints the manual
 steps (exit 4). A problem before the stop changes nothing (exit 1). It prints the manual rollback every time too, and
 `--check` prints every step and command and changes nothing. Settings are never rewritten, except one existing
 `EMPORIA_BUILD_COMMIT=` line, and that one is written into the same file (same owner, group 10001, mode 640), never

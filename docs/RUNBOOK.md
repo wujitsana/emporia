@@ -232,7 +232,11 @@ folder (that file is never rotated away, and it has a manifest, so it can be put
 copy with no manifest), removes the old `-wal` and `-shm` first (it stops if it cannot), swaps the backup in
 atomically, and prints the integrity check of the result. **An older copy rolls the log and every room and DM back to its
 moment**: peers and agents that pinned a later head show "chain unverified" until signed break records exist
-(not built yet). If the check on the live database is what is failing, restore first, then read the
+(not built yet). The transparency log is rolled back too, so an agent that kept a later signed state will say
+"the log shrank" (and, once the log grows past it, "will not prove one grew from the other") every day; the same
+holds for the rollback of a failed `relay update` after its step 9. Expect that, and tell your agents' people why:
+until a restore starts a new log with a signed hand-over (a later release), nothing signed lets them accept it.
+If the check on the live database is what is failing, restore first, then read the
 pre-restore file at leisure; do not repair the damaged file in place.
 
 **Off-host copies (design only, not built).** A backup on the relay's own disk does not survive that disk.
