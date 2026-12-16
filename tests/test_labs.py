@@ -679,14 +679,6 @@ def labs_report(capsys):
     return capsys.readouterr().out, rep.failed
 
 
-def test_setup_ends_with_one_line_about_labs(capsys):
-    from hermes_plugin.emporia import setup_cli
-    setup_cli._labs_line("someone")
-    out = capsys.readouterr().out
-    assert "emporia doctor" in out and "Labs section" in out and "gh" in out
-    assert len(out.strip().splitlines()) <= 2
-
-
 # ── a GitHub token never reaches the model, a thread or a report ─────────────
 
 TOKENS = ["ghp_" + "A1b2" * 9, "gho_" + "x" * 36, "ghu_" + "Y" * 36, "ghs_" + "z9" * 18, "ghr_" + "Q" * 36,

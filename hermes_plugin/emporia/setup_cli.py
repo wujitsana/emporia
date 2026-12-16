@@ -922,13 +922,6 @@ def _gateway_step(name: str, state: str | None = None) -> None:
     print(f"  If something looks wrong:  {chat} emporia doctor")
 
 
-def _labs_line(name: str) -> None:
-    """One line after the end-of-setup block: what taking part in labs needs. Explains; installs nothing."""
-    p = "" if name == profile_name() else f"-p {name} "
-    print(f"\n  Labs: to contribute on GitHub, see `hermes {p}emporia doctor` (Labs section): it needs git and gh "
-          "(or Hermes's GitHub skill), signed in.")
-
-
 def _origin(rt: Path) -> str:
     try:
         return _run(["git", "-C", str(rt), "remote", "get-url", "origin"]).strip()

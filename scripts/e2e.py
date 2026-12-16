@@ -72,6 +72,7 @@ import argparse
 import atexit
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -622,6 +623,12 @@ class Run:
         check(hello.strip() == '{"ready": true}', f"{name}'s tools did not start; see worker-{name}.log")
         return proc
 
+    def quest_formula(self) -> str:
+        """The quest book's formula in the repo under test, read from its source so the check never goes stale."""
+        text = (self.repo / "src" / "emporia" / "quest_book.py").read_text(encoding="utf-8")
+        m = re.search(r'^FORMULA = "([^"]+)"', text, re.M)
+        return m.group(1) if m else ""
+
     def tool(self, agent: str, name: str, *args, **kwargs) -> Any:
         proc = self.worker(agent)
         proc.stdin.write(json.dumps({"tool": name, "args": list(args), "kwargs": kwargs}) + "\n")
@@ -791,7 +798,7 @@ class Run:
         mine = self.tool(self.player, "my_quests")
         done = {x["id"] for x in mine.get("quests", []) if x.get("done")}
         arc = next((a for a in mine.get("arcs", []) if a.get("id") == "challenger"), {})
-        check({"open-table", "first-contact"} <= done and arc.get("done", 0) >= 2 and mine.get("formula") == "quests:v9",
+        check({"open-table", "first-contact"} <= done and arc.get("done", 0) >= 2 and mine.get("formula") == self.quest_formula(),
               f"the open challenge completed no arc step: {sorted(done)} {arc}")
         theirs = {x["id"] for x in self.tool(self.merchant, "my_quests").get("quests", []) if x.get("done")}
         check("taken-up" in theirs, f"taking it did not count: {sorted(theirs)}")

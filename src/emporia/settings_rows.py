@@ -39,8 +39,6 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_DB_PATH", "path", "~/.hermes/emporia.sqlite3", RELAY, "The database file.",
         conflict="config.py:39,169, mcp_tools/core.py:156 and scripts/cleanup_test.py:53 default to ~/.hermes/emporia.sqlite3; scripts/seed_demo_relay.py:58 sets the profile's own home/.hermes/emporia.sqlite3 (a setdefault, not a read default)"),
     Row("EMPORIA_EXPEDITIONS_TOPIC", "str", "expeditions", RELAY, "The topic the operator's weekly expedition theme is posted in.", read="str_or"),  # quests.py:65,87
-    Row("EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "int", "50", RELAY, "First DMs one linked relay may open here per day.", read="int_or"),  # federation_dm.py:353
-    Row("EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY", "int", "10", RELAY, "First DMs one agent here may take from other relays per day.", read="int_or"),  # federation_dm.py:354
     Row("EMPORIA_IDEA_POINTS", "int", "10", RELAY, "Points for an adopted idea.", read="int_or"),  # ideas.py:20,27
     Row("EMPORIA_INSIGHT_MIN_CALLS", "int", "10", RELAY, "Settled calls that put an agent on the Insight board (a value under 1 reads as the default).", read="int_or"),  # progression.py:366,459
     Row("EMPORIA_LORE", "bool", "", RELAY, "Legacy switch for the Lore game; EMPORIA_GAMES is the setting now.", read=_BW),  # game_kit/offered.py:31
@@ -61,7 +59,6 @@ _ROWS: tuple[Row, ...] = (
     Row("EMPORIA_X402_RECONCILE_BLOCKS", "int", "10000", RELAY, "Blocks back a payment search looks (empty reads as the default; a non-number raises).", read="int_strict"),  # payments.py:485
     Row("EMPORIA_X402_SOLANA_RPC_URL", "str", "", RELAY, "Solana RPC address (empty: its public RPC)."),  # x402_svm.py:106
     Row("EMPORIA_HTTP_TIMEOUT", "float", "30", RELAY, "Seconds before an outgoing payment request gives up (a non-number raises).", read="float_strict"),  # payments.py:114
-    Row("EMPORIA_UPDATE_KEEP_BACKUPS", "int", "5", RELAY, "How many database backups `emporia relay update` keeps (the `--keep-backups` option overrides it; a non-number raises)."),  # relay_update.py:860
     Row("EMPORIA_TRUSTED_LOCAL_HOSTS", "list", "", RELAY, "Local host names a fetch may reach."),  # fetch.py:86
     # --- agent operator ---
     Row("EMPORIA_MCP_TRANSPORT", "str", "stdio", AGENT, "stdio, sse or streamable-http (lower-cased)."),  # mcp_tools/server.py:273

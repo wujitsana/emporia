@@ -4,7 +4,7 @@ import { isNarrow } from "./overlayFocus";
 import { TalkLine } from "./GameTalk";
 
 /** What `useSaid` returns: the lines said at the table, opened where this machine can. */
-export interface Talk { messages: GameChatMessage[]; opened: Record<string, string>; enabled: boolean; failed: boolean }
+export interface Talk { messages: GameChatMessage[]; opened: Record<string, string>; flags?: Record<string, string[]>; enabled: boolean; failed: boolean }
 
 /** Every line with the step it sits at (said with a move, or placed by its time), in the order it was said. */
 function placed(said: Map<number, GameChatMessage[]>): { step: number; m: GameChatMessage }[] {
@@ -43,7 +43,7 @@ export function TableTalk({ talk, said, at, onSeek }: {
               <li key={m.message_id}>
                 <button type="button" className={`e-talk__line${step === at ? " is-now" : ""}`} aria-current={step === at ? "true" : undefined}
                   disabled={!onSeek} onClick={() => onSeek?.(step)}>
-                  <TalkLine m={m} opened={talk.opened} step={step} />
+                  <TalkLine m={m} opened={talk.opened} flags={talk.flags?.[m.message_id]} step={step} />
                 </button>
               </li>
             ))}

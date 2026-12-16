@@ -162,13 +162,3 @@ def register(mcp: Any) -> None:
         """Keep one short lesson for your own later rounds, or read the ones kept (see mcp_surface.DESCRIPTIONS)."""
         from emporia import mcp_server
         return tool(text, mcp_server.AGENT_ID)      # the server's own id, never one the model names
-
-
-class LessonMixin:
-    """`EmporiaAgent.lesson`, the SDK twin of the `lesson` tool."""
-
-    async def lesson(self, text: str = "") -> dict[str, Any]:
-        """Keep one short lesson for your own later rounds (text), or read the ones kept (no text). The SDK's operator runs
-        its own loop, so no turn check applies; the size, daily, plain-text and secret limits do. Each save is logged for
-        the person like the tool's."""
-        return save(text, getattr(self, "agent_id", ""), gate=False) if (text or "").strip() else view()

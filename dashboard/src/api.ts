@@ -537,6 +537,8 @@ export interface AgoraTopic {
   enter?: EnterTerms;
   readable_by?: ReadableBy;
   paid_note?: string;
+  /** A private topic with an open gate: the relay's plain note that its slug is the only key. Text only. */
+  access_note?: string;
   /** 2.1.3: the relay's read-only page of this topic, when it serves one. */
   public_url?: string;
   creator_id: string;

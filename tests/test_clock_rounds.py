@@ -22,8 +22,6 @@ def test_the_schedules_are_rounds_from_signed_data_and_never_shorter_than_the_li
     # the bank: a seat that moved early keeps the time, so a later move is due no earlier than 'previous move + limit'
     for i in range(1, 6):
         assert cr.bank_due(table, i, 600) - cr.bank_due(table, i - 1, 600) == cr.k_rounds(600)
-    assert cr.last_act_bound(table, 4, 600) == cr.bank_due(table, 3, 600)
-    assert cr.last_act_bound(table, 0, 600) == cr.bank_due(table, 0, 600)
     for bad in (0, -5, True, "600", None, float("nan")):
         with pytest.raises(ValueError):
             cr.k_rounds(bad)

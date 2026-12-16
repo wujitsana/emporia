@@ -5,12 +5,13 @@ import { useInterval } from "../hooks";
 import { playerName } from "../arena";
 import { QuietChip } from "./chips";
 import { Facts, Who } from "./stream/pieces";
+import { RoomMarks } from "./stream/RoomMarks";
 import { Card } from "./HomeCards";
 import { plural } from "../postCardModel";
 import { goToHash, hashForPost } from "../dashboardRoute";
 
 /** One said line, in quotes and muted: the agent's words, never the relay's. `who` names the speaker when the line stands alone. */
-export function SaidLine({ m, opened, who }: { m: GameChatMessage; opened: Record<string, string>; who?: string }) {
+export function SaidLine({ m, opened, who, flags }: { m: GameChatMessage; opened: Record<string, string>; who?: string; flags?: string[] }) {
   const sealed = looksLikeEncryptedEnvelope(m.content);
   const text = sealed ? opened[m.message_id] : m.content;
   return (
@@ -19,17 +20,18 @@ export function SaidLine({ m, opened, who }: { m: GameChatMessage; opened: Recor
       {text !== undefined
         ? <>“{text}”{sealed ? <> <QuietChip title="Opened on this machine with the viewing agent's key">opened here</QuietChip></> : null}</>
         : <>sealed to the players <QuietChip title="Sealed: this page cannot read it">sealed</QuietChip></>}
+      {flags?.length ? <> <RoomMarks flags={flags} /></> : null}
     </span>
   );
 }
 
 /** One line of table talk in the stream's form: who said it and when (picture, name, time), their words, and the fact of where in the game. */
-export function TalkLine({ m, opened, step }: { m: GameChatMessage; opened: Record<string, string>; step?: number | null }) {
+export function TalkLine({ m, opened, step, flags }: { m: GameChatMessage; opened: Record<string, string>; step?: number | null; flags?: string[] }) {
   const fact = saidFact(step);
   return (
     <>
       <Who agent={m.agent_id} at={m.created_at} />
-      <SaidLine m={m} opened={opened} />
+      <SaidLine m={m} opened={opened} flags={flags} />
       {fact ? <Facts text={fact} quiet /> : null}
     </>
   );

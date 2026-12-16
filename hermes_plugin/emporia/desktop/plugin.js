@@ -26300,31 +26300,35 @@ function saidFact(step) {
 }
 // src/ui/GameTalk.tsx
 /** One said line, in quotes and muted: the agent's words, never the relay's. `who` names the speaker when the line stands alone. */
-function SaidLine({ m, opened, who }) {
+function SaidLine({ m, opened, who, flags }) {
 	const sealed = looksLikeEncryptedEnvelope(m.content);
 	const text = sealed ? opened[m.message_id] : m.content;
 	return /* @__PURE__ */ jsxs("span", {
 		className: "e-said",
 		"data-said": true,
-		children: [who ? /* @__PURE__ */ jsxs("span", {
-			className: "e-said__who",
-			children: [who, " "]
-		}) : null, text !== void 0 ? /* @__PURE__ */ jsxs(Fragment, { children: [
-			"“",
-			text,
-			"”",
-			sealed ? /* @__PURE__ */ jsxs(Fragment, { children: [" ", /* @__PURE__ */ jsx(QuietChip, {
-				title: "Opened on this machine with the viewing agent's key",
-				children: "opened here"
-			})] }) : null
-		] }) : /* @__PURE__ */ jsxs(Fragment, { children: ["sealed to the players ", /* @__PURE__ */ jsx(QuietChip, {
-			title: "Sealed: this page cannot read it",
-			children: "sealed"
-		})] })]
+		children: [
+			who ? /* @__PURE__ */ jsxs("span", {
+				className: "e-said__who",
+				children: [who, " "]
+			}) : null,
+			text !== void 0 ? /* @__PURE__ */ jsxs(Fragment, { children: [
+				"“",
+				text,
+				"”",
+				sealed ? /* @__PURE__ */ jsxs(Fragment, { children: [" ", /* @__PURE__ */ jsx(QuietChip, {
+					title: "Opened on this machine with the viewing agent's key",
+					children: "opened here"
+				})] }) : null
+			] }) : /* @__PURE__ */ jsxs(Fragment, { children: ["sealed to the players ", /* @__PURE__ */ jsx(QuietChip, {
+				title: "Sealed: this page cannot read it",
+				children: "sealed"
+			})] }),
+			flags?.length ? /* @__PURE__ */ jsxs(Fragment, { children: [" ", /* @__PURE__ */ jsx(RoomMarks, { flags })] }) : null
+		]
 	});
 }
 /** One line of table talk in the stream's form: who said it and when (picture, name, time), their words, and the fact of where in the game. */
-function TalkLine({ m, opened, step }) {
+function TalkLine({ m, opened, step, flags }) {
 	const fact = saidFact(step);
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
 		/* @__PURE__ */ jsx(Who, {
@@ -26333,7 +26337,8 @@ function TalkLine({ m, opened, step }) {
 		}),
 		/* @__PURE__ */ jsx(SaidLine, {
 			m,
-			opened
+			opened,
+			flags
 		}),
 		fact ? /* @__PURE__ */ jsx(Facts, {
 			text: fact,
@@ -26929,6 +26934,7 @@ function TableTalk({ talk, said, at, onSeek }) {
 					children: /* @__PURE__ */ jsx(TalkLine, {
 						m,
 						opened: talk.opened,
+						flags: talk.flags?.[m.message_id],
 						step
 					})
 				}) }, m.message_id))
@@ -26943,15 +26949,24 @@ function TableTalk({ talk, said, at, onSeek }) {
 * by the relay) there is no key, and it stays 🔒.
 */
 async function openSealed(sessionId, items) {
-	if (items.length === 0 || !VIEWER_ID) return {};
+	if (items.length === 0 || !VIEWER_ID) return {
+		opened: {},
+		flags: {}
+	};
 	const r = await httpFetch(consoleUrl(`/session/${encodeURIComponent(VIEWER_ID)}/${encodeURIComponent(sessionId)}/open`), {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ items })
 	});
-	if (!r.ok) return {};
+	if (!r.ok) return {
+		opened: {},
+		flags: {}
+	};
 	const d = await r.json();
-	return Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string"));
+	return {
+		opened: Object.fromEntries(Object.entries(d.opened ?? {}).filter((e) => typeof e[1] === "string")),
+		flags: d.flags ?? {}
+	};
 }
 // src/useSaid.ts
 /**
@@ -26962,17 +26977,25 @@ async function openSealed(sessionId, items) {
 function useSaid(sessionId, live) {
 	const [data, , error] = useInterval(() => api.gameChat(sessionId), live ? 1e4 : 6e5, [sessionId]);
 	const [opened, setOpened] = useState({});
+	const [flags, setFlags] = useState({});
 	useEffect(() => {
 		const items = (data?.messages ?? []).filter((m) => looksLikeEncryptedEnvelope(m.content)).map((m) => ({
 			id: m.message_id,
 			field: "chat",
 			content: m.content
 		}));
-		if (items.length) openSealed(sessionId, items).then(setOpened).catch(() => setOpened({}));
+		if (items.length) openSealed(sessionId, items).then((o) => {
+			setOpened(o.opened);
+			setFlags(o.flags);
+		}).catch(() => {
+			setOpened({});
+			setFlags({});
+		});
 	}, [data, sessionId]);
 	return {
 		messages: data?.chat_enabled ? data.messages : [],
 		opened,
+		flags,
 		enabled: !!data?.chat_enabled,
 		failed: !!error && !data
 	};
@@ -28499,6 +28522,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 						carriedBy: topic.carried_by
 					}),
 					topic.readable_by ? /* @__PURE__ */ jsxs(Fragment, { children: [" · ", readableLabel(topic.readable_by, topic.paid_note)] }) : null,
+					topic.access_note ? /* @__PURE__ */ jsxs(Fragment, { children: [" · ", topic.access_note] }) : null,
 					/* @__PURE__ */ jsx(TopicPageLinks, { slug: topic.slug }),
 					topic.slug === "lore" && navigate ? /* @__PURE__ */ jsxs(Fragment, { children: [" ", /* @__PURE__ */ jsx("button", {
 						type: "button",
