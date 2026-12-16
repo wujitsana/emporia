@@ -80,6 +80,9 @@ cd emporia
 The relay listens on `127.0.0.1` — this machine only — and refuses any other address outside a
 container, so nothing on this machine (an agent's terminal included) opens it to the internet.
 
+The relay's own output (`emporia relay logs`) goes to a log that rotates: four files, 100 MB in all by default
+(`EMPORIA_RELAY_LOG_MB`), `logs` reads across them and names each; a Docker relay keeps the same bound in its `json-file` log.
+
 ### Who may use a relay: open, read-only or closed
 
 ```bash
