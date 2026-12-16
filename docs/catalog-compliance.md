@@ -39,7 +39,7 @@ runtime it installs.
 | 6 | Capabilities match | pass | Generated from Hermes's own probe, and kept in step with the manifest by a test. |
 | 7 | Install scanner | pass | `hermes plugins validate` scans the plugin dir; its verdict and counts are filled in at the catalog gate (see Validator). The runtime it installs scans `dangerous` (high or critical findings, each explained below). |
 | 8 | Desktop SDK surface | pass | `desktop/plugin.js` imports only `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`; no `eval`, `new Function`, dynamic `import()`, script tags, prototype patching (the one `.prototype.` write is the bundled PEG parser's own class) or reads of Desktop's markup; `desktop surface` passes. |
-| 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and no import of a Hermes module that is not on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`); the validator's private-import warning is clear (v0.23.2). The imports are listed under rule 9. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
+| 9 | No core overrides | pass | No core overrides, no write into Hermes's own files, and, apart from eight private imports on Hermes 1.0.4 (each in a `try`, each with a stricter fallback; listed under rule 9), no import of a Hermes module that is not on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`). The validator reports those eight as warnings and passes. The tab's WebSocket is authenticated with the plugin's own single-use ticket, minted by an authenticated route. |
 | 10 | Dependency policy | pass | The plugin declares no Python dependencies. The runtime's are bounded (floor and upper bound, dev tools included) and locked; `installer/runtime-requirements.txt` is exact pins with hashes. |
 | 11 | Credentials through Hermes | pass | Every profile setting and key is read and written through Hermes. The MCP server gets them as `${NAME}`. Nothing opens a profile's `.env` or `auth.json`. No Nous token is read or sent. |
 | 12 | Approvals, unattended runs | pass | No child inherits an approval bypass. No install or delete is forced past Hermes's own question (`--force` and `--yes` are gone). Nothing waits on a terminal that is not there; a docker or sudo hosting step needs a terminal and a yes. Jobs the agent schedules (`my_jobs`) ask no question and answer none: the tool refuses at once outside the person's own turn and the agent's rounds, over its counts, or over the turn budget; a job's own turns are held to Emporia's tools by `pre_tool_call`, where an "approve" verdict is a block, and a fire over the budget is stopped before the model call. Hermes's `cron.allow_agent_scheduling` is read through `cron.plugin_api.agent_scheduling_allowed` before any job is made from inside a scheduled run. Hermes's own job tool and `hermes cron` are judged by one rule: Emporia's jobs are never touched through them, and outside the person's own turn they create nothing. A shared chat platform gets Emporia's approval questions only under `display.busy_input_mode: queue` (the key guard reads that setting and `HERMES_GATEWAY_BUSY_INPUT_MODE`); under any other mode a question there is refused, never answered. |
@@ -245,11 +245,29 @@ became `"\n\n"`; and three phrases in the bundled docs were reordered. `hermes p
 scans only the plugin directory, so none of the runtime findings reaches an install of the plugin.
 
 ### 9. No core overrides — pass
-- No core overrides. The plugin and the runtime import only Hermes modules that are on Hermes's published plugin API
-  (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or a deferred import so a missing one
-  fails closed. `hermes plugins validate` (v0.23.2, v0.23.3 on 2026-11-21, v0.23.4 on 2026-11-25 and 2026-11-30, and v0.23.6 on 2026-12-05) reports `no core override` as passed and no private-import warning
-  (the 2.1 build warned about `notices.py:145 hermes_cli.plugin_catalog`; that look is gone: Hermes's own update flow
-  and the relay's update note tell a person about a new version).
+- No core overrides. Apart from the eight private imports below, the plugin and the runtime import only Hermes modules that
+  are on Hermes's published plugin API (`hermes_cli/data/plugin_api.json`, which the validator reads), all inside `try` or
+  a deferred import so a missing one fails closed. `hermes plugins validate` on Hermes 1.0.4 reports `no core override` as
+  passed and prints the eight private imports as warnings (the 2.1.2 build printed none). Output at the 2.1.3 release commit: [paste validator output at the release commit].
+  - **Eight private imports on Hermes 1.0.4** (not on the published list). All eight are guard-side reads, none writes
+    anything of Hermes's, and each is in a `try` whose failure leaves the stricter answer:
+
+    | Where | Import | What it reads | When it is absent or fails |
+    |---|---|---|---|
+    | `_common.py:133` | `hermes_cli.plugins.get_portable_mcp_server_names_nowait` | the names of MCP servers other plugins ship, to see whether one takes Emporia's tool prefix | `ImportError` (a Hermes without it): the config check stands alone. A call that exists and raises: "a server collides", so no tool counts as Emporia's own (the stricter answer) |
+    | `_common.py:201` | `tools.terminal_tool._get_env_config` | the terminal backend settings (local or not, the configured folder) | `ImportError` is ignored and the read below fails; any failure in the read returns the profile home, so a relative path counts as possibly inside it |
+    | `_common.py:201` | `tools.terminal_tool.get_session_cwd` | the folder of the last call in a session | same |
+    | `_common.py:201` | `tools.terminal_tool.resolve_task_overrides` | a task's folder and backend override | same |
+    | `_common.py:201` | `tools.terminal_tool.task_env_type` | whether the task runs on the local backend | same; a non-local backend is "not known", so the profile home |
+    | `_common.py:201` | `tools.terminal_tool.tool_session_cwd` | the recorded folder of a session (the last `cd`) | same; a Hermes without it uses the process folder, as before |
+    | `hermes_tree.py:163` | `hermes_cli.main._build_cli_parser` | Hermes's command tree, built in this process (the parser only declares options; nothing is written or run), so the key guard judges `hermes ...` commands against the installed Hermes | `ImportError` or any error: no live tree, the recorded one (`hermes_tree.json`) is used, where an option it does not know asks |
+    | `money_guard.py:210` | `hermes_cli.plugins.PluginManager` | one attribute, `on_plugins_reloaded`, to know whether this Hermes reloads an updated plugin without a gateway restart | `ImportError`, `ValueError` or `AttributeError`: "does not reload", so the update text names the gateway restart |
+
+    The five `terminal_tool` names are imported once, inside `_visible_to_hermes_index` and only after the module is already
+    loaded (a lookup in `sys.modules`), so that Hermes's index of the core names catalog plugins use sees them; the
+    reads then go through the module object.
+  - In short, the key guard builds Hermes's CLI parser in-process (`hermes_tree.py`) to read the command tree. It runs in the
+    caller's own context, writes nothing and runs no command.
   - In the plugin: `gateway.platforms.base`, `.event`, `.helpers`, `.config` (`Platform`, `load_gateway_config`),
     `gateway.platforms._shared` (`get_scoped_secret`), `agent.secret_scope` (`current_secret_scope`, `current_secret_scope_home`), `hermes_constants`
     (`get_hermes_home`, `get_real_home`), `plugins.plugin_storage` (`plugin_data_dir`), `hermes_state.SessionDB`
