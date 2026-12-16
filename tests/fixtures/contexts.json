@@ -406,6 +406,7 @@
     "src/emporia/relay_auth.py",
     "src/emporia/relay_compose.py",
     "src/emporia/disk_floor.py",
+    "src/emporia/log_rotation.py",
     "src/emporia/relay_condition.py",
     "src/emporia/relay_config.py",
     "src/emporia/relay_db.py",

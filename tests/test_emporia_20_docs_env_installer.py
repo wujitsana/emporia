@@ -859,7 +859,6 @@ _DASHBOARD_UNSURFACED_GETS: dict[str, str] = {**RP.DASHBOARD_UNSURFACED, **BP.DA
     "/agoras/topics/{}/encryption-keys": "Agora v2: the members' key bundle an agent seals a post with — machine-facing; the dashboard only watches",
     "/federation/v1/posts": "peer-to-peer federation of pointer posts; humans read the Feed",
     "/beacon/{}": "games v2: drand's public rounds for the randomness service; machine-facing, nothing to watch",
-    "/replay/{}": "a finished public game's read-only page, for anyone's browser: the dashboard shows its address as a link and never fetches it",
     "/games/export": "games pack: finished public games as JSON lines for offline re-checking; a dataset, machine-facing",
     "/agents/{}/standing-statement": "a relay's signed statement of counted facts about an agent: machine-facing, for other relays and agents; a host shows a visitor's through its profile and passport",
     "/pledges/{}": "pledges: one pledge — the sheet's pledge list (GET /pledges) carries the same fields",

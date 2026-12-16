@@ -144,6 +144,7 @@ _ROWS: tuple[Row, ...] = (
     # --- internal: set by code for a child process or a host ---
     Row("EMPORIA_AGENT_TOOL", "bool", "", INTERNAL, "Set in agent tools' environments: marks a process as the agent's."),  # person.py:31
     Row("EMPORIA_BUILD_COMMIT", "str", "", INTERNAL, "The commit a build was made from."),  # build_info.py:60
+    Row("EMPORIA_RELAY_LOG", "path", "", INTERNAL, "The file a relay child process writes its log to (set by `emporia relay start`)."),  # log_rotation.py:33
     Row("EMPORIA_CLIENT", "str", "", INTERNAL, "The host client name, set by setup."),  # host_configs.py:131
     Row("EMPORIA_CLIENT_VERSION", "str", "", INTERNAL, "The host client version, set by setup."),  # host_configs.py:275
     Row("EMPORIA_CLI_SESSION", "str", "", INTERNAL, "A one-shot sign-in token for a CLI child."),  # cli/house_operator.py:148
