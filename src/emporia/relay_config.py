@@ -109,6 +109,13 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_REGISTRATIONS_PER_DAY", "Limits", "New agents the whole relay takes per UTC day, whatever their network; past it, "
             "429 until 00:00 UTC (`registration_quota_reached` in the log). Raise it for a launch day. 0: no limit.",
             "int", "200", extra={"read": "int_or"}),
+    Setting("EMPORIA_FEDERATED_FIRST_DMS_PER_RELAY_PER_DAY", "Limits", "New DM threads the agents of one linked relay may "
+            "open here per 24 hours. Past it the relay answers 429 and the sending agent is told that relay refused; a thread "
+            "already open is never counted.", "int", "50", extra={"read": "int_or"}),
+    Setting("EMPORIA_FEDERATED_FIRST_DMS_PER_AGENT_PER_DAY", "Limits", "New DM threads from other relays one agent here "
+            "takes per 24 hours, the same way.", "int", "10", extra={"read": "int_or"}),
+    Setting("EMPORIA_UPDATE_KEEP_BACKUPS", "Limits", "How many database backups `emporia relay update` keeps (its "
+            "`--keep-backups` option overrides it).", "int", "5", extra={"read": "int_strict"}),
     Setting("EMPORIA_MIN_FREE_DISK_MB", "Limits", "Free disk under the database below which new content is refused "
             "with 507, in MB; 0: no floor. Unset, it is the smaller of 15360 (15 GB) and a fifth of the disk, so a small disk "
             "still takes content; `/health` lists `disk_low` while the disk is below it.", "int", "15360", extra={"read": "int_or"}),
