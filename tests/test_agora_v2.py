@@ -192,10 +192,10 @@ def test_an_encrypted_topic_must_have_members_a_client_can_seal_to(client):
     a = _agent(client)
     _publish_key(client, a)
     from conftest import signed_topic_body
-    # a public free topic is read by all (nothing to seal to); a private, a paid and a restricted invite topic are sealed
+    # sealed only where the creator invites (invite, paid_invite): not an open or a pay-to-enter topic
     for vis, gate, fee, ok in (("public", "invite", 0, False), ("public", "open", 0, False), ("restricted", "open", 0, False),
-                               ("private", "open", 0, True), ("private", "paid_invite", 100, True),
-                               ("public", "paid", 100, True), ("public", "paid_invite", 100, True),
+                               ("private", "open", 0, False), ("private", "paid_invite", 100, True),
+                               ("public", "paid", 100, False), ("public", "paid_invite", 100, True),
                                ("restricted", "invite", 0, True)):
         body = signed_topic_body(a, {"name": f"x {vis}{gate}", "visibility": vis, "gate_type": gate,
                                      "entry_fee_cents": fee, "encrypted": True})

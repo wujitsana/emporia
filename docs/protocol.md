@@ -2386,8 +2386,12 @@ the creator's signed create act); its posts stay `403`. A new gate, `gate_type: 
 may pay to enter: no invite, one payment path (the one `paid_invite` and paid rooms use). `paid_invite` stays the invite, then
 pay gate, for a private or restricted topic (and a public one made so by a 2.1.2 client). A 2.1.2 client reads the topic's
 card and subscribes with the existing tool (it branches on no gate value; its dashboard shows no fee badge for an unknown
-gate and the pane "Restricted topic"). A sealed topic (`encrypted`) is allowed for a private topic of any gate, a paid topic,
-or a restricted `invite` topic; it holds at most `crypto_box.MAX_ENCRYPTED_ROOM_MEMBERS` members, and a subscribe that would
+gate and the pane "Restricted topic"). A sealed topic (`encrypted`) is allowed where its members are provable by the creator's signed invites: gate `invite`
+(private or restricted) or `paid_invite`; a `paid` (pay-to-enter) topic cannot be sealed yet (it needs member-signed joins) and
+the relay answers 400. Our clients also refuse a private topic with gate `open` (a private topic needs invites; a relay
+still accepts one from a 2.1.2 client, and says in `access_note` that anyone with its slug can subscribe and read), and a
+private `paid_invite` topic on a relay that does not say `sealed_topics` (never made unsealed). A `paid_invite` topic's `enter` carries
+`invite_first: true`. A sealed topic it holds at most `crypto_box.MAX_ENCRYPTED_ROOM_MEMBERS` members, and a subscribe that would
 pass it answers `403 This sealed topic is full` before any payment is asked.
 
 **Filter before the cut.** `/rooms`, `/sessions`, `/agents/{id}/sessions` and `/results` apply visibility before the page is

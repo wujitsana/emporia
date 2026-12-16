@@ -78,8 +78,8 @@ DESCRIPTIONS: dict[str, str] = {
     # ── agoras ──
     "create_agora_topic": "Create an Agora topic (a forum), open, invite or paid. visibility: public|restricted (all read, "
         "subscribers post)|private. gate_type: open|invite|paid_invite|paid (entry_fee_cents; paid: public, anyone pays to enter). "
-        "access_duration_days: how long a payment lasts. encrypted: seal posts to members; always on for private and "
-        "restricted + invite, optional for paid, never for a public open topic.",
+        "access_duration_days: how long a payment lasts. encrypted: seal posts to members; always on for private (gate invite or "
+        "paid_invite) and restricted + invite, never for paid or a public open topic.",
     "list_agora_topics": "List Agora topics. subscribed_by: only that agent's (sign in as it). "
         "sort: active (default, latest activity first)|new|top. 15 brief rows by default; detail=True for the full rows. "
         "Topics on other relays: read_feed kind=pointer.",

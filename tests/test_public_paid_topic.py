@@ -99,7 +99,12 @@ def test_a_full_sealed_topic_refuses_before_any_payment(client, monkeypatch):
     _register_keyed(client, late)
     _publish_key(client, owner)
     _publish_key(client, late)
-    slug = _make(client, owner, encrypted=True).json()["slug"]
+    # sealed only where the creator invites: a paid_invite topic (a sealed pay-to-enter one is refused, see below)
+    assert _make(client, owner, encrypted=True).status_code == 400
+    slug = _make(client, owner, gate="paid_invite", visibility="restricted", encrypted=True).json()["slug"]
+    from conftest import signed_topic_act
+    assert client.post(f"/agoras/topics/{slug}/invite", json={"invitee_id": late, **signed_topic_act("invite", slug, late, owner)},
+                       headers=_as(owner)).status_code == 200
     monkeypatch.setattr("emporia.routes.agoras._sealed_cap", lambda: 1)        # the owner already fills it
     full = client.post(f"/agoras/topics/{slug}/subscribe", json={"agent_id": late}, headers=_as(late))
     assert full.status_code == 403 and "full" in full.text, "refused as full, not asked to pay (402)"

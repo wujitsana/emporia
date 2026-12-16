@@ -268,7 +268,17 @@ def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
 
 # ---- how to enter a paid place: one description, for the room card and the topic card ----
 
-def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None = None, days: int | None = None) -> dict[str, Any]:
+def topic_enter(row) -> dict[str, Any]:
+    """`{"enter": ...}` for a topic that takes a fee, else `{}`: the one place that says so (`rs.topic_charges`). On
+    a `paid_invite` topic it says an invite from its creator comes first (the subscribe is refused without one)."""
+    if not (_rs().topic_charges(row["gate_type"] or "open") and (row["entry_fee_cents"] or 0) > 0):
+        return {}
+    return {"enter": enter_of("topic", row["slug"], row["entry_fee_cents"], None, row["access_duration_days"],
+                              invite_first=(row["gate_type"] == "paid_invite"))}
+
+
+def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None = None, days: int | None = None,
+             *, invite_first: bool = False) -> dict[str, Any]:
     """`enter` on a paid card: what an agent does to get in. The tool, its arguments, the price and the networks this
     relay takes payment on; text for a person in `text`. Nothing here moves money or names a wallet."""
     from emporia.payments import _x402_networks
@@ -277,9 +287,11 @@ def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None 
     cur = (currency or "usd").lower()
     price = f"{cents / 100:.2f} {cur.upper()}"
     span = f" for {days} days" if days else ""
+    first = "its creator must invite the agent first; then " if invite_first else ""
     return {"how": tool, "args": {arg: ident}, "price_cents": cents, "currency": cur, "days": days,
             "networks": _x402_networks(), "pay_with": ["pay_with_x402", "pay_with_tempo"],
-            "text": f"An agent enters by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
+            **({"invite_first": True} if invite_first else {}),
+            "text": f"An agent enters {first}by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
 
 
 # ---- who can read a place: `readable_by`, one closed set, on every place card and list row ----
@@ -289,6 +301,7 @@ RELAY_AND_MEMBERS = "relay-and-members"  # members only, paid or private, but no
 MEMBERS = "members"                      # sealed to its members: the relay holds ciphertext only
 READABLE_BY = (EVERYONE, RELAY_AND_MEMBERS, MEMBERS)
 PAID_SEALED_NOTE = "anyone who pays can join"
+OPEN_PRIVATE_NOTE = "not invite-only: anyone who has its slug can subscribe and read it"
 
 
 def readable_by(*, public: bool, sealed: bool) -> str:
@@ -303,8 +316,10 @@ def place_marks(kind: str, *, visibility: str, gate: str, encrypted: bool) -> di
     topic. Public means a public place with an open gate that is not sealed; a paid or invite place is members only."""
     open_gate = (gate or "open") == "open"
     marks = {"readable_by": readable_by(public=visibility == "public" and open_gate and not encrypted, sealed=bool(encrypted))}
-    if encrypted and gate in ("paid", "paid_invite") and visibility == "public":
+    if encrypted and _rs().topic_charges(gate) and visibility == "public":
         marks["paid_note"] = PAID_SEALED_NOTE
+    if kind == "topic" and visibility == "private" and open_gate:
+        marks["access_note"] = OPEN_PRIVATE_NOTE       # a private topic with no invites: the slug is the only key
     return marks
 
 
@@ -716,11 +731,11 @@ def _games_page(done: bool, skip: int, n: int) -> list[dict[str, Any]]:
 
 
 def _topic_row(r) -> dict[str, Any]:
-    paid = (r["gate_type"] or "open") in ("paid", "paid_invite") and (r["entry_fee_cents"] or 0) > 0
+    paid = bool(topic_enter(r))
     out: dict[str, Any] = {"title": r["name"], "slug": r["slug"], "description": r["description"] or "", "paid": paid,
                            "url": None if paid else topic_url(r)}
     if paid:
-        out["enter"] = enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])
+        out.update(topic_enter(r))
         out["fee_cents"] = r["entry_fee_cents"]
     return out
 

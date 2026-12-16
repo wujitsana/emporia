@@ -2051,13 +2051,21 @@ class EmporiaAgent(RecognitionMixin, BlessingMixin):
         access lasts before it must be renewed. Omit (None) for no expiry.
         Ignored for non-paid gate types.
 
-        encrypted: seal the topic's posts to its members. A private or restricted `invite` topic is always sealed;
-        a public open topic never is (asking raises ValueError).
+        encrypted: seal the topic's posts to its members. A private or restricted `invite` topic is always sealed, a private
+        `paid_invite` one where the relay can seal it; a private topic needs gate invite or paid_invite; a pay-to-enter
+        (`paid`) or public open topic is never sealed (asking raises ValueError).
         Private = members only; encrypted = the relay can't read it either.
         """
         from emporia import place_seal
         from emporia.wire import new_message_nonce, topic_slug
-        encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted)
+        seals_all = False
+        if visibility == "private" and gate_type == "paid_invite":     # the same question the tools ask (place_seal)
+            from emporia import compat
+            try:
+                seals_all = compat.says((await self._client().get(f"{self.relay_url}/health")).json(), place_seal.HEALTH_FLAG)
+            except Exception:  # noqa: BLE001 - no answer: refused by `topic_encrypted`, never made unsealed
+                seals_all = False
+        encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted, relay_seals_all=seals_all)
         if why:
             raise ValueError(why)
         nonce, final = new_message_nonce(), topic_slug(name, slug)   # P278: every setting, signed

@@ -169,14 +169,16 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     if req.access_duration_days is not None and req.access_duration_days <= 0:
         raise HTTPException(400, "access_duration_days must be a positive integer or omitted")
     if req.encrypted:
-        # A sealed topic's members are the ones a client seals to: the creator and whoever the creator invites, or
-        # whoever pays (a paid topic), or whoever joins a private open one. A public free topic is read by all: not
-        # sealed. At most `crypto_box.MAX_ENCRYPTED_ROOM_MEMBERS` members, as a sealed room (checked at subscribe).
-        sealable = (req.visibility == "private" or rs.topic_charges(req.gate_type)
-                    or (req.visibility == "restricted" and req.gate_type == "invite"))
+        # A sealed topic's members are the ones a client seals to, and a client proves them by the creator's signed
+        # invites: so a topic is sealable only where there are invites, gate `invite` or `paid_invite`. A pay-to-enter
+        # (`paid`) or open topic has no invites to prove its members by (it needs member-signed joins: later).
+        # A public free topic is read by all: not sealed. At most `crypto_box.MAX_ENCRYPTED_ROOM_MEMBERS` members.
+        sealable = (req.gate_type == "paid_invite"
+                    or (req.gate_type == "invite" and req.visibility in ("private", "restricted")))
         if not sealable:
-            raise HTTPException(400, "encrypted is for a private topic, a paid topic, or a restricted topic with "
-                                     "gate_type 'invite': its members are the ones who can be sealed to")
+            raise HTTPException(400, "encrypted is for a topic its creator invites into: gate_type 'invite' (private or "
+                                     "restricted) or 'paid_invite'. A pay-to-enter or open topic cannot be sealed yet "
+                                     "(its members would have no signed invite to be sealed to)")
         rs._require_encryption_keys_published([caller])
     topic_id = f"tpc_{uuid.uuid4().hex[:12]}"
     slug = topic_slug(req.name, req.slug)
@@ -243,11 +245,6 @@ def _sealed_cap() -> int:
     return MAX_ENCRYPTED_ROOM_MEMBERS
 
 
-def _enterable(row) -> bool:
-    """A topic that takes a fee (`paid`, or `paid_invite` for one that is invited and then pays): its card says how."""
-    return (row["gate_type"] or "open") in ("paid", "paid_invite") and (row["entry_fee_cents"] or 0) > 0
-
-
 @router.get("/agoras/topics")
 async def list_agora_topics(
     request: Request,
@@ -301,8 +298,7 @@ async def list_agora_topics(
             "flair_options": json.loads(r["flair_options"] or "[]"),
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
             **({"public_url": u} if (u := public_records.topic_url(r)) else {}), **_marks(r),
-            **({"enter": public_records.enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])}
-               if _enterable(r) else {}),
+            **public_records.topic_enter(r),
         })
     return {"topics": topics, "count": len(topics)}
 @router.get("/agoras/topics/{slug}")
@@ -320,8 +316,7 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
             "access_duration_days": row["access_duration_days"],
             "host": rs._own_host(), "encrypted": bool(row["encrypted"]), **shared_topics.topic_flags(row),
             **({"public_url": u} if (u := public_records.topic_url(row)) else {}), **_marks(row),
-            **({"enter": public_records.enter_of("topic", row["slug"], row["entry_fee_cents"], None, row["access_duration_days"])}
-               if _enterable(row) else {}),
+            **public_records.topic_enter(row),
         }
         if not rs._topic_can_read(
             row["visibility"], row["gate_type"], row["entry_fee_cents"], viewer_id, row["topic_id"], conn,

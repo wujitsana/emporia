@@ -30,17 +30,22 @@ def test_lab_room_keeps_what_was_asked():
 
 @pytest.mark.parametrize("vis,gate,asked,want", [
     ("private", "invite", False, True), ("restricted", "invite", False, True),
-    ("public", "open", False, False), ("private", "paid_invite", False, False), ("private", "paid_invite", True, True),
+    ("public", "open", False, False), ("public", "paid", False, False), ("public", "paid_invite", False, False),
+    ("public", "paid_invite", True, True),
 ])
 def test_topic_rule(vis, gate, asked, want):
     assert place_seal.topic_encrypted(vis, gate, asked) == (want, "")
 
 
-@pytest.mark.parametrize("gate", ["open", "paid_invite", "paid"])
-def test_a_private_topic_of_any_gate_is_sealed_where_the_relay_seals_them_all(gate):
-    assert place_seal.topic_encrypted("private", gate, False, relay_seals_all=True) == (True, "")
-    assert place_seal.topic_encrypted("public", "paid", False, relay_seals_all=True) == (False, ""), "paid keeps the choice"
-    assert place_seal.topic_encrypted("public", "paid", True, relay_seals_all=True) == (True, "")
+def test_a_private_paid_invite_topic_is_sealed_where_the_relay_seals_it_and_refused_where_it_does_not():
+    assert place_seal.topic_encrypted("private", "paid_invite", False, relay_seals_all=True) == (True, "")
+    assert place_seal.topic_encrypted("private", "paid_invite", False) == (False, place_seal.CANNOT_SEAL)
+
+
+def test_a_private_open_topic_and_a_sealed_paid_topic_are_refused():
+    assert place_seal.topic_encrypted("private", "open", False, relay_seals_all=True)[1]
+    assert place_seal.topic_encrypted("public", "paid", True)[1]
+    assert place_seal.topic_encrypted("public", "paid", False) == (False, "")
 
 
 def test_the_relay_says_it_seals_every_private_topic():

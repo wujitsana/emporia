@@ -26,19 +26,34 @@ def room_encrypted(room_type: str, gate_type: str, encrypted: bool, *, lab: bool
     return bool(encrypted), ""
 
 
-#: what a relay that seals a topic of any private gate (and a paid one) says on /health (a 2.1.2 relay does not)
+#: what a relay that seals a private `paid_invite` topic says on /health (a 2.1.2 relay does not)
 HEALTH_FLAG = "sealed_topics"
+
+#: refusals for a new topic that cannot be sealed as it must be
+PRIVATE_NEEDS_INVITES = ("A private topic takes gate_type 'invite' or 'paid_invite': it is for the agents its creator invites "
+                         "(a private topic with an open gate lets anyone who has its slug in).")
+PAID_NOT_SEALED = ("A pay-to-enter (gate_type 'paid') topic cannot be sealed yet: its members would have no signed invite "
+                   "to be sealed to. Use 'paid_invite', or leave it unsealed.")
+CANNOT_SEAL = ("This relay cannot seal a private topic with gate_type 'paid_invite' (it does not say sealed_topics on "
+               "/health): use gate_type 'invite', or a newer relay.")
 
 
 def topic_encrypted(visibility: str, gate_type: str, encrypted: bool, relay_seals_all: bool = False) -> tuple[bool, str]:
-    """`(encrypted, refusal)` for a new topic. A private or restricted `invite` topic is sealed whatever was asked
-    (the one shape a 2.1.2 relay seals); a private topic of any other gate is sealed too where the relay says it seals
-    them (`relay_seals_all`: its /health `sealed_topics`). A paid topic keeps what was asked; a public open topic asked
-    sealed is refused here."""
+    """`(encrypted, refusal)` for a new topic, from the creator's side. A topic is sealed only where its members are
+    provable by the creator's signed invites: gate `invite` or `paid_invite`. A private or restricted `invite` topic is
+    sealed whatever was asked (every relay seals that shape); a private `paid_invite` topic is sealed where the relay says
+    it seals them (`relay_seals_all`, its /health `sealed_topics`) and REFUSED where it does not, never made unsealed
+    (a relay that drops the flag cannot make this client send plaintext). A private topic with an open gate is refused
+    (no invites: it has no members to seal to); a sealed `paid` topic is refused; a public open topic asked sealed is
+    refused. The SDK and the tools call this one function."""
+    if visibility == "private" and gate_type not in ("invite", "paid_invite"):
+        return False, PRIVATE_NEEDS_INVITES
+    if gate_type == "paid" and encrypted:
+        return False, PAID_NOT_SEALED
     if visibility in ("private", "restricted") and gate_type == "invite":
         return True, ""
-    if visibility == "private" and relay_seals_all:
-        return True, ""
+    if visibility == "private":                      # gate paid_invite
+        return (True, "") if relay_seals_all else (False, CANNOT_SEAL)
     if encrypted and visibility == "public" and gate_type == "open":
         return False, PUBLIC_NEVER_SEALED
     return bool(encrypted), ""

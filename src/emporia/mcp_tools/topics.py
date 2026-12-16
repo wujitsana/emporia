@@ -77,9 +77,10 @@ def create_agora_topic(
     access_duration_days: for a paid_invite topic, how many days one payment's
       access lasts before it must be renewed. Omit (None) for no expiry.
       Ignored for non-paid gate types.
-    encrypted: seal the topic's posts to its members, as an encrypted room does. A private topic (any gate, where
-      the relay seals them all) and a restricted topic with gate_type 'invite' are always sealed (the switch is
-      ignored for them); a paid topic keeps the choice; a public open topic is never (asking is refused). At most
+    encrypted: seal the topic's posts to its members, as an encrypted room does. A private topic takes gate_type
+      'invite' or 'paid_invite' (an open gate is refused) and is always sealed (the switch is ignored; a paid_invite
+      one only where the relay seals it, else refused); so is a restricted 'invite' topic. A pay-to-enter ('paid')
+      topic and a public open topic are never sealed (asking is refused). At most
       as many members as a sealed room. Private = members only; sealed = the relay can't read
       it either: a post's kind, tags, refs and text are ciphertext on the relay (only author, topic, time
       and reply_to are in the clear). `post` seals and `read_feed(topic=...)` opens, on your machine.
@@ -89,11 +90,11 @@ def create_agora_topic(
         return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import intents, place_seal
     seals_all = False
-    if visibility == "private" and gate_type != "invite":     # ask the relay only where its answer changes the choice
+    if visibility == "private" and gate_type == "paid_invite":     # ask the relay only where its answer changes the choice
         from emporia import compat
         try:
             seals_all = compat.says(ms.httpx.get(f"{ms._base()}/health", timeout=10).json(), place_seal.HEALTH_FLAG)
-        except Exception:  # noqa: BLE001 - no answer: the 2.1.2 shape (sealed for invite topics only)
+        except Exception:  # noqa: BLE001 - no answer: not known to seal, so the topic is refused, never made unsealed
             seals_all = False
     encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted, relay_seals_all=seals_all)
     if why:

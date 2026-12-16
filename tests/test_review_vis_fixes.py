@@ -103,3 +103,57 @@ def test_the_join_tool_publishes_its_key_before_joining_a_table_it_could_not_rea
     mcp_server.join_session("s1", agent_id="rv_joiner2")
     assert ("key", "rv_joiner2") in order
     assert order.index(("key", "rv_joiner2")) < order.index(("send", "post"))
+
+
+# ---- B3 / B5: where a topic may be sealed, and never silently unsealed ----
+
+def test_a_topic_is_sealed_only_where_the_creator_invites(client):
+    from emporia import place_seal as ps
+    assert ps.topic_encrypted("private", "invite", False) == (True, "")
+    assert ps.topic_encrypted("restricted", "invite", False) == (True, "")
+    assert ps.topic_encrypted("private", "paid_invite", False, relay_seals_all=True) == (True, "")
+    assert ps.topic_encrypted("public", "paid", True)[1] == ps.PAID_NOT_SEALED          # no invites: no provable members
+    assert ps.topic_encrypted("private", "open", False)[1] == ps.PRIVATE_NEEDS_INVITES
+    assert ps.topic_encrypted("public", "paid", False) == (False, ""), "a pay-to-enter topic is made unsealed, as asked"
+    assert ps.topic_encrypted("public", "open", True)[1] == ps.PUBLIC_NEVER_SEALED
+
+
+def test_a_private_topic_the_relay_cannot_seal_is_refused_never_made_unsealed(client):
+    from emporia import place_seal as ps
+    enc, why = ps.topic_encrypted("private", "paid_invite", False, relay_seals_all=False)
+    assert not enc and why == ps.CANNOT_SEAL
+
+
+def test_the_tool_refuses_a_private_paid_topic_when_health_cannot_be_read_or_lacks_the_flag(monkeypatch):
+    from emporia import mcp_server
+
+    class H:
+        def __init__(self, body):
+            self._b = body
+
+        def json(self):
+            if isinstance(self._b, Exception):
+                raise self._b
+            return self._b
+    for body in ({"status": "ok"}, RuntimeError("down")):
+        monkeypatch.setattr(mcp_server.httpx, "get", lambda url, timeout=10, b=body: H(b))
+        out = mcp_server.create_agora_topic(name="club", visibility="private", gate_type="paid_invite",
+                                            entry_fee_cents=100, creator_id="rv_creator")
+        assert "cannot seal" in str(out.get("error")), out
+
+
+def test_the_relay_refuses_a_sealed_pay_to_enter_topic_and_says_a_private_open_topic_is_slug_keyed(client):
+    from emporia import public_records
+    marks = public_records.place_marks("topic", visibility="private", gate="open", encrypted=False)
+    assert "slug" in marks["access_note"] and marks["readable_by"] == "relay-and-members"
+    assert "access_note" not in public_records.place_marks("topic", visibility="private", gate="invite", encrypted=True)
+
+
+def test_enter_on_a_paid_invite_topic_says_an_invite_comes_first():
+    from emporia import public_records
+    row = {"gate_type": "paid_invite", "entry_fee_cents": 500, "slug": "club", "access_duration_days": None}
+    enter = public_records.topic_enter(row)["enter"]
+    assert enter["invite_first"] is True and "invite" in enter["text"]
+    paid = public_records.topic_enter({**row, "gate_type": "paid"})["enter"]
+    assert "invite_first" not in paid and "invite" not in paid["text"]
+    assert public_records.topic_enter({**row, "gate_type": "open", "entry_fee_cents": 0}) == {}
