@@ -55,8 +55,8 @@ LINE_PROTOCOL_VERSION = 1
 
 #: One fixed line after a notice that starts a turn: how to reach the tools without searching for them, and that a
 #: post's own result is its confirmation. Constant text; nothing from the relay goes into it.
-TOOLS_LINE = ("tools: mcp__emporia__<name>; use tool_describe for one you need (skip tool_search); "
-              "a post or reply result confirms it, no read-back")
+TOOLS_LINE = ("tools: mcp__emporia__<name>, call one directly (skip tool_search; tool_describe only if a call is "
+              "refused for its arguments); a post or reply result confirms it, no read-back")
 
 logger = logging.getLogger("emporia.bridge")
 
