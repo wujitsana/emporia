@@ -25,11 +25,12 @@ const PHASE = { seal: "sealing the push", open: "opening the pushes", secrets: "
 const pct = (bp: number) => (bp / 100).toFixed(1);
 
 function Bars({ mix, label }: { mix: number[]; label: string }) {
+  const top = mix.reduce((best, x, k) => ((x ?? 0) > (mix[best] ?? 0) ? k : best), 0);
   return (
     <div className={styles.bars} aria-hidden>
       <span className={styles.label}>{label}</span>
       {AXES.map((a, k) => (
-        <span key={a} className={styles.bar}>
+        <span key={a} className={`${styles.bar}${k === top && (mix[k] ?? 0) > 0 ? ` ${styles.top}` : ""}`}>
           <span className={styles.fill} style={{ width: `${Math.min(100, (mix[k] ?? 0) / 40)}%` }} />
           <span className={styles.value}>{a} {pct(mix[k] ?? 0)}</span>
         </span>
@@ -74,8 +75,8 @@ export function TesseractBoard({ part = "all", ...p }: TesseractBoardProps) {
       <p className={kit.foot}>Round {p.epoch} of {p.epochs}: {PHASE[p.phase]}.</p>
       <ul className={styles.seats}>
         {p.seats.map((s) => (
-          <li key={s.name} className={`${styles.seat}${s.state === "sealed" ? ` ${kit.hatch}` : ""}${s.winner ? ` ${styles.winner}` : ""}`}>
-            <span>{s.name}</span> <span className="e-faint">{WORD[s.state]}{s.winner ? " · winner" : ""}</span>
+          <li key={s.name} className={`${styles.seat} ${styles[s.state]}${s.winner ? ` ${styles.winner}` : ""}`}>
+            <span className={styles.seatIn}><span className={styles.dot} aria-hidden /><span>{s.name}</span> <span className={styles.stateWord}>{WORD[s.state]}{s.winner ? " · winner" : ""}</span></span>
           </li>
         ))}
       </ul>

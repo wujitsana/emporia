@@ -1,16 +1,35 @@
 /* Tesseract's table: theme variables only (the board kit's), no color of its own. */
 .root { max-width: 44rem; }
 
-.seats { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.seat { padding: 2px 8px; border: 1px solid var(--board-rule); font-size: 0.8rem; }
-.winner { border-color: var(--board-line); font-weight: 700; }
+.seats { list-style: none; margin: 6px 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.seat { border: 1px solid var(--board-rule); font-size: 0.8rem; padding: 2px; margin: 0; text-indent: 0; }
+.seat::before { content: none; display: none; }
+.seatIn { display: flex; align-items: center; gap: 6px; padding: 1px 8px; background: var(--theme-background); }
+.stateWord { font-size: 0.74rem; }
+/* One dot per state, so a seat is told by its shape and its word: dashed ring waiting, hatched sealed, solid opened, a cross out. */
+.dot { width: 0.65rem; height: 0.65rem; box-sizing: border-box; border: 1px solid var(--board-line); flex: none; }
+.waiting .dot { border-style: dashed; border-radius: 50%; }
+.sealed { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 55%, transparent) 0 1px, transparent 1px 5px); }
+.sealed .dot { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.opened .dot { background: var(--board-line); }
+.out .dot { border: 0; background: linear-gradient(45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%); }
+.winner { border: 2px solid var(--board-line); font-weight: 700; }
+.winner .seatIn { background: var(--board-fill); color: var(--board-ink); }
+.winner .dot { border-color: var(--board-ink); background: var(--board-ink); }
 
 .round { margin: 0 0 10px; }
 .bars { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
 .label { font-size: 0.72rem; align-self: center; opacity: 0.8; }
 .bar { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }
 .fill { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }
+/* The even share (a quarter of the mix) is a tick on every bar; the leading channel gets a heavier frame. */
+.bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 62.5%; border-left: 1px dashed var(--theme-text); }
+.top { border: 2px solid var(--board-line); font-weight: 700; }
 .value { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }
 
 .pushes { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }
 .results { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fill { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+}
