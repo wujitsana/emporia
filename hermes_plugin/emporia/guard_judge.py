@@ -345,6 +345,24 @@ def _made_then_run(reading, ctx: Context) -> list:
     return out
 
 
+def _python_made_then_run(reading, ctx: Context) -> list:
+    """The shell form's rule for Python: a file the code writes (open(..., "w"), write_text) and a later call of the same text runs
+    (`sh x.sh`, `python3 x.py`, `./x.sh`) is a run of text nobody has read, so the person is asked."""
+    written = {f.value for r in reading.python for f in r.facts if f.kind == "file" and f.mode == "write" and f.value}
+    if not written:
+        return []
+    out: list = []
+    for call in reading.calls:
+        ran = call.attrs.get("file") if call.kind in ("shell", "python") else None
+        if ran is None and call.kind in ("shell", "python") and call.attrs.get("mode") == "file":
+            ran = next((x.text for x in call.argv if x.spelled and not x.text.startswith("-")), None)
+        if ran is None and call.kind == "unknown" and call.shown:
+            ran = call.shown.split()[0]
+        if ran and (ran in written or any(w.rsplit("/", 1)[-1] == ran.rsplit("/", 1)[-1] and w.rsplit("/", 1)[-1] for w in written)):
+            out.append(v.found(ASK, "guard.unread", f"emporia-unread-{v.digest_args(ctx.args)}", f"{ran}, made and run in one text"))
+    return out
+
+
 def _python_text(ctx: Context, code: str) -> list:
     if len(code) > sa.MAX_TEXT:
         return [v.found(BLOCK, "keys.read", shown="a text too long to read") if _over_keys(code)
@@ -353,6 +371,7 @@ def _python_text(ctx: Context, code: str) -> list:
     out = gf._run_findings(reading, code, ctx.homes, ctx.workdir)
     out += _data_words(reading, code, ctx)
     out += _written_bodies(reading, ctx)
+    out += _python_made_then_run(reading, ctx)
     out += _link_rule(reading.calls, ctx)
     for r in reading.python:
         out += _link_python(r, ctx)
@@ -417,6 +436,9 @@ def _data_words(reading, text: str, ctx: Context) -> list:
         sub = gc.read_scan(joined, context=gc.RUN, homes=ctx.homes, budget=ctx.budget)
         found = gr.emporia_rule(sub.calls, joined) + gr.hermes_rules(sub.calls, text=joined) + gs.relay_rule(sub.calls, joined) \
             + gs.jobs_rule(sub.calls, joined)
+        if "relay_server" in low or "emporia_relay_host" in low:          # a relay-open line spelled as text: the line is read as a shell line
+            line = gc.read(joined, context=gc.RUN, homes=ctx.homes, budget=ctx.budget)
+            found += gs.relay_rule(line.calls, joined) + [f for f in gs.setting_rule(line.calls, text=joined) if f.rule_id == "relay.open"]
         hits = [f for f in found if f.rule_id in _ROW_IDS or f.rule_id == "job.change" or (f.level == BLOCK and f.rule_id in _HERMES_BLOCKS)]
         hits = [f for f in hits if not _sentence(f, joined)]
         if not hits:
