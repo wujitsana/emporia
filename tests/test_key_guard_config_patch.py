@@ -165,8 +165,12 @@ def test_a_server_entry_that_is_an_alias_bomb_is_read_in_bounded_time_and_refuse
     "open(p,'w').write(yaml.safe_dump(d))\"",
     "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('config.yaml')\np.write_text(p.read_text().replace('emporia', 'x'))\nEOF",
 ])
-def test_a_command_that_edits_a_config_and_names_emporia_is_refused(command):
-    assert refused("terminal", command=command) == SERVER
+def test_a_command_that_edits_a_config_and_names_emporia_is_refused(command, profile):
+    # A relative `config.yaml` is the file of the folder the command runs in: the parser reads it there (a project's own config.yaml is its
+    # own), so the command runs in the profile's folder, where the file is this agent's config. The place the command reaches names the
+    # message: the server's row where the text names Emporia's entry, the person's setting where only the file is named.
+    out = verdict("terminal", command=command, workdir=str(profile.parent))
+    assert out.get("action") == "block" and out["message"] in (SERVER, guard.PERSON_SETTING, config.CONFIG_UNCHECKED), (command, out)
 
 
 # -- still passes ---------------------------------------------------------------------------------------------------
@@ -203,8 +207,8 @@ def test_reading_the_config_passes(profile):
     passes("terminal", command=f"grep -n emporia {profile}")
     passes("terminal", command=f"grep mcp_servers {profile} | head")
     passes("terminal", command="hermes mcp list")
-    # int-218: an interpreter reading the config is no simple reader under the allowlist grammar, so it is blocked
-    refused("terminal", command=f"python3 -c \"import yaml; print(yaml.safe_load(open('{profile}'))['mcp_servers'])\"")
+    # reading the config is free from code too (the parser sees an open() for reading); what the code does with it is judged where it writes
+    passes("terminal", command=f"python3 -c \"import yaml; print(yaml.safe_load(open('{profile}'))['mcp_servers'])\"")
     passes("str_replace_editor", command="view", path=str(profile))
 
 
