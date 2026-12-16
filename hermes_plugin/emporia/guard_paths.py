@@ -205,7 +205,8 @@ def _in_hermes_home(comps: list[str], homes: Homes) -> bool:
     if parent[-1:] == [".hermes"]:
         return True
     if len(parent) >= 2 and parent[-2] == "profiles":
-        return True
+        root = parent[:-2]                       # a project's own profiles/NAME/.env is its own: Hermes's lies under a root the process knows
+        return root in homes.roots or root[-1:] == [".hermes"] or WILD in "".join(root)
     return parent[-2:] == ["home", ".hermes"] or any(parent == r for r in homes.roots if "*" not in r)
 
 
@@ -332,7 +333,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
             for place in _place_of_tails(comps):
                 hits.append(Hit(place, "hint"))
             last = comps[-1]
-            if _secret_name(last) or (_is_glob(last) and not (len(comps) == 1 and _all_wild(last)) and any(_glob_comp(last, n) for n in SECRET_NAMES)):
+            lone = _all_wild(last) and (len(comps) == 1 or (WILD not in comps[-2] and "*" not in comps[-2] and comps[-2] not in (".hermes", "profiles")))
+            if _secret_name(last) or (_is_glob(last) and not lone and any(_glob_comp(last, n) for n in SECRET_NAMES)):      # (`src/*`: a star in a named folder)
                 hits.append(Hit("secrets", "hint"))
             if last in KEY_BASENAMES or any(last.endswith(s) for s in KEY_SUFFIXES) or any(_has_tail(comps, t) for t in KEY_TAILS):
                 hits.append(Hit("keys", "hint"))
