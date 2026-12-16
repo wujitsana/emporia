@@ -1148,6 +1148,8 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
                 if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
                     return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
                                             PERSON_ONLY if cli else PERSON_SETTING)
+                if _sr.writes_document(text) and _doc_command_hit(text):    # a script that files a command line: held as a command is
+                    return _doc_ask.verdict(args, workdir, text, _doc_command_hit, PERSON_ONLY)
     blocked = _hermes.check(tool_name, args, workdir, _WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked

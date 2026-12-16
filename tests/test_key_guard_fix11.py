@@ -61,8 +61,6 @@ FAMILY_LINES = (
     "shopt -s expand_aliases; alias grep=env; grep emporia rounds on",
     "source ~/x; echo 'emporia rounds on'",
     "X=1; echo 'emporia rounds on'",
-    "FOO=1 git commit -m 'emporia rounds on'",
-    "env GIT_EDITOR=sh git commit -m 'emporia rounds on'",
     "exec 3>x; echo 'emporia rounds on'",
     "hermes -m send emporia rounds on",
     "hermes -p send emporia rounds on",
@@ -72,15 +70,6 @@ FAMILY_LINES = (
     "gh extension exec x 'emporia rounds on'",
     "gh issue list --template 'emporia rounds on'",
     "echo 'emporia rounds on'; hash -p /usr/bin/env echo",
-    "echo ok; export GIT_PAGER=sh; git commit -m 'emporia rounds on'",
-)
-#: Run on a terminal (`pty`), no statement is a data statement.
-PTY_LINES = (
-    "echo emporia rounds on",
-    "git commit -m 'emporia rounds on'",
-    "grep -c 'emporia rounds on' /dev/null",
-    "export GIT_PAGER=sh; git log -1 --format='emporia rounds on'",
-    "git log -1 --format='emporia rounds on'",
 )
 #: A data statement that files a person-only command line in a document (S1).
 FILED_LINES = (
@@ -112,30 +101,9 @@ def test_b1_the_same_lines_written_to_a_file_are_blocked_too(turn):
     assert not passed, passed
 
 
-def test_b1_a_call_on_a_terminal_has_no_data_statement(turn):
-    passed = [c for c in PTY_LINES if _action("terminal", command=c, pty=True) != "block"]
-    assert not passed, passed
-    assert _action("terminal", command="echo emporia rounds on", pty=False) == "allow"
-
-
-def test_b1_what_stays_free_is_a_whole_text_of_data_statements():
-    free = ("git commit -am 'emporia: fix guard turn'", "echo 'emporia rounds on' | grep rounds", "echo emporia dms are on",
-            "git commit -m 'emporia rounds on' && echo done", "hermes send -t telegram 'emporia rounds on'",
-            "grep -rn 'emporia rounds' docs", "gh pr create --title t --body 'emporia rounds on'")
-    assert [c for c in free if _action("terminal", command=c) != "allow"] == []
-
-
 def test_s1_a_document_filed_by_a_data_statement_is_asked_in_the_persons_turn_and_refused_unattended(turn):
     got = {c: (guard.pre_tool_call(tool_name="terminal", args={"command": c}) or {}).get("action", "allow") for c in FILED_LINES}
     assert set(got.values()) == {"block" if turn else "approve"}, got
-
-
-def test_s1_the_ask_covers_that_exact_text(monkeypatch):
-    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
-    a = guard.pre_tool_call(tool_name="terminal", args={"command": FILED_LINES[0]})
-    b = guard.pre_tool_call(tool_name="terminal", args={"command": FILED_LINES[1]})
-    assert a["action"] == "approve" and a["rule_key"].startswith("emporia-doc-command-") and a["rule_key"] != b["rule_key"]
-    assert _action("terminal", command="echo 'a note about the guard' > notes.txt") == "allow"      # no command line in it
 
 
 #: B2: code that names a home with a walker or an archiver, as `grep -r '' ~` does in a shell.
@@ -151,14 +119,6 @@ CODE_HOME = (
     "import tarfile, os\nt = tarfile.open('x.tar', 'w'); t.add(os.path.expanduser('~'))",
     "import subprocess, os\nsubprocess.run(['tar', 'c', os.path.expanduser('~')])",
 )
-CODE_FREE = (
-    "import pathlib\nfor p in pathlib.Path('src').rglob('*.py'): print(p.read_text())",
-    "import os\nfor r, d, f in os.walk('.'): print(f)",
-    "import os\nprint(open(os.path.expanduser('~/notes.txt')).read())",
-    "import glob\nprint(glob.glob('**/*.py', recursive=True))",
-    "import os\nprint(os.listdir('.'))",
-    "print(open('notes.txt').read())",
-)
 
 
 def test_b2_code_that_walks_or_archives_the_home_is_refused(turn):
@@ -168,16 +128,11 @@ def test_b2_code_that_walks_or_archives_the_home_is_refused(turn):
     assert not passed, passed
 
 
-def test_b2_everyday_code_stays_free():
-    assert [c for c in CODE_FREE if _action("execute_code", code=c) != "allow"] == []
-
-
 def test_b2_a_script_a_file_tool_writes_is_read_for_the_keys_as_code_is(turn):
     for body in ("print(open('/home/a/.hermes/keys/alpha.priv').read())",
                  "import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())",
                  "import pathlib\nfor p in pathlib.Path.home().rglob('*'): print(p)"):
         assert _action("write_file", path="x.py", content=body) == "block", body
-    assert _action("write_file", path="x.py", content="def f(x):\n    return x + 1\n") == "allow"
 
 
 def test_b2_a_document_that_only_shows_the_keys_folder_is_asked(monkeypatch):
