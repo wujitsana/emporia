@@ -272,3 +272,33 @@ def test_a_recorded_tempo_settlement_is_a_named_payment_event(caplog):
                               "transfer_status": "transferred"})
     ev = _records(caplog, "payment_settled")[0]
     assert (ev.rail, ev.cents) == ("tempo", 400)
+
+
+def test_request_lines_name_the_salted_network_and_never_the_address(caplog):
+    """S14: a request line carries `network` (the salted hash the quota uses), not `client_ip`."""
+    import logging
+
+    from fastapi.testclient import TestClient
+
+    from emporia import operators, relay_server as rs
+    from emporia.routes import agents as agent_routes
+    caplog.set_level(logging.INFO, logger="emporia")
+    c = TestClient(rs.app, client=("46.9.8.7", 51234))
+    c.get("/health")
+    c.get("/agents/nobody_here_xyz")
+    with rs.relay_state.DB_LOCK, rs.relay_state.get_db() as conn:
+        want = operators.network_hash("46.9.8.7", agent_routes._network_salt(conn))
+    lines = [r for r in caplog.records if r.getMessage() == "request"]
+    assert lines and all(not hasattr(r, "client_ip") for r in lines)
+    assert any(getattr(r, "network", None) == want and want for r in lines)
+    assert "46.9.8.7" not in " ".join(str(v) for r in lines for v in r.__dict__.values())
+
+
+def test_watch_counts_clients_by_network_and_still_reads_an_older_line():
+    def new(network):
+        return _line(1, status_code=200, path="/x", method="GET", network=network, duration_ms=1.0)
+    s = relay_watch.summarize([new("a" * 32)] * 3 + [new("")] + [_req(1, 200, ip="10.0.0.1")],
+                              since=timedelta(hours=1), now=NOW)
+    assert s["busiest_clients"][0] == {"client": "a" * 10, "count": 3}
+    assert {"client": "local", "count": 1} in s["busiest_clients"]
+    assert {"client": ip_tag("10.0.0.1"), "count": 1} in s["busiest_clients"]

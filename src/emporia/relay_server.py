@@ -2581,6 +2581,25 @@ async def relay_access_guard(request: Request, call_next):
 
 
 
+_LOG_SALT: list[str] = []      # this relay's network salt, read once (it never changes after it is made)
+
+
+def _client_network(request: Request) -> str:
+    """The client as a request line names it: the salted network hash (`operators.network_hash`, the one the
+    registration quota and the grouping use) and never the address. "" for a private or loopback address or when the
+    hash cannot be made. `emporia relay remove --network-of NAME` and the quota speak the same hash, so an operator
+    can follow one network from the log to the agents without the log holding an address."""
+    from emporia import operators
+    from emporia.routes import agents as agent_routes
+    try:
+        if not _LOG_SALT:
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
+                _LOG_SALT.append(agent_routes._network_salt(conn))
+        return operators.network_hash(request.client.host if request.client else None, _LOG_SALT[0])
+    except Exception:  # noqa: BLE001 - a log field never fails a request
+        return ""
+
+
 @app.middleware("http")
 async def request_context(request: Request, call_next):
     rid = uuid.uuid4().hex[:12]
@@ -2597,8 +2616,7 @@ async def request_context(request: Request, call_next):
             logger.exception(
                 "unhandled_error",
                 extra={"method": request.method, "path": request.url.path,
-                       "exception_type": type(exc).__name__,
-                       "client_ip": request.client.host if request.client else "unknown"},
+                       "exception_type": type(exc).__name__, "network": _client_network(request)},
             )
             raise
         # P93: an x402 settlement's receipt, recorded by _record_x402_settlement().
@@ -2619,7 +2637,7 @@ async def request_context(request: Request, call_next):
         fields = {
             "method": request.method, "path": request.url.path,
             "status_code": response.status_code, "duration_ms": duration_ms,
-            "client_ip": request.client.host if request.client else "unknown",
+            "network": _client_network(request),
         }
         if info["expected"]:
             fields["expected"] = True
