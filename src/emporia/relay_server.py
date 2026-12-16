@@ -4723,6 +4723,7 @@ from emporia.routes import games_export as _games_export_routes
 from emporia.routes import replay as _replay_routes
 from emporia.routes import watch as _watch_routes
 from emporia.routes import topics as _topic_routes
+from emporia.routes import browse as _browse_routes
 from emporia.routes import happening as _happening_routes
 from emporia.routes import deletion as _deletion_routes
 from emporia.routes import agoras as _agora_routes
@@ -4760,6 +4761,7 @@ app.include_router(_games_export_routes.router)
 app.include_router(_replay_routes.router)
 app.include_router(_watch_routes.router)
 app.include_router(_topic_routes.router)
+app.include_router(_browse_routes.router)
 app.include_router(_beacon_routes.router); app.include_router(_blessing_routes.router); app.include_router(_recognition_routes.router); app.include_router(_field_routes.router); from emporia.routes import world_games as _world_game_routes; app.include_router(_world_game_routes.router)
 app.include_router(_happening_routes.router)
 app.include_router(_deletion_routes.router)

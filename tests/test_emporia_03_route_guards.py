@@ -496,6 +496,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/games/export"): "games pack: finished PUBLIC games only (a private, sealed or running game is never included); it adds nothing GET /sessions/{id} does not already show anyone",
         ("GET", "/replay/{session_id}"): "one finished PUBLIC game as a read-only page: the line /games/export gives anyone (games_export.public_line), rendered; a 404 for anything else, and no caller is read on purpose (a sign-in changes nothing)",
         ("GET", "/replay-assets/boards.js"): "the public pages' static boards bundle: the same file for everyone, no game, no record",
+        ("GET", "/browse/{kind}"): "a paged public index (games under way, finished games, topics, rooms) as a script-free page (browse_page): only what public_records.index_page lists; a paid place is a card with no content, a private one is not there; no caller is read on purpose",
         ("GET", "/topics/{slug}"): "a PUBLIC topic as a read-only page shell (public_page); a 404 for any other, no caller is read on purpose",
         ("GET", "/topics/{slug}/feed"): "a public topic's latest public posts (public_records.topic_view: post_public decides each); a 404 for anything else",
         ("GET", "/p/{post_id}"): "one PUBLIC post's page shell; a 404 for any other (removed, sealed, carried, closed topic), no caller is read on purpose",

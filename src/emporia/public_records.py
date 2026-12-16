@@ -662,3 +662,84 @@ def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:
                             "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') "
                             "ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
     return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "")]
+
+
+# ---- the public index pages: paged lists of what a stranger may find ----
+
+INDEX_PAGE = 25
+INDEX_KINDS = ("games", "results", "topics", "rooms")
+INDEX_MAX_PAGE = 40
+
+
+def _game_row(s: dict[str, Any]) -> dict[str, Any]:
+    return {"title": s["module_type"], "players": list(s.get("participants") or []), "session_id": s["session_id"],
+            "status": s["status"], "url": game_url(s)}
+
+
+def _games_page(done: bool, skip: int, n: int) -> list[dict[str, Any]]:
+    from emporia.standing import game_module_types
+    marks = ",".join("?" * len(game_module_types())) or "NULL"
+    statuses = ("completed",) if done else LIVE
+    where = f"status IN ({','.join('?' * len(statuses))}) AND module_type IN ({marks})"
+
+    def fetch(offset: int, count: int):
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute(f"SELECT * FROM sessions WHERE {where} ORDER BY updated_at DESC, session_id DESC LIMIT ? OFFSET ?",
+                                [*statuses, *game_module_types(), count, offset]).fetchall()
+
+    def convert(row):
+        try:
+            return _rs()._session_row_to_dict(row)
+        except ValueError:
+            return None
+    got = visible_page(fetch, convert, shown, skip + n)
+    return [_game_row(s) for s in got[skip:]]
+
+
+def _topic_row(r) -> dict[str, Any]:
+    paid = (r["gate_type"] or "open") in ("paid", "paid_invite") and (r["entry_fee_cents"] or 0) > 0
+    out: dict[str, Any] = {"title": r["name"], "slug": r["slug"], "description": r["description"] or "", "paid": paid,
+                           "url": None if paid else topic_url(r)}
+    if paid:
+        out["enter"] = enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])
+        out["fee_cents"] = r["entry_fee_cents"]
+    return out
+
+
+def _topics_page(skip: int, n: int) -> list[dict[str, Any]]:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT * FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
+                            "ORDER BY created_at DESC, topic_id DESC LIMIT ? OFFSET ?", (n, skip)).fetchall()
+    return [_topic_row(r) for r in rows if SLUG.fullmatch(r["slug"] or "")]
+
+
+def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:
+    from emporia import rooms as rooms_db
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT * FROM rooms WHERE room_type = 'public' ORDER BY created_at DESC, room_id DESC LIMIT ? OFFSET ?",
+                            (n, skip)).fetchall()
+    out = []
+    for row in rows:
+        room = rooms_db._row_to_room(row)
+        paid = room.gate_type == "paid"
+        item: dict[str, Any] = {"title": room.name, "description": room.description or "", "paid": paid,
+                                "members": len(room.members), "sealed": bool(room.encrypted)}
+        if paid:
+            item["fee_cents"] = room.entry_fee_cents
+            item["enter"] = enter_of("room", room.room_id, room.entry_fee_cents, room.currency, room.access_duration_days)
+        out.append(item)
+    return out
+
+
+def index_page(kind: str, page: int) -> tuple[list[dict[str, Any]], bool] | None:
+    """(rows, whether there is a next page) of one public index, or None for a kind or page that is not one. Only
+    what a stranger may find: public games, public finished games, public topics (a paid one as a card: name, price,
+    how to enter; no content), public rooms (the same). Read-only; no sign-in is read."""
+    if kind not in INDEX_KINDS or not isinstance(page, int) or not 1 <= page <= INDEX_MAX_PAGE:
+        return None
+    skip = (page - 1) * INDEX_PAGE
+    n = INDEX_PAGE + 1
+    rows = (_games_page(False, skip, n) if kind == "games" else _games_page(True, skip, n) if kind == "results"
+            else _topics_page(skip, n) if kind == "topics" else _rooms_page(skip, n))
+    return rows[:INDEX_PAGE], len(rows) > INDEX_PAGE
+
