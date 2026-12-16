@@ -681,7 +681,7 @@ def _workdir(ctx: Context) -> list:
     for key in CWD_KEYS:
         for text in strings(ctx.args.get(key)):
             if text.strip():
-                out += [f for f in _path_word(ctx, text.strip(), "write", env=False) if f.rule_id in ("keys.read", "secrets.read")]
+                out += [f for f in _path_word(ctx, text.strip(), "names", env=False) if f.rule_id in ("keys.read", "secrets.read")]   # in the home: fine; in the keys: no
     return out
 
 

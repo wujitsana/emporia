@@ -95,11 +95,18 @@ def _words(call):
     """(value, mode-override) of every word a call carries: its operands, the value after an option's =, redirect targets."""
     last = max((i for i, val in enumerate(call.pargv) if not any(t.startswith("-") for t in val.texts)), default=-1)
     after_t = False
+    script = None                                      # python x.py, sh x.sh: the file it runs is read, what follows are its arguments
+    if call.kind in ("python", "shell") and call.attrs.get("mode") == "file" and isinstance(call.attrs.get("idx"), int):
+        script = call.attrs["idx"]
     for i, val in enumerate(call.pargv):
         override = None
-        if call.program == "find" and i and any(t in _FIND_PATTERNS for t in call.pargv[i - 1].texts) and not _find_acts(call):
+        if i == script:
+            override = "read"
+        if call.program == "find" and i and any(t in _FIND_PATTERNS for t in call.pargv[i - 1].texts):
             continue                                   # find -path '*x*': a pattern the names are tested against, not a place read
-        if call.program in WRITERS:
+        if i == script:
+            pass
+        elif call.program in WRITERS:
             override = "write"
         elif call.program in COPIERS:
             override = "write" if i == last or after_t else "read"
@@ -113,6 +120,8 @@ def _words(call):
                     yield sw.Value("unspelled", (), (rest,)), dd or override
                 else:
                     yield sw.Value("spelled", (rest,), ()), dd or override
+    if call.program == "find" and any(t in _FIND_WRITES for val in call.pargv for t in val.texts):
+        yield gc._found_files((sw.spelled("find"),) + tuple(call.pargv)), "write"          # the files -delete removes (an -exec has its own call)
     for r in call.redirs:
         if r.ptarget is None:
             continue

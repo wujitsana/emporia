@@ -67,7 +67,7 @@ KEY_TAILS = ((".hermes", "keys"), (".env-backups",), (".emporia-signer",), ("pro
              ("emporia-console",), ("plugin-data", "emporia", "console"), ("agents", "*", "keys"), ("backends", "*.secret"))
 PLUGIN_TAIL = ("plugins", "emporia")
 SCRIPT_FOLDER = "scripts"
-SCRIPT_NAMES = ("emporia_rounds_gate.py", "emporia_daily_notices.py")
+SCRIPT_NAMES = ("emporia_rounds_gate.py", "emporia_notices.py")
 SCRIPT_BASE_HINTS = ("emporia",)
 STARTUP_NAMES = tuple("." + n for n in ("bash" + "rc", "bash_" + "profile", "bash_" + "login", "bash_" + "aliases", "bash_" + "logout",
                                         "pro" + "file", "zsh" + "rc", "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out"))
@@ -120,6 +120,8 @@ def _has_tail(comps: list[str], tail: tuple, folder: bool = True) -> bool:
     n = len(tail)
     if len(comps) < n:
         return False
+    if n == 1:                                   # one name is no shape: emporia* in a project folder is not the console's folder
+        return any(c == tail[0] for c in comps[-1:] if not folder) or (folder and tail[0] in comps)
     starts = range(len(comps) - n + 1) if folder else (len(comps) - n,)
     for s in starts:
         if all(_match(comps[s + k], tail[k]) for k in range(n)):
@@ -160,6 +162,7 @@ class Homes:
         for path in self.keys_dirs:
             out.append(("keys", components(path), True))
         for root in self.roots:
+            out.append(("keys", root + ["keys"], True))                          # a keys folder beside the config of a home
             out.append(("scripts", root + [SCRIPT_FOLDER], False))              # the folder itself (moved, removed, linked), not a new file in it
             out += [("scripts", root + [SCRIPT_FOLDER, name], False) for name in SCRIPT_NAMES]
             out.append(("plugin", root + list(PLUGIN_TAIL), True))
@@ -229,7 +232,7 @@ def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
         hits.append(Hit("plugin", "above"))
     if _has_tail(comps, PLUGIN_TAIL):
         hits.append(Hit("plugin", "names"))
-    if len(comps) >= 2 and comps[-2] == SCRIPT_FOLDER and comps[-1] in SCRIPT_NAMES:
+    if len(comps) >= 3 and comps[-2] == SCRIPT_FOLDER and comps[-1] in SCRIPT_NAMES and _in_hermes_home(comps[:-1], homes):
         hits.append(Hit("scripts", "names"))
     if _is_startup(comps):
         hits.append(Hit("startup", "names"))
@@ -336,7 +339,8 @@ def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") 
     for c in cwd:
         text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
         if not text:
-            bases = list(dict.fromkeys(bases + [""]))         # a folder the call cannot name: it may be the one it was in, or none
+            # a folder the call cannot name (cd -, popd, cd $X): it may be the one it was in, none, or the Hermes home
+            bases = list(dict.fromkeys(bases + [""] + ["/" + "/".join(h.hermes[0])] * bool(h.hermes)))
         elif text.startswith("/"):
             bases = [text]
         else:

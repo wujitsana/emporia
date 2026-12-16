@@ -178,4 +178,7 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
     if _config_like(path, body):
         return _run_findings(gc.read_scan(body, homes=homes), body, homes, workdir)
     reading = gc.read_python(body, homes=homes) if _is_python(path, body) else gc.read(body, homes=homes)
+    if k == SOURCE:                                  # a source file that imports the key modules is software; one text that also runs it is
+        for r in reading.python:                     # read as the run it is (guard_judge._made_then_run)
+            r.facts = [f for f in r.facts if f.kind not in ("key_loader", "import")]
     return _run_findings(reading, body, homes, workdir)

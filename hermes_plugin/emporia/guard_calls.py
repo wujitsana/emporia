@@ -436,11 +436,17 @@ class Resolver:
             operands = [w for w in cmd.words[1:] if not (sw.literal(w) or "").startswith("-") or sw.literal(w) == "-"]
             if operands and len(scope.cwd) < MAX_CWD:
                 value = sw.resolve(operands[0], scope.consts, self.homes, True)
-                scope.cwd.append(value if value.known else sw.unspelled(sw.WILD))
+                scope.cwd.append(value if value.known and value.texts != ("-",) else sw.unspelled(sw.WILD))      # cd -: where it was
+            elif not operands and len(scope.cwd) < MAX_CWD:
+                home = (self.homes or {}).get("HOME") if name == "cd" else None
+                scope.cwd.append(sw.spelled(home) if home else sw.unspelled(sw.WILD))                          # cd: the home; pushd: a swap
             elif argv:
                 scope.cwd.append(sw.unspelled(sw.WILD))
-        elif name == "popd" and scope.cwd:
-            scope.cwd.pop()
+        elif name == "popd":
+            if scope.cwd:
+                scope.cwd.pop()
+            elif len(scope.cwd) < MAX_CWD:
+                scope.cwd.append(sw.unspelled(sw.WILD))                  # an empty stack of ours: the folder it names is not known
         elif name in ("export", "declare", "typeset", "local", "readonly"):
             for w in cmd.words[1:]:
                 head = w.parts[0] if w.parts else None
@@ -732,9 +738,10 @@ class Resolver:
     # -- shells, eval, string runners
     def _shell(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, via: tuple) -> None:
         argv = base.argv
-        mode, idx = gp.shell_args(structure(argv))
+        mode, idx = gp.shell_args(structure(base.pargv))
         call = self._call(name, "shell", argv, base.pargv, base, via)
         call.attrs["mode"] = mode
+        call.attrs["idx"] = idx
         self._emit(call)
         if mode == "c":
             value = argv[idx]
@@ -890,9 +897,10 @@ class Resolver:
     # -- python
     def _python(self, name: str, base: Call, scope: Scope, depth: int, stdin_text, data: bool, via: tuple) -> None:
         argv = base.argv
-        mode, idx = gp.python_args(structure(argv))
+        mode, idx = gp.python_args(structure(base.pargv))
         call = self._call(name, "python", argv, base.pargv, base, via)
         call.attrs["mode"] = mode
+        call.attrs["idx"] = idx
         self._emit(call)
         if stdin_text is not None and mode != "stdin" and sw.WILD not in stdin_text:
             self._path_tokens(stdin_text, scope, depth)         # echo PATH | python -c '...os.remove(sys.stdin.read())': a path it is fed
