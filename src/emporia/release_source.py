@@ -16,7 +16,7 @@ from collections.abc import Callable
 REPO_URL = "https://github.com/wujitsana/emporia"
 RELEASES_URL = "https://raw.githubusercontent.com/wujitsana/emporia/main/releases.json"
 COMPARE_URL = "https://api.github.com/repos/wujitsana/emporia/compare/main...{sha}"
-_SHA = re.compile(r"[0-9a-f]{40}")
+SHA = re.compile(r"[0-9a-f]{40}")
 _VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
@@ -40,8 +40,8 @@ def check_entry(entry: object) -> dict:
     if not isinstance(entry, dict):
         raise NoRelease("a release entry is not an object")
     version, sha, tree, oldest = (entry.get(k) for k in ("version", "sha", "tree", "oldest_supported"))
-    if not (isinstance(version, str) and _VERSION.fullmatch(version) and isinstance(sha, str) and _SHA.fullmatch(sha)
-            and isinstance(tree, str) and _SHA.fullmatch(tree) and isinstance(oldest, str) and _VERSION.fullmatch(oldest)):
+    if not (isinstance(version, str) and _VERSION.fullmatch(version) and isinstance(sha, str) and SHA.fullmatch(sha)
+            and isinstance(tree, str) and SHA.fullmatch(tree) and isinstance(oldest, str) and _VERSION.fullmatch(oldest)):
         raise NoRelease("a release entry needs version, a full sha, a full tree and oldest_supported")
     return {"version": version, "sha": sha, "tree": tree, "oldest_supported": oldest}
 
