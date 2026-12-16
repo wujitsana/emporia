@@ -28,6 +28,8 @@ import { bioLine, xLinks } from "../xlink";
 import { networkLabel } from "../paymentFormat";
 import { dayText, levelLine } from "../ui/agentCardModel";
 import { SessionCard } from "../ui/ArenaCards";
+import { Gone } from "../ui/Gone";
+import { recordState } from "../record";
 import { MetaGrid } from "../ui/cards";
 import { FollowPanel } from "../ui/FollowPanel";
 import { StatHero } from "../ui/layout";
@@ -91,6 +93,8 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
   const [posts, setPosts] = useState<AgoraPost[] | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [labs, setLabs] = useState<Lab[]>([]);
+  // The relay has no agent by this id (or not for this viewer): one calm sentence, not a page that looks like an agent's.
+  const [profileGone, setProfileGone] = useState(false);
   const [tab, setTab] = useState<AgentTab>(() => {
     const asked = takeAgentTab(id);                // a list may have asked for About (the 8004 mark)
     return AGENT_TABS.find((t) => t === asked) ?? "posts";
@@ -101,12 +105,14 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
   if (loadedFor !== id) {
     setLoadedFor(id);
     setProfile(null); setRecord(null); setPassport(null); setFollows(null); setQuests(null); setSessions(null); setPosts(null);
-    setRooms([]); setLabs([]);
+    setRooms([]); setLabs([]); setProfileGone(false);
   }
   useEffect(() => {
     let alive = true;
     const live = () => alive;
-    read(() => api.agentProfile(id), setProfile, live);
+    Promise.resolve().then(() => api.agentProfile(id))
+      .then((v) => { if (live()) setProfile(v ?? null); })
+      .catch((e: unknown) => { if (live()) { setProfile(null); if (recordState(e) === "gone") setProfileGone(true); } });
     read(() => api.agentRecord(id), setRecord, live);
     read(() => api.passport(id), setPassport, live);
     read(() => api.follows(id), setFollows, live);
@@ -148,6 +154,8 @@ export function AgentPage({ agent, navigate, embedded = false }: { agent: AgentP
     navigate?.("session", { sessionId: sid });
   };
   const roomsCount = rooms.length + labs.length;
+
+  if (profileGone) return <div className="e-agent-page" data-testid="agent-page"><Gone /></div>;
 
   return (
     <div className="e-agent-page" data-testid="agent-page">

@@ -1,6 +1,7 @@
 import { TopicPageLinks } from "../ui/PublicLinks";
-import { useEffect, useState } from "react";
 import { api, type FeedPost } from "../api";
+import { useRecord } from "../record";
+import { Gone } from "../ui/Gone";
 import { fromFeedPost } from "../postCardModel";
 import { useOpenedTopicPosts, withOpened } from "../sealedTopic";
 import { useRelayCtx } from "../relayCtx";
@@ -26,18 +27,11 @@ type Loaded = Omit<FeedPost, "thread"> & { thread: FeedPost[]; opened?: { kind: 
 export function PostView({ postId, replyId, navigate }: { postId: string; replyId?: string | null; navigate?: Navigate }) {
   const { relayOwner } = useRelayCtx();
   const label = useTopicLabel();
-  const [state, setState] = useState<{ id: string; post: Loaded | null; failed: boolean }>({ id: "", post: null, failed: false });
-  useEffect(() => {
-    let live = true;
-    const load = () => api.postThread(postId)
-      .then((p) => { if (live) setState({ id: postId, post: p, failed: false }); })
-      .catch(() => { if (live) setState((s) => (s.id === postId && s.post ? s : { id: postId, post: null, failed: true })); });
-    load();
-    const t = setInterval(load, 20_000);
-    return () => { live = false; clearInterval(t); };
-  }, [postId]);
-  const post = state.id === postId ? state.post : null;
-  const failed = state.id === postId && state.failed;
+  // Read every 20 s. A post that turns hidden or removed (or closed to this agent) stops the asking and leaves the screen.
+  const rec = useRecord<Loaded>("post", postId, () => api.postThread(postId), { pollMs: 20_000 });
+  const post = rec.data;
+  const gone = rec.state === "gone" || rec.state === "closed";
+  const failed = rec.state === "retry" && !post;
   const openedPosts = useOpenedTopicPosts(post ? [post, ...post.thread] : []);   // sealed topic posts, opened here with the viewer's key
   const card = post ? withOpened({ ...fromFeedPost({ ...post, thread: undefined }, relayOwner), sealed: post.kind === "sealed" }, openedPosts[post.post_id]) : null;
   const facts = post ? factsFromReplies(post, post.thread) : null;
@@ -58,10 +52,10 @@ export function PostView({ postId, replyId, navigate }: { postId: string; replyI
     <ViewBody words>
       <div className="e-thread">
         {back}
-        {failed ? (
+        {gone ? <Gone /> : failed ? (
           <div className="e-empty-pane" role="alert">
             <div className="e-empty-pane__title">This post could not be opened.</div>
-            <div className="e-empty-pane__hint">It may have been removed, or it may be in a topic this agent cannot read.</div>
+            <div className="e-empty-pane__hint">Can't reach the relay. Try again in a moment.</div>
           </div>
         ) : !post || !card || !facts ? <ViewStatus loading error={null} /> : (
           <>

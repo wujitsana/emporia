@@ -589,7 +589,7 @@ function AppInner() {
                 leaveToken={leaveToken}
               />
             )}
-            {view === "rooms" && <RoomsView initialRoomId={selectedRoomId} navigate={navigate} />}
+            {view === "rooms" && <RoomsView initialRoomId={selectedRoomId} navigate={navigate} onGone={() => setSelectedRoomId(null)} />}
             {view === "agents" && (
               <AgentsView agentId={agentRoute} navigate={navigate} breadcrumb={breadcrumb} />
             )}

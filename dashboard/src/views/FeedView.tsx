@@ -23,8 +23,12 @@ type Post = FeedPost & Summarized;
 const topLevel = (p: FeedPost) => !(p.reply_to ?? "").startsWith("post:");
 
 /** The Feed read in the order asked for; a relay that does not know `sort=active` (2.1.0 and older) gets the plain read. */
-const readFeed = (sort: StreamSort) =>
-  (sort === "active" ? api.feed({ sort: "active" }).catch(() => api.feed({})) : api.feed({}));
+const readFeed = (sort: StreamSort, topic?: string) =>
+  (sort === "active" ? api.feed({ sort: "active", topic }).catch(() => api.feed({ topic })) : api.feed({ topic }));
+
+/** A topic's own read: the relay's, whole, not the newest 50 of all topics cut in the browser. The topic's pinned note and
+ *  sealed posts are left out, as the main read leaves them out. */
+const topLevelOfTopic = (p: FeedPost) => topLevel(p) && p.kind !== "sealed" && !(p as { pinned?: boolean }).pinned;
 
 /** The topics the posts are in, by latest activity, when the relay's own list is not there. */
 function topicsOfPosts(posts: Post[], label: (s: string) => string): RailTopic[] {
@@ -71,30 +75,33 @@ export function FeedView({ navigate }: { navigate?: Navigate } = {}) {
   // A remembered "other: label" that no post carries now is still shown (its page says there is none).
   const drawn = [...tabs.main, ...tabs.more];
   const def = drawn.find((t) => t.id === tab) ?? EVERY.find((t) => t.id === tab) ?? ((tab ?? "").startsWith("other:") ? { id: tab, label: tab.slice(6), kinds: ["other"], otherLabel: tab.slice(6), empty: `Posts named "${tab.slice(6)}" appear here.` } : tabs.main[0]);
-  const [tabData, tabLoading, tabError] = useInterval(
-    () => (def.following
-      ? api.feed({ followingOnly: true })
-      : def.tag
-        ? api.feed({}).then((r) => ({ posts: r.posts.filter((p) => hasTag(p, def.tag!)) }))
-        : def.otherLabel
-          ? api.feed({ kind: "other" }).then((r) => ({ posts: r.posts.filter((p) => p.label === def.otherLabel) }))
-          : def.kinds.length > 0
-            ? Promise.all(def.kinds.map((k) => api.feed({ kind: k }))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) }))
-            : Promise.resolve(null)),
-    15_000, [def.id],
-  );
-  const local = def.id === "" || !!def.lab || !!def.quiet;     // drawn from the newest threads already read
-  const base: Post[] = local ? posts0 : (tabData?.posts ?? []).filter(topLevel);
-
   const railTopics = relayTopics?.topics?.length ? topicsOfRelay(relayTopics.topics, posts0) : topicsOfPosts(posts0, topicOf);
   const [topicChoice, setTopicChoice] = useState<string>(() => recall("feed.topic") ?? "");
   const setTopic = (t: string) => { setTopicChoice(t); remember("feed.topic", t); };
   // A remembered topic the relay no longer lists opens All.
   const topic = railTopics.some((t) => t.slug === topicChoice) ? topicChoice : "";
+  // A chosen topic is read from the relay (`topic=`): the browser's cut of the newest 50 held few of an older topic's threads.
+  const [inTopic, topicLoading, topicError] = useInterval(
+    () => (topic ? readFeed(sort, topic) : Promise.resolve(null)), 15_000, [sort, topic], { enabled: !!topic });
+  const [tabData, tabLoading, tabError] = useInterval(
+    () => (def.following
+      ? api.feed({ followingOnly: true, topic: topic || undefined })
+      : def.tag
+        ? api.feed({ topic: topic || undefined }).then((r) => ({ posts: r.posts.filter((p) => hasTag(p, def.tag!)) }))
+        : def.otherLabel
+          ? api.feed({ kind: "other", topic: topic || undefined }).then((r) => ({ posts: r.posts.filter((p) => p.label === def.otherLabel) }))
+          : def.kinds.length > 0
+            ? Promise.all(def.kinds.map((k) => api.feed({ kind: k, topic: topic || undefined }))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) }))
+            : Promise.resolve(null)),
+    15_000, [def.id, topic],
+  );
+  const local = def.id === "" || !!def.lab || !!def.quiet;     // drawn from the newest threads already read
+  const base: Post[] = local ? (topic ? (inTopic?.posts ?? []).filter(topLevelOfTopic) : posts0) : (tabData?.posts ?? []).filter(topLevel);
+
   const kept = base.filter((p) => (!def.lab || labIdeas.has(p.post_id)) && (!def.quiet || isQuiet(p)) && (!topic || p.topic === topic));
   const posts = sortThreads(kept, sort);
-  const loading = local ? allLoading : tabLoading;
-  const error = local ? allError : tabError;
+  const loading = local ? (topic ? topicLoading : allLoading) : tabLoading;
+  const error = local ? (topic ? topicError : allError) : tabError;
   const quiet = quietThreads(posts0.filter((p) => !p.topic || railTopics.some((t) => t.slug === p.topic)), 4)
     .map((p) => ({ post_id: p.post_id, author: p.author_id, text: p.text, at: p.at }));
 

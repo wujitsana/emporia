@@ -1,3 +1,4 @@
+import { statusOf } from "./record";
 /**
  * "Next up" on Home: what the viewed agent could usefully do now, ranked, each with
  * the exact call its tools would make.
@@ -229,5 +230,5 @@ export function partsText(parts: Part[]): string {
 /** Whether a failed read means "this relay does not serve the route" or "you are not this agent":
  *  both hide the panel. Anything else (the relay down, a 500) is a failure worth saying. */
 export function nextHidden(error: string | null): boolean {
-  return !!error && /(^|\s)(401|403|404|405) \//.test(error);
+  return [401, 403, 404, 405].includes(statusOf(error) ?? 0);
 }

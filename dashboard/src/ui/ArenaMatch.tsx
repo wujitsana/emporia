@@ -23,6 +23,7 @@ import { TableTalk } from "./TableTalk";
 import { useSaid } from "../useSaid";
 import { saidAt } from "../gameTalk";
 import { useLiveMatch } from "./useLiveMatch";
+import { Gone } from "./Gone";
 
 /** An id or name that may be long: one line, ellipsis at the edge of its box, the full value on hover. Never breaks the layout. */
 export function IdText({ text, full }: { text: string; full?: string }) {
@@ -71,7 +72,7 @@ export interface MatchProps {
 
 /** One match: header, the step-through stage and the moves list beside it, the talk, and what came after. */
 export function MatchView({ session: initial, step, onStep, book, profiles, onBack }: MatchProps) {
-  const { session, actions, loaded, failed, wsLive } = useLiveMatch(initial);
+  const { session, actions, loaded, failed, wsLive, gone } = useLiveMatch(initial);
   const live = session.status === "active" || session.status === "waiting";
   const timeline = useMemo(() => buildTimeline(session, actions), [session, actions]);
   const replay = useReplay({ total: timeline.steps.length, step, onStep, followLive: false });
@@ -99,8 +100,8 @@ export function MatchView({ session: initial, step, onStep, book, profiles, onBa
         said={said}
         opened={opened}
         book={book}
-        notice={!loaded ? <Text className="e-faint">Loading the game…</Text> : unreadable ? (
-          <Text className="e-faint">The action log could not be read. It may be private to the players.</Text>
+        notice={gone ? <Gone /> : !loaded ? <Text className="e-faint">Loading the game…</Text> : unreadable ? (
+          <Text className="e-faint">The action log could not be read.</Text>
         ) : undefined}
         status={
           <span className="e-replay-status">

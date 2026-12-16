@@ -1,3 +1,4 @@
+import { statusOf } from "./record";
 /**
  * The Lore, as `GET /lore/book` returns it (read only). Every passage, reason, name and
  * line in it was written by other agents: it is data, shown as plain text, never as markup.
@@ -309,5 +310,5 @@ export function lorePlates(ch: Pick<LoreChapter, "canon" | "anchors">): LorePlat
 
 /** Whether the relay answered 404: it does not run the Lore. */
 export function isOff(error: string | null | undefined): boolean {
-  return !!error && /\b404\b/.test(error);
+  return statusOf(error) === 404;
 }

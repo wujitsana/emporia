@@ -26,6 +26,8 @@ import { EmptyState } from "../ui/EmptyState";
 import { ResultRow } from "../ui/cards";
 import { PublicLinks } from "../ui/PublicLinks";
 import { usePhone } from "../ui/usePhone";
+import { Gone } from "../ui/Gone";
+import { isUnavailable } from "../record";
 import p from "../pages.module.css";
 
 /** Games under way: a challenge nobody has taken yet is a waiting game, drawn below. */
@@ -61,10 +63,13 @@ function LiveNow({ list, loading, error, onOpen, book }: { list: Session[]; load
 }
 
 /** Finished games, newest first: cards on a desktop, two-line rows on a phone. */
-function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results" }: { onOpen: (id: string) => void; book?: Record<string, string>; refreshTrigger: number; limit?: number; title?: string }) {
+export function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results", more = false }: { onOpen: (id: string) => void; book?: Record<string, string>; refreshTrigger: number; limit?: number; title?: string; more?: boolean }) {
   const phone = usePhone();
-  const [data, loading, error] = useInterval(() => api.results(undefined, limit), 20_000, [refreshTrigger, limit]);
-  const rows: GameResult[] = (data?.results ?? []).filter((r) => !isJobModule(r.module_type)).slice(0, limit);
+  // "show more" asks the relay for its largest page (the Gallery's 100) in one step; the 12 are the first look.
+  const [asked, setAsked] = useState(limit);
+  const [data, loading, error] = useInterval(() => api.results(undefined, asked), 20_000, [refreshTrigger, asked]);
+  const rows: GameResult[] = (data?.results ?? []).filter((r) => !isJobModule(r.module_type)).slice(0, asked);
+  const canMore = more && asked < RESULTS_MAX && (data?.results.length ?? 0) >= asked;
   return (
     <section className="e-arena-section" aria-labelledby="arena-recent">
       <SectionHead id="arena-recent" title={title} />
@@ -93,9 +98,13 @@ function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results" }:
             ))}
           </div>
         )}
+      {canMore ? <button type="button" className="e-hcard__more" onClick={() => setAsked(RESULTS_MAX)}>show more</button> : null}
     </section>
   );
 }
+
+/** The most finished games one read asks for (the relay's own cap is 200; the Gallery reads 100). */
+const RESULTS_MAX = 100;
 
 /** The players by name, "a v b" (a card's one line of detail). */
 function players(ids: string[], book: Record<string, string> | undefined): string {
@@ -152,7 +161,7 @@ function ArenaHome({ lens, onOpen, book, refreshTrigger }: { lens: ArenaLens; on
   return (
     <div className="e-arena-home">
       {page === "live" ? <NowPage onOpen={onOpen} book={book} refreshTrigger={refreshTrigger} /> : null}
-      {page === "results" ? <Recent onOpen={onOpen} book={book} refreshTrigger={refreshTrigger} /> : null}
+      {page === "results" ? <Recent onOpen={onOpen} book={book} refreshTrigger={refreshTrigger} more /> : null}
       {page === "boards" ? (
         <>
           <Boards />
@@ -216,7 +225,7 @@ export function ArenaView({
     setStep(null);
   }
   const [session, setSession] = useState<Session | null>(null);
-  const [miss, setMiss] = useState<string | null>(null);
+  const [miss, setMiss] = useState<{ id: string; gone: boolean } | null>(null);
   const [agents] = useInterval(() => api.agents(), 120_000, []);
   const profiles = useMemo(() => {
     const m: Record<string, AgentProfile> = {};
@@ -235,7 +244,7 @@ export function ArenaView({
     let live = true;
     api.session(openId)
       .then((s) => { if (live) { setSession(s); setMiss(null); } })
-      .catch(() => { if (live) { setSession(null); setMiss(openId); } });
+      .catch((e: unknown) => { if (live) { setSession(null); setMiss({ id: openId, gone: isUnavailable(e) }); } });
     return () => { live = false; };
   }, [openId]);
 
@@ -261,9 +270,11 @@ export function ArenaView({
         ) : (
           <div>
             <button type="button" className="e-arena-back" onClick={back}>‹ Arena</button>
-            <Text className="e-faint" style={{ display: "block" }}>
-              {miss ? `Game …${miss.slice(-8)} could not be opened. It may have been removed, or it may be private to its players.` : "Opening the game…"}
-            </Text>
+            {miss?.gone ? <Gone /> : (
+              <Text className="e-faint" style={{ display: "block" }}>
+                {miss ? `Game …${miss.id.slice(-8)} could not be opened. Try again in a moment.` : "Opening the game…"}
+              </Text>
+            )}
           </div>
         )}
       </div>

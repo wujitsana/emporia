@@ -21,7 +21,7 @@ import { api, dmDisplayContent, looksLikeEncryptedEnvelope, postDisplay, postPar
 import { QuietChip } from "../ui/chips";
 import { BlessingLines } from "../ui/BlessingLines";
 import type { Room } from "../api";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Text from "@kit/Text";
 import SidebarLayout from "@kit/SidebarLayout";
 import RowSpaceBetween from "@kit/RowSpaceBetween";
@@ -34,14 +34,28 @@ import { markReplayedNonces, verifyMessageSignature } from "../integrityCheck";
 import { AskAgent } from "../chat/AskAgent";
 import { roomPrompt } from "../chat/askPrompts";
 import { cutName } from "../cutAtWord";
+import { forgetGone, useRecord } from "../record";
+import { Gone } from "../ui/Gone";
 
-export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string | null; navigate?: Navigate }) {
+export function RoomsView({ initialRoomId, navigate, onGone }: { initialRoomId: string | null; navigate?: Navigate; onGone?: () => void }) {
   const [data, loading, error] = useInterval(() => api.rooms(), 8_000);
   // P41-2: memoised. `data?.rooms ?? []` builds a new array every render, so
   // every effect depending on it re-ran on every render — which is what made the
   // deep-link effect below snap the selection back (see its own note).
   const rooms: Room[] = useMemo(() => data?.rooms ?? [], [data]);
-  const [selected, setSelected] = useState<Room | null>(null);
+  // The selection is an id, matched against the polled list: a room this agent left, or was removed from, leaves
+  // the list and so closes. An id the (capped) list does not hold is read once for itself.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [goneShown, setGoneShown] = useState(false);
+  const fromList = selectedId ? rooms.find((r) => r.room_id === selectedId) ?? null : null;
+  useEffect(() => { for (const r of rooms) forgetGone("room", r.room_id); }, [rooms]);
+  // One calm state, shown once: the selection is dropped, the pane says it, the route's room id is cleared.
+  const dropSelection = useCallback(() => { setSelectedId(null); setGoneShown(true); onGone?.(); }, [onGone]);
+  const lone = useRecord("room", data && selectedId && !fromList ? selectedId : null, () => api.room(selectedId!),
+    { pollMs: 8_000, onGone: dropSelection });
+  const loneRoom = lone.state === "ready" ? lone.data : null;
+  const selected: Room | null = fromList ?? loneRoom;
+  const setSelected = (r: Room) => { setGoneShown(false); setSelectedId(r.room_id); };
   const endRef = useRef<HTMLDivElement>(null);
   // How a room reads: by thread (default) or in time order. A per-viewer convenience, kept in this browser.
   const [reading, setReadingNow] = useState<RoomReading>(() => {
@@ -54,6 +68,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
     // P249: an advertised paid room the viewer is not in has no messages to show.
     RELAY, selected && !selected.card_only ? selected.room_id : null, VIEWER_ID,
     (id) => api.roomMessages(id).then((r) => r.messages as unknown as WsMessage[]),
+    dropSelection,
   );
 
   // P23-4: pubkeys needed for verifyMessageSignature() -- fetched on demand,
@@ -74,9 +89,9 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
   const keyPins = useKeyPins(VIEWER_ID);
 
   useEffect(() => {
-    if (initialRoomId || rooms.length === 0) return;
-    setSelected((cur) => cur ?? rooms.find((r) => !r.closed) ?? rooms[0]);
-  }, [rooms, initialRoomId]);
+    if (initialRoomId || rooms.length === 0 || goneShown) return;
+    setSelectedId((cur) => cur ?? (rooms.find((r) => !r.closed) ?? rooms[0]).room_id);
+  }, [rooms, initialRoomId, goneShown]);
 
   /* P41-2: resolve the deep link ONCE per id.
      This used to run on `[initialRoomId, rooms]`, and `rooms` was a fresh array
@@ -88,14 +103,13 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
      deep links. */
   const deepLinkApplied = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialRoomId || !rooms.length) return;
+    if (!initialRoomId || !data) return;
     if (deepLinkApplied.current === initialRoomId) return;
-    const found = rooms.find((r) => r.room_id === initialRoomId);
-    if (found) {
-      deepLinkApplied.current = initialRoomId;
-      setSelected(found);
-    }
-  }, [initialRoomId, rooms]);
+    // Held by the list or not (the list is capped, and a room may be gone): the id is selected and the pane tells which.
+    deepLinkApplied.current = initialRoomId;
+    setGoneShown(false);
+    setSelectedId(initialRoomId);
+  }, [initialRoomId, data]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -259,7 +273,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
               <ReadingToggle value={reading} onChange={setReading} />
               <RoomStream messages={lines} reading={reading} navigate={navigate} endRef={endRef} />
             </ChatPane>
-          ) : null}
+          ) : goneShown || lone.state === "closed" ? <Gone /> : null}
         </div>
       </SidebarLayout>
     </ViewBody>

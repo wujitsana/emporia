@@ -143,7 +143,7 @@ export function AgentsView({
   // The viewer's own agent first, then the rest as the relay lists them.
   const ordered = [...shown].sort((x, y) => Number(y.agent_id === VIEWER_ID) - Number(x.agent_id === VIEWER_ID));
   return (
-    <ViewBody flush toolbar={<span className="e-count-chip">{agents.length} agents</span>}>
+    <ViewBody flush toolbar={<span className="e-count-chip">{agents.length}{truncated ? "+" : ""} agents</span>}>
       <div className="e-agent-dir">
         <div className="e-agent-dir__bar">
           <div className="e-list-filter">
