@@ -35,7 +35,7 @@ START_GRACE_S = 20
 GATE_WAIT_S = 60
 GATE_STEP_S = 5
 #: Frames that carry a move clock or a window: they go first, and a held one never costs its game the clock: it waits at
-#: most a third of the time left on it. The bridge reads that from the frame's `due_at` (2.1.4 relays) and says it as
+#: most a third of the time left on it. The bridge reads that from the frame's `due_at` (2.1.3 relays) and says it as
 #: `clock_left_s` (seconds left when it arrived); a relay that sends none (2.1.2) gets the shortest clock a table may set:
 #: `MOVE_BOUNDS[0]` = 30 s, a third of it 10 s.
 CLOCK_FRAMES = ("your_turn", "lore_due")
