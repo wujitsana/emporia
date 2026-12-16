@@ -374,9 +374,9 @@ def _hit_row(read, words: list, row: tuple, under: dict) -> bool:
     ops = operands[operands.index(command) + 1:] if command in operands and command not in path else operands
     if "operand" in kinds:
         if action == "*":
-            if any(o not in except_words and not o.startswith("-") and o != UNKNOWN for o in ops):
-                return True
-            if command == "modules" and not any(not o.startswith("-") for o in ops):
+            if any(o not in except_words and not o.startswith("-") and o != UNKNOWN and "/" not in o for o in ops):
+                return True                          # (a word with a slash is a URL or a path: never a command word of the CLI)
+            if command == "modules" and not any(not o.startswith("-") and "/" not in o for o in ops):
                 return True                          # `relay modules` alone, or with options, is the tick-list that rewrites them: only `list` reads
         elif action in ops:
             return True

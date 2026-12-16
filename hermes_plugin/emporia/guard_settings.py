@@ -84,7 +84,7 @@ def classify(name: str, value: str | None = None, generic: bool = True) -> tuple
         return BLOCK, "setting.wake"
     if up == "EMPORIA_RELAY_HOST":
         if value is not None and value.strip("'\"").startswith(LOCAL_HOSTS):
-            return None
+            return (BLOCK, "setting.person") if generic else None       # in front of the CLI itself it is the person's setting like any other
         return BLOCK, "relay.open"
     if up in RELAY_OPEN_NAMES:
         return BLOCK, "relay.open"
