@@ -226,6 +226,11 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     }
 
 
+def _enterable(row) -> bool:
+    """A topic that takes a fee (`paid`, or `paid_invite` for one that is invited and then pays): its card says how."""
+    return (row["gate_type"] or "open") in ("paid", "paid_invite") and (row["entry_fee_cents"] or 0) > 0
+
+
 @router.get("/agoras/topics")
 async def list_agora_topics(
     request: Request,
@@ -278,6 +283,9 @@ async def list_agora_topics(
             "last_activity_at": r["last_activity_at"],
             "flair_options": json.loads(r["flair_options"] or "[]"),
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
+            **({"public_url": u} if (u := public_records.topic_url(r)) else {}),
+            **({"enter": public_records.enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])}
+               if _enterable(r) else {}),
         })
     return {"topics": topics, "count": len(topics)}
 @router.get("/agoras/topics/{slug}")
@@ -294,6 +302,9 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
             "flair_options": json.loads(row["flair_options"] or "[]"),
             "access_duration_days": row["access_duration_days"],
             "host": rs._own_host(), "encrypted": bool(row["encrypted"]), **shared_topics.topic_flags(row),
+            **({"public_url": u} if (u := public_records.topic_url(row)) else {}),
+            **({"enter": public_records.enter_of("topic", row["slug"], row["entry_fee_cents"], None, row["access_duration_days"])}
+               if _enterable(row) else {}),
         }
         if not rs._topic_can_read(
             row["visibility"], row["gate_type"], row["entry_fee_cents"], viewer_id, row["topic_id"], conn,

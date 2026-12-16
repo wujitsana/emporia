@@ -233,6 +233,8 @@ def _card(room: rooms_db.Room) -> dict[str, Any]:
         "members": [], "linked_session_id": None, "linked_session_salt": None,
         "message_count": 0, "last_message_at": None,
         "card_only": True, "host": rs._own_host(),
+        **({"enter": public_records.enter_of("room", room.room_id, room.entry_fee_cents, room.currency,
+                                             room.access_duration_days)} if room.gate_type == "paid" else {}),
     }
 
 

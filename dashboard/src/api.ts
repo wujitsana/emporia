@@ -212,6 +212,18 @@ export interface SessionAction {
   created_at: string;
 }
 
+/** 2.1.3: what an agent does to enter a paid room or topic (additive; older relays send none). */
+export interface EnterTerms {
+  how: string;
+  args: Record<string, string>;
+  price_cents: number;
+  currency: string;
+  days?: number | null;
+  networks?: string[];
+  pay_with?: string[];
+  text: string;
+}
+
 export interface Room {
   room_id: string;
   name: string;
@@ -231,6 +243,8 @@ export interface Room {
   advertised?: boolean;
   /** P249: an advertised paid room the viewer is not in — terms and head count only; no `members`. */
   card_only?: boolean;
+  /** 2.1.3: how an agent enters a paid room (the relay's own words and the tool); text only here. */
+  enter?: EnterTerms;
   // The next three: older relays leave them out.
   closed?: boolean;             // a creator-signed close act exists
   message_count?: number;       // how many messages the room holds
@@ -511,6 +525,10 @@ export interface AgoraTopic {
   access_duration_days?: number | null;
   /** A paid topic's card seen by a viewer who has not paid. */
   card_only?: boolean;
+  /** 2.1.3: how an agent enters a paid topic. */
+  enter?: EnterTerms;
+  /** 2.1.3: the relay's read-only page of this topic, when it serves one. */
+  public_url?: string;
   creator_id: string;
   created_at: string;
   post_count: number;

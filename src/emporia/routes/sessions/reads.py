@@ -38,7 +38,7 @@ async def get_session(session_id: str, request: Request):
         fields = []
     out = {**s, "sealed": rs.session_sealed(s), "visibility": rs._session_visibility(s), "private_text_fields": fields,
            "paid_by": rs.session_paid_by(session_id), "creation": _signed_creation(s),
-           "current_keys": _current_keys(s)}
+           "current_keys": _current_keys(s), **({"public_url": u} if (u := public_records.game_url(s)) else {})}
     try:        # B-WITNESS-1: the head of the log, for the witness a player's next act carries (a game that draws)
         if s["status"] == "active" and turn_witness.wants(get_interaction_module(s["module_type"])):
             out["log_head"] = session_audit.head_of(session_id)

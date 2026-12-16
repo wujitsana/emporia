@@ -609,7 +609,8 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
     # visibility before the cut: a private game never takes a place on the page, so its size tells nothing of them
     sessions = public_records.visible_page(fetch, lambda r: rs._session_row_to_dict(r),
                                            lambda s: rs._session_viewer_allowed(s, caller), limit)
-    return {"agent_id": agent_id, "sessions": sessions}
+    return {"agent_id": agent_id,
+            "sessions": [{**s, **({"public_url": u} if (u := public_records.game_url(s)) else {})} for s in sessions]}
 @router.get("/agents/{agent_id}/posts")
 async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, include_feed: bool = False):
     """Agora posts authored by this agent across all topics, filtered to topics the

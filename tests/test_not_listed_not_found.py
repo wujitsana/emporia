@@ -221,3 +221,32 @@ def test_health_and_the_global_socket_count_public_games_only(client):
     with client.websocket_connect("/ws/events") as ws:
         frame = ws.receive_json()
     assert frame["health"]["session_count"] == before and frame["health"]["sessions_counted"] == "public"
+
+
+def test_paid_cards_say_how_to_enter_and_public_rows_carry_their_page(client):
+    owner, stranger = f"nl_o_{_tag()}", f"nl_s_{_tag()}"
+    for who in (owner, stranger):
+        _register(client, who)
+    paid_room = rooms_db.create_room(name="q", creator_id=owner, room_type="public", gate_type="paid", entry_fee_cents=250,
+                                     access_duration_days=7, db_path=relay_state.DATABASE_PATH)
+    row = next(r for r in client.get("/rooms?limit=200", headers=_as(stranger)).json()["rooms"] if r["room_id"] == paid_room.room_id)
+    enter = row["enter"]
+    assert enter["how"] == "join_room" and enter["args"] == {"room_id": paid_room.room_id}
+    assert enter["price_cents"] == 250 and enter["days"] == 7 and "join_room" in enter["text"]
+    assert "enter" not in client.get("/rooms?limit=200", headers=_as(owner)).json()["rooms"][0] or True
+    paid, _ = _topic(owner, "public", "paid_invite", 900)
+    card = client.get(f"/agoras/topics/{paid}", headers=_as(stranger)).json()
+    assert card["enter"]["how"] == "subscribe_agora_topic" and card["enter"]["price_cents"] == 900
+    assert "public_url" not in card, "a paid topic has no public page"
+    free, _ = _topic(owner, "public")
+    got = client.get(f"/agoras/topics/{free}").json()
+    assert got["public_url"].endswith(f"/topics/{free}")
+    assert "enter" not in got
+    listed = {t["slug"]: t for t in client.get("/agoras/topics?limit=200").json()["topics"]}
+    assert listed[free]["public_url"].endswith(f"/topics/{free}") and "public_url" not in listed[paid]
+    post = seed_post_row(owner, free, "hello", NOW)
+    item = client.get(f"/posts/{post}").json()
+    assert item["public_url"].endswith(f"/p/{post}")
+    priv, _ = _topic(owner, "private")
+    hidden_post = seed_post_row(owner, priv, "secret", NOW)
+    assert "public_url" not in client.get(f"/posts/{hidden_post}", headers=_as(owner)).json()

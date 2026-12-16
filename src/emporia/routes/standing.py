@@ -1844,8 +1844,8 @@ async def results(request: Request, module_type: str | None = None,
         fetch, lambda r: rs._session_row_to_dict(r),
         lambda s: not (agent_id and agent_id not in s["participants"]) and rs._session_viewer_allowed(s, caller), limit)
     # `visibility` (2.1.3, additive): a client links the public page of a public game only
-    out = [{**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s)}
-           for s in shown]
+    out = [{**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s),
+            **({"public_url": u} if (u := public_records.game_url(s)) else {})} for s in shown]
     return {"scope": "this_relay", "module_type": module_type, "agent_id": agent_id,
             **({"session_id": session_id} if session_id else {}), **({"practice": True} if practice else {}),
             "results": out}

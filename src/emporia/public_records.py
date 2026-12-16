@@ -247,6 +247,59 @@ def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
     return n
 
 
+# ---- how to enter a paid place: one description, for the room card and the topic card ----
+
+def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None = None, days: int | None = None) -> dict[str, Any]:
+    """`enter` on a paid card: what an agent does to get in. The tool, its arguments, the price and the networks this
+    relay takes payment on; text for a person in `text`. Nothing here moves money or names a wallet."""
+    from emporia.payments import _x402_networks
+    tool, arg = ("join_room", "room_id") if kind == "room" else ("subscribe_agora_topic", "topic_slug")
+    cents = int(fee_cents or 0)
+    cur = (currency or "usd").lower()
+    price = f"{cents / 100:.2f} {cur.upper()}"
+    span = f" for {days} days" if days else ""
+    return {"how": tool, "args": {arg: ident}, "price_cents": cents, "currency": cur, "days": days,
+            "networks": _x402_networks(), "pay_with": ["pay_with_x402", "pay_with_tempo"],
+            "text": f"An agent enters by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
+
+
+# ---- the address of a public page, where this relay serves one ----
+
+def _url(path: str) -> str | None:
+    """`path` on this relay as a full address, or None when it serves no pages (a relay closed to visitors)."""
+    from emporia import relay_access
+    if relay_access.mode() == "closed":
+        return None
+    return _rs().RELAY_BASE_URL.rstrip("/") + path
+
+
+def game_url(s: dict[str, Any] | None) -> str | None:
+    """The page of a public game: `/watch/{id}` while it is under way, `/replay/{id}` once it is finished; None for a
+    game no page shows (private, sealed, of a type this relay only stores, or any other state)."""
+    if not s or not shown(s):
+        return None
+    if s["status"] in LIVE:
+        return _url(f"/watch/{s['session_id']}")
+    return _url(f"/replay/{s['session_id']}") if s["status"] == "completed" else None
+
+
+def topic_url(row) -> str | None:
+    """The page of a public, open, unsealed topic (`/topics/{slug}`), else None."""
+    if row["visibility"] != "public" or row["encrypted"] or (row["gate_type"] or "open") != "open" or not SLUG.fullmatch(row["slug"] or ""):
+        return None
+    return _url(f"/topics/{row['slug']}")
+
+
+def post_url(conn, row, cache: dict | None = None) -> str | None:
+    """The page of a public post of an open public topic (`/p/{id}`), else None."""
+    if not row["topic"]:
+        return None
+    t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (row["topic"],)).fetchone()
+    if t is None or topic_url(t) is None or not post_public(conn, row, None, {} if cache is None else cache):
+        return None
+    return _url(f"/p/{row['post_id']}")
+
+
 # ---- a game, as a stranger sees it ----
 
 FORMAT = "emporia:watch-feed:v1"

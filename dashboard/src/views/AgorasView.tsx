@@ -238,7 +238,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
       {posts.length === 0 ? (
         postsDenied && topic && isPaidTopic(topic)
           ? <PaidPane kind="topic" name={topic.name} description={topic.description} feeCents={topic.entry_fee_cents}
-              days={topic.access_duration_days} count={topic.subscriber_count} encrypted={topic.encrypted} host={topic.host} />
+              days={topic.access_duration_days} count={topic.subscriber_count} encrypted={topic.encrypted} host={topic.host} how={topic.enter?.text} />
           : postsDenied
           ? <EmptyState title="Restricted topic.">{agentWord} cannot read it. It can subscribe or ask the topic's owner for an invite.</EmptyState>
           : feedSlug

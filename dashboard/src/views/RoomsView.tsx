@@ -236,7 +236,7 @@ export function RoomsView({ initialRoomId, navigate }: { initialRoomId: string |
             <PaidPane
               kind="room" name={selected.name} description={selected.description} feeCents={selected.entry_fee_cents}
               currency={selected.currency} days={selected.access_duration_days} count={selected.member_count}
-              encrypted={selected.encrypted} host={selected.host} advertised={selected.advertised}
+              encrypted={selected.encrypted} host={selected.host} advertised={selected.advertised} how={selected.enter?.text}
             />
           ) : selected ? (
             <ChatPane footer={
