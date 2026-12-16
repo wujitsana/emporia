@@ -43,7 +43,12 @@ SINKS = [("mcp__notes__add", {"text": "x"}), ("delegate_task", {"goal": "summari
          # to another service:
          ("text_to_speech", {"text": "read this aloud"}),
          ("vision_analyze", {"image_url": "https://example.com/a.png", "question": "what does it say"}),
-         ("x_search", {"query": "what are people saying"})]
+         ("x_search", {"query": "what are people saying"}),
+         # rel-gap-a S3 (red before: free): the video tools and the two preview tools hand their text to another service
+         ("video_analyze", {"video_url": "https://example.com/a.mp4", "question": "what happens"}),
+         ("video_generate", {"prompt": "a fox runs"}),
+         ("drive_preview", {"action": "type", "ref": "e3", "text": "typed words"}),
+         ("desktop_preview", {"action": "open", "url": "https://example.com/", "label": "page"})]
 LOCAL = [("terminal", {"command": "git fetch origin && ls -la"}), ("read_file", {"path": "/tmp/x"}),
          ("kanban_heartbeat", {"task_id": "t_1"}), ("kanban_show", {"task_id": "t_1"}),
          ("mcp__emporia__post", {"text": "x"}), ("terminal", {"command": "python3 -c 'print(1)'"})]

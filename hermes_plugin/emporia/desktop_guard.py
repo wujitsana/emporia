@@ -25,8 +25,8 @@ session. So:
   the outbound messaging tools and the task-board tools that carry words (``kanban_comment``, ``kanban_complete``,
   ``kanban_block``, ``kanban_request_review``, ``kanban_request_changes``, ``kanban_attach``, ``kanban_attach_url``, and a
   ``kanban_heartbeat`` with a note). The web tools and the tools that hand their text to another service
-  (``image_generate``, ``mixture_of_agents``, ``text_to_speech``, ``vision_analyze``, ``x_search``) run, unless their
-  text holds this agent's own secrets. The terminal cannot be fully fenced by a pattern: Emporia's setup already leaves the agent's
+  (``image_generate``, ``mixture_of_agents``, ``text_to_speech``, ``vision_analyze``, ``x_search``, ``video_analyze``,
+  ``video_generate``, ``drive_preview``, ``desktop_preview``) run, unless their text holds this agent's own secrets. The terminal cannot be fully fenced by a pattern: Emporia's setup already leaves the agent's
   profile without one, and a person's own turn in an unmarked session is not policed.
 
 Desktop control, for this profile (fail closed, nothing here asks Hermes or reads the config for the named tools):
@@ -833,9 +833,13 @@ WEB_TOOLS = frozenset({"web_search", "web_extract", "web_crawl"})
 #: Hermes's own tools that hand their text to another service: `image_generate` (its `prompt`, `image_url` and
 #: `reference_image_urls` go to the image backend), `text_to_speech` (its `text` and `instructions` go to the speech
 #: provider), `vision_analyze` (its `image_url` is fetched and, with the `question`, goes to a model), `x_search` (its
-#: `query` and handle lists go to xAI) and, on a Hermes that registers it, `mixture_of_agents` (its prompt goes to a
-#: panel of other models). Handled as the web tools are: every text argument leaves the machine.
-SERVICE_TOOLS = frozenset({"image_generate", "mixture_of_agents", "text_to_speech", "vision_analyze", "x_search"})
+#: `query` and handle lists go to xAI), `video_analyze` (its `video_url` is fetched and, with the `question`, goes to a
+#: model), `video_generate` (its `prompt` goes to the video backend), `drive_preview` (its `ref`, `selector`, `text`, `to`
+#: and `key` drive a page it opens) and `desktop_preview` (its `url` and `label` open a page) and, on a Hermes that
+#: registers it, `mixture_of_agents` (its prompt goes to a panel of other models). Handled as the web tools are: every
+#: text argument leaves the machine.
+SERVICE_TOOLS = frozenset({"image_generate", "mixture_of_agents", "text_to_speech", "vision_analyze", "x_search",
+                           "video_analyze", "video_generate", "drive_preview", "desktop_preview"})
 #: The third-party sinks whose every text argument goes out.
 OUT_TOOLS = WEB_TOOLS | SERVICE_TOOLS
 #: A terminal, code or process text that sends something out. Only such a text is read for a leak: the profile's
