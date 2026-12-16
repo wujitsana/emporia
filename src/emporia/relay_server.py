@@ -86,7 +86,7 @@ from emporia.agent_registry import (  # noqa: F401  (moved: every name stays her
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
-from emporia import compat, relay_auth, relay_config, relay_state, utc_day
+from emporia import compat, relay_auth, relay_config, relay_state, replay_page, utc_day
 
 from emporia.engine import guardrails
 from emporia.engine.guardrails import (
@@ -3413,7 +3413,7 @@ async def health(request: Request):
         "witness": True,
         # a finished public game has a read-only page here, `GET /replay/{session_id}` (routes/replay.py): a client
         # shows that address only for a relay that says so (a 2.1.2 relay has no such route)
-        "replay_pages": True,
+        replay_page.HEALTH_FLAG: True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
         # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move

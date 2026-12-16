@@ -23,6 +23,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from emporia import compat
 from emporia.canonical import canonical_lenient as canonical
 
 #: What /health says of a relay that takes a signed settings claim with a create and a join.
@@ -192,7 +193,7 @@ def claim_problem(claim: Any) -> str:
 
 def kept_by(health: Any) -> bool:
     """Whether the relay with this /health answer takes a signed settings claim."""
-    return isinstance(health, Mapping) and health.get(HEALTH_FLAG) is True
+    return compat.says(health, HEALTH_FLAG)
 
 
 def signed_by(session: Mapping[str, Any] | None, player: str) -> bool:

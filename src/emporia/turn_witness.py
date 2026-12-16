@@ -45,6 +45,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from emporia import rand, round_gate
+from emporia.clock_rounds import is_round
 
 KEY = "witness"
 HEALTH = "witness"
@@ -55,10 +56,6 @@ LABEL_START = "emporia:witness-start:v1"
 MARGIN_ROUNDS = 1
 SIGHTS_MAX = 8               # heads a witness may list besides `prev`
 _KEPT = 64                   # heads a client keeps a first sight of
-
-
-def is_round(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 def covers(seen: Any, rnd: Any) -> bool:

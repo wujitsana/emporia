@@ -15,6 +15,9 @@ settings claim yet, so a relay still takes an act without a witness and an entry
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 OLDEST_SUPPORTED = "2.1.2"
 
 #: The release whose clients all sign a witness on every act and a settings claim with every create and join (B-WITNESS-9).
@@ -78,3 +81,8 @@ def claim_refusal(drawing: bool, claimed: bool) -> str:
     """Why a relay refuses a create or join with no signed settings claim ("" when it takes it): the game draws and the
     oldest supported client signs one. Practice tables are no exception."""
     return "" if claimed or not drawing or not witness_required() else NO_CLAIM
+
+
+def says(health: Any, flag: str) -> bool:
+    """Whether the relay with this /health answer says it has `flag` (a 2.1.2 relay names none of the newer flags)."""
+    return isinstance(health, Mapping) and health.get(flag) is True

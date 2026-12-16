@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import re
 import secrets
-from collections.abc import Mapping
 from typing import Any
+
+from emporia import compat
 
 FIELD = "attempt_key"
 #: what a relay that keeps the keys says on /health
@@ -43,4 +44,4 @@ def key_problem(key: str) -> str:
 
 def kept_by(health: Any) -> bool:
     """Whether the relay with this /health answer keeps attempt keys."""
-    return isinstance(health, Mapping) and health.get(HEALTH_FLAG) is True
+    return compat.says(health, HEALTH_FLAG)
