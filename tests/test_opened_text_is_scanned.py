@@ -71,4 +71,4 @@ def test_every_function_that_opens_sealed_text_scans_what_it_opened():
 
 def test_the_known_open_paths_are_all_still_found():
     # a path renamed or deleted must be noticed here, not by the scan above finding nothing to check
-    assert KNOWN <= {(rel, name) for rel, name, _ in _opening_functions()}
+    assert {(rel, name) for rel, name, _ in _opening_functions()} >= KNOWN
