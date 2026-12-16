@@ -52,10 +52,24 @@ def test_screenshots_are_raw_github_urls_pinned_to_the_entrys_sha():
         assert s.rsplit("/", 1)[1] in pr
 
 
-def test_the_pr_explains_rule_3_and_claims_no_private_import():
+def test_the_pr_explains_rule_3_and_names_every_private_import_the_plugin_makes():
+    """The plugin makes private Hermes imports (not on `plugin_api.json`) and the PR says so, each by name: the one
+    from `hermes_cli.plugins`, the five from `tools.terminal_tool`, the command-tree builder and `PluginManager`.
+    Each name must also be a real import in the plugin, so the list cannot drift from the code."""
     pr = (REPO / "docs" / "catalog" / "PR.md").read_text()
     assert "## Why the runtime is not a self-updater" in pr
-    assert "_ws_auth_ok" not in pr and "imports nothing private" in pr
+    private = {"hermes_cli.plugins": ("get_portable_mcp_server_names_nowait", "PluginManager"),
+               "tools.terminal_tool": ("_get_env_config", "get_session_cwd", "resolve_task_overrides", "task_env_type",
+                                       "tool_session_cwd"),
+               "hermes_cli.main": ("_build_cli_parser",)}
+    code = "\n".join(p.read_text() for p in sorted(PLUGIN.glob("*.py")))
+    assert "eight private imports" in pr and sum(len(v) for v in private.values()) == 8
+    for module, names in private.items():
+        assert module in pr, module
+        for name in names:
+            assert name in pr, f"PR.md does not name the private import {name}"
+            assert name in code, f"PR.md names {name}, which the plugin no longer imports"
+    assert "_ws_auth_ok" not in pr and "imports nothing private" not in pr
     assert "runtime-from" not in pr
 
 
