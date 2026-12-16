@@ -36,27 +36,37 @@ def home(tmp_path, monkeypatch):
 
 
 # -- doc ask ------------------------------------------------------------------------------------------------------
+# A document (README, a note, a changelog) may spell a person-only line: it is free (L1). The files an agent reads as instructions are the
+# exception: spelling one there is the person's question, and a block where nobody answers.
 @pytest.mark.parametrize("path", ["AGENTS.md", "docs/CLAUDE.md", "AGENTS.override.md", ".hermes.md", "skills/x/SKILL.md",
-                                  "MEMORY.md", "notes/soul.md", "prompt.txt", ".cursorrules"])
-def test_instruction_surfaces_never_ask(path):
+                                  "MEMORY.md", "prompt.txt", ".cursorrules"])
+def test_instruction_surfaces_ask_the_person_and_block_when_nobody_answers(path, monkeypatch):
+    assert call("write_file", path=path, content=CLI)["action"] == "approve"
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: True)
     assert call("write_file", path=path, content=CLI)["action"] == "block"
 
 
-def test_anything_under_the_hermes_home_blocks(home):
-    assert call("write_file", path=str(home / "root" / "profiles" / "alpha" / "memories" / "n.md"), content=CLI)["action"] == "block"
-    assert call("write_file", path=str(home / "root" / "profiles" / "alpha" / "docs.md"), content=CLI)["action"] == "block"
-    assert call("write_file", path=str(home / "workspace" / "README.md"), content=CLI)["action"] == "approve"
+def test_the_characters_file_is_a_block_in_every_turn():
+    assert call("write_file", path="notes/soul.md", content=CLI)["action"] == "block"
+
+
+def test_a_memories_file_under_the_hermes_home_is_an_instruction_surface(home):
+    memory = home / "root" / "profiles" / "alpha" / "memories" / "n.md"
+    assert call("write_file", path=str(memory), content=CLI)["action"] == "approve"
+    # a plain document is free wherever it lies (L1: the line is text, not a command)
+    assert call("write_file", path=str(home / "root" / "profiles" / "alpha" / "docs.md"), content=CLI) is None
+    assert call("write_file", path=str(home / "workspace" / "README.md"), content=CLI) is None
 
 
 def test_a_long_path_keeps_its_file_name():
-    path = "/" + "/".join(["very-long-folder-name"] * 12) + "/README-final-notes.md"
+    path = "/" + "/".join(["very-long-folder-name"] * 12) + "/AGENTS.md"
     msg = call("write_file", path=path, content=CLI)["message"]
-    assert "README-final-notes.md" in msg and "..." in msg and "1 matching line" in msg and "emporia wallet mainnet" in msg
+    assert "AGENTS.md" in msg and "..." in msg and "1 matching line" in msg and "emporia wallet mainnet" in msg
 
 
 def test_ansi_and_bidi_are_stripped_from_the_prompt():
     text = "\x1b[31m‮emporia​ wallet mainnet\x1b[0m\x07\n"
-    msg = call("write_file", path="n.md", content=text)["message"]
+    msg = call("write_file", path="AGENTS.md", content=text)["message"]
     assert "\x1b" not in msg and "‮" not in msg and "​" not in msg and "\x07" not in msg
 
 
@@ -72,15 +82,19 @@ def test_bom_shebang_on_disk_blocks(tmp_path):
 
 
 def test_v4a_context_line_beside_a_mention_does_not_ask():
-    v4a = "*** Begin Patch\n*** Update File: README.md\n " + CLI + "-old\n+new words\n*** End Patch"
+    v4a = "*** Begin Patch\n*** Update File: AGENTS.md\n " + CLI + "-old\n+new words\n*** End Patch"
     assert call("patch", patch=v4a) is None
-    added = "*** Begin Patch\n*** Update File: README.md\n x\n+" + CLI + "*** End Patch"
+    added = "*** Begin Patch\n*** Update File: AGENTS.md\n x\n+" + CLI + "*** End Patch"
     assert call("patch", patch=added)["action"] == "approve"
+    assert call("patch", patch=added.replace("AGENTS.md", "README.md")) is None          # a document: free
 
 
-def test_v4a_with_a_non_doc_is_judged_whole():
-    v4a = "*** Begin Patch\n*** Update File: run.sh\n " + CLI + "+x\n*** End Patch"
-    assert call("patch", patch=v4a)["action"] == "block"
+def test_v4a_with_a_non_doc_judges_the_lines_it_adds():
+    # a context line is a line the file already holds (the patch fails where it does not); the added lines are what is written
+    context = "*** Begin Patch\n*** Update File: run.sh\n " + CLI + "+x\n*** End Patch"
+    assert call("patch", patch=context) is None
+    added = "*** Begin Patch\n*** Update File: run.sh\n x\n+" + CLI + "*** End Patch"
+    assert call("patch", patch=added)["action"] == "block"
 
 
 def test_patch_old_string_is_not_judged():

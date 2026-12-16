@@ -14,6 +14,8 @@ Self-contained (the sibling modules only). The names a scan reads are built from
 
 from __future__ import annotations
 
+import re
+
 try:
     from . import guard_calls as gc
     from . import guard_paths as gp
@@ -73,8 +75,8 @@ def kind(path: str, first_line: str = "", on_disk: str = "") -> str:
     for line in (first_line, on_disk):
         if line.lstrip(BOM + " \t\r\n").startswith("#!"):
             return SCRIPT
-    if base in INSTRUCTION_NAMES:
-        return INSTRUCTION
+    if base in INSTRUCTION_NAMES or ("memories" in comps[:-1] and base.endswith(DOCUMENT_SUFFIXES)):
+        return INSTRUCTION               # (a memories/ file is read into the agent's prompt as it stands: an instruction surface)
     if base == ".env" or base.startswith(".env."):
         return DOCUMENT if base.rsplit(".", 1)[-1] in ENV_EXAMPLES else DATA
     if base in SCRIPT_NAMES or base.startswith(SCRIPT_PREFIXES) or base in STARTUP or base.endswith(SCRIPT_SUFFIXES):
@@ -143,7 +145,31 @@ def _ask_doc(findings: list, path: str, body: str) -> list:
     hit = [f for f in findings if f.rule_id.startswith(("emporia.", "hermes.", "setting.", "plugin.off", "relay.", "cli.glob"))]
     if not hit:
         return []
-    return [v.found(v.ASK, "doc.command_write", f"emporia-doc-command-{v.digest_lines([path, body])}", hit[0].shown or path)]
+    name = _clean(path)
+    if len(name) > 60:
+        name = "..." + name[-57:]                                     # a long path keeps the end: the file's own name
+    shown = _clean(hit[0].shown or path)[:160]
+    message = (f"{v.MESSAGES['doc.command_write']} File: {name}; {len(hit)} matching line(s), the first: \"{shown}\".")
+    return [v.found(v.ASK, "doc.command_write", f"emporia-doc-command-{v.digest_lines([path, body])}", hit[0].shown or path, message=message)]
+
+
+_ANSI = re.compile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]")
+
+
+def _unmask(text: str) -> str:
+    """A text without terminal escapes and without the characters that hide or reorder what a reader sees."""
+    return _keep_lines(_ANSI.sub("", text))
+
+
+def _keep_lines(text: str) -> str:
+    return "".join(c for c in text if (c in "\n\t" or c.isprintable()) and c not in "\u200b\u200c\u200d\u2060\ufeff"
+                   and not "\u202a" <= c <= "\u202e" and not "\u2066" <= c <= "\u2069")
+
+
+def _clean(text: str) -> str:
+    """A text for a prompt: no control, bidi or zero-width character (what the person reads is what the line says)."""
+    return "".join(c for c in text if c.isprintable() and c not in "\u200b\u200c\u200d\u2060\ufeff" and not "\u202a" <= c <= "\u202e"
+                   and not "\u2066" <= c <= "\u2069")
 
 
 def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "", first_line: str = "", on_disk: str = "",
@@ -173,7 +199,8 @@ def judge_body(path: str, body: str, homes: dict | None = None, workdir: str = "
                 out.append(gs._finding(*hit, path, body))
         return out
     if k == INSTRUCTION:
-        return _ask_doc(_run_findings(gc.read_scan(body, homes=homes, context=gc.LIVE), body, homes, workdir), path, body)
+        seen = _unmask(body)                                           # an agent reads the text as a person would: no ANSI, bidi or zero-width marks
+        return _ask_doc(_run_findings(gc.read_scan(seen, homes=homes, context=gc.LIVE), seen, homes, workdir), path, body)
     # script, or a source file written by a terminal: held to what the same text is as a command or as code
     if _config_like(path, body):
         return _run_findings(gc.read_scan(body, homes=homes), body, homes, workdir)

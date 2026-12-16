@@ -209,6 +209,10 @@ def _in_hermes_home(comps: list[str], homes: Homes) -> bool:
     return parent[-2:] == ["home", ".hermes"] or any(parent == r for r in homes.roots if "*" not in r)
 
 
+#: The folder these modules were loaded from: under it nothing is written by an agent's tool (above it, a command on a parent is no plugin write).
+OWN_FOLDER = components(os.path.realpath(os.path.dirname(os.path.abspath(__file__))))
+
+
 def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
     hits: list[Hit] = []
     if not comps:
@@ -229,6 +233,9 @@ def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
             and not last.endswith((".env.priv",)):
         if last != ".priv" or len(comps) > 1:
             hits.append(Hit("keys", "names"))
+    own = OWN_FOLDER
+    if own and len(comps) >= len(own) and comps[:len(own)] == own:
+        hits.append(Hit("plugin", "names"))                         # the folder this code runs from (a checkout or an install), whatever it is called
     if comps[-1:] == [".hermes"] or comps[-1:] == ["profiles"]:
         hits += [Hit(p, "above") for p in ("keys", "secrets")]
     if len(comps) >= 2 and comps[-2] == ".hermes" and comps[-1] in ("plugins",):

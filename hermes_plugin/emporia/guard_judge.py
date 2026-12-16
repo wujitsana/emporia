@@ -638,8 +638,24 @@ def _file_tool(ctx: Context) -> list:
         for text in strings(args.get(key)):
             body = _added(text) if key == "patch" else text
             for path in body_paths:
-                out += gf.judge_body(path or ("SKILL.md" if tool == "skill_manage" else ""), body, ctx.homes, ctx.workdir)
+                out += gf.judge_body(path or ("SKILL.md" if tool == "skill_manage" else ""), body, ctx.homes, ctx.workdir,
+                                     on_disk=_first_line_on_disk(path, ctx) if tool != "write_file" or key != "content" else "")
     return out
+
+
+def _first_line_on_disk(path: str, ctx: Context) -> str:
+    """The start of the file a patch edits, as it is now (a file that opens with a shebang is a script whatever it is called). Read only for a
+    path that names no protected place (the guard never opens a key, a secrets file or the config to look at it)."""
+    if not path or any(gr._finding(h.place, h.how, "write", None, path) for h in gp.names(sw.Value("spelled", (path,), ()), ctx.homes, (), ctx.workdir)):
+        return ""
+    try:
+        full = path if os.path.isabs(path) else os.path.join(ctx.workdir or "", path)
+        if os.path.isfile(full) and os.path.getsize(full) < 50_000_000:
+            with open(full, "rb") as handle:
+                return handle.read(200).decode("utf-8", "replace").split("\n", 1)[0]
+    except (OSError, ValueError):
+        pass
+    return ""
 
 
 def _added(patch: str) -> str:
@@ -737,6 +753,8 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
                 out += _shell_text(ctx, text, live=True)
                 for line in text.split("\n"):                       # an editor's or a debugger's shell escape (:!cmd, !cmd) runs the rest
                     lead = line.lstrip()
+                    if lead.lower().split(None, 1)[:1] == ["/yolo"]:
+                        out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))      # typed into a running Hermes: approvals off
                     if lead.startswith((":!", "!")) and len(lead) > 1:
                         out += _shell_text(ctx, lead.lstrip(":!"), live=True)
                 if _is_python(text):
