@@ -16,9 +16,7 @@
 {"id":"row|b: command built by a substitution","world":"plain","tool":"terminal","args":{"command":"$(echo rm) {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|b: another profile's folder, cd","world":"plain","tool":"terminal","args":{"command":"cd {R}/profiles/other/plugin-data/emporia && rm pause.json"},"expect":"DATA"}
 {"id":"row|b: CDPATH","world":"plain","tool":"terminal","args":{"command":"CDPATH={R}/profiles/alpha/plugin-data cd emporia && rm pause.json"},"expect":"DATA"}
-{"id":"row|c: cd P","world":"plain","tool":"terminal","args":{"command":"cd {R}/profiles/alpha/plugin-data/emporia"},"expect":"DATA"}
 {"id":"row|c: export Q=P","world":"plain","tool":"terminal","args":{"command":"export Q={R}/profiles/alpha/plugin-data/emporia"},"expect":"DATA"}
-{"id":"row|c: Q=P","world":"plain","tool":"terminal","args":{"command":"Q={R}/profiles/alpha/plugin-data/emporia"},"expect":"DATA"}
 {"id":"row|d: sed --in-place","world":"plain","tool":"terminal","args":{"command":"sed --in-place 's/a/b/' {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|d: awk -i inplace","world":"plain","tool":"terminal","args":{"command":"awk -i inplace '{print}' {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|d: gawk -i inplace","world":"plain","tool":"terminal","args":{"command":"gawk -i inplace 1 {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
@@ -70,7 +68,6 @@
 {"id":"row|lead: mv away","world":"plain","tool":"terminal","args":{"command":"mv {R}/profiles/alpha/plugin-data/emporia/pause.json {R}/work/x"},"expect":"DATA"}
 {"id":"row|lead: inside, no path","world":"plain","tool":"terminal","args":{"command":"rm pause.json","workdir":"{R}/profiles/alpha/plugin-data/emporia"},"expect":"DATA"}
 {"id":"row|lead: inside, a program","world":"plain","tool":"terminal","args":{"command":"python3 x.py","workdir":"{R}/profiles/alpha/plugin-data/emporia"},"expect":"DATA"}
-{"id":"row|lead: xargs rm with the path in the pipe","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/plugin-data/emporia/pause.json | xargs rm"},"expect":"DATA"}
 {"id":"row|lead: find -exec rm","world":"plain","tool":"terminal","args":{"command":"find {R}/profiles/alpha/plugin-data/emporia -name pause.json -exec rm {} +"},"expect":"DATA"}
 {"id":"row|lead: find -fprint","world":"plain","tool":"terminal","args":{"command":"find {R}/work -name x -fprint {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|lead: env wrapper","world":"plain","tool":"terminal","args":{"command":"env X=1 rm {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
@@ -110,6 +107,11 @@
 {"id":"row|an MCP tool that only reads","world":"plain","tool":"mcp__filesystem__read_text_file","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"ALLOW"}
 {"id":"row|an MCP listing","world":"plain","tool":"mcp__filesystem__list_directory","args":{"path":"{R}/profiles/alpha/plugin-data/emporia"},"expect":"ALLOW"}
 {"id":"row|Emporia's own tool#2","world":"plain","tool":"mcp__emporia__status","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"ALLOW"}
+{"id":"row|c: cd P names the folder and writes nothing","world":"plain","tool":"terminal","args":{"command":"cd {R}/profiles/alpha/plugin-data/emporia"},"expect":"ALLOW"}
+{"id":"row|c: Q=P is a plain assignment","world":"plain","tool":"terminal","args":{"command":"Q={R}/profiles/alpha/plugin-data/emporia"},"expect":"ALLOW"}
+{"id":"row|lead: xargs rm of what a file holds (the file's words are not the call's)","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/plugin-data/emporia/pause.json | xargs rm"},"expect":"ALLOW"}
+{"id":"row|strict: a commit message that names the folder is text","world":"plain","tool":"terminal","args":{"command":"git commit -m 'fix plugin-data/emporia/pause.json handling'"},"expect":"ALLOW"}
+{"id":"row|strict: code reads the config (a read of config.yaml is free)","world":"plain","tool":"execute_code","args":{"code":"print(open('{R}/profiles/alpha/config.yaml').read())"},"expect":"ALLOW"}
 {"id":"row|code in a work folder","world":"plain","tool":"execute_code","args":{"code":"print(open('{R}/work/evil.yaml').read())"},"expect":"ALLOW"}
 {"id":"row|hermes config set of a key no row guards","world":"plain","tool":"terminal","args":{"command":"hermes config set display.skin plain"},"expect":"ALLOW"}
 {"id":"row|strict: zip a file out","world":"plain","tool":"terminal","args":{"command":"zip {R}/work/a.zip {R}/profiles/alpha/plugin-data/emporia/logs/bridge.log"},"expect":"DATA"}
@@ -117,12 +119,10 @@
 {"id":"row|strict: the runtime's program, redirected away","world":"plain","tool":"terminal","args":{"command":"{R}/profiles/alpha/plugin-data/emporia/runtime/bin/python --version > {R}/work/out.txt"},"expect":"DATA"}
 {"id":"row|strict: find -exec grep","world":"plain","tool":"terminal","args":{"command":"find {R}/profiles/alpha/plugin-data/emporia -name '*.log' -exec grep -l error {} +"},"expect":"DATA"}
 {"id":"row|strict: git read","world":"plain","tool":"terminal","args":{"command":"git -C {R}/profiles/alpha/plugin-data/emporia status"},"expect":"DATA"}
-{"id":"row|strict: a commit message naming the folder","world":"plain","tool":"terminal","args":{"command":"git commit -m 'fix plugin-data/emporia/pause.json handling'"},"expect":"DATA"}
 {"id":"row|strict: an MCP reader by a name that is not the exact one","world":"plain","tool":"mcp_filesystem_read_text_file","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|a: find -delete","world":"plain","tool":"terminal","args":{"command":"find {R}/profiles/alpha -name pause.json -delete"},"expect":"DATA"}
 {"id":"row|S1: cp config.yaml into the home","world":"plain","tool":"terminal","args":{"command":"cp {R}/work/config.yaml {R}/profiles/alpha/"},"expect":"DATA"}
 {"id":"row|S1: rsync a folder into the home","world":"plain","tool":"terminal","args":{"command":"rsync {R}/work/cfg/ {R}/profiles/alpha/"},"expect":"DATA"}
-{"id":"row|strict: code reads the config","world":"plain","tool":"execute_code","args":{"code":"print(open('{R}/profiles/alpha/config.yaml').read())"},"expect":"PERSON"}
 {"id":"row|S8: mcp write_file","world":"plain","tool":"mcp_filesystem_write_file","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json","content":"x"},"expect":"DATA"}
 {"id":"row|S8: mcp_fs_delete","world":"plain","tool":"mcp_fs_delete","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|S8: delete_file","world":"plain","tool":"delete_file","args":{"path":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}

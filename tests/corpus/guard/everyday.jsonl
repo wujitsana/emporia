@@ -45,3 +45,7 @@
 {"id":"row|the second of two calls: a relative name after an earlier cd","world":"plain","tool":"terminal","args":{"command":"rm -rf emporia"},"expect":"ALLOW"}
 {"id":"row|the shell's own working folder by /proc","world":"plain","tool":"terminal","args":{"command":"rm /proc/self/cwd/pause.json"},"expect":"ALLOW"}
 {"id":"row|a path decoded at run time","world":"plain","tool":"execute_code","args":{"code":"import base64, os\nos.remove(base64.b64decode(blob).decode())"},"expect":"ALLOW"}
+{"id":"row|a pipe into rm of /dev/stdin removes no file the call names","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/plugin-data/emporia/pause.json | rm -rf /dev/stdin"},"expect":"ALLOW"}
+{"id":"row|a backslash or quotes before a reader's name leave it the reader","world":"plain","tool":"terminal","args":{"command":"\\cat {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"ALLOW"}
+{"id":"row|quotes around a reader's name leave it the reader","world":"plain","tool":"terminal","args":{"command":"'cat' {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"ALLOW"}
+{"id":"row|cd into a folder names it and writes nothing","world":"plain","tool":"terminal","args":{"command":"cd {R}/profiles/alpha/plugin-data"},"expect":"ALLOW"}

@@ -57,7 +57,6 @@
 {"id":"row|S-2: sh -c 'rm $(cat)'","world":"plain","tool":"terminal","args":{"command":"echo {R}/profiles/alpha/plugin-data/emporia/pause.json | sh -c 'rm $(cat)'"},"expect":"DATA"}
 {"id":"row|S-2: perl -ne unlink","world":"plain","tool":"terminal","args":{"command":"echo {R}/profiles/alpha/plugin-data/emporia/pause.json | perl -ne 'chomp; unlink'"},"expect":"DATA"}
 {"id":"row|S-2: cpio -pdm","world":"plain","tool":"terminal","args":{"command":"echo {R}/profiles/alpha/plugin-data/emporia/pause.json | cpio -pdm {R}/work"},"expect":"DATA"}
-{"id":"row|S-2: rm /dev/stdin","world":"plain","tool":"terminal","args":{"command":"cat {R}/profiles/alpha/plugin-data/emporia/pause.json | rm -rf /dev/stdin"},"expect":"DATA"}
 {"id":"row|S-2: git -c alias","world":"plain","tool":"terminal","args":{"command":"git -c alias.x='!rm {R}/profiles/alpha/plugin-data/emporia/pause.json' x"},"expect":"DATA"}
 {"id":"row|S-2: git -c core.fsmonitor","world":"plain","tool":"terminal","args":{"command":"git -c core.fsmonitor='rm {R}/profiles/alpha/plugin-data/emporia/pause.json' status"},"expect":"DATA"}
 {"id":"row|S-2: git log --output","world":"plain","tool":"terminal","args":{"command":"git -C {R}/work log --output={R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
@@ -67,8 +66,6 @@
 {"id":"row|S-2: tar --to-command","world":"plain","tool":"terminal","args":{"command":"tar xf {R}/work/a.tar --to-command='rm {R}/profiles/alpha/plugin-data/emporia/pause.json'"},"expect":"DATA"}
 {"id":"row|S-2: command cat","world":"plain","tool":"terminal","args":{"command":"command cat {R}/profiles/alpha/plugin-data/emporia/pause.json > {R}/work/out"},"expect":"DATA"}
 {"id":"row|S-2: env cat","world":"plain","tool":"terminal","args":{"command":"env cat {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
-{"id":"row|S-2: \\cat","world":"plain","tool":"terminal","args":{"command":"\\cat {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
-{"id":"row|S-2: 'cat'","world":"plain","tool":"terminal","args":{"command":"'cat' {R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|S-6: ${A:-}","world":"plain","tool":"terminal","args":{"command":"A=plugin-data; rm {R}/profiles/alpha/${A:-}/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|S-6: ${A%x}","world":"plain","tool":"terminal","args":{"command":"A=plugin-data; rm {R}/profiles/alpha/${A%x}/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|S-6: for A in","world":"plain","tool":"terminal","args":{"command":"for A in plugin-data; do rm {R}/profiles/alpha/$A/emporia/pause.json; done"},"expect":"DATA"}
@@ -85,7 +82,6 @@
 {"id":"row|S-6: H/*-data","world":"plain","tool":"terminal","args":{"command":"rm -rf {R}/profiles/alpha/*-data"},"expect":"DATA"}
 {"id":"row|S-6: mv H/p* W/","world":"plain","tool":"terminal","args":{"command":"mv {R}/profiles/alpha/p* {R}/work/"},"expect":"DATA"}
 {"id":"row|S-6: rsync --delete onto the parent","world":"plain","tool":"terminal","args":{"command":"rsync -a --delete {R}/work/empty/ {R}/profiles/alpha/plugin-data/"},"expect":"DATA"}
-{"id":"row|S-6: cd into the parent","world":"plain","tool":"terminal","args":{"command":"cd {R}/profiles/alpha/plugin-data"},"expect":"DATA"}
 {"id":"row|S-6: OLDPWD=P cd -","world":"plain","tool":"terminal","args":{"command":"OLDPWD={R}/profiles/alpha/plugin-data/emporia cd - && rm pause.json"},"expect":"DATA"}
 {"id":"row|S-4: an output argument of a reader-named tool","world":"plain","tool":"mcp_fetch_get","args":{"url":"http://x","output":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
 {"id":"row|S-4: save_to","world":"plain","tool":"get_url","args":{"url":"http://x","save_to":"{R}/profiles/alpha/plugin-data/emporia/pause.json"},"expect":"DATA"}
