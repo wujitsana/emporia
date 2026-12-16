@@ -301,12 +301,6 @@ def logged_act(signed: dict[str, Any], agent_id: str) -> dict[str, Any]:
     return {**signed, "agent_id": agent_id}
 
 
-def moves_only(log: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
-    """`log` without the entries that are not moves (leaves, round proofs, confirmations): what the moves' own checks
-    read. The witness reading takes the whole log."""
-    return None if log is None else [e for e in log if not not_a_move(e)]
-
-
 def leave_payload(agent_id: str, stable_id: str, at: str, step: int) -> dict[str, Any]:
     """The logged payload of a v1 leave (a 2.1.2 client's: `step` is the relay's own note of where the table was)."""
     return {"agent_id": agent_id, "stable_id": stable_id, "at": at, "step": step}

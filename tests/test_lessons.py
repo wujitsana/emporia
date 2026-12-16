@@ -1,5 +1,4 @@
 """ACC-1 A6 (roadmap D15): the `lesson` tool is the narrow way an unattended agent keeps a note for itself."""
-import asyncio
 import json
 import time
 
@@ -93,17 +92,6 @@ def test_the_person_clears_them(monkeypatch, tmp_path):
     lessons.tool(GOOD, "me")
     assert lessons.clear() == 1 and lessons.recent() == []
     assert lessons.tool("another one about the early game", "me")["success"], "clearing does not give the day's saves back, but one of three is used"
-
-
-def test_the_sdk_twin_keeps_every_limit_but_the_turn_check(monkeypatch, tmp_path):
-    monkeypatch.setattr(autonomy, "store_dir", lambda: tmp_path)
-    monkeypatch.setattr(autonomy, "data_dir", lambda: None)
-
-    class Agent(lessons.LessonMixin):
-        agent_id = "me"
-    assert asyncio.run(Agent().lesson(GOOD))["success"]
-    assert asyncio.run(Agent().lesson("see https://x.example/y for the whole plan"))["success"] is False
-    assert asyncio.run(Agent().lesson())["lessons"] == [GOOD]
 
 
 @pytest.mark.parametrize("text", [

@@ -293,8 +293,7 @@ def test_a_round_proof_is_not_a_move_and_its_signature_is_checked_like_a_leaves(
     assert _hand(relay, t.sid, t.agents[1], rnd, relay.chain.sig(rnd)).status_code == 200
     log, s = _log(relay, t), relay.raw(t.sid, t.agents[0])
     entry = leavers.round_proof_entries(log)[0]
-    assert leavers.not_a_move(entry) and leavers.moves_only(log) == \
-        [e for e in log if e is not entry and not leavers.is_confirm(e)]       # (the seats' confirmations are no moves)
+    assert leavers.not_a_move(entry)
     assert beacon_game.step_problem(log) == "", "no step of its own"
     keys = {a: identity.get_public_key_hex(a) for a in t.agents}
     seats = {signing.stable_of(a): a for a in t.agents}

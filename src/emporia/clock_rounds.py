@@ -73,12 +73,6 @@ def bank_due(table_round: int, index: int, limit_s: Any) -> int:
     return table_round + (index + 1) * k_rounds(limit_s)
 
 
-def last_act_bound(table_round: int, acts: int, limit_s: Any) -> int:
-    """The round by which the last of `acts` moves of a banked game is due: the bound on when play can end, from signed data
-    alone (what a box that opens at a round needs, B-DUE-1)."""
-    return bank_due(table_round, max(0, int(acts) - 1), limit_s)
-
-
 def may_take(due: int, newest_published: int) -> bool:
     """Whether a relay takes the act now: only while its due round is not published (B-DUE-1). One round of doubt (B-CLOCK-5)
     can make a relay refuse or take an act in the last round; it moves no draw."""
