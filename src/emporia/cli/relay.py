@@ -250,17 +250,46 @@ def _start_relay(env: dict[str, str] | None = None, url: str | None = None, say=
         proc = subprocess.Popen(argv, cwd=REPO, stdout=out, stderr=out, env=env,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
     pid_file.write_text(str(proc.pid))
+    other = _other_listen_url(url, env)            # it listens on EMPORIA_RELAY_PORT, which the URL may not name
     for _ in range(80):
         if health(timeout=1, url=url):
             pid_file.with_suffix(".url").write_text(_same_host(url))   # where it answered (P285)
             say(f"relay: started at {url} (pid {proc.pid}, log {log})")
             _say_problems(health(timeout=1, url=url), say)
             return 0
+        if other and health(timeout=1, url=other):
+            say(f"relay: started at {other} (pid {proc.pid}, log {log}), but the relay URL names {url}: agents set up with "
+                f"that URL will not find it. Set EMPORIA_RELAY_PORT to the URL's port, or point the URL at {other}.")
+            return 1
         if proc.poll() is not None:
             break
         time.sleep(0.25)
     say(f"relay: did not start — see `emporia relay logs` ({log})")
     return 1
+
+
+def _other_listen_url(url: str, env: dict[str, str]) -> str:
+    """Where a relay started on this machine listens, when that is not `url`: its EMPORIA_RELAY_PORT (in its environment,
+    else in the settings file it is handed, else 8088) against a loopback URL's port. "" when they agree or the URL is
+    not on this machine."""
+    import urllib.parse
+    u = urllib.parse.urlparse(url.strip())
+    if (u.hostname or "").lower() not in _LOCAL_HOSTS:
+        return ""
+    port = env.get("EMPORIA_RELAY_PORT") or ""
+    if not port and env.get("EMPORIA_DOTENV"):
+        from emporia import profile_env
+        try:
+            port = str(profile_env.read(Path(env["EMPORIA_DOTENV"])).get("EMPORIA_RELAY_PORT") or "")
+        except OSError:
+            port = ""
+    try:
+        listen = int(port or 8088)
+    except ValueError:
+        return ""
+    if listen == (u.port or (443 if u.scheme == "https" else 80)):
+        return ""
+    return f"http://127.0.0.1:{listen}"
 
 
 def _same_host(url: str) -> str:

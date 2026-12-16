@@ -52,7 +52,7 @@ ALLOWED = {
     "hermes_plugin/emporia/setup_cli.py": _SHAPE + " (and Hermes's real home for caches)",
     "hermes_plugin/emporia/slash_command.py": "relative names pinned equal to the runtime's person.TICKETS by tests/test_person_ticket.py",
     "installer/install.py": _INSTALLER,
-    "scripts/build_guard_baseline.py": _SCRIPT,
+    "scripts/guard_oracle.py": _SCRIPT,
     "scripts/build_guard_corpus.py": _SCRIPT,
     "scripts/e2e.py": _SCRIPT,
     "scripts/local_relay.py": _SCRIPT,
