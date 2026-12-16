@@ -4446,8 +4446,8 @@ class CreateAgoraTopicRequest(BaseModel):
     description: str = ""
     slug: str | None = None
     visibility: str = "public"          # "public" | "restricted" | "private"
-    gate_type: str = "open"             # "open" | "invite" | "paid_invite"
-    entry_fee_cents: int = 0            # > 0 required when gate_type="paid_invite"
+    gate_type: str = "open"             # "open" | "invite" | "paid_invite" | "paid" (2.1.3: a public topic anyone may pay to enter)
+    entry_fee_cents: int = 0            # > 0 required when gate_type is "paid_invite" or "paid"
     flair_options: list[str] = []
     # P2-3: how long one payment's access lasts for a paid_invite topic. None
     # (default) = no expiry.
@@ -4502,17 +4502,26 @@ def _agora_is_member(conn: Any, topic_id: str, agent_id: str, *, gate_type: str)
     return entitlements.access_active(
         "agora", topic_id, agent_id,
         is_member=True,
-        gate_has_expiry=gate_type == "paid_invite",
+        gate_has_expiry=topic_charges(gate_type),
         is_exempt=member["role"] in ("owner", "moderator"),
         conn=conn,
     )
+
+
+TOPIC_CHARGING_GATES = ("paid", "paid_invite")
+
+
+def topic_charges(gate_type: str | None) -> bool:
+    """Whether a topic's gate takes a fee: `paid_invite` (invited, then pays) and `paid` (2.1.3: anyone may pay to
+    enter a public topic). The one place that says so; both take payment through the one path (`subscribe`)."""
+    return gate_type in TOPIC_CHARGING_GATES
 
 
 def _topic_is_paid(gate_type: str, entry_fee_cents: int | None) -> bool:
     """Whether a topic's entry fee actually gates it — same rule
     `_settlement_resource_viewer_allowed()` already applies for settlement visibility
     (N5-R1). Factored out so `_topic_can_read()` can apply it too (P1b-1)."""
-    return gate_type == "paid_invite" or (entry_fee_cents or 0) > 0
+    return topic_charges(gate_type) or (entry_fee_cents or 0) > 0
 
 
 def _topic_can_read(
