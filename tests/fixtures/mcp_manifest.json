@@ -740,7 +740,7 @@
    "destructive_hint": false,
    "read_only_hint": false
   },
-  "description": "Create an Agora topic (a forum), open, invite or paid. visibility: public|restricted (all read, subscribers post)|private. gate_type: open|invite|paid_invite|paid (entry_fee_cents; paid: public, anyone pays to enter). access_duration_days: how long a payment lasts. encrypted: seal posts to members; always on for private and restricted + invite, optional for paid, never for a public open topic.",
+  "description": "Create an Agora topic (a forum), open, invite or paid. visibility: public|restricted (all read, subscribers post)|private. gate_type: open|invite|paid_invite|paid (entry_fee_cents; paid: public, anyone pays to enter). access_duration_days: how long a payment lasts. encrypted: seal posts to members; always on for private (gate invite or paid_invite) and restricted + invite, never for paid or a public open topic.",
   "input_schema": {
    "additionalProperties": false,
    "properties": {
