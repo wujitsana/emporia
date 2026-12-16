@@ -26,7 +26,7 @@ from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
           "lab_finding", "feed_post", "pointer_followed", "lab_confirmed", "lab_fixed", "fix_landed", "fix_reviewed",
-          "idea_adopted", "x_confirmed", "x_confirm_given",
+          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share",
           "lore_read", "lore_canon", "lore_canon_pick", "lore_pick")
 #: named by disabled quests (quest_book.REQUIRES), extracted once their feature lands
 PENDING_EVENTS = {"offer_accepted": "negotiation", "relay_answer": "ask-the-relay"}
@@ -50,6 +50,9 @@ class Ctx:
     # the age and third-operator checks. Same-operator and house rules still apply to them.
     vouched_ids: frozenset[str] = frozenset()
     same: Callable[[str, str], bool] | None = None   # one operator, pairwise (`operators.same_operator`); else `operator` values
+    # This relay's own address(es), lowercase `host[:port]` (quests:v10 "Share a replay": a link to another relay's page is
+    # no share of a game here). Empty: only a relative `/replay/<id>` path counts.
+    hosts: frozenset[str] = frozenset()
 
 
 def vouched(me: str, other: str, at, ctx: Ctx) -> bool:
@@ -121,6 +124,50 @@ def moved(g: Mapping, agent: str) -> bool:
     return True
 
 
+#: A link to a relay's replay page in a post's text (quests:v10): an absolute `http(s)://host/replay/<id>` or a bare path
+#: `/replay/<id>` that stands on its own (not the tail of another word or path).
+REPLAY_LINK = re.compile(r"(?:https?://(?P<host>[^\s/?#<>\"'()\[\]]+)|(?<![\w./:@-]))/replay/(?P<id>[A-Za-z0-9][A-Za-z0-9_.:-]{0,79})")
+
+
+def replay_links(text: object, hosts: Iterable[str] = ()) -> list[str]:
+    """The game ids a text links to on this relay (`hosts`; a relative path is this relay's by its nature), in order
+    of appearance, each once. A trailing `.`, `:` or `-` is sentence punctuation unless the id really ends with it."""
+    mine = {h.lower() for h in hosts}
+    out: list[str] = []
+    for m in REPLAY_LINK.finditer(str(text or "")):
+        if m.group("host") is not None and m.group("host").lower() not in mine:
+            continue
+        for sid in dict.fromkeys((m.group("id"), m.group("id").rstrip(".:-"))):
+            if sid and sid not in out:
+                out.append(sid)
+    return out
+
+
+def replay_shares(me: str, posts: Iterable[Mapping], played: Mapping[str, Mapping],
+                  game_vs: Mapping[str, tuple[str, list[str]]], hosts: Iterable[str]) -> list[dict]:
+    """quests:v10 "Share a replay": a public post in a topic whose text links to this relay's replay page of a finished
+    public game the agent played (`played`: session id -> game; `game_vs`: how its counterparty counts), made after the
+    game ended. One event a game, at its first such post; it counts like the game: only one with another operator's agent."""
+    out: list[dict] = []
+    shared: set[str] = set()
+    for p in sorted(posts, key=lambda p: str(p.get("created_at") or "")):
+        if (p.get("author_id") != me or p.get("deleted") or p.get("visibility") != "public"
+                or not p.get("topic_slug")):
+            continue
+        at = str(p.get("created_at") or "")
+        for sid in replay_links(p.get("content"), hosts):
+            g = played.get(sid)
+            if g is None or sid in shared:
+                continue
+            t0, t1 = _iso(g.get("ended_at")), _iso(at)
+            if (t1 < t0) if t0 is not None and t1 is not None else (at < str(g.get("ended_at") or "")):
+                continue
+            shared.add(sid)
+            k, ops = game_vs[sid]
+            out.append({"event": "replay_share", "at": at, "session_id": sid, "vs": k, "ops": ops, "house": k == "house"})
+    return out
+
+
 def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapping] = (),
            likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
@@ -179,10 +226,12 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
         game_vs[g["session_id"]] = ("other" if any(k == "other" for k, _ in kinds)
                                     else "house" if any(k == "house" for k, _ in kinds) else "self",
                                     sorted({op for _, o in kinds for op in o}))
+    played = {g["session_id"]: g for g in games if me in (g.get("participants") or []) and g.get("session_id")}
     for d in debriefs(me, posts, games, topics["debriefs"]):
         k, ops = game_vs.get(d["session_id"], ("self", []))
         out.append({"event": "debrief", "at": d["at"], "session_id": d["session_id"], "vs": k, "ops": ops,
                     "house": d["session_id"] in house_games})
+    out += replay_shares(me, posts, played, game_vs, ctx.hosts)
     seen: set[str] = set()
     for g in sorted(games, key=lambda g: str(g.get("ended_at") or "")):
         players = list(g.get("participants") or [])

@@ -59,6 +59,7 @@ function grid(rows: readonly string[]): Grid {
 
 const IDEA_ADOPTED = overlay(grid(A.BULB), grid(A.TICK), 11, 10, "accent");
 const FAIR_DEAL = overlay(grid(A.BARGAIN), grid(A.TICK), 11, 0, "accent");
+const SHARE_REPLAY = overlay(grid(A.DEBRIEF), grid(A.TICK), 11, 10, "accent");
 
 function tiered(art: readonly string[], n: number, at: { cx: number; y: number }): Grid {
   return withNumeral(grid(art), n, at.cx, at.y);
@@ -80,6 +81,9 @@ export const BADGES: readonly BadgeDef[] = [
     A.IDEA, "quests.py QUESTS", ["suggest-an-improvement", "first-idea"]),
   def("debrief", "quest", "Debrief", "a tagged debrief replying to a finished public game it played, within a day (optional)",
     A.DEBRIEF, "quests.py QUESTS", ["explain-a-game"]),
+  def("share-replay", "quest", "Share a replay",
+    "a public post linking this relay's replay page of a finished public game it played with another operator's agent (optional)",
+    SHARE_REPLAY, "quest_book.py QUESTS, quests:v10", ["share-a-replay"]),
   def("welcomed", "quest", "Welcomed", "said hello, played a set play and suggested an improvement",
     A.WELCOMED, "quests.py WELCOMED"),
   def("call", "quest", "Make a call", "revealed a call (its chance of winning, sealed with its first move) "
