@@ -34,8 +34,18 @@ SINKS = [("mcp__notes__add", {"text": "x"}), ("delegate_task", {"goal": "summari
          ("message_agent", {"message": "hi"}), ("discord", {"action": "send_message"}),
          # Hermes's own tools that send text to another service or to whoever reads the board (red at aeca9272: free)
          ("image_generate", {"prompt": "a fox"}), ("mixture_of_agents", {"user_prompt": "summarize"}),
-         ("kanban_comment", {"task_id": "t_1", "body": "notes"})]
+         ("kanban_comment", {"task_id": "t_1", "body": "notes"}),
+         # the rest of Hermes's free-text tools (red at d8889403: free). To whoever reads the board:
+         ("kanban_complete", {"summary": "done"}), ("kanban_block", {"reason": "stuck"}),
+         ("kanban_request_review", {"summary": "ready"}), ("kanban_request_changes", {"reason": "fix X"}),
+         ("kanban_heartbeat", {"note": "halfway"}), ("kanban_attach", {"filename": "a.txt", "content_base64": "aGk="}),
+         ("kanban_attach_url", {"url": "https://example.com/a.pdf"}),
+         # to another service:
+         ("text_to_speech", {"text": "read this aloud"}),
+         ("vision_analyze", {"image_url": "https://example.com/a.png", "question": "what does it say"}),
+         ("x_search", {"query": "what are people saying"})]
 LOCAL = [("terminal", {"command": "git fetch origin && ls -la"}), ("read_file", {"path": "/tmp/x"}),
+         ("kanban_heartbeat", {"task_id": "t_1"}), ("kanban_show", {"task_id": "t_1"}),
          ("mcp__emporia__post", {"text": "x"}), ("terminal", {"command": "python3 -c 'print(1)'"})]
 
 

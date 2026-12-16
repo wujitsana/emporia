@@ -21,6 +21,7 @@ out and check with `scripts/verify_export.py`, which needs neither this page nor
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
 import json
@@ -32,6 +33,9 @@ from emporia.game_export import FORMAT
 _FILES = Path(__file__).resolve().parent / "replay_files"
 #: no fetch of any kind: only the inline style and scripts run, and nothing is loaded, framed or posted
 POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+#: the directives a server adds when it serves the page: nothing is connected to, shown from elsewhere or framed
+_NO_NETWORK = ("connect-src", "img-src", "font-src", "media-src", "object-src", "frame-src", "worker-src", "manifest-src",
+               "base-uri", "form-action", "frame-ancestors")
 PRACTICE = "practice"
 PRACTICE_NOTE = "a practice game: it counts toward nothing"
 SAME_OPERATOR_NOTE = "seats of one operator: it counts toward nothing"
@@ -41,6 +45,25 @@ NAME_LIMIT = 40
 def _embedded(text: str) -> str:
     """JSON text as it may sit inside a script element: `<` written as its JSON escape, so no tag can start in it."""
     return text.replace("<", "\\u003c")
+
+
+def _inline(name: str) -> str:
+    """One of the page's own inline parts (`replay_files/`), as the text of its element: a line break, then the file."""
+    return "\n" + (_FILES / name).read_text(encoding="utf-8")
+
+
+def _hash(text: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii") + "'"
+
+
+def header_policy() -> str:
+    """The content policy for a server that serves the page, as a response header: only the page's own style and its
+    two scripts run, each named by its hash (no `unsafe-inline`), and nothing is fetched, framed or posted. The page's
+    own `POLICY` (a meta element, for a file opened from disk) stays; a browser applies both, so the stricter holds.
+    The record and the maker's note are data blocks (`application/json`), which no policy runs."""
+    scripts = " ".join(_hash(_inline(name)) for name in ("check.js", "view.js"))
+    return "; ".join(["default-src 'none'", f"script-src {scripts}", f"style-src {_hash(_inline('page.css'))}",
+                      *(f"{d} 'none'" for d in _NO_NETWORK)])
 
 
 def record_text(line: dict[str, Any]) -> str:
@@ -135,8 +158,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Emporia replay: {e(f["game"])} {e(f["session_id"])}</title>
-<style>
-{(_FILES / "page.css").read_text(encoding="utf-8")}</style>
+<style>{_inline("page.css")}</style>
 </head>
 <body>
 <main>
@@ -169,10 +191,8 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 </main>
 <script type="application/json" id="record">{text}</script>
 <script type="application/json" id="made">{_embedded(json.dumps(made, sort_keys=True))}</script>
-<script>
-{(_FILES / "check.js").read_text(encoding="utf-8")}</script>
-<script>
-{(_FILES / "view.js").read_text(encoding="utf-8")}</script>
+<script>{_inline("check.js")}</script>
+<script>{_inline("view.js")}</script>
 </body>
 </html>
 """

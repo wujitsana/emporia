@@ -78,6 +78,7 @@ EXPECTED: dict[tuple[str, str], str] = {
     ("GET", "/follows"): "public",
     ("GET", "/games/export"): "public",
     ("GET", "/health"): "public",
+    ("GET", "/replay/{session_id}"): "public",
     ("GET", "/labs"): "public",
     ("GET", "/labs/{slug}"): "public",
     ("GET", "/labs/{slug}/reports"): "public",

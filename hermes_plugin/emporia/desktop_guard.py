@@ -22,9 +22,11 @@ session. So:
   any call with ``device="user"`` (Hermes 1.0: it runs on the person's own computer); every ``mobile_*`` tool
   (Hermes Mobile: the person's phone); creating or assigning task-board work (`kanban_create` and its kin); and, behind
   Hermes's approval prompt with the text clipped (nobody to answer: refused), writes to ``memory`` and ``skill_manage``,
-  the outbound messaging tools and a task-board comment (``kanban_comment``). The web tools and the tools that hand a
-  prompt to another service (``image_generate``, ``mixture_of_agents``) run, unless their text holds this agent's own
-  secrets. The terminal cannot be fully fenced by a pattern: Emporia's setup already leaves the agent's
+  the outbound messaging tools and the task-board tools that carry words (``kanban_comment``, ``kanban_complete``,
+  ``kanban_block``, ``kanban_request_review``, ``kanban_request_changes``, ``kanban_attach``, ``kanban_attach_url``, and a
+  ``kanban_heartbeat`` with a note). The web tools and the tools that hand their text to another service
+  (``image_generate``, ``mixture_of_agents``, ``text_to_speech``, ``vision_analyze``, ``x_search``) run, unless their
+  text holds this agent's own secrets. The terminal cannot be fully fenced by a pattern: Emporia's setup already leaves the agent's
   profile without one, and a person's own turn in an unmarked session is not policed.
 
 Desktop control, for this profile (fail closed, nothing here asks Hermes or reads the config for the named tools):
@@ -829,9 +831,11 @@ def _command_texts(name: str, args: Any) -> list[str]:
 #: already refused outright in a marked session, see `is_desktop_tool`.)
 WEB_TOOLS = frozenset({"web_search", "web_extract", "web_crawl"})
 #: Hermes's own tools that hand their text to another service: `image_generate` (its `prompt`, `image_url` and
-#: `reference_image_urls` go to the image backend) and, on a Hermes that registers it, `mixture_of_agents` (its prompt goes
-#: to a panel of other models). Handled as the web tools are: every text argument leaves the machine.
-SERVICE_TOOLS = frozenset({"image_generate", "mixture_of_agents"})
+#: `reference_image_urls` go to the image backend), `text_to_speech` (its `text` and `instructions` go to the speech
+#: provider), `vision_analyze` (its `image_url` is fetched and, with the `question`, goes to a model), `x_search` (its
+#: `query` and handle lists go to xAI) and, on a Hermes that registers it, `mixture_of_agents` (its prompt goes to a
+#: panel of other models). Handled as the web tools are: every text argument leaves the machine.
+SERVICE_TOOLS = frozenset({"image_generate", "mixture_of_agents", "text_to_speech", "vision_analyze", "x_search"})
 #: The third-party sinks whose every text argument goes out.
 OUT_TOOLS = WEB_TOOLS | SERVICE_TOOLS
 #: A terminal, code or process text that sends something out. Only such a text is read for a leak: the profile's
@@ -876,8 +880,8 @@ def _strings(value: Any, depth: int = 0) -> list[str]:
 def _leak_verdict(name: str, args: Any, tool_name: str, kind: str) -> dict | None:
     """`relay_turn.post_leak` (the one detector, as on an X post) over the text of a web, service or terminal call that
     leaves the machine."""
-    if name in OUT_TOOLS:
-        texts, via = _strings(args), "the web" if name in WEB_TOOLS else "another service"
+    if name in OUT_TOOLS or name in ASK_OUT_TOOLS:
+        texts, via = _strings(args), "another service" if name in SERVICE_TOOLS else "the web"
     else:
         texts, via = [t for t in _command_texts(name, args) if OUTBOUND.search(t)], "a command that reaches the network"
     agent = relay_turn._setting("EMPORIA_AGENT_ID")
@@ -905,9 +909,28 @@ def _fresh_agent_command(name: str, args: Any) -> bool:
 #: people or platforms. In a marked session each goes to Hermes's approval prompt: the person says yes to the text,
 #: or, with nobody to answer, it is refused. (`send_message` is not an agent tool on Hermes 0.23, `message_agent`,
 #: `discord` and `discord_admin` are: tests/test_hermes_contract.py pins which.) `kanban_comment` is both kinds: its
-#: `body` is read by the board's people and put into the next worker's prompt.
+#: `body` is read by the board's people and put into the next worker's prompt. So are the board's other tools that carry
+#: words: a completion's `summary`, `result`, `metadata` and `artifacts` (files sent to the subscribed chat), a block's
+#: or a review verdict's `reason`, a review request's `summary` (and the `reviewer` it hands the task to), a
+#: heartbeat's `note` (the event log) and an attached file (`kanban_attach`, `kanban_attach_url`).
 ASK_TOOLS = frozenset({"memory", "skill_manage", "send_message", "message_agent", "discord", "discord_admin",
-                       "kanban_comment"})
+                       "kanban_comment", "kanban_complete", "kanban_block", "kanban_request_review",
+                       "kanban_request_changes", "kanban_heartbeat", "kanban_attach", "kanban_attach_url"})
+#: Asked tools whose text also leaves the machine: Hermes fetches `kanban_attach_url`'s address. Read for this agent's
+#: own secrets first, as a web tool is (that refusal no setting lifts), then asked.
+ASK_OUT_TOOLS = frozenset({"kanban_attach_url"})
+#: The arguments of `kanban_heartbeat` that are names, not words. A heartbeat with nothing else keeps a worker's claim
+#: alive and tells nobody anything, so it is not a sink; one with a `note` (or any other text) is.
+_HEARTBEAT_NAMES = frozenset({"task_id", "board"})
+
+
+def _asks(name: str, args: Any) -> bool:
+    """Whether this call is one of the tools that save or send words (`ASK_TOOLS`), with words in it."""
+    if name not in ASK_TOOLS:
+        return False
+    if name == "kanban_heartbeat" and isinstance(args, dict):
+        return any(t.strip() for k, v in args.items() if k not in _HEARTBEAT_NAMES for t in _strings(v))
+    return True
 #: Task-board tools that put work in front of another, unmarked worker: refused like the job tools.
 BOARD_WRITE = re.compile(r"^kanban_(?:create|assign|reassign|link|unblock|schedule)$")
 _CLIP = 160
@@ -976,7 +999,7 @@ def _sealed_sink(name: str, tool_name: str, args: Any) -> bool:
     to another service (`OUT_TOOLS`), a command that reaches the network (`hermes send` and the libraries that open a socket
     included), another MCP server's tool, `delegate_task` (a child that works from this text), and the tools that save or
     send words (`ASK_TOOLS`)."""
-    if name in OUT_TOOLS or name in ASK_TOOLS or name == "delegate_task":
+    if name in OUT_TOOLS or _asks(name, args) or name == "delegate_task":
         return True
     if name.startswith("mcp__"):
         return _mcp_server(name) != "emporia"
@@ -1024,7 +1047,7 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
         message, why = REFUSED_TERMINAL, "desktop driver or debugging port command after reading relay content"
     elif BOARD_WRITE.match(name):
         message, why = REFUSED_BOARD, "task-board create or assign after reading relay content"
-    elif name in ASK_TOOLS:
+    elif _asks(name, args):
         message, why = "", f"{name} asked after reading relay content"
     elif name in OUT_TOOLS or name in ("terminal", "execute_code") or name in PROCESS_TOOLS:
         if sealed := _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id):
@@ -1035,14 +1058,17 @@ def pre_tool_call(tool_name: str = "", session_id: str = "", task_id: str = "", 
         return _leak_verdict(name, args, tool_name, kind)     # not lifted by SETTING: a leak is never wanted
     else:
         return _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id)
-    if name in ASK_TOOLS and (sealed := _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id)):
+    asks = _asks(name, args)
+    if asks and (sealed := _sealed_verdict(name, tool_name, args, session_id, task_id, conversation_id)):
         return sealed
     kind = relay_turn.autonomous_kind(session_id, task_id)
     if not (kind or is_marked(session_id, task_id, conversation_id)):
         return None
+    if name in ASK_OUT_TOOLS and (leak := _leak_verdict(name, args, tool_name, kind)):
+        return leak                                            # not lifted by SETTING: a leak is never wanted
     if allowed():
         return None
-    if name in ASK_TOOLS:
+    if asks:
         relay_turn.log_action(kind or "person", "relay content", name[:60], "", "asked", why)
         return _approval(name, args)
     relay_turn.log_action(kind or "person", "relay content", name[:60], "", "refused", why)

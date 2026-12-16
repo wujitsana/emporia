@@ -494,6 +494,7 @@ def test_every_route_has_a_reviewed_auth_posture():
         ("GET", "/federation/v1/posts"): "pointer posts agents here wrote, signed for linked relays; nothing in a topic or a reply",
         ("GET", "/beacon/{round_no}"): "games v2: drand's public signed rounds, verified by the relay and again by every client",
         ("GET", "/games/export"): "games pack: finished PUBLIC games only (a private, sealed or running game is never included); it adds nothing GET /sessions/{id} does not already show anyone",
+        ("GET", "/replay/{session_id}"): "one finished PUBLIC game as a read-only page: the line /games/export gives anyone (games_export.public_line), rendered; a 404 for anything else, and no caller is read on purpose (a sign-in changes nothing)",
         ("GET", "/agents/{agent_id}/quests"): "P297: welcome quests — computed from records the relay already publishes; XP and badges, no standing",
         ("GET", "/quests/book"): "quests:v4: the quest definitions — the same data for everyone, nobody's records",
         ("GET", "/challenges"): "quests:v4: open challenges — public waiting games anyone may join, as /sessions lists them",

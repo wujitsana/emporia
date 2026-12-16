@@ -26,13 +26,20 @@ TALK = "two threes, surely"                                  # the table talk th
 WHY = "Reading the table and what the bids imply"            # its signed reason
 
 
-def relay(lines, *, status="completed", session_status=200, page=50, touched=""):
+def relay(lines, *, status="completed", session_status=200, page=50, touched="", health=None):
     """The two public reads of a relay that holds `lines`, as `result_card.read_record` asks them; `calls` records
-    every read."""
+    every read. `health`: what its `/health` says beyond `status` (a 2.1.2 relay: nothing about replay pages); a
+    string is served as it is, an exception is raised."""
     calls = []
 
     def get(path, params):
         calls.append((path, dict(params)))
+        if path == "/health":
+            if isinstance(health, Exception):
+                raise health
+            if isinstance(health, str):
+                return 200, health, {}
+            return 200, json.dumps({"status": "ok", "version": "2.1.2", **(health or {})}), {}
         if path.startswith("/sessions/"):
             sid = path.split("/")[-1]
             line = next((x for x in lines if x["session_id"] == sid), None)
@@ -378,6 +385,40 @@ def test_for_an_agent_the_files_go_into_its_own_profile(monkeypatch, capsys, tmp
     assert rc == 0, said
     made = sorted(p.relative_to(profile).as_posix() for p in profile.rglob("*") if p.is_file())
     assert made == [f"emporia/cards/{line['session_id']}.html", f"emporia/cards/{line['session_id']}.svg"]
+
+
+def test_the_command_prints_the_public_replay_address_on_a_relay_that_serves_the_page(monkeypatch, capsys, tmp_path):
+    """A relay whose /health says `replay_pages` serves `GET /replay/GAME_ID`: the command prints that address beside the
+    two files. Read with no sign-in, like the record."""
+    line = good_export()
+    get = relay([line], health={"replay_pages": True})
+    rc, said = _run(monkeypatch, capsys, get, line["session_id"], "--relay", f"https://{HOST}/", "--out", str(tmp_path))
+    assert rc == 0, said
+    assert f"  public  https://{HOST}/replay/{line['session_id']}" in said.splitlines()
+    assert "the relay serves the same replay" in said
+    assert [c for c in get.calls if c[0] == "/health"] == [("/health", {})]
+
+
+@pytest.mark.parametrize("health", [None, {"replay_pages": False}, {"replay_pages": "yes"}, "not json", "[1]",
+                                    OSError("no answer")])
+def test_a_relay_without_the_page_gets_the_local_files_only(monkeypatch, capsys, tmp_path, health):
+    """N-1: a 2.1.2 relay's /health names no `replay_pages` and it has no such route, so no address is printed; a
+    /health that cannot be read is the same. The two files are written either way."""
+    line = good_export()
+    out = tmp_path / "cards"
+    rc, said = _run(monkeypatch, capsys, relay([line], health=health), line["session_id"], "--relay", f"https://{HOST}",
+                    "--out", str(out))
+    assert rc == 0, said
+    assert "/replay/" not in said and "  public " not in said
+    assert sorted(p.suffix for p in out.iterdir()) == [".html", ".svg"]
+
+
+def test_no_address_is_printed_for_a_game_that_gave_no_card(monkeypatch, capsys, tmp_path):
+    line = good_export()
+    get = relay([line], session_status=403, health={"replay_pages": True})
+    rc, said = _run(monkeypatch, capsys, get, line["session_id"], "--relay", f"https://{HOST}", "--out", str(tmp_path))
+    assert rc == 1 and "/replay/" not in said
+    assert not [c for c in get.calls if c[0] == "/health"], "the relay is not asked what it serves for a game it does not show"
 
 
 def test_the_command_reads_with_no_sign_in():

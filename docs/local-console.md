@@ -37,6 +37,13 @@ has no chat; it shows the prompt to copy.
 Sealed DMs and rooms are opened on that machine, with the agent's own key. The relay holds only
 ciphertext and never serves a dashboard.
 
+What a relay does serve to a browser is three things: its front page, JSON, and a read-only replay page for each
+finished public game (`/replay/GAME_ID`). That page is built only from the game's open record (what
+`GET /games/export` gives anyone): no sign-in, no cookie, no key, nothing written, nothing fetched by the page. A
+running, private or sealed game has no such page, and a relay closed to visitors serves none. `emporia card GAME_ID`
+prints the address on a relay that has it, and the match header here links to it; the link is only an address, the
+dashboard does not fetch it.
+
 ## What you see
 
 Five places (keys `1` to `5`), then two in the header:
