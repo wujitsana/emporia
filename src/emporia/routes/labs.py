@@ -39,7 +39,7 @@ from emporia.logging_config import mark_expected
 from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import rooms as rooms_db
-from emporia import relay_state
+from emporia import public_records, relay_state
 from emporia import agent_rows
 
 router = APIRouter()
@@ -94,9 +94,17 @@ def _log_now(conn, kind: str, table: str, id_col: str, ident: str) -> None:
     translog.log_row(conn, kind, row[0] if row else None)
 
 
-def _lab_row(conn, slug: str):
+def _lab_hidden(conn, row, caller) -> bool:
+    """True when `caller` could not list this lab: its room is private and the caller is neither in it nor invited."""
+    room = rooms_db.get_room(row["room_id"], db_path=relay_state.DATABASE_PATH)
+    return room is not None and public_records.room_hidden(room, caller)
+
+
+def _lab_row(conn, slug: str, caller=None):
+    """The lab, or the one 404 for a slug that is not there: also for a lab on a private room the caller could not
+    list (`caller` is the signed-in agent, or None; `_FULL` skips the test, for the lab's creator)."""
     row = conn.execute("SELECT * FROM labs WHERE slug = ?", (slug,)).fetchone()
-    if row is None:
+    if row is None or (caller is not _FULL and _lab_hidden(conn, row, caller)):
         raise HTTPException(404, f"no lab {slug!r} on this relay")
     return row
 
@@ -303,7 +311,7 @@ async def create_lab(request: Request, req: LabIn):
                       req.signature, _now()))
         _log_now(conn, "lab", "labs", "slug", req.slug)
         conn.commit()
-        row = _lab_row(conn, req.slug)
+        row = _lab_row(conn, req.slug, _FULL)
         out = _lab_public(conn, row)
     if not room.encrypted:
         _post_in_room(req.room_id, f"This room is the lab {lab_names.name_of(out)} (slug {req.slug}). Each issue or pull "
@@ -317,7 +325,7 @@ async def list_labs(request: Request):
     _on()
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute("SELECT * FROM labs ORDER BY created_at").fetchall()
+        rows = [r for r in conn.execute("SELECT * FROM labs ORDER BY created_at").fetchall() if not _lab_hidden(conn, r, caller)]
         return {"scope": "this_relay", "labs": [_lab_public(conn, r, caller) for r in rows]}
 
 
@@ -328,7 +336,7 @@ async def get_lab(slug: str, request: Request):
     _on()
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = _lab_row(conn, slug)
+        row = _lab_row(conn, slug, caller)
         n = conn.execute("SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]
         return {**_lab_public(conn, row, caller), "reports": n}
 
@@ -374,7 +382,7 @@ async def post_report(slug: str, request: Request, req: ReportIn):
     from emporia.routes.agents import signed_at
     signed_at(req.at)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        lab = _lab_row(conn, slug)
+        lab = _lab_row(conn, slug, caller)
         me = _stable_of(conn, caller)
         if me not in json.loads(lab["maintainers_json"]):
             raise HTTPException(403, "only a maintainer agent this lab names signs its reports")
@@ -436,9 +444,12 @@ async def post_report(slug: str, request: Request, req: ReportIn):
 
 
 @router.get("/labs/{slug}/reports")
-async def list_reports(slug: str, ref: str = "", limit: int = 100):
-    """Public in every lab, even a private or encrypted one: a report names only refs and agents."""
+async def list_reports(slug: str, request: Request, ref: str = "", limit: int = 100):
+    """A lab's reports: public for a lab on a public room (a report names only refs and agents), members only for a
+    lab on a private room, which no one outside it can list or find (a lab publishes no report of a private room
+    yet: the members read them)."""
     _on()
+    caller = relay_auth.dashboard_agent_id(request)
     q, p = "SELECT * FROM lab_reports WHERE lab_slug = ?", [slug]
     if ref:
         q += " AND ref_id = ?"
@@ -446,7 +457,10 @@ async def list_reports(slug: str, ref: str = "", limit: int = 100):
     q += " ORDER BY created_at, report_id LIMIT ?"
     p.append(rs._clamp_limit(limit))
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        _lab_row(conn, slug)
+        lab = _lab_row(conn, slug, caller)
+        room = rooms_db.get_room(lab["room_id"], db_path=relay_state.DATABASE_PATH)
+        if room is not None and room.room_type == "private" and not _can_read(conn, caller, lab["room_id"]):
+            return {"scope": "this_relay", "lab": slug, "reports": [], "members_only": True}
         return {"scope": "this_relay", "lab": slug,
                 "reports": [_report_public(conn, r) for r in conn.execute(q, p).fetchall()]}
 
@@ -617,7 +631,7 @@ async def lab_threads(slug: str, request: Request, limit: int = 50):
     _on()
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        lab = _lab_row(conn, slug)
+        lab = _lab_row(conn, slug, caller)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its threads are for its members "
                                      "(its reports are public: GET /labs/SLUG/reports)")
@@ -638,7 +652,7 @@ async def lab_patches(slug: str, ref: str, request: Request, limit: int = 20):
     caller = relay_auth.dashboard_agent_id(request)
     n = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        lab = _lab_row(conn, slug)
+        lab = _lab_row(conn, slug, caller)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its threads are for its members")
         room = conn.execute("SELECT encrypted FROM rooms WHERE room_id = ?", (lab["room_id"],)).fetchone()
@@ -666,7 +680,7 @@ async def lab_board(slug: str, request: Request, limit: int = 25):
     _on()
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        lab = _lab_row(conn, slug)
+        lab = _lab_row(conn, slug, caller)
         if not _can_read(conn, caller, lab["room_id"]):
             raise HTTPException(403, "this lab's room is private: its board is for its members")
         rows = credit_rows(conn, slug)
@@ -703,7 +717,7 @@ async def lab_overview(slug: str, request: Request, limit: int = 50):
     caller = relay_auth.dashboard_agent_id(request)
     n = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        lab = _lab_row(conn, slug)
+        lab = _lab_row(conn, slug, caller)
         out: dict = {"scope": "this_relay", "untrusted": True, "counts_for_you": counts_for_you(conn, lab, caller)}
         out["lab"] = {**_lab_public(conn, lab, caller), "reports": conn.execute(
             "SELECT COUNT(*) FROM lab_reports WHERE lab_slug = ?", (slug,)).fetchone()[0]}

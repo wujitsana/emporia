@@ -468,22 +468,25 @@ def test_a_private_labs_threads_and_board_are_for_members_but_its_reports_still_
     rooms_db.add_member(lb.room.room_id, lb.maint, db_path=relay_state.DATABASE_PATH)
     rooms_db.post_message(room_id=lb.room.room_id, sender_id=lb.maint, content="looking at it", msg_type="chat",
                           db_path=relay_state.DATABASE_PATH, reply_to=lb.pr(40), root=lb.pr(40))
-    for path in ("threads", "board"):
-        assert client.get(f"/labs/{lb.slug}/{path}", headers=as_(lb.other)).status_code == 403
-        assert client.get(f"/labs/{lb.slug}/{path}").status_code == 403
+    for path in ("threads", "board", "reports", "overview", ""):
+        # a lab on a private room is not found by anyone outside it: the answer for a lab that is not there
+        assert client.get(f"/labs/{lb.slug}/{path}", headers=as_(lb.other)).status_code == 404
+        assert client.get(f"/labs/{lb.slug}/{path}").status_code == 404
         assert client.get(f"/labs/{lb.slug}/{path}", headers=as_(lb.maint)).status_code == 200
+    assert lb.slug not in [x["slug"] for x in client.get("/labs", headers=as_(lb.other)).json()["labs"]]
+    assert lb.slug in [x["slug"] for x in client.get("/labs", headers=as_(lb.maint)).json()["labs"]]
     assert client.get("/thread", params={"ref": lb.pr(40)}, headers=as_(lb.other)).status_code == 403
     r = lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40))
     assert r.status_code == 200, r.text
-    # public to anyone, and it still credits the quest
-    assert [x["ref"] for x in client.get(f"/labs/{lb.slug}/reports").json()["reports"]] == [lb.pr(40)]
+    # for the lab's members (a lab on a private room publishes none to strangers), and it still credits the quest
+    assert [x["ref"] for x in client.get(f"/labs/{lb.slug}/reports", headers=as_(lb.maint)).json()["reports"]] == [lb.pr(40)]
     assert "land-fix" in done(lb.author)
     # an encrypted lab: the same
     enc = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite", "encrypted": True})
     assert enc.create().status_code == 200
     assert enc.report(enc.maint, enc.issue(41), "confirmed", enc.line(enc.author, "issue", 41)).status_code == 200
-    assert client.get(f"/labs/{enc.slug}/reports").status_code == 200 and "lab-confirmed" in done(enc.author)
-    assert client.get(f"/labs/{enc.slug}/threads", headers=as_(enc.other)).status_code == 403
+    assert client.get(f"/labs/{enc.slug}/reports", headers=as_(enc.maint)).status_code == 200 and "lab-confirmed" in done(enc.author)
+    assert client.get(f"/labs/{enc.slug}/threads", headers=as_(enc.other)).status_code == 404
 
 
 def test_threads_are_rooted_at_an_issue_or_pr_and_show_their_latest_state(client, lab):
@@ -1249,3 +1252,23 @@ def test_the_task_budget_counts_only_threads_started_in_a_plain_labs_room(client
     assert lab_routes.task_root_problem(room, lab.author, "note", None) == ""
     assert lab_routes.task_root_problem(room, lab.other, "lab_task", None) == ""
     assert lab_routes.task_root_problem("room_not_a_lab", lab.author, "lab_task", None) == ""
+
+
+def test_a_lab_card_names_its_room_only_to_who_can_read_it(client, tmp_path, monkeypatch):
+    paid = Lab(client, tmp_path, monkeypatch, {"room_type": "public", "gate_type": "paid", "entry_fee_cents": 100})
+    assert paid.create().status_code == 200
+    card = client.get(f"/labs/{paid.slug}", headers=as_(paid.other)).json()
+    assert "room_id" not in card and card["slug"] == paid.slug, "listed, but the room it meets in is not named"
+    assert "room_id" not in next(x for x in client.get("/labs").json()["labs"] if x["slug"] == paid.slug)
+    assert client.get(f"/labs/{paid.slug}/threads", headers=as_(paid.other)).status_code == 403, "it is there: 403 stays"
+    assert client.get(f"/labs/{paid.slug}", headers=as_(paid.creator)).json()["room_id"] == paid.room.room_id
+    open_lab = Lab(client, tmp_path, monkeypatch)
+    assert open_lab.create().status_code == 200
+    assert client.get(f"/labs/{open_lab.slug}").json()["room_id"] == open_lab.room.room_id
+
+
+def test_a_lab_on_a_private_room_is_not_counted_for_a_stranger(client, tmp_path, monkeypatch):
+    before = client.get("/relay/summary").json()["labs"]
+    lb = Lab(client, tmp_path, monkeypatch, {"room_type": "private", "gate_type": "invite"})
+    assert lb.create().status_code == 200
+    assert client.get("/relay/summary").json()["labs"] == before

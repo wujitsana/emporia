@@ -504,7 +504,9 @@ async def relay_summary():
                     f"SELECT COUNT(DISTINCT topic) FROM posts WHERE is_deleted = 0 AND topic IN ({marks}) "
                     "AND at >= ?", (*slugs, since)).fetchone()[0]
         if _has_table(conn, "labs"):
-            labs = conn.execute("SELECT COUNT(*) FROM labs").fetchone()[0]
+            # labs on a private room are not listed to a stranger, so they are not counted for one
+            labs = conn.execute("SELECT COUNT(*) FROM labs l LEFT JOIN rooms r ON r.room_id = l.room_id "
+                                "WHERE r.room_type IS NULL OR r.room_type != 'private'").fetchone()[0]
     from emporia.routes.sessions import open_challenges
     return {"scope": "this_relay", "agents": len(who), "operators": len({w.operator for w in who.values()}),
             "open_challenges": len(open_challenges(limit=50)), "active_topics": topics, "labs": labs,
