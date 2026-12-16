@@ -30,16 +30,22 @@ from typing import Any
 
 from emporia.game_export import FORMAT
 
-_FILES = Path(__file__).resolve().parent / "replay_files"
 #: no fetch of any kind: only the inline style and scripts run, and nothing is loaded, framed or posted
 POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
-#: the directives a server adds when it serves the page: nothing is connected to, shown from elsewhere or framed
-_NO_NETWORK = ("connect-src", "img-src", "font-src", "media-src", "object-src", "frame-src", "worker-src", "manifest-src",
-               "base-uri", "form-action", "frame-ancestors")
+#: the same, for a page that also loads the boards bundle from this relay (a meta policy is the file's fallback only)
+POLICY_BOARD = "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 PRACTICE = "practice"
 PRACTICE_NOTE = "a practice game: it counts toward nothing"
 SAME_OPERATOR_NOTE = "seats of one operator: it counts toward nothing"
 NAME_LIMIT = 40
+
+
+_FILES = Path(__file__).resolve().parent / "replay_files"
+NONE, SELF = "'none'", "'self'"
+#: the directives a server adds when it serves a page: nothing is shown from elsewhere, framed or posted
+NO_NETWORK = ("img-src", "font-src", "media-src", "object-src", "frame-src", "worker-src", "manifest-src",
+              "base-uri", "form-action", "frame-ancestors")
+BOARDS_PATH = "/replay-assets/boards.js"
 
 
 def _embedded(text: str) -> str:
@@ -56,14 +62,35 @@ def _hash(text: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii") + "'"
 
 
-def header_policy() -> str:
-    """The content policy for a server that serves the page, as a response header: only the page's own style and its
-    two scripts run, each named by its hash (no `unsafe-inline`), and nothing is fetched, framed or posted. The page's
-    own `POLICY` (a meta element, for a file opened from disk) stays; a browser applies both, so the stricter holds.
-    The record and the maker's note are data blocks (`application/json`), which no policy runs."""
-    scripts = " ".join(_hash(_inline(name)) for name in ("check.js", "view.js"))
-    return "; ".join(["default-src 'none'", f"script-src {scripts}", f"style-src {_hash(_inline('page.css'))}",
-                      *(f"{d} 'none'" for d in _NO_NETWORK)])
+def boards_js() -> bytes:
+    """The boards bundle exactly as the relay serves it (`public_page.boards_answer`)."""
+    return (_FILES / "boards.js").read_bytes()
+
+
+def boards_sri() -> str:
+    """The bundle's hash, as a content-policy source and as the `integrity` attribute of its script element."""
+    return "sha256-" + base64.b64encode(hashlib.sha256(boards_js()).digest()).decode("ascii")
+
+
+def policy(scripts: tuple[str, ...], *, boards: bool = False, connect_self: bool = False) -> str:
+    """The content policy of a page whose inline scripts are `scripts` (names in `replay_files/`) and whose style is
+    `page.css`: each named by its sha256 (no `unsafe-inline`), nothing framed or posted. With `boards`, also the boards
+    bundle (a served script, named by its hash) and `boards.css`; with `connect_self`, a fetch to this relay only.
+    The record and the data blocks are `application/json`, which no policy runs. The ONE place a policy is built."""
+    sources = [_hash(_inline(n)) for n in scripts]
+    styles = [_hash(_inline("page.css"))]
+    if boards:
+        sources.append(f"'{boards_sri()}'")
+        styles.append(_hash(_inline("boards.css")))
+    return "; ".join(["default-src 'none'", f"script-src {' '.join(sources)}", f"style-src {' '.join(styles)}",
+                      f"connect-src {SELF if connect_self else NONE}", *(f"{d} {NONE}" for d in NO_NETWORK)])
+
+
+def header_policy(*, board: bool = False) -> str:
+    """The replay page's policy as a response header: its scripts (`check.js`, `view.js`; with `board`, the mount
+    script and the boards bundle too). The page's own `POLICY` (a meta element, for a file opened from disk) stays; a
+    browser applies both, so the stricter holds."""
+    return policy(("check.js", "view.js", *(["boards-mount.js"] if board else [])), boards=board)
 
 
 def record_text(line: dict[str, Any]) -> str:
@@ -128,9 +155,12 @@ def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any] | None = None,
-           made_by: str = "", made_at: str = "") -> str:
+           made_by: str = "", made_at: str = "", board: dict[str, Any] | None = None) -> str:
     """The replay page of one public record, as text. `relay_host`: where the record was read (shown, never fetched);
-    `report`: the full checker's answer for this line (`game_export.verify_line`), shown as `made_by`'s word."""
+    `report`: the full checker's answer for this line (`game_export.verify_line`), shown as `made_by`'s word.
+    `board`: a relay's public view of the game (`watch_feed.view`: session, actions, talk), which the page draws as
+    the dashboard's board with a step-through, above the checks. It is not part of the record and the checks never
+    read it; without it (a file `emporia card` writes) the page is the same text as ever and loads nothing."""
     if not isinstance(line, dict) or line.get("format") != FORMAT:
         raise ValueError(f"not an {FORMAT} record")
     text = record_text(line)
@@ -149,16 +179,26 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
         rows.append(("counts", PRACTICE_NOTE))
     elif f["same_operator"]:
         rows.append(("counts", SAME_OPERATOR_NOTE))
+    boards_style = board_html = board_scripts = ""
+    if board is not None:
+        view = {k: board.get(k) for k in ("session", "actions", "talk")}
+        boards_style = f'\n<style>{_inline("boards.css")}</style>'
+        board_html = ('<h2>Board</h2>\n<p class="note">The game as its relay shows it to anyone, drawn by the same boards as the '
+                      'dashboard: step through it here. It is the relay\'s public view, not the record below, and the checks '
+                      'do not read it.</p>\n<div id="board"></div>\n')
+        board_scripts = (f'\n<script type="application/json" id="board-data">{_embedded(json.dumps(view, sort_keys=True, default=str))}</script>'
+                         f'\n<script src="{BOARDS_PATH}" integrity="{boards_sri()}"></script>'
+                         f'\n<script>{_inline("boards-mount.js")}</script>')
     facts_html = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in rows)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="{POLICY}">
+<meta http-equiv="Content-Security-Policy" content="{POLICY_BOARD if board else POLICY}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Emporia replay: {e(f["game"])} {e(f["session_id"])}</title>
-<style>{_inline("page.css")}</style>
+<style>{_inline("page.css")}</style>{boards_style}
 </head>
 <body>
 <main>
@@ -168,7 +208,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <p id="verdict" class="verdict v-unchecked">Not checked yet: this page needs scripts to run its checks. Without them nothing here is checked.</p>
 <dl class="facts"><dt>record sha256</dt><dd><span id="hash">not computed</span> <span id="hash-match" class="note"></span></dd></dl>
 
-<h2>Checked here, offline</h2>
+{board_html}<h2>Checked here, offline</h2>
 <ul id="here" class="fs"></ul>
 <h2>Not checked offline</h2>
 <p class="note">These need more than this file holds. Nothing is hidden: each says why.</p>
@@ -192,7 +232,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <script type="application/json" id="record">{text}</script>
 <script type="application/json" id="made">{_embedded(json.dumps(made, sort_keys=True))}</script>
 <script>{_inline("check.js")}</script>
-<script>{_inline("view.js")}</script>
+<script>{_inline("view.js")}</script>{board_scripts}
 </body>
 </html>
 """

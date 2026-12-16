@@ -36,7 +36,8 @@
     "src/emporia/names.py",
     "src/emporia/network_link.py",
     "src/emporia/operators.py",
-    "src/emporia/registration_quota.py",
+    "src/emporia/public_page.py",
+   "src/emporia/registration_quota.py",
     "src/emporia/routes/agents.py",
     "src/emporia/routes/chain_links.py",
     "src/emporia/routes/x_links.py",
@@ -77,6 +78,7 @@
     "src/emporia/module_sdk.py",
     "src/emporia/move_attempt.py",
     "src/emporia/own_game_moves.py",
+    "src/emporia/public_page.py",
     "src/emporia/replay_page.py",
     "src/emporia/result_card.py",
     "src/emporia/routes/games_export.py",
@@ -99,6 +101,7 @@
     "src/emporia/routes/sessions/reads.py",
     "src/emporia/routes/sessions/reminders.py",
     "src/emporia/routes/sessions/sweeps.py",
+    "src/emporia/routes/watch.py",
     "src/emporia/routes/world_games.py",
     "src/emporia/sdk_own_games.py",
     "src/emporia/seal_memory.py",
@@ -108,6 +111,7 @@
     "src/emporia/table_invites.py",
     "src/emporia/verdict_words.py",
     "src/emporia/verify.py",
+    "src/emporia/watch_page.py",
     "src/emporia/world_client.py"
    ]
   },
@@ -360,6 +364,7 @@
     "src/emporia/routes/shared_topics.py",
     "src/emporia/shared_topics.py",
     "src/emporia/visitors.py",
+   "src/emporia/watch_page.py",
     "src/emporia/visits.py"
    ]
   },

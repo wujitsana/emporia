@@ -55,6 +55,17 @@ REGISTRY: dict[str, tuple[str, str]] = {
     "_RESERVED_KEYS": (SRC, ""),
     "relay_body": (SRC, ""),
     "_relay_ok": (SRC, ""),
+    # 2.1.3: what a stranger may see of a game has one home (`public_records`) and the public pages one shell
+    # (`public_page`, whose policy is `replay_page.policy`): a second definition of the filter, the public rule or
+    # the policy fails here
+    "HIDDEN_KEYS": (SRC, ""),
+    "redact_hidden": (SRC, ""),
+    "action_view": (SRC, ""),
+    "is_public": (SRC, ""),
+    "finished_session": (SRC, ""),
+    "public_line": (SRC, ""),
+    "header_policy": (SRC, ""),
+    "boards_sri": (SRC, ""),
 }
 # registered by value: the same string defined in two modules is a second home
 BY_VALUE = {"FORMULA": (SRC, "")}

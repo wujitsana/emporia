@@ -2308,8 +2308,20 @@ tool `records(kind="export")` and the SDK method `EmporiaAgent.export_games` rea
 `emporia card` writes to a file (`emporia.replay_page`), which replays the moves and re-checks the hashes and
 signatures in the reader's browser. It is served for exactly the games this export lists for a caller who is not signed
 in; any other id, and every id on a relay closed to visitors, is a 404 with no reason. No sign-in is read, no cookie is
-set, nothing is written. Its `Content-Security-Policy` names the page's own style and two scripts by hash and forbids
-every fetch, frame and form. One line of the export:
+set, nothing is written. Its `Content-Security-Policy` names the page's own styles and scripts by hash and forbids
+every fetch, frame and form. The page draws the game's board (the dashboard's own boards, `boards.js`, served at
+`GET /replay-assets/boards.js` and named by hash in the policy) from the relay's public view of the game, with a
+step-through, above the checks.
+
+`GET /watch/{session_id}` serves a public game that is **under way** the same way (2.1.3, additive; `/health` says
+`watch_pages: true`): a page that polls `GET /watch/{session_id}/feed` every few seconds, a JSON public view
+(`emporia:watch-feed:v1`: `session`, `actions`, `talk`, `live`, `finished`, `turn`, `clock`, `replay`) of what a caller
+who is not signed in already reads of a public game, narrowed once more: a sealed move (`commit`, `seal`) has no
+content, and the value of any key named `s`, `nonce`, `commitment`, `sig`, `signature` or `secret` is emptied
+(`emporia.public_records`, the one home of what a stranger may see). A private, sealed or unknown game, and every id on a
+relay closed to visitors, is a 404 with no reason; a finished game's page says so and links its `/replay/` page.
+There is no WebSocket for a public reader; the feed is kept for a few seconds. The front page lists public games under way.
+One line of the export:
 
 | Field | Holds |
 |---|---|

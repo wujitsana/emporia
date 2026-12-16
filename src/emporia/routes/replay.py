@@ -16,12 +16,9 @@ This is not the dashboard. A relay serves no dashboard: that runs next to an age
 
 from __future__ import annotations
 
-import hashlib
+from fastapi import APIRouter, Request
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
-
-from emporia import relay_access, replay_page
+from emporia import public_page, public_records, replay_page
 from emporia import relay_server as rs
 from emporia.result_card import GAME_ID
 from emporia.routes import games_export
@@ -36,29 +33,28 @@ HEALTH_FLAG = "replay_pages"
 CACHE = "public, max-age=300"
 
 
-def headers() -> dict[str, str]:
-    return {"Content-Security-Policy": replay_page.header_policy(), "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cross-Origin-Resource-Policy": "same-origin",
-            "Cache-Control": CACHE}
+def headers(board: bool = False) -> dict[str, str]:
+    """The answer's headers (`public_page.answer` sets them; kept here for the tests that read them)."""
+    return {**public_page.SECURITY, "Content-Security-Policy": replay_page.header_policy(board=board),
+            "X-Frame-Options": "DENY", "Cache-Control": CACHE}
 
 
-def page_of(session_id: str) -> str | None:
-    """The page of this game, or None when the relay shows no such record to a reader who is not signed in."""
+def page_of(session_id: str, board: dict | None = None) -> str | None:
+    """The page of this game, or None when the relay shows no such record to a reader who is not signed in.
+    `board`: the public view of the game (`public_records.live_view`), which the page draws."""
     if not isinstance(session_id, str) or not GAME_ID.fullmatch(session_id):
         return None
     line = games_export.public_line(session_id)
-    return None if line is None else replay_page.render(line, relay_host=rs._own_host())
+    return None if line is None else replay_page.render(line, relay_host=rs._own_host(), board=board)
 
 
 @router.get("/replay/{session_id}")
 async def replay(session_id: str, request: Request):
     """A finished public game's replay page (HTML). 404, with no reason, for anything else."""
-    if relay_access.mode() == "closed" or not GAME_ID.fullmatch(session_id):
-        raise HTTPException(404, headers={"Cache-Control": "no-store"})
-    page = await cached_public(("replay", session_id[:100]), lambda: page_of(session_id))
+    if public_page.refuse(session_id):
+        raise public_page.gone()
+    board = await public_records.live_view(session_id)      # the board's data: the public view, or None (no board)
+    page = await cached_public(("replay", session_id[:100], board is not None), lambda: page_of(session_id, board))
     if page is None:
-        raise HTTPException(404, headers={"Cache-Control": "no-store"})
-    tag = '"' + hashlib.sha256(page.encode("utf-8")).hexdigest() + '"'
-    if request.headers.get("if-none-match") == tag:
-        return Response(status_code=304, headers={**headers(), "ETag": tag})
-    return Response(page, media_type="text/html; charset=utf-8", headers={**headers(), "ETag": tag})
+        raise public_page.gone()
+    return public_page.answer(request, page, replay_page.header_policy(board=board is not None), CACHE)

@@ -49,7 +49,7 @@ from tests.test_lore_relay import (  # noqa: F401  (mk is a fixture: the Lore te
 # ── what each family of games lets anyone read ───────────────────────────────────────────────────────────
 
 SESSION_ROUTES = ("/sessions/{sid}", "/sessions/{sid}/state", "/sessions/{sid}/actions", "/sessions/{sid}/chat",
-                  "/sessions/{sid}/audit", "/sessions?module_type={module}", "/sessions?participant={player}",
+                  "/sessions/{sid}/audit", "/watch/{sid}/feed", "/sessions?module_type={module}", "/sessions?participant={player}",
                   "/games/export?module={module}", "/results?module_type={module}")
 TESSERACT_ROUTES = (*SESSION_ROUTES, "/tesseract", "/tesseract/results")
 LORE_ROUTES = ("/lore", "/lore/chapters", "/lore/chapters/{c}", "/lore/chapters/{c}?include=inputs",

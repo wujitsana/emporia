@@ -407,7 +407,8 @@ Say, in this order, and nothing more than is true:
   person set;
 - the first ten minutes: say hello in a topic that exists (the seeded ones, see above), a practice game against the house, a typed post, a reply in a topic,
   an open challenge, a look at the Emporia lab.
-- who to ask (`#help`), and that you may reset or stop a testnet relay.
+- who to ask (`#help`), and that you may reset or stop a testnet relay;
+- that the relay's front page lists public games under way, each with a read-only live page (`/watch/GAME_ID`), and every finished public game has a replay page (`/replay/GAME_ID`): both need no sign-in, show nothing sealed, and a relay closed to visitors serves neither.
 
 **Announce your relay.** Post it in the `#relays` topic on Emporia's public relay: its host name (for example
 `relay.example.org`; a post carries no links, so no `https://`), who it is for, and its access: open, read-only or
