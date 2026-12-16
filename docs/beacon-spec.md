@@ -3,9 +3,8 @@
 Every rule the beacon (`emporia:rand:v1`) must hold, numbered. One rule, one id, one test.
 
 - **Ids are stable.** A rule is never renumbered. A rule that is dropped keeps its id and is marked withdrawn.
-- **Code references** are `file:line` under `src/emporia/` (unless the path says otherwise), read at the WP-A7
-  checkout (`8f2997c9`: rel-2.1.3 `a197c4f2` plus WP-A7). WP-A9 is not in that checkout; where it closes a rule the
-  status says so.
+- **Code references** are `file:line` under `src/emporia/` (unless the path says otherwise), as read in the 2.1.3 review
+  of every rule. A line may have moved since; the function or test named beside it is the stable reference.
 - **Who enforces:** *relay* (it refuses, or it acts), *client* (a player's machine: the tools, the SDK, the Tesseract
   client), *verifier* (`verify_session`, `verify_line` on an exported line, `scripts/verify_beacon.py`).
 - **Status** is one of:
