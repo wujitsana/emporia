@@ -234,6 +234,10 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
         for fact in result.facts:
             if fact.kind == "key_loader" or fact.kind == "env" and gp.names_key_env(fact.name or ""):
                 out.append(v.found(BLOCK, "keys.read", shown=fact.name))
+            elif fact.kind == "config_key":
+                key = fact.value or UNKNOWN
+                if UNKNOWN in key or config_owner(key):
+                    out.append(_finding("config", "names", "write", None, f"{fact.name}({key!r})"))
             elif fact.kind == "file" and fact.value is not None:
                 has_wild = sw.WILD in fact.value
                 val = sw.Value("unspelled" if has_wild else "spelled", () if has_wild else (fact.value,), (fact.value,) if has_wild else ())

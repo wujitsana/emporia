@@ -82,6 +82,9 @@ _COPIES = ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree", 
 #: Calls that remove or change the file or folder of their first argument.
 _REMOVES = frozenset(("os.remove", "os.unlink", "os.rmdir", "os.removedirs", "shutil.rmtree", "os.mkdir", "os.makedirs", "os.chmod",
                       "os.chown", "os.lchown", "os.truncate", "os.utime", "shutil.chown", "os.chflags", "os.mkfifo"))
+#: Hermes's own writers of config.yaml and of the secrets file, called as functions.
+_CONFIG_WRITERS = frozenset(("save_config", "update_config", "write_config", "remove_config_value"))
+_ENV_WRITERS = frozenset(("save_env_value", "set_env_value", "remove_env_value", "save_env", "write_env"))
 _PATH_READS = {"read_text", "read_bytes", "open", "iterdir", "glob", "rglob", "exists", "stat", "is_file", "is_dir"}
 _PATH_WRITES = {"write_text", "write_bytes", "unlink", "rename", "replace", "symlink_to", "hardlink_to", "touch", "mkdir", "rmdir", "chmod"}
 _PATH_WALKS = {"iterdir", "glob", "rglob"}
@@ -542,6 +545,11 @@ class _Reader:
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write" if writes else "read", line))
         elif full in ("sqlite3.connect", "dbm.open", "shelve.open", "dbm.dumb.open") and args:
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))      # a database is opened to change it
+        elif last in ("set_config_value", "set_config") and args and (self.value(args[0]) or WILD) is not None:
+            self.out.facts.append(Fact("config_key", full or last, self.value(args[0]) or WILD, "write", line))     # one key: its owner decides
+        elif last in _CONFIG_WRITERS or last in _ENV_WRITERS:      # hermes_cli.config.save_config(c): the config (or .env) of the profile
+            home = self.homes.get("HERMES_HOME") or WILD
+            self.out.facts.append(Fact("file", full or last, home.rstrip("/") + ("/.env" if last in _ENV_WRITERS else "/config.yaml"), "write", line))
         elif full in _REMOVES and args:
             self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))
         elif full.startswith("tarfile.") or full.startswith("zipfile."):
