@@ -174,7 +174,7 @@ def test_a_formula_id_has_one_home():
             if len(extra) > 1:
                 bad.append(f"{name} = {value!r} is defined in {extra}")
             for f in allowed:
-                if f not in files and value == "quests:v10":
+                if f not in files and value == "quests:v11":
                     bad.append(f"{name}: {f} no longer repeats {value!r}; delete the ALLOWED_VALUE_DUPS entry")
     assert not bad, "\n".join(bad)
 

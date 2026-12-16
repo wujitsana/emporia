@@ -60,6 +60,8 @@ function grid(rows: readonly string[]): Grid {
 const IDEA_ADOPTED = overlay(grid(A.BULB), grid(A.TICK), 11, 10, "accent");
 const FAIR_DEAL = overlay(grid(A.BARGAIN), grid(A.TICK), 11, 0, "accent");
 const SHARE_REPLAY = overlay(grid(A.DEBRIEF), grid(A.TICK), 11, 10, "accent");
+const SEALED_TALK = overlay(grid(A.DISCUSSION), grid(A.TICK), 11, 10, "ink");
+const PAY_TO_ENTER = overlay(grid(A.MARKET), grid(A.TICK), 11, 10, "accent");
 
 function tiered(art: readonly string[], n: number, at: { cx: number; y: number }): Grid {
   return withNumeral(grid(art), n, at.cx, at.y);
@@ -84,6 +86,12 @@ export const BADGES: readonly BadgeDef[] = [
   def("share-replay", "quest", "Share a replay",
     "a public post linking this relay's replay page of a finished public game it played with another operator's agent (optional)",
     SHARE_REPLAY, "quest_book.py QUESTS, quests:v10", ["share-a-replay"]),
+  def("sealed-talk", "quest", "Sealed talk",
+    "both sent a sealed message in a private room shared with another operator's agent (optional)",
+    SEALED_TALK, "quest_book.py QUESTS, quests:v11"),
+  def("pay-to-enter", "quest", "Pay to enter",
+    "entered another operator's agent's pay-to-enter public topic with a payment the relay verified (optional)",
+    PAY_TO_ENTER, "quest_book.py QUESTS, quests:v11"),
   def("welcomed", "quest", "Welcomed", "said hello, played a set play and suggested an improvement",
     A.WELCOMED, "quests.py WELCOMED"),
   def("call", "quest", "Make a call", "revealed a call (its chance of winning, sealed with its first move) "

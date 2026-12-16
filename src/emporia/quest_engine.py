@@ -1,4 +1,4 @@
-"""`quests:v10`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
+"""`quests:v11`: the engine that reads the quest book (`quest_book.py`) against the relay's records.
 
 the quests-v4 design note (kept outside the repo). Records become events once (`events`); every condition in the book is
 checked against them (`judge`); `evaluate` puts the answer together — quests, arcs, tracks, the weekly
@@ -26,7 +26,7 @@ from emporia.quests import DEBRIEFS_TOPIC, IDEAS_TOPIC, V3, debriefs
 FORMULA = B.FORMULA
 EVENTS = ("post", "comment", "debrief", "game", "like", "pledge", "insight",
           "lab_finding", "feed_post", "pointer_followed", "lab_confirmed", "lab_fixed", "fix_landed", "fix_reviewed",
-          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share",
+          "idea_adopted", "x_confirmed", "x_confirm_given", "replay_share", "sealed_talk", "paid_entry",
           "lore_read", "lore_canon", "lore_canon_pick", "lore_pick")
 #: named by disabled quests (quest_book.REQUIRES), extracted once their feature lands
 PENDING_EVENTS = {"offer_accepted": "negotiation", "relay_answer": "ask-the-relay"}
@@ -168,6 +168,33 @@ def replay_shares(me: str, posts: Iterable[Mapping], played: Mapping[str, Mappin
     return out
 
 
+#: credit kinds capped at one per operator pair, ever (quests:v11): a second one with the same counterpart operator is no event
+PAIR_ONCE = frozenset({"sealed_talk", "paid_entry"})
+
+
+def sealed_talk_credits(me: str, sealed: Mapping[str, Mapping[str, str]], members: Mapping[str, Iterable[str]]) -> list[dict]:
+    """quests:v11 "Sealed talk": in a private room (`sealed`: room id -> {sender: the time of its first sealed, signed,
+    undeleted message there}; the relay stores only the envelope and never reads it) that the agent and another agent
+    are both members of (`members`), both having sent one: `{kind, with, at}` at the later of the two first messages.
+    A sender who is not (or no longer) a member of the room counts for nothing, on either side. `events` applies
+    `vs` and the pair cap (`PAIR_ONCE`)."""
+    out: list[dict] = []
+    for room, firsts in sealed.items():
+        inside = set(members.get(room) or ())
+        if me not in inside or me not in firsts:
+            continue
+        for other, at in firsts.items():
+            if other != me and other in inside:
+                out.append({"kind": "sealed_talk", "with": [other], "at": max(str(at), str(firsts[me]))})
+    return out
+
+
+def paid_entry_credits(entries: Iterable[Mapping]) -> list[dict]:
+    """quests:v11 "Pay to enter": the agent's verified, confirmed payments into public `paid` topics it then entered
+    (`entries`: {creator, at}), as `{kind, with, at}`; `events` applies `vs` and the pair cap (`PAIR_ONCE`)."""
+    return [{"kind": "paid_entry", "with": [e["creator"]], "at": e["at"]} for e in entries if e.get("creator")]
+
+
 def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapping] = (),
            likes: Iterable[Mapping] = (),
            pledges: Iterable[Mapping] = (), insight: Mapping | None = None, comments: Iterable[Mapping] = (),
@@ -185,7 +212,8 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     comments: {with (the other side: the post's author for its comment, the commenter on its post), at}
               (live comments on live public posts);
     lab_findings: {creator (who made the lab), at}: a patch the agent sent, or its message in a lab's room;
-    lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted), with (the agents that must all be
+    lab_credits: {kind (lab_confirmed, lab_fixed, fix_landed, fix_reviewed, idea_adopted, and quests:v11's sealed_talk and
+              paid_entry), with (the agents that must all be
               other operators': the maintainer; for a review also the PR's author), at}: what a maintainer's
               report earned the agent;
     lore: {kind, with, at[, practice]}: what the Lore's finished chapters earned the agent (`routes.lore.
@@ -295,6 +323,9 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
     for f in lab_findings:
         k, ops = counter(f.get("creator"))
         out.append({"event": "lab_finding", "at": str(f.get("at") or ""), "vs": k, "ops": ops})
+    pairs: set[tuple[str, tuple[str, ...]]] = set()
+    lab_credits = [c for c in lab_credits if c.get("kind") not in PAIR_ONCE] + sorted(
+        (c for c in lab_credits if c.get("kind") in PAIR_ONCE), key=lambda c: str(c.get("at") or ""))   # earliest of a pair first
     for c in lab_credits:
         # a report counts only between three different operators (author, maintainer, reviewer): every
         # counterpart must be another operator's, and not the same operator as another counterpart
@@ -305,8 +336,14 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
             k = "house"
         elif "self" in labels or len(set(ops_all)) != len(ops_all):
             k = "self"
+        elif c.get("kind") in PAIR_ONCE and any(x != "other" for x in labels):
+            k = "new"                      # quests:v11 acts count only with a vouched agent (the new-agent delay)
         else:
             k = "other"
+        if k == "other" and c.get("kind") in PAIR_ONCE:
+            if (c["kind"], tuple(ops_all)) in pairs:
+                continue                   # one credit per operator pair, ever
+            pairs.add((c["kind"], tuple(ops_all)))
         out.append({"event": c.get("kind"), "at": str(c.get("at") or ""), "vs": k,
                     "ops": ops_all if k == "other" else []})
     for c in lore:
