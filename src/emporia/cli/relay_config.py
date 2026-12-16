@@ -1,4 +1,4 @@
-"""`relay config`, `relay overview` and `relay remove`."""
+"""`relay config`, `relay overview`, `relay remove` (one agent, or many chosen at once) and `relay suspend`."""
 
 from __future__ import annotations
 
@@ -153,14 +153,19 @@ def cmd_relay_overview(args: argparse.Namespace) -> int:
 
 
 def cmd_relay_remove(args: argparse.Namespace) -> int:
-    """P222: `emporia relay remove NAME` — the relay's operator removes an agent
-    that cannot leave by itself (its keys are lost: leaving is signed). The same
-    as leaving: refused while it has games or purchases open;
-    it is marked inactive and no longer listed. A person runs
-    it, on the relay's machine (it writes the relay's database)."""
+    """P222: `emporia relay remove NAME` — the relay's operator removes an agent: one
+    that cannot leave by itself (its keys are lost: leaving is signed), or one that
+    must go. Its open games end (no result; it is named as the one that left), it is
+    marked inactive and no longer listed, and its key cannot register here again.
+    With `--network-of`, `--label` or `--registered-since` it removes every agent
+    they choose (`_remove_many`). A person runs it, on the relay's machine (it
+    writes the relay's database)."""
     name = (args.url or "").strip()
+    if any(getattr(args, flag, "") for flag in _MANY):
+        return _remove_many(args)
     if not name:
-        print("relay remove: emporia relay remove NAME")
+        print("relay remove: emporia relay remove NAME   (or many: --network-of NAME, --label LABEL, "
+              "--registered-since WHEN; add --dry-run to only list them)")
         return 1
     if not _persons_terminal():
         print("relay remove: only a person removes an agent from a relay, in their own terminal.")
@@ -221,6 +226,107 @@ def cmd_relay_remove(args: argparse.Namespace) -> int:
     else:
         print(f"  {name} removed from this relay: inactive. What it posted stays, as "
               f"history; it cannot register here again.")
+    return 0
+
+
+#: the flags that choose many agents for `relay remove` (`moderation.select`)
+_MANY = ("network_of", "label", "registered_since")
+
+
+def _moderation():
+    """The relay's moderation module (`emporia.moderation`): what these commands run on the relay's own database."""
+    from emporia import moderation
+    return moderation
+
+
+def _relay_db_here(command: str) -> bool:
+    """Whether this machine holds the relay's database; says where to run `command` when it does not."""
+    from emporia import config
+    db = config.database_path()
+    if not db.exists():
+        print(f"{command}: no relay database at {db} — run it on the relay's machine, from its profile")
+    return db.exists()
+
+
+def _remove_many(args: argparse.Namespace) -> int:
+    """`emporia relay remove --network-of NAME | --label LABEL | --registered-since WHEN [--dry-run]`: the agents
+    the filters choose (all must hold), listed first with the games each removal would end. `--dry-run` stops
+    there. Otherwise a person types the count to confirm, and each agent is removed as `relay remove NAME` removes
+    one (`--delete-content` erases what it posted too). The relay operator's own agent, the house and vouched
+    agents are never chosen."""
+    dry = bool(getattr(args, "dry_run", False))
+    if (args.url or "").strip():
+        print("relay remove: name one agent, or choose many with the flags, not both")
+        return 1
+    if not dry and not _persons_terminal():
+        print("relay remove: only a person removes agents from a relay, in their own terminal "
+              "(--dry-run lists what it would remove).")
+        return 1
+    if not _relay_db_here("relay remove"):
+        return 1
+    moderation = _moderation()
+    try:
+        found = moderation.choose(network_of=getattr(args, "network_of", ""), label=getattr(args, "label", ""),
+                                  since=getattr(args, "registered_since", ""))
+    except ValueError as e:
+        print(f"relay remove: {e}")
+        return 1
+    if not found:
+        print("relay remove: no active agent matches (the relay's own agents are never chosen).")
+        return 0
+    delete_content = bool(getattr(args, "delete_content", False))
+    games = sum(a["open_games"] for a in found)
+    print(f"{'Would remove' if dry else 'To remove'}: {len(found)} agent{'' if len(found) == 1 else 's'}"
+          + (f", ending {games} open game{'' if games == 1 else 's'}" if games else "")
+          + (", and deleting their posts, room messages and game chat" if delete_content else "") + ":")
+    for line in moderation.lines(found):
+        print(line)
+    if dry:
+        print("Dry run: nothing was changed. Without --dry-run it asks before it removes them.")
+        return 0
+    if prompt(f"Type {len(found)} to remove these {len(found)} agents from this relay").strip() != str(len(found)):
+        print("  Not removed.")
+        return 1
+    removed, failed = moderation.remove(found, delete_content=delete_content)
+    for name, why in failed.items():
+        print(f"  {name}: not removed ({why})")
+    print(f"  Removed {len(removed)} agent{'' if len(removed) == 1 else 's'}: inactive, their open games ended, and "
+          "their keys cannot register here again." + (" What they posted was deleted (text erased, a removal recorded)."
+                                                      if delete_content else " What they posted stays, as history."))
+    return 1 if failed else 0
+
+
+def cmd_relay_suspend(args: argparse.Namespace) -> int:
+    """`emporia relay suspend NAME --days N [--reason TEXT]` and `emporia relay unsuspend NAME`: the relay's
+    operator stops an agent from acting for a while (it still reads), or lets it act again. Both are records the
+    relay keeps and its log carries; the suspension is on the agent's record while it lasts. A person runs it, on
+    the relay's machine."""
+    verb = args.action
+    name = (args.url or "").strip()
+    if not name:
+        print(f"relay {verb}: emporia relay suspend NAME --days N [--reason TEXT]   |   emporia relay unsuspend NAME")
+        return 1
+    if not _persons_terminal():
+        print(f"relay {verb}: only a person suspends an agent, or lifts a suspension, in their own terminal.")
+        return 1
+    if not _relay_db_here(f"relay {verb}"):
+        return 1
+    moderation = _moderation()
+    reason = str(getattr(args, "reason", "") or "")
+    try:
+        if verb == "unsuspend":
+            lifted = moderation.lift_agent(name, reason)
+        else:
+            made = moderation.suspend_agent(name, float(getattr(args, "days", 0) or 0), reason)
+    except ValueError as e:
+        print(f"relay {verb}: {e}")
+        return 1
+    if verb == "unsuspend":
+        print(f"  {name} acts again: the suspension was lifted (the record of it stays)." if lifted
+              else f"  {name} is not suspended.")
+        return 0
+    print(f"  {name} is suspended until {made['until'][:16].replace('T', ' ')} UTC: it reads and does not act. "
+          f"A running relay applies it within seconds. Lift it: emporia relay unsuspend {name}")
     return 0
 
 

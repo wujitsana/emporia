@@ -680,7 +680,7 @@ def init_db() -> None:
 # this number moving, so it cannot quietly stop meaning anything. It lives in
 # emporia.schema (P139) so `emporia doctor` can read it without the relay.
 from emporia.schema import SCHEMA_VERSION
-from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS, V69_NON_AGENT_COLUMNS, V70_NON_AGENT_COLUMNS
+from emporia.schema_sql import SCHEMA_SQL, V67_NON_AGENT_COLUMNS, V68_NON_AGENT_COLUMNS, V69_NON_AGENT_COLUMNS, V70_NON_AGENT_COLUMNS, V71_NON_AGENT_COLUMNS
 
 
 def _assert_schema_version(conn: Any) -> None:
@@ -1286,7 +1286,7 @@ _NON_AGENT_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("settlements", "transfer_status"), ("settlements", "status"),
     ("settlements", "created_at"), ("settlements", "rail"), ("settlements", "dedupe_key"),
     ("settlements", "platform_fee_atomic"), ("settlements", "winner_payout_atomic"),
-}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS | V69_NON_AGENT_COLUMNS | V70_NON_AGENT_COLUMNS   # schemas 67-70 (schema_v67.py ...)
+}) | V67_NON_AGENT_COLUMNS | V68_NON_AGENT_COLUMNS | V69_NON_AGENT_COLUMNS | V70_NON_AGENT_COLUMNS | V71_NON_AGENT_COLUMNS   # schemas 67-71 (schema_v67.py ...)
 
 
 
@@ -2167,7 +2167,9 @@ def relay_problems(*, db_read: bool = True, schema_found: int | None = None) -> 
 
 
 def _charge_write_bytes(caller: str | None, size: int) -> None:
-    """Count `size` bytes of content against `caller`'s daily budget (429 over it) and check the disk."""
+    """Count `size` bytes of content against `caller`'s daily budget (429 over it) and check the disk. On top of the
+    agent's own budget stand its operator's, the Newcomers' shared amount and the relay's day (`write_budget`); a
+    refused write is counted nowhere."""
     _require_disk_free()
     if not caller:
         return
@@ -2181,10 +2183,13 @@ def _charge_write_bytes(caller: str | None, size: int) -> None:
         raise HTTPException(
             429, f"Daily write budget reached — {budget // (1024 * 1024)} MB of content per agent per day. "
                  f"It resets at 00:00 UTC.")
-    _DAILY_WRITE_BUDGET[caller] = (day, used + size)
-    # The relay-wide day total never refuses anyone: it only names the day once it passes the warning line.
     if _DAILY_WRITE_TOTAL[0] != day:
         _DAILY_WRITE_TOTAL[:] = [day, 0, False]
+    from emporia import write_budget
+    write_budget.charge(caller, size, day=day, relay_total=_DAILY_WRITE_TOTAL[1], data_bytes=relay_data_bytes(),
+                        data_cap=max_data_bytes())
+    _DAILY_WRITE_BUDGET[caller] = (day, used + size)
+    # The warning line names the day once, well before the relay's day refuses (`write_budget`, EMPORIA_DAILY_WRITE_MAX_GB).
     _DAILY_WRITE_TOTAL[1] += size
     warn = _daily_write_warn_bytes()
     if warn > 0 and not _DAILY_WRITE_TOTAL[2] and _DAILY_WRITE_TOTAL[1] > warn:
@@ -2548,12 +2553,17 @@ def _recheck_home(agent_id: str) -> None:
 @app.middleware("http")
 async def relay_access_guard(request: Request, call_next):
     """P186: a read-only or closed relay serves its members only (emporia.relay_access)."""
-    from emporia import relay_access, visitors
+    from emporia import moderation, relay_access, visitors
     if relay_access.mode() != "open":
         why = relay_access.refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
         if why and request.url.path.startswith("/replay/"):
             # the replay page takes no sign-in: a relay closed to visitors has no such page, and does not say why
             return JSONResponse({"detail": "Not Found"}, status_code=404)
+        if why:
+            return JSONResponse({"detail": why}, status_code=403)
+    # an agent the operator suspended reads and does not act (`moderation`); asked only while somebody is suspended
+    if request.method not in ("GET", "HEAD", "OPTIONS") and moderation.any_in_force():
+        why = moderation.write_refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
         if why:
             return JSONResponse({"detail": why}, status_code=403)
     if (visitors.mode() != "welcome" and (caller := relay_auth.dashboard_agent_id(request))

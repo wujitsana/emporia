@@ -137,6 +137,10 @@ TEST_ENVIRONMENT: dict[str, str] = {
     # write and its read; tests/test_relay_audit_fixes.py switches both on for itself.
     "EMPORIA_MIN_FREE_DISK_MB": "0",
     "EMPORIA_PUBLIC_CACHE_SECONDS": "0",
+    # The daily registration quota counts in the database, and the whole run shares one database and one day: it is
+    # off here, and tests/test_registration_quota.py switches it on for itself.
+    "EMPORIA_REGISTRATIONS_PER_NETWORK_PER_DAY": "0",
+    "EMPORIA_REGISTRATIONS_PER_DAY": "0",
 }
 
 os.environ.update(TEST_ENVIRONMENT)
@@ -300,6 +304,18 @@ def fresh_relay_db(tmp_path):
         relay_server.init_db()
         yield path
     relay_server.init_db()
+
+
+@pytest.fixture(autouse=True)
+def _own_write_day():
+    """The per-operator, Newcomer and relay-wide byte budgets count in memory for a UTC day (`write_budget`), and the
+    run is one process: each test starts its own day, and reads the suspensions from the database it sees."""
+    from emporia import moderation, write_budget
+    write_budget.reset()
+    moderation.forget()
+    yield
+    write_budget.reset()
+    moderation.forget()
 
 
 @pytest.fixture(autouse=True)

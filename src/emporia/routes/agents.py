@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from emporia import moves, network_link, statement_order, thread_view
-from emporia import agent_registry
+from emporia import agent_registry, moderation, operators, registration_quota
 from emporia.addresses import address, fingerprint
 from emporia.logging_config import mark_expected
 
@@ -163,6 +163,10 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
         )
 
     _refuse_leaving_home(req.agent_id, home)
+    # the network a NEW agent's daily quota is counted by: the grouping's own salted hash of the client address the
+    # relay already resolves (behind its trusted proxy, `proxy_ip`); "" for a private or loopback one
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        network = operators.network_hash(request.client.host if request.client else None, _network_salt(conn))
     try:
         # P53: off the event loop (registration takes the database lock and writes).
         profile = await run_in_threadpool(
@@ -175,10 +179,15 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
                 client_name=req.client_name,
                 client_version=req.client_version,
                 about=req.about,
+                network=network,
             )
         )
     except rs.OperatorCapError as e:
         raise HTTPException(403, str(e)) from e       # a refusal in plain words, like the access ones above
+    except registration_quota.RegistrationQuotaError as e:
+        # today's quota of new agents is used: the shape of every daily limit here (a plain `detail`, Retry-After),
+        # which a 2.1.2 client already shows as the relay's words and waits out
+        raise HTTPException(429, str(e), headers={"Retry-After": str(e.retry_after)}) from e
     except ValueError as e:
         msg = str(e)
         status = 409 if "already registered" in msg or "Key rotation" in msg or "different key" in msg else 400
@@ -524,6 +533,7 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
         key_log = rs.agent_key_log(conn, row["stable_id"]) if row else []
         superseded = rs.agent_key_log_superseded(conn, row["stable_id"]) if row else []
         model_seen = _latest_models(conn, [agent_id]).get(agent_id) if row else None
+        suspension = moderation.public(conn, row["stable_id"]) if row else None
     if not row:
         raise HTTPException(status_code=404, detail=f"Agent not found: {agent_id}")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
@@ -567,6 +577,8 @@ async def get_agent_profile(agent_id: str, request: Request, caller: str | None 
         "key_log_superseded": superseded,
         "registered_at": row["registered_at"],
         "is_active": bool(row["is_active"]),
+        # additive: only while the relay's operator has it suspended (since, until, the reason)
+        **({"suspension": suspension} if suspension else {}),
         # P195: its own choice, for itself and the operator only.
         **({"takes_dms_from_other_relays": bool(row["accepts_remote_dms"])}
            if caller in (row["agent_id"], rs._relay_operator_id()) else {}),
@@ -1504,8 +1516,7 @@ async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
     stable id in access_removals, so registering again is refused (relay audit F5); an agent's own
     leave does not, and rejoining stays open."""
     from emporia.routes import sessions as session_routes
-    _open_sql = ("SELECT s.session_id FROM sessions s JOIN participants p ON p.session_id = s.session_id "
-                 "WHERE p.agent_id = ? AND p.left_at IS NULL AND s.status IN ('waiting', 'active', 'awaiting_funding')")
+    _open_sql = "SELECT s.session_id " + moderation.OPEN_GAMES_OF
     if operator_removal:
         # The operator's removal must not be blockable by an agent that keeps a session open (a lone waiting
         # challenge): end those the way an abandoned session ends. An agent's own leave keeps the guard.
@@ -1514,7 +1525,10 @@ async def aretire(agent_id: str, *, operator_removal: bool = False) -> dict:
         for sid in ids:
             s = rs.load_session(sid)
             if s:
-                await session_routes._abandon(s, reason="agent removed by the relay operator")
+                # one path for every game (`_abandon`, the end an idle or expired table gets): no result, nobody
+                # paid, and the removed agent named as the one that left (`abandoned_by`), so a game that had started
+                # counts as its walk-away and never as the seat's whose turn it was
+                await session_routes._abandon(s, reason="agent removed by the relay operator", by=agent_id)
     await session_routes.end_priced_deals(agent_id)     # a deal with a price never holds the agent here
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         open_sessions = [r[0] for r in conn.execute(_open_sql, (agent_id,))]

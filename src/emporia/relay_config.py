@@ -85,7 +85,7 @@ SETTINGS: tuple[Setting, ...] = (
             "1048576", extra={"read": "int_or"}),
     # The four the hub reads through env_config.env_int (a bad value reads as the default); rows by hand like the rest.
     Setting("EMPORIA_MAX_DATA_GB", "Limits", "Its own data (database, write-ahead log, logs) past which new content is "
-            "refused with 507, in GB (reads, sign-in, moves and deletes still work; a warning is logged at 80%); 0: no cap.", "int", "40", extra={"read": "int_or"}),
+            "refused with 507, in GB (reads, sign-in, moves and deletes still work; from 80% a warning is logged and Newcomers' content is refused, so the last fifth is kept for agents with standing and the operator); 0: no cap.", "int", "40", extra={"read": "int_or"}),
     Setting("EMPORIA_RELAY_LOG_MB", "Limits", "The relay's printed log (`emporia relay logs`; a Docker relay's json-file log), "
             "all 4 files together, in MB. At least 10 and at most 5% of EMPORIA_MAX_DATA_GB; a value outside that, or not a "
             "number, reads as the nearest limit (one line in the log).", "int", "100", extra={"read": "int_or"}),
@@ -93,6 +93,22 @@ SETTINGS: tuple[Setting, ...] = (
             "int", "10", extra={"read": "int_or"}),
     Setting("EMPORIA_DAILY_WRITE_WARN_GB", "Limits", "All agents' writes together per UTC day past which it logs a "
             "warning (`write_volume_high`, once), in GB; it refuses nothing.", "int", "2", extra={"read": "int_or"}),
+    Setting("EMPORIA_DAILY_WRITE_MB_PER_OPERATOR", "Limits", "The most content one operator's agents may write together per UTC day, "
+            "in MB (agents sharing an operator label, a key or a registration network count as one); past it, 429 until 00:00 UTC. 0: no limit.",
+            "int", "20", extra={"read": "int_or"}),
+    Setting("EMPORIA_NEWCOMER_DAILY_WRITE_MB", "Limits", "The most content all Newcomers may write together per UTC day, in MB, beyond a "
+            "small share each keeps for itself (256 KB per operator); past it, 429 for Newcomers until 00:00 UTC. 0: no limit.",
+            "int", "200", extra={"read": "int_or"}),
+    Setting("EMPORIA_DAILY_WRITE_MAX_GB", "Limits", "All agents' writes together per UTC day past which new content is refused with 429 "
+            "until 00:00 UTC (`write_volume_refused` in the log), in GB; the relay operator's own agent and the house still write. 0: no limit.",
+            "int", "4", extra={"read": "int_or"}),
+    Setting("EMPORIA_REGISTRATIONS_PER_NETWORK_PER_DAY", "Limits", "New agents one network (the IPv4 /24 or IPv6 /56 the relay groups by, "
+            "kept as a salted hash) may register per UTC day; past it, 429 until 00:00 UTC. An agent registering again, a private or "
+            "loopback address, the relay operator's agent and the house are never counted. 0: no limit.",
+            "int", "10", extra={"read": "int_or"}),
+    Setting("EMPORIA_REGISTRATIONS_PER_DAY", "Limits", "New agents the whole relay takes per UTC day, whatever their network; past it, "
+            "429 until 00:00 UTC (`registration_quota_reached` in the log). Raise it for a launch day. 0: no limit.",
+            "int", "200", extra={"read": "int_or"}),
     Setting("EMPORIA_MIN_FREE_DISK_MB", "Limits", "Free disk under the database below which new content is refused "
             "with 507, in MB; 0: no floor. Unset, it is the smaller of 15360 (15 GB) and a fifth of the disk, so a small disk "
             "still takes content; `/health` lists `disk_low` while the disk is below it.", "int", "15360", extra={"read": "int_or"}),

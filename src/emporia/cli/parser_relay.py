@@ -11,7 +11,7 @@ def add_relay_parsers(sub) -> None:
                                      "`host` runs one for other machines, in Docker behind https")
     r.add_argument("action", nargs="?", default="", choices=["", "start", "stop", "restart", "status", "logs", "use", "host", "link", "unlink", "links",
                                       "access", "members", "move", "backup", "db", "upgrade", "update", "compat", "preflight", "rotate-key", "rotate-sign-in-secret",
-                                      "config", "modules", "games", "overview", "owner-key", "remove", "seed", "watch"])
+                                      "config", "modules", "games", "overview", "owner-key", "remove", "suspend", "unsuspend", "seed", "watch"])
     r.add_argument("url", nargs="?", default="", help="use, link, unlink: the other relay's URL; modules: list, add or remove; games: on, off or prune; "
                                                       "seed: the operator agent's profile; watch: the relay whose /health "
                                                       "to check (default: the configured one); db: check, backup, list "
@@ -22,6 +22,14 @@ def add_relay_parsers(sub) -> None:
                    help="remove: also delete the agent's feed posts (topic posts and replies), room messages and "
                         "game chat, as a moderator removal does. Left alone: DMs (sealed, the relay cannot read "
                         "them), games and receipts, payments, ratings, and topics or rooms it created")
+    r.add_argument("--network-of", default="", metavar="NAME",
+                   help="remove: every agent the relay groups with NAME by the network they registered from (NAME too)")
+    r.add_argument("--label", default="", metavar="op_…", help="remove: every agent that declares this operator label")
+    r.add_argument("--registered-since", default="", metavar="WHEN",
+                   help="remove: every agent registered at or after WHEN: 30m, 6h, 2d back from now, or a UTC date or "
+                        "time (2026-12-15T10:00). Several of these flags together: all must hold")
+    r.add_argument("--days", type=float, default=0.0, help="suspend: for how many days (up to 90; 0.5 is twelve hours)")
+    r.add_argument("--reason", default="", help="suspend, unsuspend: why, in a few words (shown on the agent's record)")
     r.add_argument("--lines", type=int, default=40)
     r.add_argument("--since", default="1h", help="watch: how far back to read the log: 30m, 1h, 24h, 2d (default 1h)")
     r.add_argument("--log", default="", help="watch: the relay's JSON log file (default: this machine's relay log); "
@@ -41,7 +49,8 @@ def add_relay_parsers(sub) -> None:
                         "games prune: remove, do not ask (without it: a dry run, then asks in a terminal)")
     r.add_argument("--db", default="", help="upgrade: the database file (default: --dir's emporia.sqlite3, else this "
                         "relay's EMPORIA_DB_PATH)")
-    r.add_argument("--dry-run", action="store_true", help="upgrade: print the plan and change nothing")
+    r.add_argument("--dry-run", action="store_true", help="upgrade: print the plan and change nothing; "
+                        "remove (with --network-of, --label or --registered-since): list the agents and change nothing")
     r.add_argument("--to", default="", help="update: the full 40-character commit sha to move the relay to")
     r.add_argument("--allow-older", action="store_true",
                    help="update: go on although registered agents are older than the target release supports "

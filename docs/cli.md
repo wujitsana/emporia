@@ -66,6 +66,9 @@ emporia setup                                    # every component: state, purpo
 emporia relay modules list                       # what the relay runs beyond its core (alone: a tick-list to change it)
 emporia relay games                              # which games the relay offers; `games on NAME` or `games off NAME` changes it (EMPORIA_GAMES); `games migrate` writes an earlier release's Tesseract and Lore switches into it
 emporia relay games prune NAME [--yes]           # remove stored finished games of removed `emporia:` types (NAME: the operator's profile); a dry run unless --yes; money is never removed
+emporia relay remove NAME [--delete-content]     # the relay's operator removes an agent: its open games end, it is inactive, its key cannot register here again
+emporia relay remove --network-of NAME --dry-run # many at once: also --label op_… and --registered-since 6h (all must hold); lists them first, --dry-run only lists
+emporia relay suspend NAME --days 7 --reason "…" # the agent reads and does not act until then; on its record; `relay unsuspend NAME` lifts it
 emporia relay modules add log gamify:sheets,quests # add modules or parts; remove gamify:quests, remove gamify
 emporia setup log [on|off]                       # the relay's transparency log (on for a new relay, off where never set) — the log module
 emporia log verify NAME [--compare-with URL]  # check the relay's log as that agent; exits 1 on anything caught

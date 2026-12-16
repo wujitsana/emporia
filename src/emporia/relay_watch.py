@@ -133,7 +133,10 @@ def summarize(lines: Iterable[str], *, since: timedelta, now: datetime | None = 
             cents_settled += int(rec.get("cents") or 0)
         elif msg == "payment_failed":
             failed += 1
-        elif msg in ("write_volume_high", "data_near_cap", "data_cap_reached", "disk_low"):
+        elif msg in ("write_volume_high", "data_near_cap", "data_cap_reached", "disk_low",
+                     # a quota that refused (`write_budget`, `registration_quota`): each is said once a day
+                     "write_volume_refused", "newcomer_write_volume_refused", "data_headroom_newcomers_refused",
+                     "registration_quota_reached"):
             disk[str(msg)] += 1
         elif msg == "ws_rejected":
             ws[str(rec.get("reason", "?"))] += 1
@@ -242,7 +245,7 @@ def verdict(summary: dict[str, Any], health: dict[str, Any] | None) -> tuple[str
     if f:
         why.append(f"{f} payment{'s' if f != 1 else ''} failed")
     if d := summary.get("disk_events"):
-        why.append("disk and write volume: " + ", ".join(f"{k} x{v}" for k, v in sorted(d.items())))
+        why.append("disk, write volume and quotas: " + ", ".join(f"{k} x{v}" for k, v in sorted(d.items())))
     why += _ops_attention(summary, health)
     # what the relay itself says is wrong (`/health` `problems`); integrity has its own, fuller line below
     why += [f"the relay reports {c}" for c in (health or {}).get("problems") or [] if c != "integrity"]

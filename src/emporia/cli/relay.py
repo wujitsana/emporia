@@ -31,6 +31,7 @@ Who and what: access members modules games config
 First run: seed
 Agents: use move backup
 Care: db upgrade update watch overview
+Moderate: remove suspend unsuspend
 Keys: owner-key rotate-key rotate-sign-in-secret
 Links: link unlink links
 (emporia relay ACTION --help says more.)"""
@@ -81,6 +82,8 @@ def cmd_relay(args: argparse.Namespace) -> int:
         return cmd_relay_owner_key(args)
     if args.action == "remove":
         return cmd_relay_remove(args)
+    if args.action in ("suspend", "unsuspend"):
+        return cmd_relay_suspend(args)
     if args.action == "seed":
         return cmd_relay_seed(args)
     if args.action == "watch":
@@ -484,7 +487,7 @@ def default_relay(current: str = "", use_env: bool = True) -> str:
 # The modules of this package call each other when a command runs, never while they load, so the
 # imports of the siblings sit here, after every definition (see the package docstring).
 from emporia.cli.doctor import _agent_profiles
-from emporia.cli.relay_config import cmd_relay_config, cmd_relay_overview, cmd_relay_remove
+from emporia.cli.relay_config import cmd_relay_config, cmd_relay_overview, cmd_relay_remove, cmd_relay_suspend
 from emporia.cli.relay_host import cmd_relay_host
 from emporia.cli.relay_lifecycle import cmd_relay_backup, cmd_relay_move, cmd_relay_rotate_key, cmd_relay_rotate_sign_in_secret, cmd_relay_update, cmd_relay_upgrade, _relay_db_path
 from emporia.cli.relay_games import cmd_relay_games
