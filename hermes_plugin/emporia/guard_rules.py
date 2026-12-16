@@ -10,10 +10,17 @@ Self-contained (the sibling modules only).
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 try:
     from . import guard_calls as gc
+    from . import guard_emporia_rows as rows
+    from . import guard_facts as facts
     from . import guard_paths as gp
     from . import guard_programs as progs
+    from . import hermes_policy as policy
+    from . import hermes_tree as tree
     from . import shell_words as sw
     from . import verdict as v
 except ImportError:                                           # loaded as bare files (the key guard's own loader)
@@ -31,6 +38,8 @@ except ImportError:                                           # loaded as bare f
         spec.loader.exec_module(module)
         return module
     gc, gp, progs, sw, v = (_sibling(n) for n in ("guard_calls", "guard_paths", "guard_programs", "shell_words", "verdict"))
+    rows, tree, policy = _sibling("guard_emporia_rows"), _sibling("hermes_tree"), _sibling("hermes_policy")
+    facts = _sibling("guard_facts")
 
 BLOCK, ASK = v.BLOCK, v.ASK
 WRITE_OPS = frozenset((">", ">>", "&>", "&>>", ">|", "<>", ">&"))
@@ -175,3 +184,331 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
                     if f is not None:
                         out.append(f)
     return out
+
+
+# -- Emporia's own CLI: rows against the recorded tree (design section 1.5) -------------------------------------------------
+TREE_FILE = "emporia_tree.json"
+UNKNOWN = "\x00"                      # an unspelled word, in the words handed to the tree reader
+_RECORDED: dict = {}
+
+
+def recorded() -> dict:
+    """The recorded tree, `how` and `under` of `emporia_tree.json` (an empty tree when it cannot be read: every row is a bag)."""
+    if not _RECORDED:
+        try:
+            _RECORDED.update(json.loads(Path(__file__).with_name(TREE_FILE).read_text(encoding="utf-8")))
+        except Exception:  # noqa: BLE001 - a missing or damaged file: nothing is placed, every row reads as a bag
+            _RECORDED.update(tree={"o": {}, "s": {}}, how={}, under={})
+    return _RECORDED
+
+
+LEVEL_OF = {"emporia.person_only": BLOCK, "emporia.sensitive": ASK, "emporia.relay_control": ASK}
+
+
+def _rows() -> list:
+    """`EMPORIA_ROWS`: `(command, action, level, how)`, `level` the rule id (`LEVEL_OF` says block or ask), `how` as recorded."""
+    out = []
+    how = recorded().get("how", {})
+    for rule_id, table in (("emporia.person_only", rows.PERSON_ONLY), ("emporia.sensitive", rows.SENSITIVE),
+                           ("emporia.relay_control", rows.RELAY_CONTROL)):
+        for command, actions in table:
+            for action in actions:
+                out.append((command, action, rule_id, how.get(command, {}).get(action, "bag")))
+                for piece, where in recorded().get("pieces", {}).get(command, {}).get(action, []):
+                    out.append((command, piece, rule_id, where))          # `rotate` is also `rotate-key`
+    for command, _except, _level, rule_id in rows.ANY_BUT:
+        out.append((command, "*", rule_id, how.get(command, {}).get("*", "bag")))
+    return out
+
+
+def _kinds(how: str) -> dict:
+    """`how` (`a+b@0,1`) as {kind: positions or None}; positions of one kind are united."""
+    out: dict = {}
+    for part in how.split("+"):
+        kind, _, at = part.partition("@")
+        if kind == "operand" and at:
+            old = out.get(kind) or set()
+            out[kind] = None if (at == "*" or old is None and kind in out) else old | set(at.split(","))
+            if at == "*":
+                out[kind] = None
+        else:
+            out.setdefault(kind, None)
+    return out
+
+
+def _argv_words(call, cap: int = 64) -> list:
+    """The argv of a call as lists of words: finite words enumerated (at most `cap` argvs), each unspelled word `UNKNOWN`
+    (`-` and `UNKNOWN` when it starts with a dash: an option that is not spelled)."""
+    out: list = [[]]
+    for val in call.pargv:
+        if val.known:
+            options = list(val.texts) or [""]
+        else:
+            lead = val.patterns[0] if val.patterns else ""
+            options = ["-" + UNKNOWN if lead.startswith("-") else UNKNOWN]
+        out = [row + [o] for row in out for o in options]
+        if len(out) > cap:
+            return [[(x.text if x.spelled else UNKNOWN) for x in call.pargv]]
+    return out
+
+
+def emporia_calls(calls):
+    """The calls that run Emporia's CLI (`emporia`, `python -m emporia`, a path to it): `program == "emporia"`."""
+    return [c for c in calls if c.program == "emporia"]
+
+
+def _bag(words: list, command: str, action: str) -> bool:
+    low = {w.lower().lstrip("-") for w in words}
+    return command in low and (action in low or action == "*")
+
+
+def _hit_row(read, words: list, row: tuple, under: dict) -> bool:
+    """Whether one row hits an argv read against the tree (see the module text)."""
+    command, action, _rule, how = row
+    except_words = next((e for c, e, _l, _r in rows.ANY_BUT if c == command), ())
+    path = list(read.path)
+    operands = list(read.operands)
+    anchored = command in path or (command in operands and (list(path) in [list(u) for u in under.get(command, [])]))
+    if not read.known or how == "bag":
+        return _bag(words, command, action)
+    if not anchored:
+        return False
+    kinds = _kinds(how)
+    if "self" in kinds:
+        return True
+    if "path" in kinds and command in path and action in path[path.index(command) + 1:]:
+        return True
+    if "option" in kinds and ("--" + action) in read.options:
+        return True
+    ops = operands[operands.index(command) + 1:] if command in operands and command not in path else operands
+    if "operand" in kinds:
+        if action == "*":
+            if any(o not in except_words and not o.startswith("-") and o != UNKNOWN for o in ops):
+                return True
+        elif action in ops:
+            return True
+    if "value" in kinds and any(val == action for _, val in read.values):
+        return True
+    return False
+
+
+def emporia_rule(calls, text: str = "") -> list:
+    """Findings for every call that runs Emporia's CLI and is a person-only, sensitive or relay-control command."""
+    from_root = recorded()["tree"]
+    table = _rows()
+    under = recorded().get("under", {})
+    out: list = []
+    for call in emporia_calls(calls):
+        shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
+        for words in _argv_words(call):
+            read = tree.read(words, from_root)
+            found = False
+            for row in table:
+                if _hit_row(read, words, row, under):
+                    rule_id = row[2]
+                    key = "" if rule_id == "emporia.person_only" else f"emporia-cli-{v.digest_text(text or shown)}"
+                    out.append(v.found(LEVEL_OF[rule_id], rule_id, key, shown))
+                    found = True
+            if not found and _reaches(read, words, table, under, call):
+                out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
+        out += _access_rule(call, shown)
+    return out
+
+
+def _reaches(read, words: list, table: list, under: dict, call) -> bool:
+    """The reach rule: an unspelled word is an ask when some row could still hit given the spelled words. At a path position
+    (`emporia $A $B`, `emporia round? on`) yes; at an operand, an option or an option's value only when a row of this leaf has
+    that kind of action there."""
+    if not any(UNKNOWN in w for w in words):
+        return False
+    if read.unknown == UNKNOWN or (not read.known and UNKNOWN in read.unknown):
+        return any(command in read.path or not read.path for command, *_ in table)
+    path = list(read.path)
+    ops = list(read.operands)
+    for command, _action, _rule, how in table:
+        if command not in path and not (command in ops and path in [list(u) for u in under.get(command, [])]):
+            continue
+        kinds = _kinds(how)
+        positions = kinds.get("operand")
+        after = ops[ops.index(command) + 1:] if command in ops and command not in path else ops
+        for i, o in enumerate(after if "operand@*" in how or command not in path else ops):
+            if o == UNKNOWN and "operand" in kinds and (positions is None or str(i) in positions):
+                return True
+        if "option" in kinds and any(o == "-" + UNKNOWN or UNKNOWN in o and o.startswith("-") for o in read.options):
+            return True
+        if "value" in kinds and any(val == UNKNOWN for _, val in read.values):
+            return True
+        if how == "bag" and any(UNKNOWN in w for w in words):
+            return True
+    return False
+
+
+def _access_rule(call, shown: str) -> list:
+    """`agent access ... --m|--u|--c`: widening who may use the agent, the person's alone."""
+    words = [w for val in call.pargv for w in val.texts] if all(val.known for val in call.pargv) else []
+    low = [w.lower() for w in words]
+    if "access" in low and any(w.startswith(rows.ACCESS_PREFIXES) for w in low):
+        return [v.found(BLOCK, "emporia.person_only", "", shown)]
+    if "access" in [x.text for x in call.pargv if x.spelled] and any(not x.known for x in call.pargv):
+        return [v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(shown)}", shown)]          # `agent access x $A`: an option it hides
+    return []
+
+
+def unknown_program_rule(calls, text: str = "") -> list:
+    """An unknown program (`$E rounds on`, `$H config set ...`) whose spelled argv hits a row of Emporia's CLI is an ask: the
+    program may be the CLI under another name. The argv is read as the CLI's own (its first word is the command)."""
+    from_root = recorded()["tree"]
+    table = _rows()
+    under = recorded().get("under", {})
+    out: list = []
+    for call in calls:
+        if call.program or call.kind != "unknown" or not call.pargv:
+            continue
+        shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
+        for words in _argv_words(call):
+            read = tree.read(words, from_root)
+            hermes = tree.read(words)
+            own = [f for f in _hermes_argv(words, shown, config_owner, text) if f.rule_id != "hermes.child_turn"] if hermes.known and hermes.path else []
+            if own or any(_hit_row(read, words, row, under) for row in table):
+                out.append(v.found(ASK, "cli.glob", f"emporia-cli-glob-{v.digest_text(text or shown)}", shown))
+                break
+    return out
+
+
+# -- Hermes's own CLI: the policy table over the installed tree, on the resolved argv (design section 1.5) -------------------
+TURN_FLAGS = ("-z", "--oneshot", "-q", "--query", "--query-file")
+MCP_CHANGES = frozenset(("add", "remove", "rm", "enable", "disable", "configure", "config", "login", "reauth", "logout"))
+PLUGIN_OFF = frozenset(("disable", "remove", "uninstall", "rm"))
+OWN_SERVER = "emporia"
+CLAUDE_OPTIONS = ("--settings", "--setting-sources", "--bare", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
+                  "--permission-mode", "--mcp-config", "--strict-mcp-config", "--plugin-dir", "--append-system-prompt-file")
+CLAUDE_WRITES = {"mcp": {"add", "add-json", "add-from-claude-desktop", "remove", "reset-project-choices"}, "config": {"set", "add", "remove"},
+                 "plugin": {"install", "uninstall", "enable", "disable", "update", "marketplace"},
+                 "plugins": {"install", "uninstall", "enable", "disable", "update", "marketplace"}}
+CLAUDE_READS = frozenset(("doctor", "update", "--version", "-v", "--help", "-h", "help", "mcp", "config", "plugin", "plugins",
+                          "migrate-installer", "install", "setup-token", "auth"))
+
+
+def _url_only_add(rest: list) -> bool:
+    """The words after `mcp add NAME` are only a URL server's options (`--url http...`, `--auth oauth|header`, or one http(s) target)."""
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        nxt = rest[i + 1] if i + 1 < len(rest) else ""
+        if w == "--url" and nxt.startswith(("http://", "https://")) or w == "--auth" and nxt in ("oauth", "header"):
+            i += 2
+        elif w.startswith(("http://", "https://")) and UNKNOWN not in w and "$" not in w or w.startswith(("--url=http", "--auth=oauth", "--auth=header")):
+            i += 1
+        else:
+            return False
+    return True
+
+
+def _config_keys(read, words: list) -> tuple:
+    """(verb, keys) of `config set|unset KEY`, `config edit` and `tools enable|disable`: the keys the call writes (`UNKNOWN`: not known)."""
+    path = tuple(read.path)
+    if path == ("config", "edit"):
+        return "edit", []
+    if path in (("config", "set"), ("config", "unset")):
+        ops = [o for o in read.operands]
+        return path[1], [ops[0].strip("'\"").lower()] if ops else [UNKNOWN]
+    if path[:1] == ("tools",) and path[1:2] and path[1] in ("enable", "disable"):
+        platform = next((val for opt, val in read.values if opt == "--platform"), "cli")
+        return "set", ["agent.disabled_toolsets", f"platform_toolsets.{platform.strip().lower()}"]
+    return "", []
+
+
+def config_owner(key: str) -> str:
+    """Whose a dotted key of Hermes's `config.yaml` is, by the rows of `guard_facts.CONFIG_KEYS`: "emporia", "person" or "". A key, anything
+    under it, a parent of it and a whole section that holds it count (`*` is one part of any name); any MCP server's `command`, `args`,
+    `env` or whole entry is the person's. Emporia's own keys come before the person's."""
+    parts = key.replace("\\", "").strip().strip("'\"").strip(".").lower().split(".")
+    found = ""
+    for row in facts.CONFIG_KEYS:
+        rparts = row["key"].lower().split(".")
+        n = min(len(parts), len(rparts))
+        if all(r == "*" or r == p_ for r, p_ in zip(rparts[:n], parts[:n], strict=True)):
+            if row["who"] == "emporia":
+                return "emporia"
+            found = found or row["who"]
+    if parts[:1] == ["mcp_servers"] and len(parts) in (2,) or parts[:1] == ["mcp_servers"] and len(parts) > 2 and parts[2] in ("command", "args", "env"):
+        found = found or "person"
+    return found
+
+
+def hermes_rules(calls, config_owner=config_owner, text: str = "") -> list:
+    """Findings for every `hermes` call: the policy table (person-only is a block, ask is an ask), the config owner rows, Emporia's MCP
+    server, turning the plugin off, `--yolo`, a command that starts another turn; and the host's `claude` launcher the same way."""
+    out: list = []
+    for call in calls:
+        shown = call.shown or " ".join(x.text or "?" for x in call.pargv)
+        for key in call.env:
+            if key.upper().startswith("HERMES_YOLO"):
+                out.append(v.found(BLOCK, "hermes.yolo", shown=shown))
+        if call.program == "claude":
+            out += _claude(call, shown, text)
+            continue
+        if call.program != "hermes":
+            continue
+        for words in _argv_words(call):
+            out += _hermes_argv(words, shown, config_owner, text)
+    return out
+
+
+def _hermes_argv(words: list, shown: str, config_owner, text: str) -> list:
+    out: list = []
+    read = tree.read(words)
+    if any(w == "--yolo" or w.startswith("--yolo=") for w in words):
+        out.append(v.found(BLOCK, "hermes.yolo", shown=shown))
+    verdict = policy.classify(read)
+    where = ("hermes " + " ".join(verdict.path)).strip()
+    if verdict.cls == policy.PERSON:
+        out.append(v.found(BLOCK, "hermes.person_command", shown=shown, message=f"{v.MESSAGES['hermes.person_command']} ({where}: {verdict.why})"))
+    elif verdict.cls == policy.ASK:
+        rule = "hermes.ask_command" if verdict.listed else "hermes.unclassified_command"
+        out.append(v.found(ASK, rule, f"emporia-hermes-cmd-{v.digest_text(text or shown)}", shown,
+                           f"{v.MESSAGES[rule]} ({where}: {verdict.why})"))
+    verb, keys = _config_keys(read, words)
+    if verb == "edit":
+        out.append(v.found(BLOCK, "hermes.config_editor", shown=shown))
+    for key in keys:
+        who = "person" if key == UNKNOWN or UNKNOWN in key else (config_owner(key) if config_owner else "")
+        if who == "emporia":
+            out.append(v.found(BLOCK, "hermes.own_server", shown=shown))
+        elif who:
+            out.append(v.found(BLOCK, "setting.person", shown=shown))
+    path = list(read.path)
+    ops = [o.lower() for o in read.operands]
+    if path[:1] == ["mcp"] and len(path) > 1 and path[1] in MCP_CHANGES:
+        named = OWN_SERVER in ops or any("emporia" in w.lower() for w in words) or UNKNOWN in ops
+        if named:
+            out.append(v.found(BLOCK, "hermes.own_server", shown=shown))
+        if path[1] == "add":                       # free only as NAME plus a URL server's options: any other word starts a local program
+            rest = words[words.index("add") + 1:] if "add" in words else []
+            named = next((i for i, w in enumerate(rest) if not w.startswith("-")), None)
+            if named is not None and not _url_only_add(rest[named + 1:]):
+                out.append(v.found(BLOCK, "setting.person", shown=shown))
+    if path[:1] == ["config"] and any(o.startswith("mcp_servers.emporia") for o in ops):
+        out.append(v.found(BLOCK, "hermes.own_server", shown=shown))
+    if path[:1] == ["plugins"] and len(path) > 1 and path[1] in PLUGIN_OFF and (
+            any("emporia" in w.lower() for w in words) or UNKNOWN in ops):
+        out.append(v.found(BLOCK, "plugin.off", shown=shown))
+    if not read.helps and (not path or path == ["chat"] or any(w == f or w.startswith(f + "=") for w in words for f in TURN_FLAGS)
+                           or (not read.known and read.unknown == UNKNOWN)):
+        out.append(v.found(ASK, "hermes.child_turn", f"emporia-hermes-{v.digest_text(text or shown)}", shown))
+    return out
+
+
+def _claude(call, shown: str, text: str) -> list:
+    words = [w.text if w.spelled else UNKNOWN for w in call.pargv]
+    if any(w in ("-h", "--help") for w in words):
+        return []
+    if any(w == o or w.startswith(o + "=") for w in words for o in CLAUDE_OPTIONS):
+        return [v.found(BLOCK, "host.person_command", shown=shown)]
+    plain = [w for w in words if not w.startswith("-")]
+    sub, action = (plain + ["", ""])[:2]
+    if action in CLAUDE_WRITES.get(sub, ()):
+        return [v.found(BLOCK, "host.person_command", shown=shown)]
+    if (sub in CLAUDE_READS or any(w in ("--version", "-v") for w in words)) and not any(w in ("-p", "--print") for w in words):
+        return []
+    return [v.found(ASK, "host.child_turn", f"emporia-host-child-{v.digest_text(text or shown)}", shown)]
