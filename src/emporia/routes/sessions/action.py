@@ -177,7 +177,7 @@ def _signed_by_claimed(s: dict[str, Any], session_id: str, req: rs.SubmitActionR
                                         s["step_number"], say=req.say, model_commit=req.model_commit,
                                         say_tags=req.say_tags)
         return bool(agent_registry.AGENT_REGISTRY.verify_signature(req.agent_id, payload, req.signature))
-    except Exception:    # a malformed body is judged by the checks below; here it is simply not proven
+    except Exception:    # noqa: BLE001  a malformed body is judged by the checks below; here it is simply not proven
         return False
 
 
