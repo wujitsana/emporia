@@ -541,8 +541,9 @@ export interface AgoraTopic {
   public_url?: string;
   creator_id: string;
   created_at: string;
-  post_count: number;
-  subscriber_count: number;
+  /** null on a paid topic's row for one who has not paid: a listing shows no activity (2.1.3). */
+  post_count: number | null;
+  subscriber_count: number | null;
   flair_options: string[];
   viewer_role?: string | null;
   /** The relay that holds the topic, and whether its posts are sealed to its members. */

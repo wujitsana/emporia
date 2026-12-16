@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 
-from emporia import relay_auth
+from emporia import public_records, relay_auth
 from emporia import agent_registry
 from emporia import relay_server as rs
 from emporia import compat, game_settings, table_invites, turn_witness
@@ -61,6 +61,10 @@ async def join_session(session_id: str, req: rs.JoinSessionRequest, request: Req
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
+    # a game this agent could not list is not found, unless it is still waiting for a player: holding its (random) id
+    # is like holding an invite, and the join is how one takes the open seat (the plain read says 403, as 2.1.2 did)
+    if s["status"] != "waiting" and (refusal := public_records.session_refusal(s, req.agent_id)):
+        raise refusal
     # P272: the joining agent signs its join. Kept with the participant row (and
     # so in the log).
     if not req.signature or not req.at:

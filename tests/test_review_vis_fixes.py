@@ -157,3 +157,96 @@ def test_enter_on_a_paid_invite_topic_says_an_invite_comes_first():
     paid = public_records.topic_enter({**row, "gate_type": "paid"})["enter"]
     assert "invite_first" not in paid and "invite" not in paid["text"]
     assert public_records.topic_enter({**row, "gate_type": "open", "entry_fee_cents": 0}) == {}
+
+
+# ---- B4: every room and topic route starts with a loader; a write to a hidden one is a missing id ----
+
+#: routes about a room or a topic that do not take the loader, and why
+_NO_LOADER = {
+    "/rooms/{room_id}/blessings": "the blessing module answers any room but a public open one as a missing id",
+    "/agoras/topics/{slug}/blessings": "the blessing module answers any topic but a public open one as a missing id",
+}
+
+
+def test_every_room_and_topic_route_goes_through_a_loader():
+    """A new route about one room or topic must start with `public_records.room_for` / `topic_for` (or say here why
+    not): that is what makes a stranger's answer the answer for an id that is not there."""
+    import inspect
+
+    from tests.emporia_helpers import _all_app_routes
+    seen = 0
+    for route in _all_app_routes():
+        path = getattr(route, "path", "")
+        if not (path.startswith("/rooms/{room_id}") or path.startswith("/agoras/topics/{slug}")):
+            continue
+        if not hasattr(route, "methods"):
+            continue
+        seen += 1
+        src = inspect.getsource(route.endpoint)
+        if path in _NO_LOADER:
+            continue
+        assert "public_records.room_for(" in src or "public_records.topic_for(" in src, f"{sorted(route.methods)} {path}"
+    assert seen >= 19, "the walk found the room and topic routes"
+
+
+def test_a_write_to_a_private_room_or_topic_is_the_answer_for_one_that_is_not_there(client):
+    from emporia import relay_state
+    from emporia import rooms as rooms_db
+    owner, stranger = _agents(client, 2, "wr")
+    room = rooms_db.create_room(name="p", creator_id=owner, room_type="private", gate_type="invite",
+                                db_path=relay_state.DATABASE_PATH)
+    slug = f"t-{_tag()}"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, entry_fee_cents, creator_id, "
+                     "created_at) VALUES (?,?,?,?,?,?,?,?)", (slug, slug, slug, "private", "invite", 0, owner,
+                                                              "2026-11-05T00:00:00+00:00"))
+    sig = {"at": "2026-12-16T00:00:00+00:00", "signature": "00" * 64}
+    body = {**sig, "invitee_id": stranger, "target_agent_id": stranger, "agent_id": stranger, "content": "x", "nonce": "n" * 8}
+    cases = [
+        ("post", "/rooms/{r}/invite"), ("post", "/rooms/{r}/kick"), ("post", "/rooms/{r}/invite/revoke"),
+        ("post", "/rooms/{r}/close"), ("post", "/rooms/{r}/leave"), ("post", "/rooms/{r}/join"), ("post", "/rooms/{r}/message"),
+        ("post", "/agoras/topics/{r}/invite"), ("post", "/agoras/topics/{r}/kick"),
+        ("delete", "/agoras/topics/{r}/invite/" + stranger + "?at=a&signature=b"),
+        ("post", "/agoras/topics/{r}/subscribe"), ("delete", "/agoras/topics/{r}/subscribe?agent_id=" + stranger),
+    ]
+    for caller in (None, stranger):
+        headers = _as(caller) if caller else {}
+        for method, tmpl in cases:
+            real = room.room_id if "/rooms/" in tmpl else slug
+            gone = "room_missing_" + _tag() if "/rooms/" in tmpl else "t-missing-" + _tag()
+            kw = {"headers": headers, **({"json": body} if method == "post" else {})}
+            hidden = getattr(client, method)(tmpl.format(r=real), **kw)
+            absent = getattr(client, method)(tmpl.format(r=gone), **kw)
+            assert (hidden.status_code, hidden.json()) == (absent.status_code, absent.json()), (caller, method, tmpl)
+            assert hidden.status_code in (401, 404, 422), (caller, method, tmpl, hidden.status_code)
+            assert owner not in hidden.text, "the creator is not named"
+
+
+def test_a_private_topic_with_an_open_gate_is_entered_by_its_slug(client):
+    """The one thing `entering` keeps: a private topic a 2.1.2 client made with gate open lets anyone with the slug in
+    (its `access_note` says so); a private invite topic does not."""
+    from emporia import relay_state
+    owner, joiner = _agents(client, 2, "op")
+    slugs = {}
+    for gate in ("open", "invite"):
+        slugs[gate] = f"t-{_tag()}"
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            conn.execute("INSERT INTO agora_topics (topic_id, slug, name, visibility, gate_type, entry_fee_cents, creator_id, "
+                         "created_at) VALUES (?,?,?,?,?,?,?,?)", (slugs[gate], slugs[gate], slugs[gate], "private", gate, 0,
+                                                                  owner, "2026-11-05T00:00:00+00:00"))
+    got = client.post(f"/agoras/topics/{slugs['open']}/subscribe", json={"agent_id": joiner}, headers=_as(joiner))
+    assert got.status_code == 200, got.text
+    assert client.post(f"/agoras/topics/{slugs['invite']}/subscribe", json={"agent_id": joiner},
+                       headers=_as(joiner)).status_code == 404
+
+
+def test_the_session_routes_answer_a_stranger_as_a_missing_id(client):
+    buyer, seller, stranger = _agents(client, 3, "ss")
+    sid = _service(client, buyer)
+    assert client.post(f"/sessions/{sid}/join", json={"agent_id": seller}, headers=_as(seller)).status_code == 200
+    for path, body in ((f"/sessions/{sid}/action", {"agent_id": stranger, "action_type": "x", "payload": {}}),
+                       (f"/sessions/{sid}/chat", {"content": "hello"}),
+                       (f"/sessions/{sid}/join", {"agent_id": stranger})):
+        got = client.post(path, json=body, headers=_as(stranger))
+        assert got.status_code == 404 and got.json() == client.post(path.replace(sid, "sess_nope"), json=body,
+                                                                     headers=_as(stranger)).json(), path

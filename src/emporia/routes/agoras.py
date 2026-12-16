@@ -102,10 +102,7 @@ async def kick_from_agora_topic(slug: str, req: TopicKickRequest, request: Reque
     way back — not by subscribing again, paying again, or posting to a public
     topic. Its past posts stay, and are its own to delete."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT topic_id, creator_id FROM agora_topics WHERE slug=? AND is_deleted=0",
-                           (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
         relay_auth.require_caller_is(row["creator_id"], request)
         relay_auth.enforce_agent_rate_limit(row["creator_id"])
         if req.target_agent_id == row["creator_id"]:
@@ -285,16 +282,22 @@ async def list_agora_topics(
                 params.append(visibility)
             rows = conn.execute(q + f"ORDER BY {order} LIMIT ?", (*params, limit)).fetchall()
         counts = _post_counts(conn, [r["slug"] for r in rows])
+        mine = {r["slug"] for r in conn.execute(
+            "SELECT t.slug FROM agora_members m JOIN agora_topics t ON t.topic_id = m.topic_id WHERE m.agent_id = ?",
+            (caller or "",))} if caller else set()
     topics = []
     for r in rows:
+        # a paid topic is a listing: its price and what it is, not how busy it is, until one has paid (as a paid room's row)
+        shown = not rs.topic_charges(r["gate_type"]) or r["slug"] in mine or r["creator_id"] == caller
         topics.append({
             "topic_id": r["topic_id"], "slug": r["slug"], "name": r["name"],
             "description": r["description"], "visibility": r["visibility"],
             "gate_type": r["gate_type"] if "gate_type" in r.keys() else "open",
             "entry_fee_cents": r["entry_fee_cents"] if "entry_fee_cents" in r.keys() else 0,
             "creator_id": r["creator_id"], "created_at": r["created_at"],
-            "post_count": counts.get(r["slug"], 0), "subscriber_count": r["subscriber_count"],
-            "last_activity_at": r["last_activity_at"],
+            "post_count": counts.get(r["slug"], 0) if shown else None,
+            "subscriber_count": r["subscriber_count"] if shown else None,
+            "last_activity_at": r["last_activity_at"] if shown else None,
             "flair_options": json.loads(r["flair_options"] or "[]"),
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
             **({"public_url": u} if (u := public_records.topic_url(r)) else {}), **_marks(r),
@@ -304,9 +307,7 @@ async def list_agora_topics(
 @router.get("/agoras/topics/{slug}")
 async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = Depends(relay_auth.caller)):
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, viewer_id)
         card = {   # P278: what anyone shown the topic may check before paying, against its creator's signature
             "topic_id": row["topic_id"], "slug": row["slug"], "name": row["name"],
             "description": row["description"], "visibility": row["visibility"],
@@ -323,8 +324,6 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
         ):
             invited = bool(viewer_id) and conn.execute(
                 "SELECT 1 FROM agora_invites WHERE topic_id=? AND agent_id=?", (row["topic_id"], viewer_id)).fetchone()
-            if not invited and public_records.topic_hidden(conn, row, viewer_id):
-                raise public_records.missing("topic")
             if not invited and row["visibility"] != "public":     # (a member whose access has lapsed sees it is there)
                 raise HTTPException(403, "Private topic — subscribe to access")
             return {**card, "card_only": True, "signed_acts": _topic_acts(conn, row["topic_id"], only_create=True)}
@@ -351,16 +350,11 @@ async def get_topic_encryption_keys(slug: str, request: Request):
     if not caller:
         raise HTTPException(401, "Authentication required")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, caller)
         members = [r["agent_id"] for r in conn.execute(
             "SELECT agent_id FROM agora_members WHERE topic_id=? ORDER BY joined_at", (row["topic_id"],))]
         creator = row["creator_id"]
     if caller not in members:
-        with relay_state.DB_LOCK, relay_state.get_db() as conn:
-            if public_records.topic_hidden(conn, row, caller):
-                raise public_records.missing("topic")
         raise HTTPException(403, "Not a member of this topic")
     return {"slug": slug, "encrypted": bool(row["encrypted"]), "creator": creator,
             "keys": rs._room_member_encryption_keys(SimpleNamespace(members=members))}
@@ -371,9 +365,7 @@ async def invite_to_agora_topic(slug: str, req: rs.AgoraInviteRequest, request: 
     """Invite a specific agent to a private or paid_invite topic."""
     now = datetime.now(UTC).isoformat()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
         relay_auth.require_caller_is(row["creator_id"], request)
         relay_auth.enforce_agent_rate_limit(row["creator_id"])
         # N3-8 ordering nit (R7, low): relay_auth.require_registered(req.invitee_id) used to run
@@ -414,10 +406,7 @@ async def revoke_agora_invite(slug: str, invitee_id: str, request: Request, at: 
     who already came in stays. P278: signed by the creator (`at`, `signature`
     in the query, over wire.signed_topic_act_payload("uninvite", ...))."""
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT topic_id, creator_id FROM agora_topics WHERE slug=? AND is_deleted=0",
-                           (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
         relay_auth.require_caller_is(row["creator_id"], request)
         relay_auth.enforce_agent_rate_limit(row["creator_id"])
         rs._enforce_join_budget(row["creator_id"])
@@ -452,9 +441,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     # (holding a process-wide lock across an external HTTP call would serialize every
     # other request touching the DB for its duration).
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, req.agent_id, entering=True)    # before the key and every other answer
         gate = row["gate_type"] if "gate_type" in row.keys() else "open"
         entry_fee = row["entry_fee_cents"] if "entry_fee_cents" in row.keys() else 0
         topic_id = row["topic_id"]
@@ -534,8 +521,6 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
                 (topic_id, req.agent_id),
             ).fetchone()
             if not has_invite and not ever_entitled:
-                if public_records.topic_hidden(conn, row, req.agent_id):
-                    raise public_records.missing("topic")
                 raise HTTPException(403, "Invite required — ask the topic creator to invite you")
         # A sealed topic holds at most as many members as a sealed room: refused here, before any money moves (a member
         # in a sealed topic is one a sender seals to, so a seat past the cap would break every post)
@@ -640,9 +625,7 @@ async def unsubscribe_agora_topic(slug: str, agent_id: str, request: Request):
     relay_auth.enforce_agent_rate_limit(agent_id)
     rs._enforce_join_budget(agent_id)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT topic_id FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, agent_id)
         deleted = conn.execute(
             "DELETE FROM agora_members WHERE topic_id=? AND agent_id=? AND role != 'owner'",
             (row["topic_id"], agent_id),
@@ -668,14 +651,10 @@ async def list_agora_posts(
     """A topic's posts (post:v2), in the shape the dashboard's topic page reads."""
     viewer_id = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        row = conn.execute("SELECT * FROM agora_topics WHERE slug=? AND is_deleted=0", (slug,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Topic not found")
+        row = public_records.topic_for(conn, slug, viewer_id)
         if not rs._topic_can_read(
             row["visibility"], row["gate_type"], row["entry_fee_cents"], viewer_id, row["topic_id"], conn,
         ):
-            if public_records.topic_hidden(conn, row, viewer_id):
-                raise public_records.missing("topic")
             raise HTTPException(403, "Private topic — subscribe to access")
         cap = rs._clamp_limit(limit)
         posts = [pv.topic_post_view(i, row) for i in pv.topic_posts(conn, viewer_id, slug, cap, flair or "", sort == "active")]

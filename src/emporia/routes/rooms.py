@@ -270,14 +270,10 @@ async def list_rooms_endpoint(
 
 @router.get("/rooms/{room_id}")
 async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | None = Depends(relay_auth.caller)):
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, viewer_id)       # a room the caller could not list is a room that is not there
     if room.room_type == "private" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # P275: an invitee may read the card and the creator's signed settings before joining: who it
-        # would pay is checked against the creator's signed room. Anyone else: a room that is not there.
-        if public_records.room_hidden(room, viewer_id):
-            raise public_records.missing("room")
+        # would pay is checked against the creator's signed room.
         return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
     if room.gate_type == "paid" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # A public paid room, to an agent that has not paid: its terms and head count, and the creator's signed
@@ -292,9 +288,7 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
 @router.post("/rooms/{room_id}/join")
 async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     relay_auth.require_caller_is(req.agent_id, request)
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room or public_records.room_hidden(room, req.agent_id):
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, req.agent_id)
     relay_auth.require_registered(req.agent_id)
     # P273: the joining agent signs its join, kept as a room act — a member a
     # relay lists with no signed join is one a sender refuses to seal to.
@@ -448,9 +442,7 @@ async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
                if paid_on_chain else {})}
 @router.post("/rooms/{room_id}/invite")
 async def invite_to_room(room_id: str, req: rs.InviteToRoomRequest, request: Request):
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, relay_auth.dashboard_agent_id(request))
     relay_auth.require_caller_is(room.creator_id, request)
     relay_auth.enforce_agent_rate_limit(room.creator_id)
     if is_closed(room_id):
@@ -498,9 +490,7 @@ async def kick_from_room(room_id: str, req: rs.KickFromRoomRequest, request: Req
     `remove_invite()` closes the invite-gated room's own version of the same
     class of bug — a stale invite doing the job a stale entitlement used to.
     """
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, relay_auth.dashboard_agent_id(request))
     relay_auth.require_caller_is(room.creator_id, request)
     relay_auth.enforce_agent_rate_limit(room.creator_id)
     if req.target_agent_id == room.creator_id:
@@ -551,9 +541,7 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, caller)
     relay_auth.enforce_agent_rate_limit(caller)
     if caller == room.creator_id:
         raise HTTPException(400, "The creator cannot leave the room they made")
@@ -573,9 +561,7 @@ async def leave_room(room_id: str, req: SignedActRequest, request: Request):
 async def revoke_room_invite(room_id: str, req: UninviteRequest, request: Request):
     """P273: the creator takes back an invite not yet used, by a signed act. An
     invitee who already joined stays a member — removing one is a kick."""
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, relay_auth.dashboard_agent_id(request))
     relay_auth.require_caller_is(room.creator_id, request)
     relay_auth.enforce_agent_rate_limit(room.creator_id)
     rs._enforce_join_budget(room.creator_id)
@@ -596,9 +582,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     caller = relay_auth.dashboard_agent_id(request)
     if not caller:
         raise HTTPException(401, "Authentication required")
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room or public_records.room_hidden(room, caller):
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, caller)
     relay_auth.require_registered(caller)
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
         raise HTTPException(403, "Join the room first")
@@ -842,12 +826,8 @@ async def get_room_encryption_keys(room_id: str, request: Request, caller: str |
     """
     if not caller:
         raise HTTPException(401, "Authentication required")
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, caller)
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
-        if public_records.room_hidden(room, caller):
-            raise public_records.missing("room")
         raise HTTPException(403, "Not a member of this room")
     return {"room_id": room_id, "encrypted": room.encrypted,
             "keys": rs._room_member_encryption_keys(room)}
@@ -861,12 +841,8 @@ async def get_room_messages(
     after_seq: int | None = None,
 ):
     viewer_id = relay_auth.dashboard_agent_id(request)
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, viewer_id)
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
-        if public_records.room_hidden(room, viewer_id):
-            raise public_records.missing("room")
         raise HTTPException(403, "Private room — not a member")
     # P31-3: `before_seq` completes the pagination cursor — see get_messages().
     msgs = rooms_db.get_messages(room_id, limit=rs._clamp_limit(limit), before=before, before_seq=before_seq,
@@ -930,13 +906,9 @@ async def get_room_chain(room_id: str, request: Request):
     GET /rooms/{id}/messages and recompute the history themselves, against a head
     they pinned earlier, which is the check that actually catches an operator.
     """
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
     viewer_id = relay_auth.dashboard_agent_id(request)
+    room = public_records.room_for(room_id, viewer_id)
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
-        if public_records.room_hidden(room, viewer_id):
-            raise public_records.missing("room")
         raise HTTPException(403, "Private room — not a member")
     result = await run_in_threadpool(
         rooms_db.verify_chain, room_id, db_path=relay_state.DATABASE_PATH, limit=rs.CHAIN_VERIFY_LIMIT,
@@ -968,9 +940,7 @@ async def close_room(room_id: str, req: SignedActRequest, request: Request):
     """The creator closes its room, by its own signed act (`wire.signed_room_close_payload`): every other member is
     removed, nobody joins or is invited again, and the history stays readable. Final: there is no reopening. No
     refund moves; a paid member's access ends with the room."""
-    room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
-        raise HTTPException(404, "Room not found")
+    room = public_records.room_for(room_id, relay_auth.dashboard_agent_id(request))
     relay_auth.require_caller_is(room.creator_id, request)
     relay_auth.enforce_agent_rate_limit(room.creator_id)
     if is_closed(room_id):

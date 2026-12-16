@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from emporia import compat, rand_confirm
 from emporia import agent_registry
-from emporia import relay_auth
+from emporia import public_records, relay_auth
 from emporia import relay_server as rs
 from emporia import attempt_store
 from emporia import model_commit as model_commit_rules
@@ -171,6 +171,8 @@ async def submit_action(session_id: str, req: rs.SubmitActionRequest):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
+    if refusal := public_records.session_refusal(s, req.agent_id):      # a game the agent could not list is not found
+        raise refusal
     # A move sent again under its attempt key reads its first answer, before any check of the turn, the round or
     # whether the game still runs: the move was made, whatever the game has done since.
     if req.attempt_key:

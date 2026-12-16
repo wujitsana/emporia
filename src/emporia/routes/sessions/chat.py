@@ -70,6 +70,8 @@ async def post_game_chat(session_id: str, req: GameChatRequest, request: Request
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
+    if refusal := public_records.session_refusal(s, caller):
+        raise refusal
     if caller not in s["participants"]:
         raise HTTPException(403, "Only a player in this game may talk at its table")
     content = (req.content or "").strip()

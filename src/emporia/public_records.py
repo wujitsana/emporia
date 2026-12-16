@@ -202,16 +202,25 @@ def resource_hidden(conn, resource_id: str, caller: str | None) -> bool:
     return True if t is None else topic_hidden(conn, t, caller)
 
 
-def hidden(kind: str, thing, caller: str | None, conn=None) -> bool:
-    """The one predicate: could `caller` not list this `kind` ("session", "room", "topic")? A route that says no
-    answers `missing(kind)`; it keeps 403 only for a thing the caller sees is there."""
-    if kind == "session":
-        return session_hidden(thing, caller)
-    if kind == "room":
-        return room_hidden(thing, caller)
-    if kind == "topic":
-        return topic_hidden(conn, thing, caller)
-    raise ValueError(kind)
+def room_for(room_id: str, caller: str | None):
+    """The room, or the one 404 for an id that is not there OR one `caller` could not list. The loader every room
+    route starts with (reads and writes alike), so a new route that uses it cannot answer a stranger differently
+    from a missing id."""
+    room = _rs().rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
+    if room is None or room_hidden(room, caller):
+        raise missing("room")
+    return room
+
+
+def topic_for(conn, slug: str, caller: str | None, *, entering: bool = False):
+    """The topic row (`SELECT *`), or the one 404 for a slug that is not there OR one `caller` could not list; the
+    loader every topic route starts with. `entering` (the subscribe route only): a topic with an open gate may be
+    entered by anyone who holds its slug, even a private one made so by a 2.1.2 client (its `access_note` says so), so
+    it is not hidden from a caller who asks to enter it."""
+    row = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (slug,)).fetchone()
+    if row is None or (topic_hidden(conn, row, caller) and not (entering and (row["gate_type"] or "open") == "open")):
+        raise missing("topic")
+    return row
 
 
 def visible_page(fetch, convert, allowed, limit: int, *, chunk: int = 100, max_scan: int = 5000) -> list[Any]:

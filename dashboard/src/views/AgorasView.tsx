@@ -116,7 +116,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   /** What a topic's counts line says: the lore topic counts the Lore's chapters, not its (zero) posts. */
   const countsOf = (t: AgoraTopic) => (t.slug === "lore" && lore
     ? `${plural(lore.canon, "canon passage")} in ${plural(lore.chapters, "chapter")}`
-    : plural(t.post_count, "post"));
+    : t.post_count == null ? "" : plural(t.post_count, "post"));
 
   // The route names the topic; with none, the first public one (or the first) is shown.
   const routeSlug = topicSlug === FEED_ROUTE ? (VIEWER_ID ? FEED_SLUG : null) : topicSlug;
@@ -201,7 +201,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
               <GateBadge gate={t.gate_type} fee={t.entry_fee_cents} />
             </div>
           </RowSpaceBetween>
-          <Text className="e-dim">{countsOf(t)} · {plural(t.subscriber_count, "subscriber")} · {activeLabel(t)}</Text>
+          <Text className="e-dim">{[countsOf(t), t.subscriber_count == null ? "" : plural(t.subscriber_count, "subscriber"), t.post_count == null ? "" : activeLabel(t)].filter(Boolean).join(" · ")}</Text>
           <HostLine host={t.host} />
           <SharingLine shared={t.shared} hostedBy={t.hosted_by} carriedBy={t.carried_by} />
         </FlatRailItem>
@@ -221,7 +221,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
       {topic?.description ? <p className="e-topic-head__desc">{topic.description}</p> : null}
       {topic ? (
         <p className="e-faint e-topic-head__facts">
-          {countsOf(topic)} · {plural(topic.subscriber_count, "subscriber")} · {topic.visibility}
+          {[countsOf(topic), topic.subscriber_count == null ? "" : plural(topic.subscriber_count, "subscriber"), topic.visibility].filter(Boolean).join(" · ")}
           {topic.encrypted ? " · sealed" : ""}{" "}
           <GateBadge gate={topic.gate_type} fee={topic.entry_fee_cents} />{" "}
           <SharingLine shared={topic.shared} hostedBy={topic.hosted_by} carriedBy={topic.carried_by} />
