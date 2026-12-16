@@ -15,7 +15,7 @@ Every rule the beacon (`emporia:rand:v1`) must hold, numbered. One rule, one id,
     master plan section 4.1).
   - `planned 2.1.4 (ids)`: decided for 2.1.4 (master plan decision D3: a signed create/join v2 payload, Tesseract
     deadlines in drand rounds). **Until it lands, a record the rule covers must read "unverified", never "ok".**
-- **Count** (12-13, counted from the Status lines): 124 rules, 124 hold, 0 gaps, 0 planned.
+- **Count** (counted from the Status lines): 125 rules, 125 hold, 0 gaps, 0 planned.
 - **The test** for each rule is in the table at the end. `tests/test_beacon_spec_coverage.py` reads this page and
   fails when a rule has no test marked with its id.
 
