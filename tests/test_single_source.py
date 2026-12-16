@@ -41,6 +41,7 @@ REGISTRY: dict[str, tuple[str, str]] = {
     "MOVE_BOUNDS": (SRC, ""),
     "_time_left": (SRC, "modules"),
     "_seconds_left": (SRC, "modules"),
+    "seconds_to_next_day": (SRC, ""),
     "_now": (SRC, "modules"),
     "_iso": (SRC, "modules"),
     "_setting": (PLUGIN, ""),
@@ -63,6 +64,7 @@ BY_VALUE = {"FORMULA": (SRC, "")}
 # Every definition of a registered name but one must be listed. The one that stays is not listed.
 ALLOWED_FOR_NOW: dict[str, dict[str, str]] = {
     "stable_id_for": {"agent_registry.py": "F-F relay (W0-F2): becomes an import of wire.stable_id_for (moved with the registry, S5)"},
+    "seconds_to_next_day": {"registration_quota.py": "a two-line wrapper that passes the quota's own clock (`_now`, which tests patch) to utc_day"},
     # `canonical`: translog.py is the only definer left (it returns bytes, over `canonical.canonical_strict`); the
     # other six import their form from `emporia/canonical.py` (W0-F4), so nothing is listed.
     # `_setting`: adapter.py is the only definer left; its `_setting(extra, env, key, default)` is a different

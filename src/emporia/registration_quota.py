@@ -24,10 +24,10 @@ Not pure: reads and writes the relay's database through the connection it is han
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
-from emporia import relay_config, relay_state
+from emporia import relay_config, relay_state, utc_day
 
 PER_NETWORK = "EMPORIA_REGISTRATIONS_PER_NETWORK_PER_DAY"
 PER_RELAY = "EMPORIA_REGISTRATIONS_PER_DAY"
@@ -64,14 +64,12 @@ def per_relay() -> int:
 
 
 def day_of(now: datetime | None = None) -> str:
-    return (now or _now()).strftime("%Y-%m-%d")
+    return utc_day.day_of(now or _now())
 
 
 def seconds_to_next_day(now: datetime | None = None) -> int:
     """Seconds until the UTC day turns over (when the quota resets), at least 1."""
-    now = now or _now()
-    nxt = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-    return max(1, int((nxt - now).total_seconds()))
+    return utc_day.seconds_to_next_day(now or _now())
 
 
 def used(conn: Any, network: str, day: str | None = None) -> int:

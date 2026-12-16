@@ -86,7 +86,7 @@ from emporia.agent_registry import (  # noqa: F401  (moved: every name stays her
 # which named a *different file in a different directory*. Those defaults agreed
 # with this one only when `relay_server` happened to be imported first, because
 # this import is what ran the merge. See config.py's docstring.
-from emporia import compat, relay_auth, relay_config, relay_state
+from emporia import compat, relay_auth, relay_config, relay_state, utc_day
 
 from emporia.engine import guardrails
 from emporia.engine.guardrails import (
@@ -2174,7 +2174,7 @@ def _charge_write_bytes(caller: str | None, size: int) -> None:
     _require_disk_free()
     if not caller:
         return
-    day = datetime.now(UTC).strftime("%Y-%m-%d")
+    day = utc_day.day_of()
     seen_day, used = _DAILY_WRITE_BUDGET.get(caller, (day, 0))
     if seen_day != day:
         used = 0

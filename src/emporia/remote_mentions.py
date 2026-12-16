@@ -23,7 +23,7 @@ from typing import Any
 
 from emporia import wire
 from emporia.addresses import address, host_of, own_host, same_host
-from emporia import relay_state
+from emporia import relay_state, utc_day
 
 MODES = ("off", "topics", "any")
 DEFAULT_MODE = "topics"
@@ -82,7 +82,7 @@ def decide(conn, to_agent: str, from_relay: str, author: str, key: str, post_id:
     if post_id and conn.execute("SELECT 1 FROM remote_mention_log WHERE to_agent = ? AND post_id = ?",
                                 (to_agent, post_id)).fetchone():
         return False      # the same post, told twice
-    day = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    day = utc_day.midnight_iso(now)
     if conn.execute("SELECT COUNT(*) FROM remote_mention_log WHERE to_agent = ? AND from_relay = ? AND at >= ?",
                     (to_agent, from_relay, day)).fetchone()[0] >= PER_RELAY_PER_AGENT_DAILY:
         return False

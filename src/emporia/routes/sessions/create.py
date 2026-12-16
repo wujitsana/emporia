@@ -39,7 +39,7 @@ from emporia.standing import PRACTICE_NOTE, is_practice_session, takes_practice
 from emporia.wire import ERR_DUPLICATE_NONCE, session_id_for, signed_session_create_payload, price_terms
 
 from emporia.routes.sessions._router import router
-from emporia import relay_state
+from emporia import relay_state, utc_day
 
 
 def _note_setup(agent_id: str, declared: Any) -> None:
@@ -85,7 +85,7 @@ def games_today_with(me: str, other: str) -> tuple[bool, int]:
         peers = ({a for a, o in ops.items() if o == theirs and a != me} if theirs else {other}) - house
         if not peers:
             return same, 0
-        midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        midnight = utc_day.midnight_iso()
         marks = ",".join("?" * len(peers))
         rows = conn.execute(
             "SELECT DISTINCT s.session_id, s.module_type, s.config_json FROM sessions s "
@@ -282,7 +282,7 @@ def _waiting_until(config: dict[str, Any]) -> str:
 def untaken_today(mine: list[str], them: str) -> int:
     """Sessions an agent of `mine` (one operator's agents) made today (UTC) naming `them` (as the opponent or on an
     invite list) that ended with no seat for `them`: withdrawn, declined or expired. Each woke `them` once."""
-    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    midnight = utc_day.midnight_iso()
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute("SELECT config_json, participants_json FROM sessions WHERE created_at >= ? "
                             "AND status != 'waiting' AND instr(config_json, ?) > 0",
