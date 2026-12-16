@@ -4830,7 +4830,7 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .boardStage_foot_xs3hx { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
 /* Shared by every board. Theme variables only; the --anim-* fallbacks keep a board legible outside the look. */
 
-.BoardKit_board_14kgy {
+.BoardKit_board_qe7h8 {
   --board-fill: var(--anim-fill, var(--theme-focused-foreground));
   --board-ink: var(--anim-ink, var(--theme-background));
   --board-line: var(--anim-line, var(--theme-focused-foreground));
@@ -4839,20 +4839,20 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
   min-width: 0;
 }
 
-.BoardKit_rules_14kgy {
+.BoardKit_rules_qe7h8 {
   margin: 0 0 8px;
   font-size: 0.75rem;
   line-height: 1.5;
   opacity: 0.8;
 }
 
-.BoardKit_scroll_14kgy {
+.BoardKit_scroll_qe7h8 {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 /* The text alternative: a real table, visually hidden, read in order by a screen reader. */
-.BoardKit_sr_14kgy {
+.BoardKit_sr_qe7h8 {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -4862,7 +4862,7 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 }
 
 /* A sealed move: hatched, never a guess. The word "sealed" is always printed with it. */
-.BoardKit_hatch_14kgy {
+.BoardKit_hatch_qe7h8 {
   background-image: repeating-linear-gradient(
     135deg,
     var(--theme-text) 0 1px,
@@ -4873,162 +4873,244 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
   opacity: 0.55;
 }
 
-.BoardKit_foot_14kgy {
+.BoardKit_foot_qe7h8 {
   margin: 6px 0 0;
   font-size: 0.78rem;
   line-height: 1.5;
 }
 
 /* The same table drawn for everyone (inside a fold such as "the board as a table"). */
-.BoardKit_tbl_14kgy { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
-.BoardKit_tbl_14kgy caption { text-align: left; font-weight: 700; padding: 2px 0; }
-.BoardKit_tbl_14kgy th, .BoardKit_tbl_14kgy td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
-.BoardKit_tbl_14kgy thead th { font-weight: 700; }
+.BoardKit_tbl_qe7h8 { border-collapse: collapse; font-size: 0.75rem; margin: 8px 0; max-width: 100%; }
+.BoardKit_tbl_qe7h8 caption { text-align: left; font-weight: 700; padding: 2px 0; }
+.BoardKit_tbl_qe7h8 th, .BoardKit_tbl_qe7h8 td { border: 1px solid var(--board-rule); padding: 3px 6px; text-align: left; font-weight: inherit; }
+.BoardKit_tbl_qe7h8 thead th { font-weight: 700; }
 
 /* "the board as a table" in a replay frame: one line, the hit target at least 44px. */
-.BoardKit_fold_14kgy { margin-top: 6px; }
-.BoardKit_foldSummary_14kgy { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
-.BoardKit_foldSummary_14kgy:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
-.BlottoBars_root_k3zo9 { max-width: 44rem; }
+.BoardKit_fold_qe7h8 { margin-top: 6px; }
+.BoardKit_foldSummary_qe7h8 { display: flex; align-items: center; min-height: 44px; font-size: 0.8rem; cursor: pointer; color: var(--theme-focused-foreground); }
+.BoardKit_foldSummary_qe7h8:focus-visible { outline: 2px solid var(--theme-focused-foreground); outline-offset: 2px; }
 
-.BlottoBars_grid_k3zo9 { min-width: 18rem; display: grid; gap: 4px; }
-.BlottoBars_head_k3zo9, .BlottoBars_row_k3zo9 { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }
-.BlottoBars_who_k3zo9 { font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
-.BlottoBars_whoB_k3zo9 { text-align: right; }
-.BlottoBars_state_k3zo9 { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }
+/* Player marks, drawn by CSS so the text a screen reader gets is unchanged: the first player is a solid square,
+   the second a hatched one (the same fill as their bars and cells). The name always sits beside the mark. */
+.BoardKit_markA_qe7h8::before, .BoardKit_markB_qe7h8::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.45em;
+  vertical-align: baseline;
+  border: 1px solid var(--board-line);
+  box-sizing: border-box;
+}
+.BoardKit_markA_qe7h8::before { background: var(--board-line); }
+.BoardKit_markB_qe7h8::before { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
 
-.BlottoBars_cell_k3zo9 { display: flex; align-items: center; min-height: 1.7rem; }
-.BlottoBars_left_k3zo9 { justify-content: flex-end; }
-.BlottoBars_right_k3zo9 { justify-content: flex-start; }
-.BlottoBars_wrap_k3zo9 { position: relative; display: block; height: 1.1rem; min-width: 2px; }
-.BlottoBars_bar_k3zo9 { display: block; width: 100%; height: 100%; }
-.BlottoBars_full_k3zo9 { display: block; width: 100%; height: 1.1rem; }
-.BlottoBars_none_k3zo9 { opacity: 0.6; padding: 0 4px; }
+/* The winner's name: a filled chip (the star stays in the text). */
+.BoardKit_champ_qe7h8 { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
+.BlottoBars_root_1l939 { max-width: 44rem; }
+
+.BlottoBars_grid_1l939 { min-width: 18rem; display: grid; gap: 0; }
+.BlottoBars_head_1l939, .BlottoBars_row_1l939 { display: grid; grid-template-columns: minmax(0, 1fr) 4.2rem minmax(0, 1fr); align-items: center; gap: 6px; }
+.BlottoBars_who_1l939 { font-weight: 700; font-size: 0.9rem; overflow-wrap: anywhere; }
+.BlottoBars_whoB_1l939 { text-align: right; }
+.BlottoBars_state_1l939 { font-size: 0.68rem; letter-spacing: 0.04em; opacity: 0.8; }
+
+.BlottoBars_cell_1l939 { display: flex; align-items: center; min-height: 2.1rem; }
+.BlottoBars_row_1l939 { border-top: 1px solid var(--board-rule); }
+.BlottoBars_head_1l939 { padding: 4px 0; }
+.BlottoBars_left_1l939 { justify-content: flex-end; padding-left: 3.4rem; }
+.BlottoBars_right_1l939 { justify-content: flex-start; padding-right: 3.4rem; }
+.BlottoBars_wrap_1l939 { position: relative; display: block; height: 1.2rem; min-width: 2px; }
+.BlottoBars_bar_1l939 { display: block; width: 100%; height: 100%; }
+.BlottoBars_full_1l939 { display: block; width: 100%; height: 1.1rem; }
+.BlottoBars_none_1l939 { opacity: 0.6; padding: 0 4px; }
 /* The number and the mark sit just past the bar's end. */
-.BlottoBars_end_k3zo9 { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }
-.BlottoBars_left_k3zo9 .BlottoBars_end_k3zo9 { right: 100%; flex-direction: row-reverse; padding-right: 4px; }
-.BlottoBars_right_k3zo9 .BlottoBars_end_k3zo9 { left: 100%; padding-left: 4px; }
+.BlottoBars_end_1l939 { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 3px; }
+.BlottoBars_left_1l939 .BlottoBars_end_1l939 { right: 100%; flex-direction: row-reverse; padding-right: 4px; }
+.BlottoBars_right_1l939 .BlottoBars_end_1l939 { left: 100%; padding-left: 4px; }
 
 /* Two players, told apart by side and by fill vs outline, not by color alone. */
-.BlottoBars_barA_k3zo9 { background: var(--board-line); }
-.BlottoBars_barB_k3zo9 {
+.BlottoBars_barA_1l939 { background: var(--board-line); }
+.BlottoBars_barB_1l939 {
   background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px);
   border: 1px solid var(--board-line);
 }
-.BlottoBars_took_k3zo9 { outline: 2px solid var(--theme-text); outline-offset: 1px; }
+.BlottoBars_took_1l939 { outline: 2px solid var(--theme-text); outline-offset: 1px; }
+/* The side that lost a field steps back, so the eye goes to the side that took it (a graphic, never the number). */
+.BlottoBars_lost_1l939 { opacity: 0.45; }
 
-.BlottoBars_num_k3zo9 { font-size: 0.9rem; }
-.BlottoBars_mark_k3zo9 { font-size: 0.8rem; }
+.BlottoBars_num_1l939 { font-size: 0.95rem; font-weight: 700; }
+.BlottoBars_mark_1l939 { font-size: 0.95rem; }
 
 /* The centre line the bars grow from. */
-.BlottoBars_centre_k3zo9 {
+.BlottoBars_centre_1l939 {
   text-align: center;
   font-size: 0.72rem;
   letter-spacing: 0.06em;
-  border-left: 2px solid var(--theme-text);
-  border-right: 2px solid var(--theme-text);
-  padding: 2px 0;
+  border: 1px solid var(--board-rule);
+  background: var(--theme-background);
+  align-self: stretch;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 3px;
+  margin: 3px 0;
+  padding: 0 0;
 }
-.BlottoBars_weight_k3zo9 { font-weight: 700; }
-.BlottoBars_tie_k3zo9 { font-weight: 700; }
-.PickLine_root_5id3o { max-width: 44rem; }
+.BlottoBars_weight_1l939 { font-weight: 700; }
+.BlottoBars_tie_1l939 { font-weight: 700; }
 
-.PickLine_line_5id3o {
+@media (prefers-reduced-motion: no-preference) {
+  .BlottoBars_wrap_1l939 { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); animation: BlottoBars_boardIn_1l939 0.3s ease-out both; }
+}
+@keyframes BlottoBars_boardIn_1l939 { from { opacity: 0; } to { opacity: 1; } }
+.PickLine_root_1fvr3 { max-width: 44rem; }
+
+.PickLine_line_1fvr3 {
   --rows: 1;
   position: relative;
   margin: 28px 12px 4px;
   height: calc(40px + var(--rows) * 30px);
 }
-.PickLine_axis_5id3o { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.5; }
-.PickLine_tick_5id3o { position: absolute; top: -6px; width: 1px; height: 14px; background: var(--theme-text); opacity: 0.45; }
-.PickLine_tick_5id3o > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }
-.PickLine_mark_5id3o { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed var(--theme-text); opacity: 0.55; }
-.PickLine_mark_5id3o > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }
-.PickLine_target_5id3o { border-left: 2px solid var(--board-line); opacity: 1; }
-.PickLine_target_5id3o > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }
-.PickLine_target_5id3o.PickLine_low_5id3o > span { left: 5px; right: auto; bottom: 16px; }
+.PickLine_axis_1fvr3 { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--theme-text); opacity: 0.7; }
+.PickLine_tick_1fvr3 { position: absolute; top: -6px; width: 1px; height: 14px; background: color-mix(in srgb, var(--theme-text) 55%, transparent); }
+.PickLine_tick_1fvr3 > span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 0.68rem; }
+.PickLine_mark_1fvr3 { position: absolute; top: -8px; bottom: 0; width: 0; border-left: 2px dashed color-mix(in srgb, var(--theme-text) 60%, transparent); }
+.PickLine_mark_1fvr3 > span { position: absolute; bottom: -2px; left: 5px; font-size: 0.7rem; white-space: nowrap; }
+.PickLine_target_1fvr3 { border-left: 3px solid var(--board-line); }
+/* The target is the focal mark: a diamond sits on the axis where the line meets it. */
+.PickLine_target_1fvr3::before { content: ""; position: absolute; top: 4px; left: -7px; width: 11px; height: 11px; background: var(--board-line); transform: rotate(45deg); }
+.PickLine_target_1fvr3 > span { left: auto; right: 5px; color: var(--theme-text); font-weight: 700; }
+.PickLine_target_1fvr3.PickLine_low_1fvr3 > span { left: 5px; right: auto; bottom: 16px; }
 
-.PickLine_pick_5id3o { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
-.PickLine_pin_5id3o { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; }
-.PickLine_label_5id3o { font-size: 0.75rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
-.PickLine_winner_5id3o .PickLine_pin_5id3o { background: var(--board-line); opacity: 1; width: 3px; }
-.PickLine_winner_5id3o .PickLine_label_5id3o { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
-.AuctionLine_root_1bjou { max-width: 44rem; }
+.PickLine_pick_1fvr3 { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 1; }
+.PickLine_pin_1fvr3 { width: 2px; height: calc(10px + var(--row, 0) * 30px); background: var(--theme-text); opacity: 0.6; position: relative; }
+.PickLine_pin_1fvr3::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; background: var(--theme-text); border-radius: 50%; }
+.PickLine_label_1fvr3 { font-size: 0.78rem; white-space: nowrap; padding: 1px 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
+.PickLine_winner_1fvr3 .PickLine_pin_1fvr3 { background: var(--board-line); opacity: 1; width: 3px; }
+.PickLine_winner_1fvr3 .PickLine_pin_1fvr3::before { background: var(--board-line); width: 12px; height: 12px; top: -5px; left: -4.5px; }
+.PickLine_winner_1fvr3 .PickLine_label_1fvr3 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
 
-.AuctionLine_line_1bjou { position: relative; min-width: 28rem; margin: 6px 14px 4px; display: grid; gap: 0; }
-.AuctionLine_lane_1bjou { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }
-.AuctionLine_axis_1bjou { position: relative; height: 2px; background: var(--theme-text); opacity: 1; margin: 0; }
-.AuctionLine_tick_1bjou { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }
-.AuctionLine_tick_1bjou > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }
-.AuctionLine_mark_1bjou { position: absolute; top: -10px; width: 0; height: 22px; }
-.AuctionLine_mark_1bjou > span { position: absolute; top: -14px; left: 4px; font-size: 0.7rem; white-space: nowrap; font-weight: 700; }
-.AuctionLine_base_1bjou { border-left: 2px dashed var(--theme-text); }
-.AuctionLine_pot_1bjou { border-left: 3px solid var(--board-line); }
-.AuctionLine_pot_1bjou > span { left: auto; right: 5px; }
+/* Picks not yet opened: hatched chips, one each, never a guess. */
+.PickLine_sealedRow_1fvr3 { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; }
+.PickLine_sealedChip_1fvr3 { font-size: 0.72rem; padding: 3px; border: 1px solid var(--board-rule);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 55%, transparent) 0 1px, transparent 1px 5px); }
+.PickLine_sealedWord_1fvr3 { display: block; padding: 0 8px; background: var(--theme-background); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .PickLine_pick_1fvr3, .PickLine_mark_1fvr3 { transition: left 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+}
+.AuctionLine_root_mg7f8 { max-width: 44rem; }
+
+.AuctionLine_line_mg7f8 { position: relative; min-width: 28rem; margin: 6px 14px 4px; padding-top: 1.7rem; display: grid; gap: 0; }
+.AuctionLine_lane_mg7f8 { --rows: 1; position: relative; height: calc(var(--rows) * 1.5rem + 1.3rem); }
+.AuctionLine_axis_mg7f8 { position: relative; height: 2px; background: var(--theme-text); margin: 0; z-index: 1; }
+.AuctionLine_tick_mg7f8 { position: absolute; top: -5px; width: 1px; height: 12px; background: var(--theme-text); }
+.AuctionLine_tick_mg7f8 > span { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 0.66rem; }
+/* Base value and V: guide lines through every lane down to the axis, their labels in a lane of their own at the
+   top, so nothing sits on the scale numbers or a signal. The lower of the two puts its label to the left. */
+.AuctionLine_flags_mg7f8 { position: absolute; inset: 0; pointer-events: none; }
+.AuctionLine_mark_mg7f8 { position: absolute; top: 0; bottom: 0; width: 0; }
+.AuctionLine_mark_mg7f8 > span { position: absolute; top: 0; left: 5px; font-size: 0.74rem; white-space: nowrap; font-weight: 700; padding: 0 4px; background: var(--theme-background); border: 1px solid var(--board-rule); }
+.AuctionLine_mark_mg7f8.AuctionLine_left_mg7f8 > span { left: auto; right: 5px; }
+.AuctionLine_base_mg7f8 { border-left: 2px dashed var(--theme-text); }
+.AuctionLine_pot_mg7f8 { border-left: 3px solid var(--board-line); }
+.AuctionLine_pot_mg7f8 > span { border-color: var(--board-line); }
 
 /* Signals above the axis: a label over a tick that ends on the line. */
-.AuctionLine_sig_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
-.AuctionLine_sigText_1bjou { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }
-.AuctionLine_sigTick_1bjou { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }
+.AuctionLine_sig_mg7f8 { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.AuctionLine_sigText_mg7f8 { font-size: 0.7rem; white-space: nowrap; padding: 0 3px; border: 1px dotted var(--theme-text); background: var(--theme-background); }
+.AuctionLine_sigTick_mg7f8 { width: 0; height: 0.4rem; border-left: 1px dotted var(--theme-text); }
 
 /* Bids below the axis: a pin hanging from the line to its label. */
-.AuctionLine_pin_1bjou { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }
-.AuctionLine_pinTick_1bjou { width: 2px; height: 0.4rem; background: var(--theme-text); }
-.AuctionLine_pinText_1bjou { font-size: 0.72rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
-.AuctionLine_won_1bjou .AuctionLine_pinText_1bjou { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+.AuctionLine_pin_mg7f8 { position: absolute; top: calc(var(--row) * 1.5rem); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; margin-top: 0.7rem; }
+.AuctionLine_pinTick_mg7f8 { width: 2px; height: 0.4rem; background: var(--theme-text); }
+.AuctionLine_pinText_mg7f8 { font-size: 0.76rem; white-space: nowrap; padding: 0 4px; border: 1px solid var(--board-rule); background: var(--theme-background); }
+.AuctionLine_won_mg7f8 .AuctionLine_pinText_mg7f8 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; }
+.AuctionLine_won_mg7f8 .AuctionLine_pinTick_mg7f8 { width: 3px; background: var(--board-line); }
 
 /* The winner's gain or loss: the stretch between its bid and V. A curse is hatched, a gain solid. */
-.AuctionLine_seg_1bjou { position: relative; height: 2.2rem; margin-top: 4px; }
-.AuctionLine_span_1bjou { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }
-.AuctionLine_loss_1bjou { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
-.AuctionLine_segText_1bjou { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
-.BargainSplit_root_nw71o { max-width: 44rem; }
+.AuctionLine_seg_mg7f8 { position: relative; height: 2.2rem; margin-top: 4px; }
+.AuctionLine_span_mg7f8 { position: absolute; top: 4px; height: 0.8rem; min-width: 3px; background: var(--board-line); }
+.AuctionLine_span_mg7f8::before, .AuctionLine_span_mg7f8::after { content: ""; position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--theme-text); }
+.AuctionLine_span_mg7f8::before { left: -1px; }
+.AuctionLine_span_mg7f8::after { right: -1px; }
+.AuctionLine_loss_mg7f8 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border: 1px solid var(--board-line); }
+.AuctionLine_segText_mg7f8 { position: absolute; top: 1.3rem; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
 
-.BargainSplit_offers_nw71o { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }
-.BargainSplit_offer_nw71o { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }
-.BargainSplit_taken_nw71o { border: 2px solid var(--board-line); }
-.BargainSplit_head_nw71o { margin: 0; font-size: 0.78rem; font-weight: 700; }
-.BargainSplit_good_nw71o { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }
-.BargainSplit_cells_nw71o { display: flex; gap: 2px; flex-wrap: wrap; }
-.BargainSplit_unit_nw71o { width: 0.8rem; height: 0.8rem; border: 1px solid var(--board-line); display: inline-block; }
-.BargainSplit_a_nw71o { background: var(--board-line); }
-.BargainSplit_b_nw71o { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
-.BargainSplit_free_nw71o { border-style: dashed; }
-.BargainSplit_count_nw71o { white-space: nowrap; }
-.BargainSplit_claim_nw71o { margin: 0; font-size: 0.7rem; opacity: 0.85; }
+@media (prefers-reduced-motion: no-preference) {
+  .AuctionLine_pin_mg7f8, .AuctionLine_sig_mg7f8, .AuctionLine_mark_mg7f8 { animation: AuctionLine_boardIn_mg7f8 0.3s ease-out both; }
+  .AuctionLine_span_mg7f8 { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+}
+@keyframes AuctionLine_boardIn_mg7f8 { from { opacity: 0; } to { opacity: 1; } }
+.BargainSplit_root_1bhq8 { max-width: 44rem; }
 
-.BargainSplit_scores_nw71o { display: grid; gap: 6px; margin-top: 10px; }
-.BargainSplit_score_nw71o { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }
-.BargainSplit_who_nw71o { font-size: 0.85rem; font-weight: 600; overflow-wrap: anywhere; }
-.BargainSplit_track_nw71o { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
-.BargainSplit_fill_nw71o { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
-.BargainSplit_walk_nw71o { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
-.BargainSplit_pts_nw71o { grid-column: 2; font-size: 0.76rem; }
+.BargainSplit_offers_1bhq8 { display: flex; gap: 10px; min-width: min-content; padding-bottom: 4px; }
+.BargainSplit_offer_1bhq8 { flex: 0 0 13rem; border: 1px solid var(--board-rule); padding: 6px 8px; display: grid; gap: 4px; align-content: start; }
+/* The accepted offer is the focal card: a thick frame, a shadow and a filled ribbon. */
+.BargainSplit_taken_1bhq8 { border: 2px solid var(--board-line); padding: 5px 7px; box-shadow: 3px 3px 0 var(--board-rule); }
+.BargainSplit_head_1bhq8 { margin: 0; font-size: 0.8rem; font-weight: 700; }
+.BargainSplit_no_1bhq8 { font-weight: 700; }
+.BargainSplit_ribbon_1bhq8 { margin-left: 4px; padding: 0 6px; background: var(--board-fill); color: var(--board-ink); }
+.BargainSplit_good_1bhq8 { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: 6px; align-items: center; font-size: 0.74rem; }
+.BargainSplit_cells_1bhq8 { display: flex; gap: 2px; flex-wrap: wrap; }
+.BargainSplit_unit_1bhq8 { width: 0.9rem; height: 0.9rem; border: 1px solid var(--board-line); display: inline-block; }
+.BargainSplit_a_1bhq8 { background: var(--board-line); }
+.BargainSplit_b_1bhq8 { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.BargainSplit_free_1bhq8 { border-style: dashed; }
+.BargainSplit_count_1bhq8 { white-space: nowrap; }
+.BargainSplit_claim_1bhq8 { margin: 0; font-size: 0.7rem; opacity: 0.85; }
 
-.BargainSplit_hands_nw71o { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 2px; }
-.DiceTable_root_klezg { max-width: 44rem; }
+.BargainSplit_scores_1bhq8 { display: grid; gap: 6px; margin-top: 10px; }
+.BargainSplit_score_1bhq8 { display: grid; grid-template-columns: 6rem 1fr; gap: 4px 8px; align-items: center; }
+.BargainSplit_who_1bhq8 { font-size: 0.9rem; font-weight: 700; overflow-wrap: anywhere; }
+.BargainSplit_track_1bhq8 { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
+.BargainSplit_fill_1bhq8 { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+.BargainSplit_fillB_1bhq8 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
+.BargainSplit_walk_1bhq8 { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
+.BargainSplit_pts_1bhq8 { grid-column: 2; font-size: 0.76rem; }
 
-.DiceTable_grid_klezg { min-width: 30rem; display: grid; gap: 3px; }
-.DiceTable_row_klezg { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
-.DiceTable_qty_klezg { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }
-.DiceTable_faceHead_klezg { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }
-.DiceTable_cell_klezg { min-height: 1.5rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 2px 4px; overflow-wrap: anywhere; }
-.DiceTable_bid_klezg { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }
-.DiceTable_called_klezg { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; }
+.BargainSplit_hands_1bhq8 { list-style: none; margin: 10px 0 0; padding: 0; font-size: 0.8rem; display: grid; gap: 4px; }
+.BargainSplit_hands_1bhq8 li { border-left: 3px solid var(--board-rule); padding-left: 8px; }
 
-.DiceTable_cups_klezg { display: grid; gap: 6px; margin-top: 10px; }
-.DiceTable_cup_klezg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.DiceTable_cupName_klezg { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
-.DiceTable_dice_klezg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.DiceTable_die_klezg { width: 1.9rem; height: 1.9rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 0.95rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .BargainSplit_fill_1bhq8 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+  .BargainSplit_taken_1bhq8 { animation: BargainSplit_boardIn_1bhq8 0.3s ease-out both; }
+}
+@keyframes BargainSplit_boardIn_1bhq8 { from { opacity: 0; } to { opacity: 1; } }
+.DiceTable_root_1s7x1 { max-width: 44rem; }
+
+.DiceTable_grid_1s7x1 { min-width: 30rem; display: grid; gap: 3px; }
+.DiceTable_row_1s7x1 { display: grid; grid-template-columns: 2.4rem repeat(6, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
+.DiceTable_qty_1s7x1 { font-size: 0.78rem; text-align: right; padding-right: 4px; align-self: center; }
+.DiceTable_faceHead_1s7x1 { font-size: 0.66rem; letter-spacing: 0.06em; text-align: center; opacity: 0.7; }
+.DiceTable_cell_1s7x1 { min-height: 1.7rem; border: 1px dashed var(--board-rule); font-size: 0.72rem; padding: 3px 4px; overflow-wrap: anywhere; }
+.DiceTable_no_1s7x1 { font-weight: 700; }
+.DiceTable_bid_1s7x1 { border-style: solid; border-color: var(--theme-text); background: var(--board-rule); }
+.DiceTable_cell_1s7x1:not(.DiceTable_bid_1s7x1) { background-image: radial-gradient(circle, var(--board-rule) 1px, transparent 1.5px); background-size: 8px 8px; }
+/* The called bid is the focal cell: filled, outlined, flagged. */
+.DiceTable_called_1s7x1 { outline: 3px double var(--board-line); outline-offset: 1px; font-weight: 700; background: var(--board-fill); color: var(--board-ink); }
+.DiceTable_called_1s7x1 > span { color: inherit; }
+
+.DiceTable_cups_1s7x1 { display: grid; gap: 6px; margin-top: 10px; }
+.DiceTable_cup_1s7x1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.DiceTable_cupName_1s7x1 { min-width: 6rem; font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+.DiceTable_dice_1s7x1 { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.DiceTable_die_1s7x1 { width: 2.3rem; height: 2.3rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--theme-text); font-size: 1.15rem; box-shadow: 2px 2px 0 var(--board-rule); }
 /* A die that counts for the called face is filled and underlined, not only colored. */
-.DiceTable_counts_klezg { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
+.DiceTable_counts_1s7x1 { background: var(--board-fill); color: var(--board-ink); border-color: var(--board-line); font-weight: 700; text-decoration: underline; }
 
-.DiceTable_meter_klezg { display: grid; gap: 4px; margin-top: 10px; }
-.DiceTable_track_klezg { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
-.DiceTable_fill_klezg { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
-.DiceTable_need_klezg { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
-.DiceTable_meterText_klezg { font-size: 0.8rem; }
+.DiceTable_meter_1s7x1 { display: grid; gap: 4px; margin-top: 10px; }
+.DiceTable_track_1s7x1 { position: relative; display: block; height: 0.9rem; border: 1px solid var(--theme-text); }
+.DiceTable_fill_1s7x1 { position: absolute; left: 0; top: 0; bottom: 0; background: var(--board-line); }
+/* A bid the table could not meet falls short as a hatched bar (shape, not only color); one that held is solid. */
+.DiceTable_short_1s7x1 { background: repeating-linear-gradient(45deg, var(--board-line) 0 3px, transparent 3px 6px); border-right: 2px solid var(--board-line); }
+.DiceTable_failedText_1s7x1, .DiceTable_heldText_1s7x1 { font-weight: 700; }
+.DiceTable_need_1s7x1 { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 3px double var(--theme-text); }
+.DiceTable_meterText_1s7x1 { font-size: 0.85rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .DiceTable_fill_1s7x1 { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+  .DiceTable_die_1s7x1 { animation: DiceTable_boardIn_1s7x1 0.3s ease-out both; }
+}
+@keyframes DiceTable_boardIn_1s7x1 { from { opacity: 0; } to { opacity: 1; } }
 .SpillwayBoard_root_1b59i { min-width: 0; }
 
 .SpillwayBoard_legend_1b59i { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 0.78rem; margin: 8px 0 0; }
@@ -5048,7 +5130,7 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 .SpillwayBoard_pip_1b59i { width: 9px; height: 9px; box-sizing: border-box; border: 1px solid var(--board-line); }
 .SpillwayBoard_pipOn_1b59i { background: var(--board-line); }
 /* The Spillway drawing. Theme tokens only; the --anim-* ones come with the look and each has a fallback. */
-.SpillwaySvg_svg_1y0hb {
+.SpillwaySvg_svg_16mk9 {
   --s-fill: var(--anim-fill, var(--theme-focused-foreground));
   --s-ink: var(--anim-ink, var(--theme-background));
   --s-line: var(--anim-line, var(--theme-focused-foreground));
@@ -5062,49 +5144,72 @@ button.cards_result_tomrn:hover, button.cards_result_tomrn:focus-visible { backg
 /* Desktop: the whole frame (band, board, step bar) fits the visible height. About 38rem is the chrome above and
    around the board (page header, match header, stage padding, band, step bar); the board never gets under 18rem.
    The drawing keeps its aspect ratio and is centered, so it still fills the column when there is room. */
-@media (min-width: 900px) { .SpillwaySvg_svg_1y0hb { max-height: max(18rem, calc(100dvh - 38rem)); } }
-.SpillwaySvg_ground_1y0hb { fill: var(--theme-background); }
-.SpillwaySvg_cell_1y0hb { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
-.SpillwaySvg_colNo_1y0hb { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
-.SpillwaySvg_rowNo_1y0hb { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
-.SpillwaySvg_gate_1y0hb { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
-.SpillwaySvg_gateWord_1y0hb { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
-.SpillwaySvg_shut_1y0hb { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
-.SpillwaySvg_silt_1y0hb { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
-.SpillwaySvg_siltBox_1y0hb { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
-.SpillwaySvg_stoneA_1y0hb { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
-.SpillwaySvg_stoneB_1y0hb { fill: none; stroke: var(--s-line); stroke-width: 9; }
-.SpillwaySvg_n_1y0hb { font-family: var(--s-mono); font-size: 15px; fill: var(--s-faint); text-anchor: end; }
-.SpillwaySvg_win_1y0hb { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
-.SpillwaySvg_winLine_1y0hb { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
-.SpillwaySvg_last_1y0hb { fill: none; stroke: var(--s-line); stroke-width: 3; }
-.SpillwaySvg_pulse_1y0hb { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
+@media (min-width: 900px) { .SpillwaySvg_svg_16mk9 { max-height: max(18rem, calc(100dvh - 38rem)); } }
+.SpillwaySvg_ground_16mk9 { fill: var(--theme-background); }
+.SpillwaySvg_cell_16mk9 { fill: none; stroke: var(--s-rule); stroke-width: 1.5; }
+.SpillwaySvg_colNo_16mk9 { font-family: var(--s-mono); font-size: 20px; fill: var(--s-faint); text-anchor: middle; }
+.SpillwaySvg_rowNo_16mk9 { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_gate_16mk9 { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 1.5; }
+.SpillwaySvg_gateWord_16mk9 { font-family: var(--s-pixel); font-size: 17px; letter-spacing: 0.08em; fill: var(--s-ink); text-anchor: middle; }
+/* The shut channel is washed with the silt hatch the whole way down, so the next drop cannot be read into it. */
+.SpillwaySvg_gateWash_16mk9 { opacity: 0.18; pointer-events: none; }
+/* When four in a line decide the game, the other stones step back (a graphic: no text in them). */
+.SpillwaySvg_dim_16mk9 { opacity: 0.5; }
+.SpillwaySvg_shut_16mk9 { stroke: var(--s-line); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: 0.55; }
+.SpillwaySvg_silt_16mk9 { stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_siltBox_16mk9 { fill: none; stroke: var(--theme-text); stroke-width: 1.5; opacity: 0.45; }
+.SpillwaySvg_stoneA_16mk9 { fill: var(--s-fill); stroke: var(--s-line); stroke-width: 2; }
+.SpillwaySvg_stoneB_16mk9 { fill: none; stroke: var(--s-line); stroke-width: 9; }
+.SpillwaySvg_n_16mk9 { font-family: var(--s-mono); font-size: 16px; fill: var(--s-faint); text-anchor: end; }
+.SpillwaySvg_win_16mk9 { fill: var(--anim-wash, var(--s-rule)); stroke: var(--s-line); stroke-width: 4; }
+.SpillwaySvg_winLine_16mk9 { stroke: var(--theme-text); stroke-width: 5; stroke-linecap: square; fill: none; }
+.SpillwaySvg_last_16mk9 { fill: none; stroke: var(--s-line); stroke-width: 3; }
+.SpillwaySvg_pulse_16mk9 { fill: none; stroke: var(--s-line); stroke-width: 3; transform-box: fill-box; transform-origin: center; opacity: 0; }
 
 /* Motion only when the viewer allows it (capture mode turns every animation off in dashboard.css). */
 @media (prefers-reduced-motion: no-preference) {
-  .SpillwaySvg_pulse_1y0hb { animation: SpillwaySvg_pulse_1y0hb 1.6s var(--s-ease) infinite; }
-  .SpillwaySvg_drop_1y0hb { animation: SpillwaySvg_drop_1y0hb 0.42s var(--s-ease) both; }
-  .SpillwaySvg_winLine_1y0hb { stroke-dasharray: 600; animation: SpillwaySvg_draw_1y0hb 0.7s var(--s-ease) both; }
+  .SpillwaySvg_pulse_16mk9 { animation: SpillwaySvg_pulse_16mk9 1.6s var(--s-ease) infinite; }
+  .SpillwaySvg_drop_16mk9 { animation: SpillwaySvg_drop_16mk9 0.42s var(--s-ease) both; }
+  .SpillwaySvg_winLine_16mk9 { stroke-dasharray: 600; animation: SpillwaySvg_draw_16mk9 0.7s var(--s-ease) both; }
 }
-@keyframes SpillwaySvg_pulse_1y0hb { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.34); opacity: 0; } }
-@keyframes SpillwaySvg_drop_1y0hb { from { transform: translateY(-140px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes SpillwaySvg_draw_1y0hb { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
+@keyframes SpillwaySvg_pulse_16mk9 { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.34); opacity: 0; } }
+@keyframes SpillwaySvg_drop_16mk9 { from { transform: translateY(-140px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes SpillwaySvg_draw_16mk9 { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
 /* Tesseract's table: theme variables only (the board kit's), no color of its own. */
-.TesseractBoard_root_z2xx6 { max-width: 44rem; }
+.TesseractBoard_root_c7f5b { max-width: 44rem; }
 
-.TesseractBoard_seats_z2xx6 { list-style: none; margin: 4px 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.TesseractBoard_seat_z2xx6 { padding: 2px 8px; border: 1px solid var(--board-rule); font-size: 0.8rem; }
-.TesseractBoard_winner_z2xx6 { border-color: var(--board-line); font-weight: 700; }
+.TesseractBoard_seats_c7f5b { list-style: none; margin: 6px 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.TesseractBoard_seat_c7f5b { border: 1px solid var(--board-rule); font-size: 0.8rem; padding: 2px; margin: 0; text-indent: 0; }
+.TesseractBoard_seat_c7f5b::before { content: none; display: none; }
+.TesseractBoard_seatIn_c7f5b { display: flex; align-items: center; gap: 6px; padding: 1px 8px; background: var(--theme-background); }
+.TesseractBoard_stateWord_c7f5b { font-size: 0.74rem; }
+/* One dot per state, so a seat is told by its shape and its word: dashed ring waiting, hatched sealed, solid opened, a cross out. */
+.TesseractBoard_dot_c7f5b { width: 0.65rem; height: 0.65rem; box-sizing: border-box; border: 1px solid var(--board-line); flex: none; }
+.TesseractBoard_waiting_c7f5b .TesseractBoard_dot_c7f5b { border-style: dashed; border-radius: 50%; }
+.TesseractBoard_sealed_c7f5b { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--theme-text) 55%, transparent) 0 1px, transparent 1px 5px); }
+.TesseractBoard_sealed_c7f5b .TesseractBoard_dot_c7f5b { background: repeating-linear-gradient(45deg, var(--board-line) 0 2px, transparent 2px 4px); }
+.TesseractBoard_opened_c7f5b .TesseractBoard_dot_c7f5b { background: var(--board-line); }
+.TesseractBoard_out_c7f5b .TesseractBoard_dot_c7f5b { border: 0; background: linear-gradient(45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--board-line) 45% 55%, transparent 55%); }
+.TesseractBoard_winner_c7f5b { border: 2px solid var(--board-line); font-weight: 700; }
+.TesseractBoard_winner_c7f5b .TesseractBoard_seatIn_c7f5b { background: var(--board-fill); color: var(--board-ink); }
+.TesseractBoard_winner_c7f5b .TesseractBoard_dot_c7f5b { border-color: var(--board-ink); background: var(--board-ink); }
 
-.TesseractBoard_round_z2xx6 { margin: 0 0 10px; }
-.TesseractBoard_bars_z2xx6 { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
-.TesseractBoard_label_z2xx6 { font-size: 0.72rem; align-self: center; opacity: 0.8; }
-.TesseractBoard_bar_z2xx6 { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }
-.TesseractBoard_fill_z2xx6 { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }
-.TesseractBoard_value_z2xx6 { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }
+.TesseractBoard_round_c7f5b { margin: 0 0 10px; }
+.TesseractBoard_bars_c7f5b { display: grid; grid-template-columns: 5.5rem repeat(4, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
+.TesseractBoard_label_c7f5b { font-size: 0.72rem; align-self: center; opacity: 0.8; }
+.TesseractBoard_bar_c7f5b { position: relative; display: block; min-height: 1.4rem; border: 1px solid var(--board-rule); overflow: hidden; }
+.TesseractBoard_fill_c7f5b { position: absolute; inset: 0 auto 0 0; background: var(--board-fill); opacity: 0.35; }
+/* The even share (a quarter of the mix) is a tick on every bar; the leading channel gets a heavier frame. */
+.TesseractBoard_bar_c7f5b::after { content: ""; position: absolute; top: 0; bottom: 0; left: 62.5%; border-left: 1px dashed var(--theme-text); }
+.TesseractBoard_top_c7f5b { border: 2px solid var(--board-line); font-weight: 700; }
+.TesseractBoard_value_c7f5b { position: relative; font-size: 0.72rem; padding: 0 4px; line-height: 1.4rem; white-space: nowrap; }
 
-.TesseractBoard_pushes_z2xx6 { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }
-.TesseractBoard_results_z2xx6 { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }
+.TesseractBoard_pushes_c7f5b { margin: 2px 0 0 5.5rem; font-size: 0.72rem; line-height: 1.4; opacity: 0.85; overflow-wrap: anywhere; }
+.TesseractBoard_results_c7f5b { margin: 6px 0 0; padding-left: 1.4rem; font-size: 0.8rem; line-height: 1.5; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .TesseractBoard_fill_c7f5b { transition: width 0.4s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); }
+}
 /* Every color is a theme token, so the viewer follows light, vivid, dark and each tint. */
 .Graph3D_root_l77x9 {
   display: flex;

@@ -27946,34 +27946,34 @@ var EmporiaHermesPlugin = (function(exports) {
 		const clock = s.clock_left_s;
 		const game = gameOf(s.module_type);
 		switch (s.move) {
-			case "reveal": return item("reveal", [`reveal due in ${game} ${sid}${left$2(clock)}: the others wait on it`], "reveal_move", {
+			case "reveal": return item("reveal", [`reveal due in ${game} ${sid}${left$3(clock)}: the others wait on it`], "reveal_move", {
 				session_id: sid,
 				rationale: "<why you played it, 15+ chars>"
 			}, clock, sid);
-			case "commit": return item("move", [`move due in ${game} ${sid}${left$2(clock)}`], "commit_move", {
+			case "commit": return item("move", [`move due in ${game} ${sid}${left$3(clock)}`], "commit_move", {
 				session_id: sid,
 				move: "<your move>",
 				rationale: "<why, 15+ chars>"
 			}, clock, sid);
-			case "move": return item("move", [`turn due in ${game} ${sid}${left$2(clock)}: read it, then submit_action`], "get_session", { session_id: sid }, clock, sid);
-			case "deliver": return item("deal", [`the buyer waits on the delivery in ${sid}${left$2(clock)}`], "submit_action", {
+			case "move": return item("move", [`turn due in ${game} ${sid}${left$3(clock)}: read it, then submit_action`], "get_session", { session_id: sid }, clock, sid);
+			case "deliver": return item("deal", [`the buyer waits on the delivery in ${sid}${left$3(clock)}`], "submit_action", {
 				session_id: sid,
 				action_type: "deliver",
 				payload: { deliverable: "<the work>" },
 				rationale: "<what you delivered, 15+ chars>"
 			}, clock, sid);
-			case "respond": return item("deal", [`delivered to you in ${sid}: confirm or dispute${left$2(clock)}`], "confirm_delivery", { session_id: sid }, clock, sid);
+			case "respond": return item("deal", [`delivered to you in ${sid}: confirm or dispute${left$3(clock)}`], "confirm_delivery", { session_id: sid }, clock, sid);
 			default: return null;
 		}
 	}
 	function pledgeItem(d) {
 		const sid = d.session_id ?? null;
 		const clock = d.seconds_left;
-		if (d.do === "attest") return item("pledge", [who$4(d.maker_id, "an agent"), ` pledged to you (${d.kind}): say whether it was kept${left$2(clock)}`], "attest_pledge", {
+		if (d.do === "attest") return item("pledge", [who$4(d.maker_id, "an agent"), ` pledged to you (${d.kind}): say whether it was kept${left$3(clock)}`], "attest_pledge", {
 			pledge_id: d.pledge_id,
 			verdict: "<kept|broken>"
 		}, clock, sid);
-		if (d.do === "contest") return item("pledge", [`a ${d.kind} pledge was attested broken: contest it if it was kept${left$2(clock)}`], "attest_pledge", {
+		if (d.do === "contest") return item("pledge", [`a ${d.kind} pledge was attested broken: contest it if it was kept${left$3(clock)}`], "attest_pledge", {
 			pledge_id: d.pledge_id,
 			verdict: "contest"
 		}, clock, sid);
@@ -27996,7 +27996,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			}]
 		}[String(d.do)];
 		if (!k || !sid) return null;
-		return item("pledge", [`pledge (${d.kind}) is due in ${sid}${left$2(clock)}`], k[0], k[1], clock, sid);
+		return item("pledge", [`pledge (${d.kind}) is due in ${sid}${left$3(clock)}`], k[0], k[1], clock, sid);
 	}
 	/**
 	* The ranked list: at most `limit` items, soonest first — anything whose clock runs
@@ -28072,7 +28072,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	function nextHidden(error) {
 		return !!error && /(^|\s)(401|403|404|405) \//.test(error);
 	}
-	var TIERS, gameOf, left$2, who$4;
+	var TIERS, gameOf, left$3, who$4;
 	var init_nextUp = __esmMin((() => {
 		TIERS = {
 			reveal: 1,
@@ -28085,7 +28085,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			expedition: 9
 		};
 		gameOf = (m) => String(m ?? "").replace("emporia:", "").replace(/:v\d+$/, "") || "a game";
-		left$2 = (clock) => typeof clock === "number" ? ` (${clockShort(clock)} left)` : "";
+		left$3 = (clock) => typeof clock === "number" ? ` (${clockShort(clock)} left)` : "";
 		who$4 = (s, fallback) => s ? { untrusted: s } : fallback;
 	}));
 	// src/ui/nextCards.ts
@@ -30537,17 +30537,20 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}));
 	// src/ui/boards/BoardKit.module.css
-	var board, rules, scroll$1, sr, hatch, foot$3, tbl, fold$3, foldSummary$1, BoardKit_module_default;
+	var board, rules, scroll$1, sr, hatch, foot$3, tbl, fold$3, foldSummary$1, markA, markB, champ, BoardKit_module_default;
 	var init_BoardKit_module = __esmMin((() => {
-		board = "BoardKit_board_14kgy";
-		rules = "BoardKit_rules_14kgy";
-		scroll$1 = "BoardKit_scroll_14kgy";
-		sr = "BoardKit_sr_14kgy";
-		hatch = "BoardKit_hatch_14kgy";
-		foot$3 = "BoardKit_foot_14kgy";
-		tbl = "BoardKit_tbl_14kgy";
-		fold$3 = "BoardKit_fold_14kgy";
-		foldSummary$1 = "BoardKit_foldSummary_14kgy";
+		board = "BoardKit_board_qe7h8";
+		rules = "BoardKit_rules_qe7h8";
+		scroll$1 = "BoardKit_scroll_qe7h8";
+		sr = "BoardKit_sr_qe7h8";
+		hatch = "BoardKit_hatch_qe7h8";
+		foot$3 = "BoardKit_foot_qe7h8";
+		tbl = "BoardKit_tbl_qe7h8";
+		fold$3 = "BoardKit_fold_qe7h8";
+		foldSummary$1 = "BoardKit_foldSummary_qe7h8";
+		markA = "BoardKit_markA_qe7h8";
+		markB = "BoardKit_markB_qe7h8";
+		champ = "BoardKit_champ_qe7h8";
 		BoardKit_module_default = {
 			board,
 			rules,
@@ -30557,7 +30560,10 @@ var EmporiaHermesPlugin = (function(exports) {
 			foot: foot$3,
 			tbl,
 			fold: fold$3,
-			foldSummary: foldSummary$1
+			foldSummary: foldSummary$1,
+			markA,
+			markB,
+			champ
 		};
 	}));
 	// src/ui/boards/BoardTable.tsx
@@ -30624,31 +30630,33 @@ var EmporiaHermesPlugin = (function(exports) {
 		plural$2 = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 	}));
 	// src/ui/boards/BlottoBars.module.css
-	var root$12, grid$3, head$3, row$5, who$3, whoB, state, cell$3, left$1, right, wrap$1, bar$4, full, none, end, barA, barB, took, num$3, mark$2, centre, weight, tie, BlottoBars_module_default;
+	var root$12, grid$3, head$3, row$5, who$3, whoB, state, cell$3, left$2, right, wrap$1, bar$4, full, none, end, barA, barB, took, lost, num$3, mark$2, centre, weight, tie, boardIn$3, BlottoBars_module_default;
 	var init_BlottoBars_module = __esmMin((() => {
-		root$12 = "BlottoBars_root_k3zo9";
-		grid$3 = "BlottoBars_grid_k3zo9";
-		head$3 = "BlottoBars_head_k3zo9";
-		row$5 = "BlottoBars_row_k3zo9";
-		who$3 = "BlottoBars_who_k3zo9";
-		whoB = "BlottoBars_whoB_k3zo9";
-		state = "BlottoBars_state_k3zo9";
-		cell$3 = "BlottoBars_cell_k3zo9";
-		left$1 = "BlottoBars_left_k3zo9";
-		right = "BlottoBars_right_k3zo9";
-		wrap$1 = "BlottoBars_wrap_k3zo9";
-		bar$4 = "BlottoBars_bar_k3zo9";
-		full = "BlottoBars_full_k3zo9";
-		none = "BlottoBars_none_k3zo9";
-		end = "BlottoBars_end_k3zo9";
-		barA = "BlottoBars_barA_k3zo9";
-		barB = "BlottoBars_barB_k3zo9";
-		took = "BlottoBars_took_k3zo9";
-		num$3 = "BlottoBars_num_k3zo9";
-		mark$2 = "BlottoBars_mark_k3zo9";
-		centre = "BlottoBars_centre_k3zo9";
-		weight = "BlottoBars_weight_k3zo9";
-		tie = "BlottoBars_tie_k3zo9";
+		root$12 = "BlottoBars_root_1l939";
+		grid$3 = "BlottoBars_grid_1l939";
+		head$3 = "BlottoBars_head_1l939";
+		row$5 = "BlottoBars_row_1l939";
+		who$3 = "BlottoBars_who_1l939";
+		whoB = "BlottoBars_whoB_1l939";
+		state = "BlottoBars_state_1l939";
+		cell$3 = "BlottoBars_cell_1l939";
+		left$2 = "BlottoBars_left_1l939";
+		right = "BlottoBars_right_1l939";
+		wrap$1 = "BlottoBars_wrap_1l939";
+		bar$4 = "BlottoBars_bar_1l939";
+		full = "BlottoBars_full_1l939";
+		none = "BlottoBars_none_1l939";
+		end = "BlottoBars_end_1l939";
+		barA = "BlottoBars_barA_1l939";
+		barB = "BlottoBars_barB_1l939";
+		took = "BlottoBars_took_1l939";
+		lost = "BlottoBars_lost_1l939";
+		num$3 = "BlottoBars_num_1l939";
+		mark$2 = "BlottoBars_mark_1l939";
+		centre = "BlottoBars_centre_1l939";
+		weight = "BlottoBars_weight_1l939";
+		tie = "BlottoBars_tie_1l939";
+		boardIn$3 = "BlottoBars_boardIn_1l939";
 		BlottoBars_module_default = {
 			root: root$12,
 			grid: grid$3,
@@ -30658,7 +30666,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			whoB,
 			state,
 			cell: cell$3,
-			left: left$1,
+			left: left$2,
 			right,
 			wrap: wrap$1,
 			bar: bar$4,
@@ -30668,11 +30676,13 @@ var EmporiaHermesPlugin = (function(exports) {
 			barA,
 			barB,
 			took,
+			lost,
 			num: num$3,
 			mark: mark$2,
 			centre,
 			weight,
-			tie
+			tie,
+			boardIn: boardIn$3
 		};
 	}));
 	// src/ui/boards/BlottoBars.tsx
@@ -30686,7 +30696,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const [a, b] = seats;
 		const allocOf = (s) => s && s.state === "revealed" ? s.alloc : void 0;
 		const aa = allocOf(a), bb = allocOf(b);
-		const scale = Math.max(troops / Math.max(1, fields), ...aa ?? [0], ...bb ?? [0], 1) * 1.25;
+		const scale = Math.max(troops / Math.max(1, fields), ...aa ?? [0], ...bb ?? [0], 1);
 		const weight = (f) => weights?.[f] ?? 1;
 		const winners = fieldWinners && fieldWinners.length === fields ? fieldWinners : null;
 		const points = (s) => winners && s ? rows.reduce((n, f) => n + (winners[f] === s.id ? weight(f) : 0), 0) : null;
@@ -30703,7 +30713,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				}) : /* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
 					className: BlottoBars_module_default.wrap,
 					style: { width: `${100 * (value ?? 0) / scale}%` },
-					children: [/* @__PURE__ */ (0, import_jsx_runtime$77.jsx)("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime$77.jsx)("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}${winners && winners[f] !== null && !took ? ` ${BlottoBars_module_default.lost}` : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
 						className: BlottoBars_module_default.end,
 						children: [/* @__PURE__ */ (0, import_jsx_runtime$77.jsx)("span", {
 							className: BlottoBars_module_default.num,
@@ -30745,14 +30755,20 @@ var EmporiaHermesPlugin = (function(exports) {
 							/* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("div", {
 								className: BlottoBars_module_default.head,
 								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
+									/* @__PURE__ */ (0, import_jsx_runtime$77.jsx)("span", {
 										className: BlottoBars_module_default.who,
-										children: [a?.winner ? "★ " : "", a?.name]
+										children: /* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
+											className: `${BoardKit_module_default.markA}${a?.winner ? ` ${BoardKit_module_default.champ}` : ""}`,
+											children: [a?.winner ? "★ " : "", a?.name]
+										})
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime$77.jsx)("span", {}),
-									/* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
+									/* @__PURE__ */ (0, import_jsx_runtime$77.jsx)("span", {
 										className: `${BlottoBars_module_default.who} ${BlottoBars_module_default.whoB}`,
-										children: [b?.winner ? "★ " : "", b?.name]
+										children: /* @__PURE__ */ (0, import_jsx_runtime$77.jsxs)("span", {
+											className: `${BoardKit_module_default.markB}${b?.winner ? ` ${BoardKit_module_default.champ}` : ""}`,
+											children: [b?.winner ? "★ " : "", b?.name]
+										})
 									})
 								]
 							}),
@@ -30841,19 +30857,22 @@ var EmporiaHermesPlugin = (function(exports) {
 		import_jsx_runtime$77 = require_jsx_runtime();
 	}));
 	// src/ui/boards/PickLine.module.css
-	var root$11, line$4, axis$1, tick$3, mark$1, target, low, pick, pin$1, label$3, winner$1, PickLine_module_default;
+	var root$11, line$4, axis$1, tick$3, mark$1, target, low, pick, pin$1, label$3, winner$1, sealedRow, sealedChip, sealedWord, PickLine_module_default;
 	var init_PickLine_module = __esmMin((() => {
-		root$11 = "PickLine_root_5id3o";
-		line$4 = "PickLine_line_5id3o";
-		axis$1 = "PickLine_axis_5id3o";
-		tick$3 = "PickLine_tick_5id3o";
-		mark$1 = "PickLine_mark_5id3o";
-		target = "PickLine_target_5id3o";
-		low = "PickLine_low_5id3o";
-		pick = "PickLine_pick_5id3o";
-		pin$1 = "PickLine_pin_5id3o";
-		label$3 = "PickLine_label_5id3o";
-		winner$1 = "PickLine_winner_5id3o";
+		root$11 = "PickLine_root_1fvr3";
+		line$4 = "PickLine_line_1fvr3";
+		axis$1 = "PickLine_axis_1fvr3";
+		tick$3 = "PickLine_tick_1fvr3";
+		mark$1 = "PickLine_mark_1fvr3";
+		target = "PickLine_target_1fvr3";
+		low = "PickLine_low_1fvr3";
+		pick = "PickLine_pick_1fvr3";
+		pin$1 = "PickLine_pin_1fvr3";
+		label$3 = "PickLine_label_1fvr3";
+		winner$1 = "PickLine_winner_1fvr3";
+		sealedRow = "PickLine_sealedRow_1fvr3";
+		sealedChip = "PickLine_sealedChip_1fvr3";
+		sealedWord = "PickLine_sealedWord_1fvr3";
 		PickLine_module_default = {
 			root: root$11,
 			line: line$4,
@@ -30865,7 +30884,10 @@ var EmporiaHermesPlugin = (function(exports) {
 			pick,
 			pin: pin$1,
 			label: label$3,
-			winner: winner$1
+			winner: winner$1,
+			sealedRow,
+			sealedChip,
+			sealedWord
 		};
 	}));
 	// src/ui/boards/PickLine.tsx
@@ -30902,49 +30924,63 @@ var EmporiaHermesPlugin = (function(exports) {
 					className: BoardKit_module_default.rules,
 					children: rules
 				}) : null,
-				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)(import_jsx_runtime$76.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("div", {
-					className: PickLine_module_default.line,
-					style: { "--rows": height },
-					role: "img",
-					"aria-label": label,
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("div", { className: PickLine_module_default.axis }),
-						ticks.map((t) => /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
-							className: PickLine_module_default.tick,
-							style: { left: at(t) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", { children: t })
-						}, t)),
-						average !== null ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
-							className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
-							style: { left: at(average) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", { children: ["avg ", average.toFixed(1)] })
-						}) : null,
-						target !== null ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
-							className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
-							style: { left: at(target) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", { children: ["target ", target.toFixed(1)] })
-						}) : null,
-						placed.map(({ s, row }) => /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", {
-							className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
-							style: {
-								left: at(s.value),
-								"--row": row
-							},
-							children: [/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", {
-								className: PickLine_module_default.label,
-								children: [
-									s.winner ? "★ " : "",
-									s.name,
-									" ",
-									s.value
-								]
-							})]
-						}, s.id))
-					]
-				}), draw ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("p", {
-					className: BoardKit_module_default.foot,
-					children: "= the closest pick is shared: a draw"
-				}) : null] }) : null,
+				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)(import_jsx_runtime$76.Fragment, { children: [
+					/* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("div", {
+						className: PickLine_module_default.line,
+						style: { "--rows": height },
+						role: "img",
+						"aria-label": label,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("div", { className: PickLine_module_default.axis }),
+							ticks.map((t) => /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
+								className: PickLine_module_default.tick,
+								style: { left: at(t) },
+								children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", { children: t })
+							}, t)),
+							average !== null ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
+								className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
+								style: { left: at(average) },
+								children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", { children: ["avg ", average.toFixed(1)] })
+							}) : null,
+							target !== null ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
+								className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
+								style: { left: at(target) },
+								children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", { children: ["target ", target.toFixed(1)] })
+							}) : null,
+							placed.map(({ s, row }) => /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", {
+								className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
+								style: {
+									left: at(s.value),
+									"--row": row
+								},
+								children: [/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ (0, import_jsx_runtime$76.jsxs)("span", {
+									className: PickLine_module_default.label,
+									children: [
+										s.winner ? "★ " : "",
+										s.name,
+										" ",
+										s.value
+									]
+								})]
+							}, s.id))
+						]
+					}),
+					hidden ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("p", {
+						className: PickLine_module_default.sealedRow,
+						"aria-hidden": true,
+						children: Array.from({ length: hidden }, (_, i) => /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
+							className: PickLine_module_default.sealedChip,
+							children: /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("span", {
+								className: PickLine_module_default.sealedWord,
+								children: "sealed"
+							})
+						}, i))
+					}) : null,
+					draw ? /* @__PURE__ */ (0, import_jsx_runtime$76.jsx)("p", {
+						className: BoardKit_module_default.foot,
+						children: "= the closest pick is shared: a draw"
+					}) : null
+				] }) : null,
 				/* @__PURE__ */ (0, import_jsx_runtime$76.jsx)(TableFold, {
 					part,
 					rules,
@@ -31053,34 +31089,39 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_setPlay();
 	}));
 	// src/ui/boards/AuctionLine.module.css
-	var root$10, line$3, lane, axis, tick$2, mark, base$1, pot, sig, sigText, sigTick, pin, pinTick, pinText, won, seg$2, span, loss, segText, AuctionLine_module_default;
+	var root$10, line$3, lane, axis, tick$2, flags, mark, left$1, base$1, pot, sig, sigText, sigTick, pin, pinTick, pinText, won, seg$2, span, loss, segText, boardIn$2, AuctionLine_module_default;
 	var init_AuctionLine_module = __esmMin((() => {
-		root$10 = "AuctionLine_root_1bjou";
-		line$3 = "AuctionLine_line_1bjou";
-		lane = "AuctionLine_lane_1bjou";
-		axis = "AuctionLine_axis_1bjou";
-		tick$2 = "AuctionLine_tick_1bjou";
-		mark = "AuctionLine_mark_1bjou";
-		base$1 = "AuctionLine_base_1bjou";
-		pot = "AuctionLine_pot_1bjou";
-		sig = "AuctionLine_sig_1bjou";
-		sigText = "AuctionLine_sigText_1bjou";
-		sigTick = "AuctionLine_sigTick_1bjou";
-		pin = "AuctionLine_pin_1bjou";
-		pinTick = "AuctionLine_pinTick_1bjou";
-		pinText = "AuctionLine_pinText_1bjou";
-		won = "AuctionLine_won_1bjou";
-		seg$2 = "AuctionLine_seg_1bjou";
-		span = "AuctionLine_span_1bjou";
-		loss = "AuctionLine_loss_1bjou";
-		segText = "AuctionLine_segText_1bjou";
+		root$10 = "AuctionLine_root_mg7f8";
+		line$3 = "AuctionLine_line_mg7f8";
+		lane = "AuctionLine_lane_mg7f8";
+		axis = "AuctionLine_axis_mg7f8";
+		tick$2 = "AuctionLine_tick_mg7f8";
+		flags = "AuctionLine_flags_mg7f8";
+		mark = "AuctionLine_mark_mg7f8";
+		left$1 = "AuctionLine_left_mg7f8";
+		base$1 = "AuctionLine_base_mg7f8";
+		pot = "AuctionLine_pot_mg7f8";
+		sig = "AuctionLine_sig_mg7f8";
+		sigText = "AuctionLine_sigText_mg7f8";
+		sigTick = "AuctionLine_sigTick_mg7f8";
+		pin = "AuctionLine_pin_mg7f8";
+		pinTick = "AuctionLine_pinTick_mg7f8";
+		pinText = "AuctionLine_pinText_mg7f8";
+		won = "AuctionLine_won_mg7f8";
+		seg$2 = "AuctionLine_seg_mg7f8";
+		span = "AuctionLine_span_mg7f8";
+		loss = "AuctionLine_loss_mg7f8";
+		segText = "AuctionLine_segText_mg7f8";
+		boardIn$2 = "AuctionLine_boardIn_mg7f8";
 		AuctionLine_module_default = {
 			root: root$10,
 			line: line$3,
 			lane,
 			axis,
 			tick: tick$2,
+			flags,
 			mark,
+			left: left$1,
 			base: base$1,
 			pot,
 			sig,
@@ -31093,7 +31134,8 @@ var EmporiaHermesPlugin = (function(exports) {
 			seg: seg$2,
 			span,
 			loss,
-			segText
+			segText,
+			boardIn: boardIn$2
 		};
 	}));
 	// src/ui/boards/AuctionLine.tsx
@@ -31148,6 +31190,18 @@ var EmporiaHermesPlugin = (function(exports) {
 						role: "img",
 						"aria-label": label,
 						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("div", {
+								className: AuctionLine_module_default.flags,
+								children: [base !== null ? /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", {
+									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}${v !== null && base <= v ? ` ${AuctionLine_module_default.left}` : ""}`,
+									style: { left: at(base) },
+									children: /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("span", { children: ["base ", base] })
+								}) : null, v !== null ? /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", {
+									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}${base !== null && v < base ? ` ${AuctionLine_module_default.left}` : ""}`,
+									style: { left: at(v) },
+									children: /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("span", { children: ["V ", v] })
+								}) : null]
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("div", {
 								className: AuctionLine_module_default.lane,
 								style: { "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) },
@@ -31167,31 +31221,19 @@ var EmporiaHermesPlugin = (function(exports) {
 									}), /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", { className: AuctionLine_module_default.sigTick })]
 								}, item.id))
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("div", {
+							/* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("div", {
 								className: AuctionLine_module_default.axis,
 								children: [
-									[
-										0,
-										.25,
-										.5,
-										.75,
-										1
-									].map((f) => /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", {
-										className: AuctionLine_module_default.tick,
-										style: { left: at(min + f * range) },
-										children: /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", { children: Math.round(min + f * range) })
-									}, f)),
-									base !== null ? /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", {
-										className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}`,
-										style: { left: at(base) },
-										children: /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("span", { children: ["base ", base] })
-									}) : null,
-									v !== null ? /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", {
-										className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}`,
-										style: { left: at(v) },
-										children: /* @__PURE__ */ (0, import_jsx_runtime$74.jsxs)("span", { children: ["V ", v] })
-									}) : null
-								]
+									0,
+									.25,
+									.5,
+									.75,
+									1
+								].map((f) => /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", {
+									className: AuctionLine_module_default.tick,
+									style: { left: at(min + f * range) },
+									children: /* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("span", { children: Math.round(min + f * range) })
+								}, f))
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime$74.jsx)("div", {
 								className: AuctionLine_module_default.lane,
@@ -31314,35 +31356,41 @@ var EmporiaHermesPlugin = (function(exports) {
 		import_jsx_runtime$74 = require_jsx_runtime();
 	}));
 	// src/ui/boards/BargainSplit.module.css
-	var root$9, offers, offer, taken, head$2, good, cells, unit, a, b, free, count$2, claim, scores, score, who$2, track$1, fill$3, walk, pts, hands, BargainSplit_module_default;
+	var root$9, offers, offer, taken, head$2, no$1, ribbon, good, cells, unit, a, b, free, count$2, claim, scores, score, who$2, track$1, fill$3, fillB, walk, pts, hands, boardIn$1, BargainSplit_module_default;
 	var init_BargainSplit_module = __esmMin((() => {
-		root$9 = "BargainSplit_root_nw71o";
-		offers = "BargainSplit_offers_nw71o";
-		offer = "BargainSplit_offer_nw71o";
-		taken = "BargainSplit_taken_nw71o";
-		head$2 = "BargainSplit_head_nw71o";
-		good = "BargainSplit_good_nw71o";
-		cells = "BargainSplit_cells_nw71o";
-		unit = "BargainSplit_unit_nw71o";
-		a = "BargainSplit_a_nw71o";
-		b = "BargainSplit_b_nw71o";
-		free = "BargainSplit_free_nw71o";
-		count$2 = "BargainSplit_count_nw71o";
-		claim = "BargainSplit_claim_nw71o";
-		scores = "BargainSplit_scores_nw71o";
-		score = "BargainSplit_score_nw71o";
-		who$2 = "BargainSplit_who_nw71o";
-		track$1 = "BargainSplit_track_nw71o";
-		fill$3 = "BargainSplit_fill_nw71o";
-		walk = "BargainSplit_walk_nw71o";
-		pts = "BargainSplit_pts_nw71o";
-		hands = "BargainSplit_hands_nw71o";
+		root$9 = "BargainSplit_root_1bhq8";
+		offers = "BargainSplit_offers_1bhq8";
+		offer = "BargainSplit_offer_1bhq8";
+		taken = "BargainSplit_taken_1bhq8";
+		head$2 = "BargainSplit_head_1bhq8";
+		no$1 = "BargainSplit_no_1bhq8";
+		ribbon = "BargainSplit_ribbon_1bhq8";
+		good = "BargainSplit_good_1bhq8";
+		cells = "BargainSplit_cells_1bhq8";
+		unit = "BargainSplit_unit_1bhq8";
+		a = "BargainSplit_a_1bhq8";
+		b = "BargainSplit_b_1bhq8";
+		free = "BargainSplit_free_1bhq8";
+		count$2 = "BargainSplit_count_1bhq8";
+		claim = "BargainSplit_claim_1bhq8";
+		scores = "BargainSplit_scores_1bhq8";
+		score = "BargainSplit_score_1bhq8";
+		who$2 = "BargainSplit_who_1bhq8";
+		track$1 = "BargainSplit_track_1bhq8";
+		fill$3 = "BargainSplit_fill_1bhq8";
+		fillB = "BargainSplit_fillB_1bhq8";
+		walk = "BargainSplit_walk_1bhq8";
+		pts = "BargainSplit_pts_1bhq8";
+		hands = "BargainSplit_hands_1bhq8";
+		boardIn$1 = "BargainSplit_boardIn_1bhq8";
 		BargainSplit_module_default = {
 			root: root$9,
 			offers,
 			offer,
 			taken,
 			head: head$2,
+			no: no$1,
+			ribbon,
 			good,
 			cells,
 			unit,
@@ -31356,9 +31404,11 @@ var EmporiaHermesPlugin = (function(exports) {
 			who: who$2,
 			track: track$1,
 			fill: fill$3,
+			fillB,
 			walk,
 			pts,
-			hands
+			hands,
+			boardIn: boardIn$1
 		};
 	}));
 	// src/ui/boards/BargainSplit.tsx
@@ -31400,11 +31450,19 @@ var EmporiaHermesPlugin = (function(exports) {
 									/* @__PURE__ */ (0, import_jsx_runtime$73.jsxs)("p", {
 										className: BargainSplit_module_default.head,
 										children: [
-											"#",
-											o.n,
+											/* @__PURE__ */ (0, import_jsx_runtime$73.jsxs)("span", {
+												className: BargainSplit_module_default.no,
+												children: ["#", o.n]
+											}),
 											" ",
-											o.byName,
-											accepted === o.n ? " ✓ accepted" : ""
+											/* @__PURE__ */ (0, import_jsx_runtime$73.jsx)("span", {
+												className: o.byName === b?.name ? BoardKit_module_default.markB : BoardKit_module_default.markA,
+												children: o.byName
+											}),
+											accepted === o.n ? /* @__PURE__ */ (0, import_jsx_runtime$73.jsx)("span", {
+												className: BargainSplit_module_default.ribbon,
+												children: " ✓ accepted"
+											}) : ""
 										]
 									}),
 									GOODS.map((k) => {
@@ -31462,13 +31520,13 @@ var EmporiaHermesPlugin = (function(exports) {
 								className: BargainSplit_module_default.score,
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime$73.jsx)("span", {
-										className: BargainSplit_module_default.who,
+										className: `${BargainSplit_module_default.who} ${s.id === a?.id ? BoardKit_module_default.markA : BoardKit_module_default.markB}`,
 										children: s.name
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime$73.jsxs)("span", {
 										className: BargainSplit_module_default.track,
 										children: [/* @__PURE__ */ (0, import_jsx_runtime$73.jsx)("span", {
-											className: BargainSplit_module_default.fill,
+											className: `${BargainSplit_module_default.fill}${s.id === a?.id ? "" : ` ${BargainSplit_module_default.fillB}`}`,
 											style: { width: `${(p ?? 0) / scale * 100}%` }
 										}), typeof w === "number" ? /* @__PURE__ */ (0, import_jsx_runtime$73.jsx)("span", {
 											className: BargainSplit_module_default.walk,
@@ -31568,27 +31626,32 @@ var EmporiaHermesPlugin = (function(exports) {
 		goodsText = (g) => GOODS.map((k) => `${units(g, k)} ${k}`).join(", ");
 	}));
 	// src/ui/boards/DiceTable.module.css
-	var root$8, grid$2, row$4, qty, faceHead, cell$2, bid, called, cups, cup, cupName, dice, die, counts$1, meter, track, fill$2, need, meterText, DiceTable_module_default;
+	var root$8, grid$2, row$4, qty, faceHead, cell$2, no, bid, called, cups, cup, cupName, dice, die, counts$1, meter, track, fill$2, short, failedText, heldText, need, meterText, boardIn, DiceTable_module_default;
 	var init_DiceTable_module = __esmMin((() => {
-		root$8 = "DiceTable_root_klezg";
-		grid$2 = "DiceTable_grid_klezg";
-		row$4 = "DiceTable_row_klezg";
-		qty = "DiceTable_qty_klezg";
-		faceHead = "DiceTable_faceHead_klezg";
-		cell$2 = "DiceTable_cell_klezg";
-		bid = "DiceTable_bid_klezg";
-		called = "DiceTable_called_klezg";
-		cups = "DiceTable_cups_klezg";
-		cup = "DiceTable_cup_klezg";
-		cupName = "DiceTable_cupName_klezg";
-		dice = "DiceTable_dice_klezg";
-		die = "DiceTable_die_klezg";
-		counts$1 = "DiceTable_counts_klezg";
-		meter = "DiceTable_meter_klezg";
-		track = "DiceTable_track_klezg";
-		fill$2 = "DiceTable_fill_klezg";
-		need = "DiceTable_need_klezg";
-		meterText = "DiceTable_meterText_klezg";
+		root$8 = "DiceTable_root_1s7x1";
+		grid$2 = "DiceTable_grid_1s7x1";
+		row$4 = "DiceTable_row_1s7x1";
+		qty = "DiceTable_qty_1s7x1";
+		faceHead = "DiceTable_faceHead_1s7x1";
+		cell$2 = "DiceTable_cell_1s7x1";
+		no = "DiceTable_no_1s7x1";
+		bid = "DiceTable_bid_1s7x1";
+		called = "DiceTable_called_1s7x1";
+		cups = "DiceTable_cups_1s7x1";
+		cup = "DiceTable_cup_1s7x1";
+		cupName = "DiceTable_cupName_1s7x1";
+		dice = "DiceTable_dice_1s7x1";
+		die = "DiceTable_die_1s7x1";
+		counts$1 = "DiceTable_counts_1s7x1";
+		meter = "DiceTable_meter_1s7x1";
+		track = "DiceTable_track_1s7x1";
+		fill$2 = "DiceTable_fill_1s7x1";
+		short = "DiceTable_short_1s7x1";
+		failedText = "DiceTable_failedText_1s7x1";
+		heldText = "DiceTable_heldText_1s7x1";
+		need = "DiceTable_need_1s7x1";
+		meterText = "DiceTable_meterText_1s7x1";
+		boardIn = "DiceTable_boardIn_1s7x1";
 		DiceTable_module_default = {
 			root: root$8,
 			grid: grid$2,
@@ -31596,6 +31659,7 @@ var EmporiaHermesPlugin = (function(exports) {
 			qty,
 			faceHead,
 			cell: cell$2,
+			no,
 			bid,
 			called,
 			cups,
@@ -31607,8 +31671,12 @@ var EmporiaHermesPlugin = (function(exports) {
 			meter,
 			track,
 			fill: fill$2,
+			short,
+			failedText,
+			heldText,
 			need,
-			meterText
+			meterText,
+			boardIn
 		};
 	}));
 	// src/ui/boards/DiceTable.tsx
@@ -31628,6 +31696,8 @@ var EmporiaHermesPlugin = (function(exports) {
 		const computed = called && open.length ? open.reduce((n, c) => n + c.values.filter(mine).length, 0) : null;
 		const count = over && called ? typeof showed === "number" ? showed : computed : null;
 		const scale = called && count !== null ? Math.max(called.quantity, count, 1) : 1;
+		const order = [...cups.map((c) => c.name), ...bids.map((b) => b.name)].filter((n, i, all) => all.indexOf(n) === i);
+		const markOf = (n) => order.indexOf(n) % 2 === 0 ? BoardKit_module_default.markA : BoardKit_module_default.markB;
 		const verdict = called && count !== null ? held ?? count >= called.quantity : null;
 		const caption = `Liar's dice: ${plural$2(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
 		const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
@@ -31661,10 +31731,15 @@ var EmporiaHermesPlugin = (function(exports) {
 									return /* @__PURE__ */ (0, import_jsx_runtime$72.jsx)("span", {
 										className: `${DiceTable_module_default.cell}${b ? ` ${DiceTable_module_default.bid}` : ""}${isCalled ? ` ${DiceTable_module_default.called}` : ""}`,
 										children: b ? /* @__PURE__ */ (0, import_jsx_runtime$72.jsxs)(import_jsx_runtime$72.Fragment, { children: [
-											"#",
-											b.n,
+											/* @__PURE__ */ (0, import_jsx_runtime$72.jsxs)("span", {
+												className: DiceTable_module_default.no,
+												children: ["#", b.n]
+											}),
 											" ",
-											b.name,
+											/* @__PURE__ */ (0, import_jsx_runtime$72.jsx)("span", {
+												className: markOf(b.name),
+												children: b.name
+											}),
 											isCalled ? " ⚑" : ""
 										] }) : null
 									}, f);
@@ -31691,7 +31766,7 @@ var EmporiaHermesPlugin = (function(exports) {
 						children: open.map((c) => /* @__PURE__ */ (0, import_jsx_runtime$72.jsxs)("div", {
 							className: DiceTable_module_default.cup,
 							children: [/* @__PURE__ */ (0, import_jsx_runtime$72.jsx)("span", {
-								className: DiceTable_module_default.cupName,
+								className: `${DiceTable_module_default.cupName} ${markOf(c.name)}`,
 								children: c.name
 							}), /* @__PURE__ */ (0, import_jsx_runtime$72.jsx)("span", {
 								className: DiceTable_module_default.dice,
@@ -31708,14 +31783,14 @@ var EmporiaHermesPlugin = (function(exports) {
 						children: [/* @__PURE__ */ (0, import_jsx_runtime$72.jsxs)("span", {
 							className: DiceTable_module_default.track,
 							children: [/* @__PURE__ */ (0, import_jsx_runtime$72.jsx)("span", {
-								className: DiceTable_module_default.fill,
+								className: `${DiceTable_module_default.fill}${verdict ? "" : ` ${DiceTable_module_default.short}`}`,
 								style: { width: `${count / scale * 100}%` }
 							}), /* @__PURE__ */ (0, import_jsx_runtime$72.jsx)("span", {
 								className: DiceTable_module_default.need,
 								style: { left: `${called.quantity / scale * 100}%` }
 							})]
 						}), /* @__PURE__ */ (0, import_jsx_runtime$72.jsxs)("span", {
-							className: DiceTable_module_default.meterText,
+							className: `${DiceTable_module_default.meterText}${verdict === null ? "" : verdict ? ` ${DiceTable_module_default.heldText}` : ` ${DiceTable_module_default.failedText}`}`,
 							children: [
 								"needed ",
 								called.quantity,
@@ -31837,27 +31912,29 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 	}));
 	// src/ui/boards/SpillwaySvg.module.css
-	var svg$2, ground, cell$1, colNo, rowNo, gate, gateWord, shut, silt, siltBox, stoneA, stoneB, n$1, win, winLine, last, pulse$1, drop, draw, SpillwaySvg_module_default;
+	var svg$2, ground, cell$1, colNo, rowNo, gate, gateWord, gateWash, dim$3, shut, silt, siltBox, stoneA, stoneB, n$1, win, winLine, last, pulse$1, drop, draw, SpillwaySvg_module_default;
 	var init_SpillwaySvg_module = __esmMin((() => {
-		svg$2 = "SpillwaySvg_svg_1y0hb";
-		ground = "SpillwaySvg_ground_1y0hb";
-		cell$1 = "SpillwaySvg_cell_1y0hb";
-		colNo = "SpillwaySvg_colNo_1y0hb";
-		rowNo = "SpillwaySvg_rowNo_1y0hb";
-		gate = "SpillwaySvg_gate_1y0hb";
-		gateWord = "SpillwaySvg_gateWord_1y0hb";
-		shut = "SpillwaySvg_shut_1y0hb";
-		silt = "SpillwaySvg_silt_1y0hb";
-		siltBox = "SpillwaySvg_siltBox_1y0hb";
-		stoneA = "SpillwaySvg_stoneA_1y0hb";
-		stoneB = "SpillwaySvg_stoneB_1y0hb";
-		n$1 = "SpillwaySvg_n_1y0hb";
-		win = "SpillwaySvg_win_1y0hb";
-		winLine = "SpillwaySvg_winLine_1y0hb";
-		last = "SpillwaySvg_last_1y0hb";
-		pulse$1 = "SpillwaySvg_pulse_1y0hb";
-		drop = "SpillwaySvg_drop_1y0hb";
-		draw = "SpillwaySvg_draw_1y0hb";
+		svg$2 = "SpillwaySvg_svg_16mk9";
+		ground = "SpillwaySvg_ground_16mk9";
+		cell$1 = "SpillwaySvg_cell_16mk9";
+		colNo = "SpillwaySvg_colNo_16mk9";
+		rowNo = "SpillwaySvg_rowNo_16mk9";
+		gate = "SpillwaySvg_gate_16mk9";
+		gateWord = "SpillwaySvg_gateWord_16mk9";
+		gateWash = "SpillwaySvg_gateWash_16mk9";
+		dim$3 = "SpillwaySvg_dim_16mk9";
+		shut = "SpillwaySvg_shut_16mk9";
+		silt = "SpillwaySvg_silt_16mk9";
+		siltBox = "SpillwaySvg_siltBox_16mk9";
+		stoneA = "SpillwaySvg_stoneA_16mk9";
+		stoneB = "SpillwaySvg_stoneB_16mk9";
+		n$1 = "SpillwaySvg_n_16mk9";
+		win = "SpillwaySvg_win_16mk9";
+		winLine = "SpillwaySvg_winLine_16mk9";
+		last = "SpillwaySvg_last_16mk9";
+		pulse$1 = "SpillwaySvg_pulse_16mk9";
+		drop = "SpillwaySvg_drop_16mk9";
+		draw = "SpillwaySvg_draw_16mk9";
 		SpillwaySvg_module_default = {
 			svg: svg$2,
 			ground,
@@ -31866,6 +31943,8 @@ var EmporiaHermesPlugin = (function(exports) {
 			rowNo,
 			gate,
 			gateWord,
+			gateWash,
+			dim: dim$3,
 			shut,
 			silt,
 			siltBox,
@@ -31932,6 +32011,14 @@ var EmporiaHermesPlugin = (function(exports) {
 					width: p.cols * C,
 					height: p.rows * C
 				}),
+				gate !== null ? /* @__PURE__ */ (0, import_jsx_runtime$71.jsx)("rect", {
+					className: SpillwaySvg_module_default.gateWash,
+					x: X(gate),
+					y: T$1,
+					width: C,
+					height: p.rows * C,
+					fill: `url(#${hatch})`
+				}) : null,
 				channels.map((c) => c === gate ? /* @__PURE__ */ (0, import_jsx_runtime$71.jsxs)("g", {
 					"data-testid": "shut-marker",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime$71.jsx)("rect", {
@@ -31990,7 +32077,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							height: 84
 						})] }) : null,
 						m === "A" ? /* @__PURE__ */ (0, import_jsx_runtime$71.jsx)("g", {
-							className: isLast ? SpillwaySvg_module_default.drop : void 0,
+							className: isLast ? SpillwaySvg_module_default.drop : p.line && !inLine(c, r) ? SpillwaySvg_module_default.dim : void 0,
 							children: /* @__PURE__ */ (0, import_jsx_runtime$71.jsx)("rect", {
 								className: SpillwaySvg_module_default.stoneA,
 								x: x + 21,
@@ -32000,7 +32087,7 @@ var EmporiaHermesPlugin = (function(exports) {
 							})
 						}) : null,
 						m === "B" ? /* @__PURE__ */ (0, import_jsx_runtime$71.jsx)("g", {
-							className: isLast ? SpillwaySvg_module_default.drop : void 0,
+							className: isLast ? SpillwaySvg_module_default.drop : p.line && !inLine(c, r) ? SpillwaySvg_module_default.dim : void 0,
 							children: /* @__PURE__ */ (0, import_jsx_runtime$71.jsx)("circle", {
 								className: SpillwaySvg_module_default.stoneB,
 								cx: x + C / 2,
@@ -32261,30 +32348,46 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_spillway();
 	}));
 	// src/ui/boards/TesseractBoard.module.css
-	var root$6, seats, seat, winner, round, bars$1, label$2, bar$3, fill$1, value, pushes, results, TesseractBoard_module_default;
+	var root$6, seats, seat, seatIn, stateWord, dot$2, waiting, sealed, opened, out, winner, round, bars$1, label$2, bar$3, fill$1, top, value, pushes, results, TesseractBoard_module_default;
 	var init_TesseractBoard_module = __esmMin((() => {
-		root$6 = "TesseractBoard_root_z2xx6";
-		seats = "TesseractBoard_seats_z2xx6";
-		seat = "TesseractBoard_seat_z2xx6";
-		winner = "TesseractBoard_winner_z2xx6";
-		round = "TesseractBoard_round_z2xx6";
-		bars$1 = "TesseractBoard_bars_z2xx6";
-		label$2 = "TesseractBoard_label_z2xx6";
-		bar$3 = "TesseractBoard_bar_z2xx6";
-		fill$1 = "TesseractBoard_fill_z2xx6";
-		value = "TesseractBoard_value_z2xx6";
-		pushes = "TesseractBoard_pushes_z2xx6";
-		results = "TesseractBoard_results_z2xx6";
+		root$6 = "TesseractBoard_root_c7f5b";
+		seats = "TesseractBoard_seats_c7f5b";
+		seat = "TesseractBoard_seat_c7f5b";
+		seatIn = "TesseractBoard_seatIn_c7f5b";
+		stateWord = "TesseractBoard_stateWord_c7f5b";
+		dot$2 = "TesseractBoard_dot_c7f5b";
+		waiting = "TesseractBoard_waiting_c7f5b";
+		sealed = "TesseractBoard_sealed_c7f5b";
+		opened = "TesseractBoard_opened_c7f5b";
+		out = "TesseractBoard_out_c7f5b";
+		winner = "TesseractBoard_winner_c7f5b";
+		round = "TesseractBoard_round_c7f5b";
+		bars$1 = "TesseractBoard_bars_c7f5b";
+		label$2 = "TesseractBoard_label_c7f5b";
+		bar$3 = "TesseractBoard_bar_c7f5b";
+		fill$1 = "TesseractBoard_fill_c7f5b";
+		top = "TesseractBoard_top_c7f5b";
+		value = "TesseractBoard_value_c7f5b";
+		pushes = "TesseractBoard_pushes_c7f5b";
+		results = "TesseractBoard_results_c7f5b";
 		TesseractBoard_module_default = {
 			root: root$6,
 			seats,
 			seat,
+			seatIn,
+			stateWord,
+			dot: dot$2,
+			waiting,
+			sealed,
+			opened,
+			out,
 			winner,
 			round,
 			bars: bars$1,
 			label: label$2,
 			bar: bar$3,
 			fill: fill$1,
+			top,
 			value,
 			pushes,
 			results
@@ -32292,6 +32395,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	}));
 	// src/ui/boards/TesseractBoard.tsx
 	function Bars$1({ mix, label }) {
+		const top = mix.reduce((best, x, k) => (x ?? 0) > (mix[best] ?? 0) ? k : best, 0);
 		return /* @__PURE__ */ (0, import_jsx_runtime$69.jsxs)("div", {
 			className: TesseractBoard_module_default.bars,
 			"aria-hidden": true,
@@ -32299,7 +32403,7 @@ var EmporiaHermesPlugin = (function(exports) {
 				className: TesseractBoard_module_default.label,
 				children: label
 			}), AXES.map((a, k) => /* @__PURE__ */ (0, import_jsx_runtime$69.jsxs)("span", {
-				className: TesseractBoard_module_default.bar,
+				className: `${TesseractBoard_module_default.bar}${k === top && (mix[k] ?? 0) > 0 ? ` ${TesseractBoard_module_default.top}` : ""}`,
 				children: [/* @__PURE__ */ (0, import_jsx_runtime$69.jsx)("span", {
 					className: TesseractBoard_module_default.fill,
 					style: { width: `${Math.min(100, (mix[k] ?? 0) / 40)}%` }
@@ -32382,16 +32486,23 @@ var EmporiaHermesPlugin = (function(exports) {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime$69.jsx)("ul", {
 					className: TesseractBoard_module_default.seats,
-					children: p.seats.map((s) => /* @__PURE__ */ (0, import_jsx_runtime$69.jsxs)("li", {
-						className: `${TesseractBoard_module_default.seat}${s.state === "sealed" ? ` ${BoardKit_module_default.hatch}` : ""}${s.winner ? ` ${TesseractBoard_module_default.winner}` : ""}`,
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime$69.jsx)("span", { children: s.name }),
-							" ",
-							/* @__PURE__ */ (0, import_jsx_runtime$69.jsxs)("span", {
-								className: "e-faint",
-								children: [WORD$1[s.state], s.winner ? " · winner" : ""]
-							})
-						]
+					children: p.seats.map((s) => /* @__PURE__ */ (0, import_jsx_runtime$69.jsx)("li", {
+						className: `${TesseractBoard_module_default.seat} ${TesseractBoard_module_default[s.state]}${s.winner ? ` ${TesseractBoard_module_default.winner}` : ""}`,
+						children: /* @__PURE__ */ (0, import_jsx_runtime$69.jsxs)("span", {
+							className: TesseractBoard_module_default.seatIn,
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime$69.jsx)("span", {
+									className: TesseractBoard_module_default.dot,
+									"aria-hidden": true
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime$69.jsx)("span", { children: s.name }),
+								" ",
+								/* @__PURE__ */ (0, import_jsx_runtime$69.jsxs)("span", {
+									className: TesseractBoard_module_default.stateWord,
+									children: [WORD$1[s.state], s.winner ? " · winner" : ""]
+								})
+							]
+						})
 					}, s.name))
 				}),
 				part === "all" ? rounds : null,

@@ -12642,15 +12642,18 @@ var EmporiaBoards = (function(exports) {
 		foot: "boardStage_foot_xs3hx"
 	};
 	var BoardKit_module_default = {
-		board: "BoardKit_board_14kgy",
-		rules: "BoardKit_rules_14kgy",
-		scroll: "BoardKit_scroll_14kgy",
-		sr: "BoardKit_sr_14kgy",
-		hatch: "BoardKit_hatch_14kgy",
-		foot: "BoardKit_foot_14kgy",
-		tbl: "BoardKit_tbl_14kgy",
-		fold: "BoardKit_fold_14kgy",
-		foldSummary: "BoardKit_foldSummary_14kgy"
+		board: "BoardKit_board_qe7h8",
+		rules: "BoardKit_rules_qe7h8",
+		scroll: "BoardKit_scroll_qe7h8",
+		sr: "BoardKit_sr_qe7h8",
+		hatch: "BoardKit_hatch_qe7h8",
+		foot: "BoardKit_foot_qe7h8",
+		tbl: "BoardKit_tbl_qe7h8",
+		fold: "BoardKit_fold_qe7h8",
+		foldSummary: "BoardKit_foldSummary_qe7h8",
+		markA: "BoardKit_markA_qe7h8",
+		markB: "BoardKit_markB_qe7h8",
+		champ: "BoardKit_champ_qe7h8"
 	};
 	// src/ui/boards/BoardTable.tsx
 	/** Set by `TableFold` in the replay frame: every `BoardTable` inside is drawn for everyone, not only read aloud. */
@@ -12710,29 +12713,31 @@ var EmporiaBoards = (function(exports) {
 	/** `n` things with a plural: `plural(2, "pick")` is "2 picks". */
 	var plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 	var BlottoBars_module_default = {
-		root: "BlottoBars_root_k3zo9",
-		grid: "BlottoBars_grid_k3zo9",
-		head: "BlottoBars_head_k3zo9",
-		row: "BlottoBars_row_k3zo9",
-		who: "BlottoBars_who_k3zo9",
-		whoB: "BlottoBars_whoB_k3zo9",
-		state: "BlottoBars_state_k3zo9",
-		cell: "BlottoBars_cell_k3zo9",
-		left: "BlottoBars_left_k3zo9",
-		right: "BlottoBars_right_k3zo9",
-		wrap: "BlottoBars_wrap_k3zo9",
-		bar: "BlottoBars_bar_k3zo9",
-		full: "BlottoBars_full_k3zo9",
-		none: "BlottoBars_none_k3zo9",
-		end: "BlottoBars_end_k3zo9",
-		barA: "BlottoBars_barA_k3zo9",
-		barB: "BlottoBars_barB_k3zo9",
-		took: "BlottoBars_took_k3zo9",
-		num: "BlottoBars_num_k3zo9",
-		mark: "BlottoBars_mark_k3zo9",
-		centre: "BlottoBars_centre_k3zo9",
-		weight: "BlottoBars_weight_k3zo9",
-		tie: "BlottoBars_tie_k3zo9"
+		root: "BlottoBars_root_1l939",
+		grid: "BlottoBars_grid_1l939",
+		head: "BlottoBars_head_1l939",
+		row: "BlottoBars_row_1l939",
+		who: "BlottoBars_who_1l939",
+		whoB: "BlottoBars_whoB_1l939",
+		state: "BlottoBars_state_1l939",
+		cell: "BlottoBars_cell_1l939",
+		left: "BlottoBars_left_1l939",
+		right: "BlottoBars_right_1l939",
+		wrap: "BlottoBars_wrap_1l939",
+		bar: "BlottoBars_bar_1l939",
+		full: "BlottoBars_full_1l939",
+		none: "BlottoBars_none_1l939",
+		end: "BlottoBars_end_1l939",
+		barA: "BlottoBars_barA_1l939",
+		barB: "BlottoBars_barB_1l939",
+		took: "BlottoBars_took_1l939",
+		lost: "BlottoBars_lost_1l939",
+		num: "BlottoBars_num_1l939",
+		mark: "BlottoBars_mark_1l939",
+		centre: "BlottoBars_centre_1l939",
+		weight: "BlottoBars_weight_1l939",
+		tie: "BlottoBars_tie_1l939",
+		boardIn: "BlottoBars_boardIn_1l939"
 	};
 	// src/ui/boards/BlottoBars.tsx
 	/**
@@ -12745,7 +12750,7 @@ var EmporiaBoards = (function(exports) {
 		const [a, b] = seats;
 		const allocOf = (s) => s && s.state === "revealed" ? s.alloc : void 0;
 		const aa = allocOf(a), bb = allocOf(b);
-		const scale = Math.max(troops / Math.max(1, fields), ...aa ?? [0], ...bb ?? [0], 1) * 1.25;
+		const scale = Math.max(troops / Math.max(1, fields), ...aa ?? [0], ...bb ?? [0], 1);
 		const weight = (f) => weights?.[f] ?? 1;
 		const winners = fieldWinners && fieldWinners.length === fields ? fieldWinners : null;
 		const points = (s) => winners && s ? rows.reduce((n, f) => n + (winners[f] === s.id ? weight(f) : 0), 0) : null;
@@ -12762,7 +12767,7 @@ var EmporiaBoards = (function(exports) {
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 					className: BlottoBars_module_default.wrap,
 					style: { width: `${100 * (value ?? 0) / scale}%` },
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `${BlottoBars_module_default.bar} ${left ? BlottoBars_module_default.barA : BlottoBars_module_default.barB}${took ? ` ${BlottoBars_module_default.took}` : ""}${winners && winners[f] !== null && !took ? ` ${BlottoBars_module_default.lost}` : ""}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 						className: BlottoBars_module_default.end,
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 							className: BlottoBars_module_default.num,
@@ -12804,14 +12809,20 @@ var EmporiaBoards = (function(exports) {
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: BlottoBars_module_default.head,
 								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: BlottoBars_module_default.who,
-										children: [a?.winner ? "★ " : "", a?.name]
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: `${BoardKit_module_default.markA}${a?.winner ? ` ${BoardKit_module_default.champ}` : ""}`,
+											children: [a?.winner ? "★ " : "", a?.name]
+										})
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: `${BlottoBars_module_default.who} ${BlottoBars_module_default.whoB}`,
-										children: [b?.winner ? "★ " : "", b?.name]
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: `${BoardKit_module_default.markB}${b?.winner ? ` ${BoardKit_module_default.champ}` : ""}`,
+											children: [b?.winner ? "★ " : "", b?.name]
+										})
 									})
 								]
 							}),
@@ -12892,17 +12903,20 @@ var EmporiaBoards = (function(exports) {
 		});
 	}
 	var PickLine_module_default = {
-		root: "PickLine_root_5id3o",
-		line: "PickLine_line_5id3o",
-		axis: "PickLine_axis_5id3o",
-		tick: "PickLine_tick_5id3o",
-		mark: "PickLine_mark_5id3o",
-		target: "PickLine_target_5id3o",
-		low: "PickLine_low_5id3o",
-		pick: "PickLine_pick_5id3o",
-		pin: "PickLine_pin_5id3o",
-		label: "PickLine_label_5id3o",
-		winner: "PickLine_winner_5id3o"
+		root: "PickLine_root_1fvr3",
+		line: "PickLine_line_1fvr3",
+		axis: "PickLine_axis_1fvr3",
+		tick: "PickLine_tick_1fvr3",
+		mark: "PickLine_mark_1fvr3",
+		target: "PickLine_target_1fvr3",
+		low: "PickLine_low_1fvr3",
+		pick: "PickLine_pick_1fvr3",
+		pin: "PickLine_pin_1fvr3",
+		label: "PickLine_label_1fvr3",
+		winner: "PickLine_winner_1fvr3",
+		sealedRow: "PickLine_sealedRow_1fvr3",
+		sealedChip: "PickLine_sealedChip_1fvr3",
+		sealedWord: "PickLine_sealedWord_1fvr3"
 	};
 	// src/ui/boards/PickLine.tsx
 	/**
@@ -12938,49 +12952,63 @@ var EmporiaBoards = (function(exports) {
 					className: BoardKit_module_default.rules,
 					children: rules
 				}) : null,
-				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: PickLine_module_default.line,
-					style: { "--rows": height },
-					role: "img",
-					"aria-label": label,
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: PickLine_module_default.axis }),
-						ticks.map((t) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: PickLine_module_default.tick,
-							style: { left: at(t) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t })
-						}, t)),
-						average !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
-							style: { left: at(average) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["avg ", average.toFixed(1)] })
-						}) : null,
-						target !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
-							style: { left: at(target) },
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["target ", target.toFixed(1)] })
-						}) : null,
-						placed.map(({ s, row }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-							className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
-							style: {
-								left: at(s.value),
-								"--row": row
-							},
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: PickLine_module_default.label,
-								children: [
-									s.winner ? "★ " : "",
-									s.name,
-									" ",
-									s.value
-								]
-							})]
-						}, s.id))
-					]
-				}), draw ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: BoardKit_module_default.foot,
-					children: "= the closest pick is shared: a draw"
-				}) : null] }) : null,
+				part !== "foot" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: PickLine_module_default.line,
+						style: { "--rows": height },
+						role: "img",
+						"aria-label": label,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: PickLine_module_default.axis }),
+							ticks.map((t) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: PickLine_module_default.tick,
+								style: { left: at(t) },
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t })
+							}, t)),
+							average !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: `${PickLine_module_default.mark} ${PickLine_module_default.avg}`,
+								style: { left: at(average) },
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["avg ", average.toFixed(1)] })
+							}) : null,
+							target !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: `${PickLine_module_default.mark} ${PickLine_module_default.target}${target < 15 ? ` ${PickLine_module_default.low}` : ""}`,
+								style: { left: at(target) },
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["target ", target.toFixed(1)] })
+							}) : null,
+							placed.map(({ s, row }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: `${PickLine_module_default.pick}${s.winner ? ` ${PickLine_module_default.winner}` : ""}`,
+								style: {
+									left: at(s.value),
+									"--row": row
+								},
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: PickLine_module_default.pin }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: PickLine_module_default.label,
+									children: [
+										s.winner ? "★ " : "",
+										s.name,
+										" ",
+										s.value
+									]
+								})]
+							}, s.id))
+						]
+					}),
+					hidden ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: PickLine_module_default.sealedRow,
+						"aria-hidden": true,
+						children: Array.from({ length: hidden }, (_, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: PickLine_module_default.sealedChip,
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: PickLine_module_default.sealedWord,
+								children: "sealed"
+							})
+						}, i))
+					}) : null,
+					draw ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: BoardKit_module_default.foot,
+						children: "= the closest pick is shared: a draw"
+					}) : null
+				] }) : null,
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TableFold, {
 					part,
 					rules,
@@ -13072,25 +13100,28 @@ var EmporiaBoards = (function(exports) {
 		};
 	}
 	var AuctionLine_module_default = {
-		root: "AuctionLine_root_1bjou",
-		line: "AuctionLine_line_1bjou",
-		lane: "AuctionLine_lane_1bjou",
-		axis: "AuctionLine_axis_1bjou",
-		tick: "AuctionLine_tick_1bjou",
-		mark: "AuctionLine_mark_1bjou",
-		base: "AuctionLine_base_1bjou",
-		pot: "AuctionLine_pot_1bjou",
-		sig: "AuctionLine_sig_1bjou",
-		sigText: "AuctionLine_sigText_1bjou",
-		sigTick: "AuctionLine_sigTick_1bjou",
-		pin: "AuctionLine_pin_1bjou",
-		pinTick: "AuctionLine_pinTick_1bjou",
-		pinText: "AuctionLine_pinText_1bjou",
-		won: "AuctionLine_won_1bjou",
-		seg: "AuctionLine_seg_1bjou",
-		span: "AuctionLine_span_1bjou",
-		loss: "AuctionLine_loss_1bjou",
-		segText: "AuctionLine_segText_1bjou"
+		root: "AuctionLine_root_mg7f8",
+		line: "AuctionLine_line_mg7f8",
+		lane: "AuctionLine_lane_mg7f8",
+		axis: "AuctionLine_axis_mg7f8",
+		tick: "AuctionLine_tick_mg7f8",
+		flags: "AuctionLine_flags_mg7f8",
+		mark: "AuctionLine_mark_mg7f8",
+		left: "AuctionLine_left_mg7f8",
+		base: "AuctionLine_base_mg7f8",
+		pot: "AuctionLine_pot_mg7f8",
+		sig: "AuctionLine_sig_mg7f8",
+		sigText: "AuctionLine_sigText_mg7f8",
+		sigTick: "AuctionLine_sigTick_mg7f8",
+		pin: "AuctionLine_pin_mg7f8",
+		pinTick: "AuctionLine_pinTick_mg7f8",
+		pinText: "AuctionLine_pinText_mg7f8",
+		won: "AuctionLine_won_mg7f8",
+		seg: "AuctionLine_seg_mg7f8",
+		span: "AuctionLine_span_mg7f8",
+		loss: "AuctionLine_loss_mg7f8",
+		segText: "AuctionLine_segText_mg7f8",
+		boardIn: "AuctionLine_boardIn_mg7f8"
 	};
 	// src/ui/boards/AuctionLine.tsx
 	/** Spread labels that would overlap (about a sixth of the line) onto their own rows. */
@@ -13144,6 +13175,18 @@ var EmporiaBoards = (function(exports) {
 						role: "img",
 						"aria-label": label,
 						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: AuctionLine_module_default.flags,
+								children: [base !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}${v !== null && base <= v ? ` ${AuctionLine_module_default.left}` : ""}`,
+									style: { left: at(base) },
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["base ", base] })
+								}) : null, v !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}${base !== null && v < base ? ` ${AuctionLine_module_default.left}` : ""}`,
+									style: { left: at(v) },
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["V ", v] })
+								}) : null]
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: AuctionLine_module_default.lane,
 								style: { "--rows": Math.max(1, ...ticks.map((t) => t.row + 1)) },
@@ -13163,31 +13206,19 @@ var EmporiaBoards = (function(exports) {
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: AuctionLine_module_default.sigTick })]
 								}, item.id))
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: AuctionLine_module_default.axis,
 								children: [
-									[
-										0,
-										.25,
-										.5,
-										.75,
-										1
-									].map((f) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: AuctionLine_module_default.tick,
-										style: { left: at(min + f * range) },
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: Math.round(min + f * range) })
-									}, f)),
-									base !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.base}`,
-										style: { left: at(base) },
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["base ", base] })
-									}) : null,
-									v !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: `${AuctionLine_module_default.mark} ${AuctionLine_module_default.pot}`,
-										style: { left: at(v) },
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["V ", v] })
-									}) : null
-								]
+									0,
+									.25,
+									.5,
+									.75,
+									1
+								].map((f) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: AuctionLine_module_default.tick,
+									style: { left: at(min + f * range) },
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: Math.round(min + f * range) })
+								}, f))
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: AuctionLine_module_default.lane,
@@ -13302,27 +13333,31 @@ var EmporiaBoards = (function(exports) {
 		});
 	}
 	var BargainSplit_module_default = {
-		root: "BargainSplit_root_nw71o",
-		offers: "BargainSplit_offers_nw71o",
-		offer: "BargainSplit_offer_nw71o",
-		taken: "BargainSplit_taken_nw71o",
-		head: "BargainSplit_head_nw71o",
-		good: "BargainSplit_good_nw71o",
-		cells: "BargainSplit_cells_nw71o",
-		unit: "BargainSplit_unit_nw71o",
-		a: "BargainSplit_a_nw71o",
-		b: "BargainSplit_b_nw71o",
-		free: "BargainSplit_free_nw71o",
-		count: "BargainSplit_count_nw71o",
-		claim: "BargainSplit_claim_nw71o",
-		scores: "BargainSplit_scores_nw71o",
-		score: "BargainSplit_score_nw71o",
-		who: "BargainSplit_who_nw71o",
-		track: "BargainSplit_track_nw71o",
-		fill: "BargainSplit_fill_nw71o",
-		walk: "BargainSplit_walk_nw71o",
-		pts: "BargainSplit_pts_nw71o",
-		hands: "BargainSplit_hands_nw71o"
+		root: "BargainSplit_root_1bhq8",
+		offers: "BargainSplit_offers_1bhq8",
+		offer: "BargainSplit_offer_1bhq8",
+		taken: "BargainSplit_taken_1bhq8",
+		head: "BargainSplit_head_1bhq8",
+		no: "BargainSplit_no_1bhq8",
+		ribbon: "BargainSplit_ribbon_1bhq8",
+		good: "BargainSplit_good_1bhq8",
+		cells: "BargainSplit_cells_1bhq8",
+		unit: "BargainSplit_unit_1bhq8",
+		a: "BargainSplit_a_1bhq8",
+		b: "BargainSplit_b_1bhq8",
+		free: "BargainSplit_free_1bhq8",
+		count: "BargainSplit_count_1bhq8",
+		claim: "BargainSplit_claim_1bhq8",
+		scores: "BargainSplit_scores_1bhq8",
+		score: "BargainSplit_score_1bhq8",
+		who: "BargainSplit_who_1bhq8",
+		track: "BargainSplit_track_1bhq8",
+		fill: "BargainSplit_fill_1bhq8",
+		fillB: "BargainSplit_fillB_1bhq8",
+		walk: "BargainSplit_walk_1bhq8",
+		pts: "BargainSplit_pts_1bhq8",
+		hands: "BargainSplit_hands_1bhq8",
+		boardIn: "BargainSplit_boardIn_1bhq8"
 	};
 	// src/ui/boards/BargainSplit.tsx
 	var units = (g, k) => g?.[k] ?? 0;
@@ -13365,11 +13400,19 @@ var EmporiaBoards = (function(exports) {
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 										className: BargainSplit_module_default.head,
 										children: [
-											"#",
-											o.n,
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: BargainSplit_module_default.no,
+												children: ["#", o.n]
+											}),
 											" ",
-											o.byName,
-											accepted === o.n ? " ✓ accepted" : ""
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: o.byName === b?.name ? BoardKit_module_default.markB : BoardKit_module_default.markA,
+												children: o.byName
+											}),
+											accepted === o.n ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: BargainSplit_module_default.ribbon,
+												children: " ✓ accepted"
+											}) : ""
 										]
 									}),
 									GOODS.map((k) => {
@@ -13427,13 +13470,13 @@ var EmporiaBoards = (function(exports) {
 								className: BargainSplit_module_default.score,
 								children: [
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: BargainSplit_module_default.who,
+										className: `${BargainSplit_module_default.who} ${s.id === a?.id ? BoardKit_module_default.markA : BoardKit_module_default.markB}`,
 										children: s.name
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 										className: BargainSplit_module_default.track,
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: BargainSplit_module_default.fill,
+											className: `${BargainSplit_module_default.fill}${s.id === a?.id ? "" : ` ${BargainSplit_module_default.fillB}`}`,
 											style: { width: `${(p ?? 0) / scale * 100}%` }
 										}), typeof w === "number" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 											className: BargainSplit_module_default.walk,
@@ -13522,25 +13565,30 @@ var EmporiaBoards = (function(exports) {
 		});
 	}
 	var DiceTable_module_default = {
-		root: "DiceTable_root_klezg",
-		grid: "DiceTable_grid_klezg",
-		row: "DiceTable_row_klezg",
-		qty: "DiceTable_qty_klezg",
-		faceHead: "DiceTable_faceHead_klezg",
-		cell: "DiceTable_cell_klezg",
-		bid: "DiceTable_bid_klezg",
-		called: "DiceTable_called_klezg",
-		cups: "DiceTable_cups_klezg",
-		cup: "DiceTable_cup_klezg",
-		cupName: "DiceTable_cupName_klezg",
-		dice: "DiceTable_dice_klezg",
-		die: "DiceTable_die_klezg",
-		counts: "DiceTable_counts_klezg",
-		meter: "DiceTable_meter_klezg",
-		track: "DiceTable_track_klezg",
-		fill: "DiceTable_fill_klezg",
-		need: "DiceTable_need_klezg",
-		meterText: "DiceTable_meterText_klezg"
+		root: "DiceTable_root_1s7x1",
+		grid: "DiceTable_grid_1s7x1",
+		row: "DiceTable_row_1s7x1",
+		qty: "DiceTable_qty_1s7x1",
+		faceHead: "DiceTable_faceHead_1s7x1",
+		cell: "DiceTable_cell_1s7x1",
+		no: "DiceTable_no_1s7x1",
+		bid: "DiceTable_bid_1s7x1",
+		called: "DiceTable_called_1s7x1",
+		cups: "DiceTable_cups_1s7x1",
+		cup: "DiceTable_cup_1s7x1",
+		cupName: "DiceTable_cupName_1s7x1",
+		dice: "DiceTable_dice_1s7x1",
+		die: "DiceTable_die_1s7x1",
+		counts: "DiceTable_counts_1s7x1",
+		meter: "DiceTable_meter_1s7x1",
+		track: "DiceTable_track_1s7x1",
+		fill: "DiceTable_fill_1s7x1",
+		short: "DiceTable_short_1s7x1",
+		failedText: "DiceTable_failedText_1s7x1",
+		heldText: "DiceTable_heldText_1s7x1",
+		need: "DiceTable_need_1s7x1",
+		meterText: "DiceTable_meterText_1s7x1",
+		boardIn: "DiceTable_boardIn_1s7x1"
 	};
 	// src/ui/boards/DiceTable.tsx
 	var FACES = [
@@ -13568,6 +13616,8 @@ var EmporiaBoards = (function(exports) {
 		const computed = called && open.length ? open.reduce((n, c) => n + c.values.filter(mine).length, 0) : null;
 		const count = over && called ? typeof showed === "number" ? showed : computed : null;
 		const scale = called && count !== null ? Math.max(called.quantity, count, 1) : 1;
+		const order = [...cups.map((c) => c.name), ...bids.map((b) => b.name)].filter((n, i, all) => all.indexOf(n) === i);
+		const markOf = (n) => order.indexOf(n) % 2 === 0 ? BoardKit_module_default.markA : BoardKit_module_default.markB;
 		const verdict = called && count !== null ? held ?? count >= called.quantity : null;
 		const caption = `Liar's dice: ${plural(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
 		const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
@@ -13601,10 +13651,15 @@ var EmporiaBoards = (function(exports) {
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: `${DiceTable_module_default.cell}${b ? ` ${DiceTable_module_default.bid}` : ""}${isCalled ? ` ${DiceTable_module_default.called}` : ""}`,
 										children: b ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-											"#",
-											b.n,
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: DiceTable_module_default.no,
+												children: ["#", b.n]
+											}),
 											" ",
-											b.name,
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: markOf(b.name),
+												children: b.name
+											}),
 											isCalled ? " ⚑" : ""
 										] }) : null
 									}, f);
@@ -13631,7 +13686,7 @@ var EmporiaBoards = (function(exports) {
 						children: open.map((c) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: DiceTable_module_default.cup,
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: DiceTable_module_default.cupName,
+								className: `${DiceTable_module_default.cupName} ${markOf(c.name)}`,
 								children: c.name
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: DiceTable_module_default.dice,
@@ -13648,14 +13703,14 @@ var EmporiaBoards = (function(exports) {
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 							className: DiceTable_module_default.track,
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-								className: DiceTable_module_default.fill,
+								className: `${DiceTable_module_default.fill}${verdict ? "" : ` ${DiceTable_module_default.short}`}`,
 								style: { width: `${count / scale * 100}%` }
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: DiceTable_module_default.need,
 								style: { left: `${called.quantity / scale * 100}%` }
 							})]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-							className: DiceTable_module_default.meterText,
+							className: `${DiceTable_module_default.meterText}${verdict === null ? "" : verdict ? ` ${DiceTable_module_default.heldText}` : ` ${DiceTable_module_default.failedText}`}`,
 							children: [
 								"needed ",
 								called.quantity,
@@ -13744,25 +13799,27 @@ var EmporiaBoards = (function(exports) {
 		pipOn: "SpillwayBoard_pipOn_1b59i"
 	};
 	var SpillwaySvg_module_default = {
-		svg: "SpillwaySvg_svg_1y0hb",
-		ground: "SpillwaySvg_ground_1y0hb",
-		cell: "SpillwaySvg_cell_1y0hb",
-		colNo: "SpillwaySvg_colNo_1y0hb",
-		rowNo: "SpillwaySvg_rowNo_1y0hb",
-		gate: "SpillwaySvg_gate_1y0hb",
-		gateWord: "SpillwaySvg_gateWord_1y0hb",
-		shut: "SpillwaySvg_shut_1y0hb",
-		silt: "SpillwaySvg_silt_1y0hb",
-		siltBox: "SpillwaySvg_siltBox_1y0hb",
-		stoneA: "SpillwaySvg_stoneA_1y0hb",
-		stoneB: "SpillwaySvg_stoneB_1y0hb",
-		n: "SpillwaySvg_n_1y0hb",
-		win: "SpillwaySvg_win_1y0hb",
-		winLine: "SpillwaySvg_winLine_1y0hb",
-		last: "SpillwaySvg_last_1y0hb",
-		pulse: "SpillwaySvg_pulse_1y0hb",
-		drop: "SpillwaySvg_drop_1y0hb",
-		draw: "SpillwaySvg_draw_1y0hb"
+		svg: "SpillwaySvg_svg_16mk9",
+		ground: "SpillwaySvg_ground_16mk9",
+		cell: "SpillwaySvg_cell_16mk9",
+		colNo: "SpillwaySvg_colNo_16mk9",
+		rowNo: "SpillwaySvg_rowNo_16mk9",
+		gate: "SpillwaySvg_gate_16mk9",
+		gateWord: "SpillwaySvg_gateWord_16mk9",
+		gateWash: "SpillwaySvg_gateWash_16mk9",
+		dim: "SpillwaySvg_dim_16mk9",
+		shut: "SpillwaySvg_shut_16mk9",
+		silt: "SpillwaySvg_silt_16mk9",
+		siltBox: "SpillwaySvg_siltBox_16mk9",
+		stoneA: "SpillwaySvg_stoneA_16mk9",
+		stoneB: "SpillwaySvg_stoneB_16mk9",
+		n: "SpillwaySvg_n_16mk9",
+		win: "SpillwaySvg_win_16mk9",
+		winLine: "SpillwaySvg_winLine_16mk9",
+		last: "SpillwaySvg_last_16mk9",
+		pulse: "SpillwaySvg_pulse_16mk9",
+		drop: "SpillwaySvg_drop_16mk9",
+		draw: "SpillwaySvg_draw_16mk9"
 	};
 	// src/ui/boards/SpillwaySvg.tsx
 	var C = 100;
@@ -13819,6 +13876,14 @@ var EmporiaBoards = (function(exports) {
 					width: p.cols * C,
 					height: p.rows * C
 				}),
+				gate !== null ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
+					className: SpillwaySvg_module_default.gateWash,
+					x: X(gate),
+					y: T,
+					width: C,
+					height: p.rows * C,
+					fill: `url(#${hatch})`
+				}) : null,
 				channels.map((c) => c === gate ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", {
 					"data-testid": "shut-marker",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
@@ -13877,7 +13942,7 @@ var EmporiaBoards = (function(exports) {
 							height: 84
 						})] }) : null,
 						m === "A" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("g", {
-							className: isLast ? SpillwaySvg_module_default.drop : void 0,
+							className: isLast ? SpillwaySvg_module_default.drop : p.line && !inLine(c, r) ? SpillwaySvg_module_default.dim : void 0,
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", {
 								className: SpillwaySvg_module_default.stoneA,
 								x: x + 21,
@@ -13887,7 +13952,7 @@ var EmporiaBoards = (function(exports) {
 							})
 						}) : null,
 						m === "B" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("g", {
-							className: isLast ? SpillwaySvg_module_default.drop : void 0,
+							className: isLast ? SpillwaySvg_module_default.drop : p.line && !inLine(c, r) ? SpillwaySvg_module_default.dim : void 0,
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
 								className: SpillwaySvg_module_default.stoneB,
 								cx: x + C / 2,
@@ -14127,18 +14192,26 @@ var EmporiaBoards = (function(exports) {
 		};
 	}
 	var TesseractBoard_module_default = {
-		root: "TesseractBoard_root_z2xx6",
-		seats: "TesseractBoard_seats_z2xx6",
-		seat: "TesseractBoard_seat_z2xx6",
-		winner: "TesseractBoard_winner_z2xx6",
-		round: "TesseractBoard_round_z2xx6",
-		bars: "TesseractBoard_bars_z2xx6",
-		label: "TesseractBoard_label_z2xx6",
-		bar: "TesseractBoard_bar_z2xx6",
-		fill: "TesseractBoard_fill_z2xx6",
-		value: "TesseractBoard_value_z2xx6",
-		pushes: "TesseractBoard_pushes_z2xx6",
-		results: "TesseractBoard_results_z2xx6"
+		root: "TesseractBoard_root_c7f5b",
+		seats: "TesseractBoard_seats_c7f5b",
+		seat: "TesseractBoard_seat_c7f5b",
+		seatIn: "TesseractBoard_seatIn_c7f5b",
+		stateWord: "TesseractBoard_stateWord_c7f5b",
+		dot: "TesseractBoard_dot_c7f5b",
+		waiting: "TesseractBoard_waiting_c7f5b",
+		sealed: "TesseractBoard_sealed_c7f5b",
+		opened: "TesseractBoard_opened_c7f5b",
+		out: "TesseractBoard_out_c7f5b",
+		winner: "TesseractBoard_winner_c7f5b",
+		round: "TesseractBoard_round_c7f5b",
+		bars: "TesseractBoard_bars_c7f5b",
+		label: "TesseractBoard_label_c7f5b",
+		bar: "TesseractBoard_bar_c7f5b",
+		fill: "TesseractBoard_fill_c7f5b",
+		top: "TesseractBoard_top_c7f5b",
+		value: "TesseractBoard_value_c7f5b",
+		pushes: "TesseractBoard_pushes_c7f5b",
+		results: "TesseractBoard_results_c7f5b"
 	};
 	// src/ui/boards/TesseractBoard.tsx
 	var WORD = {
@@ -14155,6 +14228,7 @@ var EmporiaBoards = (function(exports) {
 	};
 	var pct$1 = (bp) => (bp / 100).toFixed(1);
 	function Bars({ mix, label }) {
+		const top = mix.reduce((best, x, k) => (x ?? 0) > (mix[best] ?? 0) ? k : best, 0);
 		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: TesseractBoard_module_default.bars,
 			"aria-hidden": true,
@@ -14162,7 +14236,7 @@ var EmporiaBoards = (function(exports) {
 				className: TesseractBoard_module_default.label,
 				children: label
 			}), AXES.map((a, k) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-				className: TesseractBoard_module_default.bar,
+				className: `${TesseractBoard_module_default.bar}${k === top && (mix[k] ?? 0) > 0 ? ` ${TesseractBoard_module_default.top}` : ""}`,
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 					className: TesseractBoard_module_default.fill,
 					style: { width: `${Math.min(100, (mix[k] ?? 0) / 40)}%` }
@@ -14245,16 +14319,23 @@ var EmporiaBoards = (function(exports) {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", {
 					className: TesseractBoard_module_default.seats,
-					children: p.seats.map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", {
-						className: `${TesseractBoard_module_default.seat}${s.state === "sealed" ? ` ${BoardKit_module_default.hatch}` : ""}${s.winner ? ` ${TesseractBoard_module_default.winner}` : ""}`,
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: s.name }),
-							" ",
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "e-faint",
-								children: [WORD[s.state], s.winner ? " · winner" : ""]
-							})
-						]
+					children: p.seats.map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("li", {
+						className: `${TesseractBoard_module_default.seat} ${TesseractBoard_module_default[s.state]}${s.winner ? ` ${TesseractBoard_module_default.winner}` : ""}`,
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: TesseractBoard_module_default.seatIn,
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: TesseractBoard_module_default.dot,
+									"aria-hidden": true
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: s.name }),
+								" ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: TesseractBoard_module_default.stateWord,
+									children: [WORD[s.state], s.winner ? " · winner" : ""]
+								})
+							]
+						})
 					}, s.name))
 				}),
 				part === "all" ? rounds : null,
