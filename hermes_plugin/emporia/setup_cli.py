@@ -1159,6 +1159,13 @@ def cmd_update(args: argparse.Namespace) -> int:
     return 0
 
 
+#: said after any rollback: the runtime moves back, a relay database an update already upgraded does not
+SCHEMA_ROLLBACK_NOTE = ("If this machine's relay database was already upgraded by the newer runtime, the older runtime "
+                        "refuses to start on it (the database is newer than it knows). Restore the backup the upgrade "
+                        "made first: `hermes emporia relay db restore <the emporia.pre-upgrade-... file in the backup "
+                        "folder>`, then restart the relay.")
+
+
 def _rollback(rt: Path | None) -> int:
     """`hermes emporia update --rollback`: the runtime link back to the one kept before the last update. A person's
     command; nothing is fetched. Restarts follow as after an update."""
@@ -1180,6 +1187,7 @@ def _rollback(rt: Path | None) -> int:
     print(f"Runtime back at {(state.get('current') or {}).get('version') or 'the previous release'}. Restart the relay "
           "(if it runs here), then the gateway, as after an update. The plugin is still the newer one: until you update again "
           "the runtime is older than the plugin, and mainnet payments wait.")
+    print(SCHEMA_ROLLBACK_NOTE)
     return 0
 
 

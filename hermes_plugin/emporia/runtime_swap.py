@@ -175,7 +175,15 @@ def stage(root: Path, sha: str, build: Callable[[Path], object], verify: Callabl
     folder = folder_for(root, sha)
     live = current_folder(root)
     if live is not None and Path(os.path.realpath(live)) == Path(os.path.realpath(folder)):
-        return folder                                             # that is the runtime already
+        # that is the runtime already: but only when the folder the link names holds this commit (a folder named for
+        # a sha is a claim, not a proof); a mismatch stops here, before anything is built or swapped
+        at = head_of(folder)
+        if at != sha:
+            raise SwapFailed(f"the live runtime folder {folder.name} is named for {sha[:12]} but holds "
+                             f"{at[:12] if at else 'a commit that cannot be read'}. Nothing was changed; "
+                             "`hermes emporia doctor` has the detail, and a fresh install of the pinned release "
+                             "puts it right.")
+        return folder
     kept = folder.is_dir() and head_of(folder) == sha
     state = read_state(root)
     state["staged"] = {"sha": sha, "tree": tree, "folder": folder.name, "started_at": int(time.time())}

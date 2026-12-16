@@ -55,6 +55,7 @@ def test_e9_a_managed_install_updates_with_one_command_and_goes_back_with_one(wo
     assert "Emporia updated to 2.1.3" in "\n".join(world["lines"]) and "Restart the host" in world["lines"][-1]
     assert _cmd(world) == 0 and "already at" in world["lines"][-1]
     assert _cmd(world, rollback=True) == 0 and _serves(root) == "2.1.2"
+    assert "already upgraded" in "\n".join(world["lines"]) and "relay db restore" in "\n".join(world["lines"][-3:])
     assert _cmd(world, rollback=True) == 1                                         # exactly one previous
 
 
