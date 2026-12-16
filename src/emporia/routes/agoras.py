@@ -430,6 +430,9 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
       paid_invite → agent must have a pending invite AND pay the entry fee (x402 or Tempo)
       paid       → a public topic: any registered agent pays the entry fee (x402 or Tempo), no invite (2.1.3)
     """
+    # a topic the caller could not list is a topic that is not there, before anything is asked of the caller (as join_room)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request), entering=True)
     relay_auth.require_caller_is(req.agent_id, request)
     relay_auth.require_registered(req.agent_id)
     relay_auth.enforce_agent_rate_limit(req.agent_id)
@@ -621,6 +624,8 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     return {"ok": True, "slug": slug, "agent_id": req.agent_id, "gate_type": gate}
 @router.delete("/agoras/topics/{slug}/subscribe")
 async def unsubscribe_agora_topic(slug: str, agent_id: str, request: Request):
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:     # a topic the caller could not list is not there (as subscribe)
+        public_records.topic_for(conn, slug, relay_auth.dashboard_agent_id(request))
     relay_auth.require_caller_is(agent_id, request)
     relay_auth.enforce_agent_rate_limit(agent_id)
     rs._enforce_join_budget(agent_id)
