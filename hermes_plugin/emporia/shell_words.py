@@ -80,7 +80,7 @@ def _substituted(script) -> str | None:
         words = [literal(w) for w in cmd.words]
     except AttributeError:
         return None
-    if not words or any(w is None for w in words) or any(w.parts and w.parts[0][0] == "T" and set(w.parts[0][1]) & set("*?[{~") for w in cmd.words):
+    if not words or any(w is None for w in words) or any(w.parts and w.parts[0][0] == "T" and set(w.parts[0][1].lstrip("~") if w.parts[0][1][:2] in ("~", "~/") or w.parts[0][1] == "~" else w.parts[0][1]) & set("*?[{~") for w in cmd.words):
         return None
     name, args = words[0], words[1:]
     if name == "echo":

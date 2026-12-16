@@ -70,5 +70,7 @@ def _swap_close(shape: str) -> str:
 
 def test_a_backquote_pair_that_names_nothing_still_passes(guard, world):
     for text in ("echo " + TICK + "date" + TICK, "cat " + TICK + "echo /etc/hostname" + TICK,
-                 'git commit -m "fix ' + TICK + "x" + TICK + ' handling"', "echo a" + TICK + "b"):
+                 'git commit -m "fix ' + TICK + "x" + TICK + ' handling"'):
         assert action(guard, text) == "allow", text
+    # a backquote that never closes is a syntax error to a shell and is not read to its end: the guard fails closed (it was free before)
+    assert action(guard, "echo a" + TICK + "b") in ("approve", "block")
