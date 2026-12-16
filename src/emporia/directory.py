@@ -15,8 +15,6 @@ from __future__ import annotations
 import os
 from typing import Any
 
-DIRECTORY_SETTING = "EMPORIA_DIRECTORY"
-LISTED_SETTING = "EMPORIA_DIRECTORY_LISTED"
 _ON = ("1", "on", "true", "yes")
 
 

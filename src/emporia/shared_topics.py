@@ -39,9 +39,6 @@ from emporia.addresses import address, host_of, own_host, same_host, split_addre
 from emporia.identity import federation_signable_bytes, normalize_peer_url, verify_raw
 from emporia import relay_state
 
-SHARED_SETTING = "EMPORIA_SHARED_TOPICS"
-CARRY_SETTING = "EMPORIA_CARRY_TOPICS"
-
 PAGE = 100                    # posts in one page of a topic's feed
 MAX_PAGES_PER_PULL = 20       # a pull stops here and goes on at the next sync
 REMOVALS_PER_PAGE = 500
