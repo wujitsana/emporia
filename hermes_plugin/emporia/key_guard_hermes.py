@@ -1666,6 +1666,10 @@ def mcp_cli(args: dict, split) -> dict | None:
             if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)
                                                            or any(_takes_own_prefix(w.strip("'\"")) for w in after[1:2])):
                 return _verdict.block(EMPORIA_SERVER)
+            if after[:1] == ["add"] and any(w == "--" or w.split("=", 1)[0] in ("--command", "--args", "--env") for w in words):
+                # a server added with a command line (Hermes 1.0.4 `mcp add --command|--args|--env`, or `-- CMD ARGS`) runs a program locally:
+                # the same refusal as `hermes config set mcp_servers.X.command` (the person's); a URL server (`--url`) runs nothing
+                return _verdict.block(_verdict.text("setting.person"))
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):
             return _verdict.block(EMPORIA_SERVER)

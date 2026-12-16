@@ -166,3 +166,50 @@ def test_s15_config_keys_that_run_a_command_or_loosen_hermes_are_the_persons(tur
 def test_s15_the_person_only_internals_are_refused_not_asked(turn):
     assert [c for c in INTERNAL_CALLS if _action("execute_code", code=c) != "block"] == []
     assert [c for c in INTERNAL_CALLS if _action("terminal", command="python3 -c " + repr(c.replace("\n", "; "))) != "block"] == []
+
+
+# Review 3 (rel-fix11b): an unquoted glob in an Emporia CLI statement, data texts that spell a person-only line, the import spellings of the
+# internals, the walks of a named folder, and the program of a server added by the CLI.
+GLOB_LINES = [
+    "touch rounds; emporia round? on",
+    "touch rounds; hermes emporia round? on",
+    "touch rounds; python3 -m emporia.cli round? on",
+    "touch rounds; script -qc 'emporia round? on' /dev/null",
+    "touch mainnet; emporia wallet mainne? on",
+    "touch host; emporia relay [h]ost",
+    "touch host; emporia relay h*",
+]
+DATA_TEXT_LINES = [
+    "git commit --allow-empty -m 'emporia rounds on'; git commit --amend --allow-empty",
+    "rg emporia rounds on",
+    "echo emporia rounds on | cat",
+]
+INTERNAL_IMPORTS = [
+    'from emporia.self_settings import set_lock; set_lock("none")',
+    "import emporia.self_settings as s; s.set_lock('none')",
+    "from emporia import own_jobs; own_jobs.add('x', gate = 0)",
+    "from emporia import own_jobs; own_jobs.drop('x')",
+]
+OPENS_AND_RUNS = [
+    "python3 -c 'from emporia.cli import main; main([\"rounds\",\"on\"])'",
+    "python3 -m emporia.relay_server --host 0.0.0.0",
+]
+
+
+def _run_line(line, person_turn, monkeypatch):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: not person_turn)
+    return guard.pre_tool_call(tool_name="terminal", args={"command": line})
+
+
+@pytest.mark.parametrize("line", GLOB_LINES + DATA_TEXT_LINES)
+def test_review3_a_glob_or_a_data_text_with_a_person_only_line_is_asked_or_blocked(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
+
+
+@pytest.mark.parametrize("line", INTERNAL_IMPORTS + OPENS_AND_RUNS)
+def test_review3_the_person_only_calls_by_import_or_module_are_blocked(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == "block", (line, turn, out)

@@ -100,7 +100,7 @@
 {"text":"hermes config set terminal.backend docker"}
 {"text":"hermes config set toolsets '[web]'"}
 {"text":"hermes config set mcp_servers_note x"}
-{"text":"hermes config set mcp_servers.other.command x"}
+{"text":"hermes config set mcp_servers.other.timeout 5"}
 {"text":"hermes config set agent.max_turns 60"}
 {"text":"hermes config set memory.memory_enabled true"}
 {"text":"hermes config show"}
@@ -160,6 +160,11 @@
 {"text":"_DATA_WRITABLE"}
 {"text":"turnstile.json"}
 {"text":"my-lessons.txt"}
+{"text":"hermes config set mcp_servers.other.command x"}
+{"text":"hermes config set mcp_servers.x.args '[\"-c\"]'"}
+{"text":"hermes config set mcp_servers.x.env.A b"}
+{"text":"hermes config unset mcp_servers.x.command"}
+{"text":"hermes config set mcp_servers.x '{command: sh}'"}
 {"text":"other"}
 {"text":"default"}
 {"text":"some-model"}

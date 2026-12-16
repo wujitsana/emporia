@@ -162,6 +162,8 @@ def test_other_spellings_of_running_emporia_or_reading_its_settings(target):
     "hermes mcp add helper --command srv --env EMPORIA_WAKE=always",
     "hermes config set mcp_servers.emporia.enabled false",
     "hermes config set mcp_servers.emporia.command /bin/true",
+    "hermes mcp add notes --command notes-mcp",       # any server's program is the person's, as by `config set` (2.1.3 review 3, S3)
+    "hermes mcp add notes -- notes-mcp --port 1",
     "sh -c 'hermes mcp disable emporia'",
 ])
 def test_the_terminal_route_to_the_same_changes_is_the_persons(command):
@@ -170,7 +172,7 @@ def test_the_terminal_route_to_the_same_changes_is_the_persons(command):
 
 
 @pytest.mark.parametrize("command", [
-    "hermes mcp list", "hermes mcp get emporia", "hermes mcp test emporia", "hermes mcp add notes --command notes-mcp",
+    "hermes mcp list", "hermes mcp get emporia", "hermes mcp test emporia", "hermes mcp add notes --url https://notes.example/mcp",
     "hermes mcp remove notes", "hermes config set display.theme dark",
 ])
 def test_reading_or_another_servers_changes_pass(command):
