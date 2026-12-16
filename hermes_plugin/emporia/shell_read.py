@@ -1298,17 +1298,8 @@ def writes_document(text: str) -> bool:
     return inert and writes
 
 
-def only_prints(text: str) -> bool:
-    """Whether every statement of `text` is the shell's own `echo` or `printf` (a data statement, plainly spelled) with no pipe and no file
-    redirect: nothing a variable, a link or a file exported by an earlier call can rebind to another program in the next call."""
-    for script in scripts(text):
-        if script.opaque or script.stray or not script.statements:
-            return False
-        for st in script.statements:
-            first = st.words[0] if st.words else None
-            if first is None or not first.plain or first.value not in ("echo", "printf") or st.redirects \
-                    or st.end in ("|", "|&") or not _statement_is_data(st):
-                return False
+def inert_text(text: str) -> bool:
+    """Whether every statement of `text` is a data statement or an inert reader (see `_inert_scan`): it prints and searches, it runs nothing."""
     return _inert_text(text)
 
 

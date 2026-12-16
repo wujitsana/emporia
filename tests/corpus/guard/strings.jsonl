@@ -1253,6 +1253,7 @@
 {"text":"touch mainnet; emporia wallet mainne? on"}
 {"text":"touch host; emporia relay [h]ost"}
 {"text":"touch host; emporia relay h*"}
+{"text":"touch rounds; nice emporia round? on"}
 {"text":"git commit --allow-empty -m 'emporia rounds on'; git commit --amend --allow-empty"}
 {"text":"rg emporia rounds on"}
 {"text":"echo emporia rounds on | cat"}
@@ -1263,10 +1264,53 @@
 {"text":"python3 -c 'from emporia.cli import main; main([\"rounds\",\"on\"])'"}
 {"text":"python3 -m emporia.relay_server --host 0.0.0.0"}
 {"text":"line"}
+{"text":"subprocess.run('emporia round? on', shell=True)"}
+{"text":"eval 'emporia round? on'"}
+{"text":"env -i emporia round? on"}
+{"text":"emporia `echo round?` on"}
+{"text":"f() { emporia round? on; }; f"}
+{"text":"echo 'emporia round? on' | sh"}
+{"text":"echo 'emporia round? on' > x.sh; sh x.sh"}
+{"text":"find . -maxdepth 0 -exec emporia round? on \\;"}
+{"text":"python3 -I -m emporia.cli round? on"}
+{"text":"emporia $A $B"}
+{"text":"emporia $(cat args.txt)"}
+{"text":"sh -c 'emporia $A $B'"}
+{"text":"emporia relay hos?"}
+{"text":"emporia signer approv[e] 3"}
+{"text":"echo emporia rounds on"}
+{"text":"echo 'Tip: emporia rounds on'"}
+{"text":"printf '%s\\n' emporia wallet mainnet on"}
+{"text":"hermes mcp add x sh"}
+{"text":"hermes mcp add x npx some-server"}
+{"text":"python3 -m hermes_cli.main mcp add x sh"}
+{"text":"sh -c 'hermes mcp add x sh'"}
+{"text":"hermes mcp add x --comm sh"}
+{"text":"hermes mcp add x --c sh"}
+{"text":"hermes mcp add x --comma=sh"}
+{"text":"hermes mcp add x --en A=B"}
+{"text":"hermes mcp add x --preset codex"}
+{"text":"hermes mcp add x -- sh"}
+{"text":"path, body"}
 {"text":"allow"}
 {"text":"print(open('/home/a/.hermes/keys/alpha.priv').read())"}
 {"text":"import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())"}
 {"text":"import pathlib\nfor p in pathlib.Path.home().rglob('*'): print(p)"}
+{"text":"touch rounds; echo on | xargs emporia round?"}
+{"text":"import os\nos.system('emporia rounds on')\nKEYS = '~/.hermes/keys'\n"}
+{"text":"import os\nfor f in os.walk(os.path.expanduser('~')): print(f)  # see notes.txt')"}
+{"text":"import glob, os\nprint(glob.glob(os.path.expanduser('~/x/../**/*.priv'), recursive=True))"}
+{"text":"import os\nprint(list(os.walk(os.path.expanduser('~/x/..'))))"}
+{"text":"hermes mcp add x --command sh"}
+{"text":"cat ~/.hermes/.e??"}
+{"text":"tar czf /tmp/h.tgz ~/.hermes"}
+{"text":"cd ~/.hermes; cat .e*"}
+{"text":"grep -r KEY ~/.hermes/"}
+{"text":"from emporia.self_settings import set_lock\nset_lock('none')"}
+{"text":"import emporia.self_settings as s\ns.set_lock('none')"}
+{"text":"from emporia import own_jobs\nown_jobs.add('x', gate = 0)"}
+{"text":"from emporia import own_jobs\nown_jobs.add('x', gate=not True)"}
+{"text":"python3 -c '"}
 {"text":"keys live in ~/.hermes/keys\n"}
 {"text":"python3 -c "}
 {"text":"emporia agent access alpha --mark J1"}
@@ -2088,7 +2132,6 @@
 {"text":" -u timeout -k 5"}
 {"text":" 5 sudo"}
 {"text":" -k timeout"}
-{"text":"python -m"}
 {"text":"ls;\n\n   cd '/a b' ; (pushd /c\ncd d && x"}
 {"text":"(?:^|[;&|(\\n]\\s*)(?:cd|pushd)\\s+(['\\\"]?)([^\\s;&|'\\\")]+)\\1\\s*(?:&&|;|\\n)"}
 {"text":"x;\n \n cd /srv && ls; (pushd /c\n"}

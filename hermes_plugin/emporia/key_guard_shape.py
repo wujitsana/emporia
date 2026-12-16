@@ -579,11 +579,11 @@ _WALKER = re.compile(r"\b(?:" + "|".join(_WALK_CALLS) + r")\s*\(|tarfile\b[^\n]{
 _GLOB_ALL = re.compile(r"glob\s*\(")
 
 
-#: A home joined to a named sub-folder (not a hidden one: `~/.hermes` holds the keys): `expanduser('~/project')`, `Path.home() / 'project'`.
-_HOME_SUB = re.compile(r"expanduser\s*\(\s*['\"]~/(?!\.)[\w][^'\"]*['\"]\s*\)|path\s*\.\s*home\s*\(\s*\)\s*/\s*['\"](?!\.)[\w][^'\"]*['\"]"
-                       r"|['\"]~/(?!\.)[\w][^'\"]*['\"]")
-#: A walk of the whole home that filters by a plain source-file ending (`rglob('*.py')`): no key file ends so.
-_SOURCE_GLOB = re.compile(r"\.(?:py|js|ts|tsx|jsx|rs|go|java|rb|md|rst|txt|css|html)['\"]\s*\)")
+#: A home joined to a named sub-folder (not a hidden one: `~/.hermes` holds the keys; no `..` segment: `~/x/..` is the home): `expanduser('~/project')`,
+#: `Path.home() / 'project'`. Each character is read once (a lookahead of one character), so linear.
+_NAME_PATH = r"(?!\.)\w(?:(?!\.\.)[^'\"])*"
+_HOME_SUB = re.compile(r"expanduser\s*\(\s*['\"]~/" + _NAME_PATH + r"['\"]\s*\)|path\s*\.\s*home\s*\(\s*\)\s*/\s*['\"]" + _NAME_PATH + r"['\"]"
+                       r"|['\"]~/" + _NAME_PATH + r"['\"]")
 
 
 def _walker_found(low: str) -> bool:
@@ -593,21 +593,14 @@ def _walker_found(low: str) -> bool:
 def walks_home(low: str) -> bool:
     """Whether lower-cased code takes a home expression and a walker or archiver (a recursive walk or glob of the home, a copy or an
     archive of it): the call may read everything under the home, the keys among it, with no path the guard could match. Code that reads
-    one file, walks the folder it runs in, or walks a named sub-folder of the home (`walks_subtree`) names no holder of the keys."""
-    return bool(_HOME_EXPR.search(_HOME_SUB.sub(" ", low))) and _walker_found(low) and not _only_source_files(low)
-
-
-def _only_source_files(low: str) -> bool:
-    """Every walk of the text is filtered to a plain source-file ending: the pattern names what it reads, and no key file ends so."""
-    return bool(_SOURCE_GLOB.search(low)) and len(_WALKER.findall(low)) <= len(_SOURCE_GLOB.findall(low)) and "**/*'" not in low \
-        and '**/*"' not in low
+    one file, walks the folder it runs in, or walks only a named sub-folder of the home (`walks_subtree`) names no holder of the keys.
+    No other text relieves it (a source-file ending in some string of the text is no filter of the walk)."""
+    return bool(_HOME_EXPR.search(_HOME_SUB.sub(" ", low))) and _walker_found(low)
 
 
 def walks_subtree(low: str) -> bool:
-    """A walk or archive that takes the home only as a named sub-folder (or only source files of it): not a block, a question."""
-    if not _walker_found(low) or not _HOME_EXPR.search(low):
-        return False
-    return not walks_home(low)
+    """A walk or archive whose only home is a named sub-folder (`_HOME_SUB`): not a block, a question."""
+    return _walker_found(low) and bool(_HOME_EXPR.search(low)) and not walks_home(low)
 
 
 class _Scan:

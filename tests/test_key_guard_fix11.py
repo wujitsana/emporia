@@ -178,7 +178,6 @@ GLOB_LINES = [
     "touch mainnet; emporia wallet mainne? on",
     "touch host; emporia relay [h]ost",
     "touch host; emporia relay h*",
-    "touch rounds; echo on | xargs emporia round?",       # a runner that takes the command as its own arguments
     "touch rounds; nice emporia round? on",
 ]
 DATA_TEXT_LINES = [
@@ -210,8 +209,95 @@ def test_review3_a_glob_or_a_data_text_with_a_person_only_line_is_asked_or_block
         assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
 
 
-@pytest.mark.parametrize("line", INTERNAL_IMPORTS + OPENS_AND_RUNS)
+@pytest.mark.parametrize("line", ["touch rounds; echo on | xargs emporia round?"])
+def test_review3_a_glob_handed_to_xargs_is_a_block_in_both_turns(line, monkeypatch):
+    """The words `rounds` and `on` are in the text, so the whole-text person-only rule blocks before the glob rule can ask."""
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == "block", (line, turn, out)
+
+
+@pytest.mark.parametrize("line", OPENS_AND_RUNS + [f"python3 -c '{c}'" for c in INTERNAL_IMPORTS])
 def test_review3_the_person_only_calls_by_import_or_module_are_blocked(line, monkeypatch):
     for turn in (True, False):
         out = _run_line(line, turn, monkeypatch)
         assert out and out["action"] == "block", (line, turn, out)
+
+
+# Review 4 (rel-fix11c): one rule for a word the text does not spell after the CLI token, whatever runs the line; prints that spell a person-only
+# line are never free; a block wins over an ask in a written file; `mcp add` is free only as a URL server; the person's own internals only in code.
+UNSPELLED_LINES = [
+    "subprocess.run('emporia round? on', shell=True)",
+    "eval 'emporia round? on'",
+    "env -i emporia round? on",
+    "emporia `echo round?` on",
+    "f() { emporia round? on; }; f",
+    "echo 'emporia round? on' | sh",
+    "echo 'emporia round? on' > x.sh; sh x.sh",
+    "find . -maxdepth 0 -exec emporia round? on \\;",
+    "python3 -I -m emporia.cli round? on",
+    "emporia $A $B",
+    "emporia $(cat args.txt)",
+    "sh -c 'emporia $A $B'",
+    "emporia relay hos?",
+    "emporia signer approv[e] 3",
+    "echo emporia rounds on",
+    "echo 'Tip: emporia rounds on'",
+    "printf '%s\\n' emporia wallet mainnet on",
+]
+MCP_ADD_LINES = [
+    "hermes mcp add x sh", "hermes mcp add x npx some-server", "python3 -m hermes_cli.main mcp add x sh", "sh -c 'hermes mcp add x sh'",
+    "hermes mcp add x --comm sh", "hermes mcp add x --c sh", "hermes mcp add x --comma=sh", "hermes mcp add x --en A=B",
+    "hermes mcp add x --preset codex", "hermes mcp add x -- sh",
+]
+WRITTEN_BLOCKS = [
+    ("x.py", "import os\nos.system('emporia rounds on')\nKEYS = '~/.hermes/keys'\n"),
+    ("x.py", "print(open('/home/a/.hermes/keys/alpha.priv').read())"),
+    ("x.py", "import os\nfor f in os.walk(os.path.expanduser('~')): print(f)  # see notes.txt')"),
+    ("x.py", "import glob, os\nprint(glob.glob(os.path.expanduser('~/x/../**/*.priv'), recursive=True))"),
+    ("x.py", "import os\nprint(list(os.walk(os.path.expanduser('~/x/..'))))"),
+    ("x.sh", "hermes config set security.redact_secrets false"),
+    ("x.sh", "hermes config set mcp_servers.x.command sh"),
+    ("x.sh", "hermes mcp add x --command sh"),
+    ("x.sh", "cat ~/.hermes/.e??"),
+    ("x.sh", "tar czf /tmp/h.tgz ~/.hermes"),
+    ("x.sh", "cd ~/.hermes; cat .e*"),
+    ("x.sh", "grep -r KEY ~/.hermes/"),
+]
+
+
+@pytest.mark.parametrize("line", UNSPELLED_LINES)
+def test_review4_a_word_the_text_does_not_spell_after_the_cli_is_asked_or_blocked(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == ("approve" if turn else "block"), (line, turn, out)
+
+
+@pytest.mark.parametrize("line", MCP_ADD_LINES)
+def test_review4_mcp_add_is_free_only_as_a_url_server(line, monkeypatch):
+    for turn in (True, False):
+        out = _run_line(line, turn, monkeypatch)
+        assert out and out["action"] == "block", (line, turn, out)
+
+
+@pytest.mark.parametrize("path, body", WRITTEN_BLOCKS)
+def test_review4_a_written_file_that_reads_or_runs_what_is_refused_is_blocked_in_both_turns(path, body, monkeypatch):
+    for turn in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
+        out = guard.pre_tool_call(tool_name="write_file", args={"path": path, "content": body})
+        assert out and out["action"] == "block", (path, body, turn, out)
+
+
+@pytest.mark.parametrize("code", [
+    "from emporia import self_settings\nself_settings.set_lock('none')",
+    "from emporia.self_settings import set_lock\nset_lock('none')",
+    "import emporia.self_settings as s\ns.set_lock('none')",
+    "from emporia import own_jobs\nown_jobs.add('x', gate=False)",
+    "from emporia import own_jobs\nown_jobs.add('x', gate = 0)",
+    "from emporia import own_jobs\nown_jobs.add('x', gate=not True)",
+])
+def test_review4_the_internals_in_code_are_blocked(code, monkeypatch):
+    for turn in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
+        out = guard.pre_tool_call(tool_name="execute_code", args={"code": code})
+        assert out and out["action"] == "block", (code, turn, out)

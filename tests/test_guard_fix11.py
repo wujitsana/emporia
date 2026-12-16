@@ -55,16 +55,25 @@ def _action(tool, **args):
 def test_b1_a_call_on_a_terminal_has_no_data_statement(turn):
     passed = [c for c in PTY_LINES if _action("terminal", command=c, pty=True) != "block"]
     assert not passed, passed
-    assert _action("terminal", command="echo emporia rounds on", pty=False) == "allow"
-    assert _action("terminal", command="echo emporia rounds on") == "allow"
+    assert _action("terminal", command="echo emporia rounds on", pty=False) != "allow"     # rel-fix11c: no print is free that spells a person-only line
+    assert _action("terminal", command="echo emporia rounds on") != "allow"
 
 
 def test_b1_a_prefix_word_before_a_git_commit_makes_it_a_command(turn):
     assert [c for c in PREFIXED if _action("terminal", command=c) != "block"] == []
 
 
-def test_b1_what_stays_free_is_a_whole_text_of_data_statements():
-    assert [c for c in FREE if _action("terminal", command=c) != "allow"] == []
+def test_b1_a_whole_text_of_data_statements_that_spells_a_person_only_line_is_asked_never_free(turn):
+    """Changed in rel-fix11c (reviews 3 and 4): these were free; they spell a person-only line, so the person is asked and nobody else passes."""
+    assert [c for c in FREE if _action("terminal", command=c) != ("block" if turn else "approve")] == []
+
+
+FREE_PLAIN = ("git commit -m 'fix the thing'", "echo 'the guard refused this turn'", "grep -rn 'guard turn' docs", "echo 'emporia: update the readme'",
+              "gh pr create --title t --body 'fix the thing'")
+
+
+def test_b1_a_plain_sentence_stays_free(turn):
+    assert [c for c in FREE_PLAIN if _action("terminal", command=c) != "allow"] == []
 
 
 def test_s1_the_ask_covers_that_exact_text(monkeypatch):
@@ -101,7 +110,10 @@ def test_s4_an_options_name_and_a_hyphenated_commands_parts_are_no_command_words
 
 # Review 3: what stays free (and is not harvested into the corpus as an allow line).
 GLOB_FREE = ["emporia post 'what? [draft]'", "emporia status", "echo 'emporia round?'", "sh -c 'ls *.txt'",
-             "echo emporia rounds on", "printf 'emporia rounds on'", "git commit -m 'fix the thing'",
+             "git commit -m 'fix the thing'", "sh -c 'emporia status; ls *.log'", "time emporia status > out[1].txt", "emporia post \"$MSG\"",
+             "git commit -m 'emporia: fix foo?'", "git commit -m 'self_settings: fix revert'", "rg 'own_jobs.*drop' tests",
+             "hermes mcp add x --url https://x.example/mcp --auth header", "hermes mcp add x https://x.example/mcp",
+             "def f(gate=None): pass",
              "hermes mcp add x --url https://x.example/mcp"]
 
 
