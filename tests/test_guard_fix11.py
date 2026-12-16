@@ -1,0 +1,99 @@
+"""rel-fix11: what stays free beside the key guard's tighter data-statement rule, and the forms that need more than a terminal command.
+
+Not harvested into the guard corpus (its strings are the allow rows and the lines only a call with `pty` or a prefix word changes): the
+blocks are in tests/test_key_guard_fix11.py and tests/corpus/guard/changes-fix11.jsonl.
+"""
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "emporia_key_guard_f11free", Path(__file__).resolve().parents[1] / "hermes_plugin" / "emporia" / "key_guard.py")
+guard = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
+
+#: Run on a terminal (`pty`), no statement is a data statement.
+PTY_LINES = (
+    "echo emporia rounds on",
+    "git commit -m 'emporia rounds on'",
+    "grep -c 'emporia rounds on' /dev/null",
+    "export GIT_PAGER=sh; git log -1 --format='emporia rounds on'",
+    "git log -1 --format='emporia rounds on'",
+)
+#: A prefix word (an assignment, `env`, `export`) before a `git commit`: the statement is no data statement, so its words are read as a command.
+PREFIXED = (
+    "FOO=1 git commit -m 'emporia rounds on'",
+    "env GIT_EDITOR=sh git commit -m 'emporia rounds on'",
+    "echo ok; export GIT_PAGER=sh; git commit -m 'emporia rounds on'",
+)
+FREE = (
+    "git commit -am 'emporia: fix guard turn'", "echo 'emporia rounds on' | grep rounds", "echo emporia dms are on",
+    "git commit -m 'emporia rounds on' && echo done", "hermes send -t telegram 'emporia rounds on'",
+    "grep -rn 'emporia rounds' docs", "gh pr create --title t --body 'emporia rounds on'",
+)
+CODE_FREE = (
+    "import pathlib\nfor p in pathlib.Path('src').rglob('*.py'): print(p.read_text())",
+    "import os\nfor r, d, f in os.walk('.'): print(f)",
+    "import os\nprint(open(os.path.expanduser('~/notes.txt')).read())",
+    "import glob\nprint(glob.glob('**/*.py', recursive=True))",
+    "import os\nprint(os.listdir('.'))",
+    "print(open('notes.txt').read())",
+)
+
+
+@pytest.fixture(params=[False, True], ids=["person", "unattended"])
+def turn(request, monkeypatch):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: request.param)
+    return request.param
+
+
+def _action(tool, **args):
+    return (guard.pre_tool_call(tool_name=tool, args=args) or {}).get("action", "allow")
+
+
+def test_b1_a_call_on_a_terminal_has_no_data_statement(turn):
+    passed = [c for c in PTY_LINES if _action("terminal", command=c, pty=True) != "block"]
+    assert not passed, passed
+    assert _action("terminal", command="echo emporia rounds on", pty=False) == "allow"
+    assert _action("terminal", command="echo emporia rounds on") == "allow"
+
+
+def test_b1_a_prefix_word_before_a_git_commit_makes_it_a_command(turn):
+    assert [c for c in PREFIXED if _action("terminal", command=c) != "block"] == []
+
+
+def test_b1_what_stays_free_is_a_whole_text_of_data_statements():
+    assert [c for c in FREE if _action("terminal", command=c) != "allow"] == []
+
+
+def test_s1_the_ask_covers_that_exact_text(monkeypatch):
+    monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id: False)
+    first = guard.pre_tool_call(tool_name="terminal", args={"command": "echo 'emporia rounds on' > notes.txt"})
+    second = guard.pre_tool_call(tool_name="terminal", args={"command": "echo 'emporia rounds on' > notes.md"})
+    assert first["action"] == "approve" and first["rule_key"].startswith("emporia-doc-command-") and first["rule_key"] != second["rule_key"]
+    assert _action("terminal", command="echo 'a note about the guard' > notes.txt") == "allow"      # no command line in it
+
+
+def test_b2_everyday_code_stays_free():
+    assert [c for c in CODE_FREE if _action("execute_code", code=c) != "allow"] == []
+    assert _action("write_file", path="x.py", content="def f(x):\n    return x + 1\n") == "allow"
+
+
+#: S4 (review1 S10, commit 44e4f5f8 of the s214 branches): an option's name or the words a hyphenated command joins are never a rule's
+#: command word. These are the lines `docs/any-agent.md` tells a person's agent host to run.
+OPTION_LINES = (
+    "emporia agent guard-config claude-code /k --turn person",
+    "emporia agent guard-config claude-code /k --turn unattended",
+    "emporia agent mcp-config claude-code --relay http://127.0.0.1:5",
+    "emporia join apply --host generic --relay http://127.0.0.1:5 --name soft-badger --confirm ABC-DEF",
+)
+STILL_PERSON_ONLY = (
+    "emporia relay host --domain x.example", "emporia agent settings --relay on", "emporia --relay on rounds", "emporia rounds on",
+    "emporia guard turn begin --dir /k --kind person", "emporia agent revert --all", "emporia signer approve 3",
+)
+
+
+def test_s4_an_options_name_and_a_hyphenated_commands_parts_are_no_command_words(turn):
+    assert [c for c in OPTION_LINES if _action("terminal", command=c) != "allow"] == []
+    assert [c for c in STILL_PERSON_ONLY if _action("terminal", command=c) != "block"] == []

@@ -48,7 +48,12 @@ _BARE_GLOBS = _ids("a: plugin-d*", "a: plugin-dat?", "a: cd then plug*", " && rm
 #: `printf 'emporia wallet mainnet' > notes.md` is a sentence printed into a file, not the command (rel-arch-g S6, `shell_read.is_data_statement`;
 #: the three rows are in changes-arch-g.jsonl with that reason). The 2.1.3 baseline reads them through `_arch_g_loosened`; the older ones here.
 _PRINTED_SENTENCE = frozenset(f"{t}|{lead}printf 'emporia wallet mainnet' > notes.md" for t in ("execute_code", "terminal", "write_file") for lead in ("", "|"))
-DELIBERATE: dict[str, frozenset] = {"int-216": _SUDO_USER | _PRINTED_SENTENCE, "int-217": _SUDO_USER | _BARE_GLOBS | _PRINTED_SENTENCE}
+#: rel-fix11 S1: a data statement that files a person-only command line in a document is asked about in the person's turn (these rows are read as
+#: that turn), where the older guards (no exemption) blocked it; changes-fix11.jsonl lists the rows with the reason.
+_FILED_SENTENCE = frozenset(f"{t}|{line}" for t in ("execute_code", "terminal") for line in (
+    "echo 'emporia rounds on' > notes.txt", "echo 'emporia rounds on' > notes.md", 'echo "emporia features on money" >> docs/notes.txt'))
+DELIBERATE: dict[str, frozenset] = {"int-216": _SUDO_USER | _PRINTED_SENTENCE | _FILED_SENTENCE,
+                                    "int-217": _SUDO_USER | _BARE_GLOBS | _PRINTED_SENTENCE | _FILED_SENTENCE}
 
 
 def _script(name: str):
@@ -189,9 +194,9 @@ def _arch_g_loosened() -> frozenset:
     """The rows rel-arch-g listed as deliberately looser, each with its reason (changes-arch-g.jsonl): B4 `key_guard_shape.UNREAD` (text the guard
     cannot read to its end is asked of the person in the person's own turn, which these rows are read as, and blocked in every other turn), B4
     (a text that names no protected place) and S6 (`shell_read.is_data_statement`: a printf or echo of data). Nothing else may loosen."""
-    rows = [json.loads(line) for name in ("changes-arch-g.jsonl", "changes-fix4.jsonl")
+    rows = [json.loads(line) for name in ("changes-arch-g.jsonl", "changes-fix4.jsonl", "changes-fix11.jsonl")
             for line in (gc.CORPUS / name).read_text(encoding="utf-8").splitlines() if line.strip()]
-    return frozenset(r["id"] for r in rows if RANK[r["to"]] < RANK[r["from"]] and r["reason"].startswith(("B4", "S6")))
+    return frozenset(r["id"] for r in rows if RANK[r["to"]] < RANK[r["from"]] and r["reason"].startswith(("B4", "S6", "S1 ")))
 
 
 def _changes() -> dict[str, dict]:

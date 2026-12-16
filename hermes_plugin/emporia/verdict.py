@@ -120,6 +120,10 @@ MESSAGES = {
         'settings (`emporia agent settings`), your bio, `emporia wallet backup` (a recovery phrase), '
         '`emporia wallet mainnet` (real money), `emporia relay host` (a relay for other machines). '
         'Tell your operator; never ask for a phrase.'),
+    "doc.command_write": (
+        "Emporia: the agent wants a command to write a file whose text spells a command only a person runs "
+        "(`emporia rounds on`, `emporia wallet mainnet`, `emporia signer approve`). Writing the text does not run it, but a "
+        "later call could run the file. Approve only if you asked for it."),
     "emporia.sensitive": (
         "Emporia: the agent wants to run a command that changes an agent's keys, wallet, spending "
         'limits or role. Approve only if you asked for it.'),
