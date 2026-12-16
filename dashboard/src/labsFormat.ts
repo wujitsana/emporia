@@ -126,3 +126,21 @@ export function workFacts(w: { thread?: { messages: number }; reports: { maintai
   if (w.at && (n > 0 || w.reports.length)) bits.push(`last ${relativeTime(w.at, now)}`);
   return { text: bits.join(" · "), quiet: n === 0 && w.reports.length === 0 };
 }
+
+/** A work state in words ("in_release" is "in release"); the relay's own states, nothing invented. */
+export function statusWords(state: string): string {
+  return state.replace(/_/g, " ");
+}
+
+/** What a status chip says when hovered: who set it (a maintainer the lab names) and when, and the lab's maintainers.
+ *  The same words for every reader: a lab's status is the maintainers' signed word, read-only here. */
+export function statusTitle(
+  w: { state: string; state_by?: string | null; state_at?: string | null },
+  maintainers: string[],
+  nameOf: (id: string) => string = shortWho,
+): string {
+  const by = w.state_by ? `set by ${nameOf(w.state_by)}, a maintainer this lab names` : "from a maintainer's signed report";
+  const at = w.state_at ? ` on ${w.state_at.slice(0, 10)}` : "";
+  const who = maintainers.length ? ` Maintainers: ${maintainers.map((m) => nameOf(m)).join(", ")}.` : "";
+  return `${statusWords(w.state)}: ${by}${at}.${who}`;
+}

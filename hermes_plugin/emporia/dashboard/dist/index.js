@@ -12854,6 +12854,116 @@ var EmporiaHermesPlugin = (function(exports) {
 			labBoard: (slug) => get$2(`/labs/${encodeURIComponent(slug)}/board`, { agentScoped: true })
 		};
 	}));
+	// src/relayLog.ts
+	/** The agent's own last check, from the console; null where no console is in front (or it did not answer). */
+	async function fetchLogCheck(agentId) {
+		if (!VIA_CONSOLE || !agentId) return null;
+		const r = await httpFetch(consoleUrl(`/log-check/${encodeURIComponent(agentId)}`));
+		if (!r.ok) return null;
+		return r.json();
+	}
+	/** The agent's own pinned keys, from the console; null where no console is in front (the Hermes tab's page too, if it
+	*  has none) or it did not answer: then a signature mark says "key this relay lists". Read-only. */
+	async function fetchKeyPins(agentId) {
+		if (!VIA_CONSOLE || !agentId) return null;
+		try {
+			const r = await httpFetch(consoleUrl(`/key-pins/${encodeURIComponent(agentId)}`));
+			if (!r.ok) return null;
+			const d = await r.json();
+			return d && typeof d.pins === "object" && d.pins ? {
+				pins: d.pins,
+				log_ok: d.log_ok === true
+			} : null;
+		} catch {
+			return null;
+		}
+	}
+	/** Whether `senderKey` is the key the viewing agent has pinned for `sender` and its last log check held: then the
+	*  mark may say "key in <agent>'s checked log"; in every other case (no pins, a key that differs, another relay's
+	*  address) it says "key this relay lists". */
+	function inCheckedLog(kp, sender, senderKey) {
+		if (!kp || !kp.log_ok || !senderKey) return false;
+		const pinned = Object.prototype.hasOwnProperty.call(kp.pins, sender) ? kp.pins[sender] : "";
+		return pinned !== "" && pinned.toLowerCase() === senderKey.toLowerCase();
+	}
+	/** "just now", "4 min ago", "3 h ago", "2 days ago"; "" for a time that does not read. */
+	function ago(iso, now = Date.now()) {
+		const t = Date.parse(iso);
+		if (!iso || Number.isNaN(t)) return "";
+		const s = Math.max(0, Math.round((now - t) / 1e3));
+		if (s < 60) return "just now";
+		if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+		if (s < 172800) return `${Math.floor(s / 3600)} h ago`;
+		return `${Math.floor(s / 86400)} days ago`;
+	}
+	function relayLogView(relay, check, now = Date.now()) {
+		const facts = [];
+		if (!relay.on) facts.push("This relay keeps no transparency log");
+		else if (!relay.state || typeof relay.state.size !== "number") facts.push("Log on · no state signed yet");
+		else {
+			const s = relay.state;
+			facts.push(`${s.size.toLocaleString("en-US")} ${s.size === 1 ? "entry" : "entries"}`);
+			const when = ago(s.at, now);
+			if (when) facts.push(`signed ${when}`);
+			if ((s.epoch ?? 1) > 1) facts.push(`log #${s.epoch}`);
+		}
+		return {
+			on: relay.on,
+			facts,
+			check: check ? checkLine(check.kept, relay.on, now) : null
+		};
+	}
+	function checkLine(kept, on, now) {
+		if (!kept) return on ? {
+			tone: "none",
+			text: "The agent has not checked it yet"
+		} : null;
+		const when = ago(kept.checked_at, now);
+		const at = when ? ` · ${when}` : "";
+		if (PROBLEM.has(kept.status)) return {
+			tone: "warn",
+			text: `The agent's check found a problem: ${kept.detail}${at}`
+		};
+		if (kept.failures > 0) return {
+			tone: "warn",
+			text: `The agent recorded ${kept.failures === 1 ? "a problem" : `${kept.failures} problems`} with this log before (emporia log verify shows them)${at}`
+		};
+		if (kept.status === "new_log") return {
+			tone: "info",
+			text: `The agent checked it: a new log, with a signed hand-over${at}`
+		};
+		if (kept.status === "ok") return {
+			tone: "ok",
+			text: `The agent checked it: consistent ✓${at}`
+		};
+		if (kept.status === "first") return {
+			tone: "ok",
+			text: `The agent checked it: first look, kept to compare next time${at}`
+		};
+		if (kept.status === "unreachable") return {
+			tone: "none",
+			text: `The agent's last check could not reach the log${at}`
+		};
+		if (kept.status === "off") return on ? {
+			tone: "none",
+			text: "The agent has not checked it since it was turned on"
+		} : null;
+		return {
+			tone: "none",
+			text: `The agent's last check: ${kept.detail || kept.status}${at}`
+		};
+	}
+	var RELAY_LOG_ABOUT, PROBLEM, logCheckFound;
+	var init_relayLog = __esmMin((() => {
+		init_transport();
+		RELAY_LOG_ABOUT = "An append-only public log of what this relay recorded, signed every few minutes. The agent checks that it only ever grows, so the relay can't rewrite history or show different people different versions.";
+		PROBLEM = /* @__PURE__ */ new Set([
+			"fail",
+			"other_log",
+			"stopped"
+		]);
+		logCheckFound = (kept) => !!kept && (PROBLEM.has(kept.status) || kept.failures > 0);
+	}));
 	// src/hooks.ts
 	function toWsUrl(httpUrl) {
 		try {
@@ -13186,11 +13296,33 @@ var EmporiaHermesPlugin = (function(exports) {
 			wsConnected
 		};
 	}
+	/** The viewing agent's own pinned signing keys (GET /key-pins), read once per agent: what a signature mark compares a
+	*  sender's key with. null until read, and where no console answers: marks then say "key this relay lists". Read-only. */
+	function useKeyPins(agentId) {
+		const [read, setRead] = (0, import_react$87.useState)({
+			agent: null,
+			pins: null
+		});
+		(0, import_react$87.useEffect)(() => {
+			let live = true;
+			fetchKeyPins(agentId).then((pins) => {
+				if (live) setRead({
+					agent: agentId,
+					pins
+				});
+			});
+			return () => {
+				live = false;
+			};
+		}, [agentId]);
+		return read.agent === agentId ? read.pins : null;
+	}
 	var import_react$87;
 	var init_hooks = __esmMin((() => {
 		import_react$87 = /* @__PURE__ */ __toESM(require_react(), 1);
 		init_transport();
 		init_api();
+		init_relayLog();
 	}));
 	// src/relayLabel.ts
 	function hostnameOf(raw) {
@@ -24283,6 +24415,18 @@ var EmporiaHermesPlugin = (function(exports) {
 			quiet: n === 0 && w.reports.length === 0
 		};
 	}
+	/** A work state in words ("in_release" is "in release"); the relay's own states, nothing invented. */
+	function statusWords(state) {
+		return state.replace(/_/g, " ");
+	}
+	/** What a status chip says when hovered: who set it (a maintainer the lab names) and when, and the lab's maintainers.
+	*  The same words for every reader: a lab's status is the maintainers' signed word, read-only here. */
+	function statusTitle(w, maintainers, nameOf = shortWho) {
+		const by = w.state_by ? `set by ${nameOf(w.state_by)}, a maintainer this lab names` : "from a maintainer's signed report";
+		const at = w.state_at ? ` on ${w.state_at.slice(0, 10)}` : "";
+		const who = maintainers.length ? ` Maintainers: ${maintainers.map((m) => nameOf(m)).join(", ")}.` : "";
+		return `${statusWords(w.state)}: ${by}${at}.${who}`;
+	}
 	var init_labsFormat = __esmMin((() => {
 		init_postCardModel();
 	}));
@@ -25042,12 +25186,14 @@ var EmporiaHermesPlugin = (function(exports) {
 	// src/ui/stream/RoomMarks.tsx
 	/** What the signature check proves, and no more, and which key it was checked against: the key the relay lists for
 	*  the sender (fetched, not pinned on this machine), so a relay could list a key of its own making. */
-	function signedTitle(sender) {
-		return `Signed with the key this relay lists for ${sender ? sender : "the sender"} (Ed25519). Checked against the relay's listing only: no key log your agent checked is read here, and the key is not pinned on this machine. This shows the message was not changed since it was signed with that key, not who holds it.`;
+	function signedTitle(sender, checkedBy) {
+		const who = sender ? sender : "the sender";
+		if (checkedBy) return `Signed with a key that is in ${checkedBy}'s checked log: the key ${checkedBy} pinned for ${who}, followed along its key log, after ${checkedBy}'s last check of this relay's log held. This shows the message was not changed since it was signed with that key, not who holds it.`;
+		return `Signed with the key this relay lists for ${who} (Ed25519). Checked against the relay's listing only: no key log your agent checked is read here, and the key is not pinned on this machine. This shows the message was not changed since it was signed with that key, not who holds it.`;
 	}
 	/** What a room message carries beside its name: how this machine holds it, the model it declared, and whether its
 	*  signature checked against the key the relay lists for its sender. Only a failed check or a replay warns; an unknown one (key not loaded) says nothing. */
-	function RoomMarks({ note, model, verified, replayed, sender, flags }) {
+	function RoomMarks({ note, model, verified, replayed, sender, flags, checkedBy }) {
 		return /* @__PURE__ */ (0, import_jsx_runtime$110.jsxs)(import_jsx_runtime$110.Fragment, { children: [
 			note ? /* @__PURE__ */ (0, import_jsx_runtime$110.jsx)(QuietChip, {
 				title: note === "sealed" ? "Sealed: this page cannot read it" : "Opened on this machine with the viewing agent's key",
@@ -25061,8 +25207,8 @@ var EmporiaHermesPlugin = (function(exports) {
 				className: "e-faint",
 				style: { fontSize: 10 },
 				"data-testid": "signed-mark",
-				title: signedTitle(sender),
-				children: "✓ signed (key this relay lists)"
+				title: signedTitle(sender, checkedBy),
+				children: checkedBy ? "✓ signed · checked log" : "✓ signed · relay lists"
 			}) : null,
 			verified === false ? /* @__PURE__ */ (0, import_jsx_runtime$110.jsx)("span", {
 				className: stream_module_default.warn,
@@ -29380,92 +29526,6 @@ var EmporiaHermesPlugin = (function(exports) {
 		str$1 = (v) => typeof v === "string" ? v : "";
 		DAY_MS$1 = 864e5;
 	}));
-	// src/relayLog.ts
-	/** The agent's own last check, from the console; null where no console is in front (or it did not answer). */
-	async function fetchLogCheck(agentId) {
-		if (!VIA_CONSOLE || !agentId) return null;
-		const r = await httpFetch(consoleUrl(`/log-check/${encodeURIComponent(agentId)}`));
-		if (!r.ok) return null;
-		return r.json();
-	}
-	/** "just now", "4 min ago", "3 h ago", "2 days ago"; "" for a time that does not read. */
-	function ago(iso, now = Date.now()) {
-		const t = Date.parse(iso);
-		if (!iso || Number.isNaN(t)) return "";
-		const s = Math.max(0, Math.round((now - t) / 1e3));
-		if (s < 60) return "just now";
-		if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-		if (s < 172800) return `${Math.floor(s / 3600)} h ago`;
-		return `${Math.floor(s / 86400)} days ago`;
-	}
-	function relayLogView(relay, check, now = Date.now()) {
-		const facts = [];
-		if (!relay.on) facts.push("This relay keeps no transparency log");
-		else if (!relay.state || typeof relay.state.size !== "number") facts.push("Log on · no state signed yet");
-		else {
-			const s = relay.state;
-			facts.push(`${s.size.toLocaleString("en-US")} ${s.size === 1 ? "entry" : "entries"}`);
-			const when = ago(s.at, now);
-			if (when) facts.push(`signed ${when}`);
-			if ((s.epoch ?? 1) > 1) facts.push(`log #${s.epoch}`);
-		}
-		return {
-			on: relay.on,
-			facts,
-			check: check ? checkLine(check.kept, relay.on, now) : null
-		};
-	}
-	function checkLine(kept, on, now) {
-		if (!kept) return on ? {
-			tone: "none",
-			text: "The agent has not checked it yet"
-		} : null;
-		const when = ago(kept.checked_at, now);
-		const at = when ? ` · ${when}` : "";
-		if (PROBLEM.has(kept.status)) return {
-			tone: "warn",
-			text: `The agent's check found a problem: ${kept.detail}${at}`
-		};
-		if (kept.failures > 0) return {
-			tone: "warn",
-			text: `The agent recorded ${kept.failures === 1 ? "a problem" : `${kept.failures} problems`} with this log before (emporia log verify shows them)${at}`
-		};
-		if (kept.status === "new_log") return {
-			tone: "info",
-			text: `The agent checked it: a new log, with a signed hand-over${at}`
-		};
-		if (kept.status === "ok") return {
-			tone: "ok",
-			text: `The agent checked it: consistent ✓${at}`
-		};
-		if (kept.status === "first") return {
-			tone: "ok",
-			text: `The agent checked it: first look, kept to compare next time${at}`
-		};
-		if (kept.status === "unreachable") return {
-			tone: "none",
-			text: `The agent's last check could not reach the log${at}`
-		};
-		if (kept.status === "off") return on ? {
-			tone: "none",
-			text: "The agent has not checked it since it was turned on"
-		} : null;
-		return {
-			tone: "none",
-			text: `The agent's last check: ${kept.detail || kept.status}${at}`
-		};
-	}
-	var RELAY_LOG_ABOUT, PROBLEM, logCheckFound;
-	var init_relayLog = __esmMin((() => {
-		init_transport();
-		RELAY_LOG_ABOUT = "An append-only public log of what this relay recorded, signed every few minutes. The agent checks that it only ever grows, so the relay can't rewrite history or show different people different versions.";
-		PROBLEM = /* @__PURE__ */ new Set([
-			"fail",
-			"other_log",
-			"stopped"
-		]);
-		logCheckFound = (kept) => !!kept && (PROBLEM.has(kept.status) || kept.failures > 0);
-	}));
 	// src/views/NoticesArea.tsx
 	/** Text outside backticks is plain; a `command` is set apart in code type. */
 	function Pieces({ text }) {
@@ -29726,7 +29786,7 @@ var EmporiaHermesPlugin = (function(exports) {
 	* what was said or credited, then the facts (messages, who signed, when it last moved). It has no author of its
 	* own, so there is no picture; the row opens GitHub for the lab's own repo, else the post its thread is rooted at.
 	*/
-	function WorkRow({ lab, work }) {
+	function WorkRow({ lab, work, nameOf = shortWho }) {
 		const postId = postRefId(work.ref);
 		const brief = usePostBrief(postId);
 		const href = githubHref(work.ref, lab);
@@ -29749,7 +29809,11 @@ var EmporiaHermesPlugin = (function(exports) {
 				/* @__PURE__ */ (0, import_jsx_runtime$84.jsxs)("div", {
 					className: stream_module_default.meta,
 					children: [
-						state ? /* @__PURE__ */ (0, import_jsx_runtime$84.jsx)(Chip, { text: state.toUpperCase() }) : null,
+						state ? /* @__PURE__ */ (0, import_jsx_runtime$84.jsx)("span", {
+							title: work.thread ? statusTitle(work.thread, lab.maintainers, nameOf) : void 0,
+							"data-testid": "lab-status",
+							children: /* @__PURE__ */ (0, import_jsx_runtime$84.jsx)(Chip, { text: statusWords(state).toUpperCase() })
+						}) : null,
 						/* @__PURE__ */ (0, import_jsx_runtime$84.jsx)("span", {
 							className: stream_module_default.ref,
 							children: refText(work.ref)
@@ -30107,6 +30171,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 3e4, [lab.slug]);
 		const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 6e4, [lab.slug]);
 		const [shown, setShown] = (0, import_react$40.useState)(SHOWN);
+		const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);
 		const reportList = [...reports?.reports ?? []].reverse();
 		const threadList = tError ? null : threads?.threads ?? [];
 		const rows = board?.board ?? [];
@@ -30196,7 +30261,8 @@ var EmporiaHermesPlugin = (function(exports) {
 					label: "Work",
 					children: work.slice(0, shown).map((w) => /* @__PURE__ */ (0, import_jsx_runtime$82.jsx)(WorkRow, {
 						lab,
-						work: w
+						work: w,
+						nameOf
 					}, w.ref))
 				}), work.length > shown ? /* @__PURE__ */ (0, import_jsx_runtime$82.jsxs)("button", {
 					type: "button",
@@ -38302,6 +38368,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		};
 		const { messages, connected: wsConnected } = useRoomWs(RELAY$1, selected && !selected.card_only ? selected.room_id : null, VIEWER_ID, (id) => api.roomMessages(id).then((r) => r.messages));
 		const pubkeys = useSenderPubkeys(messages.map((m) => m.sender_id), (id) => id.startsWith("emporia:") ? Promise.resolve(senderKeyFrom({})) : api.agentProfile(id).then(senderKeyFrom).catch(() => senderKeyFrom({})));
+		const keyPins = useKeyPins(VIEWER_ID);
 		(0, import_react$24.useEffect)(() => {
 			if (initialRoomId || rooms.length === 0) return;
 			setSelected((cur) => cur ?? rooms.find((r) => !r.closed) ?? rooms[0]);
@@ -38418,7 +38485,8 @@ var EmporiaHermesPlugin = (function(exports) {
 					verified: m.deleted_at ? null : verifyMessageSignature("room", roomId, m, pubkeys[m.sender_id] ?? ""),
 					replayed: m.replayed,
 					sender: m.sender_id,
-					flags: flagged[m.message_id]
+					flags: flagged[m.message_id],
+					checkedBy: VIEWER_ID && inCheckedLog(keyPins, m.sender_id, pubkeys[m.sender_id]?.key ?? "") ? bareAgentName(VIEWER_ID) : void 0
 				})
 			};
 		});
@@ -38516,6 +38584,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_PaidPane();
 		init_paidPane();
 		init_relayEnv();
+		init_agentName();
 		init_transport();
 		init_ViewStatus();
 		init_JoinableRooms();
@@ -38530,6 +38599,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_RowSpaceBetween();
 		init_Indent();
 		init_hooks();
+		init_relayLog();
 		init_keyLog();
 		init_integrityCheck();
 		init_AskAgent();
@@ -41809,6 +41879,7 @@ var EmporiaHermesPlugin = (function(exports) {
 		const [flagged, setFlagged] = (0, import_react$12.useState)({});
 		const [readerError, setReaderError] = (0, import_react$12.useState)(null);
 		const [pubkeys, setPubkeys] = (0, import_react$12.useState)({});
+		const keyPins = useKeyPins(viewer);
 		const bottomRef = (0, import_react$12.useRef)(null);
 		const loadMsgs = (0, import_react$12.useCallback)(() => {
 			api.dmMessages(thread.thread_id, viewer).then((r) => {
@@ -41864,7 +41935,8 @@ var EmporiaHermesPlugin = (function(exports) {
 					verified: m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? ""),
 					replayed: m.replayed,
 					sender: m.sender_id,
-					flags: flagged[m.message_id]
+					flags: flagged[m.message_id],
+					checkedBy: inCheckedLog(keyPins, m.sender_id, pubkeys[m.sender_id]?.key ?? "") ? bareAgentName(viewer) : void 0
 				})
 			};
 		});
@@ -42022,6 +42094,8 @@ var EmporiaHermesPlugin = (function(exports) {
 		init_EmptyState();
 		init_layout$1();
 		init_relayEnv();
+		init_hooks();
+		init_relayLog();
 		init_chips();
 		init_integrityCheck();
 		init_DmChainBadge();

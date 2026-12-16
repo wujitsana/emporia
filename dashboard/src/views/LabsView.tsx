@@ -206,6 +206,7 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
   const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 30_000, [lab.slug]);
   const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 60_000, [lab.slug]);
   const [shown, setShown] = useState(SHOWN);
+  const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);
   const reportList: LabReport[] = [...(reports?.reports ?? [])].reverse();
   const threadList: LabThread[] | null = tError ? null : (threads?.threads ?? []);
   const rows: LabBoardRow[] = board?.board ?? [];
@@ -259,7 +260,7 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
             ) : null
           ) : (
             <>
-              <StreamList label="Work">{work.slice(0, shown).map((w) => <WorkRow key={w.ref} lab={lab} work={w} />)}</StreamList>
+              <StreamList label="Work">{work.slice(0, shown).map((w) => <WorkRow key={w.ref} lab={lab} work={w} nameOf={nameOf} />)}</StreamList>
               {work.length > shown ? (
                 <button type="button" className="e-hcard__more" onClick={() => setShown((n) => n + SHOWN)}>
                   show {Math.min(SHOWN, work.length - shown)} more

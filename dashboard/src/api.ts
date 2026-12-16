@@ -1355,6 +1355,9 @@ export interface LabBoardRow {
 export interface LabThread {
   ref: string;
   state: string;
+  /** Who set the state (a maintainer the lab names, as the relay says) and when; absent on a relay that does not say. */
+  state_by?: string | null;
+  state_at?: string | null;
   messages: number;
   last_at: string | null;
   reports: string[];

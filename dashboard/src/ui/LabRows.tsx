@@ -2,7 +2,7 @@ import type { Lab, LabReport, LabThread } from "../api";
 import { bareAgentName } from "../agentName";
 import { goToHash, hashForPost } from "../dashboardRoute";
 import type { IdeaPlace } from "../labIdeas";
-import { creditLine, githubHref, postRefId, refText, workFacts } from "../labsFormat";
+import { creditLine, githubHref, postRefId, refText, shortWho, statusTitle, statusWords, workFacts } from "../labsFormat";
 import { plainMarkdown } from "../markdown";
 import { relativeTime } from "../postCardModel";
 import { leadOf } from "../threadModel";
@@ -39,7 +39,7 @@ function AdoptedIdea({ id }: { id: string | null }) {
  * what was said or credited, then the facts (messages, who signed, when it last moved). It has no author of its
  * own, so there is no picture; the row opens GitHub for the lab's own repo, else the post its thread is rooted at.
  */
-export function WorkRow({ lab, work }: { lab: Lab; work: Work }) {
+export function WorkRow({ lab, work, nameOf = shortWho }: { lab: Lab; work: Work; nameOf?: (id: string) => string }) {
   const postId = postRefId(work.ref);
   const brief = usePostBrief(postId);
   const href = githubHref(work.ref, lab);
@@ -53,7 +53,11 @@ export function WorkRow({ lab, work }: { lab: Lab; work: Work }) {
   return (
     <article className={`e-hcard ${s.row} ${s.rowPlain}${open ? " is-link" : ""}`} role="listitem" {...rowOpen(open)}>
       <div className={s.meta}>
-        {state ? <Chip text={state.toUpperCase()} /> : null}
+        {state ? (
+          <span title={work.thread ? statusTitle(work.thread, lab.maintainers, nameOf) : undefined} data-testid="lab-status">
+            <Chip text={statusWords(state).toUpperCase()} />
+          </span>
+        ) : null}
         <span className={s.ref}>{refText(work.ref)}</span>
         {work.at ? <span className={s.when}>active {relativeTime(work.at)}</span> : null}
       </div>
