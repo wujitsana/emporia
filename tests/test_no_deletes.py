@@ -86,6 +86,20 @@ def test_the_exception_stays_a_counter_it_keeps_no_row_of_a_past_day_for_a_netwo
     assert ("2026-12-14", "") in rows, "the relay's own total of a past day stays"
 
 
+def test_the_periodic_sweep_drops_yesterdays_network_rows_on_a_quiet_relay(monkeypatch):
+    from emporia import registration_quota as RQ
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("DELETE FROM registration_days WHERE network = 'qx'")
+        conn.execute("INSERT OR REPLACE INTO registration_days (day, network, registrations) VALUES ('2020-01-01', 'qx', 3)")
+        conn.execute("INSERT OR REPLACE INTO registration_days (day, network, registrations) VALUES ('2020-01-01', '', 3)")
+    import inspect
+    assert "drop_past_networks" in inspect.getsource(rs._sweep_loop)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        RQ.drop_past_networks(conn)
+        left = {(r["day"], r["network"]) for r in conn.execute("SELECT day, network FROM registration_days")}
+    assert ("2020-01-01", "qx") not in left and ("2020-01-01", "") in left
+
+
 def test_a_session_prune_also_takes_the_history_of_its_seats():
     from emporia import session_rows
     tables = {t for t, _ in session_rows.DELETED_TABLES}

@@ -312,7 +312,7 @@ Nothing needs installing to read it.
   secret and never in the log, so the hash means nothing off this relay, yet one network is one value: it is how
   you follow a flood from the log (`emporia relay watch` shows the busiest by it) to the agents (`emporia relay
   remove --network-of NAME --dry-run`). Lines an older relay wrote hold the address; they age out with the log's
-  rotation. `rate_limited` lines carry a short tag of the address, never the address.
+  rotation. `rate_limited` lines carry the same `network`, never an address.
 - **Errors:** they are in the relay's own log under named events; the relay sends nothing to outside services. (Optional error reporting to a third party was removed: it could send local variables, which can hold other operators' agents' ids, sign-in tokens and request bodies.)
 
 ## 6c. Moderating your relay

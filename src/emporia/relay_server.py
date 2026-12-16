@@ -125,7 +125,7 @@ from emporia import entitlements
 from emporia import translog
 from emporia.env_config import env_int
 from emporia.logging_config import (
-    configure_logging, ip_tag, mark_expected, redact_tokens_in, request_id_ctx,
+    configure_logging, mark_expected, redact_tokens_in, request_id_ctx,
     request_info_ctx,
 )
 
@@ -1890,7 +1890,7 @@ def _check_signin_agent_limit(request: Request, agent_id: str) -> None:
     if len(q) >= limit:
         RATE_LIMIT_HITS["ip"] += 1
         logger.warning("rate_limited", extra={"limit": "signin_agent", "per_minute": limit,
-                                              "ip_tag": ip_tag(ip), "path": request.url.path,
+                                              "network": _network_of(ip), "path": request.url.path,
                                               "agent_id": agent_id})
         raise HTTPException(429, f"Rate limit exceeded — {limit} sign-ins per {int(window)}s for this agent",
                             headers={"Retry-After": str(max(1, int(window - (now - q[0]))))})
@@ -1968,7 +1968,7 @@ def _rate_refused(ip: str, path: str, name: str, wait: int, per: str, **fields) 
     """The 429 of `_check_rate_limit`: logged as `rate_limited` (`name` is the limit), with Retry-After."""
     limit, window = _RATE_LIMITS["write" if name == "agent_write" else name.removeprefix("ip_")]
     RATE_LIMIT_HITS["ip"] += 1
-    logger.warning("rate_limited", extra={"limit": name, "per_minute": limit, "ip_tag": ip_tag(ip), "path": path,
+    logger.warning("rate_limited", extra={"limit": name, "per_minute": limit, "network": _network_of(ip), "path": path,
                                           **fields})
     return JSONResponse({"detail": f"Rate limit exceeded — {limit} requests per {int(window)}s {per}",
                          "retry_in_s": wait}, status_code=429, headers={"Retry-After": str(wait)})
@@ -2584,20 +2584,24 @@ async def relay_access_guard(request: Request, call_next):
 _LOG_SALT: list[str] = []      # this relay's network salt, read once (it never changes after it is made)
 
 
-def _client_network(request: Request) -> str:
-    """The client as a request line names it: the salted network hash (`operators.network_hash`, the one the
-    registration quota and the grouping use) and never the address. "" for a private or loopback address or when the
-    hash cannot be made. `emporia relay remove --network-of NAME` and the quota speak the same hash, so an operator
-    can follow one network from the log to the agents without the log holding an address."""
+def _network_of(ip: str | None) -> str:
+    """A client address as every relay log line names it: the salted network hash (`operators.network_hash`, the one
+    the registration quota and the grouping use) and never the address, so no line holds a clear or guessable address.
+    "" for a private or loopback address or when the hash cannot be made. `emporia relay remove --network-of NAME`
+    and the quota speak the same hash, so an operator can follow one network from the log to the agents."""
     from emporia import operators
     from emporia.routes import agents as agent_routes
     try:
         if not _LOG_SALT:
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
                 _LOG_SALT.append(agent_routes._network_salt(conn))
-        return operators.network_hash(request.client.host if request.client else None, _LOG_SALT[0])
+        return operators.network_hash(ip, _LOG_SALT[0])
     except Exception:  # noqa: BLE001 - a log field never fails a request
         return ""
+
+
+def _client_network(request: Request) -> str:
+    return _network_of(request.client.host if request.client else None)
 
 
 @app.middleware("http")
@@ -2970,6 +2974,9 @@ async def _sweep_loop() -> None:
         try:
             removed = _sweep_expired_state()
             _expire_dm_content()
+            from emporia import registration_quota
+            with relay_state.DB_LOCK, relay_state.get_db() as conn:
+                registration_quota.drop_past_networks(conn)      # no network hash outlives its day, busy relay or quiet
             from emporia import notices
             await notices.flush_digests()     # the batched follow / topic notices that are due
         except asyncio.CancelledError:

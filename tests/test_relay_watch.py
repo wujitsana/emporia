@@ -222,7 +222,11 @@ def test_an_ip_rate_limit_refusal_is_a_named_event_with_a_hashed_client(caplog):
     rs._RATE_WINDOWS.clear()
     ev = _records(caplog, "rate_limited")[0]
     assert ev.limit == "ip_auth" and ev.path == "/agents/challenge"
-    assert ev.ip_tag == ip_tag("203.0.113.77")
+    from emporia import operators
+    from emporia.routes import agents as agent_routes
+    with rs.relay_state.DB_LOCK, rs.relay_state.get_db() as conn:
+        assert ev.network == operators.network_hash("203.0.113.77", agent_routes._network_salt(conn)) != ""
+    assert not hasattr(ev, "ip_tag")
     assert not hasattr(ev, "client_ip")
     assert "203.0.113.77" not in json.dumps({k: str(v) for k, v in ev.__dict__.items()})
 
