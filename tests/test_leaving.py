@@ -149,7 +149,7 @@ def test_an_unused_room_invite_can_be_taken_back(client):
     assert revoke("ui273_guest").status_code == 200
     assert revoke("ui273_guest").status_code == 404
     assert client.post(f"/rooms/{room_id}/join", json={"agent_id": "ui273_guest"},
-                       headers=_as("ui273_guest")).status_code == 403
+                       headers=_as("ui273_guest")).status_code == 404       # no longer invited: a private room is not there
     assert client.post(f"/rooms/{room_id}/join", json={"agent_id": "ui273_other"},
                        headers=_as("ui273_other")).status_code == 200
     assert revoke("ui273_other").status_code == 409                       # joined: that is a kick

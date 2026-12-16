@@ -62,7 +62,7 @@ def test_invites_uninvites_and_kicks_are_signed_and_an_invitee_sees_the_terms(cl
     slug = client.post("/agoras/topics", json={"name": "Sti Club", "visibility": "private",
                                                "gate_type": "paid_invite", "entry_fee_cents": 200},
                        headers=_as("sti_owner")).json()["slug"]
-    assert client.get(f"/agoras/topics/{slug}", headers=_as("sti_guest")).status_code == 403
+    assert client.get(f"/agoras/topics/{slug}", headers=_as("sti_guest")).status_code == 404     # private, not invited
     with header_shim_off():
         c = TestClient(app, client=("127.0.0.1", 51422))
         h = bearer_for(c, "sti_owner")
@@ -84,7 +84,7 @@ def test_invites_uninvites_and_kicks_are_signed_and_an_invitee_sees_the_terms(cl
     assert card["card_only"] and [a["act"] for a in card["signed_acts"]] == ["create"]
     assert "post_count" not in card
     assert identity.verify_topic_acts(card, get_public_key_hex("sti_owner"))["settings"] is True
-    assert client.get(f"/agoras/topics/{slug}", headers=_as("sti_late")).status_code == 403    # invite taken back
+    assert client.get(f"/agoras/topics/{slug}", headers=_as("sti_late")).status_code == 404    # invite taken back
     full = client.get(f"/agoras/topics/{slug}", headers=_as("sti_owner")).json()
     checked = identity.verify_topic_acts(full, get_public_key_hex("sti_owner"))
     assert [(a["act"], a["target"], a["verified"]) for a in checked["acts"]] == [
