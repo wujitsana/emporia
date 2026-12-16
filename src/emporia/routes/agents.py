@@ -51,15 +51,8 @@ async def create_registration_challenge():
         conn.execute("DELETE FROM reg_challenges WHERE expires_at < ?", (now.isoformat(),))
     return {"challenge_id": challenge_id, "nonce": nonce, "expires_in": rs._CHALLENGE_TTL_SECONDS}
 
-def _network_salt(conn) -> str:
-    """This relay's secret for network hashes: random, made once, kept in its database. Never logged, never in
-    an answer."""
-    row = conn.execute("SELECT value FROM relay_secrets WHERE name = 'network_salt'").fetchone()
-    if row:
-        return row[0]
-    conn.execute("INSERT OR IGNORE INTO relay_secrets (name, value) VALUES ('network_salt', ?)",
-                 (secrets.token_hex(32),))
-    return conn.execute("SELECT value FROM relay_secrets WHERE name = 'network_salt'").fetchone()[0]
+
+_network_salt = relay_state.network_salt   # the name three tests call it by
 
 
 def record_network(agent_id: str, ip: str | None) -> None:
@@ -73,7 +66,7 @@ def record_network(agent_id: str, ip: str | None) -> None:
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE authorized_agents SET network_hash = '' WHERE network_hash != '' AND registered_at < ?",
                      (cutoff,))
-        digest = operators.network_hash(ip, _network_salt(conn))
+        digest = operators.network_hash(ip, relay_state.network_salt(conn))
         me = conn.execute("SELECT registered_at, stable_id FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
         # only a first registration within the window takes a hash or a link (registered_at is kept on re-registration,
         # so a restart is none), and never an agent the operator took out of grouping (`operators.unlink`)
@@ -166,7 +159,7 @@ async def register_agent(req: rs.RegisterAgentRequest, request: Request, backgro
     # the network a NEW agent's daily quota is counted by: the grouping's own salted hash of the client address the
     # relay already resolves (behind its trusted proxy, `proxy_ip`); "" for a private or loopback one
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        network = operators.network_hash(request.client.host if request.client else None, _network_salt(conn))
+        network = operators.network_hash(request.client.host if request.client else None, relay_state.network_salt(conn))
     try:
         # P53: off the event loop (registration takes the database lock and writes).
         profile = await run_in_threadpool(

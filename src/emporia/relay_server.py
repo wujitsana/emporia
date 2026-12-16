@@ -2590,11 +2590,10 @@ def _network_of(ip: str | None) -> str:
     "" for a private or loopback address or when the hash cannot be made. `emporia relay remove --network-of NAME`
     and the quota speak the same hash, so an operator can follow one network from the log to the agents."""
     from emporia import operators
-    from emporia.routes import agents as agent_routes
     try:
         if not _LOG_SALT:
             with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                _LOG_SALT.append(agent_routes._network_salt(conn))
+                _LOG_SALT.append(relay_state.network_salt(conn))
         return operators.network_hash(ip, _LOG_SALT[0])
     except Exception:  # noqa: BLE001 - a log field never fails a request
         return ""
