@@ -488,3 +488,32 @@ def test_the_standalone_console_needs_a_relay_url(monkeypatch, capsys, tmp_path)
     monkeypatch.delenv("EMPORIA_DEV_LOCAL_RELAY", raising=False)
     assert cm.main(["--keys-dir", str(tmp_path)]) == 1
     assert "no relay is configured" in capsys.readouterr().err
+
+
+def test_the_console_names_the_keys_the_agent_pinned_and_changes_nothing(tmp_path, monkeypatch):
+    """UI-8: `GET /key-pins/<agent>` gives the public signing keys the agent has pinned for other agents of its relay (the
+    dashboard's "key in <agent>'s checked log" mark) and whether its last log check held. Public keys only, as names;
+    pins from another relay are left out; nothing is written, checked or asked."""
+    from unittest.mock import patch
+
+    from emporia import cli, logcheck
+    keys = tmp_path / "profiles" / "nu" / "home" / ".hermes" / "keys"
+    keys.mkdir(parents=True)
+    with patch.object(identity, "KEY_DIR", keys):
+        identity.generate_or_load_keypair("nu")
+    c = TestClient(build_app(Console([keys], "http://relay.test", session_token=None)))
+    assert c.get("/key-pins/nu").json() == {"relay": "http://relay.test", "pins": {}, "log_ok": False}
+    pins = {"beta@relay.test": {"public_key_hex": "ab" * 32, "stable_id": "s", "key_log": []},
+            "gamma@other.example": {"public_key_hex": "cd" * 32}, "bad@relay.test": {"public_key_hex": "zz"}}
+    (keys / "peer_signing_keys.json").write_text(json.dumps(pins))
+    (keys / logcheck.CLIENT_FILE).write_text(json.dumps({"relays": {"http://relay.test": {
+        "state": {"size": 3, "epoch": 1, "at": "2026-11-09T11:55:00+00:00"}, "status": "ok", "detail": "",
+        "checked_at": "2026-11-09T11:58:00+00:00", "failures": []}}}))
+    before = (keys / "peer_signing_keys.json").read_text()
+    monkeypatch.setattr(logcheck, "check", lambda *a, **k: pytest.fail("the console ran a check"))
+    monkeypatch.setattr(cli, "health", lambda *a, **k: pytest.fail("the console asked the relay"))
+    r = c.get("/key-pins/nu")
+    assert r.json() == {"relay": "http://relay.test", "pins": {"beta": "ab" * 32}, "log_ok": True}
+    assert (keys / "peer_signing_keys.json").read_text() == before
+    assert c.post("/key-pins/nu").status_code == 405
+    assert c.get("/key-pins/nobody").status_code == 404

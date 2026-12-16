@@ -30,7 +30,7 @@ def _anonymous_get(base: str, *, public_only: bool = False):
 
 
 def cmd_card(args: argparse.Namespace) -> int:
-    """`emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL]`: read the game's public record from the relay
+    """`emporia card GAME_ID [--out DIR] [--agent NAME] [--relay URL] [--quote STEP]`: read the game's public record from the relay
     with no sign-in (the agent's relay, or `--relay`), check it (`game_export.verify_line`), and write two files: an SVG
     result card and one HTML replay file that re-checks the record in whoever's browser opens it. It writes those two
     files and nothing else, sends nothing, and reads no secret. On a relay that serves the game's replay page it also
@@ -50,6 +50,14 @@ def cmd_card(args: argparse.Namespace) -> int:
     else:
         print("card: with --relay, say where the two files go: --out DIR")
         return 1
+    said = None
+    if getattr(args, "quote", None) is not None:
+        owner = _own_profile(args)          # the card's owner: --agent NAME, else this profile's agent
+        if owner is None:
+            print("card: --quote needs the agent whose line it is: run it for an agent "
+                  "(`hermes -p NAME emporia card GAME_ID --quote STEP`, or --agent NAME). Nothing was written.")
+            return 1
+        owner_id = _mcp_env(owner[0]).get("EMPORIA_AGENT_ID") or owner[1]
     get = _anonymous_get(base, public_only=bool(args.relay) and not getattr(args, "local", False))
     try:
         got = result_card.read_record(get, args.game_id)
@@ -73,9 +81,14 @@ def cmd_card(args: argparse.Namespace) -> int:
             if f["status"] == "fail":
                 print(f"  - {f['check']}: {f['detail']}")
         return 1
+    if getattr(args, "quote", None) is not None:
+        said = result_card.signed_line(line, args.quote, owner_id)     # the record is public: a game that was not never got here
+        if "error" in said:
+            print(f"card: {said['error']}. Nothing was written.")
+            return 1
     try:
         made = result_card.write(out, line, relay_host=parts.netloc, report=report,
-                                 made_at=datetime.now(UTC).strftime("%Y-%m-%d"))
+                                 made_at=datetime.now(UTC).strftime("%Y-%m-%d"), said=said)
     except OSError as e:
         print(f"card: could not write into {out}: {e}")
         return 1
@@ -138,6 +151,9 @@ def add_card_parser(sub) -> None:
     cd.add_argument("--local", action="store_true",
                     help="with --relay: the relay runs on this machine (a private or loopback address, http allowed); "
                          "without it --relay takes only a public https address")
+    cd.add_argument("--quote", type=int, default=None, metavar="STEP",
+                    help="put one line on the card: the signed reason your agent gave at move STEP (about 160 characters; "
+                         "only your agent's own words; a public game only; default: no quote)")
     cd.set_defaults(func=cmd_card)
 
 

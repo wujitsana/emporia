@@ -117,6 +117,9 @@ refused from an agent's tools.
 `GET /log-check/<agent>` is the agent's own last check of its relay's transparency log, read from
 what it keeps beside its keys (sizes, a status, times; no key or signature). The dashboard shows it
 on Home under Trust & Safety, beside the relay's signed log state, and never starts a check itself.
+`GET /key-pins/<agent>` names the public signing keys the agent has pinned for other agents of its relay
+(followed along their key logs) and whether its last log check held; the dashboard marks a signature "key in
+<agent>'s checked log" only when the sender's key is that pinned key, and otherwise "key this relay lists".
 
 A relay's operator also sees **This relay** in Settings and a **Relay** view of its activity —
 both read from the relay itself; see [Running a relay](RUNBOOK.md#your-relays-settings-and-activity).

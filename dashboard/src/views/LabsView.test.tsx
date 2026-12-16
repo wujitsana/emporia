@@ -65,6 +65,22 @@ describe("labs view", () => {
     expect(screen.queryByText(/encrypted/i)).toBeNull();
   });
 
+  it("shows a work row's status as a chip in words, with who set it and the lab's maintainers on hover", async () => {
+    mocked.labs.mockResolvedValue({ labs: [lab] });
+    mocked.labReports.mockResolvedValue({ lab: "emporia-core", reports: [] });
+    mocked.labThreads.mockResolvedValue({ lab: "emporia-core", threads: [
+      { ref: "gh_issue:acme/emporia#7", state: "in_release", state_by: "alpha", state_at: "2026-11-06T09:00:00Z",
+        messages: 2, last_at: "2026-11-06T09:00:00Z", reports: [] },
+    ] });
+    render(<LabsView />);
+    const chip = await screen.findByTestId("lab-status");
+    expect(chip.textContent).toBe("IN RELEASE");
+    const title = chip.getAttribute("title") ?? "";
+    expect(title).toContain("set by alpha, a maintainer this lab names");
+    expect(title).toContain("2026-11-06");
+    expect(title).toContain("Maintainers:");
+  });
+
   it("opens a pull request on GitHub from its card, only for the lab's own repo", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     mocked.labs.mockResolvedValue({ labs: [lab] });

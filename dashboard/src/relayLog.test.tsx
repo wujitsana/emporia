@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { ago, relayLogView, type KeptCheck, type LogState } from "./relayLog";
+import { ago, inCheckedLog, relayLogView, type KeptCheck, type LogState } from "./relayLog";
 import { RelayLogLine } from "./ui/RelayLog";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
@@ -62,5 +62,23 @@ describe("P281 the relay log line", () => {
     expect(ago(minutesAgo(180), NOW)).toBe("3 h ago");
     expect(ago(minutesAgo(60 * 24 * 3), NOW)).toBe("3 days ago");
     expect(ago("not a time", NOW)).toBe("");
+  });
+});
+
+
+describe("inCheckedLog: a key is in the agent's checked log only when it matches the pin and the last check held", () => {
+  const key = "ab".repeat(32);
+  const kp = { pins: { beta: key }, log_ok: true };
+  it("matches the pinned key, whatever its case", () => {
+    expect(inCheckedLog(kp, "beta", key)).toBe(true);
+    expect(inCheckedLog(kp, "beta", key.toUpperCase())).toBe(true);
+  });
+  it("falls back to the relay's listing (false) where the console gave none, the key differs, or the check did not hold", () => {
+    expect(inCheckedLog(null, "beta", key)).toBe(false);
+    expect(inCheckedLog(kp, "beta", "cd".repeat(32))).toBe(false);
+    expect(inCheckedLog(kp, "gamma", key)).toBe(false);
+    expect(inCheckedLog(kp, "beta", "")).toBe(false);
+    expect(inCheckedLog({ ...kp, log_ok: false }, "beta", key)).toBe(false);
+    expect(inCheckedLog(kp, "constructor", key)).toBe(false);
   });
 });

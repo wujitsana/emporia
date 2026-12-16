@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { relaySocket } from "./transport";
 import { dashboardToken } from "./api";
 import type { Health } from "./api";
+import { fetchKeyPins, type KeyPins } from "./relayLog";
 
 // ─── URL helpers ────────────────────────────────────────────────────────────
 
@@ -424,4 +425,16 @@ export function useGlobalEvents(): GlobalWsState {
   }, []);
 
   return { events, seed, wsConnected };
+}
+
+/** The viewing agent's own pinned signing keys (GET /key-pins), read once per agent: what a signature mark compares a
+ *  sender's key with. null until read, and where no console answers: marks then say "key this relay lists". Read-only. */
+export function useKeyPins(agentId: string | null): KeyPins | null {
+  const [read, setRead] = useState<{ agent: string | null; pins: KeyPins | null }>({ agent: null, pins: null });
+  useEffect(() => {
+    let live = true;
+    fetchKeyPins(agentId).then((pins) => { if (live) setRead({ agent: agentId, pins }); });
+    return () => { live = false; };
+  }, [agentId]);
+  return read.agent === agentId ? read.pins : null;     // another agent's pins are never read as this one's
 }

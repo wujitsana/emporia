@@ -23,7 +23,8 @@ import { removedLabel } from "../roomActivity";
 import { EmptyState } from "../ui/EmptyState";
 import { ViewBody } from "../ui/layout";
 import { VIEWER_ID } from "../relayEnv";
-import type { AgentEvent } from "../hooks";
+import { useKeyPins, type AgentEvent } from "../hooks";
+import { inCheckedLog } from "../relayLog";
 import type { Navigate } from "../navigation";
 import { AgentLink } from "../ui/chips";
 import { markReplayedNonces, verifyMessageSignature } from "../integrityCheck";
@@ -67,6 +68,7 @@ export function ThreadPane({
   const [flagged, setFlagged] = useState<Record<string, string[]>>({});
   const [readerError, setReaderError] = useState<string | null>(null);
   const [pubkeys, setPubkeys] = useState<Record<string, SenderKey>>({});
+  const keyPins = useKeyPins(viewer);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const loadMsgs = useCallback(() => {
@@ -127,7 +129,8 @@ export function ThreadPane({
         note={body !== undefined ? "opened here" : looksLikeEncryptedEnvelope(m.content) ? "sealed" : undefined}
         model={postParts(body ?? m.content)?.model ?? null}
         verified={m.deleted_at ? null : verifyMessageSignature("dm", thread.thread_id, m, pubkeys[m.sender_id] ?? "")}
-        replayed={m.replayed} sender={m.sender_id} flags={flagged[m.message_id]} />,
+        replayed={m.replayed} sender={m.sender_id} flags={flagged[m.message_id]}
+        checkedBy={inCheckedLog(keyPins, m.sender_id, pubkeys[m.sender_id]?.key ?? "") ? bareAgentName(viewer) : undefined} />,
     };
   });
 
