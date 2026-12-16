@@ -352,9 +352,29 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     return _unique(hits)
 
 
+_NAMES_CACHE: dict = {}
+_NAMES_CACHE_MAX = 4096
+
+
 def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") -> list[Hit]:
     """The places a word value can name (see the module text). cwd is the cd chain the resolver saw, workdir the call's own
-    folder: a relative word starts at the last absolute one of them."""
+    folder: a relative word starts at the last absolute one of them. A word that stands many times in one text (an option repeated
+    thirty thousand times) is read once: the answer depends on the word, the homes, the folders and the rows, which a call holds fixed."""
+    try:
+        key = (tuple(sorted((homes or {}).items())), tuple(c if isinstance(c, str) else tuple(getattr(c, "texts", ()) or ()) for c in cwd), workdir,
+               getattr(value, "texts", ()), getattr(value, "patterns", ()), id(ROWS))
+        hash(key)
+    except (TypeError, AttributeError):
+        return _names(value, homes, cwd, workdir)
+    got = _NAMES_CACHE.get(key)
+    if got is None:
+        if len(_NAMES_CACHE) >= _NAMES_CACHE_MAX:
+            _NAMES_CACHE.clear()
+        got = _NAMES_CACHE[key] = _names(value, homes, cwd, workdir)
+    return list(got)
+
+
+def _names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") -> list[Hit]:
     h = Homes(homes)
     bases = [workdir]                                         # the folders the word may be read in
     for c in cwd:

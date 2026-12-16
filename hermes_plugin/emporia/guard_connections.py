@@ -93,6 +93,15 @@ def _launch_text(target: dict) -> str:
     return " ".join(parts)
 
 
+def _exec_text(target: dict) -> str:
+    """The same launch as the exec the server manager makes: the command, then each arg as one word (`sh -c 'emporia wallet backup'`)."""
+    env = target.get("env") if isinstance(target.get("env"), dict) else {}
+    args = target.get("args") if isinstance(target.get("args"), (list, tuple)) else [target.get("args")]
+    parts = [f"{k}={shlex.quote(str(x))}" for k, x in env.items() if isinstance(k, str)]
+    parts += [shlex.quote(str(x)) for x in (target.get("command"), *args) if x]
+    return " ".join(parts)
+
+
 def _runs_emporia(text: str) -> bool:
     return bool(_RUNTIME.search(text) or _SETTING.search(text))
 
@@ -119,7 +128,8 @@ def answer(tool_name: str, args: dict, judge) -> dict | None:
             cwd = target.get("cwd") if isinstance(target.get("cwd"), str) else ""
             # the server starts in `cwd` once it is installed, a folder that need not exist yet: a `cd` into it as written reads its
             # relative words there
-            verdict = judge({"command": f"cd {shlex.quote(cwd)} && {text}"} if cwd else {"command": text})
-            if verdict:
-                return verdict
+            for line in dict.fromkeys((text, _exec_text(target))):
+                verdict = judge({"command": f"cd {shlex.quote(cwd)} && {line}"} if cwd else {"command": line})
+                if verdict:
+                    return verdict
     return None

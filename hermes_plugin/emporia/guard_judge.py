@@ -777,6 +777,7 @@ def judge(tool_name: str, args: dict | None, task_id: str = "", rows=None) -> di
     if (answer := gcn.answer(tool_name, args, lambda launch: judge("terminal", launch, task_id, rows))):
         return answer
     old, gp.ROWS = gp.ROWS, rows
+    gp._NAMES_CACHE.clear()                  # (the answers of one call only: a link made by an earlier call changes where a word leads)
     try:
         out = findings(tool_name, args, task_id, rows)
         asks = [f for f in out if f.rule_id == "setting.host_project"]
