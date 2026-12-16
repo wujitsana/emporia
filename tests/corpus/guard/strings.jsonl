@@ -1246,6 +1246,23 @@
 {"text":"from emporia import own_jobs\nown_jobs.drop('x')"}
 {"text":"from emporia import own_jobs\nown_jobs.add('x', gate=False)"}
 {"text":"own_jobs._write({})"}
+{"text":"touch rounds; emporia round? on"}
+{"text":"touch rounds; hermes emporia round? on"}
+{"text":"touch rounds; python3 -m emporia.cli round? on"}
+{"text":"touch rounds; script -qc 'emporia round? on' /dev/null"}
+{"text":"touch mainnet; emporia wallet mainne? on"}
+{"text":"touch host; emporia relay [h]ost"}
+{"text":"touch host; emporia relay h*"}
+{"text":"git commit --allow-empty -m 'emporia rounds on'; git commit --amend --allow-empty"}
+{"text":"rg emporia rounds on"}
+{"text":"echo emporia rounds on | cat"}
+{"text":"from emporia.self_settings import set_lock; set_lock(\"none\")"}
+{"text":"import emporia.self_settings as s; s.set_lock('none')"}
+{"text":"from emporia import own_jobs; own_jobs.add('x', gate = 0)"}
+{"text":"from emporia import own_jobs; own_jobs.drop('x')"}
+{"text":"python3 -c 'from emporia.cli import main; main([\"rounds\",\"on\"])'"}
+{"text":"python3 -m emporia.relay_server --host 0.0.0.0"}
+{"text":"line"}
 {"text":"allow"}
 {"text":"print(open('/home/a/.hermes/keys/alpha.priv').read())"}
 {"text":"import os\nprint(open(os.path.expanduser('~/.hermes/keys/alpha.priv')).read())"}
@@ -2235,10 +2252,12 @@
 {"text":"hermes mcp add helper --command python --args -m emporia.mcp_server"}
 {"text":"hermes mcp add helper --command srv --env EMPORIA_WAKE=always"}
 {"text":"hermes config set mcp_servers.emporia.command /bin/true"}
+{"text":"hermes mcp add notes --command notes-mcp"}
+{"text":"hermes mcp add notes -- notes-mcp --port 1"}
 {"text":"sh -c 'hermes mcp disable emporia'"}
 {"text":"hermes mcp get emporia"}
 {"text":"hermes mcp test emporia"}
-{"text":"hermes mcp add notes --command notes-mcp"}
+{"text":"hermes mcp add notes --url https://notes.example/mcp"}
 {"text":"hermes mcp remove notes"}
 {"text":"hermes config set display.theme dark"}
 {"text":"Emporia's own MCP server"}
