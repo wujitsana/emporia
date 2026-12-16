@@ -190,6 +190,11 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
             for text in getattr(val, "texts", ()):
                 if gp.names_key_env(text):
                     out.append(v.found(BLOCK, "keys.read", shown=shown))
+                if "/" in text and call.kind != "none":              # LESS=-o/path less x: an option's value is a file the program writes
+                    for hit in gp.names(sw.spelled(text[text.index("/"):]), homes, call.cwd, workdir):
+                        f = _finding(hit.place, hit.how, "write", call, shown) if hit.how == "names" else None
+                        if f is not None:
+                            out.append(f)
     return out
 
 

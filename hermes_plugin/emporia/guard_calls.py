@@ -187,6 +187,38 @@ class Scope:
         return c
 
 
+#: The folders a system program lives in: a reader named by a path elsewhere (./cat, /work/cat) is a program of the person's.
+SYSTEM_BIN = frozenset(("/bin", "/usr/bin", "/usr/local/bin", "/sbin", "/usr/sbin", "/opt/homebrew/bin", "/snap/bin"))
+
+
+def _not_the_tool(text: str, name: str, env: dict, scope) -> str:
+    """The name to run a command word as: the program's own name, or a name no row has when the word is a reader or data program
+    that is not the system's (`./cat F` may be anything; so may `cat F` after PATH is set for the command or the shell)."""
+    if name not in gp.READERS and name not in gp.NAMES_ONLY:
+        return name
+    if "/" in text:
+        if text.rsplit("/", 1)[0] not in SYSTEM_BIN:
+            return "\x00" + name
+    elif "PATH" in env or "PATH" in scope.consts:
+        return "\x00" + name
+    return name
+
+
+def _with_files(words, found: sw.Value) -> tuple:
+    """A find's -exec words with each {} replaced by the files it picks (a word that holds {} gets them in place of it); a command
+    that holds no {} is run without files, as find runs it."""
+    out = []
+    for w in words:
+        if w.spelled and w.text == "{}":
+            out.append(found)
+        elif any("{}" in t for t in w.texts + w.patterns):
+            pats = tuple(dict.fromkeys(t.replace("{}", f) for t in w.texts + w.patterns for f in found.patterns))
+            out.append(sw.unspelled(*pats) if pats else w)
+        else:
+            out.append(w)
+    return tuple(out)
+
+
 def fold(name: str) -> str:
     """The name a program is compared by: its basename, NFKC and case folded."""
     base = name.rstrip("/").rsplit("/", 1)[-1]
@@ -304,7 +336,11 @@ class Resolver:
         for word in group.words:
             v = sw.resolve(word, scope.consts)
             if not v.known:
-                return None
+                if any(not any(c not in "*?[]/" + sw.WILD for c in pat) for pat in v.patterns) or not v.patterns:
+                    return None
+                out.extend(v.patterns)           # a glob list (/h/plugin-data/*.json): the variable holds names of that shape
+                out.extend(v.texts)
+                continue
             out.extend(v.texts)
             if len(out) > MAX_LOCAL_VALUES:
                 return None
@@ -351,6 +387,8 @@ class Resolver:
                 local_stdin = r.text
         base = Call("", "", argv, pargv, env, redirs, self.context, origin, depth, shown, tuple(scope.cwd))
         names = self._names(words[0], prog, scope)
+        if names is not None and prog.known:
+            names = list(dict.fromkeys(_not_the_tool(t, fold(t), env, scope) for t in prog.texts if t)) or names
         if names is None:
             call = Call("", "unknown", argv, pargv, env, redirs, self.context, origin, depth, shown, tuple(scope.cwd))
             call.pattern = prog.patterns[0] if prog.patterns else sw.WILD
@@ -360,6 +398,11 @@ class Resolver:
             return
         for name in names:
             self._run(name, base, scope, depth, local_stdin, data, 0, ())
+        last = sw.resolve(words[-1], scope.consts)                 # $_ is the last word of the command before
+        if last.known and len(last.texts) <= MAX_LOCAL_VALUES:
+            scope.consts["_"] = tuple(dict.fromkeys(last.texts))
+        else:
+            scope.consts.pop("_", None)
         self._env_strings(env, depth, scope, origin, data)
         if len(names) == 1 and names[0] in ("export", "declare", "typeset", "local", "readonly"):       # export PROMPT_COMMAND='...'
             given = {_assign_name(w): self._assign_value(w, scope) for w in words[1:] if _assign_name(w)}
@@ -375,7 +418,11 @@ class Resolver:
         return sw.resolve(sa.Word(rest), scope.consts, self.homes, True)
 
     def _assign_only(self, cmd: sa.Simple, scope: Scope, env: dict, top: bool) -> None:
+        appended = {_assign_name(a) for a in cmd.assigns if a.parts and a.parts[0][0] == "T" and "+=" in a.parts[0][1].split("=", 1)[0] + "="}
         for name, value in env.items():
+            if name in appended and value.known:             # A+=more: the text after what A held
+                old = scope.consts.get(name, ("",))
+                value = sw.Value("finite", tuple(dict.fromkeys(o + t for o in old for t in value.texts))[:MAX_LOCAL_VALUES], ())
             if top and value.known and len(value.texts) <= MAX_LOCAL_VALUES and (name in scope.consts or len(scope.consts) < MAX_LOCAL_NAMES):
                 scope.consts[name] = value.texts
             else:
@@ -670,7 +717,7 @@ class Resolver:
             lead = (sw.spelled("find"),)               # _found_files reads its first word as the program's
             found = _found_files(lead + head)
             pfound = _found_files(lead + phead)               # the same files with the known homes (find ~ starts in the home)
-            sub = Call("", "", inner[1:] + (found,), pinner[1:] + (pfound,), base.env, base.redirs,
+            sub = Call("", "", _with_files(inner[1:], found), _with_files(pinner[1:], pfound), base.env, base.redirs,
                        base.context, base.origin, base.depth, base.shown, base.cwd, via + ("find",))
             if not word.known:
                 unknown = self._call("", "unknown", sub.argv, sub.pargv, sub, via + ("find",))
@@ -847,6 +894,8 @@ class Resolver:
         call = self._call(name, "python", argv, base.pargv, base, via)
         call.attrs["mode"] = mode
         self._emit(call)
+        if stdin_text is not None and mode != "stdin" and sw.WILD not in stdin_text:
+            self._path_tokens(stdin_text, scope, depth)         # echo PATH | python -c '...os.remove(sys.stdin.read())': a path it is fed
         if mode == "c":
             value = argv[idx]
             self._python_code(value, call, scope, depth, data)
@@ -1058,6 +1107,12 @@ class Resolver:
                 return None
             whole = (head,) + tuple(sw.resolve(w, scope.consts, self.homes, True) for w in cmd.words[1:])      # with the known homes
             return "\n".join(_found_files(whole).patterns) + "\n"
+        if name == "ls":                     # a listing of files prints their names (of a folder, names under it)
+            shown = []
+            for w in cmd.words[1:]:
+                v = sw.resolve(w, scope.consts, self.homes, True)
+                shown += [t for t in (v.texts or v.patterns)[:1] if not t.startswith("-")]
+            return ("\n".join(shown) + "\n") if shown else None
         if name == "cat":
             for r in cmd.redirs:
                 if r.here is not None:

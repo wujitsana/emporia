@@ -21,6 +21,7 @@ import ast
 import json
 import os
 import re
+from urllib.parse import unquote
 import shlex
 import warnings
 
@@ -519,7 +520,10 @@ def _home_walk(reading, text: str) -> list:
 def _path_word(ctx: Context, text: str, mode: str, skip: tuple = (), env: bool = True) -> list:
     """The findings for one path argument of a tool: the places it names, by what the tool does with it."""
     out: list = []
-    val = sw.Value("spelled", (text,), ())
+    decoded = unquote(text) if "%" in text else text            # file:///x/plugin%2Ddata/y is the path the scheme names
+    if decoded.lower().startswith("file://"):
+        decoded = decoded[7:]
+    val = sw.Value("spelled", tuple(dict.fromkeys((text, decoded))), ())
     for t in (text,):
         if env and gp.names_key_env(t):
             out.append(v.found(BLOCK, "keys.read", shown=t))

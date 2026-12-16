@@ -331,24 +331,25 @@ def names(value, homes: dict | None = None, cwd: tuple = (), workdir: str = "") 
     """The places a word value can name (see the module text). cwd is the cd chain the resolver saw, workdir the call's own
     folder: a relative word starts at the last absolute one of them."""
     h = Homes(homes)
-    base = workdir
+    bases = [workdir]                                         # the folders the word may be read in
     for c in cwd:
         text = c if isinstance(c, str) else (c.texts[0] if getattr(c, "texts", None) else "")
         if not text:
-            base = ""                                          # a folder the call cannot name: relative words are unplaced
+            bases = list(dict.fromkeys(bases + [""]))         # a folder the call cannot name: it may be the one it was in, or none
         elif text.startswith("/"):
-            base = text
+            bases = [text]
         else:
-            base = base.rstrip("/") + "/" + text if base else ""
+            bases = list(dict.fromkeys(b.rstrip("/") + "/" + text if b else "" for b in bases))
     hits: list[Hit] = []
-    for text in getattr(value, "texts", ()) or ():
-        if not text:
-            continue
-        hits += _concrete(components(text, base if base.startswith("/") else ""), h, base)
-    for pat in getattr(value, "patterns", ()) or ():
-        hits += _pattern(pat, h, base)
-        if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
-            hits += _bare_glob(pat, h, base)
+    for base in bases:
+        for text in getattr(value, "texts", ()) or ():
+            if not text:
+                continue
+            hits += _concrete(components(text, base if base.startswith("/") else ""), h, base)
+        for pat in getattr(value, "patterns", ()) or ():
+            hits += _pattern(pat, h, base)
+            if not any(c in pat for c in "/") and ("*" in pat or WILD in pat or "?" in pat or "[" in pat):
+                hits += _bare_glob(pat, h, base)
     return _unique(hits)
 
 

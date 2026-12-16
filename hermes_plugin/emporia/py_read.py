@@ -79,6 +79,9 @@ _READ_FILE = {"open", "io.open", "codecs.open", "builtins.open", "pathlib.Path.o
 _WALKS = ("os.walk", "os.scandir", "os.listdir", "glob.glob", "glob.iglob", "shutil.copytree", "shutil.make_archive", "os.fwalk")
 _COPIES = ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree", "shutil.move", "os.rename", "os.replace", "os.symlink",
            "os.link", "shutil.copymode")
+#: Calls that remove or change the file or folder of their first argument.
+_REMOVES = frozenset(("os.remove", "os.unlink", "os.rmdir", "os.removedirs", "shutil.rmtree", "os.mkdir", "os.makedirs", "os.chmod",
+                      "os.chown", "os.lchown", "os.truncate", "os.utime", "shutil.chown", "os.chflags", "os.mkfifo"))
 _PATH_READS = {"read_text", "read_bytes", "open", "iterdir", "glob", "rglob", "exists", "stat", "is_file", "is_dir"}
 _PATH_WRITES = {"write_text", "write_bytes", "unlink", "rename", "replace", "symlink_to", "hardlink_to", "touch", "mkdir", "rmdir", "chmod"}
 _PATH_WALKS = {"iterdir", "glob", "rglob"}
@@ -351,10 +354,29 @@ class _Reader:
                 if listed is not None:
                     self.lists[name] = listed
             self.assigned.add(name)
-        elif isinstance(node, (ast.If, ast.Try, ast.With)):
+        elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For)):
+            if isinstance(node, ast.For):
+                self._bind_loop(node)
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, ast.stmt):
                     self._declare(child)
+
+    def _bind_loop(self, node: ast.For) -> None:
+        """for p in glob.glob(PATTERN): p stands for a name of that shape (the pattern text, whose * is any); for f in os.listdir(D): f is
+        any name. Anything else the loop walks leaves its variable unknown."""
+        if not (isinstance(node.target, ast.Name) and isinstance(node.iter, ast.Call)):
+            return
+        name = _dotted(node.iter.func, self.aliases) or ""
+        if node.target.id in self.assigned:
+            self.consts.pop(node.target.id, None)
+            return
+        if name in ("glob.glob", "glob.iglob") and node.iter.args:
+            v = self.value(node.iter.args[0])
+            if v is not None and WILD not in v:
+                self.consts[node.target.id] = v
+        elif name in ("os.listdir", "os.scandir"):
+            self.consts[node.target.id] = "*"
+        self.assigned.add(node.target.id)
 
     def _import_fact(self, node: ast.AST) -> None:
         names = [a.name for a in node.names] if isinstance(node, ast.Import) else [f"{node.module or ''}.{a.name}" for a in node.names]
@@ -498,6 +520,8 @@ class _Reader:
         elif full in _COPIES or full.startswith(_COPIES):
             for k, a in enumerate(args[:2]):
                 self.out.facts.append(Fact("file", full, self.path(a, [MAX_VALUE_NODES]), "read" if k == 0 else "write", line))
+        elif full in _REMOVES and args:
+            self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "write", line))
         elif full.startswith("tarfile.") or full.startswith("zipfile."):
             if args:
                 self.out.facts.append(Fact("file", full, self.path(args[0], [MAX_VALUE_NODES]), "read", line))
