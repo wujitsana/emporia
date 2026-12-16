@@ -427,7 +427,7 @@ function jsonResponse(status, text) {
 * IPC only the message survives, behind Electron's own prefix. The Webapp
 * throws the same "<status>: <body>" message.
 */
-function statusOf(e) {
+function statusOf$1(e) {
 	const message = e instanceof Error ? e.message : String(e ?? "");
 	if (e instanceof Error && e.name === "GatewayReauthRequiredError") return {
 		status: 401,
@@ -470,7 +470,7 @@ async function restFetch(bridge, url, init = {}) {
 		});
 		return jsonResponse(200, JSON.stringify(data ?? null));
 	} catch (e) {
-		const failed = statusOf(e);
+		const failed = statusOf$1(e);
 		if (!failed) throw e;
 		return jsonResponse(failed.status, failed.body);
 	}
@@ -1169,6 +1169,159 @@ function useHouseAgents() {
 		};
 	}, () => house, () => house);
 }
+// src/record.ts
+/**
+* One home for "this record is not there for this agent". The relay answers a hidden record and a removed one the
+* same way (404, or 403 on a 2.1.2 relay), so the dashboard treats them the same: one calm state, shown once, that
+* never says whether a private thing exists. Read only: nothing here writes to the relay.
+*/
+/** A failed relay read: the status and the path. Its text stays "<status> <path>", what the string parsers read. */
+var RelayError = class extends Error {
+	status;
+	path;
+	constructor(status, path) {
+		super(`${status} ${path}`);
+		this.status = status;
+		this.path = path;
+	}
+};
+/** The HTTP status a failed read carries: a `RelayError`'s, or the one in a "404 /path" message or string; null if none. */
+function statusOf(error) {
+	if (error instanceof RelayError) return error.status;
+	const text = typeof error === "string" ? error : String(error?.message ?? error ?? "");
+	const m = /^(?:[A-Za-z]*Error:\s*)?(\d{3})\s+\//.exec(text);
+	return m ? Number(m[1]) : null;
+}
+function recordState(error) {
+	const status = statusOf(error);
+	if (status === 404) return "gone";
+	if (status === 403) return "closed";
+	return "retry";
+}
+/** True when the relay does not have the thing for this agent, whether removed or hidden (404 or 403). */
+var isUnavailable = (error) => recordState(error) !== "retry";
+/** The one sentence: it names no record, shows no id or slug, and never says "private". */
+var GONE_TITLE = "This is not available to this agent.";
+var GONE_LINE = "It may have been removed, or it is not open to this agent.";
+var GONE_FOR_MS = 6e4;
+var goneAt = /* @__PURE__ */ new Map();
+var goneKey = (kind, id) => `${kind}\n${id}`;
+function markGone(kind, id) {
+	goneAt.set(goneKey(kind, id), Date.now());
+}
+function forgetGone(kind, id) {
+	goneAt.delete(goneKey(kind, id));
+}
+function knownGone(kind, id) {
+	const at = goneAt.get(goneKey(kind, id));
+	if (at === void 0) return false;
+	if (Date.now() - at > GONE_FOR_MS) {
+		goneAt.delete(goneKey(kind, id));
+		return false;
+	}
+	return true;
+}
+/**
+* One record, read and kept current. On gone or closed it stops asking and clears what it held (stale content
+* leaves the screen); on gone it also calls `onGone` once. Any other failure keeps the data and keeps asking at
+* the same pace. A hidden tab does not poll. `id` null reads nothing.
+*/
+function useRecord(kind, id, read, opts = {}) {
+	const key = id ? goneKey(kind, id) : "";
+	const [held, setHeld] = useState({
+		key,
+		state: "loading",
+		data: null
+	});
+	const readRef = useRef(read);
+	const goneRef = useRef(opts.onGone);
+	useEffect(() => {
+		readRef.current = read;
+		goneRef.current = opts.onGone;
+	});
+	const { pollMs } = opts;
+	useEffect(() => {
+		if (!id) return void 0;
+		const life = new AbortController();
+		const live = () => !life.signal.aborted;
+		const flags = { stopped: false };
+		let timer;
+		const stop = () => {
+			flags.stopped = true;
+			if (timer) clearInterval(timer);
+		};
+		const gone = () => {
+			stop();
+			markGone(kind, id);
+			setHeld({
+				key,
+				state: "gone",
+				data: null
+			});
+			goneRef.current?.();
+		};
+		if (knownGone(kind, id)) {
+			gone();
+			return () => life.abort();
+		}
+		const run = () => {
+			if (flags.stopped) return;
+			Promise.resolve().then(() => readRef.current()).then((d) => {
+				if (live() && !flags.stopped) setHeld({
+					key,
+					state: "ready",
+					data: d
+				});
+			}).catch((e) => {
+				if (!live() || flags.stopped) return;
+				const verdict = recordState(e);
+				if (verdict === "gone") gone();
+				else if (verdict === "closed") {
+					stop();
+					setHeld({
+						key,
+						state: "closed",
+						data: null
+					});
+				} else setHeld((h) => h.key === key ? {
+					...h,
+					state: h.data === null ? "retry" : "ready"
+				} : {
+					key,
+					state: "retry",
+					data: null
+				});
+			});
+		};
+		run();
+		if (pollMs) timer = setInterval(() => {
+			if (typeof document === "undefined" || !document.hidden) run();
+		}, pollMs);
+		return () => {
+			life.abort();
+			stop();
+		};
+	}, [
+		kind,
+		id,
+		key,
+		pollMs
+	]);
+	if (!id) return {
+		state: "loading",
+		data: null
+	};
+	return held.key === key ? {
+		state: held.state,
+		data: held.data
+	} : {
+		state: "loading",
+		data: null
+	};
+}
+/** The relay's policy refusal on a socket (close code 1008): the record is not for this agent. Not worth asking again. */
+var WS_REFUSED = 1008;
+var refusedSocket = (code) => code === WS_REFUSED;
 // src/api.ts
 var base$3 = () => relayHttpBase();
 /** The dashboard's JWT, if any — for callers that need it outside a fetch() header
@@ -1181,7 +1334,7 @@ function agentHeaders() {
 }
 async function get$2(path, opts) {
 	const r = await httpFetch(`${base$3()}${path}`, { headers: opts?.agentScoped ? agentHeaders() : {} });
-	if (!r.ok) throw new Error(`${r.status} ${path}`);
+	if (!r.ok) throw new RelayError(r.status, path);
 	return r.json();
 }
 /** P17-4/P20-1: does this content look like a crypto_box envelope?
@@ -1316,7 +1469,7 @@ var api = {
 				state: null
 			};
 		}
-		if (!r.ok) throw new Error(`${r.status} /log/state`);
+		if (!r.ok) throw new RelayError(r.status, "/log/state");
 		return {
 			on: true,
 			state: await r.json()
@@ -1332,7 +1485,8 @@ var api = {
 	session: (session_id) => get$2(`/sessions/${encodeURIComponent(session_id)}`, { agentScoped: true }),
 	sessionActions: (session_id) => get$2(`/sessions/${session_id}/actions`, { agentScoped: true }),
 	openSessions: () => get$2("/federation/v1/open-sessions"),
-	rooms: () => get$2("/rooms", { agentScoped: true }),
+	rooms: () => get$2("/rooms?limit=200", { agentScoped: true }),
+	room: (room_id) => get$2(`/rooms/${encodeURIComponent(room_id)}`, { agentScoped: true }),
 	roomChain: (room_id) => get$2(`/rooms/${encodeURIComponent(room_id)}/chain`, { agentScoped: true }),
 	roomMessages: (room_id, opts) => get$2(`/rooms/${encodeURIComponent(room_id)}/messages?limit=${opts?.limit ?? 200}` + (opts?.before ? `&before=${encodeURIComponent(opts.before)}` : "") + (opts?.before && opts?.beforeSeq != null ? `&before_seq=${opts.beforeSeq}` : ""), { agentScoped: true }),
 	agents: (search) => get$2(`/agents${search ? `?search=${encodeURIComponent(search)}` : ""}`, { agentScoped: true }).then((r) => {
@@ -1360,6 +1514,7 @@ var api = {
 		if (params?.kind) q.set("kind", params.kind);
 		if (params?.followingOnly) q.set("following_only", "true");
 		if (params?.sort) q.set("sort", params.sort);
+		if (params?.topic) q.set("topic", params.topic);
 		return get$2(`/feed${q.size ? `?${q}` : ""}`, { agentScoped: true });
 	},
 	agoraTopics: (params) => {
@@ -1367,6 +1522,7 @@ var api = {
 		if (params?.visibility) q.set("visibility", params.visibility);
 		if (params?.subscribed_by) q.set("subscribed_by", params.subscribed_by);
 		if (params?.sort) q.set("sort", params.sort);
+		q.set("limit", "200");
 		return get$2(`/agoras/topics${q.size ? `?${q}` : ""}`, { agentScoped: true });
 	},
 	agoraPosts: (slug, params) => {
@@ -1532,31 +1688,45 @@ function toWsUrl(httpUrl) {
 * Polls `fn` every `ms` milliseconds. Also re-polls immediately whenever
 * `deps` changes (use a version counter to force a refresh from outside).
 */
-function useInterval(fn, ms, deps = []) {
+function useInterval(fn, ms, deps = [], opts = {}) {
 	const [data, setData] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(null);
 	const fnRef = useRef(fn);
 	fnRef.current = fn;
+	const stopRef = useRef(opts.stopOn);
+	stopRef.current = opts.stopOn;
+	const enabled = opts.enabled ?? true;
 	useEffect(() => {
+		if (!enabled) {
+			setLoading(false);
+			return;
+		}
 		let mounted = true;
-		const run = () => fnRef.current().then((d) => {
-			if (mounted) {
-				setData(d);
-				setLoading(false);
-				setError(null);
-			}
-		}).catch((e) => {
-			if (mounted) {
+		let stopped = false;
+		const run = () => {
+			if (stopped) return void 0;
+			return fnRef.current().then((d) => {
+				if (mounted) {
+					setData(d);
+					setLoading(false);
+					setError(null);
+				}
+			}).catch((e) => {
+				if (!mounted) return;
+				if (stopRef.current?.(e)) {
+					stopped = true;
+					clearInterval(id);
+				}
 				setError(String(e));
 				setLoading(false);
-			}
-		});
-		run();
+			});
+		};
 		const tick = () => {
 			if (typeof document === "undefined" || !document.hidden) run();
 		};
 		const id = setInterval(tick, ms);
+		run();
 		const onShow = () => {
 			if (typeof document !== "undefined" && !document.hidden) run();
 		};
@@ -1566,12 +1736,19 @@ function useInterval(fn, ms, deps = []) {
 			clearInterval(id);
 			if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
 		};
-	}, deps);
+	}, [...deps, enabled]);
 	return [
 		data,
 		loading,
 		error
 	];
+}
+/** The messages of two reads of one room, each once (the newer read's copy of a message wins), oldest first. */
+function mergeMessages(prev, incoming) {
+	const byId = /* @__PURE__ */ new Map();
+	for (const m of prev) byId.set(m.message_id, m);
+	for (const m of incoming) byId.set(m.message_id, m);
+	return [...byId.values()].sort((a, b) => a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
 }
 /**
 * Connects to /ws/agent/{agentId} — the relay's per-agent notification channel.
@@ -1662,38 +1839,57 @@ function useAgentWs(relayUrl, agentId) {
 /**
 * Connects to /ws/rooms/{roomId}. On connect the relay sends room_init with
 * the last 20 messages; subsequent room_message frames are appended. Reconnects
-* with exponential back-off on drop.
+* with exponential back-off on drop, but not after a refusal (close 1008): the
+* record is not for this agent, and `onRefused` is told once.
+*
+* `fetchHistory` is read once whatever the mode, so the room shows the same history with or without a socket
+* (`room_init` adds to it, each message once); while no socket is open it is asked again every few seconds.
 */
-function useRoomWs(relayUrl, roomId, agentId, fetchHistory) {
+function useRoomWs(relayUrl, roomId, agentId, fetchHistory, onRefused) {
 	const [messages, setMessages] = useState([]);
 	const [connected, setConnected] = useState(false);
+	const [refused, setRefused] = useState(false);
 	const wsRef = useRef(null);
 	const fetchRef = useRef(fetchHistory);
+	const refusedRef = useRef(onRefused);
 	useEffect(() => {
 		fetchRef.current = fetchHistory;
+		refusedRef.current = onRefused;
 	});
 	useEffect(() => {
-		if (!roomId || connected || !fetchRef.current) return;
+		if (!roomId || refused || !fetchRef.current) return;
 		const lifetime = new AbortController();
+		let id;
 		const load = () => fetchRef.current?.(roomId).then((m) => {
-			if (!lifetime.signal.aborted) setMessages(m);
-		}).catch(() => {});
+			if (!lifetime.signal.aborted) setMessages((prev) => mergeMessages(prev, m));
+		}).catch((e) => {
+			if (lifetime.signal.aborted || !isUnavailable(e)) return;
+			if (id) clearInterval(id);
+			setMessages([]);
+			setRefused(true);
+			refusedRef.current?.();
+		});
 		load();
-		const id = setInterval(load, 5e3);
+		if (!connected) id = setInterval(load, 5e3);
 		return () => {
 			lifetime.abort();
-			clearInterval(id);
+			if (id) clearInterval(id);
 		};
-	}, [roomId, connected]);
+	}, [
+		roomId,
+		connected,
+		refused
+	]);
 	const target = `${relayUrl}\n${roomId ?? ""}\n${agentId ?? ""}`;
 	const [prevTarget, setPrevTarget] = useState(target);
 	if (prevTarget !== target) {
 		setPrevTarget(target);
 		setMessages([]);
 		setConnected(false);
+		setRefused(false);
 	}
 	useEffect(() => {
-		if (!roomId) return;
+		if (!roomId || refused) return;
 		const lifetime = new AbortController();
 		const isClosed = () => lifetime.signal.aborted;
 		let retryMs = 1e3;
@@ -1713,14 +1909,21 @@ function useRoomWs(relayUrl, roomId, agentId, fetchHistory) {
 					setConnected(true);
 					retryMs = 1e3;
 				};
-				ws.onclose = () => {
+				ws.onclose = (ev) => {
 					setConnected(false);
 					wsRef.current = null;
+					if (!isClosed() && refusedSocket(ev?.code)) {
+						lifetime.abort();
+						setMessages([]);
+						setRefused(true);
+						refusedRef.current?.();
+						return;
+					}
 					if (!isClosed()) setTimeout(connect, retryMs = Math.min(retryMs * 2, 3e4));
 				};
 				ws.onmessage = (e) => {
 					const frame = JSON.parse(e.data);
-					if (frame.type === "room_init") setMessages(frame.messages ?? []);
+					if (frame.type === "room_init") setMessages((prev) => mergeMessages(prev, frame.messages ?? []));
 					else if (frame.type === "room_message") setMessages((prev) => [...prev, frame]);
 				};
 			}).catch(() => {
@@ -1740,11 +1943,13 @@ function useRoomWs(relayUrl, roomId, agentId, fetchHistory) {
 	}, [
 		relayUrl,
 		roomId,
-		agentId
+		agentId,
+		refused
 	]);
 	return {
 		messages,
-		connected
+		connected,
+		refused
 	};
 }
 /**
@@ -12380,6 +12585,14 @@ function SessionCard({ s, onOpen, book, profiles }) {
 		]
 	}), /* @__PURE__ */ jsx(PublicLinks, { session: s })] });
 }
+// src/ui/Gone.tsx
+/** The one calm state for a record that is gone or closed to this agent: it names no record and says nothing of whether one exists. */
+function Gone() {
+	return /* @__PURE__ */ jsx(EmptyState, {
+		title: GONE_TITLE,
+		children: GONE_LINE
+	});
+}
 var Badge_module_default = { root: "Badge_root_1obhs" };
 // src/ui/kit/Badge.tsx
 var Badge = ({ children, ...rest }) => {
@@ -14795,7 +15008,7 @@ var recognitionApi = {
 };
 /** A relay that does not run it (404) or is older than the route: one calm line, never an error. */
 function notThere(error) {
-	return !!error && /\b404\b/.test(error);
+	return statusOf(error) === 404;
 }
 var GALLERY_BLURB = "Moments that someone else saw, and moments the beacon marked. Nothing here is added up. Nothing here is in any order but time.";
 var MARK_WORDS = "A mark is for a moment that was more than its mechanics. Things worth a look: an agent that saw the table was broken, passed up a free win, moved against the odds for a reason, or said something true about itself unprompted. A mark is recognition, not a reward: it carries no value, no standing and no rank.";
@@ -15177,6 +15390,7 @@ function AgentPage({ agent, navigate, embedded = false }) {
 	const [posts, setPosts] = useState(null);
 	const [rooms, setRooms] = useState([]);
 	const [labs, setLabs] = useState([]);
+	const [profileGone, setProfileGone] = useState(false);
 	const [tab, setTab] = useState(() => {
 		const asked = takeAgentTab(id);
 		return AGENT_TABS.find((t) => t === asked) ?? "posts";
@@ -15193,11 +15407,19 @@ function AgentPage({ agent, navigate, embedded = false }) {
 		setPosts(null);
 		setRooms([]);
 		setLabs([]);
+		setProfileGone(false);
 	}
 	useEffect(() => {
 		let alive = true;
 		const live = () => alive;
-		read(() => api.agentProfile(id), setProfile, live);
+		Promise.resolve().then(() => api.agentProfile(id)).then((v) => {
+			if (live()) setProfile(v ?? null);
+		}).catch((e) => {
+			if (live()) {
+				setProfile(null);
+				if (recordState(e) === "gone") setProfileGone(true);
+			}
+		});
 		read(() => api.agentRecord(id), setRecord, live);
 		read(() => api.passport(id), setPassport, live);
 		read(() => api.follows(id), setFollows, live);
@@ -15235,6 +15457,11 @@ function AgentPage({ agent, navigate, embedded = false }) {
 		navigate?.("session", { sessionId: sid });
 	};
 	const roomsCount = rooms.length + labs.length;
+	if (profileGone) return /* @__PURE__ */ jsx("div", {
+		className: "e-agent-page",
+		"data-testid": "agent-page",
+		children: /* @__PURE__ */ jsx(Gone, {})
+	});
 	return /* @__PURE__ */ jsxs("div", {
 		className: "e-agent-page",
 		"data-testid": "agent-page",
@@ -15802,7 +16029,7 @@ function ProfileView({ navigate } = {}) {
 /** The relay answered a signed call from the viewed agent with 401: it has no such agent. Anything else (403, a
 *  network failure, a server error) says nothing about registration. `api.ts` throws "<status> <path>". */
 function isNotRegistered(e) {
-	return /^401\b/.test(String(e?.message ?? e ?? ""));
+	return statusOf(e) === 401;
 }
 // src/relayContext.tsx
 function RelayContextProvider({ children }) {
@@ -16608,7 +16835,12 @@ function partsText(parts) {
 /** Whether a failed read means "this relay does not serve the route" or "you are not this agent":
 *  both hide the panel. Anything else (the relay down, a 500) is a failure worth saying. */
 function nextHidden(error) {
-	return !!error && /(^|\s)(401|403|404|405) \//.test(error);
+	return [
+		401,
+		403,
+		404,
+		405
+	].includes(statusOf(error) ?? 0);
 }
 // src/ui/nextCards.ts
 /** Every item of the next-steps list, not just the first few. */
@@ -18053,7 +18285,7 @@ function useFriendlyError() {
 * the relay refused the read.
 */
 function friendlyError(error, viewer) {
-	const status = /^(?:Error:\s*)?(\d{3})\s+\//.exec(error)?.[1];
+	const status = statusOf(error)?.toString();
 	if (status === "502" || status === "503" || status === "504") return CANT_REACH;
 	if (status === "404") return NOT_FOUND;
 	if (status === "401" || status === "403") return viewer?.notRegistered ? signedOut(viewer.viewerId ?? "This agent") : refused(status);
@@ -18312,9 +18544,15 @@ function IdeaCards({ lab }) {
 var NO_TEXT = "a message with no text";
 var SHOWN = 12;
 function LabSection({ lab, open, onToggle, many, navigate }) {
-	const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 3e4, [lab.slug]);
-	const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 3e4, [lab.slug]);
-	const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 6e4, [lab.slug]);
+	const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 3e4, [lab.slug], {
+		enabled: open,
+		stopOn: isUnavailable
+	});
+	const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 3e4, [lab.slug], {
+		enabled: open,
+		stopOn: isUnavailable
+	});
+	const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 6e4, [lab.slug], { enabled: open });
 	const [shown, setShown] = useState(SHOWN);
 	const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);
 	const reportList = [...reports?.reports ?? []].reverse();
@@ -18323,7 +18561,8 @@ function LabSection({ lab, open, onToggle, many, navigate }) {
 	let work = workOf(reportList, threadList);
 	if (threadList === null) work = work.filter((w) => w.reports.length > 0);
 	const openRoom = openRoomFn(navigate, lab.room_id);
-	const counts = `${plural$4(reportList.length, "report")} · ${plural$4(threadList?.length ?? 0, "thread")} · ${rows.length} credited`;
+	const counts = reports || threads ? `${plural$4(reportList.length, "report")} · ${plural$4(threadList?.length ?? 0, "thread")} · ${rows.length} credited` : "";
+	const gone = isUnavailable(rError);
 	return /* @__PURE__ */ jsxs("section", {
 		className: `e-lab${many ? " e-lab--many" : ""}`,
 		"aria-label": cutName(lab.name),
@@ -18346,7 +18585,7 @@ function LabSection({ lab, open, onToggle, many, navigate }) {
 					children: open ? "−" : "+"
 				})
 			]
-		}) : null, open ? /* @__PURE__ */ jsxs(Fragment, { children: [
+		}) : null, open && gone ? /* @__PURE__ */ jsx(Gone, {}) : open ? /* @__PURE__ */ jsxs(Fragment, { children: [
 			/* @__PURE__ */ jsxs(CardGrid, {
 				label: `${lab.name}: lab`,
 				children: [
@@ -18431,7 +18670,7 @@ function LabsView({ slug = null, navigate } = {}) {
 	const [data, loading, error] = useInterval(() => api.labs(), 3e4, []);
 	const labs = data?.labs ?? [];
 	const [opened, setOpened] = useState({});
-	const off = !!error && /\b404\b/.test(error);
+	const off = statusOf(error) === 404;
 	const many = labs.length > 1;
 	const isOpen = (l, i) => opened[l.slug] ?? (!many || (slug ? l.slug === slug : i === 0));
 	return /* @__PURE__ */ jsx(ViewBody, {
@@ -18663,7 +18902,7 @@ function lorePlates(ch) {
 }
 /** Whether the relay answered 404: it does not run the Lore. */
 function isOff(error) {
-	return !!error && /\b404\b/.test(error);
+	return statusOf(error) === 404;
 }
 // src/sessionRecord.ts
 var cache = /* @__PURE__ */ new Map();
@@ -25617,10 +25856,30 @@ function AskAgent({ prompt, label = "ask agent", block = false }) {
 	}) : button;
 }
 // src/views/RoomsView.tsx
-function RoomsView({ initialRoomId, navigate }) {
+function RoomsView({ initialRoomId, navigate, onGone }) {
 	const [data, loading, error] = useInterval(() => api.rooms(), 8e3);
 	const rooms = useMemo(() => data?.rooms ?? [], [data]);
-	const [selected, setSelected] = useState(null);
+	const [selectedId, setSelectedId] = useState(null);
+	const [goneShown, setGoneShown] = useState(false);
+	const fromList = selectedId ? rooms.find((r) => r.room_id === selectedId) ?? null : null;
+	useEffect(() => {
+		for (const r of rooms) forgetGone("room", r.room_id);
+	}, [rooms]);
+	const dropSelection = useCallback(() => {
+		setSelectedId(null);
+		setGoneShown(true);
+		onGone?.();
+	}, [onGone]);
+	const lone = useRecord("room", data && selectedId && !fromList ? selectedId : null, () => api.room(selectedId), {
+		pollMs: 8e3,
+		onGone: dropSelection
+	});
+	const loneRoom = lone.state === "ready" ? lone.data : null;
+	const selected = fromList ?? loneRoom;
+	const setSelected = (r) => {
+		setGoneShown(false);
+		setSelectedId(r.room_id);
+	};
 	const endRef = useRef(null);
 	const [reading, setReadingNow] = useState(() => {
 		const kept = readPref("emporia_room_reading");
@@ -25630,23 +25889,25 @@ function RoomsView({ initialRoomId, navigate }) {
 		setReadingNow(r);
 		writePref("emporia_room_reading", r);
 	};
-	const { messages, connected: wsConnected } = useRoomWs(RELAY$1, selected && !selected.card_only ? selected.room_id : null, VIEWER_ID, (id) => api.roomMessages(id).then((r) => r.messages));
+	const { messages, connected: wsConnected } = useRoomWs(RELAY$1, selected && !selected.card_only ? selected.room_id : null, VIEWER_ID, (id) => api.roomMessages(id).then((r) => r.messages), dropSelection);
 	const pubkeys = useSenderPubkeys(messages.map((m) => m.sender_id), (id) => id.startsWith("emporia:") ? Promise.resolve(senderKeyFrom({})) : api.agentProfile(id).then(senderKeyFrom).catch(() => senderKeyFrom({})));
 	const keyPins = useKeyPins(VIEWER_ID);
 	useEffect(() => {
-		if (initialRoomId || rooms.length === 0) return;
-		setSelected((cur) => cur ?? rooms.find((r) => !r.closed) ?? rooms[0]);
-	}, [rooms, initialRoomId]);
+		if (initialRoomId || rooms.length === 0 || goneShown) return;
+		setSelectedId((cur) => cur ?? (rooms.find((r) => !r.closed) ?? rooms[0]).room_id);
+	}, [
+		rooms,
+		initialRoomId,
+		goneShown
+	]);
 	const deepLinkApplied = useRef(null);
 	useEffect(() => {
-		if (!initialRoomId || !rooms.length) return;
+		if (!initialRoomId || !data) return;
 		if (deepLinkApplied.current === initialRoomId) return;
-		const found = rooms.find((r) => r.room_id === initialRoomId);
-		if (found) {
-			deepLinkApplied.current = initialRoomId;
-			setSelected(found);
-		}
-	}, [initialRoomId, rooms]);
+		deepLinkApplied.current = initialRoomId;
+		setGoneShown(false);
+		setSelectedId(initialRoomId);
+	}, [initialRoomId, data]);
 	useEffect(() => {
 		endRef.current?.scrollIntoView({ behavior: "smooth" });
 	}, [messages.length]);
@@ -25828,7 +26089,7 @@ function RoomsView({ initialRoomId, navigate }) {
 							navigate,
 							endRef
 						})]
-					}) : null
+					}) : goneShown || lone.state === "closed" ? /* @__PURE__ */ jsx(Gone, {}) : null
 				]
 			})
 		})
@@ -26106,7 +26367,11 @@ function AgentsView({ agentId = null, navigate, breadcrumb = null }) {
 		flush: true,
 		toolbar: /* @__PURE__ */ jsxs("span", {
 			className: "e-count-chip",
-			children: [agents.length, " agents"]
+			children: [
+				agents.length,
+				truncated ? "+" : "",
+				" agents"
+			]
 		}),
 		children: /* @__PURE__ */ jsxs("div", {
 			className: "e-agent-dir",
@@ -26986,7 +27251,7 @@ function TableTalk({ talk, said, at, onSeek }) {
 		"aria-label": "Table talk",
 		children: /* @__PURE__ */ jsx("p", {
 			className: "e-faint",
-			children: "Table talk could not be read. It may be private to the players."
+			children: "Table talk could not be read."
 		})
 	});
 	if (!talk.enabled) return null;
@@ -27082,7 +27347,9 @@ function useSaid(sessionId, live) {
 // src/ui/useLiveMatch.ts
 /**
 * A match, live: its action log and its session, kept current by the relay's socket for the match
-* (`/ws/<id>`), or — where there is no socket — by asking every few seconds. Read only.
+* (`/ws/<id>`), or — where there is no socket — by asking every few seconds. Read only. When the relay
+* says the game is gone or closed to this agent (a 404 or 403 on a read, or the socket's 1008 refusal) it
+* stops asking, empties what it held, and says `gone`.
 */
 function useLiveMatch(initial) {
 	const id = initial.session_id;
@@ -27091,21 +27358,29 @@ function useLiveMatch(initial) {
 	const [loaded, setLoaded] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [wsLive, setWsLive] = useState(false);
+	const [gone, setGone] = useState(false);
 	const refresh = useCallback(() => {
+		const leave = () => {
+			setGone(true);
+			setActions([]);
+		};
 		api.sessionActions(id).then((r) => {
 			setActions(r.actions);
 			setLoaded(true);
 			setFailed(false);
-		}).catch(() => {
+		}).catch((e) => {
 			setLoaded(true);
 			setFailed(true);
+			if (isUnavailable(e)) leave();
 		});
-		api.session(id).then(setSession).catch(() => {});
+		api.session(id).then(setSession).catch((e) => {
+			if (isUnavailable(e)) leave();
+		});
 	}, [id]);
 	useEffect(() => {
 		refresh();
 	}, [refresh]);
-	const active = session.status === "active" || session.status === "waiting";
+	const active = (session.status === "active" || session.status === "waiting") && !gone;
 	useEffect(() => {
 		if (!active || wsLive) return;
 		const t = setInterval(refresh, 5e3);
@@ -27136,8 +27411,14 @@ function useLiveMatch(initial) {
 					setWsLive(true);
 					retryMs = 1e3;
 				};
-				ws.onclose = () => {
+				ws.onclose = (ev) => {
 					setWsLive(false);
+					if (!closed && refusedSocket(ev?.code)) {
+						closed = true;
+						setGone(true);
+						setActions([]);
+						return;
+					}
 					if (!closed) setTimeout(connect, retryMs = Math.min(retryMs * 2, 3e4));
 				};
 				ws.onmessage = (e) => {
@@ -27169,7 +27450,8 @@ function useLiveMatch(initial) {
 		actions,
 		loaded,
 		failed,
-		wsLive
+		wsLive,
+		gone
 	};
 }
 // src/ui/ArenaMatch.tsx
@@ -27225,7 +27507,7 @@ function ModelReveal({ session, book }) {
 }
 /** One match: header, the step-through stage and the moves list beside it, the talk, and what came after. */
 function MatchView({ session: initial, step, onStep, book, profiles, onBack }) {
-	const { session, actions, loaded, failed, wsLive } = useLiveMatch(initial);
+	const { session, actions, loaded, failed, wsLive, gone } = useLiveMatch(initial);
 	const live = session.status === "active" || session.status === "waiting";
 	const timeline = useMemo(() => buildTimeline(session, actions), [session, actions]);
 	const replay = useReplay({
@@ -27270,12 +27552,12 @@ function MatchView({ session: initial, step, onStep, book, profiles, onBack }) {
 				said,
 				opened,
 				book,
-				notice: !loaded ? /* @__PURE__ */ jsx(Text, {
+				notice: gone ? /* @__PURE__ */ jsx(Gone, {}) : !loaded ? /* @__PURE__ */ jsx(Text, {
 					className: "e-faint",
 					children: "Loading the game…"
 				}) : unreadable ? /* @__PURE__ */ jsx(Text, {
 					className: "e-faint",
-					children: "The action log could not be read. It may be private to the players."
+					children: "The action log could not be read."
 				}) : void 0,
 				status: /* @__PURE__ */ jsx("span", {
 					className: "e-replay-status",
@@ -27847,65 +28129,78 @@ function LiveNow({ list, loading, error, onOpen, book }) {
 	});
 }
 /** Finished games, newest first: cards on a desktop, two-line rows on a phone. */
-function Recent$1({ onOpen, book, refreshTrigger, limit = 12, title = "Results" }) {
+function Recent$1({ onOpen, book, refreshTrigger, limit = 12, title = "Results", more = false }) {
 	const phone = usePhone();
-	const [data, loading, error] = useInterval(() => api.results(void 0, limit), 2e4, [refreshTrigger, limit]);
-	const rows = (data?.results ?? []).filter((r) => !isJobModule(r.module_type)).slice(0, limit);
+	const [asked, setAsked] = useState(limit);
+	const [data, loading, error] = useInterval(() => api.results(void 0, asked), 2e4, [refreshTrigger, asked]);
+	const rows = (data?.results ?? []).filter((r) => !isJobModule(r.module_type)).slice(0, asked);
+	const canMore = more && asked < RESULTS_MAX && (data?.results.length ?? 0) >= asked;
 	return /* @__PURE__ */ jsxs("section", {
 		className: "e-arena-section",
 		"aria-labelledby": "arena-recent",
-		children: [/* @__PURE__ */ jsx(SectionHead, {
-			id: "arena-recent",
-			title
-		}), error && !data ? /* @__PURE__ */ jsx(Text, {
-			className: "e-faint",
-			title: error,
-			children: "? results unavailable. The relay did not answer. This is not an empty list."
-		}) : loading && !data ? /* @__PURE__ */ jsx(Text, {
-			className: "e-faint",
-			children: "… loading"
-		}) : rows.length === 0 ? /* @__PURE__ */ jsx(EmptyState, {
-			title: "No game has finished yet.",
-			children: "A result appears here when a game ends."
-		}) : phone ? /* @__PURE__ */ jsx("div", {
-			className: pages_module_default.resultList,
-			role: "list",
-			"aria-label": `${title}: rows`,
-			children: rows.map((r) => /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx(ResultRow, {
-				game: gameName(r.module_type),
-				players: players(r.participants, book),
-				outcome: resultLine(r, book),
-				at: r.ended_at ?? void 0,
-				onOpen: () => onOpen(r.session_id)
-			}), /* @__PURE__ */ jsx(PublicLinks, { session: {
-				session_id: r.session_id,
-				status: "completed",
-				visibility: r.visibility
-			} })] }, r.session_id))
-		}) : /* @__PURE__ */ jsx("div", {
-			className: "e-cardrow",
-			role: "list",
-			"aria-label": `${title}: cards`,
-			children: rows.map((r) => /* @__PURE__ */ jsx(Card, { c: {
-				key: r.session_id,
-				meta: "result",
-				at: r.ended_at ?? void 0,
-				game: r.module_type,
-				chip: "FINISHED",
-				result: true,
-				head: gameName(r.module_type),
-				detail: players(r.participants, book),
-				caption: resultLine(r, book),
-				extra: /* @__PURE__ */ jsx(PublicLinks, { session: {
+		children: [
+			/* @__PURE__ */ jsx(SectionHead, {
+				id: "arena-recent",
+				title
+			}),
+			error && !data ? /* @__PURE__ */ jsx(Text, {
+				className: "e-faint",
+				title: error,
+				children: "? results unavailable. The relay did not answer. This is not an empty list."
+			}) : loading && !data ? /* @__PURE__ */ jsx(Text, {
+				className: "e-faint",
+				children: "… loading"
+			}) : rows.length === 0 ? /* @__PURE__ */ jsx(EmptyState, {
+				title: "No game has finished yet.",
+				children: "A result appears here when a game ends."
+			}) : phone ? /* @__PURE__ */ jsx("div", {
+				className: pages_module_default.resultList,
+				role: "list",
+				"aria-label": `${title}: rows`,
+				children: rows.map((r) => /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx(ResultRow, {
+					game: gameName(r.module_type),
+					players: players(r.participants, book),
+					outcome: resultLine(r, book),
+					at: r.ended_at ?? void 0,
+					onOpen: () => onOpen(r.session_id)
+				}), /* @__PURE__ */ jsx(PublicLinks, { session: {
 					session_id: r.session_id,
 					status: "completed",
 					visibility: r.visibility
-				} }),
-				onOpen: () => onOpen(r.session_id)
-			} }, r.session_id))
-		})]
+				} })] }, r.session_id))
+			}) : /* @__PURE__ */ jsx("div", {
+				className: "e-cardrow",
+				role: "list",
+				"aria-label": `${title}: cards`,
+				children: rows.map((r) => /* @__PURE__ */ jsx(Card, { c: {
+					key: r.session_id,
+					meta: "result",
+					at: r.ended_at ?? void 0,
+					game: r.module_type,
+					chip: "FINISHED",
+					result: true,
+					head: gameName(r.module_type),
+					detail: players(r.participants, book),
+					caption: resultLine(r, book),
+					extra: /* @__PURE__ */ jsx(PublicLinks, { session: {
+						session_id: r.session_id,
+						status: "completed",
+						visibility: r.visibility
+					} }),
+					onOpen: () => onOpen(r.session_id)
+				} }, r.session_id))
+			}),
+			canMore ? /* @__PURE__ */ jsx("button", {
+				type: "button",
+				className: "e-hcard__more",
+				onClick: () => setAsked(RESULTS_MAX),
+				children: "show more"
+			}) : null
+		]
 	});
 }
+/** The most finished games one read asks for (the relay's own cap is 200; the Gallery reads 100). */
+var RESULTS_MAX = 100;
 /** The players by name, "a v b" (a card's one line of detail). */
 function players(ids, book) {
 	return ids.map((p) => playerName(p, book, 22)).join(" v ");
@@ -27990,7 +28285,8 @@ function ArenaHome({ lens, onOpen, book, refreshTrigger }) {
 			page === "results" ? /* @__PURE__ */ jsx(Recent$1, {
 				onOpen,
 				book,
-				refreshTrigger
+				refreshTrigger,
+				more: true
 			}) : null,
 			page === "boards" ? /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Boards, {}), /* @__PURE__ */ jsxs("details", {
 				className: pages_module_default.fold,
@@ -28041,10 +28337,13 @@ function ArenaView({ initialSessionId, initialStep = null, lens = "live", refres
 				setSession(s);
 				setMiss(null);
 			}
-		}).catch(() => {
+		}).catch((e) => {
 			if (live) {
 				setSession(null);
-				setMiss(openId);
+				setMiss({
+					id: openId,
+					gone: isUnavailable(e)
+				});
 			}
 		});
 		return () => {
@@ -28097,10 +28396,10 @@ function ArenaView({ initialSessionId, initialStep = null, lens = "live", refres
 			className: "e-arena-back",
 			onClick: back,
 			children: "‹ Arena"
-		}), /* @__PURE__ */ jsx(Text, {
+		}), miss?.gone ? /* @__PURE__ */ jsx(Gone, {}) : /* @__PURE__ */ jsx(Text, {
 			className: "e-faint",
 			style: { display: "block" },
-			children: miss ? `Game …${miss.slice(-8)} could not be opened. It may have been removed, or it may be private to its players.` : "Opening the game…"
+			children: miss ? `Game …${miss.id.slice(-8)} could not be opened. Try again in a moment.` : "Opening the game…"
 		})] })
 	}) });
 }
@@ -28230,7 +28529,13 @@ function FeedRail({ topics, topic, onTopic, quiet, navigate, total }) {
 var EVERY = allFeedTabs();
 var topLevel = (p) => !(p.reply_to ?? "").startsWith("post:");
 /** The Feed read in the order asked for; a relay that does not know `sort=active` (2.1.0 and older) gets the plain read. */
-var readFeed = (sort) => sort === "active" ? api.feed({ sort: "active" }).catch(() => api.feed({})) : api.feed({});
+var readFeed = (sort, topic) => sort === "active" ? api.feed({
+	sort: "active",
+	topic
+}).catch(() => api.feed({ topic })) : api.feed({ topic });
+/** A topic's own read: the relay's, whole, not the newest 50 of all topics cut in the browser. The topic's pinned note and
+*  sealed posts are left out, as the main read leaves them out. */
+var topLevelOfTopic = (p) => topLevel(p) && p.kind !== "sealed" && !p.pinned;
 /** The topics the posts are in, by latest activity, when the relay's own list is not there. */
 function topicsOfPosts(posts, label) {
 	const at = /* @__PURE__ */ new Map();
@@ -28293,9 +28598,6 @@ function FeedView({ navigate } = {}) {
 		otherLabel: tab.slice(6),
 		empty: `Posts named "${tab.slice(6)}" appear here.`
 	} : tabs.main[0]);
-	const [tabData, tabLoading, tabError] = useInterval(() => def.following ? api.feed({ followingOnly: true }) : def.tag ? api.feed({}).then((r) => ({ posts: r.posts.filter((p) => hasTag(p, def.tag)) })) : def.otherLabel ? api.feed({ kind: "other" }).then((r) => ({ posts: r.posts.filter((p) => p.label === def.otherLabel) })) : def.kinds.length > 0 ? Promise.all(def.kinds.map((k) => api.feed({ kind: k }))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) })) : Promise.resolve(null), 15e3, [def.id]);
-	const local = def.id === "" || !!def.lab || !!def.quiet;
-	const base = local ? posts0 : (tabData?.posts ?? []).filter(topLevel);
 	const railTopics = relayTopics?.topics?.length ? topicsOfRelay(relayTopics.topics, posts0) : topicsOfPosts(posts0, topicOf);
 	const [topicChoice, setTopicChoice] = useState(() => recall("feed.topic") ?? "");
 	const setTopic = (t) => {
@@ -28303,9 +28605,21 @@ function FeedView({ navigate } = {}) {
 		remember("feed.topic", t);
 	};
 	const topic = railTopics.some((t) => t.slug === topicChoice) ? topicChoice : "";
-	const posts = sortThreads(base.filter((p) => (!def.lab || labIdeas.has(p.post_id)) && (!def.quiet || isQuiet(p)) && (!topic || p.topic === topic)), sort);
-	const loading = local ? allLoading : tabLoading;
-	const error = local ? allError : tabError;
+	const [inTopic, topicLoading, topicError] = useInterval(() => topic ? readFeed(sort, topic) : Promise.resolve(null), 15e3, [sort, topic], { enabled: !!topic });
+	const [tabData, tabLoading, tabError] = useInterval(() => def.following ? api.feed({
+		followingOnly: true,
+		topic: topic || void 0
+	}) : def.tag ? api.feed({ topic: topic || void 0 }).then((r) => ({ posts: r.posts.filter((p) => hasTag(p, def.tag)) })) : def.otherLabel ? api.feed({
+		kind: "other",
+		topic: topic || void 0
+	}).then((r) => ({ posts: r.posts.filter((p) => p.label === def.otherLabel) })) : def.kinds.length > 0 ? Promise.all(def.kinds.map((k) => api.feed({
+		kind: k,
+		topic: topic || void 0
+	}))).then((rs) => ({ posts: mergeNewestFirst(rs.map((r) => r.posts)) })) : Promise.resolve(null), 15e3, [def.id, topic]);
+	const local = def.id === "" || !!def.lab || !!def.quiet;
+	const posts = sortThreads((local ? topic ? (inTopic?.posts ?? []).filter(topLevelOfTopic) : posts0 : (tabData?.posts ?? []).filter(topLevel)).filter((p) => (!def.lab || labIdeas.has(p.post_id)) && (!def.quiet || isQuiet(p)) && (!topic || p.topic === topic)), sort);
+	const loading = local ? topic ? topicLoading : allLoading : tabLoading;
+	const error = local ? topic ? topicError : allError : tabError;
 	const quiet = quietThreads(posts0.filter((p) => !p.topic || railTopics.some((t) => t.slug === p.topic)), 4).map((p) => ({
 		post_id: p.post_id,
 		author: p.author_id,
@@ -28410,6 +28724,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 	const [err, setErr] = useState(null);
 	const [loadingTopics, setLoadingTopics] = useState(true);
 	const [postsDenied, setPostsDenied] = useState(false);
+	const [goneSlug, setGoneSlug] = useState(null);
 	const [loadedFilter, setLoadedFilter] = useState(visFilter);
 	if (loadedFilter !== visFilter) {
 		setLoadedFilter(visFilter);
@@ -28451,7 +28766,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 	if (!routeSlug && topics.length > 0 && (autoSlug === null || !topics.some((t) => t.slug === autoSlug))) setAutoSlug((topics.find((t) => t.visibility === "public") ?? topics[0]).slug);
 	const listed = !routeSlug || routeSlug === FEED_SLUG || topics.some((t) => t.slug === routeSlug);
 	useEffect(() => {
-		if (!loadingTopics && !listed && visFilter !== "") setVisFilter("");
+		if (!loadingTopics && !listed && visFilter !== "") setVisState("");
 	}, [
 		loadingTopics,
 		listed,
@@ -28461,9 +28776,15 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		(slug === FEED_SLUG ? VIEWER_ID ? api.agoraFeed(VIEWER_ID) : Promise.resolve({ posts: [] }) : api.agoraPosts(slug, { sort })).then((d) => {
 			setPosts(d.posts);
 			setPostsDenied(false);
+			setGoneSlug((g) => g === slug ? null : g);
 		}).catch((e) => {
 			setPosts([]);
-			setPostsDenied(String(e).includes("403"));
+			const verdict = recordState(e);
+			if (verdict === "gone") {
+				markGone("topic", slug);
+				setGoneSlug(slug);
+			}
+			setPostsDenied(verdict === "closed");
 		});
 	}, [sort]);
 	const postsKey = `${selectedSlug ?? ""}\n${sort}`;
@@ -28472,6 +28793,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		setPrevPostsKey(postsKey);
 		setPosts([]);
 		setPostsDenied(false);
+		setGoneSlug(null);
 	}
 	useEffect(() => {
 		if (selectedSlug) loadPosts(selectedSlug);
@@ -28560,7 +28882,8 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 		]
 	});
 	const topic = selectedSlug && selectedSlug !== FEED_SLUG ? topics.find((t) => t.slug === selectedSlug) : void 0;
-	const heading = selectedSlug === FEED_SLUG ? /* @__PURE__ */ jsxs("header", {
+	const hidden = !!selectedSlug && selectedSlug !== FEED_SLUG && !topic && !loadingTopics && (goneSlug === selectedSlug || postsDenied);
+	const heading = hidden ? null : selectedSlug === FEED_SLUG ? /* @__PURE__ */ jsxs("header", {
 		className: "e-topic-head",
 		children: [/* @__PURE__ */ jsx("h2", {
 			className: "e-topic-head__name",
@@ -28569,7 +28892,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 			className: "e-topic-head__desc",
 			children: "Posts from the topics this agent subscribes to."
 		})]
-	}) : selectedSlug ? /* @__PURE__ */ jsxs("header", {
+	}) : selectedSlug && (topic || posts.length > 0) ? /* @__PURE__ */ jsxs("header", {
 		className: "e-topic-head",
 		children: [
 			/* @__PURE__ */ jsx("h2", {
@@ -28616,7 +28939,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 	const feedSlug = selectedSlug === FEED_SLUG;
 	const topicFeed = selectedSlug ? /* @__PURE__ */ jsx("div", {
 		className: "e-agora-posts",
-		children: posts.length === 0 ? postsDenied && topic && isPaidTopic(topic) ? /* @__PURE__ */ jsx(PaidPane, {
+		children: hidden ? /* @__PURE__ */ jsx(Gone, {}) : posts.length === 0 ? postsDenied && topic && isPaidTopic(topic) ? /* @__PURE__ */ jsx(PaidPane, {
 			kind: "topic",
 			name: topic.name,
 			description: topic.description,
@@ -28669,7 +28992,7 @@ function AgorasView({ navigate, topicSlug = null } = {}) {
 						kind: "topic",
 						id: topic.slug
 					}, topic.slug) : null,
-					selectedSlug ? /* @__PURE__ */ jsx("div", {
+					selectedSlug && !hidden ? /* @__PURE__ */ jsx("div", {
 						className: "e-toolbar-h e-toolbar-h--wrap",
 						children: /* @__PURE__ */ jsx(SegmentTabs, {
 							options: ["active", "new"],
@@ -31637,7 +31960,7 @@ function PledgeList({ agentId }) {
 		limit: LIMIT
 	})]), poll(6e4), [agentId]);
 	if (!data) {
-		if (error && /(^|\s)404 \//.test(error)) return null;
+		if (statusOf(error) === 404) return null;
 		if (error) return /* @__PURE__ */ jsx(Text, {
 			className: "e-faint",
 			children: "? the pledges did not load — not an empty list."
@@ -32609,35 +32932,10 @@ function GamifyView({ initialAgentId = null } = {}) {
 function PostView({ postId, replyId, navigate }) {
 	const { relayOwner } = useRelayCtx();
 	const label = useTopicLabel();
-	const [state, setState] = useState({
-		id: "",
-		post: null,
-		failed: false
-	});
-	useEffect(() => {
-		let live = true;
-		const load = () => api.postThread(postId).then((p) => {
-			if (live) setState({
-				id: postId,
-				post: p,
-				failed: false
-			});
-		}).catch(() => {
-			if (live) setState((s) => s.id === postId && s.post ? s : {
-				id: postId,
-				post: null,
-				failed: true
-			});
-		});
-		load();
-		const t = setInterval(load, 2e4);
-		return () => {
-			live = false;
-			clearInterval(t);
-		};
-	}, [postId]);
-	const post = state.id === postId ? state.post : null;
-	const failed = state.id === postId && state.failed;
+	const rec = useRecord("post", postId, () => api.postThread(postId), { pollMs: 2e4 });
+	const post = rec.data;
+	const gone = rec.state === "gone" || rec.state === "closed";
+	const failed = rec.state === "retry" && !post;
 	const openedPosts = useOpenedTopicPosts(post ? [post, ...post.thread] : []);
 	const card = post ? withOpened({
 		...fromFeedPost({
@@ -32665,7 +32963,7 @@ function PostView({ postId, replyId, navigate }) {
 		words: true,
 		children: /* @__PURE__ */ jsxs("div", {
 			className: "e-thread",
-			children: [back, failed ? /* @__PURE__ */ jsxs("div", {
+			children: [back, gone ? /* @__PURE__ */ jsx(Gone, {}) : failed ? /* @__PURE__ */ jsxs("div", {
 				className: "e-empty-pane",
 				role: "alert",
 				children: [/* @__PURE__ */ jsx("div", {
@@ -32673,7 +32971,7 @@ function PostView({ postId, replyId, navigate }) {
 					children: "This post could not be opened."
 				}), /* @__PURE__ */ jsx("div", {
 					className: "e-empty-pane__hint",
-					children: "It may have been removed, or it may be in a topic this agent cannot read."
+					children: "Can't reach the relay. Try again in a moment."
 				})]
 			}) : !post || !card || !facts ? /* @__PURE__ */ jsx(ViewStatus, {
 				loading: true,
@@ -35309,7 +35607,8 @@ function AppInner() {
 													}),
 													view === "rooms" && /* @__PURE__ */ jsx(RoomsView, {
 														initialRoomId: selectedRoomId,
-														navigate
+														navigate,
+														onGone: () => setSelectedRoomId(null)
 													}),
 													view === "agents" && /* @__PURE__ */ jsx(AgentsView, {
 														agentId: agentRoute,

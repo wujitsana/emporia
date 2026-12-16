@@ -63,7 +63,7 @@ function LiveNow({ list, loading, error, onOpen, book }: { list: Session[]; load
 }
 
 /** Finished games, newest first: cards on a desktop, two-line rows on a phone. */
-function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results", more = false }: { onOpen: (id: string) => void; book?: Record<string, string>; refreshTrigger: number; limit?: number; title?: string; more?: boolean }) {
+export function Recent({ onOpen, book, refreshTrigger, limit = 12, title = "Results", more = false }: { onOpen: (id: string) => void; book?: Record<string, string>; refreshTrigger: number; limit?: number; title?: string; more?: boolean }) {
   const phone = usePhone();
   // "show more" asks the relay for its largest page (the Gallery's 100) in one step; the 12 are the first look.
   const [asked, setAsked] = useState(limit);

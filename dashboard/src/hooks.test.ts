@@ -23,7 +23,7 @@ class FakeWebSocket {
   url: string;
   readyState = FakeWebSocket.CONNECTING;
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
 
   constructor(url: string) {
@@ -35,13 +35,17 @@ class FakeWebSocket {
 
   close() {
     this.readyState = FakeWebSocket.CLOSED;
-    this.onclose?.();
+    this.onclose?.({ code: 1000 });
   }
 
   // test helpers, not part of the real WebSocket API
   fireOpen() {
     this.readyState = FakeWebSocket.OPEN;
     this.onopen?.();
+  }
+  fireClose(code: number) {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.onclose?.({ code });
   }
   fireMessage(frame: unknown) {
     this.onmessage?.({ data: JSON.stringify(frame) });
@@ -110,6 +114,48 @@ describe("useRoomWs", () => {
 
     expect(result.current.messages).toHaveLength(0);
     expect(result.current.connected).toBe(false);
+  });
+});
+
+describe("useRoomWs: a refusal", () => {
+  it("makes no further attempt after the relay's 1008 refusal, and tells the caller once", async () => {
+    vi.useFakeTimers();
+    try {
+      const onRefused = vi.fn();
+      const { result } = renderHook(() => useRoomWs("http://relay.example", "room-a", "agent-1", undefined, onRefused));
+      await flush();
+      act(() => FakeWebSocket.instances[0].fireClose(1008));
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(onRefused).toHaveBeenCalledTimes(1);
+      expect(result.current.refused).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("still reconnects after an ordinary drop", async () => {
+    vi.useFakeTimers();
+    try {
+      renderHook(() => useRoomWs("http://relay.example", "room-a", "agent-1"));
+      await flush();
+      act(() => FakeWebSocket.instances[0].fireClose(1006));
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      await flush();
+      expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reads the history once even with a socket open, and the socket's frame adds to it", async () => {
+    const history = [
+      { message_id: "m1", sender_id: "s", msg_type: "chat", content: "old", created_at: "2026-01-01T00:00:01Z" },
+      { message_id: "m2", sender_id: "s", msg_type: "chat", content: "new", created_at: "2026-01-01T00:00:02Z" },
+    ];
+    const fetchHistory = vi.fn(() => Promise.resolve(history));
+    const { result } = renderHook(() => useRoomWs("http://relay.example", "room-a", "agent-1", fetchHistory));
+    await flush();
+    act(() => FakeWebSocket.instances[0].fireOpen());
+    act(() => FakeWebSocket.instances[0].fireMessage({ type: "room_init", messages: [history[1]] }));
+    await flush();
+    expect(result.current.messages.map((m) => m.message_id)).toEqual(["m1", "m2"]);
   });
 });
 

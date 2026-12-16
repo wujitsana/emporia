@@ -73,29 +73,29 @@ export function useRecord<T>(
   const [held, setHeld] = useState<{ key: string; state: RecordPhase; data: T | null }>({ key, state: "loading", data: null });
   const readRef = useRef(read);
   const goneRef = useRef(opts.onGone);
-  readRef.current = read;
-  goneRef.current = opts.onGone;
+  useEffect(() => { readRef.current = read; goneRef.current = opts.onGone; });
   const { pollMs } = opts;
 
   useEffect(() => {
     if (!id) return undefined;
-    let live = true;
-    let stopped = false;
+    const life = new AbortController();
+    const live = () => !life.signal.aborted;
+    const flags = { stopped: false };
     let timer: ReturnType<typeof setInterval> | undefined;
-    const stop = () => { stopped = true; if (timer) clearInterval(timer); };
+    const stop = () => { flags.stopped = true; if (timer) clearInterval(timer); };
     const gone = () => {
       stop();
       markGone(kind, id);
       setHeld({ key, state: "gone", data: null });
       goneRef.current?.();
     };
-    if (knownGone(kind, id)) { gone(); return () => { live = false; }; }
+    if (knownGone(kind, id)) { gone(); return () => life.abort(); }
     const run = () => {
-      if (stopped) return;
+      if (flags.stopped) return;
       Promise.resolve().then(() => readRef.current()).then((d) => {
-        if (live && !stopped) setHeld({ key, state: "ready", data: d });
+        if (live() && !flags.stopped) setHeld({ key, state: "ready", data: d });
       }).catch((e: unknown) => {
-        if (!live || stopped) return;
+        if (!live() || flags.stopped) return;
         const verdict = recordState(e);
         if (verdict === "gone") gone();
         else if (verdict === "closed") { stop(); setHeld({ key, state: "closed", data: null }); }
@@ -106,7 +106,7 @@ export function useRecord<T>(
     if (pollMs) {
       timer = setInterval(() => { if (typeof document === "undefined" || !document.hidden) run(); }, pollMs);
     }
-    return () => { live = false; stop(); };
+    return () => { life.abort(); stop(); };
   }, [kind, id, key, pollMs]);
 
   if (!id) return { state: "loading", data: null };
