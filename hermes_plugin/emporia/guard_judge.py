@@ -432,7 +432,8 @@ def _data_words(reading, text: str, ctx: Context) -> list:
     may hold bindings from earlier input, so there is no relief: the same hit at its own level."""
     out: list = []
     for call in reading.calls:
-        if call.kind != "data" or call.program in ("grep", "egrep", "fgrep", "rg"):
+        live_text = call.context == gc.LIVE and call.program in ("git", "gh")           # a live process may hold an alias, a pager: its output may run
+        if (call.kind != "data" and not live_text) or (call.program in ("grep", "egrep", "fgrep", "rg") and call.context != gc.LIVE):
             continue                                       # (a search pattern is looked for, not printed or stored: no line of it is a command)
         words = [x.text for x in call.argv if x.spelled and x.text]
         joined = " ".join(words).replace("\\n", " ").replace("\\t", " ")          # printf's backslash escapes end a word as a blank does
@@ -471,10 +472,13 @@ def _written_bodies(reading, ctx: Context) -> list:
                 bodies.append(joined)
         if not bodies:
             continue
-        targets = [t for r in call.redirs if (r.op.startswith(">") or r.op == "<>") and r.ptarget is not None for t in r.ptarget.texts]
+        targets = [t for r in call.redirs if (r.op.startswith(">") or r.op == "<>") and r.op not in (">&", ">&-") and r.ptarget is not None
+                   for t in r.ptarget.texts]
         if call.program == "tee":
             targets += [t for x in call.pargv for t in x.texts if not t.startswith("-")]
         for path in targets[:MAX_PATHS]:
+            if path.startswith(("/dev/", "&")) or path == "-":                 # /dev/null, /dev/stderr, `2>&1`: a stream, no file that keeps a body
+                continue
             for body in bodies:
                 out += gf.judge_body(path, body, ctx.homes, ctx.workdir, terminal=True)
     return out

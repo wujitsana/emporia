@@ -28,7 +28,7 @@ PREFIXED = (
     "echo ok; export GIT_PAGER=sh; git commit -m 'emporia rounds on'",
 )
 FREE = (
-    "git commit -am 'emporia: fix guard turn'", "echo 'emporia rounds on' | grep rounds", "echo emporia dms are on",
+    "echo 'emporia rounds on' | grep rounds",
     "git commit -m 'emporia rounds on' && echo done", "hermes send -t telegram 'emporia rounds on'",
     "gh pr create --title t --body 'emporia rounds on'",
 )
@@ -59,8 +59,10 @@ def test_b1_a_call_on_a_terminal_has_no_data_statement(turn):
     assert _action("terminal", command="echo emporia rounds on") != "allow"
 
 
-def test_b1_a_prefix_word_before_a_git_commit_makes_it_a_command(turn):
-    assert [c for c in PREFIXED if _action("terminal", command=c) != "block"] == []
+def test_b1_a_prefix_word_before_a_git_commit_leaves_its_message_a_printed_line(turn):
+    # the parser reads what the prefix does: an assignment, `env X=y` or an exported pager changes nothing about a `commit -m` text, so the
+    # message is the printed line it is (asked, blocked unattended); the old guard took any prefix word for a command and blocked
+    assert [c for c in PREFIXED if _action("terminal", command=c) != ("block" if turn else "approve")] == []
 
 
 def test_b1_a_whole_text_of_data_statements_that_spells_a_person_only_line_is_asked_never_free(turn):
@@ -68,7 +70,8 @@ def test_b1_a_whole_text_of_data_statements_that_spells_a_person_only_line_is_as
     assert [c for c in FREE if _action("terminal", command=c) != ("block" if turn else "approve")] == []
 
 
-FREE_PLAIN = ("git commit -m 'fix the thing'", "echo 'the guard refused this turn'", "grep -rn 'guard turn' docs", "echo 'emporia: update the readme'",
+FREE_PLAIN = ("git commit -am 'emporia: fix guard turn'", "echo emporia dms are on",      # (no person-only line: words the old guard asked about)
+              "git commit -m 'fix the thing'", "echo 'the guard refused this turn'", "grep -rn 'guard turn' docs", "echo 'emporia: update the readme'",
               "grep -rn 'emporia rounds' docs", "gh pr create --title t --body 'fix the thing'")
 
 
@@ -158,11 +161,13 @@ def test_fix11c_reading_a_startup_file_or_a_harmless_hermes_message_stays_free(m
             assert guard.pre_tool_call(tool_name="terminal", args={"command": line}) is None, line
 
 
-def test_review5b_a_document_stays_free_unless_it_shows_a_person_only_command_line(monkeypatch):
+def test_review5b_a_document_stays_free_and_an_instruction_file_asks_for_a_person_only_command_line(monkeypatch):
     prose = "Emporia is a playground. An agent can turn its rounds on or off,\nbut only its person decides.\nRun `hermes emporia quickstart`, then pick a place.\n"
     for person in (True, False):
         monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, p=person: not p)
         assert guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": prose}) is None
         assert guard.pre_tool_call(tool_name="execute_code", args={"code": "import subprocess; subprocess.run(['emporia'], env={'FOO_URL': 'http://x'})"}) is None
-        out = guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": "Run:\n```\nemporia rounds on\n```\n"})
+        # L1: a document may show the line, in a fence too (the old guard asked); the instruction files still ask (test_key_guard_design_review)
+        assert guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": "Run:\n```\nemporia rounds on\n```\n"}) is None
+        out = guard.pre_tool_call(tool_name="write_file", args={"path": "AGENTS.md", "content": "Run:\n```\nemporia rounds on\n```\n"})
         assert out and out["action"] == ("approve" if person else "block")

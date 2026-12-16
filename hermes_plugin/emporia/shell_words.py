@@ -87,6 +87,10 @@ def _substituted(script) -> str | None:
         while args and args[0] in ("-n", "-e", "-E"):
             args = args[1:]
         return " ".join(args)
+    if name == "find" and args and not args[0].startswith("-"):
+        roots = [a for a in args[:next((i for i, a in enumerate(args) if a.startswith(("-", "!", "("))), len(args))] if a]
+        if roots:
+            return " ".join(r.rstrip("/") + "/" + WILD for r in roots)      # the names find prints lie under the folders it walks
     if name in ("dirname", "basename") and len(args) == 1 and args[0]:
         path = args[0].rstrip("/") or "/"
         head, _, tail = path.rpartition("/")
