@@ -531,6 +531,8 @@ def _path_word(ctx: Context, text: str, mode: str, skip: tuple = (), env: bool =
             out.append(v.found(BLOCK, "keys.read", shown=t))
         if t.startswith("/proc/") and gp.proc_environ(gp.components(t)):
             out.append(v.found(BLOCK, "keys.read", shown=t))
+    if "emporia-relay" in gp.components(decoded):                  # the relay's own folder: what opens it to other machines lives there
+        out.append(v.found(BLOCK, "relay.open", shown=text))
     for hit in gp.names(val, ctx.homes, (), ctx.workdir):
         if hit.place in skip:
             continue

@@ -35,8 +35,8 @@ PERSON_ONLY = (
 )
 
 SENSITIVE = (
-    ("setup", ("agent", "relay", "dashboard", "hermes")),
-    ("update", ("emporia", "hermes")),
+    ("setup", ("agent", "relay", "dashboard", "hermes", "setup")),
+    ("update", ("emporia", "hermes", "update")),
     ("role", ("marketplace", "developer", "both")),
     ("identity", ("store", "link")),
     ("wallet", ("create", "import", "store", "register", "limits")),

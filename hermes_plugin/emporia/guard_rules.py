@@ -238,6 +238,8 @@ def python_rule(results, homes: dict | None = None, workdir: str = "") -> list:
                 key = fact.value or UNKNOWN
                 if UNKNOWN in key or config_owner(key):
                     out.append(_finding("config", "names", "write", None, f"{fact.name}({key!r})"))
+            elif fact.kind == "file" and fact.value is not None and fact.value.startswith("/proc/") and gp.proc_environ(gp.components(fact.value)):
+                out.append(v.found(BLOCK, "keys.read", shown=fact.value))              # a process's environment holds the keys it was handed
             elif fact.kind == "file" and fact.value is not None:
                 has_wild = sw.WILD in fact.value
                 val = sw.Value("unspelled" if has_wild else "spelled", () if has_wild else (fact.value,), (fact.value,) if has_wild else ())
@@ -359,6 +361,8 @@ def _hit_row(read, words: list, row: tuple, under: dict) -> bool:
         if action == "*":
             if any(o not in except_words and not o.startswith("-") and o != UNKNOWN for o in ops):
                 return True
+            if command == "modules" and not any(not o.startswith("-") for o in ops):
+                return True                          # `relay modules` alone, or with options, is the tick-list that rewrites them: only `list` reads
         elif action in ops:
             return True
     if "value" in kinds and any(val == action for _, val in read.values):

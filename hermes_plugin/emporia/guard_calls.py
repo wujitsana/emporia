@@ -204,6 +204,25 @@ def _not_the_tool(text: str, name: str, env: dict, scope) -> str:
     return name
 
 
+def _split_ifs(words: list) -> list:
+    """An unquoted $IFS or ${IFS} in a word is white space, so the shell splits the word there (emporia${IFS}wallet is two words)."""
+    if not any(p[0] == "V" and p[1] == "IFS" and not p[2] and not p[3] for w in words for p in w.parts):
+        return words
+    out: list = []
+    for w in words:
+        current: list = []
+        for part in w.parts:
+            if part[0] == "V" and part[1] == "IFS" and not part[2] and not part[3]:
+                if current:
+                    out.append(sa.Word(current))
+                current = []
+            else:
+                current.append(part)
+        if current:
+            out.append(sa.Word(current))
+    return out
+
+
 def _with_files(words, found: sw.Value) -> tuple:
     """A find's -exec words with each {} replaced by the files it picks (a word that holds {} gets them in place of it); a command
     that holds no {} is run without files, as find runs it."""
@@ -358,6 +377,7 @@ class Resolver:
 
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
+        cmd.words = _split_ifs(cmd.words)
         for word in (*cmd.assigns, *cmd.words):
             self._word_scripts(word, scope, depth, origin, data)
         for red in cmd.redirs:

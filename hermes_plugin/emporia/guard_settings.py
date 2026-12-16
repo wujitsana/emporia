@@ -234,7 +234,7 @@ def dispatch_rule(python, text: str = "") -> list:
 
 #: Emporia's modules that sign, approve, release or move money: loaded from code they act with none of the person's commands
 #: (2.1.2 blocked them by name). Every other module of the package is an ask in the person's turn.
-KEY_MODULE_NAMES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery")      # modules that load or change a key
+KEY_MODULE_NAMES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery", "console")      # modules that load or change a key
 MONEY_MODULES = frozenset(("signer", "signer_backends", "chain_send", "chain_wallet", "chain_image", "paid_inflight"))
 
 
@@ -283,7 +283,7 @@ def relay_rule(calls, text: str = "") -> list:
         words = [t for val in call.pargv for t in (val.texts or val.patterns)]
         low = [w.lower() for w in words]
         prog = call.program
-        if prog == "relay_server" or any(w.rsplit("/", 1)[-1] in ("relay_server", "relay_server.py") for w in low) \
+        if prog == "relay_server" or any("relay_server" in w.rsplit("/", 1)[-1] for w in low) \
                 or (call.kind == "python" and "relay_server" in call.attrs.get("module", "")):
             for i, w in enumerate(low):
                 value = low[i + 1] if w == "--host" and i + 1 < len(low) else (w.partition("=")[2] if w.startswith("--host=") else None)

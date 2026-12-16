@@ -90,7 +90,7 @@ _PATH_WRITES = {"write_text", "write_bytes", "unlink", "rename", "replace", "sym
 _PATH_WALKS = {"iterdir", "glob", "rglob"}
 SELF_INTERNALS = {"self_settings": ("set_lock", "revert", "_write", "restore"), "own_jobs": ("drop", "_write")}
 PERSON_INTERNALS = ("_change_marks", "lessons.clear", "person_jobs")
-KEY_MODULES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery")
+KEY_MODULES = ("identity", "agent_wallet", "key_source", "key_rotation", "key_recovery", "console")
 #: Names of the functions that load a key, whichever module of the package re-exports them (from emporia.x import evm_signer).
 KEY_LOADERS = frozenset(("generate_or_load_keypair", "evm_signer", "solana_signer", "load_key", "load_keypair", "load_private_key"))
 
