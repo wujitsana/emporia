@@ -50,8 +50,7 @@ def _now() -> datetime:
 
 
 def _limit(name: str) -> int:
-    value = int(relay_config.value(name))
-    return value if value >= 0 else int(relay_config.BY_NAME[name].default)
+    return relay_config.whole(name)
 
 
 def per_network() -> int:

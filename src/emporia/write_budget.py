@@ -59,8 +59,7 @@ def reset() -> None:
 
 
 def _limit(name: str, unit: int) -> int:
-    value = int(relay_config.value(name))
-    return (value if value >= 0 else int(relay_config.BY_NAME[name].default)) * unit
+    return relay_config.whole(name) * unit
 
 
 def per_operator_bytes() -> int:

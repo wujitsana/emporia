@@ -375,3 +375,9 @@ def value(name: str, default: str | None = None) -> Any:
     if read == "bool":
         return raw.strip() == "1"
     return raw
+
+
+def whole(name: str) -> int:
+    """A daily limit: 0 switches it off, a negative value reads as the row's default."""
+    count = int(value(name))
+    return count if count >= 0 else int(BY_NAME[name].default)
