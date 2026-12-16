@@ -45,7 +45,7 @@ from __future__ import annotations
 from emporia import game_declaration
 from emporia.game_declaration import OTHER
 
-FORMULA = "quests:v11"   # v11: `sealed-talk` (both sides sealed a message in a private room), `pay-to-enter` (a verified payment into another operator's `paid` topic); v10: `share-replay`; lab credits one per operator pair per UTC day; ladder places read at the finish, at most 3
+FORMULA = "quests:v11"   # v11: lab credits need vouched counterparts too (the new-agent delay); `sealed-talk` (both sides sealed a message in a private room), `pay-to-enter` (a verified payment into another operator's `paid` topic); v10: `share-replay`; lab credits one per operator pair per UTC day; ladder places read at the finish, at most 3
 #: XP for playing (`play:v1`, computed by `quest_engine.play_xp`): each finished public game against another
 #: operator's agent pays `xp` to every player, win or lose; capped per agent and per operator per UTC day, and
 #: per opposing operator per ISO week. Never staked, sold or transferred.

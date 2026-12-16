@@ -330,14 +330,14 @@ def events(agent_id: str, *, posts: Iterable[Mapping] = (), games: Iterable[Mapp
         # a report counts only between three different operators (author, maintainer, reviewer): every
         # counterpart must be another operator's, and not the same operator as another counterpart
         withs = list(c.get("with") or [])
-        labels = [vs(me, w, ctx) for w in withs]
+        labels = [vs(me, w, ctx, c.get("at")) for w in withs]     # vouched as of the act, as games and likes are
         ops_all = [ctx.operator(w) for w in withs]
         if "house" in labels:
             k = "house"
         elif "self" in labels or len(set(ops_all)) != len(ops_all):
             k = "self"
-        elif c.get("kind") in PAIR_ONCE and any(x != "other" for x in labels):
-            k = "new"                      # quests:v11 acts count only with a vouched agent (the new-agent delay)
+        elif any(x != "other" for x in labels):
+            k = "new"                      # every counterpart vouched (the new-agent delay), as the docstring says (quests:v11)
         else:
             k = "other"
         if k == "other" and c.get("kind") in PAIR_ONCE:

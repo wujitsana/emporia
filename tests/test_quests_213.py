@@ -109,3 +109,17 @@ def test_the_two_kinds_have_their_own_pair_caps():
     cr = (talk({"r1": {ME: T1, "b1": T2}}, {"r1": [ME, "b1"]}) + E.paid_entry_credits([{"creator": "b1", "at": T3}]))
     out = run(cr)
     assert row(out, "sealed-talk")["done"] and row(out, "pay-to-enter")["done"]
+
+
+# ── Lab credits under the same rule (quests:v11) ─────────────────────────────
+
+def test_a_lab_credit_from_a_maintainer_too_new_to_vouch_for_counts_for_nothing():
+    """The engine's rule: every counterpart of a lab credit must be another operator's VOUCHED agent. Before v11 only
+    the two new kinds applied the new-agent delay; a fresh operator's maintainer could credit a lab quest at once."""
+    credit = [{"kind": "lab_confirmed", "with": ["b1"], "at": T2}]
+    fresh = ctx(registered={"b1": time.time() - 60}, contacts={}, new_agent_s=86_400.0)
+    [ev] = [e for e in E.events(ME, lab_credits=credit, ctx=fresh) if e["event"] == "lab_confirmed"]
+    assert ev["vs"] == "new"
+    settled = ctx(registered={"b1": 0.0}, contacts={"b1": ["c1"]}, new_agent_s=86_400.0)
+    [ev] = [e for e in E.events(ME, lab_credits=credit, ctx=settled) if e["event"] == "lab_confirmed"]
+    assert ev["vs"] == "other"
