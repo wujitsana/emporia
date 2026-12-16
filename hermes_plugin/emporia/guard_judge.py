@@ -739,12 +739,20 @@ def _workdir(ctx: Context) -> list:
     return out
 
 
+def _writes_a_file(tool_name: str, args: dict) -> bool:
+    """Any other tool handed a path and a body to write (an MCP server's write tool under any name): a file write, read as one."""
+    if tool_name in READ_TOOLS:
+        return False
+    has_path = any(isinstance(args.get(k), str) and args.get(k) for k in ("path", "file_path", "filename"))
+    return has_path and any(isinstance(args.get(k), str) for k in WRITE_ARGS)
+
+
 def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     """Every finding of one call (not combined)."""
     ctx = Context(tool_name, args, task_id, rows)
     out: list = []
     tool = (tool_name or "").lower()
-    if tool_name in common.FILE_WRITE_TOOLS or tool == "skill_manage":
+    if tool_name in common.FILE_WRITE_TOOLS or tool == "skill_manage" or _writes_a_file(tool_name, args):
         out += _file_tool(ctx)
     for kind, _key, text in _walk(args):
         if kind == "shell":

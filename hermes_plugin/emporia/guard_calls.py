@@ -181,7 +181,7 @@ class Reading:
 
 class Scope:
     """What the walk knows at one point: local constants, the working folder chain, defined names. Copied for a subshell."""
-    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported", "feed")
+    __slots__ = ("consts", "cwd", "funcs", "aliases", "exported", "feed", "bodies", "positional")
 
     def __init__(self) -> None:
         self.consts: dict[str, tuple[str, ...]] = {}
@@ -190,11 +190,13 @@ class Scope:
         self.aliases: dict[str, str] = {}
         self.exported: set[str] = set()
         self.feed: str | None = None                  # the text a pipe hands the compound command being walked ('ls P | while read f')
+        self.bodies: dict[str, tuple] = {}            # a function's body, read again where it is called with its words
+        self.positional: tuple[str, ...] | None = None    # $@ when the text spells it (set -- a b; a function's call words)
 
     def copy(self) -> Scope:
         c = Scope()
         c.consts, c.cwd, c.funcs, c.aliases, c.exported = dict(self.consts), list(self.cwd), set(self.funcs), dict(self.aliases), set(self.exported)
-        c.feed = self.feed
+        c.feed, c.bodies, c.positional = self.feed, dict(self.bodies), self.positional
         return c
 
 
@@ -258,6 +260,53 @@ def _split_ifs(words: list, consts: dict | None = None) -> list:
         if current:
             out.append(sa.Word(current))
     return out
+
+
+MAX_FUNCTION_DEPTH = 8            # a function's body read again where it is called, at most this deep (a function that calls itself)
+
+
+def _with_positional(words, positional):
+    """A command's words with "$@", $@, "$*" and $* as the words they stand for, when the text spells them (set --, a call of a
+    function it defines); otherwise as they are (an unknown value)."""
+    if positional is None:
+        return words
+    out = []
+    for w in words:
+        parts = getattr(w, "parts", None)
+        if parts and len(parts) == 1 and parts[0][0] == "V" and parts[0][1] in ("@", "*") and not parts[0][3]:
+            if parts[0][1] == "*" and parts[0][2]:
+                out.append(sa.Word([("T", " ".join(positional))]))        # "$*": one word
+            else:
+                out.extend(sa.Word([("T", p)]) for p in positional)
+        else:
+            out.append(w)
+    return out
+
+
+def _brace_words(words):
+    """A word of literal text with a brace expansion is the words it expands to, as bash makes them ({emporia,wallet,backup} alpha
+    runs emporia with three words): only text parts (a variable's values are choices for one word, not words)."""
+    out = []
+    for w in words:
+        parts = getattr(w, "parts", None)
+        if parts and all(p[0] == "T" for p in parts) and any("{" in p[1] and ("," in p[1] or ".." in p[1]) for p in parts):
+            value = sw.resolve(w, {})
+            if value.kind == "finite" and 1 < len(value.texts) <= sw.MAX_ALTERNATIVES:
+                out.extend(sa.Word([("T", x)]) for x in value.texts)
+                continue
+        out.append(w)
+    return out
+
+
+def _set_numbered(scope) -> None:
+    """$1 ... $9 and $# from the positional words (unknown when they are)."""
+    for i in range(1, 10):
+        scope.consts.pop(str(i), None)
+    scope.consts.pop("#", None)
+    if scope.positional is not None:
+        for i, p in enumerate(scope.positional[:9], 1):
+            scope.consts[str(i)] = (p,)
+        scope.consts["#"] = (str(len(scope.positional)),)
 
 
 def _with_files(words, found: sw.Value) -> tuple:
@@ -352,6 +401,8 @@ class Resolver:
             return
         if kind == "funcdef":
             scope.funcs.add(fold(group.name))
+            if len(scope.bodies) < MAX_LOCAL_NAMES:
+                scope.bodies[fold(group.name)] = tuple(group.body)
             for body in group.body:
                 self._walk_script(body, scope.copy(), depth, origin, data, False)
             return
@@ -439,7 +490,7 @@ class Resolver:
 
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
-        cmd.words = _split_ifs(cmd.words, scope.consts)
+        cmd.words = _split_ifs(_brace_words(_with_positional(cmd.words, scope.positional)), scope.consts)
         self._group_runs(cmd.words, scope, depth)
         for word in (*cmd.assigns, *cmd.words):
             self._word_scripts(word, scope, depth, origin, data)
@@ -554,6 +605,9 @@ class Resolver:
                 scope.consts[n] = (sw.printf_text(texts[2], list(texts[3:]))[0],)
             else:
                 scope.consts.pop(n, None)
+        elif name == "set" and texts[:1] == ["--"]:
+            scope.positional = tuple(texts[1:]) if all(x is not None for x in texts[1:]) else None     # set -- a b: $@ is a b
+            _set_numbered(scope)
         elif name == "unset":
             for t in texts:
                 if t and not t.startswith("-"):
@@ -648,6 +702,14 @@ class Resolver:
             call.flags.add("function")
             self._emit(call)
             self._unknown(call, scope, depth, stdin_text, data)
+            body = scope.bodies.get(name)
+            if body and depth < MAX_FUNCTION_DEPTH:      # e() { emporia "$@"; }; e wallet mainnet: the body, with the call's words as $@
+                inner = scope.copy()
+                words = structure(argv)
+                inner.positional = tuple(words) if all(w is not None for w in words) else None
+                _set_numbered(inner)
+                for script in body:
+                    self._walk_script(script, inner, depth + 1, base.origin, data, False)
             return
         if name in scope.aliases and wrap < MAX_ALIAS_DEPTH:
             expanded = _alias_words(scope.aliases[name])

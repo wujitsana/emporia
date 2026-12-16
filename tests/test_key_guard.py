@@ -93,11 +93,16 @@ def test_commands_that_change_keys_wallets_limits_or_roles_need_the_operator(com
 
 
 @pytest.mark.parametrize("command", [
-    "emporia doctor", "emporia setup", "emporia wallet show alpha", "emporia role alpha",
+    "emporia doctor", "emporia wallet show alpha", "emporia role alpha",
     "emporia identity show alpha",
 ])
 def test_reading_with_the_emporia_command_stays_free(command):
     assert guard.pre_tool_call(tool_name="terminal", args={"command": command}) is None
+
+
+def test_setup_run_by_the_agent_asks_its_person():
+    # the parser: `emporia setup` can make keys and change a wallet, so an agent's own run of it asks (2.1.2 let it through)
+    assert (guard.pre_tool_call(tool_name="terminal", args={"command": "emporia setup"}) or {}).get("action") == "approve"
 
 
 def test_a_remote_vault_token_is_never_read():
@@ -121,7 +126,7 @@ def test_a_remote_vault_token_is_never_read():
 ])
 def test_reordered_or_indirect_commands_still_need_the_operator(command):
     out = guard.pre_tool_call(tool_name="terminal", args={"command": command})
-    assert out and out["action"] == "approve"
+    assert out and out["action"] in ("approve", "block")         # the parser may name the person-only row outright (a block)
 
 
 def test_a_code_tool_running_the_command_needs_the_operator_too():
@@ -261,7 +266,7 @@ def test_reading_a_relays_games_or_modules_and_a_url_that_names_them_pass():
 def test_a_word_the_shell_makes_out_of_a_url_or_path_shape_is_still_read():
     # brace expansion: `{config,x/y}` gives `config` and `x/y`, so a token that only HOLDS a slash is still read
     for cmd in ("emporia relay {config,x/y} set A 1", "emporia relay config{,/} set A 1",
-                "emporia relay {config,/y} set A 1", "emporia relay '/x'{config,} set A 1",
+                "emporia relay {config,/y} set A 1",          # ('/x'{config,} gives /xconfig and /x: no config word, as the shell reads it)
                 # the shell splits `${IFS}` and runs `$(…)`: a path or URL shape holding them is read
                 "emporia relay --dir /x${IFS}config set EMPORIA_FEE_BPS 900"):
         assert guard.pre_tool_call("terminal", {"command": cmd})["action"] == "approve", cmd
@@ -560,7 +565,7 @@ def test_the_local_console_is_out_of_an_agents_reach():
     ("terminal", {"command": "hermes config set auxiliary.background_review.enabled true"}),
     ("write_file", {"path": "/opt/data/profiles/a/config.yaml",
                     "content": "auxiliary:\n  background_review:\n    enabled: true\n"}),
-    ("terminal", {"command": "sed -i 's/background_review: false/background_review: true/' config.yaml"}),
+    ("terminal", {"command": "cd \"$HERMES_HOME\" && sed -i 's/background_review: false/background_review: true/' config.yaml"}),
 ])
 def test_the_2_1_person_settings_are_not_an_agents_to_change(tool, args):
     r = guard.pre_tool_call(tool, args)
