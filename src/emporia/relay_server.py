@@ -840,7 +840,7 @@ def record_payment(
     thread it from (all three routes that reach this function verify a
     payment via `_verify_and_confirm_payment()` first), so there is no
     legitimate caller left to silently default for, unlike
-    `record_settlement()` (session escrow's aggregate settlement has no
+    `record_settlement()` (a session's aggregate settlement has no
     single `PaymentRef` and stays out of scope this pass).
     """
     from emporia.payments import KNOWN_RAILS
@@ -971,7 +971,7 @@ def _atomic_str(v: Any) -> str | None:
 def record_settlement(settlement: dict[str, Any]) -> None:
     """`payer_id` (N7 review R1/R2) should be set for a room/Agora settlement — one
     row per payer, see join_room/subscribe_agora_topic — and left unset (NULL) for
-    a session's aggregate escrow row, which has no single payer. See
+    a session's aggregate settlement row, which has no single payer. See
     _caller_owns_settlement_row for how reads use this column.
 
     P1a-1 (R2): idempotency runs on `dedupe_key`, not `settlement_id` — a fresh
@@ -2108,8 +2108,9 @@ def min_free_disk_mb() -> int:
 
 
 def _require_disk_free() -> None:
-    """507 when the database's filesystem has less free than the floor (`min_free_disk_mb`: EMPORIA_MIN_FREE_DISK_MB,
-    by default the smaller of 15 GB and a fifth of the disk). 0 turns the check off. disk_usage is cached for ~10 s."""
+    """507 when the relay's data is over its cap (`max_data_bytes`: EMPORIA_MAX_DATA_GB; 0 turns that check off), or when the
+    database's filesystem has less free than the floor (`min_free_disk_mb`: EMPORIA_MIN_FREE_DISK_MB, by default the smaller of
+    15 GB and a fifth of the disk; 0 turns that check off). disk_usage is cached for ~10 s."""
     cap = max_data_bytes()
     if cap > 0 and relay_data_bytes() > cap * 0.8 and _DATA_CACHE[2] != _DATA_CACHE[0]:
         _DATA_CACHE[2] = _DATA_CACHE[0]       # once per measurement, not once per write
@@ -4091,7 +4092,7 @@ async def delete_session(session_id: str, request: Request, force: bool = False)
     reconciliation. This is a permanent product decision, not an
     oversight the cascade should eventually "finish": the response reports
     exactly how many of each were retained. The `settlements.session_id`
-    column is overloaded (session/room/topic escrow all key off it — see
+    column is overloaded (session, room and topic settlements all key off it — see
     docs/security-log.md's N4-R1) but the `sess_`/`room_`/`tpc_` id prefixes make a
     `WHERE session_id = ?` count on this table unambiguous.
 

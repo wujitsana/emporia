@@ -2,7 +2,7 @@
 
 On Hermes the plugin's hooks write each live turn into `<profile>/plugin-data/emporia/autonomy.json`, and the MCP server (a
 separate process) reads it. A host with a pre-tool hook but no Hermes profile (Claude Code with the wiring `emporia agent
-guard-config` prints, or a harness of ours) can write the same table beside the agent's keys, `<keys>/autonomy/autonomy.json`,
+guard-config` prints, or another host's own wiring) can write the same table beside the agent's keys, `<keys>/autonomy/autonomy.json`,
 with `emporia guard turn begin|end`. The server then knows the turn kind: a person's turn is the person's (asked, not refused,
 after sealed text; money by the person's caps), an unattended one has its per-turn budget and its own label, as on Hermes, and
 a call outside any live turn is *unknown* (the closed way: the rolling window of a host with no record).

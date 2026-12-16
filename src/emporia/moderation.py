@@ -254,7 +254,7 @@ def open_games(agent_id: str) -> int:
 def suspend_agent(agent_id: str, days: float, reason: str = "") -> dict[str, Any]:
     """`suspend` on this relay's database, and then its open games end: the suspended agent does not act, so a table
     that waits on its move would hold the others for nothing. They end the way a removal ends them
-    (`routes.agents.aend_open_games`: no result, nobody paid, the suspended agent named as the one that left, nobody
+    (`routes.agents.end_open_games`, a removal's own way: no result, nobody paid, the suspended agent named as the one that left, nobody
     else blamed). Returns the suspension and `games_ended`."""
     from emporia.routes import agents as agent_routes
     with relay_state.DB_LOCK, relay_state.get_db() as conn:

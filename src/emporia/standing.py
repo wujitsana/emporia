@@ -192,8 +192,8 @@ def wins_sql(modules: list[str], only: str | None = None) -> tuple[str, list]:
 
 
 # The transfer states in which the winner actually holds the money (P134): the
-# rails that pay the winner with no transfer at all — a captured x402 escrow
-# hold, a direct x402 or Tempo payment.
+# rails that pay the winner with no transfer at all — a captured x402 hold
+# (the stored status `escrow_captured`), a direct x402 or Tempo payment.
 PAID_TRANSFER_STATUSES = frozenset({"escrow_captured", "direct"})
 
 

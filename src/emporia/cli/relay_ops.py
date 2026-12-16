@@ -36,7 +36,7 @@ def cmd_delete(args: argparse.Namespace) -> int:
 
 def cmd_stats(args: argparse.Namespace) -> int:
     """P287: `emporia stats NAME [--days N] [--json]` — NAME's own figures: earned (by rail)
-    and owed, spent, held in escrow, games and trades, relay-started turns, and what its
+    and owed, spent, games and trades, relay-started turns, and what its
     Emporia conversations cost in model tokens (from its profile's Hermes state.db), so a
     net figure. Read as the agent, signed with its key; nothing is sent anywhere else."""
     import json as _json

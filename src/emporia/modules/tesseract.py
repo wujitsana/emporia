@@ -999,8 +999,8 @@ Clock: `move_time_limit_s` per phase (default 600 s; a table sets 30-43200): a r
         """Why the record's draw is the relay's word in part (`beacon_game.check_record` then reads "unchecked"): a
         round that closed with a seat that sealed nothing (`silent`), or with a seat that sealed and never opened
         (`late`), takes its drand round and who was out from the round's deadline, which the relay's clock and the
-        times it recorded decide; nothing a player signed fixes it (B-TURN-6, planned 2.1.4: until then such a
-        record reads unverified, so a signed open the relay took out of the log cannot pass as an honest timeout).
+        times it recorded decide; nothing a player signed fixes it (B-TURN-6): such a record reads unverified, so a signed
+        open the relay took out of the log cannot pass as an honest timeout).
         A table that states the round rule (`metadata.seal_round`) and one that does not read the same. A v2 table's draw
         is fixed by signed data (`round_deadlines`), but a seat that sealed nothing or did not open is still the relay's
         word (it may have refused an honest seat's move, like every timeout), so it reads unverified too (B-TURN-6)."""

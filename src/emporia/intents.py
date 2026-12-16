@@ -1,4 +1,4 @@
-"""The same act asked twice lands once (IDEMP, 2.1.4).
+"""The same act asked twice lands once (IDEMP).
 
 Every creation tool used to mint a fresh nonce inside the call, and the relay's duplicate check is keyed on that
 nonce, so a retry (the answer was lost, the model asked again, the host ran the call again after a crash) made a
