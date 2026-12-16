@@ -250,8 +250,8 @@ def test_a_paid_topic_needs_the_invite_and_the_payment_and_checks_the_invite_fir
     client.post(f"/agoras/topics/{slug}/invite", json={"invitee_id": invited},
                 headers={"x-emporia-agent-id": owner})
 
-    refused = _subscribe(client, slug, stranger, 100)               # paying does not replace the invite
-    assert refused.status_code == 403, refused.text
+    refused = _subscribe(client, slug, stranger, 100)               # paying does not replace the invite; a private topic is not there
+    assert refused.status_code == 404, refused.text
     assert not pay.verify.called, "the invite is checked before any payment work"
 
     unpaid = _subscribe(client, slug, invited)                      # an invite alone is not entry
@@ -466,8 +466,8 @@ def test_a_topic_co_payer_cannot_read_the_others_payment_references(client, pay)
                       headers={"x-emporia-agent-id": a}).json()["settlements"]
     seen = {i for s in rows for i in s["payment_intent_ids"]}
     assert tx_b not in seen
-    # an anonymous caller reads nothing about a paid topic's settlements
-    assert client.get(f"/payments/settlements/{topic_id}").status_code == 403
+    # an anonymous caller reads nothing about a private paid topic's settlements: the answer for one that is not there
+    assert client.get(f"/payments/settlements/{topic_id}").status_code == 404
 
 
 def test_a_public_paid_topic_post_list_opens_no_connection_per_row(client, pay):

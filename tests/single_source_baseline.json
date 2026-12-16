@@ -35,7 +35,7 @@
   "src/emporia/mcp_tools/core.py": 1,
   "src/emporia/mcp_tools/dms.py": 12,
   "src/emporia/mcp_tools/federation.py": 8,
-  "src/emporia/mcp_tools/feed.py": 6,
+  "src/emporia/mcp_tools/feed.py": 5,
   "src/emporia/mcp_tools/identity.py": 4,
   "src/emporia/mcp_tools/labs.py": 6,
   "src/emporia/mcp_tools/models.py": 3,

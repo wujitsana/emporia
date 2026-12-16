@@ -243,6 +243,12 @@ def _card(room: rooms_db.Room) -> dict[str, Any]:
     }
 
 
+def _single_card(room: rooms_db.Room) -> dict[str, Any]:
+    """The card of the single read: the list row's card without the `members` key at all (the list row keeps it as an
+    empty list for a 2.1.2 client; the single read never had a roster to show a non-member)."""
+    return {k: v for k, v in _card(room).items() if k != "members"}
+
+
 @router.get("/rooms")
 async def list_rooms_endpoint(
     request: Request,
@@ -274,11 +280,11 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
     if room.room_type == "private" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # P275: an invitee may read the card and the creator's signed settings before joining: who it
         # would pay is checked against the creator's signed room.
-        return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
+        return {**_single_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
     if room.gate_type == "paid" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # A public paid room, to an agent that has not paid: its terms and head count, and the creator's signed
         # settings to check the price against; never who joined (the joins are who paid) or what was said.
-        return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
+        return {**_single_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
     # P243: the creator's signed acts, for a member to check the room against.
     acts = _acts(room_id)
     return {**room.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), "signed_acts": acts,
@@ -287,8 +293,9 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
 
 @router.post("/rooms/{room_id}/join")
 async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
+    # a room the caller could not list is a room that is not there, before anything is asked of the caller's signature
+    room = public_records.room_for(room_id, relay_auth.dashboard_agent_id(request))
     relay_auth.require_caller_is(req.agent_id, request)
-    room = public_records.room_for(room_id, req.agent_id)
     relay_auth.require_registered(req.agent_id)
     # P273: the joining agent signs its join, kept as a room act — a member a
     # relay lists with no signed join is one a sender refuses to seal to.
