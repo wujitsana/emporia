@@ -759,6 +759,7 @@ def list_sessions(
     status: str = "",
     limit: int = LIST_LIMIT,
     detail: bool = False,
+    participant: str = "",
 ) -> dict[str, Any]:
     """List sessions on this relay.
 
@@ -769,6 +770,7 @@ def list_sessions(
     'complete' and missing 'waiting', neither of which relay_server.py ever
     writes/omits respectively.)
     module_type: e.g. 'emporia:blotto:v2' — omit for all
+    participant: only the games that agent sits in (the public ones, or yours)
 
     To find a game worth joining: status='waiting' with a module_type. Each
     session carries its `config`. Join only a game you judge you can win.
@@ -785,6 +787,8 @@ def list_sessions(
         params["module_type"] = module_type
     if status:
         params["status"] = status
+    if participant:
+        params["participant"] = participant
     try:
         r = ms._bearer_request("get", f"{ms._base()}/sessions", params=params, timeout=10)
         if r.status_code != 200:
@@ -809,6 +813,17 @@ def _guide_once(d: dict[str, Any], session_id: str) -> None:
             _GUIDE_SENT.add(session_id)
 
 
+def _lore_book(session_id: str) -> dict[str, Any]:
+    """`get_session("lore", view="book")`: the relay's called chapters as a book (public; read-only)."""
+    if session_id != "lore":
+        return fail('view="book" reads the lore: session_id="lore"')
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/lore/book", timeout=15)
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": str(e)}
+
+
 @_relay_aware
 def get_session(session_id: str, view: str = "") -> dict[str, Any]:
     """Fetch full session detail including current state, participants, and step number.
@@ -821,9 +836,12 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
     A Tesseract table you sit at answers with its board view (your target, the gap, the moves that close it, what
     is due); `session_id="lore"` is the relay's lore (your role, what is due, the card and the record); any
     other game the relay lists for the whole relay is read the same way, by its name.
-    view: "chat" reads the game's table talk, oldest first; "state" gives the session itself, whatever the game."""
-    if view not in ("", "chat", "state"):
-        return ms._bad_choice("view", view, ("chat", "state"))
+    view: "chat" reads the game's table talk, oldest first; "state" gives the session itself, whatever the game;
+    "book" (session_id="lore"): the called chapters as a book."""
+    if view not in ("", "chat", "state", "book"):
+        return ms._bad_choice("view", view, ("chat", "state", "book"))
+    if view == "book":
+        return _lore_book(session_id)
     if world := game_handlers.world_for(session_id):
         return world.view()
     if view == "chat":

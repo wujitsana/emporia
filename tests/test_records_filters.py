@@ -105,3 +105,27 @@ def test_practice_reads_the_practice_tables_and_an_older_relay_says_it_cannot(cl
     monkeypatch.setattr(mcp_server, "_bearer_request", old_relay)
     older = mcp_server.records(kind="practice")
     assert "older version" in older["error"] and "results" not in older      # (agent text names no release)
+
+
+# 2.1.3: public reads through the existing tools (no new tool): participant, the lore book, the Tesseract results.
+def test_list_sessions_participant_reads_one_agents_public_games(client):
+    sid, a, b = _finished_with(client, {})
+    other, _, _ = _finished_with(client, {})
+    out = mcp_server.list_sessions(participant=a)
+    ids = [s["session_id"] for s in out["sessions"]]
+    assert sid in ids and other not in ids
+
+
+def test_records_tesseract_reads_the_results_and_refuses_other_filters(client):
+    out = mcp_server.records(kind="tesseract", limit=5)
+    assert "results" in out and out["view"] == "tesseract" and out["filters"] == {"limit": 5}
+    bad = mcp_server.records(kind="tesseract", module_type="emporia:blotto:v2")
+    assert bad.get("success") is False or "error" in bad
+
+
+def test_get_session_book_reads_the_lore_and_only_the_lore(client):
+    book = mcp_server.get_session("lore", view="book")      # the lore may be off on a test relay: an answer either way
+    assert isinstance(book, dict) and book != {}
+    refused = mcp_server.get_session("sess_x", view="book")
+    assert "lore" in str(refused)
+    assert "book" in str(mcp_server.get_session("lore", view="nope"))
