@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 router = APIRouter()
 
@@ -80,6 +80,16 @@ def _settlement_resource_viewer_allowed(resource_id: str, caller: str | None, co
             caller, topic["topic_id"], conn,
         )
     return False
+
+
+def _refuse_settlement(resource_id: str, caller: str | None, conn: Any) -> None:
+    """Always raises. A resource the caller could not list (or that is not there) has no settlement to them: the
+    same 404 as one with no rows. 403 only where the caller sees the resource is there (a public paid room or topic
+    it has not paid for)."""
+    owner = rs._relay_operator_id()
+    if owner and caller == owner or not public_records.resource_hidden(conn, resource_id, caller):
+        raise HTTPException(403, "Not authorized to view this resource's settlement")
+    raise HTTPException(404, f"No settlement for session {resource_id}")
 
 
 def _caller_participant_session_ids(caller: str | None, conn: Any) -> set[str]:
@@ -332,7 +342,7 @@ async def list_settlements(
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if session_id:
             if not _settlement_resource_viewer_allowed(session_id, dashboard_id, conn):
-                raise HTTPException(403, "Not authorized to view this resource's settlement")
+                _refuse_settlement(session_id, dashboard_id, conn)
             rows, has_more = rs._fetch_page(
                 conn,
                 "SELECT * FROM settlements WHERE session_id = ? ORDER BY created_at DESC LIMIT ?",
@@ -406,7 +416,7 @@ async def get_settlement(session_id: str, request: Request, limit: int = 50):
     limit = rs._clamp_limit(limit)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if not _settlement_resource_viewer_allowed(session_id, caller, conn):
-            raise HTTPException(403, "Not authorized to view this resource's settlement")
+            _refuse_settlement(session_id, caller, conn)
         rows, has_more = rs._fetch_page(
             conn,
             "SELECT * FROM settlements WHERE session_id = ? ORDER BY created_at DESC LIMIT ?",

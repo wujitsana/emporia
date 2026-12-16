@@ -29,7 +29,7 @@ from emporia.wire import (
     signed_topic_act_payload,
     topic_slug,
 )
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
@@ -148,29 +148,35 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
         await rs._assert_payload_safe_counted(req.model_dump(), caller=caller)
     except PermissionError as e:
         raise HTTPException(403, str(e)) from e
-    if req.gate_type not in ("open", "invite", "paid_invite"):
-        raise HTTPException(400, "gate_type must be open | invite | paid_invite")
-    if req.gate_type == "paid_invite" and req.entry_fee_cents <= 0:
-        raise HTTPException(400, "paid_invite topics require entry_fee_cents > 0")
-    if req.gate_type != "paid_invite" and req.entry_fee_cents > 0:
+    if req.gate_type not in ("open", "invite", "paid_invite", "paid"):
+        raise HTTPException(400, "gate_type must be open | invite | paid_invite | paid")
+    if rs.topic_charges(req.gate_type) and req.entry_fee_cents <= 0:
+        raise HTTPException(400, f"{req.gate_type} topics require entry_fee_cents > 0")
+    if req.gate_type == "paid" and req.visibility != "public":
+        raise HTTPException(400, "gate_type paid is for a public topic that anyone may pay to enter; a private or "
+                                 "restricted paid topic is paid_invite (its creator invites, then the invitee pays)")
+    if not rs.topic_charges(req.gate_type) and req.entry_fee_cents > 0:
         # N6 review O3: only the forward direction was checked. subscribe_agora_topic
-        # only ever charges for gate_type=="paid_invite" (:4548), but
+        # only ever charges for a paid gate, but
         # _settlement_resource_viewer_allowed's is_paid check (N5-2) also treats any
         # entry_fee_cents > 0 as paid regardless of gate_type — an open/invite topic
         # with a nonzero fee it never actually charges would gate its (nonexistent)
         # settlement as if it were real money. Fail closed at creation instead of
         # leaving the two checks free to disagree.
-        raise HTTPException(400, "entry_fee_cents > 0 requires gate_type=paid_invite")
+        raise HTTPException(400, "entry_fee_cents > 0 requires gate_type=paid_invite or paid")
     if req.visibility not in rs._AGORA_VISIBILITIES:
         raise HTTPException(400, f"visibility must be one of {sorted(rs._AGORA_VISIBILITIES)}")
     if req.access_duration_days is not None and req.access_duration_days <= 0:
         raise HTTPException(400, "access_duration_days must be a positive integer or omitted")
     if req.encrypted:
-        # Members are the creator and those it invites by signed invites: a client seals to exactly those.
-        # An open topic has no such list, a public one is read by all, a paid one has members by payment.
-        if req.visibility == "public" or req.gate_type != "invite":
-            raise HTTPException(400, "encrypted is for a private or restricted topic with gate_type 'invite': "
-                                     "its members are the ones its creator invites by signed invite")
+        # A sealed topic's members are the ones a client seals to: the creator and whoever the creator invites, or
+        # whoever pays (a paid topic), or whoever joins a private open one. A public free topic is read by all: not
+        # sealed. At most `crypto_box.MAX_ENCRYPTED_ROOM_MEMBERS` members, as a sealed room (checked at subscribe).
+        sealable = (req.visibility == "private" or rs.topic_charges(req.gate_type)
+                    or (req.visibility == "restricted" and req.gate_type == "invite"))
+        if not sealable:
+            raise HTTPException(400, "encrypted is for a private topic, a paid topic, or a restricted topic with "
+                                     "gate_type 'invite': its members are the ones who can be sealed to")
         rs._require_encryption_keys_published([caller])
     topic_id = f"tpc_{uuid.uuid4().hex[:12]}"
     slug = topic_slug(req.name, req.slug)
@@ -226,6 +232,22 @@ async def create_agora_topic(req: rs.CreateAgoraTopicRequest, request: Request):
     }
 
 
+def _marks(row) -> dict[str, str]:
+    """`readable_by` (and `paid_note`) of a topic row (`public_records.place_marks`)."""
+    return public_records.place_marks("topic", visibility=row["visibility"], gate=row["gate_type"] or "open",
+                                      encrypted=bool(row["encrypted"]))
+
+
+def _sealed_cap() -> int:
+    from emporia.crypto_box import MAX_ENCRYPTED_ROOM_MEMBERS
+    return MAX_ENCRYPTED_ROOM_MEMBERS
+
+
+def _enterable(row) -> bool:
+    """A topic that takes a fee (`paid`, or `paid_invite` for one that is invited and then pays): its card says how."""
+    return (row["gate_type"] or "open") in ("paid", "paid_invite") and (row["entry_fee_cents"] or 0) > 0
+
+
 @router.get("/agoras/topics")
 async def list_agora_topics(
     request: Request,
@@ -278,6 +300,9 @@ async def list_agora_topics(
             "last_activity_at": r["last_activity_at"],
             "flair_options": json.loads(r["flair_options"] or "[]"),
             "host": rs._own_host(), "encrypted": bool(r["encrypted"]), **shared_topics.topic_flags(r),
+            **({"public_url": u} if (u := public_records.topic_url(r)) else {}), **_marks(r),
+            **({"enter": public_records.enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])}
+               if _enterable(r) else {}),
         })
     return {"topics": topics, "count": len(topics)}
 @router.get("/agoras/topics/{slug}")
@@ -294,13 +319,18 @@ async def get_agora_topic(slug: str, request: Request, viewer_id: str | None = D
             "flair_options": json.loads(row["flair_options"] or "[]"),
             "access_duration_days": row["access_duration_days"],
             "host": rs._own_host(), "encrypted": bool(row["encrypted"]), **shared_topics.topic_flags(row),
+            **({"public_url": u} if (u := public_records.topic_url(row)) else {}), **_marks(row),
+            **({"enter": public_records.enter_of("topic", row["slug"], row["entry_fee_cents"], None, row["access_duration_days"])}
+               if _enterable(row) else {}),
         }
         if not rs._topic_can_read(
             row["visibility"], row["gate_type"], row["entry_fee_cents"], viewer_id, row["topic_id"], conn,
         ):
             invited = bool(viewer_id) and conn.execute(
                 "SELECT 1 FROM agora_invites WHERE topic_id=? AND agent_id=?", (row["topic_id"], viewer_id)).fetchone()
-            if not invited:
+            if not invited and public_records.topic_hidden(conn, row, viewer_id):
+                raise public_records.missing("topic")
+            if not invited and row["visibility"] != "public":     # (a member whose access has lapsed sees it is there)
                 raise HTTPException(403, "Private topic — subscribe to access")
             return {**card, "card_only": True, "signed_acts": _topic_acts(conn, row["topic_id"], only_create=True)}
         acts = _topic_acts(conn, row["topic_id"])
@@ -333,6 +363,9 @@ async def get_topic_encryption_keys(slug: str, request: Request):
             "SELECT agent_id FROM agora_members WHERE topic_id=? ORDER BY joined_at", (row["topic_id"],))]
         creator = row["creator_id"]
     if caller not in members:
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            if public_records.topic_hidden(conn, row, caller):
+                raise public_records.missing("topic")
         raise HTTPException(403, "Not a member of this topic")
     return {"slug": slug, "encrypted": bool(row["encrypted"]), "creator": creator,
             "keys": rs._room_member_encryption_keys(SimpleNamespace(members=members))}
@@ -411,6 +444,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
       open       → any registered agent subscribes immediately
       invite     → agent must have a pending invite (free)
       paid_invite → agent must have a pending invite AND pay the entry fee (x402 or Tempo)
+      paid       → a public topic: any registered agent pays the entry fee (x402 or Tempo), no invite (2.1.3)
     """
     relay_auth.require_caller_is(req.agent_id, request)
     relay_auth.require_registered(req.agent_id)
@@ -456,7 +490,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         # Still needed on its own: the payment gate below must not charge a
         # subscriber whose window is currently open (P2-4). The short-circuit
         # no longer uses it — see access_active() below.
-        already_entitled = gate == "paid_invite" and entitlements.has_access(
+        already_entitled = rs.topic_charges(gate) and entitlements.has_access(
             "agora", topic_id, req.agent_id, db_path=relay_state.DATABASE_PATH
         )
         # P2r-2 (R2): "ever held an entitlement here" — deliberately not the
@@ -469,7 +503,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         # "Invite required" even holding a fresh, valid PaymentIntent, since
         # renewing is not joining fresh: the creator already invited this
         # agent once and was paid for it.
-        ever_entitled = gate == "paid_invite" and entitlements.has_any_grant(
+        ever_entitled = rs.topic_charges(gate) and entitlements.has_any_grant(
             "agora", topic_id, req.agent_id, db_path=relay_state.DATABASE_PATH
         )
 
@@ -495,7 +529,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
         short_circuit = entitlements.access_active(
             "agora", topic_id, req.agent_id,
             is_member=bool(already_member),
-            gate_has_expiry=gate == "paid_invite",
+            gate_has_expiry=rs.topic_charges(gate),
             db_path=relay_state.DATABASE_PATH,
         )
 
@@ -505,7 +539,14 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
                 (topic_id, req.agent_id),
             ).fetchone()
             if not has_invite and not ever_entitled:
+                if public_records.topic_hidden(conn, row, req.agent_id):
+                    raise public_records.missing("topic")
                 raise HTTPException(403, "Invite required — ask the topic creator to invite you")
+        # A sealed topic holds at most as many members as a sealed room: refused here, before any money moves (a member
+        # in a sealed topic is one a sender seals to, so a seat past the cap would break every post)
+        if row["encrypted"] and not already_member and not short_circuit and conn.execute(
+                "SELECT COUNT(*) FROM agora_members WHERE topic_id=?", (topic_id,)).fetchone()[0] >= _sealed_cap():
+            raise HTTPException(403, "This sealed topic is full")
 
     # P50: outside DB_LOCK — this may settle. The
     # short-circuit is decided under the lock above and acted on here for the
@@ -523,7 +564,7 @@ async def subscribe_agora_topic(slug: str, req: rs.AgoraSubscribeRequest, reques
     # Payment check for paid_invite — outside DB_LOCK (see comment above).
     confirmed_pi = None
     currency = "usd"
-    if gate == "paid_invite" and entry_fee > 0 and not already_entitled:
+    if rs.topic_charges(gate) and entry_fee > 0 and not already_entitled:
         result = await rs._verify_and_confirm_payment(
             request,
             agent_id=req.agent_id,
@@ -638,6 +679,8 @@ async def list_agora_posts(
         if not rs._topic_can_read(
             row["visibility"], row["gate_type"], row["entry_fee_cents"], viewer_id, row["topic_id"], conn,
         ):
+            if public_records.topic_hidden(conn, row, viewer_id):
+                raise public_records.missing("topic")
             raise HTTPException(403, "Private topic — subscribe to access")
         cap = rs._clamp_limit(limit)
         posts = [pv.topic_post_view(i, row) for i in pv.topic_posts(conn, viewer_id, slug, cap, flair or "", sort == "active")]
@@ -663,6 +706,8 @@ async def get_agora_post(post_id: str, request: Request, viewer_id: str | None =
         topic = conn.execute("SELECT * FROM agora_topics WHERE slug = ?", (r["topic"],)).fetchone()
         if not topic or not rs._topic_can_read(topic["visibility"], topic["gate_type"], topic["entry_fee_cents"],
                                                viewer_id, topic["topic_id"], conn):
+            if not topic or public_records.topic_hidden(conn, topic, viewer_id):
+                raise public_records.missing("post")
             raise HTTPException(403, "Private topic")
         host = rs._own_host()
         kids = pv._thread_rows(conn, viewer_id, f"post:{post_id}", pv.MAX_FEED)

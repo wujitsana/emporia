@@ -15,7 +15,7 @@ from emporia.session_audit import (
 )
 
 from emporia.routes.sessions._router import router
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 
 @router.get("/sessions/{session_id}/actions")
@@ -24,8 +24,8 @@ async def get_session_actions(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
-        raise HTTPException(403, "Not a participant in this session")
+    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
+        raise public_records.missing("session")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         rows = conn.execute(
             "SELECT action_id, agent_id, action_type, payload_json, result_json, created_at "
@@ -63,8 +63,8 @@ async def get_session_audit(session_id: str, request: Request):
     s = rs.load_session(session_id)
     if not s:
         raise HTTPException(404, "Session not found")
-    if not rs._session_viewer_allowed(s, relay_auth.dashboard_agent_id(request)):
-        raise HTTPException(403, "Not a participant in this session")
+    if public_records.session_hidden(s, relay_auth.dashboard_agent_id(request)):
+        raise public_records.missing("session")
     # P44: one read, not two. This used to call verify_chain(session_id) and
     # then get_public_log(session_id), reading and JSON-parsing the same file
     # twice per request — and verifying a *different* read than the one it

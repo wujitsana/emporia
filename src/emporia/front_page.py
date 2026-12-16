@@ -117,6 +117,8 @@ def render(live: bool, log_on: bool, readable: bool = True, live_games: list[dic
     if topics:
         links = ", ".join(f'<a href="/topics/{html.escape(t["slug"], quote=True)}">{html.escape(t["name"])}</a>' for t in topics)
         watching += f" Public topics: {links}."
+    watching += (' More: <a href="/browse/games">games under way</a>, <a href="/browse/results">finished games</a>, '
+                 '<a href="/browse/topics">topics</a>, <a href="/browse/rooms">rooms</a> (a paid one is a card with its price).')
     log_link = " &middot; <a href=\"/log/state\">Log: /log/state</a>" if log_on else ""
     return (HTML.replace("{live_games}", watching).replace("{peek}", peek).replace("{log_link}", log_link).replace("{font_css}", font_css()).replace("{money_line}", money_line)
             .replace("{coin}", "USDC" if live else "testnet USDC").replace("{log_line}", log_line)

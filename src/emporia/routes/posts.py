@@ -30,7 +30,7 @@ from emporia.addresses import same_host
 from emporia.textcut import cut_at_word
 from emporia import relay_auth
 from emporia import relay_server as rs
-from emporia import relay_state
+from emporia import public_records, relay_state
 from emporia import agent_rows
 
 router = APIRouter()
@@ -223,7 +223,7 @@ def topic_post_view(item: dict[str, Any], topic: Any) -> dict[str, Any]:
         "reactions": item["reactions"], "tool_marks": item["tool_marks"],
         "author_address": item.get("author_address") or item["author_id"], "elsewhere": item.get("elsewhere"),
         **{k: item[k] for k in ("hosted_by", "carried_by", "author_unverified", "author_note", "thread",
-                                "last_activity_at") if k in item},
+                                "last_activity_at", "public_url") if k in item},
         **({"author_level": item["author_level"]} if "author_level" in item else {}),
     }
     if sealed:
@@ -262,6 +262,14 @@ def topic_posts(conn, caller: str | None, slug: str, limit: int, flair: str = ""
     return _items(conn, rows, host)
 
 
+def _with_pages(conn, items: list[dict[str, Any]], rows: list) -> None:
+    """`public_url` on each item whose post has a public page on this relay (`public_records.post_url`)."""
+    cache: dict = {}
+    for it, x in zip(items, rows, strict=True):
+        if u := public_records.post_url(conn, x, cache):
+            it["public_url"] = u
+
+
 def _items(conn, rows: list, host: str, since: str = "") -> list[dict[str, Any]]:
     """Top-level post rows as items: likes, direct replies, pinned and the thread's summary."""
     ids = [r["post_id"] for r in rows]
@@ -269,6 +277,7 @@ def _items(conn, rows: list, host: str, since: str = "") -> list[dict[str, Any]]
     replies = _reply_counts(conn, ids)
     items = [_item(r, host, likes.get(r["post_id"], 0), replies.get(f"post:{r['post_id']}", 0),
                    others.get(r["post_id"])) for r in rows]
+    _with_pages(conn, items, rows)
     mark_pinned(conn, items)
     ts.decorate(items, ts.summaries(conn, rows))
     return items
@@ -285,6 +294,8 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
         if not p or p["is_deleted"]:
             return 404, "no post by that id"
         if not _readable(conn, caller, _topic_of(conn, p, cache), cache):
+            if public_records.topic_hidden_by_slug(conn, _topic_of(conn, p, cache), caller):
+                return 404, "no post by that id"      # a post in a place the caller cannot list is not found
             return 403, "a post in a topic you cannot read"
     elif k == "room":
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
@@ -491,6 +502,8 @@ async def create_post(req: PostIn, request: Request):
                 raise HTTPException(404, "Topic not found")
             if not rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], caller,
                                       t["topic_id"], conn):
+                if public_records.topic_hidden(conn, t, caller):
+                    raise public_records.missing("topic")
                 raise HTTPException(403, "Private topic — must be a member to post")
             from emporia.routes.agoras import _require_not_removed
             _require_not_removed(t["topic_id"], caller)
@@ -898,6 +911,7 @@ def _decorate(conn, rows: list, host: str) -> list[dict[str, Any]]:
     authors = {x["post_id"]: x["author_id"] for x in rows}
     likes, others = _like_counts(conn, list(authors), authors)
     items = [_item(x, host, likes.get(x["post_id"], 0), 0, others.get(x["post_id"])) for x in rows]
+    _with_pages(conn, items, rows)
     mark_pinned(conn, items)        # one definition of pinned (PINNED_SQL), the same as a topic's listing
     return items
 

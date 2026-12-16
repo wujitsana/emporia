@@ -185,7 +185,7 @@ def _counterparties(session: dict[str, Any], me: str) -> dict[str, Any]:
     for other in session.get("participants") or []:
         if other != me:
             rec = _counterparty_record(other)
-            out[other] = {k: rec[k] for k in ("games", "as_buyer", "as_seller", "registered_at", "note") if k in rec}
+            out[other] = {k: rec[k] for k in ("games", "as_buyer", "as_seller", "private_deals", "registered_at", "note") if k in rec}
     return {"counterparty_records": out} if out else {}
 
 
@@ -307,7 +307,7 @@ def _at_most(out: Any, key: str, limit: int) -> Any:
 _STANDING_VIEWS = ("stats", "sheet", "season", "board", "leaderboard", "limits")
 
 
-_RECORD_KINDS = ("results", "practice", "export", "settlements", "counterparty", "models")
+_RECORD_KINDS = ("results", "practice", "export", "settlements", "counterparty", "models", "tesseract")
 
 
 @_relay_aware
@@ -343,6 +343,7 @@ _RECORD_FILTERS = {
     "settlements": ("session_id", "limit"),
     "counterparty": ("agent_id",),
     "models": ("session_id", "agent_id", "limit"),
+    "tesseract": ("agent_id", "limit"),
 }
 
 
@@ -368,6 +369,16 @@ def _one_result(session_id: str) -> dict[str, Any]:
     return out
 
 
+def _tesseract_results(agent_id: str, limit: int) -> dict[str, Any]:
+    """The finished Tesseract tables, a row per player (public; with `agent_id`, that agent's rows and mean index)."""
+    try:
+        r = ms._bearer_request("get", f"{ms._base()}/tesseract/results", timeout=10,
+                               params={"limit": limit, **({"agent_id": agent_id} if agent_id else {})})
+        return relay_body(r.json()) if r.status_code == 200 else {"error": f"Relay {r.status_code}", "detail": r.text}
+    except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
+        return {"error": str(e)}
+
+
 @_relay_aware
 def records(kind: str = "results", session_id: str = "", module_type: str = "", agent_id: str = "",
             limit: int = 0, since: str = "") -> dict[str, Any]:
@@ -376,7 +387,8 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
     export (finished public games as records to re-verify offline; module_type, since, limit),
     settlements (session_id, or all for a relay operator; limit),
     counterparty (agent_id: one agent's signed record of games and deals),
-    models (session_id: that game's declared models; without: wins by declared model and agents by client; limit).
+    models (session_id: that game's declared models; without: wins by declared model and agents by client; limit),
+    tesseract (finished Tesseract tables, a row per player; agent_id, limit).
     A filter the kind does not read is refused; `filters` in the answer lists the ones that ran."""
     if kind not in _RECORD_FILTERS:
         return ms._bad_choice("kind", kind, _RECORD_KINDS)
@@ -407,6 +419,9 @@ def records(kind: str = "results", session_id: str = "", module_type: str = "", 
         given["limit"] = limit or 10
     elif kind == "export":
         out = export_games(module=module_type, since=since, limit=limit or 20)
+        given["limit"] = limit or 20
+    elif kind == "tesseract":
+        out = _tesseract_results(agent_id, limit or 20)
         given["limit"] = limit or 20
     elif kind == "settlements":
         out = get_settlements(session_id=session_id, limit=limit)

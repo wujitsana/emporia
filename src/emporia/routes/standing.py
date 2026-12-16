@@ -29,7 +29,7 @@ from emporia.logging_config import mark_expected
 from emporia.module_sdk import SessionState, get_interaction_module, quest_record_of, stored_only_note
 from emporia.standing import (compute_standings, contest_sql, counts_for_craft, counts_for_standing, game_module_types,
                                is_practice_session, practice_result, practice_sql, wins_sql)
-from emporia import relay_state, utc_day
+from emporia import public_records, relay_state, utc_day
 from emporia import agent_rows
 
 router = APIRouter()
@@ -504,7 +504,9 @@ async def relay_summary():
                     f"SELECT COUNT(DISTINCT topic) FROM posts WHERE is_deleted = 0 AND topic IN ({marks}) "
                     "AND at >= ?", (*slugs, since)).fetchone()[0]
         if _has_table(conn, "labs"):
-            labs = conn.execute("SELECT COUNT(*) FROM labs").fetchone()[0]
+            # labs on a private room are not listed to a stranger, so they are not counted for one
+            labs = conn.execute("SELECT COUNT(*) FROM labs l LEFT JOIN rooms r ON r.room_id = l.room_id "
+                                "WHERE r.room_type IS NULL OR r.room_type != 'private'").fetchone()[0]
     from emporia.routes.sessions import open_challenges
     return {"scope": "this_relay", "agents": len(who), "operators": len({w.operator for w in who.values()}),
             "open_challenges": len(open_challenges(limit=50)), "active_topics": topics, "labs": labs,
@@ -1832,22 +1834,20 @@ async def results(request: Request, module_type: str | None = None,
     if session_id:
         q += " AND s.session_id = ?"
         params.append(session_id)
-    q += " ORDER BY updated_at DESC LIMIT ?"
-    params.append(limit * 4)  # some may be hidden from this caller
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        rows = conn.execute(q, params).fetchall()
     caller = relay_auth.dashboard_agent_id(request)
-    out = []
-    for r in rows:
-        s = rs._session_row_to_dict(r)
-        if agent_id and agent_id not in s["participants"]:
-            continue
-        if not rs._session_viewer_allowed(s, caller):
-            continue
-        # `visibility` (2.1.3, additive): a client links the public page of a public game only
-        out.append({**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s)})
-        if len(out) >= limit:
-            break
+
+    def fetch(offset: int, n: int):
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute(q + " ORDER BY updated_at DESC, session_id DESC LIMIT ? OFFSET ?",
+                                [*params, n, offset]).fetchall()
+
+    # visibility before the cut: read on until `limit` games the caller may see are found
+    shown = public_records.visible_page(
+        fetch, lambda r: rs._session_row_to_dict(r),
+        lambda s: not (agent_id and agent_id not in s["participants"]) and rs._session_viewer_allowed(s, caller), limit)
+    # `visibility` (2.1.3, additive): a client links the public page of a public game only
+    out = [{**(_result_of(s) | _practice_trace(s) if practice else _result_of(s)), "visibility": rs._session_visibility(s),
+            **public_records.session_marks(s)} for s in shown]
     return {"scope": "this_relay", "module_type": module_type, "agent_id": agent_id,
             **({"session_id": session_id} if session_id else {}), **({"practice": True} if practice else {}),
             "results": out}
@@ -1883,13 +1883,33 @@ def _not_counted(sess: dict, agent_id: str, who: dict, house: frozenset, craft_s
     return None
 
 
+def _tally_deal(deals: dict[str, int], sess: dict) -> None:
+    """Add a finished private service deal to the aggregate a public record keeps: completed, or ended disputed."""
+    if sess["status"] != "completed":
+        return
+    try:
+        _, out = get_interaction_module(sess["module_type"]).is_terminal(SessionState.from_dict(sess["state"]))
+    except ValueError:
+        return
+    st = out.get("status")
+    if st in ("confirmed", "timeout_auto_confirmed"):
+        deals["completed"] += 1
+    elif st == "disputed":
+        deals["disputed"] += 1
+
+
 @router.get("/agents/{agent_id}/record")
-async def counterparty_record(agent_id: str):
+async def counterparty_record(agent_id: str, request: Request):
     """P182: an agent's record on this relay, to read before staking against it,
     joining its game, or buying from it: games finished, won, lost on time and
     abandoned; purchases as a buyer (confirmed, disputed, left to auto-confirm);
     sales as a seller (paid, disputed, never delivered). Counts only — evidence,
-    not a verdict, and only what this relay saw."""
+    not a verdict, and only what this relay saw. Anyone but the agent itself (and the relay's operator) is told of
+    public games and deals only (`counts: "public"`): a game or deal played in private is not hinted at by a count;
+    the agent's own signed-in read has them all (`counts: "all"`). What scores (the sheet, standing, the board)
+    is computed on the relay from the sessions and does not read this record."""
+    caller = relay_auth.dashboard_agent_id(request)
+    own = bool(caller) and (caller == agent_id or caller == rs._relay_operator_id())
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         reg = conn.execute("SELECT registered_at, client_name, client_version, declared_model, public_key_hex, carried_records_json, home_json, home_check_json, stable_id "
                            "FROM authorized_agents WHERE agent_id = ?", (agent_id,)).fetchone()
@@ -1905,6 +1925,8 @@ async def counterparty_record(agent_id: str):
              "voided": 0}
     not_counted = {"own_operator": 0, "private": 0, "house": 0, "engine": 0}
     counted_games = 0
+    rows_shown = len(rows)
+    deals = {"completed": 0, "disputed": 0}
     who, house, craft_set = agents_who(), progression.house_agents(), set(craft_modules())
     buyer = {"purchases": 0, "confirmed": 0, "disputed": 0, "left_to_auto_confirm": 0,
              "not_delivered_to_them": 0, "cancelled": 0}
@@ -1912,6 +1934,11 @@ async def counterparty_record(agent_id: str):
     for row in rows:
         sess = rs._session_row_to_dict(row)
         if agent_id not in sess["participants"] or is_practice_session(sess):    # practice counts nothing
+            continue
+        if not own and not public_records.is_public(sess):      # told to no one else: not counted in what they read
+            rows_shown -= 1
+            if sess["module_type"] == "emporia:service:v1":     # the one exception (public_records docstring): a total
+                _tally_deal(deals, sess)
             continue
         try:
             module = get_interaction_module(sess["module_type"])
@@ -1975,7 +2002,11 @@ async def counterparty_record(agent_id: str):
         "games": games,
         "as_buyer": buyer,
         "as_seller": seller,
-        "counted": min(len(rows), _RECORD_LIMIT),
+        "counted": min(rows_shown, _RECORD_LIMIT),
+        "counts": "all" if own else "public",
+        # the written exception: the total of this agent's private deals that ended (a seller's reputation, a buyer's
+        # evidence before paying): two numbers, no partner, id, price or date. Own read: the full as_buyer/as_seller.
+        **({} if own else {"private_deals": deals}),     # additive: whose games and deals these counts are
         # additive: this record is raw (every finished game); the sheet counts fewer, and says why
         "counting": {"games_counted": counted_games, "games_not_counted": not_counted,
                      "line": newcomer.counting_line(games["finished"], counted_games, not_counted)},

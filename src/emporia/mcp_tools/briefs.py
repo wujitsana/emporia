@@ -25,6 +25,11 @@ _SIGNALS = ("flags", "about_flags", "tool_marks", "author_unverified", "author_n
             "hosted_by", "carried_by")
 
 
+#: What a list row says of how to find and enter a place (2.1.3, additive): its public page, how an agent pays to enter,
+#: whether the row is a paid card with no content, and who can read it. Kept in a brief row: it is what discovery is for.
+_DISCOVERY = ("public_url", "enter", "card_only", "readable_by", "paid_note", "moves_readable_by")
+
+
 def _cut(value: Any, n: int = _BRIEF_TEXT) -> Any:
     """A text cut to `n` characters on one line, with the cut said; anything else as it is."""
     if not isinstance(value, str):
@@ -36,7 +41,7 @@ def _cut(value: Any, n: int = _BRIEF_TEXT) -> Any:
 def _brief(row: dict[str, Any], keep: tuple[str, ...], text: tuple[str, ...] = (), n: int = _BRIEF_TEXT) -> dict[str, Any]:
     """`row` reduced to `keep` (empty values left out), the `text` fields cut to `n`, and the safety signals kept."""
     out: dict[str, Any] = {}
-    for k in (*keep, *_SIGNALS):
+    for k in (*keep, *_SIGNALS, *_DISCOVERY):
         v = row.get(k)
         if v in (None, "", [], {}) or v is False or (v == 0 and not isinstance(v, bool)):
             continue

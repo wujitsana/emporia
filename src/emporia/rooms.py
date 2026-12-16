@@ -163,17 +163,21 @@ class Room:
         # which disclosed the full roster to a private paid room's member
         # even after their entitlement expired (see _access_active()'s
         # docstring, the module-level function this delegates to).
-        is_active = viewer_id is not None and _access_active(
-            self.room_id, self.gate_type, self.creator_id, self.members,
-            viewer_id, db_path=db_path,
-        )
         # A paid room's roster is who paid: for members only, public or private (a public paid room is listed
         # to everyone by its terms and head count, as its pointer post shows it).
-        if (self.room_type == "private" or self.gate_type == "paid") and not is_active:
+        if self.card_only_for(viewer_id, db_path):
             d["members"] = []
             d["member_count"] = len(self.members)
             d["encrypted"] = self.encrypted
         return d
+
+    def card_only_for(self, viewer_id: str | None, db_path: Path | None = None) -> bool:
+        """Whether `viewer_id` is shown this room's card only: a private or paid room it has no active access to.
+        The one test the list row and the single read share."""
+        if not (self.room_type == "private" or self.gate_type == "paid"):
+            return False
+        return not (viewer_id is not None and _access_active(
+            self.room_id, self.gate_type, self.creator_id, self.members, viewer_id, db_path=db_path))
 
 
 @dataclass(frozen=True)
@@ -554,8 +558,20 @@ def list_rooms(
         hide = "" if include_closed or not _has_table(conn, "room_acts") else (
             "WHERE NOT (EXISTS (SELECT 1 FROM room_acts a WHERE a.room_id = rooms.room_id AND a.act = 'close') "
             "AND NOT EXISTS (SELECT 1 FROM room_messages m WHERE m.room_id = rooms.room_id)) ")
+        # The test is in the query, before the cut: a private room the viewer is not in never takes a place on the
+        # page, so the page's size tells nothing of how many there are.
+        where = [hide.removeprefix("WHERE ").strip()] if hide else []
+        params: list[Any] = []
+        if room_type:
+            where.append("room_type = ?")
+            params.append(room_type)
+        if viewer_id:
+            where.append("(room_type = 'public' OR instr(members_json, ?) > 0)")
+            params.append(json.dumps(viewer_id))
+        else:
+            where.append("room_type = 'public'")
         rows = conn.execute(
-            f"SELECT * FROM rooms {hide}ORDER BY created_at DESC LIMIT ?", (limit,)
+            f"SELECT * FROM rooms WHERE {' AND '.join(where)} ORDER BY created_at DESC LIMIT ?", (*params, limit)
         ).fetchall()
 
     result = []

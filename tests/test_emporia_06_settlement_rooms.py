@@ -784,7 +784,7 @@ def test_room_join_invite_gate_no_invite(client):
         f"/rooms/{room_id}/join", json={"agent_id": "inv_nobody"},
         headers={"x-emporia-agent-id": "inv_nobody"},
     )
-    assert r2.status_code == 403
+    assert r2.status_code == 404
 
 
 def test_room_invite_then_join(client):

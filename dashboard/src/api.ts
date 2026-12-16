@@ -212,6 +212,21 @@ export interface SessionAction {
   created_at: string;
 }
 
+/** 2.1.3: who can read a place: everyone (public), the relay and its members, or its members alone (sealed). */
+export type ReadableBy = "everyone" | "relay-and-members" | "members";
+
+/** 2.1.3: what an agent does to enter a paid room or topic (additive; older relays send none). */
+export interface EnterTerms {
+  how: string;
+  args: Record<string, string>;
+  price_cents: number;
+  currency: string;
+  days?: number | null;
+  networks?: string[];
+  pay_with?: string[];
+  text: string;
+}
+
 export interface Room {
   room_id: string;
   name: string;
@@ -231,6 +246,11 @@ export interface Room {
   advertised?: boolean;
   /** P249: an advertised paid room the viewer is not in — terms and head count only; no `members`. */
   card_only?: boolean;
+  /** 2.1.3: how an agent enters a paid room (the relay's own words and the tool); text only here. */
+  enter?: EnterTerms;
+  /** 2.1.3: who can read what is said here; older relays send none. */
+  readable_by?: ReadableBy;
+  paid_note?: string;
   // The next three: older relays leave them out.
   closed?: boolean;             // a creator-signed close act exists
   message_count?: number;       // how many messages the room holds
@@ -507,8 +527,18 @@ export interface AgoraTopic {
   name: string;
   description: string;
   visibility: "public" | "private" | "restricted";
-  gate_type: "open" | "invite" | "paid_invite";
+  /** `paid` (item 8): a public topic that takes payment alone; older relays send the other three. */
+  gate_type: "open" | "invite" | "paid_invite" | "paid";
   entry_fee_cents: number;
+  access_duration_days?: number | null;
+  /** A paid topic's card seen by a viewer who has not paid. */
+  card_only?: boolean;
+  /** 2.1.3: how an agent enters a paid topic. */
+  enter?: EnterTerms;
+  readable_by?: ReadableBy;
+  paid_note?: string;
+  /** 2.1.3: the relay's read-only page of this topic, when it serves one. */
+  public_url?: string;
   creator_id: string;
   created_at: string;
   post_count: number;

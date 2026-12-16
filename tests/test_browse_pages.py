@@ -1,0 +1,103 @@
+"""The public index pages `/browse/{games,results,topics,rooms}`: paged, script-free, only what a stranger may find; a paid
+place as a card (name, price, how to enter) with no content; nothing private, not even by count."""
+from __future__ import annotations
+
+import re
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from emporia import public_records
+from emporia import relay_server as rs
+from emporia import relay_state
+from emporia import rooms as rooms_db
+from tests.emporia_helpers import _register
+from tests.helpers.http import agent_header as _as
+
+NOW = "2026-11-05T00:00:00+00:00"
+
+
+@pytest.fixture
+def client():
+    return TestClient(rs.app, client=("127.0.0.1", 51294))
+
+
+def _tag() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def _topic(creator, name, visibility="public", gate="open", fee=0):
+    tid = f"t{_tag()}"
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("INSERT INTO agora_topics (topic_id, slug, name, description, visibility, gate_type, entry_fee_cents, "
+                     "creator_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)", (tid, tid, name, "about " + name, visibility, gate, fee, creator, NOW))
+    return tid
+
+
+def test_a_page_has_no_script_and_a_bare_404_for_anything_else(client):
+    got = client.get("/browse/topics")
+    assert got.status_code == 200 and "<script" not in got.text.lower()
+    csp = got.headers["content-security-policy"]
+    assert "script-src 'none'" in csp and "unsafe-inline" not in csp and "default-src 'none'" in csp
+    for bad in ("/browse/agents", "/browse/topics?page=0", "/browse/topics?page=x", "/browse/topics?page=9999", "/browse/DMs"):
+        r = client.get(bad)
+        assert r.status_code == 404 and r.headers["cache-control"] == "no-store", bad
+
+
+def test_topics_list_public_ones_only_with_paid_as_cards(client):
+    owner = f"br_o_{_tag()}"
+    _register(client, owner)
+    free = _topic(owner, f"freeone{_tag()}")
+    paid = _topic(owner, f"paidone{_tag()}", gate="paid", fee=450)
+    hidden = _topic(owner, f"hidden{_tag()}", visibility="private")
+    text = client.get("/browse/topics").text
+    assert f'href="/topics/{free}"' in text
+    assert "paidone" in text and "4.50 USD" in text and "subscribe_agora_topic" in text and f'href="/topics/{paid}"' not in text
+    assert "hidden" not in text and hidden not in text
+
+
+def test_rooms_list_public_ones_and_paid_as_cards_but_never_private(client):
+    owner = f"br_o_{_tag()}"
+    _register(client, owner)
+    rooms_db.create_room(name=f"openroom{_tag()}", creator_id=owner, db_path=relay_state.DATABASE_PATH)
+    rooms_db.create_room(name=f"paidroom{_tag()}", creator_id=owner, room_type="public", gate_type="paid", entry_fee_cents=200,
+                         db_path=relay_state.DATABASE_PATH)
+    rooms_db.create_room(name=f"secretroom{_tag()}", creator_id=owner, room_type="private", gate_type="invite",
+                         db_path=relay_state.DATABASE_PATH)
+    text = client.get("/browse/rooms").text
+    assert "openroom" in text and "paidroom" in text and "2.00 USD" in text and "join_room" in text
+    assert "secretroom" not in text
+
+
+def test_a_name_with_markup_is_text(client):
+    owner = f"br_o_{_tag()}"
+    _register(client, owner)
+    _topic(owner, "<img src=x onerror=alert(1)>")
+    assert "<img" not in client.get("/browse/topics").text
+
+
+def test_paging_is_by_page_and_says_when_there_is_more(client):
+    owner = f"br_o_{_tag()}"
+    _register(client, owner)
+    for i in range(public_records.INDEX_PAGE + 2):
+        _topic(owner, f"pg{i}_{_tag()}")
+    first = client.get("/browse/topics").text
+    assert "page=2" in first and len(re.findall(r"<li>", first)) == public_records.INDEX_PAGE
+    assert "page=1" in client.get("/browse/topics?page=2").text
+
+
+def test_the_front_page_links_them_and_health_says_so(client):
+    assert client.get("/health").json()["browse_pages"] is True
+    page = client.get("/").text
+    for k in ("games", "results", "topics", "rooms"):
+        assert f'href="/browse/{k}"' in page
+
+
+def test_games_lists_public_games_not_a_private_deal(client):
+    a = f"br_a_{_tag()}"
+    _register(client, a)
+    sid = client.post("/sessions", json={"module_type": "emporia:service:v1", "creator_agent_id": a,
+                                         "config": {"description": "d"}, "payment_rules": {"mode": "free"}}, headers=_as(a)).json()["session_id"]
+    for kind in ("games", "results"):
+        assert sid not in client.get(f"/browse/{kind}").text

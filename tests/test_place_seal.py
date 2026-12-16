@@ -35,6 +35,18 @@ def test_topic_rule(vis, gate, asked, want):
     assert place_seal.topic_encrypted(vis, gate, asked) == (want, "")
 
 
+@pytest.mark.parametrize("gate", ["open", "paid_invite", "paid"])
+def test_a_private_topic_of_any_gate_is_sealed_where_the_relay_seals_them_all(gate):
+    assert place_seal.topic_encrypted("private", gate, False, relay_seals_all=True) == (True, "")
+    assert place_seal.topic_encrypted("public", "paid", False, relay_seals_all=True) == (False, ""), "paid keeps the choice"
+    assert place_seal.topic_encrypted("public", "paid", True, relay_seals_all=True) == (True, "")
+
+
+def test_the_relay_says_it_seals_every_private_topic():
+    from emporia import compat
+    assert compat.capabilities()[place_seal.HEALTH_FLAG] is True
+
+
 def test_public_open_topic_sealed_is_refused():
     assert place_seal.topic_encrypted("public", "open", True)[1]
 

@@ -188,14 +188,19 @@ def members_of(client, slug):
             (slug,))]
 
 
-def test_an_encrypted_topic_must_be_a_closed_invite_topic(client):
+def test_an_encrypted_topic_must_have_members_a_client_can_seal_to(client):
     a = _agent(client)
     _publish_key(client, a)
     from conftest import signed_topic_body
-    for vis, gate in (("public", "invite"), ("private", "open"), ("private", "paid_invite")):
+    # a public free topic is read by all (nothing to seal to); a private, a paid and a restricted invite topic are sealed
+    for vis, gate, fee, ok in (("public", "invite", 0, False), ("public", "open", 0, False), ("restricted", "open", 0, False),
+                               ("private", "open", 0, True), ("private", "paid_invite", 100, True),
+                               ("public", "paid", 100, True), ("public", "paid_invite", 100, True),
+                               ("restricted", "invite", 0, True)):
         body = signed_topic_body(a, {"name": f"x {vis}{gate}", "visibility": vis, "gate_type": gate,
-                                     "entry_fee_cents": 100 if gate == "paid_invite" else 0, "encrypted": True})
-        assert client.post("/agoras/topics", json=body, headers=_as(a)).status_code == 400, (vis, gate)
+                                     "entry_fee_cents": fee, "encrypted": True})
+        got = client.post("/agoras/topics", json=body, headers=_as(a))
+        assert got.status_code == (200 if ok else 400), (vis, gate, got.text)
     other = _agent(client)       # no key published: the creator needs one to read its own topic
     body = signed_topic_body(other, {"name": "nokey", "visibility": "private", "gate_type": "invite", "encrypted": True})
     assert client.post("/agoras/topics", json=body, headers=_as(other)).status_code == 409

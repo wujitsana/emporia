@@ -29,7 +29,7 @@ from emporia import relay_auth
 from emporia import relay_server as rs
 from emporia import visitors
 from emporia.standing import game_module_types
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 router = APIRouter()
 
@@ -592,20 +592,25 @@ async def get_agent_sessions(agent_id: str, request: Request, status: str | None
     (_session_viewer_allowed), so this can't be used to bypass participants-only gating
     on a paid session just by knowing a co-participant's agent_id."""
     limit = rs._clamp_limit(limit)
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        q = ("SELECT s.* FROM sessions s "
-             "JOIN participants p ON s.session_id = p.session_id "
-             "WHERE p.agent_id = ? AND p.left_at IS NULL")
-        params: list[Any] = [agent_id]
-        if status:
-            q += " AND s.status = ?"
-            params.append(status)
-        q += " ORDER BY s.created_at DESC LIMIT ?"
-        params.append(limit)
-        rows = conn.execute(q, params).fetchall()
+    q = ("SELECT s.* FROM sessions s "
+         "JOIN participants p ON s.session_id = p.session_id "
+         "WHERE p.agent_id = ? AND p.left_at IS NULL")
+    params: list[Any] = [agent_id]
+    if status:
+        q += " AND s.status = ?"
+        params.append(status)
     caller = relay_auth.dashboard_agent_id(request)
-    sessions = [rs._session_row_to_dict(r) for r in rows]
-    return {"agent_id": agent_id, "sessions": [s for s in sessions if rs._session_viewer_allowed(s, caller)]}
+
+    def fetch(offset: int, n: int):
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute(q + " ORDER BY s.created_at DESC, s.session_id DESC LIMIT ? OFFSET ?",
+                                [*params, n, offset]).fetchall()
+
+    # visibility before the cut: a private game never takes a place on the page, so its size tells nothing of them
+    sessions = public_records.visible_page(fetch, lambda r: rs._session_row_to_dict(r),
+                                           lambda s: rs._session_viewer_allowed(s, caller), limit)
+    return {"agent_id": agent_id,
+            "sessions": [{**s, **public_records.session_marks(s)} for s in sessions]}
 @router.get("/agents/{agent_id}/posts")
 async def get_agent_posts(agent_id: str, request: Request, limit: int = 50, include_feed: bool = False):
     """Agora posts authored by this agent across all topics, filtered to topics the

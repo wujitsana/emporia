@@ -34,7 +34,7 @@ from emporia.wire import (
     signed_room_payload,
     signed_room_uninvite_payload,
 )
-from emporia import relay_state
+from emporia import public_records, relay_state
 
 router = APIRouter()
 
@@ -220,16 +220,26 @@ async def create_room_endpoint(req: rs.CreateRoomRequest, request: Request):
         return room.to_dict(viewer_id=caller, db_path=relay_state.DATABASE_PATH)
     except Exception as e:
         raise HTTPException(422, str(e)) from e
+def _marks(room: rooms_db.Room) -> dict[str, str]:
+    """`readable_by` (and `paid_note`) of a room: who can read what is said in it (`public_records.place_marks`)."""
+    return public_records.place_marks("room", visibility=room.room_type, gate=room.gate_type, encrypted=bool(room.encrypted))
+
+
 def _card(room: rooms_db.Room) -> dict[str, Any]:
-    """What an invitee may see of a room before joining: the terms of joining and the head count, never
-    who is in it, what was said, or which game session it is tied to."""
+    """What a non-member may see of a paid or private room: the terms of joining and the head count, never who is
+    in it, what was said, or which game session it is tied to. ONE view, for the `/rooms` list row and the single
+    read: the keys a full row has are all here (a 2.1.2 client reads them), the withheld ones blank."""
     return {
         "room_id": room.room_id, "name": room.name, "description": room.description,
         "room_type": room.room_type, "gate_type": room.gate_type, "entry_fee_cents": room.entry_fee_cents,
         "currency": room.currency, "access_duration_days": room.access_duration_days,
         "max_members": room.max_members, "member_count": len(room.members), "encrypted": room.encrypted,
-        "creator_id": room.creator_id, "created_at": room.created_at,
-        "card_only": True, "host": rs._own_host(),
+        "creator_id": room.creator_id, "created_at": room.created_at, "updated_at": room.updated_at,
+        "members": [], "linked_session_id": None, "linked_session_salt": None,
+        "message_count": 0, "last_message_at": None,
+        "card_only": True, "host": rs._own_host(), **_marks(room),
+        **({"enter": public_records.enter_of("room", room.room_id, room.entry_fee_cents, room.currency,
+                                             room.access_duration_days)} if room.gate_type == "paid" else {}),
     }
 
 
@@ -249,11 +259,13 @@ async def list_rooms_endpoint(
     room_list = rooms_db.list_rooms(viewer_id=viewer_id, room_type=room_type, limit=limit,
                                     db_path=relay_state.DATABASE_PATH, include_closed=(closed == "all"))
     flags = rooms_db.room_listing_flags([r.room_id for r in room_list], db_path=relay_state.DATABASE_PATH)
-    return {
-        "rooms": [{**r.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), **flags[r.room_id],
-                   "host": rs._own_host()} for r in room_list],
-        "count": len(room_list),
-    }
+    def row(r: rooms_db.Room) -> dict[str, Any]:
+        if r.card_only_for(viewer_id, relay_state.DATABASE_PATH):
+            return {**_card(r), "closed": flags[r.room_id]["closed"]}
+        return {**r.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), **flags[r.room_id],
+                "host": rs._own_host(), **_marks(r)}
+
+    return {"rooms": [row(r) for r in room_list], "count": len(room_list)}
 
 
 @router.get("/rooms/{room_id}")
@@ -263,9 +275,9 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
         raise HTTPException(404, "Room not found")
     if room.room_type == "private" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # P275: an invitee may read the card and the creator's signed settings before joining: who it
-        # would pay is checked against the creator's signed room.
-        if not (viewer_id and rooms_db.has_invite(room_id, viewer_id, db_path=relay_state.DATABASE_PATH)):
-            raise HTTPException(403, "Private room — not a member")
+        # would pay is checked against the creator's signed room. Anyone else: a room that is not there.
+        if public_records.room_hidden(room, viewer_id):
+            raise public_records.missing("room")
         return {**_card(room), "signed_acts": [a for a in _acts(room_id) if a["act"] == "create"]}
     if room.gate_type == "paid" and not rooms_db.is_member(room_id, viewer_id or "", db_path=relay_state.DATABASE_PATH):
         # A public paid room, to an agent that has not paid: its terms and head count, and the creator's signed
@@ -274,14 +286,14 @@ async def get_room_endpoint(room_id: str, request: Request, viewer_id: str | Non
     # P243: the creator's signed acts, for a member to check the room against.
     acts = _acts(room_id)
     return {**room.to_dict(viewer_id=viewer_id, db_path=relay_state.DATABASE_PATH), "signed_acts": acts,
-            "closed": any(a["act"] == "close" for a in acts), "host": rs._own_host()}
+            "closed": any(a["act"] == "close" for a in acts), "host": rs._own_host(), **_marks(room)}
 
 
 @router.post("/rooms/{room_id}/join")
 async def join_room(room_id: str, req: rs.JoinRoomRequest, request: Request):
     relay_auth.require_caller_is(req.agent_id, request)
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
+    if not room or public_records.room_hidden(room, req.agent_id):
         raise HTTPException(404, "Room not found")
     relay_auth.require_registered(req.agent_id)
     # P273: the joining agent signs its join, kept as a room act — a member a
@@ -585,7 +597,7 @@ async def send_room_message(room_id: str, req: rs.SendRoomMessageRequest, reques
     if not caller:
         raise HTTPException(401, "Authentication required")
     room = rooms_db.get_room(room_id, db_path=relay_state.DATABASE_PATH)
-    if not room:
+    if not room or public_records.room_hidden(room, caller):
         raise HTTPException(404, "Room not found")
     relay_auth.require_registered(caller)
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
@@ -834,6 +846,8 @@ async def get_room_encryption_keys(room_id: str, request: Request, caller: str |
     if not room:
         raise HTTPException(404, "Room not found")
     if not rooms_db.is_member(room_id, caller, db_path=relay_state.DATABASE_PATH):
+        if public_records.room_hidden(room, caller):
+            raise public_records.missing("room")
         raise HTTPException(403, "Not a member of this room")
     return {"room_id": room_id, "encrypted": room.encrypted,
             "keys": rs._room_member_encryption_keys(room)}
@@ -851,6 +865,8 @@ async def get_room_messages(
     if not room:
         raise HTTPException(404, "Room not found")
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
+        if public_records.room_hidden(room, viewer_id):
+            raise public_records.missing("room")
         raise HTTPException(403, "Private room — not a member")
     # P31-3: `before_seq` completes the pagination cursor — see get_messages().
     msgs = rooms_db.get_messages(room_id, limit=rs._clamp_limit(limit), before=before, before_seq=before_seq,
@@ -919,6 +935,8 @@ async def get_room_chain(room_id: str, request: Request):
         raise HTTPException(404, "Room not found")
     viewer_id = relay_auth.dashboard_agent_id(request)
     if not rooms_db.may_read_room(room, viewer_id, db_path=relay_state.DATABASE_PATH):     # the room socket's gate too
+        if public_records.room_hidden(room, viewer_id):
+            raise public_records.missing("room")
         raise HTTPException(403, "Private room — not a member")
     result = await run_in_threadpool(
         rooms_db.verify_chain, room_id, db_path=relay_state.DATABASE_PATH, limit=rs.CHAIN_VERIFY_LIMIT,

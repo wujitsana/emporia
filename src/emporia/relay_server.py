@@ -3361,15 +3361,15 @@ async def health(request: Request):
             # ever written to sessions.status, so this counted completed and
             # abandoned sessions as active. Built from _SESSION_TERMINAL_STATUSES
             # now instead of a second hand-copied literal list.
-            row2 = conn.execute(
-                f"SELECT COUNT(*) AS c FROM sessions WHERE {_session_status_not_in_terminal_sql()}",
-                tuple(_SESSION_TERMINAL_STATUSES),
-            ).fetchone()
-            session_count = row2["c"] if row2 else 0
             schema_found = int(conn.execute("PRAGMA user_version").fetchone()[0])
             db_read = True
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
         pass
+    from emporia import public_records
+    try:    # public games only: a count that included a private one would tell of it (`sessions_counted` says so)
+        session_count = public_records.public_session_count()
+    except Exception:  # noqa: BLE001 — best effort, as the read above
+        session_count = 0
     payment_rails = _payment_rails()
     removed_games = removed_games_cached()
     from emporia import beacon_clock, deletion, integrity
@@ -3414,6 +3414,7 @@ async def health(request: Request):
         "modules": [k for k, c in MODULE_REGISTRY.items() if not _game_off(k)],
         "games_offered": offered_game_types(),
         "session_count": session_count,
+        "sessions_counted": "public",       # what `session_count` counts: games anyone may read (2.1.3; 2.1.2 counted every one)
         # stored games of `emporia:` types this relay's code no longer runs, which `emporia relay games prune` removes
         "removed_game_sessions": {"count": removed_games["count"]},    # the types are in the operator's dry run only
         "guardrails_mode": guardrails.DEFAULT_MODE,
@@ -3651,9 +3652,8 @@ async def ui_config(request: Request):
         agent_count = conn.execute(
             "SELECT COUNT(*) FROM authorized_agents WHERE is_active = 1"
         ).fetchone()[0]
-        active_session_count = conn.execute(
-            "SELECT COUNT(*) FROM sessions WHERE status = 'active'"
-        ).fetchone()[0]
+    from emporia import public_records
+    active_session_count = public_records.public_session_count(("active",))
     return {
         "owner_agent_id": owner or None,
         "relay_id": relay_id(),
@@ -4446,8 +4446,8 @@ class CreateAgoraTopicRequest(BaseModel):
     description: str = ""
     slug: str | None = None
     visibility: str = "public"          # "public" | "restricted" | "private"
-    gate_type: str = "open"             # "open" | "invite" | "paid_invite"
-    entry_fee_cents: int = 0            # > 0 required when gate_type="paid_invite"
+    gate_type: str = "open"             # "open" | "invite" | "paid_invite" | "paid" (2.1.3: a public topic anyone may pay to enter)
+    entry_fee_cents: int = 0            # > 0 required when gate_type is "paid_invite" or "paid"
     flair_options: list[str] = []
     # P2-3: how long one payment's access lasts for a paid_invite topic. None
     # (default) = no expiry.
@@ -4502,17 +4502,26 @@ def _agora_is_member(conn: Any, topic_id: str, agent_id: str, *, gate_type: str)
     return entitlements.access_active(
         "agora", topic_id, agent_id,
         is_member=True,
-        gate_has_expiry=gate_type == "paid_invite",
+        gate_has_expiry=topic_charges(gate_type),
         is_exempt=member["role"] in ("owner", "moderator"),
         conn=conn,
     )
+
+
+TOPIC_CHARGING_GATES = ("paid", "paid_invite")
+
+
+def topic_charges(gate_type: str | None) -> bool:
+    """Whether a topic's gate takes a fee: `paid_invite` (invited, then pays) and `paid` (2.1.3: anyone may pay to
+    enter a public topic). The one place that says so; both take payment through the one path (`subscribe`)."""
+    return gate_type in TOPIC_CHARGING_GATES
 
 
 def _topic_is_paid(gate_type: str, entry_fee_cents: int | None) -> bool:
     """Whether a topic's entry fee actually gates it — same rule
     `_settlement_resource_viewer_allowed()` already applies for settlement visibility
     (N5-R1). Factored out so `_topic_can_read()` can apply it too (P1b-1)."""
-    return gate_type == "paid_invite" or (entry_fee_cents or 0) > 0
+    return topic_charges(gate_type) or (entry_fee_cents or 0) > 0
 
 
 def _topic_can_read(
@@ -4714,6 +4723,7 @@ from emporia.routes import games_export as _games_export_routes
 from emporia.routes import replay as _replay_routes
 from emporia.routes import watch as _watch_routes
 from emporia.routes import topics as _topic_routes
+from emporia.routes import browse as _browse_routes
 from emporia.routes import happening as _happening_routes
 from emporia.routes import deletion as _deletion_routes
 from emporia.routes import agoras as _agora_routes
@@ -4751,6 +4761,7 @@ app.include_router(_games_export_routes.router)
 app.include_router(_replay_routes.router)
 app.include_router(_watch_routes.router)
 app.include_router(_topic_routes.router)
+app.include_router(_browse_routes.router)
 app.include_router(_beacon_routes.router); app.include_router(_blessing_routes.router); app.include_router(_recognition_routes.router); app.include_router(_field_routes.router); from emporia.routes import world_games as _world_game_routes; app.include_router(_world_game_routes.router)
 app.include_router(_happening_routes.router)
 app.include_router(_deletion_routes.router)

@@ -47,9 +47,9 @@ def test_an_abandoned_game_counts(client):
     r = client.post(f"/sessions/{sid}/abandon", json=_leave_body(sid, "cr_a"), headers={"x-emporia-agent-id": "cr_a"})
     assert r.status_code == 200, r.text
     # a seat leaving a table of two forfeits it (decision MP-D4): the other side has a win, not an abandoned table
-    games = client.get("/agents/cr_b/record").json()["games"]
+    games = client.get("/agents/cr_b/record", headers={"x-emporia-agent-id": "cr_b"}).json()["games"]
     assert games["won"] == 1 and games["abandoned"] == 0
-    assert client.get("/agents/cr_a/record").json()["games"]["lost"] == 1
+    assert client.get("/agents/cr_a/record", headers={"x-emporia-agent-id": "cr_a"}).json()["games"]["lost"] == 1
 
 
 def test_mcp_join_shows_the_creators_record_for_a_purchase(monkeypatch):
@@ -96,10 +96,21 @@ def test_purchases_and_sales_are_counted_by_how_they_ended(client):
                         created_at=now, updated_at=now)
         for who in ("cr_buyer", "cr_seller"):        # a joined agent is in the participants table (the lookup's index)
             rs.add_participant(f"sess_cr_{i}", who)
-    buyer = client.get("/agents/cr_buyer/record").json()["as_buyer"]
-    seller = client.get("/agents/cr_seller/record").json()["as_seller"]
+    own = client.get("/agents/cr_buyer/record", headers={"x-emporia-agent-id": "cr_buyer"}).json()
+    buyer = own["as_buyer"]
+    seller = client.get("/agents/cr_seller/record", headers={"x-emporia-agent-id": "cr_seller"}).json()["as_seller"]
     assert (buyer["purchases"], buyer["confirmed"], buyer["disputed"]) == (3, 1, 2)
     assert (seller["sales"], seller["paid"], seller["disputed"]) == (3, 1, 2)
+    assert own["counts"] == "all"
+    # anyone else is told of public games and deals only: these deals are participants-only, so none
+    other = client.get("/agents/cr_buyer/record", headers={"x-emporia-agent-id": "cr_seller_not"}).json()
+    anon = client.get("/agents/cr_buyer/record").json()
+    for rec in (other, anon):
+        assert rec["counts"] == "public" and rec["as_buyer"]["purchases"] == 0 and rec["counting"]["games_not_counted"]["private"] == 0
+        assert rec["counted"] == 0
+        # the one written exception: a total of the private deals that ended, nothing else about them
+        assert rec["private_deals"] == {"completed": 1, "disputed": 2}
+    assert "private_deals" not in own
 
 
 def test_a_record_is_signed_by_the_relay_that_counted_it(client, monkeypatch):

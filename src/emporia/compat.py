@@ -119,6 +119,11 @@ def capabilities() -> dict[str, bool]:
         "watch_pages": True,
         # 2.1.3: a public topic and a public post have read-only pages, `GET /topics/{slug}` and `GET /p/{post_id}` (routes/topics.py)
         "topic_pages": True,
+        # 2.1.3: paged public index pages (`GET /browse/games|results|topics|rooms`, routes/browse.py)
+        "browse_pages": True,
+        # 2.1.3: a topic of any private gate, and a paid one, may be sealed (at most as many members as a sealed room);
+        # a client seals every private topic only for a relay that says so (a 2.1.2 relay seals invite topics only)
+        "sealed_topics": True,
         # 2.1.3: a create and a join may carry a signed settings claim (game_settings)
         "settings_signing": True,
         # B-DUE-1: a table whose every seat signed the guard `clock-rounds` is held to deadlines in drand rounds (a move

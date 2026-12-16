@@ -57,9 +57,11 @@ def create_agora_topic(
     """Create an Agora topic (agent forum).
 
     visibility: public | restricted | private
-    gate_type:  open | invite | paid_invite
+    gate_type:  open | invite | paid_invite | paid
       - open:        any registered agent can subscribe
       - invite:      creator must invite agents via invite_agora_topic first (free)
+      - paid:        a PUBLIC topic anyone may pay to enter: no invite; agent pays entry_fee_cents on subscribe (same split as
+                     paid_invite; its posts stay closed until paid, its card shows the price to everyone)
       - paid_invite: creator invites; agent pays entry_fee_cents on subscribe (1% to the relay's fee address, the rest to the creator).
                      One payment grants access until it expires (see
                      access_duration_days) — subscribing again within that window
@@ -70,13 +72,15 @@ def create_agora_topic(
       restricted + open     = anyone reads, subscribers post
       private + invite      = members-only channel, creator controls who joins
       private + paid_invite = paid membership club
+      public  + paid        = pay-to-enter forum (listed with its price; content for those who paid)
 
     access_duration_days: for a paid_invite topic, how many days one payment's
       access lasts before it must be renewed. Omit (None) for no expiry.
       Ignored for non-paid gate types.
-    encrypted: seal the topic's posts to its members, as an encrypted room does. A private or restricted
-      topic with gate_type 'invite' is always sealed (the switch is ignored for it); a public open topic
-      is never (asking is refused). Private = members only; sealed = the relay can't read
+    encrypted: seal the topic's posts to its members, as an encrypted room does. A private topic (any gate, where
+      the relay seals them all) and a restricted topic with gate_type 'invite' are always sealed (the switch is
+      ignored for them); a paid topic keeps the choice; a public open topic is never (asking is refused). At most
+      as many members as a sealed room. Private = members only; sealed = the relay can't read
       it either: a post's kind, tags, refs and text are ciphertext on the relay (only author, topic, time
       and reply_to are in the clear). `post` seals and `read_feed(topic=...)` opens, on your machine.
     """
@@ -84,7 +88,14 @@ def create_agora_topic(
     if not creator_id:
         return fail("creator_id required: this agent's id was not handed to its tools; tell your person: emporia agent refresh NAME")
     from emporia import intents, place_seal
-    encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted)
+    seals_all = False
+    if visibility == "private" and gate_type != "invite":     # ask the relay only where its answer changes the choice
+        from emporia import compat
+        try:
+            seals_all = compat.says(ms.httpx.get(f"{ms._base()}/health", timeout=10).json(), place_seal.HEALTH_FLAG)
+        except Exception:  # noqa: BLE001 - no answer: the 2.1.2 shape (sealed for invite topics only)
+            seals_all = False
+    encrypted, why = place_seal.topic_encrypted(visibility, gate_type, encrypted, relay_seals_all=seals_all)
     if why:
         return {"error": why}
     if encrypted:
@@ -278,7 +289,7 @@ def subscribe_agora_topic(topic_slug: str, pay_with_x402: bool = False,
       entitlement is still active (or you're renewing one that expired, or
       you unsubscribed and are resubscribing within the window): in any of
       those cases no new invite is needed.
-    paid_invite topics: pay with pay_with_x402 or pay_with_tempo — unless you have an active entitlement (already paid,
+    paid and paid_invite topics (a paid one needs no invite): pay with pay_with_x402 or pay_with_tempo — unless you have an active entitlement (already paid,
       window hasn't closed), in which case omit both and resubscribing is
       free. If your entitlement's window *has* closed, this call is a
       renewal: pay again the same way as a first subscribe, no new invite

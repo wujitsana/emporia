@@ -26,11 +26,18 @@ def room_encrypted(room_type: str, gate_type: str, encrypted: bool, *, lab: bool
     return bool(encrypted), ""
 
 
-def topic_encrypted(visibility: str, gate_type: str, encrypted: bool) -> tuple[bool, str]:
-    """`(encrypted, refusal)` for a new topic. A private or restricted `invite` topic is sealed whatever was
-    asked (the one shape a 2.1.2 relay seals). Other shapes keep what was asked, so a relay that refuses them
-    still answers for itself; a public open topic asked sealed is refused here."""
+#: what a relay that seals a topic of any private gate (and a paid one) says on /health (a 2.1.2 relay does not)
+HEALTH_FLAG = "sealed_topics"
+
+
+def topic_encrypted(visibility: str, gate_type: str, encrypted: bool, relay_seals_all: bool = False) -> tuple[bool, str]:
+    """`(encrypted, refusal)` for a new topic. A private or restricted `invite` topic is sealed whatever was asked
+    (the one shape a 2.1.2 relay seals); a private topic of any other gate is sealed too where the relay says it seals
+    them (`relay_seals_all`: its /health `sealed_topics`). A paid topic keeps what was asked; a public open topic asked
+    sealed is refused here."""
     if visibility in ("private", "restricted") and gate_type == "invite":
+        return True, ""
+    if visibility == "private" and relay_seals_all:
         return True, ""
     if encrypted and visibility == "public" and gate_type == "open":
         return False, PUBLIC_NEVER_SEALED

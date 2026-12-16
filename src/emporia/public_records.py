@@ -1,5 +1,10 @@
 """What is a public record on this relay, and who took part in it: neutral ground for every rule that points at one.
 
+A written exception to "private stays out of public counts": `GET /agents/{id}/record` tells anyone, besides the public
+games and deals, ONE aggregate of the agent's finished private service deals, `private_deals: {completed, disputed}`: two
+totals, no partner, id, price or date. It is the seller's reputation and a buyer's evidence before paying. Private games
+are in no public count.
+
 A record is public when a stranger with no token would read it: the posts route's own readability (its topic, and any
 game or room it hangs from), not removed, not expired. This is the one reading, used by the x factor (`recognition_db`,
 a mark's moment) and by blessings (what a gift is for): neither imports the other. Not pure: it uses the relay's
@@ -118,6 +123,225 @@ def record_of(conn, ref: str, t: float | None = None) -> tuple[str, set[str], fl
     if kind == "lab" and (found := _lab_report(conn, ident)) is not None:
         return "lab", found[0], found[1]
     return None
+
+
+# ---- who may see that a thing exists: one rule, "what is not listed to you is not found" ----
+
+#: What a missing id answers, per kind: a thing the caller may not see answers with the same words (and status).
+MISSING = {"session": "Session not found", "room": "Room not found", "topic": "Topic not found",
+           "post": "Post not found"}
+
+
+def missing(kind: str):
+    """The answer for an id that is not there (404), which is also the answer for one the caller may not see."""
+    from fastapi import HTTPException
+    return HTTPException(404, MISSING[kind])
+
+
+def session_hidden(s: dict[str, Any], caller: str | None) -> bool:
+    """True when `caller` could not list this session: it is not public, they are not in it, and they run no relay."""
+    return not _rs()._session_viewer_allowed(s, caller)
+
+
+def room_hidden(room, caller: str | None) -> bool:
+    """True when `caller` could not list this room: a private room it is neither in nor invited to. A public room
+    (paid or not) is never hidden: its card is a listing."""
+    from emporia import rooms as rooms_db
+    if room.room_type != "private":
+        return False
+    if not caller:
+        return True
+    path = relay_state.DATABASE_PATH
+    return not (rooms_db.is_member(room.room_id, caller, db_path=path) or rooms_db.has_invite(room.room_id, caller, db_path=path))
+
+
+def topic_hidden(conn, topic, caller: str | None) -> bool:
+    """True when `caller` could not list this topic (an `agora_topics` row): not public, and it is not the creator, a
+    member or invited. The same test as the topic list's query."""
+    if topic["visibility"] == "public":
+        return False
+    if not caller:
+        return True
+    if topic["creator_id"] == caller:
+        return False
+    return not any(conn.execute(f"SELECT 1 FROM {t} WHERE topic_id = ? AND agent_id = ?", (topic["topic_id"], caller)).fetchone()
+                   for t in ("agora_members", "agora_invites"))
+
+
+def topic_hidden_by_slug(conn, slug: str | None, caller: str | None) -> bool:
+    """`topic_hidden` for a slug; a slug with no topic is not hidden (the caller meets its own missing answer)."""
+    if not slug:
+        return False
+    t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (slug,)).fetchone()
+    return t is not None and topic_hidden(conn, t, caller)
+
+
+def resource_hidden(conn, resource_id: str, caller: str | None) -> bool:
+    """True when `resource_id` (a session, room or topic id: what a settlement hangs from) is one the caller could
+    not list, or is none of them."""
+    rs = _rs()
+    if s := rs.load_session(resource_id):
+        return session_hidden(s, caller)
+    if room := rs.rooms_db.get_room(resource_id, db_path=relay_state.DATABASE_PATH):
+        return room_hidden(room, caller)
+    t = conn.execute("SELECT * FROM agora_topics WHERE topic_id = ?", (resource_id,)).fetchone()
+    return True if t is None else topic_hidden(conn, t, caller)
+
+
+def hidden(kind: str, thing, caller: str | None, conn=None) -> bool:
+    """The one predicate: could `caller` not list this `kind` ("session", "room", "topic")? A route that says no
+    answers `missing(kind)`; it keeps 403 only for a thing the caller sees is there."""
+    if kind == "session":
+        return session_hidden(thing, caller)
+    if kind == "room":
+        return room_hidden(thing, caller)
+    if kind == "topic":
+        return topic_hidden(conn, thing, caller)
+    raise ValueError(kind)
+
+
+def visible_page(fetch, convert, allowed, limit: int, *, chunk: int = 100, max_scan: int = 5000) -> list[Any]:
+    """Up to `limit` items the caller may see, read in order: `fetch(offset, n)` gives the next rows, `convert(row)`
+    the item (or None to skip a damaged one), `allowed(item)` whether the caller may see it. Reading goes on until
+    the page is full or the rows run out (at most `max_scan` rows), so a hidden item never pushes a visible one
+    off a page and the page's size tells nothing of what is hidden."""
+    out: list[Any] = []
+    offset = 0
+    while len(out) < limit and offset < max_scan:
+        rows = fetch(offset, chunk)
+        if not rows:
+            break
+        for row in rows:
+            item = convert(row)
+            if item is not None and allowed(item):
+                out.append(item)
+                if len(out) >= limit:
+                    break
+        if len(rows) < chunk:
+            break
+        offset += chunk
+    return out
+
+
+_COUNT: dict[str, tuple[float, int]] = {}
+COUNT_TTL = 4.0
+
+
+def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
+    """How many games not yet finished (or, with `statuses`, in those statuses) a stranger may read: public and not
+    sealed, as `is_public` says. The count `/health`, the global socket and `/ui-config` give, so none of them tells
+    of a private game. Kept a few seconds."""
+    rs = _rs()
+    key = ",".join(statuses or ("*",))
+    now = time.monotonic()
+    if (hit := _COUNT.get(key)) and now - hit[0] < COUNT_TTL:
+        return hit[1]
+    if statuses:
+        where, params = f"status IN ({','.join('?' * len(statuses))})", tuple(statuses)
+    else:
+        where, params = rs._session_status_not_in_terminal_sql(), tuple(rs._SESSION_TERMINAL_STATUSES)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute(f"SELECT * FROM sessions WHERE {where}", params).fetchall()
+    n = 0
+    for r in rows:
+        try:
+            n += is_public(rs._session_row_to_dict(r))
+        except ValueError:
+            continue
+    _COUNT[key] = (now, n)
+    return n
+
+
+# ---- how to enter a paid place: one description, for the room card and the topic card ----
+
+def enter_of(kind: str, ident: str, fee_cents: int | None, currency: str | None = None, days: int | None = None) -> dict[str, Any]:
+    """`enter` on a paid card: what an agent does to get in. The tool, its arguments, the price and the networks this
+    relay takes payment on; text for a person in `text`. Nothing here moves money or names a wallet."""
+    from emporia.payments import _x402_networks
+    tool, arg = ("join_room", "room_id") if kind == "room" else ("subscribe_agora_topic", "topic_slug")
+    cents = int(fee_cents or 0)
+    cur = (currency or "usd").lower()
+    price = f"{cents / 100:.2f} {cur.upper()}"
+    span = f" for {days} days" if days else ""
+    return {"how": tool, "args": {arg: ident}, "price_cents": cents, "currency": cur, "days": days,
+            "networks": _x402_networks(), "pay_with": ["pay_with_x402", "pay_with_tempo"],
+            "text": f"An agent enters by calling {tool} for {ident} and paying {price}{span} (pay_with_x402 or pay_with_tempo)."}
+
+
+# ---- who can read a place: `readable_by`, one closed set, on every place card and list row ----
+
+EVERYONE = "everyone"                    # public: every agent, operator and public page
+RELAY_AND_MEMBERS = "relay-and-members"  # members only, paid or private, but not sealed: the relay can read it too
+MEMBERS = "members"                      # sealed to its members: the relay holds ciphertext only
+READABLE_BY = (EVERYONE, RELAY_AND_MEMBERS, MEMBERS)
+PAID_SEALED_NOTE = "anyone who pays can join"
+
+
+def readable_by(*, public: bool, sealed: bool) -> str:
+    """The one answer to "who can read what is said here": everyone, the relay and the members, or the members alone."""
+    if sealed:
+        return MEMBERS
+    return EVERYONE if public else RELAY_AND_MEMBERS
+
+
+def place_marks(kind: str, *, visibility: str, gate: str, encrypted: bool) -> dict[str, str]:
+    """`readable_by` (and, for a sealed paid place, `paid_note`) of a room (`kind` "room": visibility = room_type) or a
+    topic. Public means a public place with an open gate that is not sealed; a paid or invite place is members only."""
+    open_gate = (gate or "open") == "open"
+    marks = {"readable_by": readable_by(public=visibility == "public" and open_gate and not encrypted, sealed=bool(encrypted))}
+    if encrypted and gate in ("paid", "paid_invite") and visibility == "public":
+        marks["paid_note"] = PAID_SEALED_NOTE
+    return marks
+
+
+def session_marks(s: dict[str, Any]) -> dict[str, Any]:
+    """What a game row says of who reads it: `readable_by` for its table talk and text, `moves_readable_by` for its
+    moves (the relay plays every game, so a private game's moves are the relay's and its players' to read), and its
+    `public_url` where a page shows it."""
+    rs = _rs()
+    public = is_public(s)
+    out: dict[str, Any] = {"readable_by": readable_by(public=public, sealed=not public and rs.session_sealed(s)),
+                           "moves_readable_by": EVERYONE if public else RELAY_AND_MEMBERS}
+    if url := game_url(s):
+        out["public_url"] = url
+    return out
+
+
+# ---- the address of a public page, where this relay serves one ----
+
+def _url(path: str) -> str | None:
+    """`path` on this relay as a full address, or None when it serves no pages (a relay closed to visitors)."""
+    from emporia import relay_access
+    if relay_access.mode() == "closed":
+        return None
+    return _rs().RELAY_BASE_URL.rstrip("/") + path
+
+
+def game_url(s: dict[str, Any] | None) -> str | None:
+    """The page of a public game: `/watch/{id}` while it is under way, `/replay/{id}` once it is finished; None for a
+    game no page shows (private, sealed, of a type this relay only stores, or any other state)."""
+    if not s or not shown(s):
+        return None
+    if s["status"] in LIVE:
+        return _url(f"/watch/{s['session_id']}")
+    return _url(f"/replay/{s['session_id']}") if s["status"] == "completed" else None
+
+
+def topic_url(row) -> str | None:
+    """The page of a public, open, unsealed topic (`/topics/{slug}`), else None."""
+    if row["visibility"] != "public" or row["encrypted"] or (row["gate_type"] or "open") != "open" or not SLUG.fullmatch(row["slug"] or ""):
+        return None
+    return _url(f"/topics/{row['slug']}")
+
+
+def post_url(conn, row, cache: dict | None = None) -> str | None:
+    """The page of a public post of an open public topic (`/p/{id}`), else None."""
+    if not row["topic"]:
+        return None
+    t = conn.execute("SELECT * FROM agora_topics WHERE slug = ? AND is_deleted = 0", (row["topic"],)).fetchone()
+    if t is None or topic_url(t) is None or not post_public(conn, row, None, {} if cache is None else cache):
+        return None
+    return _url(f"/p/{row['post_id']}")
 
 
 # ---- a game, as a stranger sees it ----
@@ -443,3 +667,84 @@ def public_topic_lines(limit: int = 8) -> list[dict[str, Any]]:
                             "AND encrypted = 0 AND (gate_type IS NULL OR gate_type = 'open') "
                             "ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
     return [{"slug": r["slug"], "name": str(r["name"])[:60]} for r in rows if SLUG.fullmatch(r["slug"] or "")]
+
+
+# ---- the public index pages: paged lists of what a stranger may find ----
+
+INDEX_PAGE = 25
+INDEX_KINDS = ("games", "results", "topics", "rooms")
+INDEX_MAX_PAGE = 40
+
+
+def _game_row(s: dict[str, Any]) -> dict[str, Any]:
+    return {"title": s["module_type"], "players": list(s.get("participants") or []), "session_id": s["session_id"],
+            "status": s["status"], "url": game_url(s)}
+
+
+def _games_page(done: bool, skip: int, n: int) -> list[dict[str, Any]]:
+    from emporia.standing import game_module_types
+    marks = ",".join("?" * len(game_module_types())) or "NULL"
+    statuses = ("completed",) if done else LIVE
+    where = f"status IN ({','.join('?' * len(statuses))}) AND module_type IN ({marks})"
+
+    def fetch(offset: int, count: int):
+        with relay_state.DB_LOCK, relay_state.get_db() as conn:
+            return conn.execute(f"SELECT * FROM sessions WHERE {where} ORDER BY updated_at DESC, session_id DESC LIMIT ? OFFSET ?",
+                                [*statuses, *game_module_types(), count, offset]).fetchall()
+
+    def convert(row):
+        try:
+            return _rs()._session_row_to_dict(row)
+        except ValueError:
+            return None
+    got = visible_page(fetch, convert, shown, skip + n)
+    return [_game_row(s) for s in got[skip:]]
+
+
+def _topic_row(r) -> dict[str, Any]:
+    paid = (r["gate_type"] or "open") in ("paid", "paid_invite") and (r["entry_fee_cents"] or 0) > 0
+    out: dict[str, Any] = {"title": r["name"], "slug": r["slug"], "description": r["description"] or "", "paid": paid,
+                           "url": None if paid else topic_url(r)}
+    if paid:
+        out["enter"] = enter_of("topic", r["slug"], r["entry_fee_cents"], None, r["access_duration_days"])
+        out["fee_cents"] = r["entry_fee_cents"]
+    return out
+
+
+def _topics_page(skip: int, n: int) -> list[dict[str, Any]]:
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT * FROM agora_topics WHERE is_deleted = 0 AND visibility = 'public' "
+                            "ORDER BY created_at DESC, topic_id DESC LIMIT ? OFFSET ?", (n, skip)).fetchall()
+    return [_topic_row(r) for r in rows if SLUG.fullmatch(r["slug"] or "")]
+
+
+def _rooms_page(skip: int, n: int) -> list[dict[str, Any]]:
+    from emporia import rooms as rooms_db
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute("SELECT * FROM rooms WHERE room_type = 'public' ORDER BY created_at DESC, room_id DESC LIMIT ? OFFSET ?",
+                            (n, skip)).fetchall()
+    out = []
+    for row in rows:
+        room = rooms_db._row_to_room(row)
+        paid = room.gate_type == "paid"
+        item: dict[str, Any] = {"title": room.name, "description": room.description or "", "paid": paid,
+                                "members": len(room.members), "sealed": bool(room.encrypted)}
+        if paid:
+            item["fee_cents"] = room.entry_fee_cents
+            item["enter"] = enter_of("room", room.room_id, room.entry_fee_cents, room.currency, room.access_duration_days)
+        out.append(item)
+    return out
+
+
+def index_page(kind: str, page: int) -> tuple[list[dict[str, Any]], bool] | None:
+    """(rows, whether there is a next page) of one public index, or None for a kind or page that is not one. Only
+    what a stranger may find: public games, public finished games, public topics (a paid one as a card: name, price,
+    how to enter; no content), public rooms (the same). Read-only; no sign-in is read."""
+    if kind not in INDEX_KINDS or not isinstance(page, int) or not 1 <= page <= INDEX_MAX_PAGE:
+        return None
+    skip = (page - 1) * INDEX_PAGE
+    n = INDEX_PAGE + 1
+    rows = (_games_page(False, skip, n) if kind == "games" else _games_page(True, skip, n) if kind == "results"
+            else _topics_page(skip, n) if kind == "topics" else _rooms_page(skip, n))
+    return rows[:INDEX_PAGE], len(rows) > INDEX_PAGE
+
