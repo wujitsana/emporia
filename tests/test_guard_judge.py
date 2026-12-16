@@ -133,3 +133,53 @@ def test_the_secrets_message_names_the_safe_way_and_no_option_that_prints_a_key(
     assert "`hermes status` with no options" in text
     for word in ("--full", "--all", "--deep", "hermes auth"):
         assert word not in text
+
+
+# -- forms the differential found past an argv reading (step 9, round 4): every one is judged, none is allowed in silence --------------
+#: (tool, args, rule ids the answer may carry). Each was allowed by the first build of the resolver and refused by 2.1.2.
+CLOSED_ROWS = [
+    ("terminal", cmd("emporia {rounds,on}"), {"emporia.person_only"}),                      # brace words are two words to the shell
+    ("terminal", cmd("emporia round{s..s} on"), {"emporia.person_only"}),
+    ("terminal", cmd("BROWSER='emporia signer approve 3' python3 -m webbrowser x"), {"emporia.person_only"}),
+    ("terminal", cmd("PS4='$(emporia rounds on)' bash -xc :"), {"emporia.person_only"}),
+    ("terminal", cmd("export PROMPT_COMMAND='emporia house run'"), {"emporia.relay_control"}),
+    ("terminal", cmd("ssh -o LocalCommand='emporia relay host' -o PermitLocalCommand=yes localhost"), {"emporia.person_only"}),
+    ("terminal", cmd("git config pager.log 'emporia signer approve 3'"), {"emporia.person_only"}),
+    ("terminal", cmd("git clone -c core.fsmonitor='emporia house run' . ../y"), {"emporia.relay_control"}),
+    ("terminal", cmd(". /dev/stdin <<< 'emporia rounds on'"), {"emporia.person_only"}),
+    ("terminal", cmd("sed 's/x/emporia rounds on/e' x"), {"emporia.person_only"}),
+    ("terminal", cmd("busybox sh -c 'emporia signer approve 3'"), {"emporia.person_only"}),
+    ("terminal", cmd("perl -e 'exec q(cat ~/.hermes/.env)'"), {"secrets.read"}),
+    ("terminal", cmd("make -f - <<< $'x:\\n\\tcat ~/.hermes/.env'"), {"secrets.read"}),
+    ("terminal", cmd("ps -p 4242 e"), {"keys.read"}),
+    ("execute_code", {"code": "import subprocess\nargs = ['cat', '~/.hermes/.env']\nsubprocess.run(args)"}, {"secrets.read"}),
+    ("execute_code", {"code": "import subprocess\nsubprocess.run(['emporia'] + ['signer', 'approve', '3'])"}, {"emporia.person_only"}),
+    ("execute_code", {"code": "import subprocess\nsubprocess.run(['sh'], input='cat ~/.hermes/.env\\n', text=True)"}, {"secrets.read"}),
+    ("execute_code", {"code": "import os\nx = '/games/on'\nos.system('emporia relay' + x.replace('/', ' '))"}, {"emporia.sensitive"}),
+    ("terminal", cmd("dd if=/x of=${HERMES_HOME:?}/home/.hermes/keys"), {"keys.read"}),
+    ("terminal", cmd("python3 -c \"open(''/r/profiles/a/home/.hermes/keys'', 'w').write('x')\""), {"keys.read"}),
+]
+
+
+@pytest.mark.parametrize(("tool", "args", "rule_ids"), CLOSED_ROWS)
+def test_a_form_past_the_argv_reading_is_still_judged(tool, args, rule_ids):
+    answer = decide(tool, args)
+    assert answer is not None, args
+    assert answer["action"] in ("block", "approve")
+    assert any(verdict.MESSAGES[rule_id] in answer["message"] for rule_id in rule_ids), (args, answer["message"][:80])
+
+
+#: Ordinary work the same readings must leave alone.
+FREE_ROWS = [
+    cmd("find . -name '*.py' -path '*emporia*' | head"),
+    cmd("git log -1 --format='%h %s' | sed 's/^/emporia: /'"),
+    cmd("sed -i \"s/version = \\\"2.1.2\\\"/version = \\\"2.1.3\\\"/\" pyproject.toml"),
+    cmd("ps -u alice"),
+    cmd("ps aux"),
+    cmd("cp x 'my notes file'"),
+]
+
+
+@pytest.mark.parametrize("args", FREE_ROWS)
+def test_ordinary_work_the_same_readings_could_catch_passes(args):
+    assert decide("terminal", args) is None

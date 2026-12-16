@@ -23,6 +23,7 @@ the unread ask. Self-contained apart from its siblings (package module or bare f
 
 from __future__ import annotations
 
+import re as _re
 import unicodedata
 from typing import NamedTuple
 
@@ -67,7 +68,8 @@ _GIT_RUN_KEYS = (".pager", ".editor", ".sshcommand", ".fsmonitor", ".helper", ".
                  ".smudge", ".process", ".cmd", ".command", ".program", ".askpass", ".extcmd", ".hookspath")
 _GIT_ENV_STRINGS = frozenset(("GIT_PAGER", "GIT_EDITOR", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "GIT_SEQUENCE_EDITOR",
                               "GIT_SSH", "PAGER", "EDITOR", "VISUAL", "PROMPT_COMMAND", "BASH_ENV", "ENV", "LESSOPEN", "LESSCLOSE",
-                              "MANPAGER", "SHELL"))
+                              "MANPAGER", "SHELL", "BROWSER", "PS0", "PS1", "PS2", "PS4", "GH_PAGER", "GH_EDITOR", "SSH_ASKPASS",
+                              "SUDO_ASKPASS", "SUDO_EDITOR", "FCEDIT"))
 _GIT_RUNNER_SUBS = {"bisect": ("run",), "submodule": ("foreach",), "rebase": ()}
 
 
@@ -77,6 +79,14 @@ class Redirect(NamedTuple):
     target: sw.Value | None
     ptarget: sw.Value | None       # the same with the known homes (path rules)
     text: str | None               # a here-document's body or a here-string's text (WILD for what the text does not spell)
+
+
+#: Where a path-like token of unparsed code ends (one character class, read in one pass).
+_TOKEN_END = _re.compile(r"[\s'\"(),;=\[\]{}]+")
+
+
+#: `s` and its delimiter just before a command line in a sed script (s,x,CMD,e; s/x/CMD/e): the delimiter closes the command line.
+_SED_SUBST = _re.compile(r"(?:^|[\s;{}'\"])s([,/|#@:!%])[^,/|#@:!%]*\1$")
 
 
 class Call:
@@ -317,6 +327,9 @@ class Resolver:
         for name in names:
             self._run(name, base, scope, depth, local_stdin, data, 0, ())
         self._env_strings(env, depth, scope, origin, data)
+        if len(names) == 1 and names[0] in ("export", "declare", "typeset", "local", "readonly"):       # export PROMPT_COMMAND='...'
+            given = {_assign_name(w): self._assign_value(w, scope) for w in words[1:] if _assign_name(w)}
+            self._env_strings(given, depth, scope, origin, data)
         self._effects(cmd, names, argv, scope, top)
 
     def _assign_value(self, word: sa.Word, scope: Scope) -> sw.Value:
@@ -438,6 +451,11 @@ class Resolver:
     # -- one program
     def _run(self, name: str, base: Call, scope: Scope, depth: int, stdin_text: str | None, data: bool, wrap: int, via: tuple) -> None:
         argv, pargv = base.argv, base.pargv
+        for val in base.env.values():                                  # BROWSER='emporia ...' PS4='$(...)': a value that holds a command line
+            for t in getattr(val, "texts", ()) + getattr(val, "patterns", ()):
+                if len(t) > 3 and (" " in t or "(" in t):
+                    self._embedded_text(t, scope, depth, "embedded", data)
+                    self._path_tokens(t, scope, depth)
         texts = structure(pargv)
         make = lambda kind, a=argv, p=pargv, n=name, v=via: self._call(n, kind, a, p, base, v)  
         if name in scope.funcs:
@@ -477,6 +495,8 @@ class Resolver:
             call = make("plain")
             call.attrs["source"] = True
             self._emit(call)
+            if stdin_text is not None and any(t in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0") for v in argv for t in v.texts):
+                self.read(stdin_text, scope.copy(), depth + 1, "stdin", False)         # . /dev/stdin <<< 'cmd' runs the text
             return
         if name == "ssh":
             self._ssh(name, base, scope, depth, data, via)
@@ -694,6 +714,10 @@ class Resolver:
                 self._unknown_words(call, scope, depth, data)
                 return
             if t in value_opts:
+                if t == "-o" and i + 1 < len(texts) and texts[i + 1] is not None:
+                    key, option = (_re.split(r"[=\s]+", texts[i + 1], maxsplit=1) + [""])[:2]
+                    if key.lower() in ("localcommand", "proxycommand") and option:
+                        self.read(option, scope.copy(), depth + 1, "runner", False)
                 i += 2
             elif t.startswith("-"):
                 i += 1
@@ -746,6 +770,11 @@ class Resolver:
                         strings.append(t.partition("=")[2])
             elif subs and subs[0] in wanted:
                 strings.append(" ".join(t or sw.WILD for t in subs[1:]))
+        for i, t in enumerate(subs):
+            if t == "-c" and i + 1 < len(subs) and subs[i + 1] is not None:                  # git clone -c core.fsmonitor=CMD
+                key, _, value = subs[i + 1].partition("=")
+                if _git_runs(key, value):
+                    strings.append(value[1:] if value.startswith("!") else value)
         for t in subs:
             if t is None:
                 continue
@@ -823,6 +852,8 @@ class Resolver:
         self.reading.python.append(result)
         self.reading.flags |= {f"py-{f}" for f in result.flags}
         if not result.parsed:
+            if origin == "python" and not data:
+                self._path_tokens(code, scope, depth)
             return False
         for r in result.runners:
             if r.kind == "shell" and r.text is not None:
@@ -855,6 +886,13 @@ class Resolver:
                 c.flags.add("fallback")
         return True
 
+    def _path_tokens(self, code: str, scope: Scope, depth: int) -> None:
+        """Code that does not parse as Python runs as nothing, but a reader that differs from the interpreter must not be the way
+        past a path: the path-like tokens of the text (runs of characters with a slash, or a leading tilde) are one call's words."""
+        words = tuple(sw.spelled(t) for t in _TOKEN_END.split(code) if t.strip("/") and ("/" in t or t.startswith("~")))[:64]
+        if words:
+            self._emit(Call("", "plain", words, words, {}, (), self.context, "python", depth + 1, code[:300], tuple(scope.cwd)))
+
     def _python_code(self, value: sw.Value, call: Call, scope: Scope, depth: int, data: bool) -> None:
         if value.known:
             for code in value.texts:
@@ -867,7 +905,15 @@ class Resolver:
 
     # -- unknown programs and the embedded scan
     def _unknown(self, call: Call, scope: Scope, depth: int, stdin_text: str | None, data: bool) -> None:
-        """An unknown program: every suffix that starts with a protected name is a call, every word is scanned."""
+        """An unknown program: every suffix that starts with a protected name is a call, every word is scanned, and the path-like
+        tokens of a word that holds a command line (perl -e 'exec q(cat PATH)') are one call's words."""
+        if call.program and " " in call.program:                 # a command word that is no name (BASH_FUNC_x%%=() { ...; })
+            self._embedded_text(call.program, scope, depth, "embedded", data, call)
+            self._path_tokens(call.program, scope, depth)
+        for v in call.argv:
+            for t in v.texts + v.patterns:
+                if len(t) > 3 and (" " in t or "'" in t or '"' in t):
+                    self._path_tokens(t, scope, depth)
         for i, v in enumerate(call.argv):
             if v.known:
                 for t in v.texts:
@@ -883,6 +929,7 @@ class Resolver:
                 self._embedded_value(v, scope, depth, "embedded", data, call)
         if stdin_text is not None and sw.WILD not in stdin_text:
             self._embedded_text(stdin_text, scope, depth, "stdin", data, call)
+            self._path_tokens(stdin_text, scope, depth)                 # make -f - with a typed recipe that names a path
 
     def _unknown_words(self, call: Call, scope: Scope, depth: int, data: bool) -> None:
         for v in call.argv:
@@ -922,8 +969,8 @@ class Resolver:
         self.candidates += len(found)
         for i, name in found:
             segment, bound = _segment(text, i)
-            if i and text[i - 1] == "," and "," in segment:             # s,x,emporia rounds on,e: the delimiter that opened it closes it
-                segment = segment[:segment.index(",")]
+            if i and text[i - 1] in ",/|#@:!%" and text[i - 1] in segment and _SED_SUBST.search(text[max(0, i - 200):i]):
+                segment = segment[:segment.index(text[i - 1])]          # s/x/emporia rounds on/e: the delimiter that opened it closes it
             self._read_candidate(segment, bound, name, scope, depth, origin, parent)
 
     def _read_candidate(self, segment: str, bound: bool, name: str, scope: Scope, depth: int, origin: str, parent: Call | None) -> None:
@@ -1005,7 +1052,7 @@ def _git_runs(key: str, value: str) -> bool:
     k = key.lower()
     if k.startswith("alias."):
         return value.startswith("!")
-    return k.endswith(_GIT_RUN_KEYS) or k in ("core.pager", "core.editor", "sequence.editor")
+    return k.endswith(_GIT_RUN_KEYS) or k in ("core.pager", "core.editor", "sequence.editor") or k.startswith("pager.")
 
 
 def given_runs(given: list) -> bool:

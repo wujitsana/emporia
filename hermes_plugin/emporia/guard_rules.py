@@ -71,22 +71,40 @@ COPIERS = frozenset(("cp", "rsync", "scp", "install"))
 WRITERS = frozenset(("tee", "mv", "ln", "rm", "unlink", "rmdir", "touch", "truncate", "shred", "mkdir", "chmod", "chown", "dd"))
 
 
+#: The tests of find whose value is a pattern for the names it lists, not a path.
+_FIND_PATTERNS = frozenset(("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-lname", "-ilname"))
+
+
+_FIND_ACTS = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"))
+
+
+def _find_acts(call) -> bool:
+    """Whether a find does something to the files its patterns pick (a listing only names them)."""
+    return any(t in _FIND_ACTS for val in call.pargv for t in val.texts) or any(not val.known for val in call.pargv)
+
+
 def _words(call):
     """(value, mode-override) of every word a call carries: its operands, the value after an option's =, redirect targets."""
     last = max((i for i, val in enumerate(call.pargv) if not any(t.startswith("-") for t in val.texts)), default=-1)
     after_t = False
     for i, val in enumerate(call.pargv):
         override = None
+        if call.program == "find" and i and any(t in _FIND_PATTERNS for t in call.pargv[i - 1].texts) and not _find_acts(call):
+            continue                                   # find -path '*x*': a pattern the names are tested against, not a place read
         if call.program in WRITERS:
             override = "write"
         elif call.program in COPIERS:
             override = "write" if i == last or after_t else "read"
         after_t = call.program in COPIERS and any(t in ("-t", "--target-directory") for t in val.texts)
         yield val, override
-        for text in val.texts:
+        for text in val.texts + val.patterns:
             if "=" in text and (text.startswith("-") or text[:3] in ("of=", "if=")):
                 dd = {"of=": "write", "if=": "read"}.get(text[:3])
-                yield sw.Value("spelled", (text.partition("=")[2],), ()), dd or override
+                rest = text.partition("=")[2]
+                if sw.WILD in rest:                                    # `of=$VAR/...`: the part after the = is an unspelled word
+                    yield sw.Value("unspelled", (), (rest,)), dd or override
+                else:
+                    yield sw.Value("spelled", (rest,), ()), dd or override
     for r in call.redirs:
         if r.ptarget is None:
             continue
@@ -137,6 +155,8 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
             out.append(v.found(BLOCK, "keys.read", shown=shown))
         if gp.expands_key_env(call.shown or ""):
             out.append(v.found(BLOCK, "keys.read", shown=shown))
+        if call.head is not None and call.head.known and any(t.startswith("/proc/") and gp.proc_environ(gp.components(t)) for t in call.head.texts):
+            out.append(v.found(BLOCK, "keys.read", shown=shown))
         if call.head is not None and call.head.known and any("/" in t or t.startswith(("~", ".")) for t in call.head.texts):
             for hit in gp.names(call.head, homes, call.cwd, workdir):          # a program or a script run by its path is read
                 f = _finding(hit.place, hit.how, "read", call, shown)
@@ -165,13 +185,21 @@ def path_rule(calls, homes: dict | None = None, workdir: str = "") -> list:
     return out
 
 
+#: The letters of BSD ps option words (ps aux, ps axe, ps e): an operand made of them that holds `e` lists environments.
+_PS_LETTERS = frozenset("aAxXuvlLjsfeEhHmnNrRtTyYcCwWUV")
+
+
 def _ps_env(call) -> bool:
     """ps e, ps eww, ps auxe: BSD options with an e list every process's environment (ps -e lists processes only)."""
-    for val in call.pargv[:1]:
+    for k, val in enumerate(call.pargv):
         if not val.known:
-            return True
+            if k == 0:
+                return True
+            continue
         for text in val.texts:
-            if text and not text.startswith("-") and "e" in text:
+            if k == 0 and text and not text.startswith("-") and "e" in text:
+                return True
+            if text and not text.startswith("-") and "e" in text and set(text) <= _PS_LETTERS:     # ps -p 4242 e: a BSD option word anywhere
                 return True
     return False
 
@@ -262,6 +290,12 @@ def _argv_words(call, cap: int = 64) -> list:
         out = [row + [o] for row in out for o in options]
         if len(out) > cap:
             return [[(x.text if x.spelled else UNKNOWN) for x in call.pargv]]
+    if any(val.known and len(val.texts) > 1 for val in call.pargv):       # `{rounds,on}` is two words to the shell, not either of them
+        flat: list = []
+        for val in call.pargv:
+            flat.extend(list(val.texts) or [""] if val.known else [UNKNOWN])
+        if flat not in out:
+            out.append(flat)
     return out
 
 

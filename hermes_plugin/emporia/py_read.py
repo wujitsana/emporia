@@ -110,6 +110,7 @@ class _Reader:
         self.out = out
         self.aliases: dict[str, str] = {}
         self.consts: dict[str, str] = {}
+        self.lists: dict[str, list[str]] = {}
         self.assigned: set[str] = set()
 
     # -- string values
@@ -251,19 +252,39 @@ class _Reader:
             return self.path(node, budget)
         if last in ("strip", "lower", "upper", "rstrip", "lstrip", "replace") and isinstance(node.func, ast.Attribute):
             inner = self.value(node.func.value, budget)
-            return None if inner is None else (WILD if WILD in inner else inner)
+            if inner is None:
+                return None
+            if WILD in inner:
+                return WILD
+            args = [self.value(a, budget) for a in node.args]
+            if node.keywords or any(a is None or WILD in a for a in args):
+                return WILD                                          # a method of a string the code builds: the result is not spelled
+            try:
+                return str(getattr(inner, last)(*args))
+            except (TypeError, ValueError):
+                return WILD
         return None
 
-    def strings_list(self, node: ast.AST) -> list[str] | None:
+    def strings_list(self, node: ast.AST, depth: int = 0) -> list[str] | None:
+        """The strings of a list or tuple expression: a literal, a name assigned one list once, a sum of two lists, a starred part."""
+        if depth > 8:
+            return None
         if isinstance(node, (ast.List, ast.Tuple)):
-            out = []
+            out: list[str] = []
             for e in node.elts:
                 if isinstance(e, ast.Starred):
-                    out.append(WILD)
+                    inner = self.strings_list(e.value, depth + 1)
+                    out.extend(inner if inner is not None else [WILD])
                     continue
                 v = self.value(e)
                 out.append(WILD if v is None else v)
             return out
+        if isinstance(node, ast.Name):
+            return self.lists.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self.strings_list(node.left, depth + 1), self.strings_list(node.right, depth + 1)
+            if left is not None and right is not None:
+                return left + right
         return None
 
     # -- the walk
@@ -322,8 +343,13 @@ class _Reader:
             v = self.value(node.value)
             if name in self.assigned:                                  # assigned twice: not a constant
                 self.consts.pop(name, None)
+                self.lists.pop(name, None)
             elif v is not None and WILD not in v:
                 self.consts[name] = v
+            else:
+                listed = self.strings_list(node.value)
+                if listed is not None:
+                    self.lists[name] = listed
             self.assigned.add(name)
         elif isinstance(node, (ast.If, ast.Try, ast.With)):
             for child in ast.iter_child_nodes(node):
@@ -408,6 +434,12 @@ class _Reader:
 
     def _subprocess(self, args: list, shell_kw: ast.keyword | None, node: ast.Call, line: int) -> Runner:
         first = args[0] if args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+        head = (self.strings_list(first) or [""])[0].rsplit("/", 1)[-1] if first is not None else ""
+        for kw in node.keywords:                                           # input= text goes to the program's stdin: a shell reads it
+            if kw.arg == "input" and head in ("sh", "bash", "zsh", "dash", "ksh", "busybox"):
+                typed = self.value(kw.value)
+                if typed is not None:
+                    self.out.runners.append(Runner("shell", typed, (), WILD not in typed, line))
         shell = shell_kw is not None and not (isinstance(shell_kw.value, ast.Constant) and not shell_kw.value.value)
         if first is None:
             self.out.unknown_runner = True

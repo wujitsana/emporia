@@ -42,6 +42,7 @@ def _wrap(value_short: str = "", value_long: str = "", operands: int = 0, assign
 WRAPPERS: dict[str, Row] = {
     "env": _wrap("uCS", "unset chdir split-string argv0", assign=True, string_opts=("-S", "--split-string")),
     "nohup": _wrap(),
+    "busybox": _wrap(),                                 # busybox APPLET args: the applet is the program
     "time": _wrap("fo", "format output"),
     "command": _wrap(),
     "builtin": _wrap(),
@@ -72,7 +73,7 @@ WRAPPERS: dict[str, Row] = {
     "podman": _wrap("uwevaw", "user workdir env volume", sub=("exec", "run")),
     "kubectl": _wrap("nc", "namespace container", sub="exec"),
 }
-SHELLS = frozenset("sh bash zsh dash ksh fish ash csh tcsh busybox".split())
+SHELLS = frozenset("sh bash zsh dash ksh fish ash csh tcsh".split())
 #: Shell options that take a value (the one after them is not the script).
 SHELL_VALUE_OPTS = frozenset(("-o", "+o", "-O", "+O", "--rcfile", "--init-file", "--debugger"))
 PYTHONS = ("python", "python2", "python3", "ipython", "ipython3", "pypy", "pypy3")

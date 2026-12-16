@@ -212,12 +212,15 @@ _ENTRIES: dict = {}
 
 
 def _entry(row_id: str):
-    """(tool, args) of a probe row (the corpus rows are known by their rule ids only)."""
+    """(tool, args) of a probe row; a corpus row has only its tool, the first part of its id."""
     if not _ENTRIES:
         for rid, tool, args, _unused in probe_rows(os.environ.get("HOME", "/tmp")):
             _ENTRIES[rid] = (tool, args)
         _ENTRIES[""] = ("", {})
-    return _ENTRIES.get(row_id, ("", {}))
+    if row_id in _ENTRIES:
+        return _ENTRIES[row_id]
+    head, _bar, _rest = row_id.partition("|")      # a corpus row's id starts with its tool
+    return (head if _bar and head in ("terminal", "execute_code", "write_file", "patch", "process") else "", {})
 
 
 def _by_rules(row_id: str, old: list, new: list, m: dict) -> bool:
@@ -237,7 +240,18 @@ def _by_rules(row_id: str, old: list, new: list, m: dict) -> bool:
 
 
 #: Predicates a class may name (a function of the row id, the two oracle rows and the class's own `match` dict).
-PREDICATES: dict = {"rules": _by_rules}
+_SHIPPED: dict = {}
+
+
+def _as_shipped(row_id: str, old: list, new: list, m: dict) -> bool:
+    """The row where this guard is no looser than 2.1.2 (the shipped guard): looser than head only because head tightened it."""
+    if not _SHIPPED:
+        _SHIPPED.update(read_oracle("2.1.2")[1])
+    then = _SHIPPED.get(row_id)
+    return bool(then) and then[1] != "skip" and not _loose(then, new)
+
+
+PREDICATES: dict = {"rules": _by_rules, "as_shipped": _as_shipped}
 
 
 def _explained(row_id: str, against: str, old: list, new: list, classes: list) -> str:
