@@ -79,11 +79,13 @@ CHARACTER_PATCH = re.compile("(?:" + _patch_header("Update|Add|Delete|Move", "Fi
 CHARACTER_WRITE = re.compile(r">|\btee\b|" + _first(r"\bsed\b") + r"[^\n]*\s-\w*i|\b(?:mv|cp|rm|truncate|dd|install|ln)\b|\bopen\s*\(|\bwrite_text\b|\bwrite_bytes\b|\bpatch\b|\bperl\b|\bsh\b|\bbash\b"
                              r"|\bshutil\b|\bos\.(?:replace|rename)\b|\brename\b|\bcurl\b|\bwget\b|\brsync\b")
 #: The functions behind the person's acts (job marks, forgetting lessons): never called from an agent's code or shell.
-INTERNALS = re.compile(r"\b_change_marks\b|\blessons\.clear\b|\bperson_jobs\b"
-                       # 2.1.3: what the agent chose for itself is locked, put back or rewritten only by the person's command (the dotted
-                       # call, an imported name, an alias: a name and one of the functions within a short reach of each other)
-                       r"|\bself_settings\b[\s\S]{0,200}?\b(?:set_lock|revert|_write|restore)\b"
-                       r"|\bown_jobs\b[\s\S]{0,200}?\b(?:drop|_write)\b|\bgate\s*=\s*(?:False|0|None)\b")
+INTERNALS = re.compile(r"\b_change_marks\b|\blessons\.clear\b|\bperson_jobs\b")
+#: 2.1.3: what the agent chose for itself is locked, put back or rewritten only by the person's command. Read in CODE only (the dotted call, an
+#: imported name, an alias: a name and one of the functions within a short reach of each other), never in a commit message or a search pattern.
+SELF_INTERNALS = re.compile(r"\bself_settings\b[\s\S]{0,200}?\b(?:set_lock|revert|_write|restore)\b"
+                            r"|\bown_jobs\b[\s\S]{0,200}?\b(?:drop|_write)\b")
+#: A call that adds a job with its gate switched off (`add(…, gate=False)`, `gate = 0`, `gate=not True`), in code that names `own_jobs`.
+JOB_GATE_OFF = re.compile(r"\badd\w*\s*\([^)]{0,300}?\bgate\s*=\s*(?:False|0|None|not\b)")
 #: `emporia agent access NAME` options that are the person's, by any prefix argparse would accept (--m, --mar, --u, --c...).
 #: (Tried once a line, as `_shell.first_pair_on_line`: `agent access` on one line at the line's first, or split over a line end.)
 ACCESS_ACTS = re.compile("(?:" + _first(r"\bagent[^\S\n]++access\b") + r"|\bagent[^\S\n]*+\n\s*+access\b)[^\n]*\s--[muc]", re.I)

@@ -124,6 +124,10 @@ MESSAGES = {
         "Emporia: the agent wants a command to write a file whose text spells a command only a person runs "
         "(`emporia rounds on`, `emporia wallet mainnet`, `emporia signer approve`). Writing the text does not run it, but a "
         "later call could run the file. Approve only if you asked for it."),
+    "startup.file": (
+        "Emporia: that writes a file a shell or Hermes's terminal runs when it starts (a login or interactive shell's startup file, a "
+        "system profile folder, Hermes's terminal snapshot). What it holds runs before every later command and can rebind any program. "
+        "Approve only if you asked for it."),
     "cli.glob": (
         "Emporia: that runs an Emporia command with a glob (`*`, `?`, `[...]`) in its words. The shell fills the glob in from the "
         "files in the folder, so what runs is not what the line spells. Spell the words out, or quote them. Approve only if you asked for it."),

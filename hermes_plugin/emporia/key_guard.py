@@ -17,6 +17,7 @@ Self-contained: imports nothing from Emporia (see plugin.yaml).
 from __future__ import annotations
 
 import bisect
+import functools
 import importlib.util as _ilu
 import os
 import re
@@ -263,44 +264,101 @@ _COMMAND_LEAD = _Lead(r"""(?:[\w.~/-]*/)?""")
 _VARIABLE_COMMAND = _Lead(r"""["']?\$\{?\w+\}?["']?""")
 
 
-def _unquoted_glob(tail: str) -> bool:
-    """Whether `tail` (what follows a command word) holds a glob character the shell would expand: a `*`, a `?`, or a `[` that a `]` closes,
-    outside quotes and a backslash. A quoted one (`'what? [draft]'`) is a word of its own."""
+_GLOB_CHARS = "*?"
+
+
+def _unspelled(tail: str, honor_quotes: bool) -> bool:
+    """Whether `tail` (what follows the CLI token, cut at the statement's end) holds a word the text does not spell: a `*`, a `?`, a `[` that
+    a later `]` closes, a `$`, a backquote or `<(`. `honor_quotes` (the token is the statement's command word, so the shell reads the
+    quotes): a glob inside quotes, and anything inside single quotes, is one spelled word. Otherwise (the line is in `eval '…'`, `sh -c`, a
+    string of code, a script another program runs) every character counts, because the inner reader takes the quotes off first.
+    One pass, one `rfind`: linear."""
+    last = tail.rfind("]")
     quote, i, n = "", 0, len(tail)
     while i < n:
         ch = tail[i]
-        if quote:
+        if honor_quotes and quote:
             if ch == quote:
                 quote = ""
             elif ch == "\\" and quote == '"':
                 i += 1
-        elif ch in "'\"":
+            elif quote == '"' and ch in "$`":
+                return True
+        elif honor_quotes and ch in "'\"":
             quote = ch
-        elif ch == "\\":
+        elif ch == "\\" and honor_quotes:
             i += 1
-        elif ch in "*?" or ch == "[" and "]" in tail[i + 1:]:
+        elif ch in "$`" or ch == "<" and tail[i + 1:i + 2] == "(" or ch in _GLOB_CHARS or ch == "[" and i < last:
             return True
         i += 1
     return False
 
 
-#: A statement that runs another command line, given as one quoted word (`script -qc 'emporia round? on' /dev/null`,
-#: `sh -c '…'`) or as its own arguments (`xargs emporia round?`, `nice emporia …`). The other-user runner is spelled in
-#: two parts ("su" "do"), as in key_guard_hermes, so Hermes's install scan reads no use of it in this rule.
-_WRAPPER = re.compile(r"\s*(?:\w+=\S*\s+)*(?:env\s+(?:-\S+\s+(?:\w+\s+)?)*)?(?:\S*/)?(?:script|sh|bash|zsh|dash|ksh|timeout|"
-                      "su" "do" r"|nohup|su|xargs|exec|command|nice|stdbuf|setsid|time|watch)\b")
+def _statement_tail(stmt: str, start: int) -> str:
+    """What follows the CLI token in `stmt`, up to the end of the command it belongs to: a `;`, `&`, `|`, `<` (not `<(`), `>` or a line end
+    outside quotes, or the quote that closes the line the token is inside (`sh -c 'emporia status; ls *.log'`). A redirect's file name and
+    the next command are no words of the CLI."""
+    quote = ""
+    for ch in stmt[:start]:                       # the quote the token stands in
+        if quote and ch == quote:
+            quote = ""
+        elif not quote and ch in "'\"":
+            quote = ch
+    enclosing, inner, out = quote, "", []
+    i, n = start, len(stmt)
+    while i < n:
+        ch = stmt[i]
+        if inner:
+            if ch == inner:
+                inner = ""
+        elif ch == enclosing:
+            break
+        elif ch in "'\"":
+            inner = ch
+        elif ch in ";&|>\n" or ch == "<" and stmt[i + 1:i + 2] != "(":
+            break
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+#: The first word of an Emporia command that is no rule's command word (`post`, `dm`): a word left to the shell after it can only be its argument.
+@functools.cache
+def _rule_words() -> frozenset:
+    return frozenset(w for rules in (_PERSON_ONLY, _SENSITIVE, _RELAY_CONTROLS) for w, _ in rules) | {"agent", "template", "setup"}
+
+
+def _plain_argument_of(tail: str) -> bool:
+    """The first positional word of `tail` is spelled in plain letters and is no rule's command word (`emporia post "$MSG"`)."""
+    for word in tail.split():
+        if word.startswith("-"):
+            continue
+        return bool(re.fullmatch(r"[a-z][a-z0-9_-]*", word)) and word not in _rule_words()
+    return False
 
 
 def _cli_glob(text: str) -> bool:
-    """A statement whose command word is Emporia's CLI and whose arguments hold an unquoted glob: the shell fills in the words (a file named
-    `rounds` makes `round?` that word), so what runs is not what the text spells, whatever the rest of the text says."""
-    if not _EMPORIA_NAMED.search(text):
+    """A statement of `text` (a command, code, a written body) that holds Emporia's CLI token and then a word the text does not spell: what
+    the shell fills in later (a file named `rounds` makes `round?` that word; a variable, a command substitution, a line fed to `sh`) is not
+    what the line says. One rule for every way of running the line: no list of runners, and no wish of the rest of the text. A text that only
+    prints (a commit message, an echo, a search) runs nothing; what it spells is the data-text rule's."""
+    if not _EMPORIA_NAMED.search(text) or _sr.inert_text(text):
         return False
     for stmt in _split_statements(text):
         m = _VARIABLE_CLI.match(stmt) or _EMPORIA_CLI.search(stmt)
-        if m and (_is_command(stmt, m) or _WRAPPER.match(stmt)) and _unquoted_glob(stmt[m.end():]):
+        if not m:
+            continue
+        tail = _statement_tail(stmt, m.end())
+        command = _is_command(stmt, m)
+        if _unspelled(tail, honor_quotes=command) and not (command and _plain_argument_of(tail) and _no_glob(tail)):
             return True
     return False
+
+
+def _no_glob(tail: str) -> bool:
+    """The relief of `_plain_argument_of` is for a variable or a substitution (`emporia post "$MSG"`), never for a glob: a glob in the words of a
+    command that can be a rule's is not a message."""
+    return not any(ch in tail for ch in _GLOB_CHARS)
 
 
 def _is_command(stmt: str, m: re.Match) -> bool:
@@ -485,6 +543,7 @@ BLOCKED = (_verdict.text("keys.read"))
 PERSON_ONLY = (_verdict.text("emporia.person_only"))
 DOC_COMMAND = (_verdict.text("doc.command_write"))
 CLI_GLOB = (_verdict.text("cli.glob"))
+STARTUP_FILE = (_verdict.text("startup.file"))
 HOME_WALK = (_verdict.text("code.home_walk"))
 HOME_RELAY = (_verdict.text("relay.home"))
 _HOME_SETTING = re.compile(r"\bEMPORIA_RELAY_URL\b")
@@ -571,8 +630,97 @@ def _unread_ask(refused: frozenset, args: dict) -> dict | None:
     return _verdict.ask(_verdict.text("guard.unread"), f"emporia-unread-{_verdict.digest_args(args)}")
 
 
-#: A written text that names a Hermes secrets file (`.env`, `auth.json`): read as code by the secrets-file rule before it counts.
-_SECRET_FILE = re.compile(r"\.env\b|auth\.json", re.I)
+#: A written text that reaches a Hermes secrets file (`.env`, `.e??`, `.e*`, `auth.json`, `auth.*`) or archives or copies the whole Hermes home:
+#: read as code by the secrets-file and keys rules before it counts. (A prefilter only: the rules themselves decide.)
+_SECRET_FILE = re.compile(r"\.env\b|\.e[?*\[]|auth\.(?:json|[?*\[])|"
+                          r"\.hermes/?(?=[\s'\"]|$)|\b(?:tar|zip|rsync|scp|cp|copytree|make_archive|7z)\b[^\n]{0,120}\.hermes|\.hermes[^\n]{0,120}\b(?:tar|zip|rsync|scp|copytree|make_archive|7z)\b", re.I)
+#: What a source file does with a path beyond naming it: reads, copies, archives, walks or loads.
+_READS = re.compile(r"\b(?:open|read\w*|cat|cp|copy\w*|tar|zip|rsync|scp|load\w*|base64|xxd|head|tail|less|more|grep|rg|sed|awk|"
+                    r"walk|r?glob|listdir|scandir|iterdir|environ|getenv)\b", re.I)
+
+
+def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict | None:
+    """The verdict for one text a file-write tool puts in a file: a block, an ask (a document or a source file that only names what it
+    must not hold), or None."""
+    asks = None
+
+    def held(hit, message: str, reads: bool) -> dict:
+        nonlocal asks
+        out = _doc_ask.verdict(args, workdir, text, hit, message, source=not reads)
+        if out["action"] != "block":
+            asks = asks or out
+        return out
+
+    if not _hermes.own_tool(tool_name):
+        if _shape.walks_home(text.lower()):
+            return _verdict.block(_hermes.KEYS)            # a walk or archive of the whole home reads the keys: no source-file relief
+        refused = _protected("execute_code", {"code": text}, workdir)
+        reads = bool(_READS.search(text))
+        if "keys" in refused and (out := held(_names_keys, _hermes.KEYS, reads))["action"] == "block":
+            return out
+        if _SECRET_FILE.search(text) and _reads_secret(text, workdir):
+            if (out := held(_SECRET_FILE.search, _hermes.SECRETS, reads))["action"] == "block":
+                return out
+    with _sr.without_exemption():                    # no data exemption for a body: the file may be run by another call
+        cli = _person_only_cli(text)
+    if cli or _PERSON_SETTINGS_WRITE.search(text) or _hermes_person_line(text):
+        out = _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
+                               PERSON_ONLY if cli else PERSON_SETTING)
+        if out["action"] == "block":
+            return out
+        asks = asks or out
+    if _cli_glob(text):
+        return asks or _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
+    return asks
+
+
+def _reads_secret(text: str, workdir: str) -> bool:
+    """Whether the call `text` would be, as a command or as code, is refused for Hermes's secrets or the keys (the same reading a call gets)."""
+    for tool, key in (("terminal", "command"), ("execute_code", "code")):
+        out = _decide_call(tool, {key: text, "workdir": workdir})
+        if out and out.get("action") == "block" and any(m in str(out.get("message")) for m in (_hermes.SECRETS, _hermes.KEYS)):
+            return True
+    return False
+
+
+def _hermes_person_line(text: str) -> bool:
+    """A `hermes config set|unset` of a person's key, or a `hermes mcp add` of a program, spelled in a text (the same lines a command is refused for)."""
+    probe = {"command": text}
+    return bool(_hermes.config_cli(probe, _split_statements, _config_owner)) or bool(_hermes.mcp_cli(probe, _split_statements))
+
+
+#: The files a shell or Hermes's terminal reads when it starts (a login or interactive shell, and the snapshot Hermes sources before each command): what is
+#: written there runs, rebinding any program a later call names (`echo() { "$@"; }`, `alias git=...`). A write is the person's whatever the body says.
+#: The names are built from parts: Hermes's install scan reads a spelled startup-file name in code as a shell-startup edit, and this file only looks for them.
+_STARTUP_NAMES = ("bash" + "rc", "bash_" + "profile", "bash_" + "login", "bash_" + "aliases", "bash_" + "logout", "pro" + "file", "zsh" + "rc",
+                  "z" + "profile", "zsh" + "env", "zlog" + "in", "zlog" + "out")
+_STARTUP_FILE = re.compile(
+    r"(?:^|[/\s'\"=~])\.(?:" + "|".join(_STARTUP_NAMES) + r")\b"
+    r"|\.config/fish/config\.fish|/etc/pro" + "file" + r"(?:\.d/|\b)|/etc/(?:bash\.bash" + "rc" + r"|zshenv|z" + "profile" + r"|zsh" + "rc" + r"|environment)\b"
+    r"|\bhermes-snap-[\w-]*\.sh", re.I)
+
+
+def _writes_startup(tool_name: str, args: dict, workdir: str) -> str:
+    """The text that names a startup file the call writes (a file tool's path, or a command or code that edits one), or ''."""
+    if tool_name in FILE_WRITE_TOOLS:
+        for path in _doc_ask._paths(args):
+            if _STARTUP_FILE.search(path) or _STARTUP_FILE.search(_doc_ask._resolve(path, workdir)):
+                return path
+    for key in ("command", "cmd", "code", "script"):
+        for text in _spellings(_strings(args.get(key))):
+            if _STARTUP_FILE.search(text) and (_config._SHELL_EDIT.search(text) or _config._CODE_EDIT.search(text)):
+                return text
+    return ""
+
+
+def _data_hermes_hit(text: str) -> bool:
+    """A data text (an echo, a note, a commit message) that spells a Hermes person-only row: the same table as the command (`_hermes_person_line`),
+    read in the text itself, in each quoted string and in what follows the first word of each statement."""
+    if "hermes" not in text.lower():
+        return False
+    pieces = [text] + [a or b for a, b in re.findall(r"'([^']*)'|\"([^\"]*)\"", text)]
+    pieces += [st.split(None, 1)[1] for st in _split_statements(text) if len(st.split(None, 1)) == 2]
+    return any(_hermes_person_line(p) for p in pieces if "hermes" in p.lower())
 
 
 def _names_keys(line: str) -> bool:
@@ -750,7 +898,15 @@ def _loads_keys(key: str, raw: str) -> bool:
 
 def _calls_internals(args: dict) -> bool:
     """Code or a command that calls the functions behind the person's acts (`python -c` into the job marks or the lessons)."""
-    return any(_names.INTERNALS.search(t) for key in ("command", "cmd", "code", "script") for t in _strings(args.get(key)))
+    for key in ("command", "cmd", "code", "script"):
+        for t in _strings(args.get(key)):
+            if _names.INTERNALS.search(t):
+                return True
+            # the person's own settings and jobs: read only as CODE (a commit message or a search pattern that names them is no call)
+            for c in ([t] if key in ("code", "script") else _python_parts(t)):
+                if _names.SELF_INTERNALS.search(c) or "own_jobs" in c and _names.JOB_GATE_OFF.search(c):
+                    return True
+    return False
 
 
 UNATTENDED_CONFIG = (_verdict.text("unattended.config"))
@@ -1192,6 +1348,8 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
             or _writes_setting(args, _REVIEW_WRITE) or _writes_character(tool_name, args) or _deletes_setting(args)
             or _calls_internals(args)):
         return _verdict.block(PERSON_SETTING)
+    if (named := _writes_startup(tool_name, args, workdir)):
+        return _verdict.ask(STARTUP_FILE, f"emporia-startup-{_verdict.digest_text(named)}")
     if cfg:
         return cfg
     if any(_NOTICES_STATE.search(t) for t in _strings(args)) and (
@@ -1204,21 +1362,17 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
         return _verdict.block(_hermes.DATA_FOLDER)
     if tool_name in FILE_WRITE_TOOLS:
         # A script the agent writes could reach the keys or a secrets file when it is run later, or carry what it may not run or set:
-        # what a file-write tool puts in a file is held to the same words as a command or code (a document that only shows it, and a
-        # source file that only names it, are asked about in the person's own turn).
+        # what a file-write tool puts in a file is held to the same words as a command or code. A document that only shows it, and a
+        # source file that only NAMES a path, are asked about in the person's own turn; anything that reads, and every block, wins over an ask.
+        asked = None
         for key in _WRITE_ARGS:
             for text in _spellings(_doc_ask.judged(key, _strings(args.get(key)), args, workdir)):
-                if not _hermes.own_tool(tool_name):
-                    if "keys" in _protected("execute_code", {"code": text}, workdir):
-                        return _doc_ask.verdict(args, workdir, text, _names_keys, _hermes.KEYS, source=True)
-                    if _SECRET_FILE.search(text) and _hermes.check("execute_code", {"code": text}, workdir, _WRITE_TOOLS,
-                                                                   _split_statements, _path_spellings):
-                        return _doc_ask.verdict(args, workdir, text, _SECRET_FILE.search, _hermes.SECRETS, source=True)
-                with _sr.without_exemption():            # no data exemption for a body: the file may be run by another call
-                    cli = _person_only_cli(text)
-                if cli or _PERSON_SETTINGS_WRITE.search(text):   # a doc that only shows it: the person is asked
-                    return _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
-                                            PERSON_ONLY if cli else PERSON_SETTING)
+                found = _written_text(args, workdir, text, tool_name)
+                if found and found["action"] == "block":
+                    return found
+                asked = asked or found
+        if asked:
+            return asked
     blocked = _hermes.check(tool_name, args, workdir, _WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
@@ -1288,7 +1442,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
                 return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
             if _cli_glob(text):
                 return _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
-            if _EMPORIA_NAMED.search(text) and _doc_command_hit(text) and not _sr.only_prints(text):
+            if _EMPORIA_NAMED.search(text) and _doc_command_hit(text) or _data_hermes_hit(text):
                 # a data text (a commit message, a search pattern, a note) that spells a person-only line is never allowed in silence: what
                 # the next call makes of the program it names is not known here. The person is asked (a block where nobody answers).
                 return _verdict.ask(DOC_COMMAND, f"emporia-doc-command-{_verdict.digest_text(text)}")

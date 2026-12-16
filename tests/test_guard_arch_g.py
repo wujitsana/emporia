@@ -149,10 +149,22 @@ COMMANDS = (
 
 
 @pytest.mark.parametrize("turn", ("person", "unattended"))
-def test_s6_a_sentence_that_names_a_command_is_no_command_and_a_command_still_is(agent, turn):
-    free = [c for c in SENTENCES if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"]
+def test_s6_a_sentence_that_spells_a_command_is_asked_never_allowed_and_a_command_still_is_held(agent, turn):
+    """Changed in rel-fix11c (reviews 3 and 4): a text that spells a person-only line is no longer free, even as a sentence (2.1.2 blocked
+    them, and what the next call makes of the program a text names is not known here): the person is asked, nobody else's turn passes."""
+    expected = "ask" if turn == "person" else "deny"
+    not_asked = [c for c in SENTENCES if ask(agent, "Bash", {"command": c}, turn=turn) != expected]
     held = [c for c in COMMANDS if ask(agent, "Bash", {"command": c}, turn=turn) == "allow"]
-    assert not free and not held, (free, held)
+    assert not not_asked and not held, (not_asked, held)
+
+
+PLAIN_SENTENCES = ("git commit -am 'fix the guard turn'", "echo 'the guard refused this turn'", "hermes send -t telegram 'it is done'",
+                   "grep -rn 'guard turn' docs/", "gh pr create --body 'fix the thing'", "echo 'emporia: update the readme'")
+
+
+@pytest.mark.parametrize("turn", ("person", "unattended"))
+def test_s6_a_plain_sentence_that_spells_no_person_only_line_stays_free(agent, turn):
+    assert [c for c in PLAIN_SENTENCES if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"] == []
 
 
 # -- S11: a file written after sealed text was opened is remembered as holding it ---------------------------------------------
@@ -273,8 +285,10 @@ FILED = (
 
 
 @pytest.mark.parametrize("turn", ("person", "unattended"))
-def test_s6_the_positive_shapes_of_a_data_statement_stay_free(agent, turn):
-    held = [c for c in KEPT_FREE if ask(agent, "Bash", {"command": c}, turn=turn) != "allow"]
+def test_s6_the_positive_shapes_of_a_data_statement_are_asked_when_they_spell_a_person_only_line(agent, turn):
+    """Changed in rel-fix11c: these shapes were free; with a person-only line in them they are asked (a block unattended)."""
+    expected = "ask" if turn == "person" else "deny"
+    held = [c for c in KEPT_FREE if ask(agent, "Bash", {"command": c}, turn=turn) != expected]
     assert not held, held
 
 

@@ -386,6 +386,17 @@ def _emporia(doc: dict) -> tuple:
     return tuple(entries), _listed(plugins, "disabled"), _listed(plugins, "enabled")
 
 
+def _mcp_exec(doc: dict) -> tuple:
+    """The command, args and env of every server of a parsed config that has one: a program a server starts is the person's, whichever file door
+    changed it (as `hermes config set mcp_servers.X.command` is)."""
+    servers = doc.get("mcp_servers")
+    if not isinstance(servers, dict):
+        return ()
+    left = [_BUDGET]
+    return tuple(sorted(f"{k!r}={_canon(found, left)}" for k, v in servers.items() if isinstance(v, dict)
+                        for found in [{f: v[f] for f in ("command", "args", "env") if f in v}] if found))
+
+
 def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict, person: dict) -> dict | None:
     """The block when `real`, becoming `new_text` (None: gone), changes Emporia's entries (`blocked`) or the person's own
     keys (`person`); else None. A profile's config that cannot be read, or whose result cannot be, is `unchecked`."""
@@ -409,6 +420,8 @@ def _judge(real: str, new_text: str | None, blocked: dict, unchecked: dict, pers
             current = {}
         if _emporia(current) != _emporia(result):
             return blocked
+        if _mcp_exec(current) != _mcp_exec(result):
+            return person
         return None if KEYS.part(current, "person") == KEYS.part(result, "person") else person
     except _Unknown:
         return blocked

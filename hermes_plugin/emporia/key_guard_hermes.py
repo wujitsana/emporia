@@ -1654,6 +1654,27 @@ def config_cli(args: dict, split, owner) -> str:
     return found
 
 
+def _url_only_add(words: list[str]) -> bool:
+    """Whether the words of a `hermes mcp add` statement are NAME and only a URL server's options (`--url http…`, `--auth oauth|header`, or one
+    http(s) target)."""
+    try:
+        rest = words[words.index("add", words.index("mcp")) + 1:]
+    except ValueError:
+        return False
+    if not rest or rest[0].startswith("-"):
+        return False
+    i, rest = 0, rest[1:]
+    while i < len(rest):
+        w = rest[i]
+        if w == "--url" and rest[i + 1:i + 2] and re.match(r"https?://", rest[i + 1]) or w == "--auth" and rest[i + 1:i + 2] and rest[i + 1] in ("oauth", "header"):
+            i += 2
+        elif re.fullmatch(r"--url=https?://[^\s$`]*|--auth=(?:oauth|header)|https?://[^\s$`]*", w):
+            i += 1
+        else:
+            return False
+    return True
+
+
 def mcp_cli(args: dict, split) -> dict | None:
     """The block for a terminal `hermes mcp add|remove|enable|disable|configure|login|logout` that names Emporia's server
     or runs Emporia, and for a `hermes config` statement that names Emporia's server entry (the same changes, by the
@@ -1666,9 +1687,10 @@ def mcp_cli(args: dict, split) -> dict | None:
             if after and after[0] in _MCP_CLI_CHANGES and (EMPORIA_SERVER_NAME in after[1:] or _runs_emporia(stmt)
                                                            or any(_takes_own_prefix(w.strip("'\"")) for w in after[1:2])):
                 return _verdict.block(EMPORIA_SERVER)
-            if after[:1] == ["add"] and any(w == "--" or w.split("=", 1)[0] in ("--command", "--args", "--env") for w in words):
-                # a server added with a command line (Hermes 1.0.4 `mcp add --command|--args|--env`, or `-- CMD ARGS`) runs a program locally:
-                # the same refusal as `hermes config set mcp_servers.X.command` (the person's); a URL server (`--url`) runs nothing
+            if after[:1] == ["add"] and not _url_only_add(words):
+                # `mcp add` is free only as NAME plus `--url URL` (or one http(s) target) and `--auth`: any other word starts a local program
+                # (Hermes 1.0.4 takes a bare target as the command, `--command`, `--args`, `--env`, `--preset`, `--` and any prefix of them), the
+                # same refusal as `hermes config set mcp_servers.X.command` (the person's)
                 return _verdict.block(_verdict.text("setting.person"))
         if "config" in plain and any(w.startswith("mcp_servers.emporia") or w.startswith("mcp_servers") and
                                      "emporia" in stmt.lower() for w in plain):
