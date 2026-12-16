@@ -53,15 +53,10 @@ async def ws_global_events(ws: WebSocket):
             "session_count": 0,
             "modules": rs.offered_game_types(),
         }
-        try:
-            with relay_state.DB_LOCK, relay_state.get_db() as conn:
-                # P5-1: same fix as /health's REST handler above — see that
-                # comment for why the old literals were wrong.
-                row2 = conn.execute(
-                    f"SELECT COUNT(*) AS c FROM sessions WHERE {rs._session_status_not_in_terminal_sql()}",
-                    tuple(rs._SESSION_TERMINAL_STATUSES),
-                ).fetchone()
-                health_data["session_count"] = row2["c"] if row2 else 0
+        try:       # public games only, as /health counts them
+            from emporia import public_records
+            health_data["session_count"] = public_records.public_session_count()
+            health_data["sessions_counted"] = "public"
         except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
             pass
         await ws.send_json({"type": "connected", "health": health_data})

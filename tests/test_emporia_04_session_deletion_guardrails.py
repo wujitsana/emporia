@@ -150,21 +150,23 @@ def test_health_session_count_excludes_completed_and_abandoned_sessions(client):
     assert r2.status_code == 200, r2.text
     completed_session_id = r2.json()["session_id"]
 
+    from emporia import public_records
+    from emporia import relay_server as rs
+
+    def counted():
+        public_records._COUNT.clear()
+        return client.get("/health").json()
+
+    # 2.1.3: the count is of games anyone may read; these deals are participants-only, so they add nothing to it
+    health = counted()
+    assert health["sessions_counted"] == "public"
+    before = health["session_count"]
     conn = sqlite3.connect(DATABASE_PATH)
-    before = conn.execute(
-        "SELECT COUNT(*) FROM sessions WHERE status NOT IN ('completed', 'abandoned')"
-    ).fetchone()[0]
-    conn.execute(
-        "UPDATE sessions SET status='completed' WHERE session_id=?", (completed_session_id,)
-    )
+    conn.execute("UPDATE sessions SET status='completed' WHERE session_id=?", (completed_session_id,))
     conn.commit()
     conn.close()
-
-    health = client.get("/health").json()
-    assert health["session_count"] == before - 1, (
-        f"expected session_count to exclude the just-completed session "
-        f"({before - 1}), got {health['session_count']}"
-    )
+    assert counted()["session_count"] == before, "a private deal, open or finished, is not counted"
+    assert rs._session_visibility(rs.load_session(r1.json()["session_id"])) == "participants"
 
 
 def test_delete_session_requires_operator(client):

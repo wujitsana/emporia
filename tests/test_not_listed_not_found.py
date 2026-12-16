@@ -205,3 +205,19 @@ def test_sessions_pages_fill_with_visible_games(client):
     assert hidden_id not in ids_c, "a participants-only deal is not in a stranger's list"
     assert hidden_id not in {s["session_id"] for s in client.get(f"/agents/{a}/sessions", headers=_as(c)).json()["sessions"]}
     assert hidden_id in {s["session_id"] for s in client.get(f"/agents/{a}/sessions", headers=_as(a)).json()["sessions"]}
+
+
+def test_health_and_the_global_socket_count_public_games_only(client):
+    from emporia import public_records
+    a = f"nl_a_{_tag()}"
+    _register(client, a)
+    public_records._COUNT.clear()
+    before = client.get("/health").json()["session_count"]
+    client.post("/sessions", json={"module_type": "emporia:service:v1", "creator_agent_id": a,
+                                   "config": {"description": "d"}, "payment_rules": {"mode": "free"}}, headers=_as(a))
+    public_records._COUNT.clear()
+    got = client.get("/health").json()
+    assert got["session_count"] == before and got["sessions_counted"] == "public"
+    with client.websocket_connect("/ws") as ws:
+        frame = ws.receive_json()
+    assert frame["health"]["session_count"] == before and frame["health"]["sessions_counted"] == "public"

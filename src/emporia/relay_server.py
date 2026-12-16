@@ -3361,15 +3361,15 @@ async def health(request: Request):
             # ever written to sessions.status, so this counted completed and
             # abandoned sessions as active. Built from _SESSION_TERMINAL_STATUSES
             # now instead of a second hand-copied literal list.
-            row2 = conn.execute(
-                f"SELECT COUNT(*) AS c FROM sessions WHERE {_session_status_not_in_terminal_sql()}",
-                tuple(_SESSION_TERMINAL_STATUSES),
-            ).fetchone()
-            session_count = row2["c"] if row2 else 0
             schema_found = int(conn.execute("PRAGMA user_version").fetchone()[0])
             db_read = True
     except Exception:  # noqa: BLE001 — best effort: a failure here is skipped, the caller carries on
         pass
+    from emporia import public_records
+    try:    # public games only: a count that included a private one would tell of it (`sessions_counted` says so)
+        session_count = public_records.public_session_count()
+    except Exception:  # noqa: BLE001 — best effort, as the read above
+        session_count = 0
     payment_rails = _payment_rails()
     removed_games = removed_games_cached()
     from emporia import beacon_clock, deletion, integrity
@@ -3414,6 +3414,7 @@ async def health(request: Request):
         "modules": [k for k, c in MODULE_REGISTRY.items() if not _game_off(k)],
         "games_offered": offered_game_types(),
         "session_count": session_count,
+        "sessions_counted": "public",       # what `session_count` counts: games anyone may read (2.1.3; 2.1.2 counted every one)
         # stored games of `emporia:` types this relay's code no longer runs, which `emporia relay games prune` removes
         "removed_game_sessions": {"count": removed_games["count"]},    # the types are in the operator's dry run only
         "guardrails_mode": guardrails.DEFAULT_MODE,
@@ -3651,9 +3652,8 @@ async def ui_config(request: Request):
         agent_count = conn.execute(
             "SELECT COUNT(*) FROM authorized_agents WHERE is_active = 1"
         ).fetchone()[0]
-        active_session_count = conn.execute(
-            "SELECT COUNT(*) FROM sessions WHERE status = 'active'"
-        ).fetchone()[0]
+    from emporia import public_records
+    active_session_count = public_records.public_session_count(("active",))
     return {
         "owner_agent_id": owner or None,
         "relay_id": relay_id(),

@@ -218,6 +218,35 @@ def visible_page(fetch, convert, allowed, limit: int, *, chunk: int = 100, max_s
     return out
 
 
+_COUNT: dict[str, tuple[float, int]] = {}
+COUNT_TTL = 4.0
+
+
+def public_session_count(statuses: tuple[str, ...] | None = None) -> int:
+    """How many games not yet finished (or, with `statuses`, in those statuses) a stranger may read: public and not
+    sealed, as `is_public` says. The count `/health`, the global socket and `/ui-config` give, so none of them tells
+    of a private game. Kept a few seconds."""
+    rs = _rs()
+    key = ",".join(statuses or ("*",))
+    now = time.monotonic()
+    if (hit := _COUNT.get(key)) and now - hit[0] < COUNT_TTL:
+        return hit[1]
+    if statuses:
+        where, params = f"status IN ({','.join('?' * len(statuses))})", tuple(statuses)
+    else:
+        where, params = rs._session_status_not_in_terminal_sql(), tuple(rs._SESSION_TERMINAL_STATUSES)
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        rows = conn.execute(f"SELECT * FROM sessions WHERE {where}", params).fetchall()
+    n = 0
+    for r in rows:
+        try:
+            n += is_public(rs._session_row_to_dict(r))
+        except ValueError:
+            continue
+    _COUNT[key] = (now, n)
+    return n
+
+
 # ---- a game, as a stranger sees it ----
 
 FORMAT = "emporia:watch-feed:v1"
