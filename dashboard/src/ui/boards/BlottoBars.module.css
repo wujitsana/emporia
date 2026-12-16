@@ -51,3 +51,4 @@
 @media (prefers-reduced-motion: no-preference) {
   .wrap { transition: width 0.35s var(--anim-ease, cubic-bezier(0.33, 1, 0.68, 1)); animation: boardIn 0.3s ease-out both; }
 }
+@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }

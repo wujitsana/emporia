@@ -77,7 +77,3 @@
 
 /* The winner's name: a filled chip (the star stays in the text). */
 .champ { background: var(--board-fill); color: var(--board-ink); padding: 1px 6px; }
-
-/* A step change moves the drawing instead of cutting: only when the viewer allows motion (capture mode turns
-   every transition off in dashboard.css). */
-@keyframes boardIn { from { opacity: 0; } to { opacity: 1; } }

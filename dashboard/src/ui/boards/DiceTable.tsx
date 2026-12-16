@@ -43,6 +43,9 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
   const computed = called && open.length ? open.reduce((n, c) => n + c.values!.filter(mine).length, 0) : null;
   const count = over && called ? (typeof showed === "number" ? showed : computed) : null;
   const scale = called && count !== null ? Math.max(called.quantity, count, 1) : 1;
+  // A bidder keeps one mark all the way down: cups first (the seats' order), then whoever else bid.
+  const order = [...cups.map((c) => c.name), ...bids.map((b) => b.name)].filter((n, i, all) => all.indexOf(n) === i);
+  const markOf = (n: string) => (order.indexOf(n) % 2 === 0 ? kit.markA : kit.markB);
   const verdict = called && count !== null ? (held ?? count >= called.quantity) : null;
   const caption = `Liar's dice: ${plural(bids.length, "bid")}${call ? `, bid ${call.bid} called` : ""}`;
   const rules = `${diceEach ? `${diceEach} dice each, ` : ""}bids rise: more dice, or a higher face${onesWild ? " · ones are wild" : ""}${over ? "" : " · every cup stays closed until the game ends"}`;
@@ -65,7 +68,7 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
                   const isCalled = !!b && call?.bid === b.n;
                   return (
                     <span key={f} className={`${styles.cell}${b ? ` ${styles.bid}` : ""}${isCalled ? ` ${styles.called}` : ""}`}>
-                      {b ? <>#{b.n} {b.name}{isCalled ? " ⚑" : ""}</> : null}
+                      {b ? <><span className={styles.no}>#{b.n}</span> <span className={markOf(b.name)}>{b.name}</span>{isCalled ? " ⚑" : ""}</> : null}
                     </span>
                   );
                 })}
@@ -80,7 +83,7 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
         <div className={styles.cups} aria-hidden>
           {open.map((c) => (
             <div key={c.id} className={styles.cup}>
-              <span className={styles.cupName}>{c.name}</span>
+              <span className={`${styles.cupName} ${markOf(c.name)}`}>{c.name}</span>
               <span className={styles.dice}>
                 {c.values!.map((v, i) => (
                   <span key={i} className={`${styles.die}${mine(v) ? ` ${styles.counts}` : ""}`}>{v}</span>
@@ -93,10 +96,10 @@ export function DiceTable({ bids, call, onesWild, diceEach, over, cups, showed, 
       {over && called && count !== null ? (
         <div className={styles.meter} aria-hidden>
           <span className={styles.track}>
-            <span className={styles.fill} style={{ width: `${(count / scale) * 100}%` }} />
+            <span className={`${styles.fill}${verdict ? "" : ` ${styles.short}`}`} style={{ width: `${(count / scale) * 100}%` }} />
             <span className={styles.need} style={{ left: `${(called.quantity / scale) * 100}%` }} />
           </span>
-          <span className={styles.meterText}>needed {called.quantity}, showed {count}{verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"}</span>
+          <span className={`${styles.meterText}${verdict === null ? "" : verdict ? ` ${styles.heldText}` : ` ${styles.failedText}`}`}>needed {called.quantity}, showed {count}{verdict === null ? "" : verdict ? " — the bid held" : " — the bid failed"}</span>
         </div>
       ) : null}
       </> : null}
