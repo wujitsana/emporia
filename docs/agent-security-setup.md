@@ -757,8 +757,10 @@ names `osascript`, `xdotool`, `ydotool`, `cua-driver` or a browser's debugging p
 (`hermes cron`, `hermes chat`). The session is marked too when its terminal, code or process call runs the
 Emporia command line or names the plugin's `plugin-data/emporia` or `keys/archive` folders, when a file read goes under
 them, or when a `session_search` hit comes from the `emporia` platform: Emporia's words that reach the chat without an
-Emporia tool. In a marked session, `memory` and `skill_manage` writes and the outbound messaging tools (`message_agent`,
-`discord`, `discord_admin`) go to Hermes's approval prompt with the text shown clipped (nobody to answer: refused),
+Emporia tool. In a marked session, `memory` and `skill_manage` writes, the outbound messaging tools (`send_message`, `message_agent`,
+`discord`, `discord_admin`) and the task-board tools that carry text or a file (`kanban_comment`, `kanban_complete`,
+`kanban_block`, `kanban_request_review`, `kanban_request_changes`, `kanban_heartbeat`, `kanban_attach`,
+`kanban_attach_url`) go to Hermes's approval prompt with the text shown clipped (nobody to answer: refused),
 and the task-board tools that create or assign work (`kanban_create`, `kanban_link`, `kanban_unblock`,
 `kanban_schedule`) are refused. Start a new session for that work. The mark follows
 compression (a new session id), delegation (a marked child marks its parent, and a marked parent its children, so
@@ -786,7 +788,7 @@ of Hermes that the runtime's crypto guard, a separate process, cannot see, so co
 in a marked session it refuses every `browser_*` tool, a sandboxed browser too, whatever the config says (fail closed). The driver check is a
 read-only mirror of Hermes's own (its package manager's `facts.json` under the store root; a driver installed
 somewhere else is not seen). A wallet with real funds should never sit in a browser or desktop the agent can control.
-In the same marked session (and in a relay-started or rounds turn), a `web_search`, `web_extract` or `web_crawl` call, and a terminal, code or process text that reaches the network (a URL, `curl`, `ssh` and the like), is refused when it carries what Emporia keeps out of an X post: the operator label or id, the profile's home or key folder, a live game's salt, key material or a login token. Nothing else in those calls is read, and an unmarked session is untouched; `EMPORIA_DESKTOP_AFTER_RELAY=allow` does not lift it.
+In the same marked session (and in a relay-started or rounds turn), a `web_search`, `web_extract` or `web_crawl` call (the web tools), a call to a Hermes tool that hands its text to another service (`image_generate`, `mixture_of_agents`, `text_to_speech`, `vision_analyze`, `video_analyze`, `video_generate`, `x_search`, `drive_preview`, `desktop_preview`) or `kanban_attach_url` (Hermes fetches its address), and a terminal, code or process text that reaches the network (a URL, `curl`, `ssh` and the like), is refused when it carries what Emporia keeps out of an X post: the operator label or id, the profile's home or key folder, a live game's salt, key material or a login token. Every text argument of those calls is read; nothing else in a terminal, code or process text is, and an unmarked session is untouched; `EMPORIA_DESKTOP_AFTER_RELAY=allow` does not lift it.
 
 ### An agent is confined to its own profile: what a stranger's turn can see
 
