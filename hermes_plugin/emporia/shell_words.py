@@ -257,6 +257,14 @@ def _glob_end(items: list, i: int) -> int:
     if j < len(items) and items[j] == ("u", "]"):
         j += 1
     while j < len(items):
+        if items[j] in (("u", "["), ("q", "[")) and j + 1 < len(items) and items[j + 1][1] in ":.=":
+            mark = items[j + 1][1]                       # [:alpha:], [.x.], [=x=]: a class inside the class, closed by its own mark and ]
+            k = j + 2
+            while k + 1 < len(items) and not (items[k][1] == mark and items[k + 1] == ("u", "]")):
+                k += 1
+            if k + 1 < len(items):
+                j = k + 2
+                continue
         if items[j] == ("u", "]"):
             return j + 1
         j += 1

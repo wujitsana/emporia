@@ -204,18 +204,44 @@ def _not_the_tool(text: str, name: str, env: dict, scope) -> str:
     return name
 
 
-def _split_ifs(words: list) -> list:
-    """An unquoted $IFS or ${IFS} in a word is white space, so the shell splits the word there (emporia${IFS}wallet is two words)."""
-    if not any(p[0] == "V" and p[1] == "IFS" and not p[2] and not p[3] for w in words for p in w.parts):
+def _split_ifs(words: list, consts: dict | None = None) -> list:
+    """An unquoted $IFS or ${IFS} in a word is white space, so the shell splits the word there (emporia${IFS}wallet is two words).
+    A spelled IFS (IFS=_) splits the spelled value of an unquoted variable at its characters (c=hermes_backup; $c is two words)."""
+    def one(name):                                      # the one spelled value a constant holds (a tuple of texts)
+        got = consts.get(name) if consts else None
+        got = getattr(got, "texts", got)
+        return got[0] if isinstance(got, (tuple, list)) and len(got) == 1 and isinstance(got[0], str) else None
+
+    seps = one("IFS") or ""
+    seps = "".join(c for c in seps if not c.isspace())
+
+    def splits(p) -> bool:
+        if p[0] != "V" or p[2] or p[3]:
+            return False
+        if p[1] == "IFS":
+            return True
+        value = one(p[1]) if seps else None
+        return bool(value and any(c in value for c in seps))
+
+    if not any(splits(p) for w in words for p in w.parts):
         return words
     out: list = []
     for w in words:
         current: list = []
         for part in w.parts:
-            if part[0] == "V" and part[1] == "IFS" and not part[2] and not part[3]:
+            if splits(part):
                 if current:
                     out.append(sa.Word(current))
                 current = []
+                if part[1] != "IFS":
+                    pieces = [x for x in _re.split("[" + _re.escape(seps) + "]", one(part[1]))]
+                    for k, piece in enumerate(pieces):
+                        if k:
+                            if current:
+                                out.append(sa.Word(current))
+                            current = []
+                        if piece:
+                            current.append(("T", piece))
             else:
                 current.append(part)
         if current:
@@ -377,7 +403,7 @@ class Resolver:
 
     # -- a simple command
     def _simple(self, cmd: sa.Simple, scope: Scope, depth: int, origin: str, data: bool, top: bool, stdin_text: str | None) -> None:
-        cmd.words = _split_ifs(cmd.words)
+        cmd.words = _split_ifs(cmd.words, scope.consts)
         for word in (*cmd.assigns, *cmd.words):
             self._word_scripts(word, scope, depth, origin, data)
         for red in cmd.redirs:

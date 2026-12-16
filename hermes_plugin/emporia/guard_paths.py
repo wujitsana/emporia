@@ -94,6 +94,8 @@ def components(text: str, base: str = "") -> list[str]:
                 out.pop()
             continue
         out.append(_fold(p).rstrip("\r\t\v\f"))               # a carriage return ends a printed name as a blank does
+        if len(out) == 3 and out[0] == "proc" and out[2] == "root" and out[1] != WILD:
+            out = []                                           # the root link of a process is the root: what follows it (and a `..`) starts there
     return out
 
 
@@ -297,7 +299,8 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
         thin = text.startswith(WILD) and sum(1 for c in folded.split("/") if c and not _all_wild(c)) < 2
         for place, absolute, folder in homes.places():
             path = "/" + "/".join(absolute)
-            probe = folded if folded.startswith(("/", "*")) else (base + "/" + folded if base else "*/" + folded)
+            one_name = "/" not in folded and bool(base)         # `*` or `$X` alone, in a known folder: a name in that folder
+            probe = folded if folded.startswith("/") or (folded.startswith("*") and not one_name) else (base + "/" + folded if base else "*/" + folded)
             if thin and place in ("data", "plugin", "scripts"):
                 continue                                     # $X/emporia: one known word and a leading unknown names no place
             if fnmatch.fnmatchcase(path, probe) or (folder and fnmatch.fnmatchcase(path + "/x", probe + "*" if not probe.endswith("*") else probe)):
@@ -312,13 +315,15 @@ def _pattern(text: str, homes: Homes, workdir: str) -> list[Hit]:
     # a glob in a known folder was read whole above; a word with an unknown piece anywhere that ends in a name
     # (/$X/auth.json, find's -name auth.json as /<anything>/auth.json) can still be a secret or a key, so its tail is read too
     placed = bool(base) and not folded.startswith("*") and WILD not in text
+    if folded.startswith("/") and comps and not any("*" in c or "?" in c or "[" in c for c in comps[:-1]):
+        placed = True                                  # /known/folder/*.json: the folder is named, the star only picks inside it (read whole above)
     named_tail = WILD in text and bool(comps) and not _all_wild(comps[-1])     # $X/auth.json yes; ./$X (anything) no
     if (leading_unknown or named_tail or not folded.startswith(("/", "~", "."))) and not placed:
         if comps:
             for place in _place_of_tails(comps):
                 hits.append(Hit(place, "hint"))
             last = comps[-1]
-            if _secret_name(last) or (_is_glob(last) and any(_glob_comp(last, n) for n in SECRET_NAMES)):
+            if _secret_name(last) or (_is_glob(last) and not (len(comps) == 1 and _all_wild(last)) and any(_glob_comp(last, n) for n in SECRET_NAMES)):
                 hits.append(Hit("secrets", "hint"))
             if last in KEY_BASENAMES or any(last.endswith(s) for s in KEY_SUFFIXES) or any(_has_tail(comps, t) for t in KEY_TAILS):
                 hits.append(Hit("keys", "hint"))

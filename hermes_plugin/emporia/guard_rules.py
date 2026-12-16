@@ -91,6 +91,18 @@ def _find_acts(call) -> bool:
             or any(not val.known for val in call.pargv))
 
 
+def _tar_archive(call):
+    """The index of the operand that names tar's archive (the word after the one whose letters end in f), or None."""
+    if call.program != "tar":
+        return None
+    for i, val in enumerate(call.pargv[:-1]):
+        for t in val.texts:
+            letters = t[1:] if t.startswith("-") and not t.startswith("--") else (t if i == 0 else "")
+            if letters and letters.endswith("f") and letters.isalpha():
+                return i + 1
+    return None
+
+
 def _words(call):
     """(value, mode-override) of every word a call carries: its operands, the value after an option's =, redirect targets."""
     last = max((i for i, val in enumerate(call.pargv) if not any(t.startswith("-") for t in val.texts)), default=-1)
@@ -98,13 +110,16 @@ def _words(call):
     script = None                                      # python x.py, sh x.sh: the file it runs is read, what follows are its arguments
     if call.kind in ("python", "shell") and call.attrs.get("mode") == "file" and isinstance(call.attrs.get("idx"), int):
         script = call.attrs["idx"]
+    archive = _tar_archive(call)
     for i, val in enumerate(call.pargv):
         override = None
+        if i == archive:
+            override = "write"                             # tar cf FILE: the members are read, the archive is made
         if i == script:
             override = "run"
         if call.program == "find" and i and any(t in _FIND_PATTERNS for t in call.pargv[i - 1].texts):
             continue                                   # find -path '*x*': a pattern the names are tested against, not a place read
-        if i == script:
+        if i == script or i == archive:
             pass
         elif call.program in WRITERS:
             override = "write"
@@ -114,7 +129,7 @@ def _words(call):
         yield val, override
         for text in val.texts + val.patterns:
             if "=" in text and (text.startswith("-") or text[:3] in ("of=", "if=")):
-                dd = {"of=": "write", "if=": "read"}.get(text[:3])
+                dd = {"of=": "write", "if=": "read"}.get(text[:3]) or ("write" if text.startswith("--file=") else None)
                 rest = text.partition("=")[2]
                 if sw.WILD in rest:                                    # `of=$VAR/...`: the part after the = is an unspelled word
                     yield sw.Value("unspelled", (), (rest,)), dd or override
