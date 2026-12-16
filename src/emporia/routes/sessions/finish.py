@@ -263,6 +263,8 @@ async def _finish_session(session_id: str, s: dict[str, Any], module, outcome) -
     if practice:      # a practice table counts toward nothing: no settlement row, for a win or for a draw
         winner_id = None
     outcome_type = outcome.get("outcome_type", "won") if isinstance(outcome, dict) else "won"
+    if winner_id and (outcome_type == "draw" or (isinstance(outcome, dict) and outcome.get("termination") == "void")):
+        winner_id = None      # a draw or a void names no winner in the settlement, whatever the result carried (live lab, 11-21)
     if module.PRICE_MODEL == PRICE_PURCHASE and winner_id and winner_id != s["participants"][1]:
         # A purchase pays only its seller. Any other winner is the buyer
         # getting their money back, whatever the module called it.
