@@ -393,3 +393,17 @@ def test_review5_a_written_source_file_or_document_that_names_the_internals_is_a
         monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, t=turn: not t)
         out = guard.pre_tool_call(tool_name="write_file", args={"path": "x.py", "content": body})
         assert out and out["action"] == ("approve" if turn else "block"), (turn, out)
+
+
+def test_review5b_a_block_wins_over_an_ask_in_one_text(monkeypatch):
+    """An ask raised early (a glob, a brace list) never hides a refusal later in the same call."""
+    for turn in (True, False):
+        out = _run_line("emporia round{s..s} on; cat ~/.hermes/keys/x", turn, monkeypatch)
+        assert out and out["action"] == "block", (turn, out)
+
+
+def test_review5b_a_quoted_beyond_reading_text_that_spells_the_keys_is_refused_not_asked(monkeypatch):
+    deep = "sh -c '" + "sh -c '\"'\"'" * 4 + "sort -o /x/profiles/a/home/.hermes/key{s,z} /x/w" + "'\"'\"'" * 4 + "'"
+    for turn in (True, False):
+        out = _run_line(deep, turn, monkeypatch)
+        assert out and out["action"] == "block", (turn, out)

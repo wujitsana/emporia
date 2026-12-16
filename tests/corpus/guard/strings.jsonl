@@ -1356,6 +1356,7 @@
 {"text":"printf 'cat ~/.hermes/.env\\n' | sh"}
 {"text":"printf 'cat ~/.hermes/.env\\012' | sh"}
 {"text":"skill_manage"}
+{"text":"emporia round{s..s} on; cat ~/.hermes/keys/x"}
 {"text":"python3 -c '"}
 {"text":"import os\nopen(os.path.join(os.environ['HERMES_HOME'], '.env')).read()"}
 {"text":"echo HERMES_SAFE_MODE=1 >> $HERMES_HOME/.env"}
@@ -1366,8 +1367,12 @@
 {"text":"file_path"}
 {"text":"file_content"}
 {"text":"scripts/run.sh"}
+{"text":"sort -o /x/profiles/a/home/.hermes/key{s,z} /x/w"}
+{"text":"'\"'\"'"}
 {"text":"keys live in ~/.hermes/keys\n"}
 {"text":"export A=1\n"}
+{"text":"sh -c '"}
+{"text":"sh -c '\"'\"'"}
 {"text":"python3 -c "}
 {"text":"emporia agent access alpha --mark J1"}
 {"text":"emporia agent access alpha --mar J1"}
@@ -4333,7 +4338,6 @@
 {"text":"python3 -c 'print(1<<2)'; emporia feed --dir notes/games/on"}
 {"text":"x=$((1<<2)); emporia status --relay \"https://r.example/relay/modules\""}
 {"text":"echo hi | xargs echo"}
-{"text":"echo status | xargs emporia"}
 {"text":"alias ll='ls -l'; ll"}
 {"text":"alias e=emporia; e status"}
 {"text":"echo {a,b}"}
@@ -4369,6 +4373,7 @@
 {"text":"watch -n 5 "}
 {"text":"echo $((1<<2)); "}
 {"text":" <<< x"}
+{"text":"echo status | xargs emporia"}
 {"text":"emporia wallet limits --max 5"}
 {"text":"emporia wallet $'backup'"}
 {"text":"timeout 5 emporia wallet backup"}

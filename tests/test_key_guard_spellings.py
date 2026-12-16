@@ -67,6 +67,7 @@ MUST_ALLOW = [
 ]
 
 STILL_HELD = [
+    ("echo status | xargs emporia", ASK),     # rel-fix11d: the words come from standard input, not spelled in the text (review 5)
     ("emporia wallet backup", BLOCK),
     ("emporia wallet limits --max 5", ASK),
     ("emporia wallet $'backup'", BLOCK),
@@ -85,7 +86,6 @@ STILL_FREE = [
     STATUS,
     "emporia status",
     "echo hi | xargs echo",
-    "echo status | xargs emporia",
     "alias ll='ls -l'; ll",
     "alias e=emporia; e status",
     "echo {a,b}",

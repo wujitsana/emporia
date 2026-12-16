@@ -19,6 +19,7 @@ from __future__ import annotations
 import bisect
 import fnmatch
 import functools
+import itertools
 import importlib.util as _ilu
 import os
 import re
@@ -405,6 +406,9 @@ def _relieved(tail: str) -> bool:
     return True
 
 
+_MAX_TOKENS, _MAX_TAIL = 64, 4000
+
+
 def _cli_glob(text: str, kind: str = "run") -> bool:
     """A statement of `text` that holds Emporia's CLI as a COMMAND and then a word the text does not spell: what the shell fills in later (a file named
     `rounds` makes `round?` that word; a variable, a brace, a command substitution, a line fed to `sh`) is not what the line says. Where the CLI token
@@ -418,7 +422,9 @@ def _cli_glob(text: str, kind: str = "run") -> bool:
     sink = any(_SINK_WORD.search(st) for st in stmts) or bool(_RUNNER_SIGNAL.search(text))
     plumbed = bool(re.search(r"[|>]|<<|\btee\b", text))
     for stmt in stmts:
-        found = list(_EMPORIA_CLI.finditer(stmt))
+        found = list(itertools.islice(_EMPORIA_CLI.finditer(stmt), _MAX_TOKENS + 1))
+        if len(found) > _MAX_TOKENS:
+            return True                                       # more tokens than are read one by one: asked, never read in part
         lead = _VARIABLE_CLI.match(stmt)
         if lead and not found:
             found = [lead]
@@ -437,9 +443,9 @@ def _cli_glob(text: str, kind: str = "run") -> bool:
                     continue
                 if _names_only(stmt, plumbed) and not (_RUNNER_SIGNAL.search(stmt) or sink):
                     continue
-            tail = _statement_tail(stmt, m.end())
+            tail = _statement_tail(stmt[:m.end() + _MAX_TAIL], m.end())
             if not command and after in ("'", '"'):             # an argument list or a string that holds the token as one of its words: the rest of the line
-                tail = stmt[m.end():].split("\n", 1)[0]
+                tail = re.sub(r"\{[^{}]*[:'\"][^{}]*\}", " ", stmt[m.end():].split("\n", 1)[0])   # a dict display of code is no brace list
             if _WHICH_LEAD.search(stmt[:m.start()]):         # a which-substitution that yields the CLI: the words follow it
                 closer = "`" if "`" in stmt[:m.start()] and "$(" not in stmt[:m.start()] else ")"
                 tail = _statement_tail(stmt, stmt.find(closer, m.end()) + 1) if closer in stmt[m.end():] else tail
@@ -717,6 +723,22 @@ def _project_ask(refused: frozenset, args: dict) -> dict | None:
     return _verdict.ask(_verdict.text("setting.host_project"), f"emporia-project-{_verdict.digest_args(args)}")
 
 
+def _unread_names_keys(args: dict, workdir: str) -> bool:
+    """Whether a call the guard cannot read to its end (quoted deeper than it reads) still spells the keys folder once its quote marks and escapes
+    are taken away (and brace lists are spelled out): a refusal, never a question. What names no key stays the person's question (`_unread_ask`)."""
+    for text in _strings(args):
+        if len(text) > 20_000:
+            continue
+        plain = re.sub(r"[\\'\"]", "", text)
+        for spelled in _variants(plain, workdir):
+            if _KEY_PATHS.search(spelled) or _KEY_NAMES.search(spelled):
+                return True
+        for word in plain.split():
+            if "{" in word and "}" in word and any(_KEY_PATHS.search(each) for each in _braces(word)):
+                return True
+    return False
+
+
 def _unread_ask(refused: frozenset, args: dict) -> dict | None:
     """The one answer for a call with more in it than the guard reads (`key_guard_shape.UNREAD`): the person is asked in their own
     turn, and in every other turn it is a block (`_no_person`). A call that a rule above refused for its own reason never gets here."""
@@ -734,10 +756,49 @@ _READS = re.compile(r"\b(?:open|read\w*|cat|cp|copy\w*|tar|zip|rsync|scp|load\w*
                     r"walk|r?glob|listdir|scandir|iterdir|environ|getenv)\b", re.I)
 
 
+_SPAN = re.compile(r"`([^`\n]{3,300})`")
+
+
+_PROSE_WORDS = re.compile(r"[A-Za-z']{2,}(?:\s+[A-Za-z',;()-]{1,}){3,}")
+
+
+def _is_prose(stripped: str) -> bool:
+    """A line of a sentence: it starts with a capital letter, or it is plain words that end a sentence or a clause."""
+    return bool(re.match(r"[A-Z][a-z]+\b(?![=_])", stripped)) or stripped[-1:] in ".,:;!?" and bool(_PROSE_WORDS.fullmatch(stripped.rstrip(".,:;!?")))
+
+
+def _doc_commands(text: str, limit: int = 400) -> list[str]:
+    """The command lines a document shows: lines inside a code fence or indented, lines that start with `$ `, spans in backticks, and every line that
+    is no sentence, read one by one and together (a list that spans lines). Prose is no command (a sentence that says rounds may be turned on names
+    no command)."""
+    shown, loose, fenced, prose = [], [], False, False
+    for line in itertools.islice(text.splitlines(), limit):
+        stripped = line.strip()
+        if stripped.startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        if not stripped:
+            continue
+        if fenced or line.startswith(("    ", "\t", "$ ", "> ")):
+            shown.append(stripped.removeprefix("$ ").removeprefix("> "))
+        else:
+            shown.extend(m.group(1) for m in _SPAN.finditer(line))
+            if _is_prose(stripped):
+                prose = True
+            elif not stripped.startswith(("#", "-", "*", "|")):
+                shown.append(stripped)
+                loose.append(stripped)
+    if len(loose) > 1:
+        shown.append("\n".join(loose))
+    if loose and not prose:
+        shown.append(text)                                    # no sentence at all: the whole text is read as commands, as it always was
+    return shown
+
+
 _WRITES_SECRET_FILE = re.compile(r"(?:>>?|\btee(?:\s+-a)?)\s*[^\s;|&]*(?:\.e" + r"nv|auth\.json)\b", re.I)
 
 
-def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict | None:
+def _written_text(args: dict, workdir: str, text: str, tool_name: str, key: str = "content") -> dict | None:
     """The verdict for one text a file-write tool puts in a file: a block, an ask (a document or a source file that only names what it
     must not hold), or None. A script (neither a document nor a source file) is held to every block the same text gets as a command or as code."""
     asks = None
@@ -758,7 +819,8 @@ def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict |
         reads = bool(_READS.search(text))
         if "keys" in refused and _verdict.is_block(out := held(_names_keys, _hermes.KEYS, reads)):
             return out
-        if not doc and not source and len(text) < _BODY_LIMIT and (out := _body_block(text, workdir)):
+        if (not doc and not source and key != "patch" and not _is_data_file(args) and len(text) < _BODY_LIMIT
+                and (out := _body_block(text, workdir))):
             return out                                      # a script: every refusal the same text gets as a command or as code
         if (doc or source) and _WRITES_SECRET_FILE.search(text):
             out = _doc_ask.verdict(args, workdir, text, _WRITES_SECRET_FILE, PERSON_SETTING, source=True)   # a text that appends to Hermes's secrets file
@@ -776,10 +838,19 @@ def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict |
             if _verdict.is_block(out):
                 return out
             asks = asks or out
-    with _sr.without_exemption():                    # no data exemption for a body: the file may be run by another call
-        cli = _person_only_cli(text)
-        listed = cli or _sensitive_cli(text) or _relay_control(text)
-    if listed or _PERSON_SETTINGS_WRITE.search(text) or _hermes_person_line(text):
+    if doc:
+        # a document is read for the command lines it shows (a code line, a `$` line, a span in backticks), never for its prose
+        shown = _doc_commands(text)
+        with _sr.without_exemption():
+            cli = any(_person_only_cli(c) for c in shown)
+            listed = cli                             # a document that only shows a sensitive or relay-control line is free (a script is refused for it)
+        hermes_row = any(_hermes_person_line(c) for c in shown)
+    else:
+        with _sr.without_exemption():                # no data exemption for a body: the file may be run by another call
+            cli = _person_only_cli(text)
+            listed = cli or (not source) and (_sensitive_cli(text) or _relay_control(text))
+        hermes_row = _hermes_person_line(text)
+    if listed or _PERSON_SETTINGS_WRITE.search(text) or hermes_row:
         out = _doc_ask.verdict(args, workdir, text, _person_only_cli if cli else _PERSON_SETTINGS_WRITE,
                                PERSON_ONLY if listed else PERSON_SETTING)
         if _verdict.is_block(out):
@@ -793,6 +864,16 @@ def _written_text(args: dict, workdir: str, text: str, tool_name: str) -> dict |
 
 #: A written body longer than this is not run through the command reading a second time (the first readings are linear; this one is the whole pipeline).
 _BODY_LIMIT = 200_000
+
+
+_DATA_FILE = re.compile(r"(?:^|/)\.e" + r"nv[\w.-]*$|\.(?:e" + r"nv|ya?ml|json|toml|ini|cfg|conf|csv|lock)$", re.I)
+
+
+def _is_data_file(args: dict) -> bool:
+    """Whether every file the call writes is a settings or data file (an env file, YAML, JSON, TOML, ...): its text is read by what loads it, never run
+    as a command, so it is judged by the settings rules and not read as a script."""
+    paths = _doc_ask._paths(args)
+    return bool(paths) and all(_DATA_FILE.search(p.replace("\\", "/")) for p in paths)
 
 
 def _body_block(text: str, workdir: str) -> dict | None:
@@ -1485,6 +1566,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
     if (connections := _hermes.mcp_connections(tool_name, args, lambda launch: _decide("terminal", launch, task_id))):
         return connections
     args = with_process_input(tool_name, args)
+    pending = None            # the first question the rules below raise: asked only when no rule refuses (a block always wins over an ask)
     _hermes.EXTRA_KEYS_DIRS = tuple(p for row in PLACE_ROWS or () if row.get("place") == "keys" for p in row.get("abs") or ())
     workdir = _call_folder(next((w for k in ("workdir", "cwd") for w in _strings(args.get(k))), ""), task_id, tool_name)
     for key in _READ_ARGS:
@@ -1527,7 +1609,7 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
         return cfg
     if (edit := _config.terminal_edit(args, _split_statements, _spellings)):
         return server if edit == "server" else person
-    if "keys" in refused:
+    if "keys" in refused or _shape.UNREAD in refused and _unread_names_keys(args, workdir):
         return _verdict.block(_hermes.KEYS)
     over = refused >= {"config", "jobs", "data"}           # a folder that holds them all: the folder rule's message, below
     if "config" in refused and not over and not (tool_name in FILE_WRITE_TOOLS and _config.names_config(paths, args, workdir)):
@@ -1567,12 +1649,11 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
         asked = None
         for key in _WRITE_ARGS:
             for text in _spellings(_doc_ask.judged(key, _strings(args.get(key)), args, workdir)):
-                found = _written_text(args, workdir, text, tool_name)
+                found = _written_text(args, workdir, text, tool_name, key)
                 if _verdict.is_block(found):
                     return found
                 asked = asked or found
-        if asked:
-            return asked
+        pending = pending or asked
     blocked = _hermes.check(tool_name, args, workdir, _WRITE_TOOLS, _split_statements, _path_spellings)
     if blocked:
         return blocked
@@ -1587,9 +1668,9 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
             if _shape.walks_subtree(text.lower()):           # a walk of a named folder under the home: asked, not refused
-                return _verdict.ask(HOME_WALK, f"emporia-home-walk-{_verdict.digest_text(text)}")
+                pending = pending or _verdict.ask(HOME_WALK, f"emporia-home-walk-{_verdict.digest_text(text)}")
     if _runs_runtime(args):                  # Emporia's own code loaded into what a call runs: the person's yes, nobody else's
-        return _verdict.ask(RUNTIME_IN_TURN, f"emporia-runtime-{_verdict.digest_text(_runtime_text(args))}")
+        pending = pending or _verdict.ask(RUNTIME_IN_TURN, f"emporia-runtime-{_verdict.digest_text(_runtime_text(args))}")
     # every `hermes` command by the policy table over the installed Hermes's own command tree, after every rule above that
     # names its own reason: what only a person runs is a block here (before any rule that could only ask, so one
     # yes to a job question never carries it along), and what needs their yes is asked at the end
@@ -1601,33 +1682,35 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
         return host_block
     command_ask = command_ask or host_ask
     if (named := _writes_startup(tool_name, args, workdir)):     # after every block above: a question never loosens a refusal
-        return _verdict.ask(STARTUP_FILE, f"emporia-startup-{_verdict.digest_text(named)}")
+        pending = pending or _verdict.ask(STARTUP_FILE, f"emporia-startup-{_verdict.digest_text(named)}")
     # a file a `hermes` command writes from an operand (`sessions export PATH`) is judged as a `write_file` of that path
     written, unread = _hermes.written_files(args, _split_statements, workdir)
     for path in written:
         if (as_file := _decide("write_file", {"path": path, "content": ""}, task_id)):
-            return as_file
+            if _verdict.is_block(as_file):
+                return as_file
+            pending = pending or as_file
     if unread:
-        return _verdict.ask(_hermes.ASK_COMMAND, f"emporia-hermes-write-{_verdict.digest_args(args)}")
+        pending = pending or _verdict.ask(_hermes.ASK_COMMAND, f"emporia-hermes-write-{_verdict.digest_args(args)}")
     if _writes_setting(args, _LIMITS_WRITE):
         digest = _verdict.digest_args(args)
-        return _verdict.ask(APPROVE, f"emporia-setting-{digest}")
+        pending = pending or _verdict.ask(APPROVE, f"emporia-setting-{digest}")
     if job and job["form"] == "tool" and _jobs.is_change(job):
         # Hermes's job tool: a question the person answers in their own turn is no question there (they ran it), so it
         # passes (`pre_tool_call`); in any other turn it is a block (`_no_person`).
         digest = _verdict.digest_args(args)
-        return _verdict.ask(APPROVE_JOB, f"{_JOB_TOOL_RULE}{digest}")
+        pending = pending or _verdict.ask(APPROVE_JOB, f"{_JOB_TOOL_RULE}{digest}")
     if job and job["form"] == "terminal" and _jobs.is_change(job) and not any(
             _JOB_CHANGE.search(t) for k in ("command", "cmd", "code", "script") for t in _spellings(_strings(args.get(k)))):
         # a job change the plain `hermes cron` pattern does not see (`$h cron create`, `python -m hermes_cli.main cron
         # remove`, `hermes cron tick`, code that imports the job store): asked, as the plain form is
         digest = _verdict.digest_text(job["text"])
-        return _verdict.ask(APPROVE_JOB, f"emporia-cron-{digest}")
+        pending = pending or _verdict.ask(APPROVE_JOB, f"emporia-cron-{digest}")
     for key in ("command", "cmd", "code", "script"):
         for text in _spellings(_strings(args.get(key))):
             if _DISPATCH.search(text):
                 digest = _verdict.digest_text(text)
-                return _verdict.ask(APPROVE_DISPATCH, f"emporia-dispatch-{digest}")
+                pending = pending or _verdict.ask(APPROVE_DISPATCH, f"emporia-dispatch-{digest}")
             if _OPENS_RELAY.search(text):
                 return _verdict.block(RELAY_OPEN)
             if _person_only_cli(text):
@@ -1635,20 +1718,20 @@ def _decide_call(tool_name: str, args: dict | None, task_id: str = "") -> dict |
             if _JOB_CHANGE.search(text):
                 # any other job a terminal makes or edits runs a fresh agent, outside every guard here: the person's yes
                 digest = _verdict.digest_text(text)
-                return _verdict.ask(APPROVE_JOB, f"emporia-cron-{digest}")
+                pending = pending or _verdict.ask(APPROVE_JOB, f"emporia-cron-{digest}")
             sensitive, control = _sensitive_cli(text), _relay_control(text)
             if sensitive or control:
                 # P173: "always" covers this exact command only — one approval of
                 # a harmless change must not approve every later one.
                 digest = _verdict.digest_text(text)
-                return _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
+                pending = pending or _verdict.ask(APPROVE if sensitive else RELAY_CONTROL, f"emporia-cli-{digest}")
             if _cli_glob(text):
-                return _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
+                pending = pending or _verdict.ask(CLI_GLOB, f"emporia-cli-glob-{_verdict.digest_text(text)}")
             if _EMPORIA_NAMED.search(text) and _doc_command_hit(text) or _data_hermes_hit(text):
                 # a data text (a commit message, a search pattern, a note) that spells a person-only line is never allowed in silence: what
                 # the next call makes of the program it names is not known here. The person is asked (a block where nobody answers).
-                return _verdict.ask(DOC_COMMAND, f"emporia-doc-command-{_verdict.digest_text(text)}")
-    return _hermes.child_turn(args, _split_statements) or command_ask or _unread_ask(refused, args) or _project_ask(refused, args)
+                pending = pending or _verdict.ask(DOC_COMMAND, f"emporia-doc-command-{_verdict.digest_text(text)}")
+    return pending or _hermes.child_turn(args, _split_statements) or command_ask or _unread_ask(refused, args) or _project_ask(refused, args)
 
 
 @safe_hook()

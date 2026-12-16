@@ -124,7 +124,8 @@ GLOB_FREE = ["emporia post 'what? [draft]'", "emporia status", "echo 'emporia ro
              # not real rule lines (an option that only starts like a command, a name with a dash, a URL ending in a word): free, listed so no change makes them asked
              "emporia join apply --host generic --relay https://relay.example/on", "emporia -rounds on", "emporia rounds-on",
              "emporia mcp-config --relay https://r.example",
-             "print('Is emporia installed? [y/n]')"]
+             "print('Is emporia installed? [y/n]')",
+             "echo status | cat", "emporia status"]
 
 
 @pytest.mark.parametrize("line", GLOB_FREE)
@@ -155,3 +156,13 @@ def test_fix11c_reading_a_startup_file_or_a_harmless_hermes_message_stays_free(m
         for person in (True, False):
             monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, p=person: not p)
             assert guard.pre_tool_call(tool_name="terminal", args={"command": line}) is None, line
+
+
+def test_review5b_a_document_stays_free_unless_it_shows_a_person_only_command_line(monkeypatch):
+    prose = "Emporia is a playground. An agent can turn its rounds on or off,\nbut only its person decides.\nRun `hermes emporia quickstart`, then pick a place.\n"
+    for person in (True, False):
+        monkeypatch.setattr(guard, "_no_person", lambda session_id, task_id, p=person: not p)
+        assert guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": prose}) is None
+        assert guard.pre_tool_call(tool_name="execute_code", args={"code": "import subprocess; subprocess.run(['emporia'], env={'FOO_URL': 'http://x'})"}) is None
+        out = guard.pre_tool_call(tool_name="write_file", args={"path": "README.md", "content": "Run:\n```\nemporia rounds on\n```\n"})
+        assert out and out["action"] == ("approve" if person else "block")
