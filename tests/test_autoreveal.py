@@ -77,7 +77,7 @@ def test_everyone_sealed_makes_one_open_call_and_the_frame_is_covered():
     assert t.opens == 1
     assert a.frame(YOUR_TURN) is True and t.opens == 1, "a frame redelivered after the open is covered, nothing sent again"
     assert len([line for line in logs if "auto-open" in line]) == 1, logs
-    assert a.note_for(SID) == "your open for round 2 was done for you"
+    assert a.note_for(SID) == "earlier, your open for round 2 was done for you"
     assert a.note_for(SID) == "", "said once"
 
 
@@ -237,7 +237,7 @@ def test_a_nothing_due_answer_is_not_done_for_you_and_the_model_wakes():
     assert auto_for(t).tesseract(SID) == "skipped"
     t = FakeTable([GO_OPEN], [OPENED])
     a = auto_for(t)
-    assert a.tesseract(SID) == "done" and a.note_for(SID) == "your open for round 2 was done for you"
+    assert a.tesseract(SID) == "done" and a.note_for(SID) == "earlier, your open for round 2 was done for you"
 
 
 def test_lore_note_of_nothing_due_is_not_a_reveal():
@@ -513,7 +513,7 @@ def test_relay_all_sealed_the_bridge_opens_with_what_was_sealed_and_the_round_re
     assert set(data["opens"]["1"]) == set(names)
     for n in names:
         assert data["opens"]["1"][n]["move"] == w.sealed[(sid, n)]["1"]["move"], "exactly the value that was sealed"
-    assert autos[names[0]].note_for(sid) == "your open for round 1 was done for you"
+    assert autos[names[0]].note_for(sid) == "earlier, your open for round 1 was done for you"
     # the marker is part of the signed action: recorded, listed, and the relay verified the signature to accept it
     audit = w.client.get(f"/sessions/{sid}/audit", headers=w.hdr(names[0])).json()
     assert audit["verified"], audit["message"]

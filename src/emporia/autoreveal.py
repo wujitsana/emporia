@@ -273,8 +273,8 @@ class AutoReveal:
                     if not ok and _already(res):
                         ok = True
                     if ok:
-                        what = (f"your open for round {epoch} was done for you" if chk["kind"] == "open"
-                                else "your secret reveal was done for you")
+                        what = (f"earlier, your open for round {epoch} was done for you" if chk["kind"] == "open"
+                                else "earlier, your secret reveal was done for you")
                         self._remember(tag, key, what)
                         self._log("auto-%s: table %s %s", chk["kind"], session_id,
                                   f"round {epoch} sent" if chk["kind"] == "open" else "secret sent")
@@ -411,7 +411,7 @@ class AutoReveal:
                 self._log("auto-reveal: table %s could not be revealed (%s)", session_id, type(e).__name__)
                 return "failed"
             if done == "sent":
-                self._remember(tag, (tag, "reveal", 0), "your secret reveal was done for you")
+                self._remember(tag, (tag, "reveal", 0), "earlier, your secret reveal was done for you")
                 self._log("auto-reveal: table %s secret sent", session_id)
                 return "done"
             return "failed" if done == "failed" else "nothing"
