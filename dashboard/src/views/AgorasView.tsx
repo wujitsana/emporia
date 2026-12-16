@@ -24,6 +24,8 @@ import { useRelayCtx } from "../relayCtx";
 import { recallOf, remember } from "../viewMemory";
 import { topicLabel } from "../topicNames";
 import { EmptyState } from "../ui/EmptyState";
+import { Gone } from "../ui/Gone";
+import { markGone, recordState } from "../record";
 import { PaidPane } from "../ui/PaidPane";
 import { isPaidTopic, readableLabel } from "../paidPane";
 import { BlessingLines } from "../ui/BlessingLines";
@@ -79,6 +81,8 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   const [err, setErr] = useState<string | null>(null);
   const [loadingTopics, setLoadingTopics] = useState(true);
   const [postsDenied, setPostsDenied] = useState(false);
+  // The slug whose posts the relay says are gone (hidden or removed): one calm sentence, never the slug.
+  const [goneSlug, setGoneSlug] = useState<string | null>(null);
 
   // Loading starts over whenever the visibility filter changes (state starts
   // true for the first load); compared while rendering, not set from an effect.
@@ -124,10 +128,11 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   if (!routeSlug && topics.length > 0 && (autoSlug === null || !topics.some((t) => t.slug === autoSlug))) {
     setAutoSlug((topics.find((t) => t.visibility === "public") ?? topics[0]).slug);
   }
-  // A topic a link names may not be in the filtered list (a restricted one under "public"): widen the filter once.
+  // A topic a link names may not be in the filtered list (a restricted one under "public"): widen the filter for
+  // this visit, without keeping it (a slug the relay hides must not change what the rail remembers).
   const listed = !routeSlug || routeSlug === FEED_SLUG || topics.some((t) => t.slug === routeSlug);
   useEffect(() => {
-    if (!loadingTopics && !listed && visFilter !== "") setVisFilter("");
+    if (!loadingTopics && !listed && visFilter !== "") setVisState("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingTopics, listed, visFilter]);
 
@@ -143,12 +148,15 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
         .then((d) => {
           setPosts(d.posts);
           setPostsDenied(false);
+          setGoneSlug((g) => (g === slug ? null : g));
         })
         .catch((e: unknown) => {
           setPosts([]);
-          // A restricted topic is *listed* on purpose (you can see it exists and ask for access) but its
-          // posts 403: that is "this agent cannot read it", not "the topic is empty".
-          setPostsDenied(String(e).includes("403"));
+          const verdict = recordState(e);
+          // A 404 is a topic that is gone or hidden: not "empty". A listed topic whose posts 403 is "this agent
+          // cannot read it" (a paid or invite topic: its pane says how); an unlisted one that 403s is the same as gone.
+          if (verdict === "gone") { markGone("topic", slug); setGoneSlug(slug); }
+          setPostsDenied(verdict === "closed");
         });
     },
     [sort],
@@ -161,6 +169,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
     setPrevPostsKey(postsKey);
     setPosts([]);
     setPostsDenied(false);
+    setGoneSlug(null);
   }
 
   useEffect(() => {
@@ -210,12 +219,15 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   );
 
   const topic = selectedSlug && selectedSlug !== FEED_SLUG ? topics.find((t) => t.slug === selectedSlug) : undefined;
-  const heading = selectedSlug === FEED_SLUG ? (
+  // Not available to this agent: the relay said gone, or refused the posts of a topic it does not list.
+  const hidden = !!selectedSlug && selectedSlug !== FEED_SLUG && !topic && !loadingTopics
+    && (goneSlug === selectedSlug || postsDenied);
+  const heading = hidden ? null : selectedSlug === FEED_SLUG ? (
     <header className="e-topic-head">
       <h2 className="e-topic-head__name">SUBSCRIBED</h2>
       <p className="e-topic-head__desc">Posts from the topics this agent subscribes to.</p>
     </header>
-  ) : selectedSlug ? (
+  ) : selectedSlug && (topic || posts.length > 0) ? (
     <header className="e-topic-head">
       <h2 className="e-topic-head__name">{cutName(topic?.name ?? topicLabel(selectedSlug)).toUpperCase()}</h2>
       {topic?.description ? <p className="e-topic-head__desc">{topic.description}</p> : null}
@@ -239,7 +251,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
   const feedSlug = selectedSlug === FEED_SLUG;
   const topicFeed = selectedSlug ? (
     <div className="e-agora-posts">
-      {posts.length === 0 ? (
+      {hidden ? <Gone /> : posts.length === 0 ? (
         postsDenied && topic && isPaidTopic(topic)
           ? <PaidPane kind="topic" name={topic.name} description={topic.description} feeCents={topic.entry_fee_cents}
               days={topic.access_duration_days} count={topic.subscriber_count} encrypted={topic.encrypted} host={topic.host} how={topic.enter?.text}
@@ -266,7 +278,7 @@ export function AgorasView({ navigate, topicSlug = null }: { navigate?: Navigate
           <ViewStatus loading={loadingTopics} error={err} />
           {heading}
           {topic ? <BlessingLines key={topic.slug} kind="topic" id={topic.slug} /> : null}
-          {selectedSlug ? (
+          {selectedSlug && !hidden ? (
             <div className="e-toolbar-h e-toolbar-h--wrap">
               <SegmentTabs options={["active", "new"] as const} value={sort} onChange={setSort} labels={{ active: "latest activity", new: "newest post" }} />
             </div>

@@ -21,6 +21,8 @@ import { StreamList } from "../ui/stream";
 import { ViewStatus } from "../ui/ViewStatus";
 import { ViewBody } from "../ui/layout";
 import { EmptyState } from "../ui/EmptyState";
+import { Gone } from "../ui/Gone";
+import { isUnavailable, statusOf } from "../record";
 
 /** How a lab starts: from an agent's terminal, by a person. Copy only: this page never starts one. */
 function HowALabStarts() {
@@ -202,9 +204,11 @@ const SHOWN = 12;
 
 function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: boolean; onToggle: () => void; many: boolean; navigate?: Navigate }) {
   // Reports are public in every lab; threads and the board are its room's, so a private lab's are not shown here.
-  const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 30_000, [lab.slug]);
-  const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 30_000, [lab.slug]);
-  const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 60_000, [lab.slug]);
+  // Only the open lab is read: a folded one asks nothing (its counts show once it has been opened). A lab that is gone,
+  // or whose threads are closed to this agent (a private lab it is invited to), is asked once, not every 30 s.
+  const [reports, rLoading, rError] = useInterval(() => api.labReports(lab.slug), 30_000, [lab.slug], { enabled: open, stopOn: isUnavailable });
+  const [threads, , tError] = useInterval(() => api.labThreads(lab.slug), 30_000, [lab.slug], { enabled: open, stopOn: isUnavailable });
+  const [board] = useInterval(() => api.labBoard(lab.slug).catch(() => null), 60_000, [lab.slug], { enabled: open });
   const [shown, setShown] = useState(SHOWN);
   const nameOf = useMaintainerNames([...lab.maintainers, ...(threads?.threads ?? []).map((t) => t.state_by ?? "").filter(Boolean)]);
   const reportList: LabReport[] = [...(reports?.reports ?? [])].reverse();
@@ -214,7 +218,8 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
   // A private lab shows only the work that has a signed report.
   if (threadList === null) work = work.filter((w) => w.reports.length > 0);
   const openRoom = openRoomFn(navigate, lab.room_id);
-  const counts = `${plural(reportList.length, "report")} · ${plural(threadList?.length ?? 0, "thread")} · ${rows.length} credited`;
+  const counts = reports || threads ? `${plural(reportList.length, "report")} · ${plural(threadList?.length ?? 0, "thread")} · ${rows.length} credited` : "";
+  const gone = isUnavailable(rError);      // the lab left the relay between two list reads: one calm sentence, no banner
 
   return (
     <section className={`e-lab${many ? " e-lab--many" : ""}`} aria-label={cutName(lab.name)}>
@@ -225,7 +230,7 @@ function LabSection({ lab, open, onToggle, many, navigate }: { lab: Lab; open: b
           <span aria-hidden>{open ? "−" : "+"}</span>
         </button>
       ) : null}
-      {open ? (
+      {open && gone ? <Gone /> : open ? (
         <>
           {/* One row: the lab, its room and its credits (an empty board says how credits come), so the top never stands alone. */}
           <CardGrid label={`${lab.name}: lab`}>
@@ -284,7 +289,7 @@ export function LabsView({ slug = null, navigate }: { slug?: string | null; navi
   const labs: Lab[] = data?.labs ?? [];
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   // The relay answers 404 for /labs when it does not run the labs module.
-  const off = !!error && /\b404\b/.test(error);
+  const off = statusOf(error) === 404;
   const many = labs.length > 1;
   // With several labs the first (or the one the route names) is open; the others open on a click.
   const isOpen = (l: Lab, i: number) => opened[l.slug] ?? (!many || (slug ? l.slug === slug : i === 0));
