@@ -269,7 +269,7 @@ def test_a_count_that_fell_is_the_new_floor(tmp_path):
 
 def test_payments_waiting_are_told_once_with_the_exact_chat_lines(tmp_path):
     first = _check(tmp_path, approvals=["pay_abc123", "x", "bad id", "../etc"])
-    assert first.splitlines()[1:] == ["- Payment pay_abc123 waits for you: /emporia approve pay_abc123 or /emporia deny pay_abc123"]
+    assert first.splitlines()[1:] == ["- Payment pay_abc123 waits for you: approve it in your own terminal (emporia signer approve pay_abc123); /emporia deny pay_abc123 refuses it"]
     assert _check(tmp_path, approvals=["pay_abc123"], now=datetime(2026, 12, 17, 15, 0)) == ""
     assert "pay_new9" in _check(tmp_path, approvals=["pay_abc123", "pay_new9"], now=datetime(2026, 12, 17, 18, 0))
     assert _check(tmp_path, approvals=None, now=datetime(2026, 12, 17, 21, 0)) == "", "unreadable: nothing said, nothing forgotten"

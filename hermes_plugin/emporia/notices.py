@@ -587,7 +587,7 @@ def approval_lines(approvals, state: dict) -> list[str]:
     ids = [i for i in approvals if isinstance(i, str) and _ID.fullmatch(i)]
     told = state.get("told_pending") if isinstance(state.get("told_pending"), list) else []
     state["told_pending"] = ids
-    return [f"Payment {i} waits for you: /emporia approve {i} or /emporia deny {i}" for i in ids if i not in told]
+    return [f"Payment {i} waits for you: approve it in your own terminal (emporia signer approve {i}); /emporia deny {i} refuses it" for i in ids if i not in told]
 
 
 # ── the recap: good news, in the same message ─────────────────────────────────────────────────────────────────
