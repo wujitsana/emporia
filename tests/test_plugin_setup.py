@@ -324,9 +324,14 @@ def test_the_pin_script_records_the_commit_and_its_tree(tmp_path, monkeypatch):
     source = tmp_path / "emporia_source.json"
     source.write_text('{"repo": "https://github.com/wujitsana/emporia", "sha": "", "tree": ""}\n')
     monkeypatch.setattr(pin, "SOURCE", source)
+    releases = tmp_path / "releases.json"                     # the pin writes the release's entry too: never the repo's own file
+    releases.write_text((REPO / "releases.json").read_text())
+    monkeypatch.setattr(pin, "RELEASES", releases)
     assert pin.main([]) == 0
     assert json.loads(source.read_text()) == {"repo": "https://github.com/wujitsana/emporia", "sha": sha,
                                               "tree": tree}
+    latest = json.loads(releases.read_text())["latest"]
+    assert (latest["sha"], latest["tree"], latest["version"]) == (sha, tree, pin.plugin_version())
 
 
 def _repo(tmp_path):
@@ -867,6 +872,8 @@ def test_the_release_pin_refuses_an_export_out_of_step_with_uv_lock(monkeypatch,
     monkeypatch.setattr(pin, "committed_requirements", lambda sha: committed["x"])
     monkeypatch.setattr(pin, "export_requirements", lambda sha=None: "idna==3.11 \\\n    --hash=sha256:" + "2" * 64 + "\n")
     monkeypatch.setattr(pin, "SOURCE", tmp_path / "emporia_source.json")
+    (tmp_path / "releases.json").write_text((REPO / "releases.json").read_text())
+    monkeypatch.setattr(pin, "RELEASES", tmp_path / "releases.json")      # never the repo's own file
     (tmp_path / "emporia_source.json").write_text('{"repo": "https://x.test/e", "sha": ""}')
     assert pin.main([]) == 1
     assert "out of step with uv.lock" in capsys.readouterr().out
