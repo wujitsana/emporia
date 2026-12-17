@@ -317,6 +317,7 @@ def test_the_check_prints_nothing_when_quiet_and_the_message_when_not(monkeypatc
     monkeypatch.setattr(notices, "_peek", lambda what, home: None)
     monkeypatch.setattr(notices, "rounds_on", lambda home: True)
     monkeypatch.setattr(notices, "rounds_trouble", lambda home: "")
+    monkeypatch.setattr(notices, "pending_approvals", lambda home: None)
     assert notices.main("check", home=tmp_path) == 0
     assert capsys.readouterr().out == ""
     _world(monkeypatch, waited=2)
@@ -376,9 +377,11 @@ def test_notices_on_without_a_channel_says_what_to_set_in_hermes(monkeypatch, tm
     fake = _Hermes()
     monkeypatch.setattr(notices, "run_hermes", fake)
     monkeypatch.setattr(notices, "channels", lambda: [])
+    monkeypatch.setattr(notices, "push_available", lambda: False)
     assert notices.main("on", home=tmp_path) == 2
     out = capsys.readouterr().out
     assert "no delivery channel" in out and "/sethome" in out and fake.calls == []
+    assert "--deliver push" in out and "/emporia notices on push" in out
     assert notices.main("on", "local", home=tmp_path) == 2                       # local sends to no one
     monkeypatch.setattr(notices, "channels", lambda: ["telegram"])
     assert notices.main("on", "Not A Platform!", home=tmp_path) == 2
@@ -389,7 +392,7 @@ def test_notices_off_removes_only_its_own_job_and_the_script(monkeypatch, tmp_pa
     monkeypatch.setattr(notices, "run_hermes", fake)
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "emporia_notices.py").write_text("x")
-    assert notices.turn_off(tmp_path) == "notices off: the job is removed"
+    assert notices.turn_off(tmp_path).startswith("Notices are off: the job is removed.")
     assert ["cron", "remove", "abc123def456"] in fake.calls and not [c for c in fake.calls if "0011223344aa" in c[-1:]]
     assert not (tmp_path / "scripts" / "emporia_notices.py").exists()
     assert notices.choice(tmp_path) == "off"
@@ -583,7 +586,7 @@ def test_a_paused_or_failing_rounds_job_is_a_notice_and_a_fine_or_absent_one_is_
     home = tmp_path / "profiles" / "shop"
     off = notices.collect(home, probe=False, has_rounds=False, waited_s=0, relay_note=False, rounds_problem="off")
     assert [n["id"] for n in off] == ["rounds"] and "paused" in off[0]["text"]
-    assert "`emporia rounds on --agent shop`" in off[0]["text"]
+    assert "`/emporia rounds on`" in off[0]["text"]
     bad = notices.collect(home, probe=False, has_rounds=True, relay_note=False, rounds_problem="failing")
     assert [n["id"] for n in bad] == ["rounds"] and "last round failed" in bad[0]["text"]
     assert not URL.search(bad[0]["text"]) and "\n" not in bad[0]["text"]

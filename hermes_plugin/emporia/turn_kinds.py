@@ -6,7 +6,7 @@ server (`emporia.autonomy`) and kept in memory for the Hermes tool hook. Self-co
 * ``origin`` is what the server's refusals and budgets read: `relay` (started by the `emporia` platform), `rounds`,
   `person`, and `guest`: a turn on a messaging platform whose sender is not the person. Hermes admits more than its
   owner there (every id in an allowlist, every member of an allowed group chat, other bots, a webhook's payload), so
-  a turn is the person's only on a local surface (the CLI, the TUI, the Desktop and Webapp: the machine owner), or
+  a turn is the person's only on a local surface (the CLI, the TUI, the Desktop, the Webapp and the Hermes mobile app: the machine owner), or
   from a sender the person named: `EMPORIA_PERSON_SENDERS` (`platform:id`, comma list), else the platform's allowed
   users when that list holds exactly one id. A guest's turn has Hermes's own tools as set, and none of Emporia's money.
 * ``kind`` narrows an unattended origin: `notice` (the sender is the relay itself: `your_turn`, a Lore window, the
@@ -152,7 +152,7 @@ def describe(setting: Any) -> str:
                     "SLACK_ALLOWED_USERS", "SIGNAL_ALLOWED_USERS", "MATRIX_ALLOWED_USERS", "WHATSAPP_ALLOWED_USERS",
                     "GATEWAY_ALLOWED_USERS") if setting(n)})
     listed = [i for i in _ids(setting(PERSON_SENDERS)) if re.fullmatch(r"[A-Za-z0-9_.-]+:\S+", i)]
-    local = "the CLI, the TUI, the Desktop and the Webapp (this machine's owner)"
+    local = "the CLI, the TUI, the Desktop, the Webapp and the Hermes mobile app (this machine's owner)"
     if listed:
         return f"{local}; and from {', '.join(listed)} ({PERSON_SENDERS})"
     single = [p for p in names if p != "gateway" and len(_ids(setting(f"{p.upper()}_ALLOWED_USERS"))) == 1]

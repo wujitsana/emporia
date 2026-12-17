@@ -245,6 +245,7 @@ def test_the_check_reads_the_recap_itself_and_stays_silent_when_it_cannot(tmp_pa
     monkeypatch.setattr(notices, "_turn_cap", lambda: (_ for _ in ()).throw(RuntimeError()))
     monkeypatch.setattr(notices, "rounds_on", lambda home: True)
     monkeypatch.setattr(notices, "rounds_trouble", lambda home: "")
+    monkeypatch.setattr(notices, "pending_approvals", lambda home: None)
     asked = []
 
     def peek(what, home):
@@ -273,6 +274,7 @@ def test_status_and_the_dashboard_list_stay_the_bad_news_list(tmp_path, monkeypa
     monkeypatch.setattr(notices, "_turn_cap", lambda: (_ for _ in ()).throw(RuntimeError()))
     monkeypatch.setattr(notices, "rounds_on", lambda home: True)
     monkeypatch.setattr(notices, "rounds_trouble", lambda home: "")
+    monkeypatch.setattr(notices, "pending_approvals", lambda home: None)
     asked = []
     monkeypatch.setattr(notices, "_peek", lambda what, home: asked.append(what))
     assert notices.collect(tmp_path) == [] and "recap" not in asked

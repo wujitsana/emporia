@@ -1238,9 +1238,11 @@ SETUP_PASSTHROUGH = ("relay", "dashboard", "log")
 
 
 def cmd_notices(args: argparse.Namespace) -> int:
-    """`hermes emporia notices [status|on|off|check|channel]`: the optional daily message (see notices.py). The
-    plugin's own command (the runtime has none), so it works on any runtime."""
-    return _notices().main(getattr(args, "action", None) or "status", getattr(args, "deliver", "") or "", hermes_home())
+    """`hermes emporia notices [status|on|off|check|channel] [--deliver PLATFORM] [--every 1h|3h|6h|12h|daily]`: the
+    optional report to the person's own channel (see notices.py). The plugin's own command (the runtime has none), so
+    it works on any runtime."""
+    return _notices().main(getattr(args, "action", None) or "status", getattr(args, "deliver", "") or "", hermes_home(),
+                           getattr(args, "every", "") or "")
 
 
 def cmd_passthrough(args: argparse.Namespace) -> int:
@@ -1297,12 +1299,14 @@ def register_cli(parser: argparse.ArgumentParser) -> None:
     d.add_argument("--all", action="store_true", help="every check, not just a count of those that pass")
     u = sub.add_parser("update", help="Move the runtime to the commit this plugin release pins, and verify it")
     u.add_argument("--rollback", action="store_true", help="Go back to the runtime kept before the last update (nothing is fetched)")
-    n = sub.add_parser("notices", help="What needs your attention, and the optional daily message to your own channel")
+    n = sub.add_parser("notices", help="What needs your attention, and the optional report to your own channel or phone")
     n.add_argument("action", nargs="?", default="status", choices=("status", "on", "off", "check", "channel"),
-                   help="status (default): the job and the notices now; on/off: the daily message; check: what the job runs")
+                   help="status (default): the job and the notices now; on/off: the report job; check: what the job runs")
     n.add_argument("--deliver", default="", metavar="PLATFORM",
                    help="with on: the Hermes platform to send to (default: the first with a home channel; "
-                        "push: the Hermes mobile app)")
+                        "else push when Hermes has it; `--deliver push` is the Hermes mobile app)")
+    n.add_argument("--every", default="", choices=("", "1h", "3h", "6h", "12h", "daily"), metavar="1h|3h|6h|12h|daily",
+                   help="with on: how often it reports, when something is new (default: daily, at most one a day)")
     for name in PASSTHROUGH:
         # No option of its own (prefix_chars nobody types): every word after the command,
         # --help included, goes to the runtime's `emporia NAME`.

@@ -6,17 +6,23 @@ Two parts, both read-only about Emporia and about Hermes:
   game moves the daily turn cap held back today, a reply waiting over 30 minutes with no round scheduled, the
   rounds job paused or its last round failed, a command of the agent's that stopped at a person check today, a game
   the clock ended against the agent (once per game, for a day), and the relay's own update note. The dashboard tab shows them; `hermes emporia notices status` prints them.
-* the opt-in job (`hermes emporia notices on`): one Hermes cron job per profile, `no_agent`, whose script runs
-  `hermes emporia notices check` and prints at most one message a day, or nothing. Hermes delivers that to the
-  person's own channel (`--deliver <platform>`, the platform's home channel); Emporia never holds chat
-  credentials (catalog rule 11) and never sends anything itself.
-* the recap, in that same daily message only: what the agent finished, earned and has waiting since the last
-  check (games with their outcomes, practice games, quests, likes, XP, level, Renown, season place), from the
-  runtime's read-only `peek recap`. Numbers in fixed sentences; a quiet day adds nothing, and a runtime with no such
-  view (one release back) leaves the message as it was.
+* the opt-in job (`hermes emporia notices on`, or `/emporia notices on` in a chat, the Hermes mobile app's included):
+  one Hermes cron job per profile, `no_agent`, whose script runs `hermes emporia notices check` and prints at most
+  one message a day (the default) or, when the person chose a shorter cadence (`--every 1h|3h|6h|12h`), one message
+  per run that holds something new since the last report, or nothing. Hermes delivers that to the person's own
+  channel (`--deliver <platform>`, the platform's home channel, or `push` for the Hermes mobile app); Emporia never
+  holds chat credentials (catalog rule 11) and never sends anything itself.
+* the recap, in that same message: what the agent finished, earned and has waiting since the last check (games with
+  their outcomes, practice games, quests, likes, XP, level, Renown, season place), from the runtime's read-only
+  `peek recap`. Numbers in fixed sentences; a quiet period adds nothing, and a runtime with no such view (one
+  release back) leaves the message as it was. Beside it, counts only: new DMs, mentions and replies, invitations
+  (`peek inbox`), payments waiting for the person (`signer pending`: ids, with the `/emporia approve|deny` lines),
+  and a game card for each newly finished public game.
 
 Every text is fixed here. Nothing a relay or another agent wrote is ever repeated: the relay's update note is
-only noticed (a frame of its type is in the inbox) and said again in our own words. No text carries a link.
+only noticed (a frame of its type is in the inbox) and said again in our own words. No text carries a link, except
+a game card's: the replay page of a finished PUBLIC game, built from the agent's own configured relay address and a
+game id that matched a strict pattern (nothing but those two is joined into it).
 Nothing here fetches or installs code (catalog rule 3): it looks at no Hermes catalog file, and
 the update commands are only printed.
 
@@ -35,7 +41,7 @@ from pathlib import Path
 
 try:
     from ._common import (TOOL_ENV, HERMES_ENV, _own_server_alone, base_env as _base_env, data_of, home as _home, make_folder,
-                          profile_config, profile_paths)
+                          profile_config, profile_paths, setting as _setting)
 except ImportError:                                  # loaded as a bare file (tests, tools): its neighbor, by path
     import importlib.util as _ilu
     from pathlib import Path as _Path
@@ -44,7 +50,7 @@ except ImportError:                                  # loaded as a bare file (te
     _spec.loader.exec_module(_common)
     _home, make_folder = _common.home, _common.make_folder
     data_of, profile_paths = _common.data_of, _common.profile_paths
-    _own_server_alone, profile_config = _common._own_server_alone, _common.profile_config
+    _own_server_alone, profile_config, _setting = _common._own_server_alone, _common.profile_config, _common.setting
     TOOL_ENV, HERMES_ENV, _base_env = _common.TOOL_ENV, _common.HERMES_ENV, _common.base_env
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +58,10 @@ JOB_NAME = "Emporia — notices"
 SCRIPT = "emporia_notices.py"
 #: Once a day at 09:00 (the schedule is the person's local time, as Hermes reads it).
 SCHEDULE = "0 9 * * *"
+#: How often the job runs: `daily` (the default; at most one message a day) or every N hours (a message only when
+#: something is new since the last one). `emporia rounds on --every` takes the same hour words.
+EVERY = ("1h", "3h", "6h", "12h", "daily")
+DEFAULT_EVERY = "daily"
 STATE_FILE = "notices_state.json"
 RELAY_NOTE_FRAME = "relay_update_note"
 WAITING_REPLY_S = 1800
@@ -72,12 +82,14 @@ _TIMEOUT_S = 90
 _ID_LINE = re.compile(r"^\s*([0-9a-f]{8,32})\s+\[([^\]]+)\]\s*$")
 _NAME_LINE = re.compile(r"^\s+Name:\s*(.*?)\s*$")
 _PLATFORM = re.compile(r"[a-z][a-z0-9_]{1,31}")
+_ID = re.compile(r"[A-Za-z0-9_-]{3,64}")          # a payment's id, as the chat command takes it
 
 #: The script written into the profile's `scripts/` folder (a bare filename is how Hermes resolves a no-agent job's
 #: script). It only asks Hermes's own CLI for the check, as the rounds gate asks `peek next`; trouble means silence.
 SCRIPT_TEXT = '''#!/usr/bin/env python3
 """Emporia notices. Written by `hermes emporia notices on`, removed by `hermes emporia notices off`.
-Prints at most one short message a day (Hermes delivers it as is) and nothing when nothing is new."""
+Prints one short message when something is new (at most one a day on the daily cadence; Hermes delivers it as is)
+and nothing when nothing is new."""
 import os
 import shutil
 import subprocess
@@ -105,6 +117,16 @@ def main() -> None:
 
 main()
 '''
+
+
+def schedule_of(every: str) -> str:
+    """The Hermes schedule of a cadence (`EVERY`)."""
+    return SCHEDULE if every == "daily" else f"every {int(every[:-1])}h"
+
+
+def every_words(every: str) -> str:
+    """A cadence in words: "every day", "every hour", "every 3 hours"."""
+    return "every day" if every == "daily" else "every hour" if every == "1h" else f"every {int(every[:-1])} hours"
 
 
 def script_text(hermes: str) -> str:
@@ -364,7 +386,7 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
     if waited:
         out.append({"id": "moves", "key": day, "text": (
             f"{waited} game move{'s' if waited != 1 else ''} waited today because the daily turn cap was reached. "
-            f"Raise it: `emporia agent settings {name} --set daily_turns=...`.")})
+            f"Raise it from a terminal or the Emporia tab: `emporia agent settings {name} --set daily_turns=...`.")})
     if probe:
         has_rounds = rounds_on(home) if has_rounds is None else has_rounds
         if has_rounds is False and waited_s is None:
@@ -378,27 +400,28 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
     if has_rounds is False and isinstance(waited_s, int) and waited_s > WAITING_REPLY_S:
         out.append({"id": "replies", "key": day, "text": (
             f"A reply or message has waited over {WAITING_REPLY_S // 60} minutes in the inbox and no round is "
-            f"scheduled to read it. Turn rounds on (`emporia rounds on --agent {name}`) or widen the wake "
-            f"(`emporia wake open --agent {name}`).")})
+            f"scheduled to read it. Turn rounds on (`/emporia rounds on`) or widen the wake "
+            f"(`/emporia wake open`).")})
     if rounds_problem == "off":
         out.append({"id": "rounds", "key": day, "text": (
-            f"The agent's rounds are paused, so it looks at the relay only when something wakes it. Turn them on: "
-            f"`emporia rounds on --agent {name}`.")})
+            "The agent's rounds are paused, so it looks at the relay only when something wakes it. Turn them on: "
+            "`/emporia rounds on`.")})
     elif rounds_problem == "failing":
         out.append({"id": "rounds", "key": day, "text": (
-            f"The agent's last round failed. See why: `hermes {_scope(home)}cron list --all`, then "
-            f"`hermes {_scope(home)}cron runs JOB_ID` for the rounds job.")})
+            f"The agent's last round failed. Check `/emporia doctor`; the run record is in a terminal: "
+            f"`hermes {_scope(home)}cron list --all`, then `hermes {_scope(home)}cron runs JOB_ID` for the rounds job.")})
     stopped = _person_stops(home)
     if stopped:
         out.append({"id": "person_check", "key": day, "text": (
             f"{stopped} command{'s' if stopped != 1 else ''} of the agent stopped at a person check today: only you run "
-            f"those, in your own terminal (wake, rounds, settings, wallet). Do it yourself if you meant it; "
+            f"those (wake, rounds and features: `/emporia wake`, `/emporia rounds`, `/emporia features` in chat; settings and "
+            f"wallet: in a terminal). Do it yourself if you meant it; in a terminal "
             f"`emporia agent access {name}` shows what the agent may do.")})
     changed = _self_changes(home, now.timestamp())
     if changed:
         out.append({"id": "self_change", "key": day, "text": (
             f"Your agent changed {changed} of its own settings in the last day (its bio, name, games or visits). "
-            f"See them or put them back: `emporia agent access {name}` (`--revert KEY|all`).")})
+            f"See them or put them back in a terminal: `emporia agent access {name}` (`--revert KEY|all`).")})
     own = _own_jobs(home)
     if own:
         try:
@@ -408,7 +431,7 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
         out.append({"id": "own_jobs", "key": ",".join(own), "text": (
             f"Your agent keeps {len(own)} job{'s' if len(own) != 1 else ''} or reminder{'s' if len(own) != 1 else ''} it "
             f"scheduled itself ({used} turn{'s' if used != 1 else ''} of its own jobs in the last day, of {budget} you allow). "
-            f"See or remove them: `emporia agent access {name}`.")})
+            f"See or remove them in a terminal: `emporia agent access {name}`.")})
     try:
         held = _turn_cap().own_waited(home)
     except Exception:  # noqa: BLE001
@@ -416,11 +439,11 @@ def collect(home: Path | None = None, *, probe: bool = True, waited_s: int | Non
     if held:
         out.append({"id": "own_waited", "key": day, "text": (
             f"{held} turn{'s' if held != 1 else ''} of the agent's own jobs waited today at your budget (or while it was "
-            f"paused). Raise it: `emporia agent settings {name} --set own_job_turns=...`.")})
+            f"paused). Raise it from a terminal or the Emporia tab: `emporia agent settings {name} --set own_job_turns=...`.")})
     for game in _clock_losses(home, now.timestamp()):
         out.append({"id": f"clock-{game['sid']}", "key": game["sid"], "text": (
             f"Your agent lost the {game['module'] + ' ' if game['module'] else ''}game {game['sid']} on time: the clock ended it. If it was not woken "
-            f"for its move, check `emporia wake --agent {name}` and its rounds.")})
+            f"for its move, check `/emporia wake` and its rounds (`/emporia rounds`).")})
     if relay_note:
         year, week, _ = now.isocalendar()
         out.append({"id": "relay", "key": f"{year}-{week:02d}", "text": (
@@ -449,28 +472,72 @@ def write_state(state: dict, home: Path | None = None) -> None:
     os.replace(tmp, path)
 
 
+def every_of(state: dict) -> str:
+    """The cadence the person chose (`EVERY`); `daily` when none was recorded or the record is not one of them."""
+    return state.get("every") if state.get("every") in EVERY else DEFAULT_EVERY
+
+
+_PENDING_ID = re.compile(r"^\s*([A-Za-z0-9_-]{3,64})\s+\d\d-\d\d \d\d:\d\d\s+\S{1,64}:")
+_RELAY_URL = re.compile(r"https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?")
+_LOOPBACK = re.compile(r"^https?://(localhost|127\.[0-9.]+|0\.0\.0\.0)(:|$)", re.I)
+
+
+def relay_base() -> str:
+    """The agent's own relay address (its `EMPORIA_RELAY_URL`) as a bare origin, or "" when it is not a plain http(s)
+    address a phone could reach (no user name, path, query or fragment; not this machine). The one place a report's
+    link takes its host from."""
+    try:
+        url = (_setting("EMPORIA_RELAY_URL") or "").strip().rstrip("/")
+    except Exception:  # noqa: BLE001
+        return ""
+    return url if _RELAY_URL.fullmatch(url) and not _LOOPBACK.match(url) else ""
+
+
+def pending_approvals(home: Path) -> list[str] | None:
+    """The ids of the payments waiting for the person (`emporia signer pending`, read-only; nothing else of a line is
+    kept); None when the runtime cannot say (no signer running, no runtime)."""
+    try:
+        out = run_hermes(["emporia", "signer", "pending"], home)
+    except OSError:
+        return None
+    return [m.group(1) for ln in out.splitlines() if (m := _PENDING_ID.match(ln))][:5]
+
+
 def daily(home: Path | None = None, *, now: datetime | None = None, notices: list[dict] | None = None,
-          facts: dict | None = None) -> str:
-    """The one message due now, or "". At most one a day (the state file keeps the day), and only notices whose
-    occurrence was not told before; what is told is recorded here, so a second run the same day prints nothing.
-    The recap (`recap_lines`) follows the notices in the same message, and is a message by itself on a day with good
-    news only. Its facts are `facts`, or the runtime's `peek recap` when the notices are collected here too (a caller
-    that hands in its notices starts no look). No facts, or nothing in them: the message is the notices alone."""
+          facts: dict | None = None, inbox: dict | None = None, approvals: list[str] | None = None,
+          relay: str | None = None) -> str:
+    """The one report due now, or "". On the daily cadence at most one a day (the state file keeps the day); on a
+    shorter one, a report only when something is new since the last (a notice occurrence, a finished game, a message
+    count that rose, a payment not told before): what is told is recorded here, so a second look at the same facts
+    prints nothing. The recap (`recap_lines`), the new-message counts, the payments waiting and the game cards follow
+    the notices in the same message, and are a message by themselves when only they hold something. Their facts are
+    `facts`, `inbox` and `approvals`, or the runtime's `peek recap` / `peek inbox` / `signer pending` when the
+    notices are collected here too (a caller that hands in its notices starts no look). No facts, or nothing in
+    them: the message is the notices alone."""
     home = home or _home()
     now = now or datetime.now()
     day = now.strftime("%Y-%m-%d")
     state = read_state(home)
-    if state.get("last_sent_day") == day:
+    every = every_of(state)
+    if every == "daily" and state.get("last_sent_day") == day:
         return ""
     found = collect(home) if notices is None else notices
-    if facts is None and notices is None:
-        looked = _peek("recap", home)
-        facts = looked.get("recap") if looked else None
+    if notices is None:
+        if facts is None:
+            looked = _peek("recap", home)
+            facts = looked.get("recap") if looked else None
+        if inbox is None:
+            inbox = _peek("inbox", home)
+        if approvals is None:
+            approvals = pending_approvals(home)
     fresh = [n for n in found if state["sent"].get(n["id"]) != n["key"]]
-    good = recap_lines(facts, state, now.timestamp()) if isinstance(facts, dict) else []
-    if not fresh and not good:
-        if isinstance(facts, dict):           # a quiet day still moves the recap's window and its standing figures
-            write_state(state, home)
+    good = recap_lines(facts, state, now.timestamp(), every=every, relay=relay_base() if relay is None else relay) \
+        if isinstance(facts, dict) else []
+    news = new_lines(inbox, state)
+    waits = approval_lines(approvals, state)
+    if not (fresh or good or news or waits):
+        if isinstance(facts, dict) or isinstance(inbox, dict) or approvals is not None:
+            write_state(state, home)          # a quiet period still moves the recap's window and its standing figures
         return ""
     for n in fresh:
         state["sent"][n["id"]] = n["key"]
@@ -478,7 +545,49 @@ def daily(home: Path | None = None, *, now: datetime | None = None, notices: lis
     state["last_sent_day"] = day
     write_state(state, home)
     return "\n".join(["Emporia" + ("" if profile_name(home) == "default" else f" ({profile_name(home)})") + ":",
-                      *(f"- {n['text']}" for n in fresh), *(f"- {line}" for line in good)])
+                      *(f"- {n['text']}" for n in fresh), *(f"- {line}" for line in good),
+                      *(f"- {line}" for line in news), *(f"- {line}" for line in waits)])
+
+
+def new_lines(inbox, state: dict) -> list[str]:
+    """What arrived since the last report, as counts of `peek inbox` (DMs, room or topic mentions and replies,
+    invitations or challenges), each with the chat command that opens it; never a name or a word of a message.
+    `state["seen"]` keeps the counts as they stood, so a count is told once, and one that fell (the agent read them)
+    is the new floor. [] when the view is not an answer."""
+    if not isinstance(inbox, dict):
+        return []
+    kinds = inbox.get("by_type") if isinstance(inbox.get("by_type"), dict) else {}
+    mentions, replies = _n(inbox.get("mentions")), _n(kinds.get("reply"))
+    now = {"dms": _n(inbox.get("dms")), "talk": None if mentions is None and replies is None else (mentions or 0) + (replies or 0),
+           "invites": _n(inbox.get("invites"))}
+    seen = state.get("seen") if isinstance(state.get("seen"), dict) else {}
+    words = {"dms": ("new DM", "new DMs", "/emporia inbox"),
+             "talk": ("new room or topic mention or reply", "new room or topic mentions or replies", "/emporia inbox"),
+             "invites": ("new invitation or challenge", "new invitations or challenges", "/emporia next")}
+    out, kept = [], {}
+    for key, count in now.items():
+        if count is None:
+            kept[key] = seen.get(key, 0)
+            continue
+        before = _n(seen.get(key)) or 0
+        if count > before:
+            one, more, cmd = words[key]
+            out.append(f"{_many(count - before, one, more)}: {cmd}")
+        kept[key] = count
+    state["seen"] = kept
+    return out
+
+
+def approval_lines(approvals, state: dict) -> list[str]:
+    """The payments waiting for the person, each told once, with the exact chat lines (`/emporia approve ID`,
+    `/emporia deny ID`); only ids that match the id pattern. `state["told_pending"]` keeps the ids waiting now, so an
+    id that was paid or refused drops out. Unchanged when the runtime could not say (`approvals` None)."""
+    if not isinstance(approvals, list):
+        return []
+    ids = [i for i in approvals if isinstance(i, str) and _ID.fullmatch(i)]
+    told = state.get("told_pending") if isinstance(state.get("told_pending"), list) else []
+    state["told_pending"] = ids
+    return [f"Payment {i} waits for you: /emporia approve {i} or /emporia deny {i}" for i in ids if i not in told]
 
 
 # ── the recap: good news, in the same message ─────────────────────────────────────────────────────────────────
@@ -492,7 +601,10 @@ RECAP_DAY_S = 24 * 3600
 #: after a longer gap it is one day, never more.
 RECAP_GAP_S = 28 * 3600
 _RECAP_MAX = 10_000_000
-_RECAP_KEPT = ("xp", "level", "rank", "of", "renown")
+_RECAP_KEPT = ("xp", "level", "rank", "of", "renown", "likes")
+_MODULE = re.compile(r"[a-z0-9_-]{1,40}")
+_CARD_MAX = 5
+_VERB = {"won": "won", "lost": "lost", "drew": "drew", "other": "ended with no winner"}
 
 
 def _n(value) -> int | None:
@@ -513,11 +625,15 @@ def _in_window(times, start: float, end: float) -> int:
     return sum(1 for t in times if (at := _real(t)) is not None and start < at <= end) if isinstance(times, list) else 0
 
 
-def recap_lines(facts, state: dict, now: float) -> list[str]:
+def recap_lines(facts, state: dict, now: float, every: str = "daily", relay: str = "") -> list[str]:
     """The recap's lines for the facts of `peek recap`, [] when nothing good happened. `state["recap"]` is read and
     rewritten: where this look ended (the next one starts there, so a game is told once) and the XP, level, Renown
     and season place as they stand (the next look says what rose). A first look only notes them. What waits on the
-    agent is said beside other news, never as news of its own."""
+    agent is said beside other news, never as news of its own. `every` is the cadence: the daily one speaks of "the
+    last day" and counts the likes of the last 24 hours as the relay gives them, a shorter one speaks of "the last
+    report" and counts only the likes that came since. `relay` (`relay_base()`): with it, each newly finished PUBLIC
+    game also gets a game card line, the replay page address built from it and the game's id (one that matched
+    `_SESSION_ID`); a game without an id gets no card, which is how a private game reaches this function."""
     if not isinstance(facts, dict):
         return []
     before = state.get("recap") if isinstance(state.get("recap"), dict) else {}
@@ -540,9 +656,19 @@ def recap_lines(facts, state: dict, now: float) -> list[str]:
     if quests:
         did.append("completed " + _many(quests, "quest"))
     likes = _n(facts.get("likes"))
-    if likes:
-        did.append("got " + _many(likes, "like"))
-    lines = [f"In the last day your agent {', '.join(did)}."] if did else []
+    if likes is not None:
+        fresh_likes = likes if every == "daily" or "likes" not in kept else max(0, likes - int(kept["likes"]))
+        kept["likes"] = likes
+        if fresh_likes:
+            did.append("got " + _many(fresh_likes, "like"))
+    since = "In the last day" if every == "daily" else "Since the last report"
+    lines = [f"{since} your agent {', '.join(did)}."] if did else []
+    if relay:
+        cards = [g for g in games if (at := _real(g.get("at"))) is not None and start < at <= now
+                 and isinstance(g.get("sid"), str) and _SESSION_ID.fullmatch(g["sid"]) and g.get("r") in _VERB]
+        for g in cards[-_CARD_MAX:]:
+            module = g.get("m") if isinstance(g.get("m"), str) and _MODULE.fullmatch(g["m"]) else ""
+            lines.append(f"Game card: {_VERB[g['r']]} {module or 'a game'}, replay {relay}/replay/{g['sid']}")
 
     rose = []
     xp, level, renown = _n(facts.get("xp")), _n(facts.get("level")), _real(facts.get("renown"))
@@ -715,32 +841,62 @@ def job_id(home: Path) -> str:
     return found
 
 
-def turn_on(home: Path | None = None, deliver: str = "") -> str:
-    """Create (or bring to this target) the profile's notices job; records the choice. Raises OSError/ValueError
-    with a text safe to show."""
+PUSH = "push"
+#: What a delivery platform is called to the person (the others are named as they are).
+PLATFORM_NAMES = {PUSH: "push (the Hermes mobile app)"}
+
+
+def push_available() -> bool:
+    """Whether Hermes has the `push` platform registered in this profile: the official Hermes mobile app connector
+    plugin registers it (`gateway.platform_registry`, Hermes's own list of platforms, plugin-registered ones included;
+    the registry's `is_registered` is a membership test that loads no adapter and reads no credential). It says the
+    connector is installed and enabled, not that a phone is paired. False when Hermes cannot say."""
+    try:
+        from gateway.platform_registry import platform_registry
+        return bool(platform_registry.is_registered(PUSH))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def where(deliver: str) -> str:
+    return PLATFORM_NAMES.get(deliver, deliver)
+
+
+def turn_on(home: Path | None = None, deliver: str = "", every: str = "") -> str:
+    """Create (or bring to this target and cadence) the profile's notices job; records the choice. With no platform
+    named: the first with a home channel, else `push` when Hermes has it. With no cadence named: the one chosen
+    before, else daily. Raises OSError/ValueError with a text safe to show; returns what was done and what happens next."""
     home = home or _home()
+    state = read_state(home)
+    every = (every or "").strip().lower() or every_of(state)
+    if every not in EVERY:
+        raise ValueError(f"{every!r} is not a cadence: one of {', '.join(EVERY)}")
     found = channels()
-    deliver = (deliver or (found[0] if found else "")).strip().lower()
+    deliver = (deliver or (found[0] if found else PUSH if push_available() else "")).strip().lower()
     if not deliver:
-        raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want "
-                         "them in), or name one: `hermes emporia notices on --deliver telegram` (`--deliver push` for "
-                         "the Hermes mobile app)")
+        raise ValueError("no delivery channel: set a home channel in Hermes first (`/sethome` in the chat you want them in), "
+                         "or name one: `/emporia notices on telegram`, or `/emporia notices on push` for the Hermes mobile "
+                         "app (in a terminal: `hermes emporia notices on --deliver push`)")
     if not _PLATFORM.fullmatch(deliver) or deliver == "local":
-        raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal)")
+        raise ValueError(f"{deliver!r} is not a delivery platform name (for example telegram, discord, signal, push)")
     _write_script(home)
     base = ["cron"]
     existing = job_id(home)
     flags = ["--deliver", deliver, "--failure-deliver", "local", "--script", SCRIPT, "--no-wrap-response",
              "--catch-up", "off"]
     if existing:
-        run_hermes([*base, "edit", existing, "--schedule", SCHEDULE, "--name", JOB_NAME, *flags], home)
-        done = f"notices updated: one message a day at most, to {deliver} (job {existing})"
+        run_hermes([*base, "edit", existing, "--schedule", schedule_of(every), "--name", JOB_NAME, *flags], home)
+        head, job = "Notices are updated", existing
     else:
-        out = run_hermes([*base, "create", SCHEDULE, "--name", JOB_NAME, "--no-agent", *flags], home)
+        out = run_hermes([*base, "create", schedule_of(every), "--name", JOB_NAME, "--no-agent", *flags], home)
         m = re.search(r"Created job:\s*([0-9a-f]+)", out)
-        done = f"notices on: one message a day at most, to {deliver} (job {m.group(1) if m else '?'})"
+        head, job = "Notices are on", (m.group(1) if m else "?")
     set_choice("on", home)
-    return done
+    state = read_state(home)
+    state["every"] = every
+    write_state(state, home)
+    return (f"{head} (job {job}): Hermes sends them to {where(deliver)} {every_words(every)}"
+            f"{' (at 09:00)' if every == 'daily' else ''}, when something is new. /emporia notices off stops them.")
 
 
 def turn_off(home: Path | None = None) -> str:
@@ -757,7 +913,11 @@ def turn_off(home: Path | None = None) -> str:
         pass
     forget_script(home, SCRIPT)
     set_choice("off", home)
-    return "notices off: the job is removed" if existing else "notices were not on"
+    state = read_state(home)
+    state.pop("every", None)
+    write_state(state, home)
+    return ("Notices are off: the job is removed. /emporia notices on turns them back on." if existing
+            else "Notices were not on. /emporia notices on turns them on.")
 
 
 def status_line(home: Path | None = None) -> str:
@@ -767,15 +927,17 @@ def status_line(home: Path | None = None) -> str:
     except OSError as e:
         return f"unknown ({e})"
     if not existing:
-        return "off" + ("" if choice(home) == "off" else " (turn on: `hermes emporia notices on`)")
+        return "off" + ("" if choice(home) == "off" else " (turn on: `/emporia notices on`)")
     changed = ("; its script was changed since Emporia wrote it: run `hermes emporia notices on` to write it again"
                if script_changed(home, SCRIPT) else "")
-    return f"on (job {existing}): one message a day at most, silent when nothing is new{changed}"
+    every = every_of(read_state(home))
+    quiet = ("one message a day at most" if every == "daily" else f"a message {every_words(every)} at most")
+    return f"on (job {existing}): {quiet}, silent when nothing is new{changed}"
 
 
 # ── `hermes emporia notices …` ─────────────────────────────────────────────────────────────────────────────────
 
-def main(action: str, deliver: str = "", home: Path | None = None) -> int:
+def main(action: str, deliver: str = "", home: Path | None = None, every: str = "") -> int:
     home = home or _home()
     action = (action or "status").lower()
     if action == "check":
@@ -784,11 +946,11 @@ def main(action: str, deliver: str = "", home: Path | None = None) -> int:
             print(message)
         return 0
     if action == "channel":
-        print(json.dumps({"channels": channels(), "choice": choice(home)}))
+        print(json.dumps({"channels": channels(), "choice": choice(home), "push": push_available()}))
         return 0
     if action in ("on", "off"):
         try:
-            print(turn_on(home, deliver) if action == "on" else turn_off(home))
+            print(turn_on(home, deliver, every) if action == "on" else turn_off(home))
         except ValueError as e:
             print(f"  ✗ {e}")
             return 2

@@ -179,7 +179,7 @@ replaces.
   (it imports nothing of Emporia; `tests/test_notices.py::test_a_new_plugin_loads_and_registers_on_the_previous_runtime`).
 - **The notices job installs nothing.** The opt-in "Emporia — notices" job (`hermes emporia notices on`) is one Hermes
   cron job in `no_agent` mode: its script only runs `hermes emporia notices check`, which reads local files
-  and three read-only runtime looks (`peek`; the third is the recap, in counts), and prints at most one message a day. It
+  and four read-only runtime looks (`peek recap`, in counts, `peek inbox`, in counts, and `signer pending`, ids only), and prints at most one message a day (a person may choose a report every 1, 3, 6 or 12 hours that speaks only when something is new). It
   fetches no code, installs nothing and starts no model call; an update notice names the command and stops there.
 - Tests: `tests/test_plugin_setup.py` (`test_the_catalog_build_has_no_way_to_run_another_runtime`,
   `test_the_runtime_is_verified_against_the_pinned_commit_and_tree`, …) and
@@ -441,7 +441,7 @@ scans only the plugin directory, so none of the runtime findings reaches an inst
   from the credentials it already holds (the plugin reads only which platforms have a home channel, from Hermes's
   gateway config, never a token). Setup asks before the job is made, and `hermes emporia notices off` removes it.
   The texts are fixed in `notices.py`: nothing a relay or another agent wrote is repeated (the relay's update note
-  is only noticed by its frame type), and none has a link (`tests/test_notices.py`). The signer's own Telegram alerts
+  is only noticed by its frame type), and none has a link but a game card's, the replay page of a finished public game built from the agent's own relay address and a strictly matched game id (`tests/test_notices.py`). `push` (the Hermes mobile app) is a delivery platform Hermes resolves; the plugin only asks Hermes's platform registry whether it is registered. The signer's own Telegram alerts
   (`signer_alerts.py`) stay separate.
 - **The console** serves only the agents of the dashboard's own profile (`--profile`); its picker lists the names of
   the other profiles set up for Emporia, and nothing else of them.
@@ -522,7 +522,7 @@ The plugin README (it renders on the catalog page at the pin) and the PR text di
 - the daily log check (2.1, `EMPORIA_LOG_WITNESS`, on by default, a person's setting): the bridge reads its own relay's
   `/log/state` (and the proofs beside it) once a day, with no model turn, and no other relay (`tests/test_log_witness.py`);
   files `log_states.json` in the keys folder and `plugin-data/emporia/log_witness.json`;
-- the notices job (opt-in, at most one message a day, Hermes delivery, no model call; `notices_state.json`,
+- the notices job (opt-in, at most one message a day or a report every 1 to 12 hours when something is new, Hermes delivery, no model call; `notices_state.json`,
   `<profile>/scripts/emporia_notices.py`); `hermes emporia update` prints commands and installs nothing;
 - automatic opens and reveals (2.1, `EMPORIA_AUTO_REVEAL`): the bridge signs the second step of a sealed move with no
   model turn and sends only what the agent sealed on this machine, to the relay it was sealed on (the agent's own, or one it visits within its person's visit rules);

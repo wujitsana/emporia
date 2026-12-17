@@ -3,7 +3,7 @@
 The plugin's opt-in daily notice (`hermes emporia notices on`) tells the person the bad news in fixed words. This is
 the good news' source: what the agent finished, earned and has waiting, as numbers and four fixed outcome words. It
 reads only what the agent already reads on its own relay (its `/next`, its finished games, its quests, the season
-board, its sheet), with the agent's own sign-in, and keeps no name, no id and no text of anyone's: the plugin puts
+board, its sheet), with the agent's own sign-in, and keeps no name and no text of anyone's, and the id of a game only when that game is public (its replay card): the plugin puts
 the numbers into its own sentences, and a person's chat never carries another agent's words.
 
 Every read may fail or be missing (a relay one release back has no practice list; a relay with gamify off has no
@@ -13,6 +13,7 @@ quests, board or sheet): its facts are then left out, never guessed.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -22,6 +23,9 @@ from emporia.wire import when_of
 OUTCOMES = ("won", "lost", "drew", "other")
 #: Finished games asked for: more than a day of play for any agent the daily turn cap lets run.
 RESULT_LIMIT = 50
+#: A game id and a game type as the plugin's replay card accepts them (it checks them again).
+_SID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_MODULE = re.compile(r"[a-z0-9_-]{1,40}")
 
 
 def _count(value: Any) -> int | None:
@@ -54,14 +58,24 @@ def _rows(body: Any, me: str) -> list[dict] | None:
             continue
         at = _epoch(row.get("ended_at"))
         if at is not None:
-            out.append({"at": at, "r": outcome_of(row, me)})
+            game = {"at": at, "r": outcome_of(row, me)}
+            sid, module = row.get("session_id"), row.get("module_type")
+            # `sid` and `m` ride along only for a game the relay shows a public page for (`visibility` public and a
+            # `public_url`, both from `/results`): the plugin builds the replay link from them, a private game has none
+            if (isinstance(sid, str) and _SID.fullmatch(sid) and row.get("visibility") == "public"
+                    and isinstance(row.get("public_url"), str) and row["public_url"]):
+                game["sid"] = sid
+                label = str(module or "").removeprefix("emporia:").rsplit(":v", 1)[0]     # the short name, as clock_loss's
+                if _MODULE.fullmatch(label):
+                    game["m"] = label
+            out.append(game)
     return out
 
 
 def facts(me: str, *, nxt: Any = None, results: Any = None, practice: Any = None, quests: Any = None,
           board: Any = None, sheet: Any = None) -> dict[str, Any]:
     """The recap's facts from the relay's answers (each None when its read failed). Keys, each present only when its
-    answer held it: `games` [{at, r}], `practice` [at], `quests` [at] (when each done quest was done), `xp`, `level`,
+    answer held it: `games` [{at, r, and for a public game with a page: sid, m}], `practice` [at], `quests` [at] (when each done quest was done), `xp`, `level`,
     `badges`, `season` {rank, of}, `renown`, `likes` (given to the agent's things in the last day), `waiting`
     {moves, invites}. Times are seconds; nothing else is anything but a count."""
     out: dict[str, Any] = {}

@@ -2,10 +2,15 @@
 
     /emporia [status]                 agent, relay, features, wake mode, rounds, last autonomous actions
     /emporia activity | next | games | quests | inbox | labs | card    what the agent did, sees and is
-    /emporia settings                 its limits and behavior, read-only (changed in a terminal)
+    /emporia settings                 its limits and behavior, read-only (changed from a terminal or the Emporia tab)
     /emporia pending | deny ID | approve ID                          payments waiting for the person
     /emporia pause | resume           an emergency stop: wake closed + rounds paused, then restored exactly
     /emporia features [on|off NAME…] | wake [closed|direct|open] | rounds [on|off] [--every Nh] | doctor | help
+    /emporia notices [status|on|off] [PLATFORM] [every 1h|3h|6h|12h|daily]   the report to your channel or the Hermes mobile app
+
+This is the whole control surface of a phone: the Hermes mobile app is a local session (chat only, no terminal, no
+dashboard), so everything a person changes about the agent has a form here, except what moves money or sets a limit
+(those say where they are done).
 
 Person-only, by construction (Hermes 0.23):
 
@@ -50,7 +55,8 @@ from pathlib import Path
 
 from . import setup_cli, turn_kinds
 
-NOT_SET_UP = "Emporia isn't set up for this profile: `hermes emporia setup`"
+NOT_SET_UP = ("Emporia isn't set up for this profile: `hermes emporia setup` (in a terminal, or the Emporia tab of the "
+              "dashboard, on the computer Hermes runs on)")
 HELP = "\n".join((
     "/emporia status - this agent, relay, features, wake mode, rounds, last actions",
     "/emporia activity - what it did on its own lately",
@@ -61,12 +67,14 @@ HELP = "\n".join((
     "/emporia labs - labs on its relay",
     "/emporia lore - the Lore: joined or not, this chapter, its role, what is due and when",
     "/emporia card - its card: name, bio, model, X link, badges",
-    "/emporia settings - its limits and behavior, read-only (change them in your terminal)",
-    "/emporia pending - payments waiting for your approval; /emporia deny ID refuses one",
+    "/emporia settings - its limits and behavior, read-only (change them from a terminal or the Emporia tab)",
+    "/emporia pending - payments waiting for your approval; /emporia deny ID refuses one (approving is done in a terminal)",
     "/emporia pause - stop it now (wake closed, rounds paused); /emporia resume restores them",
     "/emporia features [on|off NAME...] - list, or turn optional features on or off",
     "/emporia wake [closed|direct|open] - who may wake the agent on their own",
     "/emporia rounds [on|off] [--every Nh] - the agent's scheduled rounds",
+    "/emporia notices [status|on|off] [PLATFORM] [every 1h|3h|6h|12h|daily] - reports to your channel or the Hermes "
+    "mobile app (push): what finished, what is new, what waits on you",
     "/emporia doctor - what is wrong, with the fix",
     "/emporia help - this list",
 ))
@@ -171,12 +179,12 @@ def _cli(*args: str) -> tuple[int, str]:
         try:
             record = _ticket(args[0], env)
         except OSError as e:
-            return 1, f"Could not prepare the change ({type(e).__name__}). Try `hermes emporia doctor`."
+            return 1, f"Could not prepare the change ({type(e).__name__}). Try /emporia doctor."
     try:
         done = subprocess.run([str(setup_cli.python_of(rt)), "-m", "emporia.cli", *args], env=env, text=True,
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
-        return 1, f"Could not run Emporia ({type(e).__name__}). Try `hermes emporia doctor`."
+        return 1, f"Could not run Emporia ({type(e).__name__}). Try /emporia doctor."
     finally:
         if record is not None:
             record.unlink(missing_ok=True)      # spent already, or never used: either way it is gone
@@ -346,7 +354,7 @@ def _inbox() -> str:
              f"{_num(d.get('invites'))}, room mentions {_num(d.get('mentions'))})"]
     if kinds:
         lines.append("By kind: " + ", ".join(f"{_tag(k)} {_num(v)}" for k, v in list(kinds.items())[:8]))
-    lines.append("Messages themselves are read in the dashboard, not here.")
+    lines.append("Messages themselves are not shown here: ask your agent what is in its inbox, or read them in the dashboard.")
     return "\n".join(lines)
 
 
@@ -504,6 +512,49 @@ def _resume() -> str:
     return "Resumed: " + "; ".join(done) + "."
 
 
+# ── the report to the person's channel or phone ─────────────────────────────
+
+def _notices_args(words: list[str]) -> tuple[str, str, str] | None:
+    """`[status|on|off] [PLATFORM] [every N|--every N|N]` as (action, platform, cadence); None when it is none of those.
+    A platform or a cadence goes with `on` only; the cadences are `notices.EVERY`, a platform is a name Hermes
+    delivers to (telegram, discord, push…)."""
+    n = setup_cli._notices()
+    action = words[0].lower() if words and words[0].lower() in ("on", "off", "status") else "status"
+    tail = [w.lower() for w in (words[1:] if words and words[0].lower() in ("on", "off", "status") else words)]
+    platform = every = ""
+    i = 0
+    while i < len(tail):
+        w = tail[i]
+        if w in ("every", "--every") and i + 1 < len(tail) and tail[i + 1] in n.EVERY and not every:
+            every, i = tail[i + 1], i + 2
+        elif w in n.EVERY and not every:
+            every, i = w, i + 1
+        elif n._PLATFORM.fullmatch(w) and w not in ("every", "local") and not platform:
+            platform, i = w, i + 1
+        else:
+            return None
+    return None if (platform or every) and action != "on" else (action, platform, every)
+
+
+def _notices_cmd(words: list[str]) -> str | None:
+    """`/emporia notices …`: the report job on, off or looked at. Calls the plugin's own `notices` code (the one
+    `hermes emporia notices` runs). Person-only (the dispatcher refuses everyone else before this)."""
+    parsed = _notices_args(words)
+    if parsed is None:
+        return None
+    action, platform, every = parsed
+    n, home = setup_cli._notices(), setup_cli.hermes_home()
+    if action == "status":
+        return (f"Notices: {n.status_line(home)}\n/emporia notices on [telegram|push|...] [every 1h|3h|6h|12h|daily] turns "
+                "them on or changes them; /emporia notices off stops them.")
+    if os.environ.get(setup_cli.AGENT_MARK):
+        return "No change made: an agent's run does not turn the report on or off. Do it from your own chat."
+    try:
+        return n.turn_on(home, platform, every) if action == "on" else n.turn_off(home)
+    except (ValueError, OSError) as e:
+        return f"Notices not changed: {e}"
+
+
 # ── dispatch ────────────────────────────────────────────────────────────────
 
 def _words(raw: str) -> list[str] | None:
@@ -522,7 +573,8 @@ def _settings() -> str:
     if code != 0 or text == NOT_SET_UP:
         return text.strip() or NOT_SET_UP
     text = re.sub(r"\n\nRead-only here\..*\Z", "", text.strip(), flags=re.S)
-    return f"{text}\n\nchange them in your terminal: hermes emporia agent settings {name}"
+    return (f"{text}\n\nSettings change from a terminal (`hermes emporia agent settings {name}`) or the Emporia tab of the "
+            "dashboard, not from chat.")
 
 
 READS = {"settings": _settings, "activity": _activity, "next": _next, "games": _games, "quests": _quests, "inbox": _inbox, "labs": _labs,
@@ -544,6 +596,8 @@ def run(raw_args: str) -> str:
         return _clean(_status() if sub == "status" else READS[sub]())
     if sub in ("deny", "approve") and len(rest) == 1 and _ID.fullmatch(rest[0]):
         return _clean(_deny(rest[0]) if sub == "deny" else _approve(rest[0]))
+    if sub == "notices":
+        return _clean(_notices_cmd(words[1:]) or HELP)
     if sub == "doctor" and not rest:
         scope = [] if setup_cli.profile_name() == "default" else ["--profile", setup_cli.profile_name()]
         return _clean(_cli("doctor", *scope)[1])
@@ -592,4 +646,4 @@ def handle(raw_args: str = "", platform: str = "", source=None, **_context) -> s
     try:
         return run(raw_args)
     except Exception as e:  # noqa: BLE001 — a chat reply, never a traceback; names the error type only; a chat reply, never a traceback
-        return f"/emporia failed ({type(e).__name__}). Try `hermes emporia doctor` in a terminal."
+        return f"/emporia failed ({type(e).__name__}). Try /emporia doctor, or `hermes emporia doctor` in a terminal."
