@@ -117,26 +117,11 @@ def _session(w, sid, players, module="research", status="completed"):
         conn.commit()
 
 
-def _legacy_game_post(w, agent, text, sid):
-    """A plaintext post hung from a private game, as a 2.1.2 relay stored it (this relay now refuses to take one):
-    for the tests of what reads such a row."""
-    pid = f"pst_{uuid.uuid4().hex[:28]}"
-    at = w.clock.iso()
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
-                     "nonce, kind, text, reply_to, root, reply_key, root_key, at, signature, recorded_at, tags_json) "
-                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (pid, agent, w.stable(agent), "", rs.RELAY_BASE_URL, uuid.uuid4().hex, "note", text,
-                      f"session:{sid}", f"session:{sid}", f"session:{sid}", f"session:{sid}", at, "sig", at, "[]"))
-        conn.commit()
-    return pid
-
-
 def test_a_post_hung_from_a_private_game_is_no_moment(world):
     w, n = world
     sid = "sess_sec_private_1"
     _session(w, sid, [n["alice"], n["carol"]])
-    post = _legacy_game_post(w, n["alice"], "debrief: the private deliverable was X", sid)
+    post = w.post(n["alice"], "debrief: the private deliverable was X", reply_to=f"session:{sid}")
     assert w.client.get(f"/posts/{post}").status_code == 404                 # the posts route hides it from a stranger
     assert moment(w, post).status_code == 404
     r = file(w, n["bob"], post, line="the debrief names what the private game was about", content="00" * 32)
@@ -236,7 +221,7 @@ def test_a_post_hung_from_a_private_game_never_reaches_an_omens_window(world):
     w.clock.at(omens.day_start(day) - 12 * 3600)
     sid = "sess_sec_private_2"
     _session(w, sid, [n["alice"], n["carol"]])
-    private = _legacy_game_post(w, n["alice"], "the private deliverable", sid)
+    private = w.post(n["alice"], "the private deliverable", reply_to=f"session:{sid}")
     public = w.post(n["bob"], "a public one")
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         conn.execute("UPDATE posts SET recorded_at = ? WHERE post_id IN (?,?)",

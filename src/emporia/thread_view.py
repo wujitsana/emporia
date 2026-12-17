@@ -178,6 +178,14 @@ def place_public(conn, place) -> bool:
     return False
 
 
+def room_sealed(conn, place) -> bool:
+    """Whether a room or a lab's room is sealed (its creator signed it encrypted): no plaintext hangs from it."""
+    if not place or place[0] not in ("room", "lab"):
+        return False
+    r = conn.execute("SELECT encrypted FROM rooms WHERE room_id = ?", (place[1],)).fetchone()
+    return bool(r and r[0])
+
+
 def place_hidden(conn, place, caller: str | None) -> bool:
     """Whether a place is one `caller` could not list, so it answers as an id that is not there. A place that is
     not there is hidden too."""

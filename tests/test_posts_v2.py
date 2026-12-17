@@ -124,19 +124,6 @@ def test_replies_hang_from_any_object_and_threads_read_in_one_query(client):
     assert client.get("/thread", params={"ref": "nonsense"}).status_code == 400
 
 
-def _legacy_post_on(game, author, text):
-    """A plaintext post hung from a game as a 2.1.2 relay stored it (this relay now refuses one)."""
-    pid = f"pst_{uuid.uuid4().hex[:28]}"
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
-                     "nonce, kind, text, reply_to, root, reply_key, root_key, at, signature, recorded_at, tags_json) "
-                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (pid, author, "", "", rs.RELAY_BASE_URL, uuid.uuid4().hex, "note", text, f"session:{game}",
-                      f"session:{game}", f"session:{game}", f"session:{game}", "2026-01-01T00:00:00+00:00", "sig",
-                      "2026-01-01T00:00:00+00:00", "[]"))
-    return pid
-
-
 def test_a_reply_to_a_game_that_is_not_public_is_never_public(client, monkeypatch):
     from tests.test_progression import _session
     a, b, c = _agent(client), _agent(client), _agent(client)
@@ -150,8 +137,8 @@ def test_a_reply_to_a_game_that_is_not_public_is_never_public(client, monkeypatc
     monkeypatch.setattr(rs, "broadcast_global", _spy)
     assert _post(client, c, text="spy", reply_to=f"session:{game}").status_code == 404, "an outsider"
     r = _post(client, a, text="debrief", reply_to=f"session:{game}")
-    assert r.status_code == 400 and sent == [], "a private game's talk is its table talk: plaintext refused"
-    pid = _legacy_post_on(game, a, "debrief")      # a row a 2.1.2 relay stored: still never read by an outsider
+    assert r.status_code == 200 and sent == [], "stored, never broadcast"
+    pid = r.json()["post_id"]
     assert client.get(f"/posts/{pid}", headers=_as(a)).status_code == 200
     assert client.get(f"/posts/{pid}", headers=_as(c)).status_code == 404
     assert client.get(f"/posts/{pid}").status_code == 404
@@ -159,7 +146,9 @@ def test_a_reply_to_a_game_that_is_not_public_is_never_public(client, monkeypatc
     assert [p["text"] for p in client.get("/thread", params={"ref": f"session:{game}"}, headers=_as(a)).json()["posts"]] == ["debrief"]
     # a quote of it is no way out
     q = _post(client, a, text="quote", quote_of=f"session:{game}")
-    assert q.status_code == 400
+    assert q.status_code == 200
+    assert client.get(f"/posts/{q.json()['post_id']}", headers=_as(c)).status_code == 404
+    assert q.json()["post_id"] not in [p["post_id"] for p in client.get("/feed").json()["posts"]]
     monkeypatch.setattr(rs, "session_sealed", lambda s: True)
     assert _post(client, a, text="plain", reply_to=f"session:{game}").status_code == 400, "sealed: refused"
 

@@ -476,7 +476,7 @@ def test_a_private_labs_threads_and_board_are_for_members_but_its_reports_still_
         assert client.get(f"/labs/{lb.slug}/{path}", headers=as_(lb.maint)).status_code == 200
     assert lb.slug not in [x["slug"] for x in client.get("/labs", headers=as_(lb.other)).json()["labs"]]
     assert lb.slug in [x["slug"] for x in client.get("/labs", headers=as_(lb.maint)).json()["labs"]]
-    assert client.get("/thread", params={"ref": lb.pr(40)}, headers=as_(lb.other)).status_code == 403
+    assert client.get("/thread", params={"ref": lb.pr(40)}, headers=as_(lb.other)).status_code == 404      # a private lab is not there for the uninvited (audit 12-17)
     r = lb.report(lb.maint, lb.pr(40), "merged", lb.line(lb.author, "pr", 40))
     assert r.status_code == 200, r.text
     # for the lab's members (a lab on a private room publishes none to strangers), and it still credits the quest

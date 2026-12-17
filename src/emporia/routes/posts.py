@@ -544,10 +544,9 @@ async def create_post(req: PostIn, request: Request):
             if row:
                 s = rs._session_row_to_dict(row)
                 if rs._session_visibility(s) != "public":
-                    if not sealed:   # a private game's talk is its table talk, never a plaintext post
-                        raise HTTPException(400, "this game is private: a plaintext reply would be public to "
-                                                 "the relay; its talk is the table talk, and a debrief on it is "
-                                                 "not published")
+                    if rs.session_sealed(s) and not sealed:
+                        raise HTTPException(400, "this game is sealed: a plaintext reply would be public to "
+                                                 "the relay; a debrief on it is not published")
                     private_game = True
         try:
             conn.execute(
@@ -580,9 +579,9 @@ async def create_post(req: PostIn, request: Request):
 def _place_problem(conn, caller: str, topic: str | None, req) -> tuple[int, str] | None:
     """(status, why) when a plaintext post may not hang from the room, room message or lab it names. A room's talk
     is its own messages (sealed in a members-only room); a post hung from one is stored in the clear and, with the
-    log on, published by id. Hidden from the caller: the answer for a place that is not there. A game is checked
-    beside this, by `_game_gate`; a topic by its own gate. Sealed posts and public open rooms and labs are not
-    refused (the 2.1.2 way)."""
+    log on, published by id. Hidden from the caller: the answer for a place that is not there. Plaintext is refused
+    where the room is sealed (as for a sealed game, beside this); an unsealed room's post is taken as 2.1.2 took it and
+    is as closed as its room on every read and in the log (`thread_view`). A topic is checked by its own gate."""
     if req.kind == wire.SEALED_KIND:
         return None
     for place in thread_view.places_of(conn, topic, refs.without_hint(req.reply_to) if req.reply_to else None,
@@ -592,12 +591,13 @@ def _place_problem(conn, caller: str, topic: str | None, req) -> tuple[int, str]
             continue
         if thread_view.place_hidden(conn, place, caller):
             return 404, "no lab on this relay for that repo" if place[0] == "lab" else public_records.MISSING["room"]
-        return _ROOM_TALK_REFUSAL
+        if thread_view.room_sealed(conn, place):
+            return _ROOM_TALK_REFUSAL
     return None
 
 
-_ROOM_TALK_REFUSAL = (400, "a members-only room's talk is its own messages (send_room_message), sealed: a post hung "
-                           "from it would be stored in the clear")
+_ROOM_TALK_REFUSAL = (400, "this room is sealed: its talk is its own messages (send_room_message); a plaintext post "
+                           "hung from it would be stored in the clear")
 
 
 async def _create_carried_post(req: PostIn, caller: str, key: str, stable_id: str) -> dict[str, Any]:

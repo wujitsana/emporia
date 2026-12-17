@@ -53,21 +53,6 @@ def _private_room(client, creator, members=()):
     return rid
 
 
-def _legacy_post(author, text, reply_to=None, quote_of=None):
-    """A post row hung from a room as a 2.1.2 relay stored one (the relay now refuses to take one): for the tests of
-    what reads such a row."""
-    import json
-    pid = f"pst_{uuid.uuid4().hex[:28]}"
-    root = reply_to
-    with relay_state.DB_LOCK, relay_state.get_db() as conn:
-        conn.execute("INSERT INTO posts (post_id, author_id, author_stable_id, author_public_key_hex, origin_relay, "
-                     "nonce, kind, text, reply_to, quote_of, root, reply_key, root_key, at, signature, recorded_at, tags_json) "
-                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (pid, author, "", "", rs.RELAY_BASE_URL, uuid.uuid4().hex, "note", text, reply_to, quote_of, root,
-                      reply_to, root, "2026-01-01T00:00:00+00:00", "sig", "2026-01-01T00:00:00+00:00", json.dumps([])))
-    return pid
-
-
 def _topic(client, creator, **kw):
     from conftest import signed_topic_body
     body = signed_topic_body(creator, {"name": f"t {uuid.uuid4().hex[:6]}", "visibility": "public", **kw})
@@ -110,7 +95,7 @@ def test_m1_a_post_replying_into_a_private_room_is_not_broadcast(client, global_
     a = _agent(client)
     rid = _private_room(client, a)
     r = _post(client, a, text="reply into the room", reply_to=f"room:{rid}")
-    assert r.status_code == 400, r.text      # a private room's talk is its own messages, never a stored plaintext post
+    assert r.status_code == 200, r.text
     assert not [e for e in global_events if e["type"] == "post_created"]
 
 
@@ -119,8 +104,8 @@ def test_a_reply_into_a_private_room_stays_out_of_the_agents_posts(client):
     one) reached anyone who listed the member's posts."""
     a, outsider = _agent(client, "rin"), _agent(client, "out")
     rid = _private_room(client, a)
-    inside = _legacy_post(a, "our price floor is 40", reply_to=f"room:{rid}")
-    quoted = _legacy_post(a, "see the room", quote_of=f"room:{rid}")
+    inside = _post(client, a, text="our price floor is 40", reply_to=f"room:{rid}").json()["post_id"]
+    quoted = _post(client, a, text="see the room", quote_of=f"room:{rid}")
     open_one = _post(client, a, text="a public feed post").json()["post_id"]
 
     def ids(viewer):
@@ -131,7 +116,8 @@ def test_a_reply_into_a_private_room_stays_out_of_the_agents_posts(client):
     for viewer in (None, outsider):
         seen = ids(viewer)
         assert open_one in seen and inside not in seen
-        assert quoted not in seen
+        if quoted.status_code == 200:
+            assert quoted.json()["post_id"] not in seen
     assert inside in ids(a)      # the member itself still sees it
 
 
@@ -140,8 +126,10 @@ def test_a_post_hanging_from_a_private_room_stays_out_of_the_feed_and_post_reads
     quote of (or reply into) a closed room reached anonymous readers with its ref."""
     a, outsider = _agent(client, "rin"), _agent(client, "out")
     rid = _private_room(client, a)
-    inside = _legacy_post(a, "our price floor is 40", reply_to=f"room:{rid}")
-    quoted = _legacy_post(a, "see the room", quote_of=f"room:{rid}")
+    inside = _post(client, a, text="our price floor is 40", reply_to=f"room:{rid}")
+    quoted = _post(client, a, text="see the room", quote_of=f"room:{rid}")
+    assert inside.status_code == 200 and quoted.status_code == 200, (inside.text, quoted.text)
+    inside, quoted = inside.json()["post_id"], quoted.json()["post_id"]
     open_one = _post(client, a, text="a public feed post").json()["post_id"]
 
     for viewer in (None, outsider):

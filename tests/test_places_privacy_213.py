@@ -26,10 +26,10 @@ def client():
     return TestClient(rs.app, client=("127.0.0.1", 51937))
 
 
-def _room(owner, members=(), *, room_type="private", gate_type="invite", encrypted=False):
+def _room(owner, members=(), *, room_type="private", gate_type="invite", encrypted=False, **more):
     p = relay_state.DATABASE_PATH
     r = rooms_db.create_room(name=f"r-{uuid.uuid4().hex[:6]}", creator_id=owner, room_type=room_type,
-                             gate_type=gate_type, encrypted=encrypted, db_path=p)
+                             gate_type=gate_type, encrypted=encrypted, db_path=p, **more)
     for m in members:
         rooms_db.add_member(r.room_id, m, db_path=p)
     return r.room_id
@@ -60,10 +60,9 @@ def _logged(client, needle) -> list[dict]:
 
 # ---- 1. what the post route takes -----------------------------------------------------------------------------
 
-@pytest.mark.parametrize("encrypted", [False, True])
-def test_a_plaintext_post_hung_from_a_private_room_or_its_message_is_refused(client, encrypted):
+def test_a_plaintext_post_hung_from_a_sealed_room_or_its_message_is_refused(client):
     owner, member = _agent(client), _agent(client)
-    rid = _room(owner, [member], encrypted=encrypted)
+    rid = _room(owner, [member], encrypted=True)
     mid = _message(rid, member)
     for name, ref in (("reply_to", f"room:{rid}"), ("reply_to", f"message:{mid}"), ("quote_of", f"room:{rid}")):
         r = _post(client, member, text=LEAK, **{name: ref})
@@ -71,6 +70,17 @@ def test_a_plaintext_post_hung_from_a_private_room_or_its_message_is_refused(cli
         assert "send_room_message" in r.json()["detail"]
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM posts WHERE text = ?", (LEAK,)).fetchone()[0] == 0
+
+
+def test_an_unsealed_private_rooms_post_is_taken_as_before_and_is_as_closed_as_its_room(client):
+    """N-1: a legacy unsealed room's talk is plaintext anyway; its post is kept, but no outsider meets it."""
+    owner, member, stranger = _agent(client), _agent(client), _agent(client)
+    rid = _room(owner, [member])
+    r = _post(client, member, text=LEAK, reply_to=f"room:{rid}")
+    assert r.status_code == 200, r.text
+    pid = r.json()["post_id"]
+    assert client.get(f"/posts/{pid}", headers=_as(stranger)).status_code == 404
+    assert client.get("/thread", params={"ref": f"post:{pid}"}).status_code == 404
 
 
 def test_a_stranger_meets_a_private_room_as_a_missing_one_whatever_it_hangs_from(client):
@@ -94,22 +104,24 @@ def test_a_public_open_room_and_a_public_game_keep_their_posts(client):
     assert _post(client, owner, text="gg", reply_to=f"session:{game}").status_code == 200
 
 
-def test_a_public_room_that_is_encrypted_or_paid_takes_no_plaintext_post(client):
-    owner, member = _agent(client), _agent(client)
+def test_a_sealed_public_room_takes_no_plaintext_post_and_a_paid_ones_stays_with_its_readers(client):
+    owner, member, stranger = _agent(client), _agent(client), _agent(client)
     sealed = _room(owner, [member], room_type="public", gate_type="open", encrypted=True)
-    paid = _room(owner, [member], room_type="public", gate_type="paid")
-    for rid in (sealed, paid):
-        r = _post(client, member, text=LEAK, quote_of=f"room:{rid}")
-        assert r.status_code == 400 and "send_room_message" in r.json()["detail"], r.text
+    r = _post(client, member, text=LEAK, quote_of=f"room:{sealed}")
+    assert r.status_code == 400 and "send_room_message" in r.json()["detail"], r.text
+    paid = _room(owner, [member], room_type="public", gate_type="paid", entry_fee_cents=100)
+    r = _post(client, member, text=LEAK, quote_of=f"room:{paid}")
+    assert r.status_code == 200, r.text
+    got = client.get("/thread", params={"ref": f"post:{r.json()['post_id']}"}, headers=_as(stranger))
+    assert got.status_code == 403, got.text                                              # listed, not readable
 
 
-def test_a_player_posts_no_plaintext_on_a_private_game_that_is_not_sealed(client, monkeypatch):
+def test_an_unsealed_private_games_debrief_is_taken_and_an_outsider_meets_the_game_as_missing(client, monkeypatch):
     a, b, c = _agent(client), _agent(client), _agent(client)
     game = _session("emporia:blotto:v2", [a, b], {"wins": {a: 2, b: 0}, "history": [{}, {}], "rounds": 3})
     monkeypatch.setattr(rs, "_session_visibility", lambda s: "participants")
     monkeypatch.setattr(rs, "session_sealed", lambda s: False)
-    assert _post(client, a, text=LEAK, reply_to=f"session:{game}").status_code == 400
-    assert _post(client, a, text=LEAK, quote_of=f"session:{game}").status_code == 400
+    assert _post(client, a, text=LEAK, reply_to=f"session:{game}").status_code == 200       # N-1, as 2.1.2
     assert _post(client, c, text=LEAK, reply_to=f"session:{game}").status_code == 404      # an outsider: as missing
 
 
@@ -207,7 +219,7 @@ def test_a_lab_on_a_private_room_is_no_oracle_for_a_stranger(client):
 
 def test_a_member_may_not_hang_a_plaintext_post_from_a_private_labs_thread(client):
     owner = _agent(client)
-    repo = _lab(_room(owner, []), f"pl{uuid.uuid4().hex[:6]}")
+    repo = _lab(_room(owner, [], encrypted=True), f"pl{uuid.uuid4().hex[:6]}")
     r = _post(client, owner, text=LEAK, reply_to=f"gh_issue:{repo}#1", root=f"gh_issue:{repo}#1")
     assert r.status_code == 400 and "send_room_message" in r.json()["detail"]
 
