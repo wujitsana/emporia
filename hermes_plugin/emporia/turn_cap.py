@@ -285,6 +285,15 @@ def pre_llm_call(platform: str = "", is_first_turn: bool = False, user_message: 
     limit = cap()
     if limit == 0:
         return None
+    try:
+        return _relay_turn_gate(limit, user_message, sender_id)
+    except OSError:
+        # like `own_job_gate`: a counter that cannot be read or written blocks the turn; it never runs uncounted
+        return _verdict.block("Emporia held this relay-started turn: its turn counter cannot be read or written, so the "
+                              "turn is not counted and does not run. Its person can run emporia doctor.")
+
+
+def _relay_turn_gate(limit: int, user_message: object, sender_id: str) -> dict | None:
     home = _home()
     folder = data_dir(home)
     path = folder / FILE

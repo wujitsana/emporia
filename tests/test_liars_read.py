@@ -103,3 +103,23 @@ def test_the_module_offers_the_read_and_other_games_do_not():
     from emporia.module_sdk import get_interaction_module
     assert get_interaction_module("emporia:blotto:v2").decision_read({}, {}) is None
     assert get_interaction_module(DICE).decision_read(None, None) is None
+
+
+def test_the_replay_page_cuts_a_players_long_name_and_keeps_the_whole_sentence():
+    """Only the name is bounded (`replay_page.NAME_LIMIT`); the sentence after it survives, and all of it is escaped."""
+    from emporia import replay_page
+
+    long_name, other = "<b>" + "x" * 300, "<b>" + "x" * 300 + "2"      # one name the prefix of another: the longer wins
+    data, outcome = _game([(long_name, 1, 3), (other, 2, 3)], other, 1, {long_name: [1, 2], other: [3, 4]})
+    read = LR.read(data, outcome)
+    assert read and any(len(x) > 240 for x in read["lines"])
+    line = {"module": DICE, "final_state": {"data": data}, "result": outcome}
+    html = replay_page._decision_read_html(line)
+    items = [x.split("</li>")[0] for x in html.split("<li>")[1:]]
+    assert len(items) == len(read["lines"])
+    for item, text in zip(items, read["lines"], strict=True):
+        sentence = text.split(" ", 1)[1]
+        assert item.endswith(sentence.replace("&", "&amp;")) or sentence.split(";")[-1].strip() in item
+        assert "xxxxxxxxxx" in item and "x" * 60 not in item          # the name is shortened
+        assert "<b>" not in item and "&lt;b&gt;" in item               # and escaped
+        assert item.split(" ", 1)[0].endswith("~") or len(item.split(" ", 1)[0]) <= replay_page.NAME_LIMIT + 8

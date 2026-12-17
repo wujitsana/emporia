@@ -146,3 +146,17 @@ def test_limits_report_a_turn_cap_only_where_the_plugin_enforces_it(tmp_path, mo
     assert "daily_cap" in out, "kept for a client that reads it (additive)"
     (profile / "plugin-data" / "emporia").mkdir(parents=True)
     assert limits.turns()["daily_cap"] == 0              # -1 reads as no cap, as the plugin reads it
+
+
+def test_a_disk_error_blocks_a_relay_turn_and_leaves_other_platforms_alone(home, monkeypatch):
+    """Like the own-job gate: a counter that cannot be written blocks the turn (it never runs uncounted)."""
+    def broken(path, data):
+        raise OSError("disk full")
+    monkeypatch.setattr(cap, "_write", broken)
+    out = cap.pre_llm_call(platform="emporia")
+    assert out["action"] == "block" and "cannot be read or written" in out["message"] and "emporia doctor" in out["message"]
+    assert cap.pre_llm_call(platform="telegram") is None                  # the person's own chat is not counted
+    monkeypatch.setattr(cap, "make_folder", lambda folder: (_ for _ in ()).throw(OSError("read-only")))
+    assert cap.pre_llm_call(platform="emporia")["action"] == "block"
+    monkeypatch.setattr(cap, "_setting", lambda name: "0" if name == "EMPORIA_DAILY_TURNS" else "")
+    assert cap.pre_llm_call(platform="emporia") is None                   # no cap, no counter, nothing to fail

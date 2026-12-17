@@ -127,3 +127,24 @@ def test_a_page_of_topics_without_an_address_does_not_end_the_list(client):
     assert 'href="/browse/topics?page=2"' in first.text
     pages = [client.get("/browse/topics", params={"page": n}) for n in range(1, 41)]
     assert any(f'href="/topics/{older}"' in p.text for p in pages if p.status_code == 200)
+
+
+def test_a_closed_relay_answers_browse_with_a_bare_404_and_no_reason(client, monkeypatch):
+    monkeypatch.setenv("EMPORIA_RELAY_ACCESS", "closed")
+    for path in ("/browse/topics", "/browse/games", "/browse/topics?page=2", "/browse/nothing"):
+        r = client.get(path)
+        assert r.status_code == 404 and r.json() == {"detail": "Not Found"}, path
+
+
+def test_a_burst_of_strangers_is_one_read_of_the_index(client, monkeypatch):
+    monkeypatch.setenv("EMPORIA_PUBLIC_CACHE_SECONDS", "30")
+    from emporia.routes import standing
+    standing._PUBLIC_CACHE.clear()
+    reads = []
+    real = public_records.index_page
+    monkeypatch.setattr(public_records, "index_page", lambda kind, page: reads.append((kind, page)) or real(kind, page))
+    for _ in range(5):
+        assert client.get("/browse/rooms?page=1").status_code == 200
+    assert client.get("/browse/rooms?page=2").status_code in (200, 404)
+    assert reads.count(("rooms", 1)) == 1 and len(reads) == 2
+    standing._PUBLIC_CACHE.clear()

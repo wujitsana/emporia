@@ -2554,7 +2554,7 @@ async def relay_access_guard(request: Request, call_next):
     from emporia import moderation, relay_access, visitors
     if relay_access.mode() != "open":
         why = relay_access.refusal(request.method, request.url.path, relay_auth.dashboard_agent_id(request))
-        if why and request.url.path.startswith(("/replay/", "/replay-assets/", "/watch/", "/topics/", "/p/")):
+        if why and request.url.path.startswith(("/replay/", "/replay-assets/", "/watch/", "/topics/", "/p/", "/browse/")):
             # the public pages take no sign-in: a relay closed to visitors has no such page, and does not say why
             return JSONResponse({"detail": "Not Found"}, status_code=404)
         if why:

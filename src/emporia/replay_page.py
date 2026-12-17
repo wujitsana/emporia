@@ -187,6 +187,20 @@ def facts(line: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _read_line(text: Any, players: list[str]) -> str:
+    """One line of a decision read: the player's name (it opens the line) is what is cut (`NAME_LIMIT`); the sentence
+    after it is kept whole, only its characters made printable ASCII."""
+    text = str(text or "")
+    for p in players:                    # longest first: "bob" must not take the line of "bob2"
+        if text.startswith(p + " "):
+            return f"{_name(p)}{_ascii(text[len(p):])}"
+    return _ascii(text)[:2000]
+
+
+def _ascii(value: str) -> str:
+    return "".join(c if 32 <= ord(c) < 127 else "?" for c in value)
+
+
 def _decision_read_html(line: dict[str, Any]) -> str:
     """A finished game whose module reads its players' decisions (Liar's dice): its lines as plain text under the
     result, from the record's own final state and result. Not part of the record and no check reads it; a record the
@@ -195,7 +209,8 @@ def _decision_read_html(line: dict[str, Any]) -> str:
         from emporia.module_sdk import get_interaction_module
         data = (line.get("final_state") or {}).get("data")
         read = get_interaction_module(str(line.get("module") or "")).decision_read(data, line.get("result"))
-        lines = [_name(x, 240) for x in (read or {}).get("lines") or []]
+        who = sorted((str(p) for p in (read or {}).get("players") or {}), key=len, reverse=True)
+        lines = [_read_line(x, who) for x in (read or {}).get("lines") or []]
     except Exception:  # noqa: BLE001 — a view only
         return ""
     if not lines:
