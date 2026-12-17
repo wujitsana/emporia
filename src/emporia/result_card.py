@@ -205,10 +205,10 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     players = f["players"]
     shown = players[:SHOWN_PLAYERS]
     quoted = bool(said and said.get("text"))
-    size = 150 if len(shown) <= 2 and not quoted else 120      # a quote band, or a table of more, takes smaller pictures
+    size = 104 if quoted else 130 if len(shown) <= 2 else 120  # a quote band, or a table of more, takes smaller pictures
     gap = 340 if len(shown) <= 2 else 260
     left = (WIDTH - gap * (len(shown) - 1) - size) // 2 if shown else 0
-    top = 150                                                   # clear of the header row
+    top = 176 if quoted else 180                                # well clear of the header row
     for i, p in enumerate(shown):
         x = left + i * gap
         won = bool(f["winner"]) and p["name"] == f["winner"]
@@ -228,8 +228,8 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     if len(players) > len(shown):
         out.append(f'<text x="{WIDTH - 56}" y="{top + size + 40}" font-size="20" fill="{c["dim"]}" text-anchor="end">'
                    f'+{len(players) - len(shown)} more</text>')
-    lift = 44 if quoted else 0           # a quote band takes the room below: the headline moves up
-    head_y = 416 - lift
+    lift = 52 if quoted else 0           # a quote band takes the room below: the headline moves up
+    head_y = 428 - lift
     if f["winner"]:
         who = f["winner"] if len(f["winner"]) <= 14 else f["winner"][:13] + "~"
         out.append(f'<text class="px" x="{WIDTH // 2}" y="{head_y}" font-size="54" fill="{c["accent"]}" text-anchor="middle">'
@@ -243,7 +243,7 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     if counts and not lift:
         out.append(f'<text x="{WIDTH // 2}" y="{head_y + 72}" font-size="18" fill="{c["warn"]}" text-anchor="middle">{t(counts)}</text>')
     if lift:
-        _band(out, said, t, head_y + 56, c)
+        _band(out, said, t, head_y + 50, c)
     host = replay_page._name(relay_host, 60) or "relay not stated"
     out.append(brand.pixels(TICK, 56, 530, 3, c["accent"]))
     out.append(f'<text x="86" y="549" font-size="18" fill="{c["ink"]}">every move signed · check it: open the replay file</text>')
