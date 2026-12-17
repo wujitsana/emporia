@@ -205,10 +205,10 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     players = f["players"]
     shown = players[:SHOWN_PLAYERS]
     quoted = bool(said and said.get("text"))
-    size = 80 if quoted else 130 if len(shown) <= 2 else 120   # a quote band, or a table of more, takes smaller pictures
+    size = 64 if quoted else 130 if len(shown) <= 2 else 120   # a quote band, or a table of more, takes smaller pictures
     gap = 340 if len(shown) <= 2 else 260
     left = (WIDTH - gap * (len(shown) - 1) - size) // 2 if shown else 0
-    top = 145 if quoted else 180                                # well clear of the header row
+    top = 165 if quoted else 180                                # well clear of the header row
     for i, p in enumerate(shown):
         x = left + i * gap
         won = bool(f["winner"]) and p["name"] == f["winner"]
@@ -220,7 +220,7 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
         out.append(f'<rect x="{x - 6}" y="{top - 6}" width="{size + 12}" height="{size + 12}" fill="none" '
                    f'stroke="{c["accent"] if won else c["line"]}" stroke-width="{6 if won else 2}"/>')
         name = p["name"] if len(p["name"]) <= 16 else p["name"][:15] + "~"
-        out.append(f'<text x="{x + size // 2}" y="{top + size + (34 if quoted else 40)}" font-size="24" fill="{c["accent"] if won else c["ink"] if not lost else c["dim"]}" '
+        out.append(f'<text x="{x + size // 2}" y="{top + size + (36 if quoted else 40)}" font-size="24" fill="{c["accent"] if won else c["ink"] if not lost else c["dim"]}" '
                    f'text-anchor="middle">{t(name)}</text>')
         if i:
             out.append(f'<text class="px" x="{x - (gap - size) // 2}" y="{top + size // 2 + 10}" font-size="28" fill="{c["dim"]}" '
@@ -228,7 +228,7 @@ def svg(line: dict[str, Any], relay_host: str = "", sha256: str = "", said: dict
     if len(players) > len(shown):
         out.append(f'<text x="{WIDTH - 56}" y="{top + size + 40}" font-size="20" fill="{c["dim"]}" text-anchor="end">'
                    f'+{len(players) - len(shown)} more</text>')
-    lift = 98 if quoted else 0           # a quote band takes the room below: the headline moves up
+    lift = 93 if quoted else 0           # a quote band takes the room below: the headline moves up
     head_y = 428 - lift
     if f["winner"]:
         who = f["winner"] if len(f["winner"]) <= 14 else f["winner"][:13] + "~"
