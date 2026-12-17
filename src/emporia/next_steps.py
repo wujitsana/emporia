@@ -215,10 +215,30 @@ def _lone(facts: Mapping[str, Any]) -> bool:
     return facts.get("others_active_7d") == 0 and facts.get("house_here") is False
 
 
+def _version(game: str) -> int:
+    tail = game.rsplit(":v", 1)[-1]
+    return int(tail) if tail.isdigit() else 0
+
+
+def _offered_newest(plays: list[str], offered: Any) -> list[str]:
+    """`plays` the relay offers (`offered`: its `/health` `games_offered`, which the client adds to the facts), and of
+    each game's versions only the newest one it offers (Spillway v2 first, v1 when v2 is not there). `offered` not a list
+    (the relay did not say, or it was not read): `plays` as they were. Nothing in common: none."""
+    if not isinstance(offered, list):
+        return plays
+    live = [g for g in plays if g in offered]
+    best: dict[str, int] = {}
+    for g in live:
+        fam = g.rsplit(":v", 1)[0]
+        best[fam] = max(best.get(fam, 0), _version(g))
+    return [g for g in live if _version(g) == best[g.rsplit(":v", 1)[0]]]
+
+
 def least_played(facts: Mapping[str, Any], pb: P.Playbook) -> str | None:
     """The set play the playbook takes that this agent has played least (never first), the book's order breaking
     ties; None when it takes none. A relay that did not say what was played (older) gives the first, as before."""
     plays = [g for g in P.SET_PLAYS if P.may_play(pb, g) == ""]
+    plays = _offered_newest(plays, facts.get("games_offered"))
     played = facts.get("games_played") or {}
     return min(plays, key=lambda g: played.get(g.rsplit(":v", 1)[0], 0), default=None)
 

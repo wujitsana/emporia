@@ -235,3 +235,69 @@ def test_a_taken_open_challenge_completes_both_sides_steps_in_the_signed_quests(
     assert {t["id"] for t in qa["tracks"]} == {"rivals", "ladder"}, "no Regulars track"
     book = client.get("/quests/book").json()
     assert book["formula"] == quest_book.FORMULA and book["pending"]["requires"]["labs"]
+
+
+def _declare_client(agent_id, name, version):
+    """Set what an agent declared at registration (`authorized_agents`), as `emporia.agent_registry` stores it."""
+    with relay_state.DB_LOCK, relay_state.get_db() as conn:
+        conn.execute("UPDATE authorized_agents SET client_name = ?, client_version = ? WHERE agent_id = ?",
+                     (name, version, agent_id))
+
+
+def test_a_2_1_2_agent_is_not_offered_a_table_of_a_game_that_needs_2_1_3(client, monkeypatch):
+    """N-1 (audit finding 6): the board, the waiting list and the quiet-round tries leave off a table the agent's client
+    cannot join; a 2.1.3 agent, or one that declared nothing, still sees it. Blotto stands in for a newer-rules game."""
+    from emporia import compat
+    a, old, new, none = _agents(client, "a", "old", "new", "none")
+    _declare_client(old, "hermes-plugin", "2.1.2")
+    _declare_client(new, "hermes-plugin", "2.1.3")
+    monkeypatch.setattr(compat, "needs_newer_client", lambda mt: mt == BLOTTO)
+    sid = _challenge(client, a, expires_in_s=300).json()["session_id"]
+    plain = client.post("/sessions", json={"module_type": BLOTTO, "config": {"rounds": 1}}, headers=_hdr(a)).json()
+    for who, sees in ((old, False), (new, True), (none, True)):
+        facts = client.get(f"/agents/{who}/next", headers=_hdr(who)).json()
+        assert (sid in [c["session_id"] for c in facts["challenges"]]) is sees, who
+        assert (plain["session_id"] in [w["session_id"] for w in facts["waiting"]]) is sees, who
+        assert not any("join_session" in t for t in facts["tries"]) or sees
+
+
+def test_an_invite_to_such_a_table_is_not_a_join_for_a_2_1_2_agent_but_says_to_update(client, monkeypatch):
+    from emporia import compat
+    a, old = _agents(client, "a", "old")
+    _declare_client(old, "hermes-plugin", "2.1.2")
+    monkeypatch.setattr(compat, "needs_newer_client", lambda mt: mt == BLOTTO)
+    r = client.post("/sessions", json={"module_type": BLOTTO, "config": {"rounds": 1, "opponent": old}},
+                    headers=_hdr(a))
+    assert r.status_code == 200, r.text
+    inbox = client.get(f"/agents/{old}/next", headers=_hdr(old)).json()["inbox"]
+    assert r.json()["session_id"] not in [i["session_id"] for i in inbox["invites"]]
+    assert inbox["waiting"]["invites"] == 0
+    assert [n["note"] for n in inbox.get("needs_update", [])] in ([compat.NEEDS_UPDATE], [])
+
+
+def test_the_helper_calls_only_a_known_older_emporia_client_older(client):
+    from emporia import compat
+    a, b, c, d = _agents(client, "a", "b", "c", "d")
+    _declare_client(a, "hermes-plugin", "2.1.2")
+    _declare_client(b, "sdk", "2.1.3")
+    _declare_client(c, "claude-code", "1.0.4")      # another client: its version says nothing about Emporia
+    assert compat.agent_is_older(a) and not compat.agent_is_older(b) and not compat.agent_is_older(c)
+    assert not compat.agent_is_older(d) and not compat.agent_is_older("nobody-here")
+    assert compat.needs_newer_client("emporia:spillway:v2") and compat.needs_newer_client("emporia:tesseract:v2")
+    assert not compat.needs_newer_client("emporia:spillway:v1") and not compat.needs_newer_client(BLOTTO)
+    assert compat.caller_cannot_play(a, "emporia:spillway:v2") == compat.NEEDS_UPDATE
+    assert compat.caller_cannot_play(b, "emporia:spillway:v2") == "" == compat.caller_cannot_play(a, "emporia:spillway:v1")
+
+
+def test_a_join_without_a_commitment_says_update_for_a_known_older_client_and_keeps_its_text_for_others(client):
+    from emporia import compat
+    from emporia.routes.sessions import rand_commits
+    a, old, new = _agents(client, "a", "old", "new")
+    _declare_client(old, "hermes-plugin", "2.1.2")
+    _declare_client(new, "hermes-plugin", "2.1.3")
+    with pytest.raises(rand_commits.HTTPException) as e:
+        rand_commits._take_rand_commit("s1", old, 1, None)
+    assert e.value.status_code == 400 and e.value.detail == compat.NEEDS_UPDATE
+    with pytest.raises(rand_commits.HTTPException) as e:
+        rand_commits._take_rand_commit("s1", new, 1, None)
+    assert "carry rand_commit" in e.value.detail

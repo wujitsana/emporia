@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from emporia import beacon_clock
+from emporia import beacon_clock, compat
 from emporia import public_records
 from emporia import agent_registry
 from emporia import rand_confirm
@@ -49,6 +49,8 @@ def _take_rand_commit(session_id: str, agent_id: str, seat: int, commit: dict[st
     from emporia.routes.agents import signed_at
     c = commit if isinstance(commit, dict) else {}
     if not c:
+        if compat.agent_is_older(agent_id):     # a 2.1.2 client has no such commitment to send: say why, not what to carry
+            raise HTTPException(400, compat.NEEDS_UPDATE)
         raise HTTPException(400, ("this game draws from the randomness service: carry rand_commit "
                                   "{hash, beacon_round, at, signature} - a commitment sha256(s || nonce) to a "
                                   "secret you keep, naming a drand round (your Emporia tools add it)"))

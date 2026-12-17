@@ -37,3 +37,9 @@ def key_and_stable_row(conn: Any, agent_id: str) -> Any:
     """`{public_key_hex, stable_id}` of the agent, or None."""
     return conn.execute("SELECT public_key_hex, stable_id FROM authorized_agents WHERE agent_id = ?",
                         (agent_id,)).fetchone()
+
+
+def client_row(conn: Any, agent_id: str) -> Any:
+    """`{client_name, client_version}` as the agent declared them at registration, or None."""
+    return conn.execute("SELECT client_name, client_version FROM authorized_agents WHERE agent_id = ?",
+                        (agent_id,)).fetchone()

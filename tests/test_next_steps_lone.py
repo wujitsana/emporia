@@ -57,3 +57,21 @@ def test_an_idle_challenge_is_in_the_game_played_least_and_never_always_the_firs
     # book lists first, the featured version, is the one suggested
     assert next_steps.least_played({**BASE, "games_played": every}, PB) == \
         next(g for g in playbook.SET_PLAYS if g.rsplit(":v", 1)[0] == least)
+
+
+def test_an_idle_challenge_is_in_a_game_the_relay_offers_and_its_newest_version():
+    """N-1 (audit finding 7): the relay's `games_offered` (from /health, added to the facts by the client) narrows the idle
+    suggestion; of a game with two versions offered the newest; nothing in common, nothing suggested."""
+    plays = [g for g in playbook.SET_PLAYS if playbook.may_play(PB, g) == ""]
+    fam = next(f for f in {g.rsplit(":v", 1)[0] for g in plays} if f + ":v1" in plays and f + ":v2" in plays)
+    only_v1 = [g for g in plays if g.rsplit(":v", 1)[0] != fam or g.endswith(":v1")]
+    assert next_steps.least_played({**BASE, "games_offered": [fam + ":v1"]}, PB) == fam + ":v1"   # a 2.1.2 relay
+    assert next_steps.least_played({**BASE, "games_offered": [fam + ":v1", fam + ":v2"]}, PB) == fam + ":v2"
+    assert next_steps.least_played({**BASE, "games_offered": [fam + ":v2"]}, PB) == fam + ":v2"
+    assert next_steps.least_played({**BASE, "games_offered": ["emporia:bargain:v2"]}, PB) is None
+    assert next_steps.least_played({**BASE, "games_offered": []}, PB) is None
+    assert only_v1                                                                  # (the fixture list is not empty)
+    idle = [i for i in next_steps.rank({**BASE, "games_offered": []}, PB, 20) if i["kind"] == "idle"]
+    assert not any(i["tool"] == "challenge" for i in idle)
+    assert next_steps.least_played({**BASE, "games_offered": list(playbook.SET_PLAYS)}, PB) in playbook.SET_PLAYS
+    assert next_steps.least_played({**BASE, "games_offered": None}, PB) == next_steps.least_played(BASE, PB)

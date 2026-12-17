@@ -304,6 +304,8 @@ def _rand_commit(aid: str, session_id: str, seat: int) -> dict[str, Any]:
 #: below for that relay (`_relay_says`).
 _SAID: dict[tuple[str, str], bool] = {}
 _FLAGS = ("round_proofs", "lapses", "lapse3")
+#: The games a relay's `/health` says it offers, from the same read: relay -> `games_offered` (None: it did not say).
+_OFFERED: dict[str, list[str] | None] = {}
 #: Rounds this process handed a relay (relay, session, round): once each.
 _PROOFS_SENT: set[tuple[str, str, int]] = set()
 
@@ -315,7 +317,19 @@ def _relay_says(base: str, aid: str, flag: str) -> bool:
         health = ms._bearer_request("get", f"{base}/health", agent_id=aid, timeout=10).json() or {}
         for name in _FLAGS:
             _SAID[(base, name)] = health.get(name) is True
+        games = health.get("games_offered")
+        _OFFERED[base] = [g for g in games if isinstance(g, str)] if isinstance(games, list) else None
     return _SAID[(base, flag)]
+
+
+def relay_games_offered(base: str, aid: str) -> list[str] | None:
+    """The games the relay at `base` says it offers (`/health`), from the one read per relay `_relay_says` keeps; None when
+    it did not say or could not be read (callers then go on as before)."""
+    try:
+        _relay_says(base, aid, _FLAGS[0])
+    except Exception:  # noqa: BLE001 — a hint: the steps stand without it
+        return None
+    return _OFFERED.get(base)
 
 
 def _hand_over_round(aid: str, sess: dict[str, Any]) -> bool:

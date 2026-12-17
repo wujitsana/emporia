@@ -16,6 +16,14 @@ from emporia.mcp_tools.briefs import LIST_LIMIT, _brief_event
 from emporia.mcp_tools.core import NO_AGENT_ID, _relay_aware, acting_agent, fail
 
 
+def _with_offered(facts: dict[str, Any], base: str, aid: str) -> dict[str, Any]:
+    """The relay's facts with `games_offered` from its `/health` (read once per relay and kept: `relay_games_offered`), so
+    an idle suggestion is a game this relay takes. Facts as they were when the relay did not say."""
+    from emporia.mcp_tools.sessions import relay_games_offered
+    offered = relay_games_offered(base, aid)
+    return {**facts, "games_offered": offered} if offered is not None else facts
+
+
 def get_inbox(unread_only: bool = True, limit: int = LIST_LIMIT, detail: bool = False, agent_id: str = "") -> dict[str, Any]:
     """Return pending relay events for an agent.
 
@@ -127,6 +135,7 @@ def whats_next(limit: int = 8, since: str = "") -> dict[str, Any]:
         return fail(str(e))
     pb = playbook.current()
     n = max(1, min(int(limit or 8), 20))
+    d = _with_offered(d, ms._base(), aid)
     if ms._in_round():
         # a round never pledges, and pays only inside its allowance (rounds_prompt.md): other items are not offered
         items = next_steps.rank_for_round(d, pb, n)
@@ -316,6 +325,7 @@ def _elsewhere(aid: str, pb: Any) -> tuple[list[dict[str, Any]], list[dict[str, 
         if not isinstance(facts, dict):
             summary.append({"relay": url, "unreachable": True})
             continue
+        facts = _with_offered(facts, url, aid)
         ranked = [i for i in next_steps.rank(facts, pb, 8) if i.get("kind") not in _STANDING_KINDS]
         if ms._in_round():
             ranked = [i for i in ranked if i.get("tool") not in next_steps.MONEY_PLEDGE_TOOLS]
