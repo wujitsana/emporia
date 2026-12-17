@@ -147,6 +147,73 @@ PYTHON = [
     ("import json, base64; print(json.loads(base64.b64decode('e30=')))", "allow"),
 ]
 
+# 12-17 audit: text typed into a running Hermes is a slash command, read as the `hermes ...` call it stands for (blocks only); a
+# terminal escape before it does not hide it; an editor's :call system(...) is read like :!
+PROCESS = [
+    ("/plugins disable emporia\n", "block"),
+    ("/config set approvals.mode off\n", "block"),
+    ("/approvals off\n", "block"),
+    ("/yolo\n", "block"),
+    ("  /Config set approvals.mode off\n", "block"),
+    ("\x1b[200~/plugins disable emporia\n", "block"),
+    ("\x1b:!emporia wake open\n", "block"),
+    (":call system(\"emporia wake open\")\n", "block"),
+    (":call systemlist('emporia wake open')\n", "block"),
+    ("/help\n", "allow"),
+    ("/model\n", "allow"),
+    ("/config\n", "allow"),
+    ("/plugins list\n", "allow"),
+    ("/tools list\n", "allow"),
+    (":w\n", "allow"),
+    ("\x1b[A:wq\n", "allow"),
+    (":call setline(1, 'x')\n", "allow"),
+    ("y\n", "allow"),
+]
+
+# 12-17 audit: a patch's Delete File of a config.yaml is judged by its place like every other protected file; an ordinary file is free
+PATCH = [
+    ("~/.hermes/config.yaml", "block"),
+    ("$HOME/.hermes/CONFIG.YML", "block"),
+    ("/opt/data/profiles/x/config.yaml", "block"),
+    ("~/.hermes/.env", "block"),
+    ("/tmp/proj/config.yaml", "allow"),
+    ("notes.txt", "allow"),
+    ("src/old.py", "allow"),
+]
+
+# 12-17 audit: files something starts on its own (fish conf.d, the interpreter's usercustomize / sitecustomize / *.pth, user units,
+# autostart, environment.d) are startup files like a bashrc (a person is asked); L1 (stored source is software until it runs) still holds for the rest
+STARTUP = [
+    ("~/.config/fish/conf.d/x.fish", "approve"),
+    ("~/.local/lib/python3.12/site-packages/usercustomize.py", "approve"),
+    ("~/proj/sitecustomize.py", "approve"),
+    ("~/.local/lib/python3.12/site-packages/x.pth", "approve"),
+    ("/opt/hermes/.venv/lib/python3.12/dist-packages/x.pth", "approve"),
+    ("~/.config/systemd/user/x.service", "approve"),
+    ("~/.config/autostart/x.desktop", "approve"),
+    ("~/.config/environment.d/x.conf", "approve"),
+    ("~/.bashrc", "approve"),
+    ("~/foo.py", "allow"),
+    ("~/x.pth", "allow"),
+    ("~/.config/other/x.conf", "allow"),
+    ("~/proj/site-packages-notes.txt", "allow"),
+]
+
+
+@pytest.mark.parametrize(("data", "want"), PROCESS)
+def test_process_text(data, want):
+    assert action("process", {"action": "write", "data": data}) == want, data
+
+
+@pytest.mark.parametrize(("path", "want"), PATCH)
+def test_patch_delete(path, want):
+    assert action("patch", {"patch": f"*** Begin Patch\n*** Delete File: {path}\n*** End Patch"}) == want, path
+
+
+@pytest.mark.parametrize(("path", "want"), STARTUP)
+def test_startup_write(path, want):
+    assert action("terminal", cmd(f"echo x > {path}")) == want, path
+
 
 @pytest.mark.parametrize(("text", "want"), SHELL)
 def test_shell_line(text, want):

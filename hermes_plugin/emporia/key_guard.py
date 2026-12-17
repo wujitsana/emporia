@@ -2,7 +2,7 @@
 
 It keeps keys from the agent's own tools (terminal, file reading, code execution): a call whose command, path or
 code names the keys folder, a key file or variable, or another process's environment is refused, and a key
-assignment that reaches a tool result is hidden. It keeps the person's decisions theirs, in commands and in written
+assignment that reaches a tool result is hidden (best effort, plaintext only). It keeps the person's decisions theirs, in commands and in written
 files: person-only commands, settings, wake, rounds, the home relay, opening a relay, turning the plugin off, the
 character file and state files. It asks the person (Hermes's approval prompt) before key, wallet or signer
 commands, spending-limit settings, scheduled jobs, relay operator controls, and a document that spells a
@@ -11,7 +11,8 @@ person-only command.
 The reading is `guard_judge.judge`: the text of a call is parsed once (`shell_ast`, `guard_calls`, `py_read`), every rule
 module reads the same calls (`guard_rules`, `guard_settings`, `guard_files`, `guard_paths`) and `verdict.combine` is the one
 place an answer is built. This file keeps the hook entry points and what is about a turn, not a text: who is asked, the
-counter of person stops, a job call outside the person's turn, the result filter.
+counter of person stops, a job call outside the person's turn, the result filter (best effort for plaintext NAME=value only, not a wall:
+the wall is keeping secrets out of the turn's environment).
 
 On the `local` backend this is a speed bump: a command can be disguised. The wall is a sandboxed terminal backend
 (docker, modal, daytona, ssh) plus the signer. `emporia doctor` says which a profile has.
@@ -251,7 +252,8 @@ def _decide(tool_name: str, args: dict | None, task_id: str = "") -> dict | None
 @safe_hook()
 def transform_tool_result(result: Any = None, **_: Any) -> str | None:
     """Hide a key assignment's value, or a shown recovery phrase, if one
-    reaches a tool result."""
+    reaches a tool result. Best effort, for plaintext NAME=value only: the same value base64'd, reversed, split or otherwise
+    encoded passes. This is not a wall; the wall is keeping secrets out of the turn's environment."""
     if not isinstance(result, str):
         return None
     out = _PHRASE_BLOCK.sub("[recovery phrase hidden by Emporia]", result)

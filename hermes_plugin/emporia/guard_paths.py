@@ -75,6 +75,10 @@ STARTUP_NAMES = tuple("." + n for n in ("bash" + "rc", "bash_" + "profile", "bas
                                         "k" + "shrc", "mk" + "shrc", "sh" + "rc", "bash_" + "functions", "input" + "rc"))   # (inputrc: a key typed into a shell)
 STARTUP_TAILS = ((".config", "fish", "config.fish"), ("etc", "pro" + "file"), ("etc", "bash." + "bash" + "rc"), ("etc", "zshenv"),
                  ("etc", "z" + "profile"), ("etc", "zsh" + "rc"), ("etc", "environment"), ("etc", "pro" + "file.d"))
+STARTUP_FOLDERS = (("etc", "pro" + "file.d"), (".config", "fish", "conf.d"), (".config", "systemd", "user"), (".config", "autostart"),
+                   (".config", "environment.d"))                       # a folder whose every file something starts on its own: any file inside counts
+PYTHON_STARTUP = ("user" + "customize.py", "site" + "customize.py")      # the interpreter imports these on every start, like a shell's startup file
+PYTHON_LIBS = ("site-packages", "dist-packages")                         # ... and every *.pth in these (a line of one that starts with import runs)
 
 
 def _fold(text: str) -> str:
@@ -259,9 +263,11 @@ def _concrete(comps: list[str], homes: Homes, workdir: str) -> list[Hit]:
 
 
 def _is_startup(comps: list[str]) -> bool:
-    if comps and comps[-1] in STARTUP_NAMES:
+    if comps and (comps[-1] in STARTUP_NAMES or comps[-1] in PYTHON_STARTUP):
         return True
-    return any(_has_tail(comps, t, folder=t[-1] == "pro" + "file.d") for t in STARTUP_TAILS) or bool(comps and comps[-1].startswith("hermes-snap-") and comps[-1].endswith(".sh"))
+    if comps and comps[-1].endswith(".pth") and any(c in PYTHON_LIBS for c in comps[:-1]):
+        return True
+    return any(_has_tail(comps, t, folder=t in STARTUP_FOLDERS) for t in (*STARTUP_TAILS, *STARTUP_FOLDERS)) or bool(comps and comps[-1].startswith("hermes-snap-") and comps[-1].endswith(".sh"))
 
 
 def _unique(hits: list[Hit]) -> list[Hit]:

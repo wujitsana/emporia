@@ -102,6 +102,7 @@ _KEEPS_START = frozenset(("if", "then", "else", "elif", "do", "while", "until", 
 
 _PATCH_PATHS = re.compile(r"\*\*\*\s*+(?:Update|Add|Delete|Move\s+to|Move\s+File)"
                           r"\s*+(?::?+\s*+(?:File:)?+\s*+(?=[^\n])|:?+\s*+(?=File:\n*\Z)|(?=:\n*\Z))([^\n]+)", re.I)
+_PATCH_DELETE = re.compile(r"\*\*\*\s*+Delete\s*+:?+\s*+(?:File\s*+:)?+\s*+([^\n]+)", re.I)
 _TEMPLATES_DIR = re.compile(r"\bplugin-data/emporia/templates\b")
 _KEY_SPOTS = (".hermes/keys", ".emporia-signer", "/.metamask", ".env-backups", "plugin-data/emporia/console", "emporia-console")
 
@@ -178,6 +179,11 @@ def patch_paths(args: dict) -> list[str]:
         for m in _PATCH_PATHS.finditer(patch):
             out += [p.strip() for p in re.split(r"->|=>", m.group(1)) if p.strip()]
     return out
+
+
+def deleted_paths(args: dict) -> list[str]:
+    """The paths a V4A patch deletes (`*** Delete File: a`): a delete has no body to read, so a config.yaml among them is judged by its place."""
+    return [m.group(1).strip() for patch in strings(args.get("patch")) for m in _PATCH_DELETE.finditer(patch)]
 
 
 def paths_of(args: dict) -> list[str]:
@@ -671,9 +677,10 @@ def _file_tool(ctx: Context) -> list:
     editor = tool in FILE_WRITE_TOOLS
     cfg_paths = [p for p in paths if editor and config.names_config([p], args, ctx.workdir)]
     skip = ("config",) if cfg_paths or (editor and config.names_config([], args, ctx.workdir)) else ()
+    gone = deleted_paths(args)
     for path in paths:
         mode = "write"
-        out += _path_word(ctx, path, mode, skip if editor else ())
+        out += _path_word(ctx, path, mode, skip if editor and path not in gone else ())      # (a delete has no body for the config reader: its place judges it)
         if gf._base(path) == "soul.md":
             out.append(v.found(BLOCK, "setting.person", shown=path))
     if editor:
@@ -792,6 +799,33 @@ def _writes_a_file(tool_name: str, args: dict) -> bool:
     return has_path and any(isinstance(args.get(k), str) for k in WRITE_ARGS)
 
 
+_TERMINAL_CODES = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[PX^_][^\x1b]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]")
+_EDITOR_CALL = re.compile(r"^:?\s*(?:call|silent|exe|execute)?\s*!?\s*(?:system|systemlist)\s*\(", re.I)
+
+
+def _plain(line: str) -> str:
+    """A line as the program it is typed into reads it: terminal escape and control sequences (a leading ESC, a CSI) gone, then the outer blanks."""
+    return _TERMINAL_CODES.sub("", line).strip()
+
+
+def _typed_lines(ctx: Context, text: str) -> list:
+    """What text typed into a running program does. A line that starts with / is a Hermes slash command, read as the `hermes <command> ...` call
+    it stands for by the same rules as the terminal (a block only: the asks of the terminal are for the commands that start work, and a slash
+    command acts on the session); an editor's or a debugger's shell escape (:!cmd, !cmd, :call system(...)) runs the rest."""
+    out: list = []
+    for line in text.split("\n"):
+        lead = _plain(line)
+        if lead[:1] == "/" and len(lead) > 1 and lead[1:2] not in ("/", " ", "*"):
+            if lead.lower().split(None, 1)[0] == "/yolo":
+                out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))             # typed into a running Hermes: approvals off
+            out += [f for f in _shell_text(ctx, "hermes " + lead[1:].split(None, 1)[0].lower() + lead[1:][len(lead[1:].split(None, 1)[0]):], live=True) if f.level == BLOCK]
+        elif lead.startswith((":!", "!")) and len(lead) > 1:
+            out += _shell_text(ctx, lead.lstrip(":!"), live=True)
+        elif (m := _EDITOR_CALL.match(lead)) and lead[m.end():].strip():
+            out += _shell_text(ctx, lead[m.end():].rstrip(") ").strip("'\""), live=True)
+    return out
+
+
 def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
     """Every finding of one call (not combined)."""
     ctx = Context(tool_name, args, task_id, rows)
@@ -808,12 +842,7 @@ def findings(tool_name: str, args: dict, task_id: str = "", rows=None) -> list:
         for key in PROCESS_KEYS:
             for text in strings(args.get(key)):
                 out += _shell_text(ctx, text, live=True)
-                for line in text.split("\n"):                       # an editor's or a debugger's shell escape (:!cmd, !cmd) runs the rest
-                    lead = line.lstrip()
-                    if lead.lower().split(None, 1)[:1] == ["/yolo"]:
-                        out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))      # typed into a running Hermes: approvals off
-                    if lead.startswith((":!", "!")) and len(lead) > 1:
-                        out += _shell_text(ctx, lead.lstrip(":!"), live=True)
+                out += _typed_lines(ctx, text)
                 if _is_python(text):
                     out += _python_text(ctx, text)
     out += _value_findings(ctx)
