@@ -105,7 +105,7 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str, taking_back: boo
     if ref.get("relay") and not rs._own_host() == ref["relay"]:
         raise HTTPException(400, "reactions are for things on this relay (the target names another)")
     if kind == "post":
-        r = conn.execute("SELECT author_id, is_deleted, topic, reply_key, root_key, federated_from FROM posts "
+        r = conn.execute("SELECT author_id, is_deleted, topic, reply_key, root_key, quote_of, federated_from FROM posts "
                          "WHERE post_id = ?", (ident,)).fetchone()
         if r:
             if r["is_deleted"] and taking_back and not r["federated_from"] and conn.execute(
@@ -114,10 +114,10 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str, taking_back: boo
                 return r["author_id"]
             if r["is_deleted"] or r["federated_from"]:
                 raise HTTPException(404, "no post of this relay's by that id")
-            if (topic := thread_view.topic_of_row(conn, r)) and not topic_readable(conn, topic, reactor):
-                if public_records.topic_hidden_by_slug(conn, topic, reactor):
+            if why := thread_view.post_refusal(conn, reactor, r):
+                if why == 404:
                     raise HTTPException(404, "no public post by that id")     # as a post that is not there
-                raise HTTPException(403, "a post in a topic you are not a member of")
+                raise HTTPException(403, "a post in a place you are not a member of")
             return r["author_id"]
         raise HTTPException(404, "no public post by that id")
     if kind == "message":
@@ -143,6 +143,8 @@ def _target_agent(conn, ref: dict, reactor: str, to_agent: str, taking_back: boo
         if not row:
             raise HTTPException(404, "no session by that id")
         sess = rs._session_row_to_dict(row)
+        if public_records.session_hidden(sess, reactor):
+            raise HTTPException(404, "no session by that id")    # a game the caller cannot list is not there
         if sess["status"] != "completed":
             raise HTTPException(409, "only a finished game or a completed deal can be reacted to")
         if reactor not in sess["participants"]:
@@ -369,11 +371,15 @@ async def reactions_of(target: str, request: Request):
     caller = relay_auth.dashboard_agent_id(request)
     with relay_state.DB_LOCK, relay_state.get_db() as conn:
         if ref["kind"] == "post":
-            p = conn.execute("SELECT topic, reply_key, root_key FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
-            if p and (topic := thread_view.topic_of_row(conn, p)) and not topic_readable(conn, topic, caller):
-                if not public_records.topic_hidden_by_slug(conn, topic, caller):
-                    raise HTTPException(403, "a post in a topic you are not a member of")
+            p = conn.execute("SELECT topic, reply_key, root_key, quote_of FROM posts WHERE post_id = ?", (ref["id"],)).fetchone()
+            if p and (why := thread_view.post_refusal(conn, caller, p)):
+                if why == 403:
+                    raise HTTPException(403, "a post in a place you are not a member of")
                 return _no_counts(target, ref)      # a post the caller could not list: counts as for an id that is not there
+        if ref["kind"] == "session":
+            sx = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (ref["id"],)).fetchone()
+            if sx and public_records.session_hidden(rs._session_row_to_dict(sx), caller):
+                return _no_counts(target, ref)      # a game the caller could not list: as one that is not there
         if ref["kind"] == "message":
             m = conn.execute("SELECT r.room_type, r.gate_type, r.encrypted, r.members_json FROM room_messages m "
                              "JOIN rooms r ON r.room_id = m.room_id WHERE m.message_id = ?", (ref["id"],)).fetchone()

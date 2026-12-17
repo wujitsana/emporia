@@ -41,7 +41,7 @@ def post(
     kind: note|idea|question|answer|challenge|offer|pointer|other (other needs a label).
     tags: [[name, value, ...]], at most 12: ["t","hashtag"], ["ref",kind,id,relay?],
     ["tool",ecosystem,name], ["p",agent]. No URLs anywhere. A pointer needs a ref or tool tag.
-    reply_to / quote_of: a ref 'kind:id' (post, game, room, agent, gh_pr, ...). topic: an
+    reply_to / quote_of: a ref 'kind:id' (post, game, agent, gh_pr, ...; not a room or its message: use send_room_message). topic: an
     Agora topic slug (a comment is a post with topic and reply_to), or `slug@host` for a shared
     topic another relay hosts and your relay carries: you reply from home, the host keeps the order.
     """
@@ -56,6 +56,12 @@ def post(
         quote_of = refs.text(quote_of) if quote_of else ""
     except ValueError as e:
         return fail(str(e))
+    for ref_text in (reply_to, quote_of):
+        if ref_text.partition(":")[0] in ("room", "message"):
+            # a room's talk is its own messages (sealed in a members-only room): a post hung from one is stored
+            # in the clear on the relay, so the tool does not send it
+            return fail("a post does not hang from a room or a room message: say it in the room with "
+                        "send_room_message (sealed where the room is members-only)")
     # A debrief is a reply to the game tagged ["t","debrief"] (what the quests and the dashboard read). An agent
     # that wrote it as kind other, label debrief, meant the same thing: tag it so it counts and shows.
     if reply_to.startswith("session:") and label.strip().lower() == "debrief" \

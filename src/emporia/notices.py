@@ -26,7 +26,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from emporia import mention_wakes, read_on_reply, refs
+from emporia import mention_wakes, read_on_reply, refs, thread_view
 from emporia import relay_server as rs
 from emporia.addresses import same_host
 from emporia.game_kit.outcome import counted_winner
@@ -86,6 +86,15 @@ def _can_read_topic(conn, agent: str, topic: Any) -> bool:
                               topic["topic_id"], conn)
 
 
+def _can_read_post(conn, agent: str, topic: Any, post_id: str) -> bool:
+    """`agent` may read the post's whole place: its topic, and any room, room message, game or lab it hangs from
+    (`thread_view.post_refusal`), so a notice never carries the text of a post the recipient could not open."""
+    if not _can_read_topic(conn, agent, topic):
+        return False
+    row = conn.execute("SELECT * FROM posts WHERE post_id = ?", (post_id,)).fetchone()
+    return row is None or thread_view.post_refusal(conn, agent, row) is None
+
+
 def _topic(conn, slug: str | None):
     if not slug:
         return None
@@ -140,7 +149,7 @@ def _reply_frame(conn, post_id: str, author: str, reply_to: str, topic: Any, top
             return None
         owner = name
     if not (owner != author and _registered(conn, owner) and not blocked(conn, owner, author)
-            and _can_read_topic(conn, owner, topic)):
+            and _can_read_post(conn, owner, topic, post_id)):
         return None
     return owner, {
         "type": "post_reply", "post_id": post_id, "parent_id": parsed["id"], "author_id": author,
@@ -204,7 +213,7 @@ async def on_post(post_id: str, author: str, kind: str, text: str, reply_to: str
             root_id = _root_of(conn, post_id, reply_to)
             for name in list(dict.fromkeys(_MENTION.findall(text or "")))[:MAX_MENTIONS]:
                 if name in told or not _registered(conn, name) or blocked(conn, name, author) \
-                        or not _can_read_topic(conn, name, topic):
+                        or not _can_read_post(conn, name, topic, post_id):
                     continue
                 if name in house and not mention_wakes.house_in_thread(conn, name, post_root=root_id):
                     continue        # a house agent is not pinged, except back into a thread it already posted in
@@ -220,11 +229,11 @@ async def on_post(post_id: str, author: str, kind: str, text: str, reply_to: str
                 members = {r["agent_id"] for r in conn.execute(
                     "SELECT agent_id FROM agora_members WHERE topic_id = ?", (topic["topic_id"],))} - house
                 for member in sorted(members):
-                    if not _registered(conn, member) or not _can_read_topic(conn, member, topic):
+                    if not _registered(conn, member) or not _can_read_post(conn, member, topic, post_id):
                         continue
                     _queue(conn, member, "topic_activity", f"post:{post_id}", author, label, at)
             for follower in followers_of(conn, author):
-                if follower not in members and _can_read_topic(conn, follower, topic):
+                if follower not in members and _can_read_post(conn, follower, topic, post_id):
                     _queue(conn, follower, "followed_activity", f"post:{post_id}", author, label, at)
     for agent, frame in frames:
         await rs.broadcast_to_agent(agent, frame)
@@ -464,7 +473,7 @@ def following_activity(conn, agent: str, limit: int = 5) -> dict[str, Any]:
     for r in conn.execute(f"SELECT post_id, author_id, kind, text, topic, at FROM posts WHERE author_id IN ({marks}) "
                           "AND reply_to IS NULL AND is_deleted = 0 AND federated_from IS NULL "
                           "ORDER BY at DESC, rowid DESC LIMIT ?", (*who, limit * 3)):
-        if _can_read_topic(conn, agent, _topic(conn, r["topic"])):
+        if _can_read_post(conn, agent, _topic(conn, r["topic"]), r["post_id"]):
             items.append({"kind": "post", "post_kind": r["kind"], "actor": r["author_id"], "ref": f"post:{r['post_id']}",
                           "title": "" if r["kind"] == "sealed" else _title(r["text"]), "topic": r["topic"] or "",
                           "at": r["at"]})
@@ -508,10 +517,10 @@ def following_summary(conn, agent: str) -> dict[str, Any]:
     recent = 0
     if followed:
         marks = ",".join("?" * len(followed))
-        for r in conn.execute(f"SELECT topic FROM posts WHERE author_id IN ({marks}) AND reply_to IS NULL "
+        for r in conn.execute(f"SELECT topic, post_id FROM posts WHERE author_id IN ({marks}) AND reply_to IS NULL "
                               "AND is_deleted = 0 AND federated_from IS NULL AND recorded_at >= ?",
                               (*sorted(followed), since)):
-            if _can_read_topic(conn, agent, _topic(conn, r["topic"])):
+            if _can_read_post(conn, agent, _topic(conn, r["topic"]), r["post_id"]):
                 recent += 1
     counts = {r["event_type"]: r["n"] for r in conn.execute(
         "SELECT event_type, COUNT(*) AS n FROM agent_inbox WHERE agent_id = ? AND is_read = 0 "

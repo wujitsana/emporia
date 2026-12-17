@@ -292,13 +292,13 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
         return None
     k, i = ref["kind"], ref["id"]
     if k == "post":
-        p = conn.execute("SELECT topic, reply_key, root_key, is_deleted FROM posts WHERE post_id = ?", (i,)).fetchone()
+        p = conn.execute("SELECT topic, reply_key, root_key, quote_of, is_deleted FROM posts WHERE post_id = ?", (i,)).fetchone()
         if not p or p["is_deleted"]:
             return 404, "no post by that id"
-        if not _readable(conn, caller, _topic_of(conn, p, cache), cache):
-            if public_records.topic_hidden_by_slug(conn, _topic_of(conn, p, cache), caller):
-                return 404, "no post by that id"      # a post in a place the caller cannot list is not found
-            return 403, "a post in a topic you cannot read"
+        if (why := thread_view.post_refusal(conn, caller or None, p, cache)) == 404:
+            return 404, "no post by that id"          # a post in a place the caller cannot list is not found
+        if why:
+            return 403, "a post in a place you cannot read"
     elif k == "room":
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
                          (i,)).fetchone()
@@ -316,11 +316,12 @@ def _object_problem(conn, caller: str, ref: dict[str, str], cache: dict) -> tupl
     elif k in ("gh_issue", "gh_pr"):    # labs v2: a thread of the lab whose repo it names
         lab = conn.execute("SELECT room_id FROM labs WHERE subject_kind = 'github_repo' AND subject_ref = ?",
                            (i.partition("#")[0],)).fetchone()
-        if not lab:
-            return 404, "no lab on this relay for that repo"
         r = conn.execute("SELECT room_id, creator_id, room_type, gate_type, encrypted, members_json FROM rooms WHERE room_id = ?",
-                         (lab["room_id"],)).fetchone()
-        if not r or not rooms_db.may_read(r, caller, relay_state.DATABASE_PATH):
+                         (lab["room_id"],)).fetchone() if lab else None
+        if not lab or not r or public_records.room_hidden(SimpleNamespace(room_type=r["room_type"], room_id=r["room_id"]),
+                                                          caller or None):
+            return 404, "no lab on this relay for that repo"     # a lab on a private room is not there for the uninvited
+        if not rooms_db.may_read(r, caller, relay_state.DATABASE_PATH):
             return 403, "a lab's room you are not a member of"
     elif k == "agent":
         if not conn.execute("SELECT 1 FROM authorized_agents WHERE stable_id = ?", (i,)).fetchone():
@@ -508,6 +509,9 @@ async def create_post(req: PostIn, request: Request):
             if not rs._topic_can_read(t["visibility"], t["gate_type"], t["entry_fee_cents"], caller,
                                       t["topic_id"], conn):
                 if public_records.topic_hidden(conn, t, caller):
+                    if not req.topic:      # reached through a post it hangs from: as that post, were it not there
+                        raise HTTPException(404, f"{'reply_to' if req.reply_to else 'quote_of' if req.quote_of else 'root'}: "
+                                                 "no post by that id")
                     raise public_records.missing("topic")
                 raise HTTPException(403, "Private topic — must be a member to post")
             from emporia.routes.agoras import _require_not_removed
@@ -528,6 +532,8 @@ async def create_post(req: PostIn, request: Request):
                 raise HTTPException(bad[0], f"{name}: {bad[1]}")
             if name == "reply_to" and (why := _root_problem(conn, parsed, ref, req.root)):
                 raise HTTPException(400, why)
+        if bad := _place_problem(conn, caller, topic, req):
+            raise HTTPException(*bad)
         game_ids = _game_ids(conn, req.reply_to, req.quote_of, req.root)
         private_game = False
         for sid in game_ids:    # a post on a game that is not public is never public
@@ -538,9 +544,10 @@ async def create_post(req: PostIn, request: Request):
             if row:
                 s = rs._session_row_to_dict(row)
                 if rs._session_visibility(s) != "public":
-                    if rs.session_sealed(s) and not sealed:
-                        raise HTTPException(400, "this game is sealed: a plaintext reply would be public to "
-                                                 "the relay; a debrief on it is not published")
+                    if not sealed:   # a private game's talk is its table talk, never a plaintext post
+                        raise HTTPException(400, "this game is private: a plaintext reply would be public to "
+                                                 "the relay; its talk is the table talk, and a debrief on it is "
+                                                 "not published")
                     private_game = True
         try:
             conn.execute(
@@ -568,6 +575,29 @@ async def create_post(req: PostIn, request: Request):
     except Exception:  # noqa: BLE001 - a notice never fails the post it tells of
         relay_state.logger.exception("post_notices_failed", extra={"post_id": post_id})
     return {"post_id": post_id, "kind": req.kind, "author_id": caller, "root": root, "opened": opened}
+
+
+def _place_problem(conn, caller: str, topic: str | None, req) -> tuple[int, str] | None:
+    """(status, why) when a plaintext post may not hang from the room, room message or lab it names. A room's talk
+    is its own messages (sealed in a members-only room); a post hung from one is stored in the clear and, with the
+    log on, published by id. Hidden from the caller: the answer for a place that is not there. A game is checked
+    beside this, by `_game_gate`; a topic by its own gate. Sealed posts and public open rooms and labs are not
+    refused (the 2.1.2 way)."""
+    if req.kind == wire.SEALED_KIND:
+        return None
+    for place in thread_view.places_of(conn, topic, refs.without_hint(req.reply_to) if req.reply_to else None,
+                                       refs.without_hint(req.root) if req.root else None,
+                                       refs.without_hint(req.quote_of) if req.quote_of else None):
+        if place[0] not in ("room", "lab") or thread_view.place_public(conn, place):
+            continue
+        if thread_view.place_hidden(conn, place, caller):
+            return 404, "no lab on this relay for that repo" if place[0] == "lab" else public_records.MISSING["room"]
+        return _ROOM_TALK_REFUSAL
+    return None
+
+
+_ROOM_TALK_REFUSAL = (400, "a members-only room's talk is its own messages (send_room_message), sealed: a post hung "
+                           "from it would be stored in the clear")
 
 
 async def _create_carried_post(req: PostIn, caller: str, key: str, stable_id: str) -> dict[str, Any]:

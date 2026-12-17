@@ -73,6 +73,142 @@ def topic_of_row(conn, row) -> str | None:
                         row["root_key"] if "root_key" in keys else None)
 
 
+#: How far `place_of` follows a reply or quote through posts to find what the thread hangs from.
+PLACE_WALK_LIMIT = 8
+
+
+def places_of(conn, topic, reply_key, root_key, quote_of, _depth: int = 0) -> list[tuple[str, str]]:
+    """Every place a post lives in (`place_of` for each thing it hangs from, its topic first): it is as closed as
+    the most closed of them, so a topic post that also quotes a private room is not public."""
+    out: list[tuple[str, str]] = []
+    if t := thread_topic(conn, topic, reply_key, root_key):
+        out.append(("topic", t))
+    for key in (root_key, reply_key, quote_of):
+        if (place := place_of_key(conn, key, _depth)) and place not in out:
+            out.append(place)
+    return out
+
+
+def place_of(conn, topic, reply_key, root_key, quote_of, _depth: int = 0) -> tuple[str, str] | None:
+    """Where a post lives, as `(kind, id)`: `("topic", slug)` (its own or its thread's, `thread_topic`), else
+    what its `root` / `reply_to` / `quote_of` names: `("room", id)` for a room or one of its messages,
+    `("session", id)` for a game or its table talk, `("lab", room_id)` for a lab thread (`gh_issue` / `gh_pr`;
+    the id is the lab's room), following a post it hangs from. None when it hangs from nothing with a door.
+    The one home of "what is this post's place": every reader, the log and the notices ask it, so a post with
+    no topic that hangs from a private room is never taken for a public one."""
+    found = places_of(conn, topic, reply_key, root_key, quote_of, _depth)
+    return found[0] if found else None
+
+
+def places_of_row(conn, row) -> list[tuple[str, str]]:
+    """`places_of` of a `posts` row (or any mapping with its `topic`, `reply_key`, `root_key`, `quote_of`)."""
+    keys = row.keys()
+    return places_of(conn, row["topic"] if "topic" in keys else None, row["reply_key"] if "reply_key" in keys else None,
+                     row["root_key"] if "root_key" in keys else None, row["quote_of"] if "quote_of" in keys else None)
+
+
+def place_of_row(conn, row) -> tuple[str, str] | None:
+    found = places_of_row(conn, row)
+    return found[0] if found else None
+
+
+def row_public(conn, row) -> bool:
+    """Whether every place a post lives in is public (`place_public`)."""
+    return all(place_public(conn, p) for p in places_of_row(conn, row))
+
+
+def place_of_key(conn, key, depth: int) -> tuple[str, str] | None:
+    if not key:
+        return None
+    from emporia import relay_server as rs
+    from emporia.addresses import same_host
+    try:
+        ref = refs.parse(key)
+    except ValueError:
+        return None
+    if ref.get("relay") and not same_host(ref["relay"], rs._own_host()):
+        return None                                # another relay's object: its own relay decides
+    kind, ident = ref["kind"], ref["id"]
+    if kind == "room":
+        return "room", ident
+    if kind == "session":
+        return "session", ident
+    if kind == "message":
+        m = conn.execute("SELECT room_id FROM room_messages WHERE message_id = ?", (ident,)).fetchone()
+        if m:
+            return "room", m["room_id"]
+        g = conn.execute("SELECT session_id FROM game_chat WHERE message_id = ?", (ident,)).fetchone()
+        return ("session", g["session_id"]) if g else None
+    if kind in ("gh_issue", "gh_pr"):
+        lab = conn.execute("SELECT room_id FROM labs WHERE subject_kind = 'github_repo' AND subject_ref = ?",
+                           (ident.partition("#")[0],)).fetchone()
+        return ("lab", lab["room_id"]) if lab else None
+    if kind == "topic":
+        t = conn.execute("SELECT slug FROM agora_topics WHERE (slug = ? OR topic_id = ?) AND is_deleted = 0",
+                         (ident, ident)).fetchone()
+        return ("topic", t["slug"]) if t else None
+    if kind == "post" and depth < PLACE_WALK_LIMIT:
+        row = conn.execute("SELECT topic, reply_key, root_key, quote_of FROM posts WHERE post_id = ?", (ident,)).fetchone()
+        if not row:
+            return None
+        found = places_of(conn, row["topic"], row["reply_key"], row["root_key"], row["quote_of"], depth + 1)
+        return next((p for p in found if not place_public(conn, p)), found[0] if found else None)
+    return None
+
+
+def place_public(conn, place) -> bool:
+    """Whether a place is readable by anyone, in plaintext: an open public topic, an open public room that is not
+    encrypted (`rooms.may_read` for nobody), a public game, a lab whose room is not private. No place is public."""
+    if not place:
+        return True
+    from emporia import relay_server as rs
+    from emporia import rooms as rooms_db
+    kind, ident = place
+    if kind == "topic":
+        t = conn.execute("SELECT visibility, gate_type FROM agora_topics WHERE slug = ?", (ident,)).fetchone()
+        return bool(t) and t[0] == "public" and t[1] == "open"
+    if kind in ("room", "lab"):
+        r = conn.execute("SELECT * FROM rooms WHERE room_id = ?", (ident,)).fetchone()
+        if not r:
+            return False
+        return r["room_type"] != "private" if kind == "lab" else rooms_db.may_read(r, None)
+    if kind == "session":
+        row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (ident,)).fetchone()
+        return bool(row) and rs._session_visibility(rs._session_row_to_dict(row)) == "public"
+    return False
+
+
+def place_hidden(conn, place, caller: str | None) -> bool:
+    """Whether a place is one `caller` could not list, so it answers as an id that is not there. A place that is
+    not there is hidden too."""
+    if not place:
+        return False
+    from types import SimpleNamespace
+
+    from emporia import public_records
+    from emporia import relay_server as rs
+    kind, ident = place
+    if kind == "topic":
+        return public_records.topic_hidden_by_slug(conn, ident, caller)
+    if kind in ("room", "lab"):
+        r = conn.execute("SELECT room_id, room_type FROM rooms WHERE room_id = ?", (ident,)).fetchone()
+        return r is None or public_records.room_hidden(SimpleNamespace(room_type=r["room_type"], room_id=r["room_id"]), caller)
+    if kind == "session":
+        row = conn.execute("SELECT * FROM sessions WHERE session_id = ?", (ident,)).fetchone()
+        return row is None or public_records.session_hidden(rs._session_row_to_dict(row), caller)
+    return False
+
+
+def post_refusal(conn, caller: str | None, row, cache: dict | None = None) -> int | None:
+    """None when `caller` may read this post, 404 when its place is hidden from the caller (it answers as a post that
+    is not there), else 403 (a listed place the caller may not read)."""
+    from emporia.routes import posts as pv
+    cache = {} if cache is None else cache
+    if pv._row_readable(conn, caller, row, cache):
+        return None
+    return 404 if any(place_hidden(conn, p, caller) for p in places_of_row(conn, row)) else 403
+
+
 def thread_key(row) -> str:
     """The first object of a post's thread: its signed root, or itself when it replies to nothing."""
     from emporia import refs

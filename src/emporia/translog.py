@@ -571,10 +571,9 @@ def _post(conn, r):
     is in its parent's (`thread_view.topic_of_row`), and logged as that topic's posts are."""
     from emporia import thread_view
     topic = r["topic"]
-    public = True
-    if in_topic := thread_view.topic_of_row(conn, r):
-        t = conn.execute("SELECT visibility, gate_type FROM agora_topics WHERE slug = ?", (in_topic,)).fetchone()
-        public = bool(t) and t[0] == "public" and t[1] == "open"
+    # public only when every place it lives in is: its topic (open and public), and any room, room message, game or
+    # lab it hangs from (`thread_view.row_public`); a post hung from a private room is a commitment
+    public = thread_view.row_public(conn, r)
     return public, r["post_id"], {
         "post_id": r["post_id"], "author_id": r["author_id"], "author_stable_id": r["author_stable_id"],
         "kind": r["kind"], "content_hash": content_hash(r["label"], r["text"], r["tags_json"]),
@@ -677,17 +676,25 @@ def _pledge_act(conn, r):
         "pledge_id", "act", "agent_id", "verdict", "at", "signature")}
 
 
+def _lab_public(conn: Any, room_id: str) -> bool:
+    """A lab is a public record unless its room is private (the routes hide such a lab: `routes.labs`)."""
+    room = conn.execute("SELECT room_type FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
+    return room is None or room[0] != "private"
+
+
 def _lab(conn, r):
-    # Labs v2: a lab is public: its subject, terms and its creator's signature (its room may be private)
-    return True, r["slug"], {k: r[k] for k in (
+    # Labs v2: a lab is public: its subject, terms and its creator's signature; one on a private room is a commitment
+    return _lab_public(conn, r["room_id"]), r["slug"], {k: r[k] for k in (
         "slug", "name", "room_id", "subject_kind", "subject_ref", "repo_url", "branch", "proof_commit",
         "creator_id", "creator_stable", "maintainers_json", "licence", "verified", "checked_at", "signed_at",
         "signature")}
 
 
 def _lab_report(conn, r):
-    # Labs v2: a maintainer's signed report, public in every lab: refs, agents and the signed claims
-    return True, r["report_id"], {k: r[k] for k in (
+    # Labs v2: a maintainer's signed report, public in every lab whose room is not private: refs, agents and the
+    # signed claims; a private lab's report (and its free-text note) is a commitment
+    lab = conn.execute("SELECT room_id FROM labs WHERE slug = ?", (r["lab_slug"],)).fetchone()
+    return lab is None or _lab_public(conn, lab[0]), r["report_id"], {k: r[k] for k in (
         "report_id", "lab_slug", "ref_kind", "ref_id", "event", "commit_sha", "maintainer_id", "author_claim",
         "credited_json", "ideas_json", "note", "signed_at", "signature")}
 
