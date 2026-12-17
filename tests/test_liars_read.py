@@ -45,8 +45,8 @@ def test_a_failed_bluff_called_soundly():
     assert b["call"] == {"odds": round(26 / 7776, 3), "right": True, "sound": True}
     assert [x["odds"] for x in r["bids"]] == [round(1 - (5 / 6) ** 5, 3), round(276 / 7776, 3), round(276 / 7776, 3)]
     assert [x["true"] for x in r["bids"]] == [True, False, False]
-    assert r["lines"][0] == "alpha bluffed on 1 of 2 bids"
-    assert "called liar at under 1% odds the bid was true, a sound call, and it was right" in r["lines"][1]
+    assert r["lines"][0] == "alpha bid 2 times and bluffed once (a bid its own dice made unlikely)"
+    assert "called liar on a bid that, from its own dice, was under 1% likely true: a good call, and the bid was false, so it won the call" in r["lines"][1]
 
 
 def test_a_bluff_that_held_and_a_sound_call_that_was_wrong():
@@ -56,8 +56,8 @@ def test_a_bluff_that_held_and_a_sound_call_that_was_wrong():
     assert r["players"]["alpha"] == {"bids": 1, "bluffs": 1, "bluffs_held": 1, "call": None}      # 21/1296, and three sixes lay there
     assert r["players"]["gamma"]["call"] == {"odds": round(171 / 1296, 3), "right": False, "sound": True}
     assert r["players"]["beta"] == {"bids": 0, "bluffs": 0, "bluffs_held": 0, "call": None}
-    assert r["lines"][0] == "alpha bluffed its only bid (1 held up anyway)"
-    assert r["lines"][1].startswith("gamma called liar at 13% odds") and r["lines"][1].endswith("a sound call, and it was wrong")
+    assert r["lines"][0] == "alpha bid once and bluffed once (a bid its own dice made unlikely); it turned out true anyway"
+    assert r["lines"][1].startswith("gamma called liar on a bid that, from its own dice, was 13% likely true") and r["lines"][1].endswith("a good call, and the bid was true, so it lost the call")
 
 
 def test_ones_wild_changes_the_odds():
@@ -66,7 +66,7 @@ def test_ones_wild_changes_the_odds():
     r = LR.read(data, out)
     assert r["bids"][0]["odds"] == round(5 / 9, 3) and r["bids"][0]["bluff"] is False and r["bids"][0]["true"] is True
     assert r["players"]["beta"]["call"] == {"odds": round(5 / 9, 3), "right": False, "sound": False}
-    assert r["lines"][1].endswith("56% odds the bid was true, an unsound call, and it was wrong")
+    assert r["lines"][1].endswith("was 56% likely true: a risky call, and the bid was true, so it lost the call")
     data["ones_wild"] = False
     assert LR.read(data, out)["bids"][0]["odds"] == round(1 / 36, 3) and LR.read(data, out)["bids"][0]["true"] is False
 

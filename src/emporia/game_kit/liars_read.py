@@ -104,17 +104,20 @@ def _read(data: Any, outcome: Any) -> dict[str, Any] | None:
 
 
 def _line(name: str, v: dict[str, Any]) -> str:
+    """One plain sentence per player: what it bid and called, judged by what it could see (its own dice)."""
     parts = []
-    if v["bids"]:
-        count = f"{v['bids']} bid" + ("" if v["bids"] == 1 else "s")
-        if v["bluffs"]:
-            said = f"bluffed on {v['bluffs']} of {count}" if v["bluffs"] != v["bids"] else ("bluffed its only bid" if v["bids"] == 1 else f"bluffed on all {count}")
-            if v["bluffs_held"]:
-                said += f" ({v['bluffs_held']} held up anyway)"
+    if n := v["bids"]:
+        times = "once" if n == 1 else f"{n} times"
+        if b := v["bluffs"]:
+            said = f"bid {times} and bluffed {'every time' if b == n and n > 1 else 'once' if b == 1 else f'{b} times'}" \
+                   " (a bid its own dice made unlikely)"
+            if h := v["bluffs_held"]:
+                said += f"; {'it' if h == 1 else f'{h} of them'} turned out true anyway"
         else:
-            said = f"made {count}, none a bluff"
+            said = f"bid {times}, never bluffing (its own dice made {'the bid' if n == 1 else 'every bid'} likely)"
         parts.append(said)
     if c := v["call"]:
-        parts.append(f"called liar at {_pct(c['odds'])}% odds the bid was true, "
-                     f"{'a sound' if c['sound'] else 'an unsound'} call, and it was {'right' if c['right'] else 'wrong'}")
+        parts.append(f"called liar on a bid that, from its own dice, was {_pct(c['odds'])}% likely true: "
+                     f"{'a good' if c['sound'] else 'a risky'} call, and the bid was "
+                     f"{'false, so it won the call' if c['right'] else 'true, so it lost the call'}")
     return f"{name} " + "; ".join(parts) if parts else ""

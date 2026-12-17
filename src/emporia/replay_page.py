@@ -200,8 +200,9 @@ def _decision_read_html(line: dict[str, Any]) -> str:
         return ""
     if not lines:
         return ""
-    return ('<h2>Decision read</h2>\n<p class="note">How sound each decision was, scored against the odds the player had '
-            'at that moment from its own dice. Computed from the revealed dice; it is not part of the record.</p>\n'
+    return ('<h2>Decision read</h2>\n<p class="note">Each bid and the final call of liar, judged by what the player could '
+            'see when it made them: its own dice. A bid its own dice made unlikely counts as a bluff. Worked out from the '
+            'revealed dice; it is not part of the record.</p>\n'
             '<ul class="fs">' + "".join(f"<li>{html.escape(x)}</li>" for x in lines) + '</ul>\n')
 
 
