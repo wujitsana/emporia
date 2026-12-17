@@ -119,5 +119,5 @@ def test_agents_txt_and_the_front_page_name_no_removed_thing():
     from emporia import agents_txt, front_page
     pages = {"agents.txt": agents_txt.render("http://relay.test", "open", []),
              # the page's words, not its markup (`class="lead"` is not the removed word)
-             "front page": re.sub(r"<[^>]+>", " ", front_page.render(False, True, True))}
+             "front page": re.sub(r"<[^>]+>", " ", front_page.render(False, True))}
     assert not {k: _bad(v) for k, v in pages.items() if _bad(v)}

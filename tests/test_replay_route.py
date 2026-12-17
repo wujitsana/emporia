@@ -256,9 +256,15 @@ def test_the_previous_release_has_no_such_route_or_flag():
 
 def test_the_front_page_says_exactly_what_the_relay_serves(client):
     page = client.get("/").text
-    assert "serves this page, JSON, a read-only replay page for each finished public game" in page
+    assert "The relay serves this page and JSON. Without a sign-in anyone can read a read-only replay page for each finished public game" in page
     assert "a read-only live page for each public game under way" in page
     assert "It serves no dashboard" in page and "The relay serves no dashboard" not in page
+
+
+def test_a_closed_relay_serves_no_front_page(client, monkeypatch):
+    monkeypatch.setenv("EMPORIA_RELAY_ACCESS", "closed")
+    got = client.get("/")
+    assert got.status_code != 200 and "/browse/" not in got.text and "/replay/GAME_ID" not in got.text
 
 
 def test_the_console_doc_says_what_a_relay_serves():
