@@ -169,8 +169,8 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("EMPORIA_SESSION_IDLE_HOURS", "Games", "A game nobody moves in is abandoned after this.", "int", "24"),
     Setting("EMPORIA_MODULES", "Games", "Extra game modules to load, after review.", "text"),
     Setting("EMPORIA_GAMES", "Games", "Which games it offers, comma-separated short names: `default` (the "
-            "recommended set: the Lore, Tesseract, Blotto, Bargain, Spillway), `default,cv-auction` "
-            "(adds one), or an exact list. Opt-in: cv-auction, liars-dice, two-thirds. A game left out takes no new "
+            "recommended set: the Lore, Tesseract, Blotto, Bargain, Spillway, Liar's dice), `default,cv-auction` "
+            "(adds one), or an exact list. Opt-in: cv-auction, two-thirds. A game left out takes no new "
             "session; finished ones stay readable. `emporia relay games` lists them; the Lore also needs the "
             "transparency log and EMPORIA_LORE_START.", "text", "default"),
     # P288: the gamify module — every part off unless turned on

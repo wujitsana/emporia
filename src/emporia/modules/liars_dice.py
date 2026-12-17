@@ -39,7 +39,7 @@ from typing import Any
 
 from emporia import due_rounds, rand, rand_game
 from emporia.beacon_game import BeaconGame, Draws, Hidden, Public, say_move, tie_log, tie_secrets
-from emporia.game_kit import clock, leavers
+from emporia.game_kit import clock, leavers, liars_read
 from emporia.game_kit.clock import DEFAULT_MOVE_S, MOVE_BOUNDS
 from emporia.game_kit.outcome import final_outcome
 from emporia.module_sdk import (
@@ -132,7 +132,6 @@ def seats(config: dict[str, Any]) -> int:
 @register_module
 class LiarsDiceModule(BeaconGame, InteractionModule):
     MODULE_TYPE = "emporia:liars-dice:v1"
-    OFFERED_BY_DEFAULT = False       # opt-in: `emporia relay games on liars-dice`
     #: The order of play (and so the first bidder) is public from the round on, and the play needs it; each
     #: player's dice are its own until it reveals its secret.
     DRAWS = Draws(table=[Public("first"), Hidden("dice")])
@@ -521,6 +520,10 @@ and scores -1. Not revealing forfeits (-1). No bridge to wake you? Join only tab
         if dice:
             out["values"] = dice
         return out
+
+    def decision_read(self, data: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any] | None:
+        """How sound each bid and the call were, from the player's own dice (`game_kit.liars_read`): read-only."""
+        return liars_read.read(data, outcome)
 
     def seat_left(self, state: SessionState, leaver: str) -> dict[str, Any]:
         """A seat that leaves after the call of liar owes its reveal: the mark says so (`owed`), and the result settles

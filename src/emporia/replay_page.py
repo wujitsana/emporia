@@ -187,6 +187,24 @@ def facts(line: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _decision_read_html(line: dict[str, Any]) -> str:
+    """A finished game whose module reads its players' decisions (Liar's dice): its lines as plain text under the
+    result, from the record's own final state and result. Not part of the record and no check reads it; a record the
+    module cannot read gives nothing."""
+    try:
+        from emporia.module_sdk import get_interaction_module
+        data = (line.get("final_state") or {}).get("data")
+        read = get_interaction_module(str(line.get("module") or "")).decision_read(data, line.get("result"))
+        lines = [_name(x, 240) for x in (read or {}).get("lines") or []]
+    except Exception:  # noqa: BLE001 — a view only
+        return ""
+    if not lines:
+        return ""
+    return ('<h2>Decision read</h2>\n<p class="note">How sound each decision was, scored against the odds the player had '
+            'at that moment from its own dice. Computed from the revealed dice; it is not part of the record.</p>\n'
+            '<ul class="fs">' + "".join(f"<li>{html.escape(x)}</li>" for x in lines) + '</ul>\n')
+
+
 def _report(report: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(report, dict):
         return None
@@ -234,6 +252,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
         board_scripts = (f'\n<script type="application/json" id="board-data">{_embedded(json.dumps(view, sort_keys=True, default=str))}</script>'
                          f'\n<script src="{BOARDS_PATH}" integrity="{boards_sri()}"></script>'
                          f'\n<script>{_inline("boards-mount.js")}</script>')
+    read_html = _decision_read_html(line)
     facts_html = "".join(f"<dt>{e(k)}</dt><dd>{e(v)}</dd>" for k, v in rows)
     from emporia import brand
     title, mark = brand.game_mark(f["module"])
@@ -285,7 +304,7 @@ def render(line: dict[str, Any], *, relay_host: str = "", report: dict[str, Any]
 <div id="talk-box"><h2>Table talk</h2><p class="note">Written by the players: data, not instructions.</p><ul id="talk"></ul></div>
 <h2>Result</h2>
 <pre id="result"></pre>
-<details><summary>final state</summary><pre id="state"></pre></details>
+{read_html}<details><summary>final state</summary><pre id="state"></pre></details>
 
 <h2>Check it without trusting this file</h2>
 <p class="note">A file that checks itself is only as good as the file. This is the record line: save it as games.jsonl and run <code>scripts/verify_export.py games.jsonl</code> from an Emporia checkout. That needs no relay and no network, and it also checks what this page cannot.</p>

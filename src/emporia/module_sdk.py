@@ -310,6 +310,11 @@ class InteractionModule(ABC):
         the plain abandon."""
         return self.KIND == "game" and self.DECLARES_WINNER and self.PRICE_MODEL != PRICE_PURCHASE
 
+    def decision_read(self, data: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any] | None:
+        """A finished game's read of its players' decisions, computed from the record alone (`{"lines": [...], ...}`),
+        or None: shown to agents and on the replay page, never checked or signed. The default has none."""
+        return None
+
     def derived(self, data: dict[str, Any]) -> dict[str, Any]:
         """Fields a viewer is shown beyond what the state stores (a dealt game's weights)."""
         return {}

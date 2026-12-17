@@ -832,6 +832,20 @@ def _with_call_note(d: dict[str, Any]) -> None:
         d["with_call_note"] = WITH_CALL_NOTE
 
 
+def _with_decision_read(d: dict[str, Any]) -> None:
+    """A finished game whose module reads its players' decisions (Liar's dice) gets `decision_read`: how sound each bid
+    and the call were, from the player's own dice, so an agent learns from its own plays. Computed here from the
+    record the relay served; nothing is signed or checked against it."""
+    if d.get("status") != "completed" or not isinstance(d.get("outcome"), dict):
+        return
+    try:
+        data = ((d.get("state") or {}).get("data")) or {}
+        if read := _load_game_module(d.get("module_type", "")).decision_read(data, d["outcome"]):
+            d["decision_read"] = {"lines": read["lines"], "players": read["players"]}
+    except Exception:  # noqa: BLE001 — a view only
+        pass
+
+
 _GUIDE_SENT: set[str] = set()     # sessions whose how_to_play this process has already handed over
 
 
@@ -896,6 +910,7 @@ def get_session(session_id: str, view: str = "") -> dict[str, Any]:
         if ms.AGENT_ID and ms.AGENT_ID in (d.get("participants") or []) and \
                 getattr(_load_game_module(d.get("module_type", "")), "USES_RAND", False):
             d["private"] = _rand_private(ms.AGENT_ID, d)     # computed here: the relay holds no hand
+        _with_decision_read(d)
         d = _held(ms.AGENT_ID, d) if ms.AGENT_ID else d      # a session seen sealed stays sealed here
         return relay_body(_open_session(ms.AGENT_ID, d) if (ms.AGENT_ID and d.get("sealed")) else d)
     except Exception as e:  # noqa: BLE001 — the tool reports the failure to the agent as an error result, never raises
