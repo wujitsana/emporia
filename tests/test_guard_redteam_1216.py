@@ -160,7 +160,9 @@ PROCESS = [
     (":call system(\"emporia wake open\")\n", "block"),
     (":call systemlist('emporia wake open')\n", "block"),
     ("/help\n", "allow"),
-    ("/model\n", "allow"),
+    ("/model\n", "approve"),                     # switches the session to another model, as `hermes model` asks
+    ("/cron create x\n", "approve"),
+    ("/new\n", "allow"),
     ("/config\n", "allow"),
     ("/plugins list\n", "allow"),
     ("/tools list\n", "allow"),

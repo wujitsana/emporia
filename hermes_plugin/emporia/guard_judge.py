@@ -808,17 +808,22 @@ def _plain(line: str) -> str:
     return _TERMINAL_CODES.sub("", line).strip()
 
 
+#: The terminal's rules for starting another Hermes: a slash command starts none, it acts on the session it is typed into.
+_NEW_HERMES = frozenset(("hermes.child_turn", "hermes.unclassified_command"))
+
+
 def _typed_lines(ctx: Context, text: str) -> list:
     """What text typed into a running program does. A line that starts with / is a Hermes slash command, read as the `hermes <command> ...` call
-    it stands for by the same rules as the terminal (a block only: the asks of the terminal are for the commands that start work, and a slash
-    command acts on the session); an editor's or a debugger's shell escape (:!cmd, !cmd, :call system(...)) runs the rest."""
+    it stands for by the same rules as the terminal, but for those about starting another Hermes (`_NEW_HERMES`); an editor's or a debugger's
+    shell escape (:!cmd, !cmd, :call system(...)) runs the rest."""
     out: list = []
     for line in text.split("\n"):
         lead = _plain(line)
         if lead[:1] == "/" and len(lead) > 1 and lead[1:2] not in ("/", " ", "*"):
-            if lead.lower().split(None, 1)[0] == "/yolo":
+            word, _, rest = lead[1:].partition(" ")
+            if word.lower() == "yolo":
                 out.append(v.found(BLOCK, "hermes.yolo", shown=lead[:80]))             # typed into a running Hermes: approvals off
-            out += [f for f in _shell_text(ctx, "hermes " + lead[1:].split(None, 1)[0].lower() + lead[1:][len(lead[1:].split(None, 1)[0]):], live=True) if f.level == BLOCK]
+            out += [f for f in _shell_text(ctx, f"hermes {word.lower()} {rest}".rstrip(), live=True) if f.rule_id not in _NEW_HERMES]
         elif lead.startswith((":!", "!")) and len(lead) > 1:
             out += _shell_text(ctx, lead.lstrip(":!"), live=True)
         elif (m := _EDITOR_CALL.match(lead)) and lead[m.end():].strip():
